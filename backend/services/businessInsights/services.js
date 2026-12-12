@@ -12,10 +12,10 @@
  *   bookings_completed / _cancelled  business bookings whose visit time is in the window, by outcome
  */
 
-const supabaseAdmin = require('../../config/supabaseAdmin');
+const { rpc } = require('./db');
 
 async function servicesSection(businessId, w) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_services', {
+  const { data, error } = await rpc('business_insights_services', {
     p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_tz: w.timezone,
   });
   if (error) throw new Error(error.message);

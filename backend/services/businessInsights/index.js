@@ -15,15 +15,17 @@
  *
  * Each section runs on its own with a 1.5 s limit (Promise.allSettled): one that fails or runs out is null in the
  * payload and logged, and the rest still answer. Payloads are cached 60 s per business, period and money view
- * (10 s when a section failed); `?refresh=1` recomputes (at most once every 5 s).
+ * (10 s when a section failed), then a complete one is served up to 5 minutes longer while it is computed again in
+ * the background (generated_at is always when it was computed); `?refresh=1` recomputes (at most once every 5 s).
  */
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { monitorEventLoopDelay } = require('node:perf_hooks');
+const { rpc, timingStore } = require('./db');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
-const { getUserAccess } = require('../../utils/businessPermissions');
-const { insightsCache } = require('./cache');
+const { insightsCache, TtlLru, INSIGHTS_STALE_MS } = require('./cache');
 const { viewsSection, funnelSection, trendPct } = require('./funnel');
 const { presenceSection } = require('./presence');
 const { servicesSection } = require('./services');
@@ -48,10 +50,22 @@ async function v2On(businessId) {
   return isFeatureEnabled(FLAG, String(businessId).toLowerCase());
 }
 
+// A business's time zone barely ever changes: held 10 minutes.
+const timezones = new TtlLru({ max: 5000, ttlMs: 10 * 60_000 });
+
 /** The business's time zone (its primary active location's), or UTC. */
 async function timezoneOf(businessId) {
-  const { data } = await supabaseAdmin.from('BusinessLocation').select('timezone')
+  const hit = timezones.get(businessId);
+  if (hit) return hit.value;
+  const zone = await readTimezone(businessId);
+  timezones.set(businessId, zone);
+  return zone;
+}
+
+async function readTimezone(businessId) {
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('timezone')
     .eq('business_user_id', businessId).eq('is_active', true).order('is_primary', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error(error.message);
   const zone = data?.timezone;
   return zone && DateTime.local().setZone(zone).isValid ? zone : 'UTC';
 }
@@ -75,15 +89,12 @@ function windowFor(period, timezone, now = new Date()) {
 }
 
 async function audienceSection(businessId, w) {
-  const [{ data, error }, account] = await Promise.all([
-    supabaseAdmin.rpc('business_insights_audience', {
-      p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
-    }),
-    // The rating the public page shows: the account's own, kept by the database as reviews come and go.
-    supabaseAdmin.from('User').select('average_rating, review_count').eq('id', businessId).maybeSingle(),
-  ]);
+  const { data, error } = await rpc('business_insights_audience', {
+    p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
+  });
   if (error) throw new Error(error.message);
-  if (account.error) throw new Error(account.error.message);
+  // The rating the public page shows: the account's own, kept by the database as reviews come and go.
+  const account = { data: data?.account || null };
   const followersNew = Number(data?.followers_new) || 0;
   const followersPct = trendPct(followersNew, data?.followers_previous);
   const r = data?.reviews || {};
@@ -112,7 +123,7 @@ async function audienceSection(businessId, w) {
 }
 
 async function customersSection(businessId, w) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_customers', {
+  const { data, error } = await rpc('business_insights_customers', {
     p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
   });
   if (error) throw new Error(error.message);
@@ -132,7 +143,7 @@ async function customersSection(businessId, w) {
 }
 
 async function actionQueueSection(businessId) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_action_queue', { p_business_user_id: businessId });
+  const { data, error } = await rpc('business_insights_action_queue', { p_business_user_id: businessId });
   if (error) throw new Error(error.message);
   const n = (key) => Number(data?.[key]) || 0;
   return {
@@ -160,20 +171,27 @@ function withLimit(promise, fallback, name, businessId) {
 }
 
 /** One section with the time limit: its value, or a rejection (logged), for Promise.allSettled. */
-function timed(name, businessId, run) {
+function timed(name, businessId, run, timings = null) {
   let timer;
+  const started = performance.now();
   const limit = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`timed out after ${SECTION_TIMEOUT_MS} ms`)), SECTION_TIMEOUT_MS);
   });
-  return Promise.race([Promise.resolve().then(run), limit]).finally(() => clearTimeout(timer)).catch((err) => {
+  return Promise.race([Promise.resolve().then(run), limit]).finally(() => {
+    clearTimeout(timer);
+    if (timings) timings[name] = performance.now() - started;
+  }).catch((err) => {
     logger.warn('businessInsights.section_failed', { section: name, businessId, error: err.message });
     throw err;
   });
 }
 
 /** The cached part of the payload: every section for this business, period and money view. */
-async function computePayload(businessId, period, hasFinance, { freshPotential = false } = {}) {
-  const timezone = await withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId);
+async function computePayload(businessId, period, hasFinance, { zone = null } = {}) {
+  const timings = {};
+  const tzStarted = performance.now();
+  const timezone = await (zone || withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId));
+  timings.timezone = performance.now() - tzStarted;
   const w = windowFor(period, timezone);
   const jobs = {
     views: () => viewsSection(businessId, w),
@@ -183,11 +201,12 @@ async function computePayload(businessId, period, hasFinance, { freshPotential =
     services: () => servicesSection(businessId, w),
     customers: () => customersSection(businessId, w),
     revenue: hasFinance ? () => revenueSection(businessId, w) : () => null,
-    local_potential: () => localPotentialSection(businessId, { fresh: freshPotential }),
+    // Its own cache (5 minutes, then served while recomputed): ?refresh=1 recomputes this payload, not the bands.
+    local_potential: () => localPotentialSection(businessId),
     action_queue: () => actionQueueSection(businessId),
   };
   const names = Object.keys(jobs);
-  const settled = await Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name])));
+  const settled = await timingStore.run(timings, () => Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name], timings))));
   const out = {};
   const failed = [];
   names.forEach((name, i) => {
@@ -202,6 +221,7 @@ async function computePayload(businessId, period, hasFinance, { freshPotential =
     generated_at: new Date().toISOString(),
     window: w,
     failed,
+    timings,
     views,
     followers: out.audience ? out.audience.followers : null,
     reviews: out.audience ? out.audience.reviews : null,
@@ -237,13 +257,20 @@ async function capabilitiesFor(user, hasFinance) {
   };
 }
 
-/** The caller's Insights permissions: { insights, finance }, or null when the check couldn't be made. */
+/**
+ * The caller's Insights permissions: { insights, finance }, or null when the check couldn't be made. Asked of the
+ * database's own business_has_permission (the rule utils/businessPermissions.js mirrors: an active team seat, owners
+ * hold everything, a per-person override first, then the role's default), both at once: one round trip.
+ */
 async function accessOf(businessId, userId) {
   if (!UUID.test(String(businessId || ''))) return { insights: false, finance: false };
   try {
-    const access = await getUserAccess(businessId, userId);
-    const perms = new Set(access.permissions || []);
-    return { insights: access.hasAccess && perms.has('insights.view'), finance: access.hasAccess && perms.has('finance.view') };
+    const ask = (permission) => rpc('business_has_permission', {
+      p_business_user_id: businessId, p_permission: permission, p_user_id: userId,
+    });
+    const [insights, finance] = await Promise.all([ask('insights.view'), ask('finance.view')]);
+    if (insights.error || finance.error) throw new Error((insights.error || finance.error).message);
+    return { insights: insights.data === true, finance: finance.data === true };
   } catch (err) {
     logger.warn('businessInsights.access_unchecked', { businessId, error: err.message });
     return null;
@@ -251,19 +278,33 @@ async function accessOf(businessId, userId) {
 }
 
 /** GET /:businessId/insights (v2). */
+// How long this process's event loop was held up while a request was answered (the worst wait, in ms): with the
+// process's CPU time, it tells time spent waiting for a core from time spent on queries.
+const loopDelay = monitorEventLoopDelay({ resolution: 5 });
+loopDelay.enable();
+
 async function respond(req, res) {
   const started = performance.now();
+  const cpuStarted = process.cpuUsage();
+  loopDelay.reset();
+  const marks = {};
   // One spelling of the id everywhere (the cache key, every read): metadata->>business_user_id compares text.
   const businessId = String(req.params.businessId).toLowerCase();
+  // The time zone is read beside the access check (it reveals nothing and is needed only once access is granted).
+  const zone = UUID.test(businessId) ? withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId) : null;
   const access = await accessOf(businessId, req.user.id);
+  marks.access = performance.now() - started;
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
   if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
   const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '30d';
   const fresh = req.query.refresh === '1';
   const key = `${businessId}:${period}:${access.finance ? 'f' : 'o'}`;
-  const [{ value, cached }, capabilities] = await Promise.all([
-    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { freshPotential: fresh }), {
+  const [{ value, cached, stale }, capabilities] = await Promise.all([
+    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { zone }), {
       fresh, minAgeMs: REFRESH_MIN_AGE_MS, ttlOf: (p) => (p.failed.length ? DEGRADED_TTL_MS : CACHE_TTL_MS),
+      // A complete payload is served up to 5 minutes past its minute while a fresh one is computed; one with a failed
+      // section never is.
+      staleOf: (p) => (p.failed.length ? 0 : INSIGHTS_STALE_MS),
     }),
     withLimit(capabilitiesFor(req.user, access.finance), {
       can_view_finance: access.finance, business_map_on: false, business_moments_on: false, business_pulse_replies_on: false,
@@ -272,9 +313,15 @@ async function respond(req, res) {
   ]);
   const w = value.window;
   res.set('Cache-Control', 'private, no-store');
-  res.set('X-Insights-Cache', cached ? 'hit' : 'miss');
-  // This handler's own time (access check, cache or sections), apart from sign-in and the rest of the request.
-  res.set('Server-Timing', `insights;dur=${(performance.now() - started).toFixed(1)}`);
+  // hit, stale (served past its minute while a fresh one is computed; generated_at says when it was) or miss.
+  res.set('X-Insights-Cache', stale ? 'stale' : cached ? 'hit' : 'miss');
+  // This handler's own time (access check, cache or sections), apart from sign-in and the rest of the request; on a
+  // computed answer, each section's too.
+  const cpu = process.cpuUsage(cpuStarted);
+  const parts = [`insights;dur=${(performance.now() - started).toFixed(1)}`, `access;dur=${marks.access.toFixed(1)}`,
+    `cpu;dur=${((cpu.user + cpu.system) / 1000).toFixed(1)}`, `loop;dur=${(loopDelay.max / 1e6).toFixed(1)}`];
+  if (!cached) for (const [name, ms] of Object.entries(value.timings || {})) parts.push(`${name};dur=${ms.toFixed(1)}`);
+  res.set('Server-Timing', parts.join(', '));
   return res.json({
     period,
     days: w.days,

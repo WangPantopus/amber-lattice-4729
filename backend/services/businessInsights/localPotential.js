@@ -3,14 +3,15 @@
 /**
  * Local verified-home potential for a business (spec 4.3; F-INV-3, F-INV-5): its location's banded verified-home
  * reach from services/place/densityReader.js (the one audited place a verified-home count is read) and the local
- * requests in its categories, cached 5 minutes a business. The Digital Mailbox card it previews is labeled as such and
+ * requests in its categories, cached 5 minutes a business (for an hour after that, served while a fresh one is
+ * computed in the background). The Digital Mailbox card it previews is labeled as such and
  * never promises organic Pulse or map rank.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { localPotentialForBusiness, POTENTIAL_RADII_MILES } = require('../place/densityReader');
-const { potentialCache } = require('./cache');
+const { potentialCache, POTENTIAL_STALE_MS } = require('./cache');
 
 // A location people walk into. Every other kind (a home, a service area, a mailing address, one not yet known) is
 // treated as a private address: measured from its geohash-5 cell, with no 1-mile radius.
@@ -63,7 +64,9 @@ function mailCta(potential, mailOn) {
 
 /** The business's local potential (cached 5 minutes), with the Digital Mailbox card for this caller. */
 async function localPotentialSection(businessId, { mailOn = false, fresh = false } = {}) {
-  const { value } = await potentialCache.getOrCompute(businessId, () => computePotential(businessId), { fresh, minAgeMs: 60_000 });
+  const { value } = await potentialCache.getOrCompute(businessId, () => computePotential(businessId), {
+    fresh, minAgeMs: 60_000, staleOf: () => POTENTIAL_STALE_MS,
+  });
   return { ...value, mail_cta: mailCta(value, mailOn) };
 }
 

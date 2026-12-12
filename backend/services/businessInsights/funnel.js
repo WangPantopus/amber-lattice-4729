@@ -12,6 +12,7 @@
 
 const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { rpc } = require('./db');
 const {
   VIEW_SOURCE_LABELS, reportedViewSource, PUBLIC_EVENTS, PUBLIC_EVENT_SOURCES, PUBLIC_EVENT_PREFIX, CTA_EVENTS,
 } = require('./sources');
@@ -28,7 +29,7 @@ function trendPct(current, previous) {
 
 /** The views section: total, trend, every day of the window (zero-filled), and where people found the page. */
 async function viewsSection(businessId, w) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_views', {
+  const { data, error } = await rpc('business_insights_views', {
     p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo, p_tz: w.timezone,
   });
   if (error) throw new Error(error.message);
@@ -55,7 +56,7 @@ async function viewsSection(businessId, w) {
 
 /** The funnel's event counts: map-card opens and call / directions / website / message / quote / book taps. */
 async function funnelSection(businessId, w) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_events', {
+  const { data, error } = await rpc('business_insights_events', {
     p_business_user_id: businessId, p_events: FUNNEL_EVENTS, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
   });
   if (error) throw new Error(error.message);
