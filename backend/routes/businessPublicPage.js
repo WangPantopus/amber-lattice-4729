@@ -49,9 +49,11 @@ function isSsrRead(req) {
 
 /**
  * The page view (fire-and-forget): where the reader came from when the app says (?source=, allowlisted; Wave F),
- * otherwise 'public_page' as before. Never who read it, and never a read by the business's own team.
+ * otherwise 'public_page' as before. Never who read it, never a read by the business's own team, and never a read the
+ * app says isn't a visit (?count_view=0: a map card's content, the owner's dashboard, the editor, a quiet refresh).
  */
 function logPageView(req, businessId) {
+  if (req.query?.count_view === '0') return;
   const { viewSourceOr } = require('../services/businessInsights/sources');
   const source = viewSourceOr(req.query?.source, 'public_page');
   const viewerId = req.user?.id || null;

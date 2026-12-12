@@ -1502,6 +1502,10 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
     }
 
+    // The business's Wave F switch (business_insights_v2, evaluated for the business as every Wave F route does), so the
+    // apps' navigation (Customers, Insights) can decide before Insights loads.
+    const insightsV2 = await businessInsights.v2On(businessId).catch(() => false);
+
     res.json({
       business: bizUser,
       profile,
@@ -1510,6 +1514,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       catalog: catalogItems || [],
       pages: pages || [],
       verification_status: profile?.verification_status || 'unverified',
+      features: { insights_v2: insightsV2 === true },
       access: {
         hasAccess: access.hasAccess,
         isOwner: access.isOwner,
@@ -4466,13 +4471,15 @@ router.post('/:businessId/views', optionalAuth, async (req, res) => {
 
 /**
  * A quote request for the business's Insights (services.quote_requests): an audit line, as a one-tap service request
- * already writes. Not for its own team. Never throws.
+ * already writes, with where the conversation was opened from. A conversation opened from a known place without asking
+ * for a quote is noted as 'inbox.started' (its way in only, never counted as a request). Not for its own team. Never
+ * throws.
  */
-async function recordQuoteAsk(businessId, userId, itemId) {
+async function recordQuoteAsk(businessId, userId, itemId, source = null, action = 'quote.asked') {
   try {
     if (await require('../services/businessMoney/shared').isBusinessInsider(businessId, userId)) return;
-    await writeAuditLog(businessId, userId, 'quote.asked', itemId ? 'BusinessCatalogItem' : null, itemId || null,
-      itemId ? { item_id: itemId } : {});
+    await writeAuditLog(businessId, userId, action, itemId ? 'BusinessCatalogItem' : null, itemId || null,
+      { ...(itemId ? { item_id: itemId } : {}), ...(source ? { source } : {}) });
   } catch (err) {
     logger.warn('Quote ask not recorded', { businessId, error: err.message });
   }
@@ -4480,7 +4487,8 @@ async function recordQuoteAsk(businessId, userId, itemId) {
 
 /**
  * POST /:businessId/inbox/start — Open (or start) the signed-in person's conversation with a business.
- * Body: { subject?, catalog_item_id? }. Answers { roomId, existing, draft_text }: draft_text is what "Ask for a quote"
+ * Body: { subject?, catalog_item_id?, intent?: 'quote', source? }. `source` (where the person opened it from; Wave F)
+ * is one of services/businessInsights/sources.js INQUIRY_SOURCES. Answers { roomId, existing, draft_text }: draft_text is what "Ask for a quote"
  * puts in the message box, unsent, naming the service when there is one.
  */
 router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
@@ -4534,8 +4542,12 @@ router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
     }
 
     res.json({ roomId, existing, draft_text: askForQuote.draftText(item?.name) });
-    // "Ask for a quote" (the app says so, or names a service) is a quote request in the business's Insights (Wave F).
-    if (req.body?.intent === 'quote' || item) void recordQuoteAsk(businessId, userId, item ? itemId : null);
+    // "Ask for a quote" (the app says so, or names a service) is a quote request in the business's Insights (Wave F),
+    // and where the person opened the conversation from (`source`, allowlisted) becomes their way in if they become a
+    // customer (quotes.recordQuoteCustomer).
+    const source = insightSources.INQUIRY_SOURCES.includes(req.body?.source) ? req.body.source : null;
+    if (req.body?.intent === 'quote' || item) void recordQuoteAsk(businessId, userId, item ? itemId : null, source);
+    else if (source) void recordQuoteAsk(businessId, userId, null, source, 'inbox.started');
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Business inbox start error', { error: err.message });
@@ -4557,7 +4569,7 @@ router.get('/:businessId/insights', verifyToken, async (req, res) => {
     const { businessId } = req.params;
     const userId = req.user.id;
 
-    if (await businessInsights.v2On(businessId, req.user)) return await businessInsights.respond(req, res);
+    if (await businessInsights.v2On(businessId)) return await businessInsights.respond(req, res);
 
     // Permission check
     const access = await checkBusinessPermission(businessId, userId, 'insights.view');
@@ -4727,7 +4739,7 @@ router.get('/:businessId/insights', verifyToken, async (req, res) => {
  */
 router.get('/:businessId/local-potential', verifyToken, async (req, res) => {
   try {
-    if (!(await businessInsights.v2On(req.params.businessId, req.user))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await businessInsights.v2On(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     return await businessInsights.respondLocalPotential(req, res);
   } catch (err) {
     logger.error('Local potential error', { error: err.message });
@@ -4764,7 +4776,7 @@ router.post('/:businessId/public-events', optionalAuth, publicEventLimiter, vali
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(businessId))) return res.status(204).end();
   res.status(204).end();
   try {
-    if (!(await businessInsights.v2On(businessId, req.user))) return;
+    if (!(await businessInsights.v2On(businessId))) return;
     // Who tapped, only to tell a repeated tap apart, and only in this process's memory.
     const viewerKey = req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`;
     await require('../services/businessInsights/funnel').recordPublicEvent({
