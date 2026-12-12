@@ -40,10 +40,10 @@ extension BusinessOwnerViewModel {
             ),
             OwnerInsightTile(
                 id: "customers",
-                icon: .usersRound,
+                icon: .users,
                 value: customers.map { formatCount($0.total) } ?? "\u{2014}",
                 label: "Customers",
-                note: customers.map { "All-time \u{00B7} +\($0.newInPeriod) new" },
+                note: customers.map { $0.newInPeriod > 0 ? "All-time \u{00B7} +\($0.newInPeriod) new" : "All-time" },
                 spoken: customers.map {
                     "\(BusinessInsightsFormat.count($0.total, "customer")) all-time, \($0.newInPeriod) new in \(week.phrase)"
                 } ?? "Customers aren\u{2019}t available right now"

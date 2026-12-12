@@ -646,7 +646,7 @@ private extension OwnerEditFrame {
                 }
                 if let customers {
                     OwnerNavRow(
-                        icon: .usersRound,
+                        icon: .users,
                         title: "People you know",
                         subtitle: "Your customers by first name, with your team\u{2019}s tags and notes",
                         identifier: "businessOwner.customersRow",

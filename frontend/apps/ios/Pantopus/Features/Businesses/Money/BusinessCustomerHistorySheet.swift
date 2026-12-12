@@ -151,7 +151,7 @@ struct BusinessCustomerHistorySheet: View {
 extension BusinessCustomerHistorySheet {
     private var header: some View {
         let customer = viewModel.customer
-        let money = canSeeMoney ? customer.paidText.map { "\($0) in all" } : nil
+        let money = canSeeMoney && customer.paidCount > 0 ? customer.paidText.map { "\($0) in all" } : nil
         return VStack(alignment: .leading, spacing: Spacing.s2) {
             Text(["\(customer.paidCount) paid", money].compactMap { $0 }.joined(separator: " · "))
                 .scaledFont(15)

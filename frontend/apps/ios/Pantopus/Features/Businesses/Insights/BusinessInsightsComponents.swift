@@ -133,7 +133,7 @@ struct BizInsightsCardButton: View {
 
     var body: some View {
         Button { action() } label: {
-            HStack(spacing: Spacing.s1) {
+            HStack(spacing: Spacing.s2) {
                 Icon(icon, size: 14, strokeWidth: 2.2, color: Theme.Color.business)
                 Text(title)
                     .scaledFont(13.5, weight: .semibold)
@@ -188,7 +188,7 @@ struct BizInsightsKPIGrid: View {
 
     private func tileView(_ tile: BizInsightsKPI) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            HStack(spacing: Spacing.s1) {
+            HStack(spacing: Spacing.s2) {
                 Icon(tile.icon, size: 13, strokeWidth: 2, color: Theme.Color.business)
                 Text(tile.label)
                     .scaledFont(12.5, weight: .semibold)
@@ -268,7 +268,7 @@ extension BusinessInsightsResponse {
             let words = ["\(BusinessInsightsFormat.count(customers.total, "customer")) all-time", repeatNote]
             tiles.append(BizInsightsKPI(
                 id: "customers",
-                icon: .usersRound,
+                icon: .users,
                 label: "Customers",
                 value: BusinessInsightsFormat.count(customers.total),
                 window: "all-time",

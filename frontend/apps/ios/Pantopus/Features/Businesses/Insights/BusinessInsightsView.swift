@@ -17,6 +17,7 @@ import SwiftUI
 public struct BusinessInsightsView: View {
     @State private var viewModel: BusinessInsightsViewModel
     @State private var sharing: BizInsightsShareText?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let onBack: @MainActor () -> Void
     private let shareText: String?
@@ -79,14 +80,20 @@ public struct BusinessInsightsView: View {
 
     // MARK: - The window
 
+    /// The switcher and when the numbers were built; one above the other at the accessibility text sizes.
     private var periodBar: some View {
-        HStack(spacing: Spacing.s3) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(spacing: Spacing.s3))
+        return layout {
             HStack(spacing: 2) {
                 ForEach(BusinessInsightsPeriod.allCases) { option in
                     let isOn = viewModel.period == option
                     Button { Task { await viewModel.select(option) } } label: {
                         Text(option.label)
                             .scaledFont(13.5, weight: .semibold)
+                            .lineLimit(1)
+                            .fixedSize()
                             .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appText)
                             .padding(.horizontal, Spacing.s3)
                             .frame(minWidth: 52, minHeight: 34)
@@ -104,14 +111,15 @@ public struct BusinessInsightsView: View {
             .padding(.horizontal, 3)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
-            Spacer(minLength: Spacing.s0)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
             if let updated = updatedText {
                 Text(updated)
                     .scaledFont(11.5)
                     .foregroundStyle(Theme.Color.appTextMuted)
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s1)
         .background(Theme.Color.appSurface)

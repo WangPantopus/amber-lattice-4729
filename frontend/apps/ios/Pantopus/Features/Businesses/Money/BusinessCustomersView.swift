@@ -257,6 +257,12 @@ struct CustomerRow: View {
     var showsMoney = false
     let onOpen: @MainActor () -> Void
 
+    /// "$45.00 in all", with `finance.view` and once something was paid.
+    private var paidTotal: String? {
+        guard showsMoney, customer.paidCount > 0, let paid = customer.paidText else { return nil }
+        return "\(paid) in all"
+    }
+
     private static let tints: [(Color, Color)] = [
         (Theme.Color.primary100, Theme.Color.primary700),
         (Theme.Color.successBg, Theme.Color.successDk),
@@ -293,7 +299,7 @@ struct CustomerRow: View {
                                 .clipShape(Capsule())
                         }
                     }
-                    Text(["\(customer.paidCount) paid", customer.lastText].compactMap { $0 }.joined(separator: " · "))
+                    Text(["\(customer.paidCount) paid", paidTotal, customer.lastText].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     HStack(spacing: Spacing.s2) {
@@ -318,13 +324,6 @@ struct CustomerRow: View {
                     }
                 }
                 Spacer(minLength: Spacing.s0)
-                if showsMoney, let paid = customer.paidText {
-                    Text(paid)
-                        .font(.system(size: 15, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.Color.appText)
-                        .padding(.top, 4)
-                }
             }
             .padding(Spacing.s4)
             .contentShape(Rectangle())

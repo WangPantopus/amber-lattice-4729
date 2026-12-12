@@ -23,8 +23,8 @@ struct BizInsightsDailyBars: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text(readout)
-                .scaledFont(13, weight: selected == nil ? .regular : .semibold)
-                .foregroundStyle(selected == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
+                .scaledFont(13, weight: hasSelection ? .semibold : .regular)
+                .foregroundStyle(hasSelection ? Theme.Color.appText : Theme.Color.appTextSecondary)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
@@ -55,6 +55,8 @@ struct BizInsightsDailyBars: View {
             }
         }
         .accessibilityIdentifier("insights.viewsChart")
+        // Another window's days: the tapped day no longer exists.
+        .onChange(of: period) { _, _ in selected = nil }
     }
 
     private var bars: some View {
@@ -84,8 +86,12 @@ struct BizInsightsDailyBars: View {
 
     private func fill(for index: Int, count: Int) -> Color {
         if count == 0 { return Theme.Color.appBorder }
-        if selected == index { return Theme.Color.businessSolid }
-        return selected == nil ? Theme.Color.business : Theme.Color.business.opacity(0.45)
+        guard let selected, days.indices.contains(selected) else { return Theme.Color.business }
+        return selected == index ? Theme.Color.businessSolid : Theme.Color.business.opacity(0.45)
+    }
+
+    private var hasSelection: Bool {
+        selected.map { days.indices.contains($0) } ?? false
     }
 
     private var total: Int {

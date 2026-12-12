@@ -92,8 +92,8 @@ struct BizInsightsFunnelCard: View {
             ("Directions", taps.directions), ("Call", taps.call), ("Message", taps.message),
             ("Quote", taps.quote), ("Website", taps.website), ("Book", taps.book)
         ]
-            .filter { $0.1 > 0 }
-            .sorted { $0.1 > $1.1 }
+        .filter { $0.1 > 0 }
+        .sorted { $0.1 > $1.1 }
         if !parts.isEmpty {
             BizInsightsFlowRow(spacing: Spacing.s2) {
                 ForEach(parts, id: \.0) { name, count in
@@ -337,7 +337,7 @@ struct BizInsightsCustomersCard: View {
             if let onOpenCustomers {
                 BizInsightsCardButton(
                     title: "Open People you know",
-                    icon: .usersRound,
+                    icon: .users,
                     identifier: "insights.openCustomers",
                     action: onOpenCustomers
                 )
