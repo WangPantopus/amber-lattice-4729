@@ -228,6 +228,7 @@ async function accessOf(businessId, userId) {
 
 /** GET /:businessId/insights (v2). */
 async function respond(req, res) {
+  const started = performance.now();
   const { businessId } = req.params;
   const access = await accessOf(businessId, req.user.id);
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
@@ -244,6 +245,8 @@ async function respond(req, res) {
   const w = value.window;
   res.set('Cache-Control', 'private, no-store');
   res.set('X-Insights-Cache', cached ? 'hit' : 'miss');
+  // This handler's own time (access check, cache or sections), apart from sign-in and the rest of the request.
+  res.set('Server-Timing', `insights;dur=${(performance.now() - started).toFixed(1)}`);
   return res.json({
     period,
     days: w.days,

@@ -1280,6 +1280,11 @@ router.post('/:id/action-tap', actionLimiter, async (req, res) => {
   try {
     const row = await store.openMoment(momentId(req), req.user.id);
     if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
+    // The business's own team doesn't count toward its Insights (Wave F); a check that fails counts nothing.
+    const bizId = businessMoments.businessAuthorIdOf(row);
+    if (bizId && await require('../services/businessMoney/shared').isBusinessInsider(bizId, req.user.id).catch(() => true)) {
+      return res.json({ ok: true, recorded: false });
+    }
     const recorded = await businessMoments.recordActionTap(row);
     res.json({ ok: true, recorded });
   } catch (error) {

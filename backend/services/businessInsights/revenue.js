@@ -42,10 +42,13 @@ function totalsOf(payments) {
 }
 
 async function revenueSection(businessId, w) {
-  // One read for both windows (the previous one ends before this one starts).
-  const payments = await monthPayments(businessId, { from: w.prevFrom, to: w.to });
-  const current = totalsOf(payments.filter((p) => inRange(p.captured_at, w.from, w.to)));
-  const previous = totalsOf(payments.filter((p) => inRange(p.captured_at, w.prevFrom, w.prevTo)));
+  // The two windows read side by side, each exactly as the statement reads a month.
+  const [now, before] = await Promise.all([
+    monthPayments(businessId, { from: w.from, to: w.to }),
+    monthPayments(businessId, { from: w.prevFrom, to: w.prevTo }),
+  ]);
+  const current = totalsOf(now.filter((p) => inRange(p.captured_at, w.from, w.to)));
+  const previous = totalsOf(before.filter((p) => inRange(p.captured_at, w.prevFrom, w.prevTo)));
   return {
     gross_cents: current.gross,
     net_cents: current.net,
