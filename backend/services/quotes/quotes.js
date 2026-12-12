@@ -659,10 +659,33 @@ async function accept({ quoteId, customerId, expectedTotalCents }) {
   return data.invoice_id ? { invoice_id: data.invoice_id, amount_cents: quote.deposit_cents, amount_text: money(quote.deposit_cents) } : null;
 }
 
-/** A quote was just accepted: the team hears of it, and its visit is booked (nobody waits for it). Never throws. */
+/**
+ * A quote was just accepted: the customer is on the business's customer record, the team hears of it, and its visit is
+ * booked (nobody waits for it). Never throws.
+ */
 async function afterAccepted(quote, { depositCents = 0 } = {}) {
   void bookVisit(quote);
+  await recordQuoteCustomer(quote);
   await quoteNotices.quoteAccepted(quote, { depositCents }).catch((err) => logger.warn('quotes.accepted_notice_skipped', { quoteId: quote.id, error: err.message }));
+}
+
+/**
+ * The customer record for an accepted quote (Wave F, spec 4.2): only on acceptance, so a quote that is never accepted
+ * makes no customer (S9), and at the rate its deposit was charged at, or the one the customer's record already sets
+ * (feeBasisFor), so it never changes who brought them. Safe to run again: the record counts payments, not calls.
+ */
+async function recordQuoteCustomer(quote) {
+  try {
+    if (!quote?.business_user_id || !quote.customer_user_id || !['accepted', 'done'].includes(quote.status)) return;
+    const basis = quote.fee_basis
+      || await shared.feeBasisFor({ businessUserId: quote.business_user_id, customerUserId: quote.customer_user_id });
+    await require('../businessCustomers').recordBusinessContact({
+      businessUserId: quote.business_user_id, userId: quote.customer_user_id, feature: 'quote', wayIn: null, basis,
+      at: quote.accepted_at || null,
+    });
+  } catch (err) {
+    logger.warn('quotes.customer_record_skipped', { quoteId: quote?.id, error: err.message });
+  }
 }
 
 // ── The visit ────────────────────────────────────────────────

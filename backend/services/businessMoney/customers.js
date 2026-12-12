@@ -24,6 +24,9 @@ const WAY_WORDS = {
   assistant: 'the assistant', own_invite: 'your invite', own_link: 'your link', follower: 'a follower', come_back: 'came back',
   business_page: 'your page', invoice: 'your invoice', pay_link: 'your pay link', counter_qr: 'your counter',
   booking_link: 'your booking link', directory: 'the directory', package_link: 'your package link',
+  // Wave F: the discovery surfaces a first meeting can come from.
+  business_map: 'the Business Map', pulse_reply: 'a Pulse reply', business_moment: 'a Business Moment',
+  mail_coupon: 'a Digital Mail offer',
 };
 
 function monthOf(at) {
@@ -158,7 +161,7 @@ async function customerCounts(businessId, blocked) {
 
 /**
  * One customer's dealings with this business, newest first: its invoices, pay-links and counter payments (paid or
- * open), bookings, packages, plan spots and checks, and refunds. Nothing when they hid themselves or a block stands
+ * open), bookings, packages, plan spots and checks, refunds and quotes. Nothing when they hid themselves or a block stands
  * either way (an open payment stays reachable by its own id in the business's ledger).
  */
 async function history(businessId, userId) {
@@ -169,7 +172,7 @@ async function history(businessId, userId) {
   if (!record || record.hidden_at) return null;
   if ((await blockedWith(businessId)).has(String(userId))) return null;
 
-  const [{ data: toIt }, { data: forIt }, { data: invoices }, { data: bookings }] = await Promise.all([
+  const [{ data: toIt }, { data: forIt }, { data: invoices }, { data: bookings }, { data: quotes }] = await Promise.all([
     supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, payment_type, captured_at, metadata, booking_id')
       .eq('payer_id', userId).eq('payee_id', businessId).not('captured_at', 'is', null).is('gig_id', null).limit(200),
     supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, payment_type, captured_at, metadata, booking_id')
@@ -182,6 +185,10 @@ async function history(businessId, userId) {
       .or('quote_part.is.null,quote_part.neq.deposit').limit(100),
     supabaseAdmin.from('Booking').select('id, start_at, status, payment_id, created_at').eq('owner_type', 'business')
       .eq('owner_id', businessId).eq('invitee_user_id', userId).order('start_at', { ascending: false }).limit(100),
+    // Its quotes (Wave C), each once: a quote's earlier versions are the same quote.
+    supabaseAdmin.from('BusinessQuote').select('id, status, title, total_cents, created_at, accepted_at, room_id')
+      .eq('business_user_id', businessId).eq('customer_user_id', userId).neq('status', 'replaced')
+      .order('created_at', { ascending: false }).limit(100),
   ]);
   const payments = new Map([...(toIt || []), ...(forIt || [])].map((p) => [p.id, p]));
   const items = [];
@@ -206,6 +213,11 @@ async function history(businessId, userId) {
     items.push({ at: b.start_at || b.created_at, kind: 'booking', what: 'Booking', amount_cents: 0, amount_text: b.payment_id ? null : 'Free',
       status: b.status, booking_id: b.id, payment_id: b.payment_id || null });
   }
+  for (const q of quotes || []) {
+    items.push({ at: q.created_at, kind: 'quote', what: q.title || 'Quote', amount_cents: q.total_cents,
+      amount_text: shared.money(q.total_cents), status: q.status, quote_id: q.id, accepted_at: q.accepted_at || null,
+      chat_room_id: q.room_id || null, payment_id: null });
+  }
   items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const names = await shared.personNames([userId]);
   return { customer: rowView(record, names, await lastInvoiceWords(businessId, [record])), history: items };
@@ -213,16 +225,22 @@ async function history(businessId, userId) {
 
 // ── The person's side (U1) ───────────────────────────────────
 
-/** Whether a person sees "Businesses that know me": the switch on for them, or for any business that knows them. */
+// The switches that show a business its customers, and so show a person "Businesses that know me": the monthly
+// statement's (Wave A) or Insights v2's (Wave F, which records a customer when they accept a quote).
+const CUSTOMER_SWITCHES = ['business_statement', 'business_insights_v2'];
+
+/** Whether a person sees "Businesses that know me": either switch on for them, or for any business that knows them. */
 async function myBusinessesOn(userId, businessIds) {
   const { getFlag, _flagAllowsUser } = require('../featureFlagService');
-  const flag = await getFlag('business_statement');
-  if (!flag) return false;
-  if (flag.enabled_globally) return true;
-  const beta = new Set((flag.beta_user_ids || []).map(String));
-  if (beta.has(String(userId)) || businessIds.some((id) => beta.has(String(id)))) return true;
+  const flags = (await Promise.all(CUSTOMER_SWITCHES.map((name) => getFlag(name)))).filter(Boolean);
+  if (!flags.length) return false;
+  if (flags.some((flag) => flag.enabled_globally)) return true;
+  for (const flag of flags) {
+    const beta = new Set((flag.beta_user_ids || []).map(String));
+    if (beta.has(String(userId)) || businessIds.some((id) => beta.has(String(id)))) return true;
+  }
   const { data: user } = await supabaseAdmin.from('User').select('id, role').eq('id', userId).maybeSingle();
-  return _flagAllowsUser(flag, user);
+  return flags.some((flag) => _flagAllowsUser(flag, user));
 }
 
 /** Every business that keeps a record of this person, hidden ones included (marked). */
@@ -251,7 +269,10 @@ async function myBusinesses(userId) {
 
 const HIDE_TEXT = "You're removed from {name}'s customer list. Pantopus keeps a private note that you've met so the business isn't charged a newcomer fee if you return.";
 
-/** "Hide me from this business": idempotent. Answers the row's hidden_at, or null when no such record exists. */
+/**
+ * "Hide me from this business": idempotent. Answers the row's hidden_at, or null when no such record exists. The
+ * business's tags and private note on the person are wiped with it.
+ */
 async function hideMe(userId, businessUserId) {
   if (!UUID.test(String(businessUserId || ''))) return null;
   const { data: row, error } = await supabaseAdmin.from('BusinessCustomer').select('hidden_at, business:business_user_id(name, username)')
@@ -261,7 +282,9 @@ async function hideMe(userId, businessUserId) {
   let hiddenAt = row.hidden_at;
   if (!hiddenAt) {
     const { data: updated, error: updateError } = await supabaseAdmin.from('BusinessCustomer')
-      .update({ hidden_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      // The team's tags and private note go with it (F-INV-1; the database's own trigger clears them too).
+      .update({ hidden_at: new Date().toISOString(), updated_at: new Date().toISOString(), tags: [], private_note: null,
+        note_updated_at: null, note_updated_by: null })
       .eq('user_id', userId).eq('business_user_id', businessUserId).is('hidden_at', null).select('hidden_at').maybeSingle();
     if (updateError) throw new Error(`Failed to hide you: ${updateError.message}`);
     hiddenAt = updated?.hidden_at || (await supabaseAdmin.from('BusinessCustomer').select('hidden_at')
@@ -271,4 +294,4 @@ async function hideMe(userId, businessUserId) {
   return { hidden_at: hiddenAt, text: HIDE_TEXT.replace('{name}', name) };
 }
 
-module.exports = { listCustomers, customerCounts, history, myBusinesses, hideMe, rowView };
+module.exports = { listCustomers, customerCounts, history, myBusinesses, myBusinessesOn, hideMe, rowView, WAY_WORDS, CUSTOMER_SWITCHES };
