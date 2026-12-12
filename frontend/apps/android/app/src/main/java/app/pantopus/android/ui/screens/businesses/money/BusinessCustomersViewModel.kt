@@ -352,12 +352,32 @@ class BusinessCustomersViewModel
             }
         }
 
-        /** The list read again behind what it shows (the tag chips' counts after a save). */
+        /**
+         * The tag chips and the counts read again after a save (the server counts them over everyone, whatever the
+         * filter). The rows on screen and the place in the list stay; only someone who no longer carries the chosen
+         * tag leaves.
+         */
         private fun refreshQuietly() {
-            if (listJob?.isActive == true) return
-            val request = ++generation
-            nextCursor = null
-            listJob = viewModelScope.launch { fetchPage(request, emptyList()) }
+            val request = generation
+            viewModelScope.launch {
+                val result = money.customers(businessId, null, CustomerFilter.All.key, null, 1)
+                if (request != generation) return@launch
+                val fresh = (result as? NetworkResult.Success)?.data ?: return@launch
+                val list = _state.value as? BusinessCustomersUiState.Loaded ?: return@launch
+                val tag = _tag.value
+                val rows =
+                    if (tag == null) {
+                        list.customers
+                    } else {
+                        list.customers.filter { row -> row.tags.orEmpty().any { it.equals(tag, ignoreCase = true) } }
+                    }
+                _state.value =
+                    list.copy(
+                        customers = rows,
+                        counts = fresh.counts,
+                        tagsUsed = fresh.tagsUsed?.filter { it.isNotBlank() } ?: list.tagsUsed,
+                    )
+            }
         }
 
         private companion object {

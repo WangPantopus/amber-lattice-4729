@@ -176,7 +176,7 @@ function checkedMeta(body = {}) {
  */
 async function updateMeta(businessId, userId, { tags, privateNote }, actorId) {
   if (!UUID.test(String(userId || ''))) return null;
-  const { data: record, error } = await supabaseAdmin.from('BusinessCustomer').select('user_id, hidden_at')
+  const { data: record, error } = await supabaseAdmin.from('BusinessCustomer').select('user_id, hidden_at, private_note')
     .eq('business_user_id', businessId).eq('user_id', userId).maybeSingle();
   if (error) throw new Error(`Failed to read the customer: ${error.message}`);
   if (!record || record.hidden_at) return null;
@@ -184,7 +184,9 @@ async function updateMeta(businessId, userId, { tags, privateNote }, actorId) {
   const now = new Date().toISOString();
   const patch = { updated_at: now };
   if (tags !== undefined) patch.tags = tags;
-  if (privateNote !== undefined) Object.assign(patch, { private_note: privateNote, note_updated_at: now, note_updated_by: actorId });
+  // Only a note that changes is stamped: the apps send the note with every save, a tags-only one included.
+  const noteChanged = privateNote !== undefined && privateNote !== (record.private_note || null);
+  if (noteChanged) Object.assign(patch, { private_note: privateNote, note_updated_at: now, note_updated_by: actorId });
   // Not over a hide that landed meanwhile.
   const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCustomer').update(patch)
     .eq('business_user_id', businessId).eq('user_id', userId).is('hidden_at', null).select('*').maybeSingle();
@@ -199,7 +201,7 @@ async function updateMeta(businessId, userId, { tags, privateNote }, actorId) {
   const { audit } = require('../businessActing');
   await audit({ businessUserId: businessId, actorUserId: actorId, action: 'customers.meta_update', targetType: 'User', targetId: userId,
     metadata: { ...(tags !== undefined ? { tag_count: tags.length } : {}),
-      ...(privateNote !== undefined ? { note: privateNote ? 'set' : 'cleared' } : {}) } });
+      ...(noteChanged ? { note: privateNote ? 'set' : 'cleared' } : {}) } });
   const names = await shared.personNames([userId]);
   return rowView(saved, names, await lastInvoiceWords(businessId, [saved]));
 }

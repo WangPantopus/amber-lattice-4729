@@ -633,7 +633,7 @@ async function accept({ quoteId, customerId, expectedTotalCents }) {
     if (!(await shared.payoutAccountReady(quote.business_user_id))) {
       throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, "This business can't take card payments right now, so the deposit can't be paid.", { quoteId });
     }
-    basis = await quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: customerId });
+    basis = await quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: customerId, at: quote.created_at });
     const whole = quote.deposit_cents === quote.total_cents;
     fee = await invoiceSending.feeEstimate(quote.business_user_id, 'invoice', basis, whole ? quote.subtotal_cents : quote.deposit_cents, whole ? quote.tax_cents : 0);
   }
@@ -678,18 +678,20 @@ const WAY_IN_OF_SOURCE = {
 const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * Where the customer last opened a conversation with this business from (POST /:businessId/inbox/start `source`, kept
+ * Where the customer first opened a conversation with this business from (POST /:businessId/inbox/start `source`, kept
  * on its quote.asked / inbox.started audit line), within 30 days before `until`; null when they didn't say or it can't
- * be read.
+ * be read. The first, not the latest: how they found the business doesn't change when they open the chat again from
+ * somewhere else. A quote reads it up to when it was sent (`created_at`), so nothing a customer taps afterwards moves
+ * its fee or its way in between the preview, the deposit and the bill.
  */
-async function latestInquirySource(businessUserId, customerUserId, until = null) {
+async function firstInquirySource(businessUserId, customerUserId, until = null) {
   if (!businessUserId || !customerUserId) return null;
   const end = Date.parse(until || '') || Date.now();
   const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata')
     .eq('business_user_id', businessUserId).eq('actor_user_id', customerUserId)
     .in('action', ['quote.asked', 'inbox.started']).not('metadata->>source', 'is', null)
     .gte('created_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', new Date(end).toISOString())
-    .order('created_at', { ascending: false }).limit(1);
+    .order('created_at', { ascending: true }).limit(1);
   if (error) {
     logger.warn('quotes.inquiry_source_unread', { businessUserId, error: error.message });
     return null;
@@ -697,9 +699,9 @@ async function latestInquirySource(businessUserId, customerUserId, until = null)
   return data?.[0]?.metadata?.source || null;
 }
 
-/** The way in an accepted quote's customer came by: the latest conversation they opened with a source, or null. */
+/** The way in an accepted quote's customer came by: the first conversation they opened with a source, or null. */
 async function quoteWayIn(quote) {
-  return WAY_IN_OF_SOURCE[await latestInquirySource(quote.business_user_id, quote.customer_user_id, quote.accepted_at)] || null;
+  return WAY_IN_OF_SOURCE[await firstInquirySource(quote.business_user_id, quote.customer_user_id, quote.created_at)] || null;
 }
 
 /** quoteWayIn by the quote's id (for its invoices' customer record); null when there is none to tell. */
@@ -719,9 +721,10 @@ const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'business_moment',
  * feeBasisFor, with `discovered` when they opened the conversation from one of DISCOVERED_SOURCES. feeBasisFor's own
  * order decides the rest, so this only ever reaches someone the business has no record of: an existing customer keeps
  * their record's basis. A source that can't be read counts as none ('own'): nobody pays a newcomer's rate on a guess.
+ * `at` is when the quote was sent (its `created_at`; now for a preview of one about to be).
  */
 async function quoteFeeBasis({ businessUserId, customerUserId, at = null }) {
-  const source = customerUserId ? await latestInquirySource(businessUserId, customerUserId, at) : null;
+  const source = customerUserId ? await firstInquirySource(businessUserId, customerUserId, at) : null;
   return shared.feeBasisFor({ businessUserId, customerUserId, discovered: DISCOVERED_SOURCES.has(source) });
 }
 
@@ -736,7 +739,7 @@ async function recordQuoteCustomer(quote) {
   try {
     if (!quote?.business_user_id || !quote.customer_user_id || !['accepted', 'done'].includes(quote.status)) return;
     const [basis, wayIn] = await Promise.all([
-      quote.fee_basis || quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: quote.customer_user_id, at: quote.accepted_at }),
+      quote.fee_basis || quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: quote.customer_user_id, at: quote.created_at }),
       quoteWayIn(quote),
     ]);
     await require('../businessCustomers').recordBusinessContact({
@@ -1362,7 +1365,7 @@ async function billPreview({ businessId, quoteId, actorId, body }) {
   const tax = Math.min(bill.tax, bill.subtotal);
   if (bill.subtotal + tax > invoicePayments.MAX_INVOICE_CENTS) throw fail(400, 'INVOICE_TOO_LARGE', "An invoice can't come to more than $999,999.99.");
   const [basis, ready, tips] = await Promise.all([
-    row.quote.fee_basis || quoteFeeBasis({ businessUserId: businessId, customerUserId: row.quote.customer_user_id }),
+    row.quote.fee_basis || quoteFeeBasis({ businessUserId: businessId, customerUserId: row.quote.customer_user_id, at: row.quote.created_at }),
     shared.payoutAccountReady(businessId).then(Boolean),
     billTips(businessId, body.tips_on),
   ]);
@@ -1410,7 +1413,7 @@ async function bill({ businessId, quoteId, actorId, body }) {
   // no deposit, the customer record its acceptance made says the same).
   const [tips, basis] = await Promise.all([
     billTips(businessId, body.tips_on),
-    quote.fee_basis || quoteFeeBasis({ businessUserId: businessId, customerUserId: quote.customer_user_id }),
+    quote.fee_basis || quoteFeeBasis({ businessUserId: businessId, customerUserId: quote.customer_user_id, at: quote.created_at }),
   ]);
   try {
     const { invoice, made } = await invoiceSending.sendInvoice({

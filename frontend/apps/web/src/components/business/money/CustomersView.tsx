@@ -317,7 +317,9 @@ function TeamNotes({ businessId, customer, canEdit, onSaved, onGone }: {
   onSaved: (meta: businessMoney.CustomerMeta) => void;
   onGone: () => void;
 }) {
-  const savedTags = useMemo(() => customer.tags || [], [customer.tags]);
+  // By value: the person's history answers with the same tags in a new list, which must not undo tags being added.
+  const savedKey = (customer.tags || []).join('\u0000');
+  const savedTags = useMemo(() => (savedKey ? savedKey.split('\u0000') : []), [savedKey]);
   const savedNote = customer.private_note || '';
   const [tags, setTags] = useState<string[]>(savedTags);
   const [note, setNote] = useState(savedNote);
