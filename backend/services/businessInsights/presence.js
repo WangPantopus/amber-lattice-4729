@@ -5,11 +5,24 @@
  * outside its team saw them, Action Chip taps, its best Moment, and its Pulse replies (spec 4.4 `presence`).
  */
 
-const supabaseAdmin = require('../../config/supabaseAdmin');
+const { rpc } = require('./db');
 const logger = require('../../utils/logger');
+const { TtlLru } = require('./cache');
+
+// The top Moment's chip label, as the viewers' lists hydrate it: held a minute per Moment and action.
+const labels = new TtlLru({ max: 5000, ttlMs: 60_000 });
 
 async function topMomentLabel(businessId, top) {
   if (!top?.action) return null;
+  const key = `${top.id}:${JSON.stringify(top.action)}`;
+  const hit = labels.get(key);
+  if (hit) return hit.value;
+  const label = await hydrateLabel(businessId, top);
+  if (label !== null) labels.set(key, label);
+  return label;
+}
+
+async function hydrateLabel(businessId, top) {
   try {
     const { hydrateBusinessMoments } = require('../moments/businessMoments');
     const hydrated = await hydrateBusinessMoments([{
@@ -26,7 +39,7 @@ async function topMomentLabel(businessId, top) {
 async function presenceSection(businessId, w) {
   const { getWeeklyReplyQuota } = require('../businessPulseReplies');
   const [{ data, error }, quota] = await Promise.all([
-    supabaseAdmin.rpc('business_insights_presence', { p_business_user_id: businessId, p_from: w.from, p_to: w.to }),
+    rpc('business_insights_presence', { p_business_user_id: businessId, p_from: w.from, p_to: w.to }),
     getWeeklyReplyQuota(businessId).catch((err) => {
       logger.warn('businessInsights.reply_quota_unread', { businessId, error: err.message });
       return null;

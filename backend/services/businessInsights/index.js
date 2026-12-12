@@ -20,10 +20,10 @@
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { rpc } = require('./db');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
-const { getUserAccess } = require('../../utils/businessPermissions');
-const { insightsCache } = require('./cache');
+const { insightsCache, TtlLru } = require('./cache');
 const { viewsSection, funnelSection, trendPct } = require('./funnel');
 const { presenceSection } = require('./presence');
 const { servicesSection } = require('./services');
@@ -48,10 +48,22 @@ async function v2On(businessId) {
   return isFeatureEnabled(FLAG, String(businessId).toLowerCase());
 }
 
+// A business's time zone barely ever changes: held 10 minutes.
+const timezones = new TtlLru({ max: 5000, ttlMs: 10 * 60_000 });
+
 /** The business's time zone (its primary active location's), or UTC. */
 async function timezoneOf(businessId) {
-  const { data } = await supabaseAdmin.from('BusinessLocation').select('timezone')
+  const hit = timezones.get(businessId);
+  if (hit) return hit.value;
+  const zone = await readTimezone(businessId);
+  timezones.set(businessId, zone);
+  return zone;
+}
+
+async function readTimezone(businessId) {
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('timezone')
     .eq('business_user_id', businessId).eq('is_active', true).order('is_primary', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error(error.message);
   const zone = data?.timezone;
   return zone && DateTime.local().setZone(zone).isValid ? zone : 'UTC';
 }
@@ -75,15 +87,12 @@ function windowFor(period, timezone, now = new Date()) {
 }
 
 async function audienceSection(businessId, w) {
-  const [{ data, error }, account] = await Promise.all([
-    supabaseAdmin.rpc('business_insights_audience', {
-      p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
-    }),
-    // The rating the public page shows: the account's own, kept by the database as reviews come and go.
-    supabaseAdmin.from('User').select('average_rating, review_count').eq('id', businessId).maybeSingle(),
-  ]);
+  const { data, error } = await rpc('business_insights_audience', {
+    p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
+  });
   if (error) throw new Error(error.message);
-  if (account.error) throw new Error(account.error.message);
+  // The rating the public page shows: the account's own, kept by the database as reviews come and go.
+  const account = { data: data?.account || null };
   const followersNew = Number(data?.followers_new) || 0;
   const followersPct = trendPct(followersNew, data?.followers_previous);
   const r = data?.reviews || {};
@@ -112,7 +121,7 @@ async function audienceSection(businessId, w) {
 }
 
 async function customersSection(businessId, w) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_customers', {
+  const { data, error } = await rpc('business_insights_customers', {
     p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
   });
   if (error) throw new Error(error.message);
@@ -132,7 +141,7 @@ async function customersSection(businessId, w) {
 }
 
 async function actionQueueSection(businessId) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_action_queue', { p_business_user_id: businessId });
+  const { data, error } = await rpc('business_insights_action_queue', { p_business_user_id: businessId });
   if (error) throw new Error(error.message);
   const n = (key) => Number(data?.[key]) || 0;
   return {
@@ -176,10 +185,10 @@ function timed(name, businessId, run, timings = null) {
 }
 
 /** The cached part of the payload: every section for this business, period and money view. */
-async function computePayload(businessId, period, hasFinance, { freshPotential = false } = {}) {
+async function computePayload(businessId, period, hasFinance, { freshPotential = false, zone = null } = {}) {
   const timings = {};
   const tzStarted = performance.now();
-  const timezone = await withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId);
+  const timezone = await (zone || withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId));
   timings.timezone = performance.now() - tzStarted;
   const w = windowFor(period, timezone);
   const jobs = {
@@ -245,13 +254,20 @@ async function capabilitiesFor(user, hasFinance) {
   };
 }
 
-/** The caller's Insights permissions: { insights, finance }, or null when the check couldn't be made. */
+/**
+ * The caller's Insights permissions: { insights, finance }, or null when the check couldn't be made. Asked of the
+ * database's own business_has_permission (the rule utils/businessPermissions.js mirrors: an active team seat, owners
+ * hold everything, a per-person override first, then the role's default), both at once: one round trip.
+ */
 async function accessOf(businessId, userId) {
   if (!UUID.test(String(businessId || ''))) return { insights: false, finance: false };
   try {
-    const access = await getUserAccess(businessId, userId);
-    const perms = new Set(access.permissions || []);
-    return { insights: access.hasAccess && perms.has('insights.view'), finance: access.hasAccess && perms.has('finance.view') };
+    const ask = (permission) => rpc('business_has_permission', {
+      p_business_user_id: businessId, p_permission: permission, p_user_id: userId,
+    });
+    const [insights, finance] = await Promise.all([ask('insights.view'), ask('finance.view')]);
+    if (insights.error || finance.error) throw new Error((insights.error || finance.error).message);
+    return { insights: insights.data === true, finance: finance.data === true };
   } catch (err) {
     logger.warn('businessInsights.access_unchecked', { businessId, error: err.message });
     return null;
@@ -264,6 +280,8 @@ async function respond(req, res) {
   const marks = {};
   // One spelling of the id everywhere (the cache key, every read): metadata->>business_user_id compares text.
   const businessId = String(req.params.businessId).toLowerCase();
+  // The time zone is read beside the access check (it reveals nothing and is needed only once access is granted).
+  const zone = UUID.test(businessId) ? withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId) : null;
   const access = await accessOf(businessId, req.user.id);
   marks.access = performance.now() - started;
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
@@ -272,7 +290,7 @@ async function respond(req, res) {
   const fresh = req.query.refresh === '1';
   const key = `${businessId}:${period}:${access.finance ? 'f' : 'o'}`;
   const [{ value, cached }, capabilities] = await Promise.all([
-    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { freshPotential: fresh }), {
+    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { freshPotential: fresh, zone }), {
       fresh, minAgeMs: REFRESH_MIN_AGE_MS, ttlOf: (p) => (p.failed.length ? DEGRADED_TTL_MS : CACHE_TTL_MS),
     }),
     withLimit(capabilitiesFor(req.user, access.finance), {
