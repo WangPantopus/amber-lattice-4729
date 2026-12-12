@@ -38,9 +38,9 @@ struct BizInsightsViewsCard: View {
     }
 }
 
-extension BizInsightsViewsCard {
+private extension BizInsightsViewsCard {
     /// "Each day of the last 7 days (Mountain Time)": the days are the server's, counted in the business's zone.
-    private var caption: String {
+    var caption: String {
         let zone = timezone.flatMap(TimeZone.init(identifier:))?
             .localizedName(for: .generic, locale: Locale(identifier: "en_US"))
         return zone.map { "Each day of \(period.phrase) (\($0))" } ?? "Each day of \(period.phrase)"

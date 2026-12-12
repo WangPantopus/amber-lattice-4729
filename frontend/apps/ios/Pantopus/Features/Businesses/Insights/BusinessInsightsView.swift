@@ -156,14 +156,15 @@ public struct BusinessInsightsView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityIdentifier("insights.staleNote")
         }
-        Text("\(period.heading). Trends compare with the \(period.spoken) before.")
-            .scaledFont(12.5)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        BizInsightsKPIGrid(tiles: response.kpis(for: period), period: period)
         if response.isWaveF, response.hasNoActivity {
+            // Nothing yet: one warm card, never a wall of zeros.
             emptyCard
         } else {
+            Text("\(period.heading). Trends compare with the \(period.spoken) before.")
+                .scaledFont(12.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            BizInsightsKPIGrid(tiles: response.kpis(for: period), period: period)
             cards(response, period: period)
         }
         if response.isWaveF {

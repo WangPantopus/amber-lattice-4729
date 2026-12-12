@@ -138,7 +138,7 @@ public final class BusinessInsightsViewModel {
         )
     }
 
-    private static func message(for error: Error) -> String {
+    private static func message(for error: any Error) -> String {
         switch error as? APIError {
         case .forbidden: "You don\u{2019}t have access to this business\u{2019}s Insights."
         case .notFound: "Insights aren\u{2019}t available for this business."

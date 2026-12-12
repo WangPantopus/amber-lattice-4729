@@ -54,8 +54,16 @@ enum BusinessPageOpenSource {
     }
 }
 
-/// A tap on the business page that counts for its funnel. Set by `BusinessProfileView`; nil (nothing counted) in the
-/// owner's preview.
+/// A tap on the business page that counts for its funnel. Set by `BusinessProfileView` for the page's lifetime, so two
+/// values are always the same action; nil (nothing counted) in the owner's preview.
+struct BusinessPageTap: Equatable {
+    let count: @MainActor (BusinessPublicEvent) -> Void
+
+    static func == (_: Self, _: Self) -> Bool {
+        true
+    }
+}
+
 extension EnvironmentValues {
-    @Entry var businessPageTap: (@MainActor (BusinessPublicEvent) -> Void)?
+    @Entry var businessPageTap: BusinessPageTap?
 }

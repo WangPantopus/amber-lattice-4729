@@ -137,24 +137,6 @@ public final class BusinessProfileViewModel {
         await readReviews()
     }
 
-    /// Counts a tap on the page's Call, Directions, Message, Ask for a quote or Book for the business's funnel
-    /// (Wave F): fire-and-forget, never from the owner's preview.
-    public func beacon(_ event: BusinessPublicEvent) {
-        guard !isPreview, case let .loaded(content) = state, !content.viewerOnTeam else { return }
-        BusinessBeacon.send(event, businessId: businessId, source: .businessPage, client: client)
-    }
-
-    /// The source to name on this public read: only until one read has counted this visit's page view, and never
-    /// for the owner's preview or the map card.
-    private func viewSource() -> BusinessPageSource? {
-        guard countsView, !viewCounted else { return nil }
-        if !sourceTaken {
-            sourceTaken = true
-            source = source ?? BusinessPageOpenSource.take(openedWith) ?? .directLink
-        }
-        return source
-    }
-
     /// Save/follow this business through the backend.
     public func save() async {
         guard saveState != .inFlight, saveState != .saved else { return }
@@ -173,67 +155,6 @@ public final class BusinessProfileViewModel {
         } catch {
             saveState = .failed(message: "Something went wrong. Try again.")
             toastMessage = "Something went wrong. Try again."
-        }
-    }
-
-    /// Opens (or resumes) an inquiry chat via
-    /// `POST /api/businesses/:id/inbox/start` and returns a conversation
-    /// destination for the host to push. Mirrors RN/web
-    /// `startBusinessInquiry`.
-    public func resolveChatDestination() async -> InboxConversationDestination? {
-        await openChat(quoteFor: nil, asksQuote: false)
-    }
-
-    /// "Ask for a quote", for one service or for the business: the same chat, with the server's words waiting unsent
-    /// in the message box (a message already being written there stays as it was).
-    public func resolveQuoteDestination(service: BusinessServiceRow?) async -> InboxConversationDestination? {
-        await openChat(quoteFor: service, asksQuote: true)
-    }
-
-    private func openChat(quoteFor service: BusinessServiceRow?, asksQuote: Bool) async -> InboxConversationDestination? {
-        guard case let .loaded(content) = state else { return nil }
-        guard !isStartingInquiry else { return nil }
-        isStartingInquiry = true
-        defer { isStartingInquiry = false }
-        let name = content.header.displayName
-        let handle = content.header.handle
-        let subject: String = {
-            if let handle, !handle.isEmpty {
-                return "Inquiry for @\(handle.trimmingCharacters(in: CharacterSet(charactersIn: "@")))"
-            }
-            return "Inquiry for \(name)"
-        }()
-        do {
-            let response: StartBusinessInquiryResponse = try await client.request(
-                BusinessesEndpoints.startInquiry(
-                    businessId: businessId,
-                    subject: subject,
-                    catalogItemId: service?.id,
-                    // A quote request for the business's Insights (Wave F), with or without a service.
-                    intent: asksQuote ? "quote" : nil
-                )
-            )
-            if asksQuote {
-                let words = service.map { "Hi! I\u{2019}d like a quote for \($0.name)." } ?? "Hi! I\u{2019}d like a quote."
-                ChatComposerStart.request(response.draftText ?? words, for: response.roomId)
-            }
-            return InboxConversationDestination(
-                mode: .room(id: response.roomId),
-                displayName: name,
-                initials: Self.initials(from: name),
-                identityKind: "business",
-                verified: content.header.isVerified
-            )
-        } catch let APIError.forbidden(message?) {
-            // The page is open, so a refusal here isn't a private profile: the server says why (someone blocked).
-            toastMessage = message
-            return nil
-        } catch let error as APIError {
-            toastMessage = friendlyMessage(for: error)
-            return nil
-        } catch {
-            toastMessage = "Couldn't open chat. Try again."
-            return nil
         }
     }
 
@@ -471,6 +392,89 @@ public final class BusinessProfileViewModel {
         let parts = name.split(separator: " ").prefix(2)
         let joined = parts.compactMap { $0.first.map(String.init) }.joined().uppercased()
         return joined.isEmpty ? "··" : joined
+    }
+}
+
+// MARK: - Chat, quotes and Wave F's counting
+
+extension BusinessProfileViewModel {
+    /// Opens (or resumes) an inquiry chat via
+    /// `POST /api/businesses/:id/inbox/start` and returns a conversation
+    /// destination for the host to push. Mirrors RN/web
+    /// `startBusinessInquiry`.
+    public func resolveChatDestination() async -> InboxConversationDestination? {
+        await openChat(quoteFor: nil, asksQuote: false)
+    }
+
+    /// "Ask for a quote", for one service or for the business: the same chat, with the server's words waiting unsent
+    /// in the message box (a message already being written there stays as it was).
+    public func resolveQuoteDestination(service: BusinessServiceRow?) async -> InboxConversationDestination? {
+        await openChat(quoteFor: service, asksQuote: true)
+    }
+
+    private func openChat(quoteFor service: BusinessServiceRow?, asksQuote: Bool) async -> InboxConversationDestination? {
+        guard case let .loaded(content) = state else { return nil }
+        guard !isStartingInquiry else { return nil }
+        isStartingInquiry = true
+        defer { isStartingInquiry = false }
+        let name = content.header.displayName
+        let handle = content.header.handle
+        let subject: String = {
+            if let handle, !handle.isEmpty {
+                return "Inquiry for @\(handle.trimmingCharacters(in: CharacterSet(charactersIn: "@")))"
+            }
+            return "Inquiry for \(name)"
+        }()
+        do {
+            let response: StartBusinessInquiryResponse = try await client.request(
+                BusinessesEndpoints.startInquiry(
+                    businessId: businessId,
+                    subject: subject,
+                    catalogItemId: service?.id,
+                    // A quote request for the business's Insights (Wave F), with or without a service.
+                    intent: asksQuote ? "quote" : nil
+                )
+            )
+            if asksQuote {
+                let words = service.map { "Hi! I\u{2019}d like a quote for \($0.name)." } ?? "Hi! I\u{2019}d like a quote."
+                ChatComposerStart.request(response.draftText ?? words, for: response.roomId)
+            }
+            return InboxConversationDestination(
+                mode: .room(id: response.roomId),
+                displayName: name,
+                initials: Self.initials(from: name),
+                identityKind: "business",
+                verified: content.header.isVerified
+            )
+        } catch let APIError.forbidden(message?) {
+            // The page is open, so a refusal here isn't a private profile: the server says why (someone blocked).
+            toastMessage = message
+            return nil
+        } catch let error as APIError {
+            toastMessage = friendlyMessage(for: error)
+            return nil
+        } catch {
+            toastMessage = "Couldn't open chat. Try again."
+            return nil
+        }
+    }
+
+    /// Counts a tap on the page's Call, Directions, Message, Ask for a quote or Book for the business's funnel
+    /// (Wave F): fire-and-forget, never from the owner's preview.
+    public func beacon(_ event: BusinessPublicEvent) {
+        guard !isPreview, case let .loaded(content) = state, !content.viewerOnTeam else { return }
+        BusinessBeacon.send(event, businessId: businessId, source: .businessPage, client: client)
+    }
+
+    /// The source to name on this public read: only until one read has counted this visit's page view, and never
+    /// for the owner's preview or the map card.
+    private func viewSource() -> BusinessPageSource? {
+        guard countsView, !viewCounted else { return nil }
+        if !sourceTaken {
+            sourceTaken = true
+            source = source ?? BusinessPageOpenSource.take(openedWith) ?? .directLink
+        }
+        return source
     }
 }
 

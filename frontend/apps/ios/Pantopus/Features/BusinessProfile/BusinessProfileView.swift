@@ -99,7 +99,7 @@ public struct BusinessProfileView: View {
         }
         .accessibilityIdentifier("businessProfile")
         // Taps that count for the business's funnel (Wave F); the owner's preview sets none.
-        .environment(\.businessPageTap) { viewModel.beacon($0) }
+        .environment(\.businessPageTap, BusinessPageTap { viewModel.beacon($0) })
         .task { await viewModel.load() }
         .task { await savedStore.loadIfNeeded() }
         // Businesses are User rows, so the existing report sheet and
@@ -831,7 +831,7 @@ private struct ServiceAreaCard: View {
                 Spacer(minLength: Spacing.s0)
                 if let directionsURL {
                     Button {
-                        countTap?(.directions)
+                        countTap?.count(.directions)
                         openURL(directionsURL)
                     } label: { directionsButton }
                         .buttonStyle(.plain)

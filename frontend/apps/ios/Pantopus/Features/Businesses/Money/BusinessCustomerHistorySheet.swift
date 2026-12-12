@@ -58,6 +58,56 @@ struct BusinessCustomerHistorySheet: View {
     }
 
     var body: some View {
+        page
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .accessibilityIdentifier("customerHistory.sheet")
+            .task { await viewModel.load() }
+            .onChange(of: viewModel.isGone) { _, gone in
+                if gone { onGone(viewModel.customer.userId) }
+            }
+            .sheet(item: $sendModel) { model in
+                CreateBusinessInvoiceSheet(
+                    viewModel: model,
+                    onSent: { message in
+                        sendModel = nil
+                        toast = ToastMessage(text: message, kind: .success)
+                        Task { await viewModel.load() }
+                    },
+                    onDismiss: { sendModel = nil },
+                    onOpenPayouts: onOpenPayouts.map { open in
+                        {
+                            sendModel = nil
+                            open()
+                        }
+                    }
+                )
+            }
+            .sheet(item: $quoteModel) { model in
+                QuoteSendSheet(
+                    viewModel: model,
+                    onSent: { _ in
+                        quoteModel = nil
+                        toast = ToastMessage(text: "Quote sent.", kind: .success)
+                        Task { await viewModel.load() }
+                    },
+                    onDismiss: { quoteModel = nil },
+                    onOpenPayouts: {
+                        quoteModel = nil
+                        onOpenPayouts?()
+                    }
+                )
+            }
+            .sheet(item: $paymentTarget) { target in
+                BusinessPaymentDetailSheet(
+                    businessId: viewModel.businessId,
+                    paymentId: target.id,
+                    canRefund: canManage && access?.switches.invoiceRefunds == true
+                ) { Task { await viewModel.load() } }
+            }
+    }
+
+    private var page: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -93,54 +143,12 @@ struct BusinessCustomerHistorySheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .accessibilityIdentifier("customerHistory.sheet")
-        .task { await viewModel.load() }
-        .onChange(of: viewModel.isGone) { _, gone in
-            if gone { onGone(viewModel.customer.userId) }
-        }
-        .sheet(item: $sendModel) { model in
-            CreateBusinessInvoiceSheet(
-                viewModel: model,
-                onSent: { message in
-                    sendModel = nil
-                    toast = ToastMessage(text: message, kind: .success)
-                    Task { await viewModel.load() }
-                },
-                onDismiss: { sendModel = nil },
-                onOpenPayouts: onOpenPayouts.map { open in
-                    {
-                        sendModel = nil
-                        open()
-                    }
-                }
-            )
-        }
-        .sheet(item: $quoteModel) { model in
-            QuoteSendSheet(
-                viewModel: model,
-                onSent: { _ in
-                    quoteModel = nil
-                    toast = ToastMessage(text: "Quote sent.", kind: .success)
-                    Task { await viewModel.load() }
-                },
-                onDismiss: { quoteModel = nil },
-                onOpenPayouts: {
-                    quoteModel = nil
-                    onOpenPayouts?()
-                }
-            )
-        }
-        .sheet(item: $paymentTarget) { target in
-            BusinessPaymentDetailSheet(
-                businessId: viewModel.businessId,
-                paymentId: target.id,
-                canRefund: canManage && access?.switches.invoiceRefunds == true
-            ) { Task { await viewModel.load() } }
-        }
     }
+}
 
+// MARK: - The person, the buttons and the history
+
+extension BusinessCustomerHistorySheet {
     private var header: some View {
         let customer = viewModel.customer
         let money = canSeeMoney ? customer.paidText.map { "\($0) in all" } : nil

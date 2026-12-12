@@ -430,46 +430,9 @@ struct OwnerEditFrame: View {
         }
     }
 
-    /// Wave F: Business Insights, while the server answers in the Wave F shape (`business_insights_v2` on) for a
-    /// member with `insights.view`; nil hides every way in, as before.
-    private var openInsights: (@MainActor () -> Void)? {
-        guard content.liveInsights != nil, content.allows("insights.view") else { return nil }
-        return onOpenInsights
-    }
-
-    private static let reviewsAnchor = "businessOwner.reviewsAnchor"
-
     private func scrollBody(in profile: BusinessProfileContent, onOpenReviews: @escaping @MainActor () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            if let onOpenClaim {
-                ClaimBusinessBanner(onVerify: onOpenClaim)
-                    .padding(.top, 14)
-            }
-            if let offer = content.foundingOffer, content.access.isOwner == true {
-                FoundingOfferBanner(
-                    offer: offer,
-                    moneyText: foundingMoneyText,
-                    onClaim: onClaimFounding,
-                    onDismiss: onDismissFounding
-                )
-                .padding(.top, 14)
-            }
-            if let queue = content.liveInsights?.actionQueue {
-                OwnerActionQueue(
-                    queue: queue,
-                    canOpenInbox: content.allows("mail.view"),
-                    onOpenMessages: onOpenInbox,
-                    onOpenMentions: onOpenMentions,
-                    onOpenReviews: onOpenReviews
-                )
-                .padding(.top, 14)
-            }
-            InsightTiles(
-                insights: content.insights,
-                onOpenInsights: openInsights,
-                title: content.liveInsights != nil ? "Last 7 days" : "This week"
-            )
-            .padding(.top, 14)
+            topCards(onOpenReviews: onOpenReviews)
             ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
                 .disabled(!content.allows("profile.edit"))
                 .padding(.top, Spacing.s3)
@@ -548,90 +511,6 @@ struct OwnerEditFrame: View {
         }
     }
 
-    /// Wave F: Insights and "People you know" a tap from the dashboard, not through Money.
-    @ViewBuilder private var insightsAndCustomersSection: some View {
-        let customers = content.liveInsights != nil && content.allows("insights.view") ? onOpenCustomers : nil
-        if openInsights != nil || customers != nil {
-            OwnerSectionHeader(title: "Insights & customers")
-            VStack(spacing: Spacing.s2) {
-                if let openInsights {
-                    OwnerNavRow(
-                        icon: .barChart3,
-                        title: "Insights",
-                        subtitle: "Views, taps, quotes and customers over time",
-                        identifier: "businessOwner.insightsRow",
-                        onOpen: openInsights
-                    )
-                }
-                if let customers {
-                    OwnerNavRow(
-                        icon: .usersRound,
-                        title: "People you know",
-                        subtitle: "Your customers by first name, with your team\u{2019}s tags and notes",
-                        identifier: "businessOwner.customersRow",
-                        onOpen: customers
-                    )
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var moneyAndLegalSection: some View {
-        // Money follows the server's own answer (`GET …/money` → `can_view`); invoices follow its finance.view gate;
-        // "Your business file" shows for whoever may open it (profile.edit), whatever their money permissions.
-        if content.access.isOwner == true || canViewMoney || content.allows("finance.view")
-            || content.allows("sensitive.view") || onOpenFile != nil {
-            OwnerSectionHeader(title: "Money & legal")
-            VStack(spacing: Spacing.s2) {
-                if canViewMoney {
-                    OwnerNavRow(
-                        icon: .wallet,
-                        title: "Money",
-                        subtitle: "Get paid and see what came in",
-                        identifier: "businessOwner.moneyRow",
-                        onOpen: onOpenMoney
-                    )
-                }
-                if let onOpenFile {
-                    OwnerNavRow(
-                        icon: .fileSearch,
-                        title: "Your business file",
-                        subtitle: "What public records say about you: confirm, fix or hide",
-                        identifier: "businessOwner.fileRow",
-                        onOpen: onOpenFile
-                    )
-                }
-                if content.access.isOwner == true {
-                    OwnerNavRow(
-                        icon: .creditCard,
-                        title: "Payments",
-                        subtitle: "Connect Stripe so this business can get paid",
-                        identifier: "businessOwner.paymentsRow",
-                        onOpen: onOpenPayments
-                    )
-                }
-                if content.allows("finance.view") {
-                    OwnerNavRow(
-                        icon: .receiptText,
-                        title: "Invoices",
-                        subtitle: "Bill a customer and track what's been paid",
-                        identifier: "businessOwner.invoicesRow",
-                        onOpen: onOpenInvoices
-                    )
-                }
-                if content.allows("sensitive.view") {
-                    OwnerNavRow(
-                        icon: .shieldCheck,
-                        title: "Legal & verification",
-                        subtitle: "Legal name, tax ID and verification documents",
-                        identifier: "businessOwner.legalRow",
-                        onOpen: onOpenLegal
-                    )
-                }
-            }
-        }
-    }
-
     @ViewBuilder private var aboutSection: some View {
         if let about = profile.about, !about.isEmpty {
             Text(about)
@@ -701,6 +580,137 @@ struct OwnerEditFrame: View {
             return String(name[..<range.lowerBound])
         }
         return name
+    }
+}
+
+// MARK: - Owner / edit frame: the cards above the page, Insights and money
+
+private extension OwnerEditFrame {
+    /// Wave F: Business Insights, while the server answers in the Wave F shape (`business_insights_v2` on) for a
+    /// member with `insights.view`; nil hides every way in, as before.
+    var openInsights: (@MainActor () -> Void)? {
+        guard content.liveInsights != nil, content.allows("insights.view") else { return nil }
+        return onOpenInsights
+    }
+
+    static let reviewsAnchor = "businessOwner.reviewsAnchor"
+
+    /// The banners, the action queue (Wave F) and the insight tiles, above the profile-strength card.
+    @ViewBuilder
+    func topCards(onOpenReviews: @escaping @MainActor () -> Void) -> some View {
+        if let onOpenClaim {
+            ClaimBusinessBanner(onVerify: onOpenClaim)
+                .padding(.top, 14)
+        }
+        if let offer = content.foundingOffer, content.access.isOwner == true {
+            FoundingOfferBanner(
+                offer: offer,
+                moneyText: foundingMoneyText,
+                onClaim: onClaimFounding,
+                onDismiss: onDismissFounding
+            )
+            .padding(.top, 14)
+        }
+        if let queue = content.liveInsights?.actionQueue {
+            OwnerActionQueue(
+                queue: queue,
+                canOpenInbox: content.allows("mail.view"),
+                onOpenMessages: onOpenInbox,
+                onOpenMentions: onOpenMentions,
+                onOpenReviews: onOpenReviews
+            )
+            .padding(.top, 14)
+        }
+        InsightTiles(
+            insights: content.insights,
+            onOpenInsights: openInsights,
+            title: content.liveInsights != nil ? "Last 7 days" : "This week"
+        )
+        .padding(.top, 14)
+    }
+
+    /// Wave F: Insights and "People you know" a tap from the dashboard, not through Money.
+    @ViewBuilder var insightsAndCustomersSection: some View {
+        let customers = content.liveInsights != nil && content.allows("insights.view") ? onOpenCustomers : nil
+        if openInsights != nil || customers != nil {
+            OwnerSectionHeader(title: "Insights & customers")
+            VStack(spacing: Spacing.s2) {
+                if let openInsights {
+                    OwnerNavRow(
+                        icon: .barChart3,
+                        title: "Insights",
+                        subtitle: "Views, taps, quotes and customers over time",
+                        identifier: "businessOwner.insightsRow",
+                        onOpen: openInsights
+                    )
+                }
+                if let customers {
+                    OwnerNavRow(
+                        icon: .usersRound,
+                        title: "People you know",
+                        subtitle: "Your customers by first name, with your team\u{2019}s tags and notes",
+                        identifier: "businessOwner.customersRow",
+                        onOpen: customers
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder var moneyAndLegalSection: some View {
+        // Money follows the server's own answer (`GET …/money` → `can_view`); invoices follow its finance.view gate;
+        // "Your business file" shows for whoever may open it (profile.edit), whatever their money permissions.
+        if content.access.isOwner == true || canViewMoney || content.allows("finance.view")
+            || content.allows("sensitive.view") || onOpenFile != nil {
+            OwnerSectionHeader(title: "Money & legal")
+            VStack(spacing: Spacing.s2) {
+                if canViewMoney {
+                    OwnerNavRow(
+                        icon: .wallet,
+                        title: "Money",
+                        subtitle: "Get paid and see what came in",
+                        identifier: "businessOwner.moneyRow",
+                        onOpen: onOpenMoney
+                    )
+                }
+                if let onOpenFile {
+                    OwnerNavRow(
+                        icon: .fileSearch,
+                        title: "Your business file",
+                        subtitle: "What public records say about you: confirm, fix or hide",
+                        identifier: "businessOwner.fileRow",
+                        onOpen: onOpenFile
+                    )
+                }
+                if content.access.isOwner == true {
+                    OwnerNavRow(
+                        icon: .creditCard,
+                        title: "Payments",
+                        subtitle: "Connect Stripe so this business can get paid",
+                        identifier: "businessOwner.paymentsRow",
+                        onOpen: onOpenPayments
+                    )
+                }
+                if content.allows("finance.view") {
+                    OwnerNavRow(
+                        icon: .receiptText,
+                        title: "Invoices",
+                        subtitle: "Bill a customer and track what's been paid",
+                        identifier: "businessOwner.invoicesRow",
+                        onOpen: onOpenInvoices
+                    )
+                }
+                if content.allows("sensitive.view") {
+                    OwnerNavRow(
+                        icon: .shieldCheck,
+                        title: "Legal & verification",
+                        subtitle: "Legal name, tax ID and verification documents",
+                        identifier: "businessOwner.legalRow",
+                        onOpen: onOpenLegal
+                    )
+                }
+            }
+        }
     }
 }
 

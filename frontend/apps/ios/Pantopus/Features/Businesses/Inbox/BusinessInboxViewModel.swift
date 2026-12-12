@@ -49,10 +49,6 @@ public final class BusinessInboxViewModel {
     /// The business reply being sent, kept for a second try with the same id.
     private var pendingReply: (postId: String, body: PostCommentRequest)?
 
-    public convenience init(businessId: String, initialSection: BusinessInboxSection = .messages) {
-        self.init(businessId: businessId, client: .shared, initialSection: initialSection)
-    }
-
     /// Designated initializer — internal because `APIClient` is
     /// module-internal.
     init(businessId: String, client: APIClient, initialSection: BusinessInboxSection = .messages) {
@@ -360,6 +356,13 @@ public final class BusinessInboxViewModel {
         case ..<604_800: return "\(Int(elapsed / 86400))d ago"
         default: return "\(Int(elapsed / 604_800))w ago"
         }
+    }
+}
+
+public extension BusinessInboxViewModel {
+    /// `initialSection`: Mentions when the inbox opens from a nearby Pulse ask (Wave F's action queue).
+    convenience init(businessId: String, initialSection: BusinessInboxSection = .messages) {
+        self.init(businessId: businessId, client: .shared, initialSection: initialSection)
     }
 }
 
