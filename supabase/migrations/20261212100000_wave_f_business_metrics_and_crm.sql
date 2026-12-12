@@ -82,6 +82,10 @@ CREATE TRIGGER business_customer_block_wipe
 CREATE INDEX IF NOT EXISTS idx_analytics_event_biz_event_created
   ON public."AnalyticsEvent" (user_id, event, created_at DESC);
 
+-- Page views in a window, by day and source, read from the index alone.
+CREATE INDEX IF NOT EXISTS idx_bpv_business_viewed_source
+  ON public."BusinessProfileView" (business_user_id, viewed_at) INCLUDE (source);
+
 -- The business's Pulse replies in a window.
 CREATE INDEX IF NOT EXISTS idx_post_comment_biz_created
   ON public."PostComment" (user_id, created_at DESC)
@@ -135,20 +139,23 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   );
 $$;
 
--- AnalyticsEvent counts keyed by the business, per event name, in the window and in the previous window.
+-- AnalyticsEvent counts keyed by the business, per event name, in the window and in the previous window. One count
+-- per event so each is a range of idx_analytics_event_biz_event_created (index only).
 CREATE OR REPLACE FUNCTION public.business_insights_events(
   p_business_user_id uuid, p_events text[], p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   SELECT jsonb_build_object(
-    'current', COALESCE((SELECT jsonb_object_agg(x.event, x.n) FROM (
-      SELECT e.event, count(*) AS n FROM "AnalyticsEvent" e
-       WHERE e.user_id = p_business_user_id AND e.event = ANY (p_events) AND e.created_at >= p_from AND e.created_at < p_to
-       GROUP BY e.event) x), '{}'::jsonb),
-    'previous', COALESCE((SELECT jsonb_object_agg(x.event, x.n) FROM (
-      SELECT e.event, count(*) AS n FROM "AnalyticsEvent" e
-       WHERE e.user_id = p_business_user_id AND e.event = ANY (p_events) AND e.created_at >= p_prev_from AND e.created_at < p_prev_to
-       GROUP BY e.event) x), '{}'::jsonb)
-  );
+    'current', COALESCE(jsonb_object_agg(x.ev, x.cur) FILTER (WHERE x.cur > 0), '{}'::jsonb),
+    'previous', COALESCE(jsonb_object_agg(x.ev, x.prev) FILTER (WHERE x.prev > 0), '{}'::jsonb)
+  )
+  FROM (
+    SELECT ev,
+           (SELECT count(*) FROM "AnalyticsEvent" e
+             WHERE e.user_id = p_business_user_id AND e.event = ev AND e.created_at >= p_from AND e.created_at < p_to) AS cur,
+           (SELECT count(*) FROM "AnalyticsEvent" e
+             WHERE e.user_id = p_business_user_id AND e.event = ev AND e.created_at >= p_prev_from AND e.created_at < p_prev_to) AS prev
+      FROM unnest(p_events) AS ev
+  ) x;
 $$;
 
 -- Business Moments live right now (counted as the viewer's lists show them: live, shared, not ended, not held), a
@@ -288,7 +295,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- The customer list's numbers: visible customers only (not hidden, no block either way). total, paid and repeat are
--- all-time; new is the window's and the previous window's.
+-- all-time; new is the window's and the previous window's (ranges of idx_business_customer_biz_first_met).
 CREATE OR REPLACE FUNCTION public.business_insights_customers(
   p_business_user_id uuid, p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
@@ -297,21 +304,31 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
     UNION
     SELECT b.blocker_user_id FROM "UserBlock" b WHERE b.blocked_user_id = p_business_user_id
   ),
-  c AS (
-    SELECT bc.first_met_at, bc.first_basis, bc.paid_count
+  everyone AS (
+    SELECT count(*) AS total,
+           count(*) FILTER (WHERE bc.paid_count >= 1) AS paid,
+           count(*) FILTER (WHERE bc.paid_count >= 2) AS repeat,
+           count(*) FILTER (WHERE bc.first_basis = 'pantopus') AS pantopus,
+           count(*) FILTER (WHERE bc.first_basis = 'own') AS own
       FROM "BusinessCustomer" bc
      WHERE bc.business_user_id = p_business_user_id AND bc.hidden_at IS NULL
        AND bc.user_id NOT IN (SELECT user_id FROM blocked)
   )
   SELECT jsonb_build_object(
-    'total', count(*),
-    'new_in_period', count(*) FILTER (WHERE first_met_at >= p_from AND first_met_at < p_to),
-    'new_previous', count(*) FILTER (WHERE first_met_at >= p_prev_from AND first_met_at < p_prev_to),
-    'paid_customers', count(*) FILTER (WHERE paid_count >= 1),
-    'repeat_customers', count(*) FILTER (WHERE paid_count >= 2),
-    'pantopus', count(*) FILTER (WHERE first_basis = 'pantopus'),
-    'own', count(*) FILTER (WHERE first_basis = 'own')
-  ) FROM c;
+    'total', e.total,
+    'new_in_period', (SELECT count(*) FROM "BusinessCustomer" bc
+                       WHERE bc.business_user_id = p_business_user_id AND bc.hidden_at IS NULL
+                         AND bc.first_met_at >= p_from AND bc.first_met_at < p_to
+                         AND bc.user_id NOT IN (SELECT user_id FROM blocked)),
+    'new_previous', (SELECT count(*) FROM "BusinessCustomer" bc
+                      WHERE bc.business_user_id = p_business_user_id AND bc.hidden_at IS NULL
+                        AND bc.first_met_at >= p_prev_from AND bc.first_met_at < p_prev_to
+                        AND bc.user_id NOT IN (SELECT user_id FROM blocked)),
+    'paid_customers', e.paid,
+    'repeat_customers', e.repeat,
+    'pantopus', e.pantopus,
+    'own', e.own
+  ) FROM everyone e;
 $$;
 
 -- What waits on the business now.
