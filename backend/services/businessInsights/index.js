@@ -40,10 +40,12 @@ const DEGRADED_TTL_MS = 10_000;
 const REFRESH_MIN_AGE_MS = 5_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Whether v2 answers for this business (its own switch, or the caller's). */
-async function v2On(businessId, user) {
-  if (await isFeatureEnabled(FLAG, String(businessId))) return true;
-  return Boolean(user?.id) && isFeatureEnabled(FLAG, user.role === undefined ? user.id : { id: user.id, role: user.role });
+/**
+ * Whether v2 answers for this business: the switch evaluated for the business (as business_statement is), the same on
+ * every Wave F route and in the dashboard's features.insights_v2, so a partial rollout never disagrees between them.
+ */
+async function v2On(businessId) {
+  return isFeatureEnabled(FLAG, String(businessId).toLowerCase());
 }
 
 /** The business's time zone (its primary active location's), or UTC. */
@@ -73,10 +75,15 @@ function windowFor(period, timezone, now = new Date()) {
 }
 
 async function audienceSection(businessId, w) {
-  const { data, error } = await supabaseAdmin.rpc('business_insights_audience', {
-    p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
-  });
+  const [{ data, error }, account] = await Promise.all([
+    supabaseAdmin.rpc('business_insights_audience', {
+      p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
+    }),
+    // The rating the public page shows: the account's own, kept by the database as reviews come and go.
+    supabaseAdmin.from('User').select('average_rating, review_count').eq('id', businessId).maybeSingle(),
+  ]);
   if (error) throw new Error(error.message);
+  if (account.error) throw new Error(account.error.message);
   const followersNew = Number(data?.followers_new) || 0;
   const followersPct = trendPct(followersNew, data?.followers_previous);
   const r = data?.reviews || {};
@@ -96,6 +103,9 @@ async function audienceSection(businessId, w) {
       trend_pct: reviewsPct,
       average_rating: r.average_rating === null || r.average_rating === undefined ? null : Number(r.average_rating),
       total_count: Number(r.total_count) || 0,
+      // All-time, as on the public page (User.average_rating); null with no reviews.
+      average_rating_all_time: account.data && Number(account.data.review_count) > 0 && account.data.average_rating !== null
+        ? Number(account.data.average_rating) : null,
       unreplied_count: Number(r.unreplied_count) || 0,
     },
   };

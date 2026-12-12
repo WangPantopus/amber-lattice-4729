@@ -39,6 +39,9 @@ const PUBLIC_EVENT_SOURCES = Object.freeze(['business_map', 'business_page', 'bu
 const PUBLIC_EVENT_PREFIX = 'business_public_';
 const CTA_EVENTS = Object.freeze(PUBLIC_EVENTS.filter((e) => e.startsWith('cta_')));
 
+// POST /:businessId/inbox/start `source`: where the person opened the conversation from (a page view's or a tap's).
+const INQUIRY_SOURCES = Object.freeze([...new Set([...VIEW_SOURCES, ...PUBLIC_EVENT_SOURCES])]);
+
 module.exports = {
   VIEW_SOURCES,
   LEGACY_VIEW_SOURCES,
@@ -49,4 +52,5 @@ module.exports = {
   PUBLIC_EVENT_SOURCES,
   PUBLIC_EVENT_PREFIX,
   CTA_EVENTS,
+  INQUIRY_SOURCES,
 };

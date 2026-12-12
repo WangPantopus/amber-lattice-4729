@@ -669,18 +669,45 @@ async function afterAccepted(quote, { depositCents = 0 } = {}) {
   await quoteNotices.quoteAccepted(quote, { depositCents }).catch((err) => logger.warn('quotes.accepted_notice_skipped', { quoteId: quote.id, error: err.message }));
 }
 
+// Where a customer said they came from when they opened the conversation (POST /:businessId/inbox/start `source`),
+// as the customer record's way in (customers.js WAY_WORDS). Other sources say nothing about how they found it.
+const WAY_IN_OF_SOURCE = {
+  business_map: 'business_map', business_moment: 'business_moment', pulse_reply: 'pulse_reply', mail_coupon: 'mail_coupon',
+  search: 'search', business_page: 'business_page',
+};
+const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The way in an accepted quote's customer came by: the latest conversation they opened with a source, or null. */
+async function quoteWayIn(quote) {
+  const until = Date.parse(quote.accepted_at || '') || Date.now();
+  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata')
+    .eq('business_user_id', quote.business_user_id).eq('actor_user_id', quote.customer_user_id)
+    .in('action', ['quote.asked', 'inbox.started']).not('metadata->>source', 'is', null)
+    .gte('created_at', new Date(until - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', new Date(until).toISOString())
+    .order('created_at', { ascending: false }).limit(1);
+  if (error) {
+    logger.warn('quotes.way_in_unread', { quoteId: quote.id, error: error.message });
+    return null;
+  }
+  return WAY_IN_OF_SOURCE[data?.[0]?.metadata?.source] || null;
+}
+
 /**
  * The customer record for an accepted quote (Wave F, spec 4.2): only on acceptance, so a quote that is never accepted
  * makes no customer (S9), and at the rate its deposit was charged at, or the one the customer's record already sets
- * (feeBasisFor), so it never changes who brought them. Safe to run again: the record counts payments, not calls.
+ * (feeBasisFor), so it never changes who brought them. The way in is where they opened the conversation from; a record
+ * that already exists keeps its first way in (record_business_contact). Safe to run again: the record counts payments,
+ * not calls.
  */
 async function recordQuoteCustomer(quote) {
   try {
     if (!quote?.business_user_id || !quote.customer_user_id || !['accepted', 'done'].includes(quote.status)) return;
-    const basis = quote.fee_basis
-      || await shared.feeBasisFor({ businessUserId: quote.business_user_id, customerUserId: quote.customer_user_id });
+    const [basis, wayIn] = await Promise.all([
+      quote.fee_basis || shared.feeBasisFor({ businessUserId: quote.business_user_id, customerUserId: quote.customer_user_id }),
+      quoteWayIn(quote),
+    ]);
     await require('../businessCustomers').recordBusinessContact({
-      businessUserId: quote.business_user_id, userId: quote.customer_user_id, feature: 'quote', wayIn: null, basis,
+      businessUserId: quote.business_user_id, userId: quote.customer_user_id, feature: 'quote', wayIn, basis,
       at: quote.accepted_at || null,
     });
   } catch (err) {
