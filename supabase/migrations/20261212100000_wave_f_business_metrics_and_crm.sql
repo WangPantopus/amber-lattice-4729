@@ -194,7 +194,7 @@ RETURNS integer LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- Business Moments posted in the window (a video's parts as one; not ones its team deleted), their unique viewers
--- outside the business's own team, Action Chip taps in the window, the top Moment, and the business's Pulse replies.
+-- outside the business's own team and seat holders, Action Chip taps in the window, the top Moment, and the business's Pulse replies.
 CREATE OR REPLACE FUNCTION public.business_insights_presence(p_business_user_id uuid, p_from timestamptz, p_to timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   WITH m AS (
@@ -206,7 +206,11 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
        AND (p.archive_reason IS NULL OR p.archive_reason <> 'manual')
   ),
   team AS (
+    -- Whoever public.business_insider counts as the business's own: its active team and its seat holders.
     SELECT t.user_id FROM "BusinessTeam" t WHERE t.business_user_id = p_business_user_id AND t.is_active = true
+    UNION
+    SELECT sb.user_id FROM "BusinessSeat" s JOIN "SeatBinding" sb ON sb.seat_id = s.id
+     WHERE s.business_user_id = p_business_user_id AND s.is_active = true AND sb.user_id IS NOT NULL
   ),
   views AS (
     SELECT pv.post_id, count(*) AS n
@@ -378,8 +382,8 @@ RETURNS TABLE (geohash text, verified_users_count integer) LANGUAGE sql STABLE S
   SELECT n.geohash, n.verified_users_count FROM "NeighborhoodPreview" n WHERE n.geohash = ANY (p_cells);
 $$;
 
--- Open Pulse asks in the business's categories posted within p_radius_m of a point since p_since (services/place/
--- densityReader.js bands the count).
+-- Pulse asks in the business's categories posted within p_radius_m of a point since p_since, answered or not (local
+-- demand; services/place/densityReader.js bands the count).
 CREATE OR REPLACE FUNCTION public.local_ask_demand_count(
   p_latitude double precision, p_longitude double precision, p_radius_m double precision, p_categories text[], p_since timestamptz)
 RETURNS integer LANGUAGE sql STABLE SET search_path = public, extensions, pg_temp AS $$

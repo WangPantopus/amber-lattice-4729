@@ -270,7 +270,8 @@ function cellsWithin(lat, lng, miles) {
  * Privacy-safe verified-home reach around a business location (Wave F → Wave E bridge).
  * - Never returns exact counts (bandVerifiedHomes).
  * - Below K_ANON_MIN (10): tier 'forming', count_floor null, display 'Growing nearby'.
- * - Home-based businesses: radii under 3 mi are dropped and the center is snapped to its geohash-5 cell's middle.
+ * - The center is the middle of the location's geohash-6 cell; for a home-based business radii under 3 mi are dropped
+ *   and the center is the middle of its geohash-5 cell.
  * - One indexed read of NeighborhoodPreview for every radius (the cells of the largest one), summed per radius by
  *   cell-center distance.
  * - Local category demand (open asks in its categories, last 30 days, within max(service radius, 5) mi of the same
@@ -294,7 +295,9 @@ async function localPotentialForBusiness({ latitude, longitude, isHomeBased = fa
     .sort((a, b) => a - b);
   if (homeBased) radii = radii.filter((r) => r >= HOME_BASED_MIN_RADIUS_MILES);
   if (!radii.length) return null;
-  const center = homeBased ? cellCenter(lat, lng, 5) : { latitude: lat, longitude: lng };
+  // Never the exact pin: a storefront is measured from the middle of its geohash-6 cell (so nudging the pin can't
+  // probe single cells), a home-based business from the middle of its geohash-5 cell.
+  const center = cellCenter(lat, lng, homeBased ? 5 : 6);
   const defaultRadius = radii.includes(POTENTIAL_DEFAULT_RADIUS_MILES) ? POTENTIAL_DEFAULT_RADIUS_MILES : radii[0];
   try {
     const cells = cellsWithin(center.latitude, center.longitude, radii[radii.length - 1]);
