@@ -47,6 +47,21 @@ function isSsrRead(req) {
   return req.headers['x-pantopus-ssr'] === '1' || req.viaWebServer === true;
 }
 
+/**
+ * The page view (fire-and-forget): where the reader came from when the app says (?source=, allowlisted; Wave F),
+ * otherwise 'public_page' as before. Never who read it, and never a read by the business's own team.
+ */
+function logPageView(req, businessId) {
+  const { viewSourceOr } = require('../services/businessInsights/sources');
+  const source = viewSourceOr(req.query?.source, 'public_page');
+  const viewerId = req.user?.id || null;
+  (async () => {
+    if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
+    const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });
+    if (error) throw error;
+  })().catch(() => {});
+}
+
 
 // ============ ROUTES ============
 
@@ -245,17 +260,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       });
     }
 
-    if (!isSsrRead(req)) {
-      supabaseAdmin
-        .from('BusinessProfileView')
-        .insert({
-          business_user_id: bizUser.id,
-          viewer_user_id: null,
-          source: 'public_page',
-        })
-        .then(() => {})
-        .catch(() => {});
-    }
+    if (!isSsrRead(req)) logPageView(req, bizUser.id);
 
     const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
     if (req.user) {
@@ -444,17 +449,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
     }
 
     // 9. Log profile view (fire-and-forget, skipped for SSR/crawler renders)
-    if (!isSsrRead(req)) {
-      supabaseAdmin
-        .from('BusinessProfileView')
-        .insert({
-          business_user_id: bizUser.id,
-          viewer_user_id: null, // public, no auth
-          source: 'public_page',
-        })
-        .then(() => {})
-        .catch(() => {});
-    }
+    if (!isSsrRead(req)) logPageView(req, bizUser.id);
 
     // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer); its booking
     // page and live Business Moments (business-discovery-map CONTRACT §11; no Moments signed out).

@@ -1,0 +1,291 @@
+'use strict';
+
+/**
+ * Business Insights v2 (Wave F, spec 4.4 and 4.5): GET /api/businesses/:businessId/insights?period=7d|30d|90d while
+ * business_insights_v2 is on. Off, the route answers its earlier payload unchanged (routes/businesses.js).
+ *
+ * The window. A period is that many calendar days in the business's own time zone (its primary location's, else UTC;
+ * named in the payload as `timezone`), today included so far: from local midnight N−1 days ago until now. `by_day` has
+ * exactly N entries, oldest first, zero-filled, and sums to the window's total. A trend compares the window with the
+ * previous one of equal length (the same stretch N days earlier) and is null when that one counted nothing.
+ *
+ * Lifetime numbers (customers.total, paid_customers, repeat_customers, followers.total, reviews.total_count) are
+ * all-time; everything else is the window's. Money is integer cents and is computed only for staff with finance.view
+ * (F-INV-4): for anyone else `revenue` is null.
+ *
+ * Each section runs on its own with a 1.5 s limit (Promise.allSettled): one that fails or runs out is null in the
+ * payload and logged, and the rest still answer. Payloads are cached 60 s per business, period and money view
+ * (10 s when a section failed); `?refresh=1` recomputes (at most once every 5 s).
+ */
+
+const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { isFeatureEnabled } = require('../featureFlagService');
+const { getUserAccess } = require('../../utils/businessPermissions');
+const { insightsCache } = require('./cache');
+const { viewsSection, funnelSection, trendPct } = require('./funnel');
+const { presenceSection } = require('./presence');
+const { servicesSection } = require('./services');
+const { revenueSection } = require('./revenue');
+const { localPotentialSection } = require('./localPotential');
+
+const FLAG = 'business_insights_v2';
+// Wave E's switch (the Digital Mailbox card's button); off until Wave E ships it.
+const MAIL_CAMPAIGNS_FLAG = 'mail_campaigns';
+const PERIODS = Object.freeze({ '7d': 7, '30d': 30, '90d': 90 });
+const SECTION_TIMEOUT_MS = 1500;
+const CACHE_TTL_MS = 60_000;
+const DEGRADED_TTL_MS = 10_000;
+const REFRESH_MIN_AGE_MS = 5_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether v2 answers for this business (its own switch, or the caller's). */
+async function v2On(businessId, user) {
+  if (await isFeatureEnabled(FLAG, String(businessId))) return true;
+  return Boolean(user?.id) && isFeatureEnabled(FLAG, user.role === undefined ? user.id : { id: user.id, role: user.role });
+}
+
+/** The business's time zone (its primary active location's), or UTC. */
+async function timezoneOf(businessId) {
+  const { data } = await supabaseAdmin.from('BusinessLocation').select('timezone')
+    .eq('business_user_id', businessId).eq('is_active', true).order('is_primary', { ascending: false }).limit(1).maybeSingle();
+  const zone = data?.timezone;
+  return zone && DateTime.local().setZone(zone).isValid ? zone : 'UTC';
+}
+
+/** The window for a period in a time zone (see the file's notes). Pure. */
+function windowFor(period, timezone, now = new Date()) {
+  const days = PERIODS[period] || PERIODS['30d'];
+  const end = DateTime.fromJSDate(now, { zone: timezone });
+  const start = end.startOf('day').minus({ days: days - 1 });
+  const dates = [];
+  for (let i = 0; i < days; i += 1) dates.push(start.plus({ days: i }).toISODate());
+  return {
+    days,
+    timezone,
+    from: start.toUTC().toISO(),
+    to: end.toUTC().toISO(),
+    prevFrom: start.minus({ days }).toUTC().toISO(),
+    prevTo: end.minus({ days }).toUTC().toISO(),
+    dates,
+  };
+}
+
+async function audienceSection(businessId, w) {
+  const { data, error } = await supabaseAdmin.rpc('business_insights_audience', {
+    p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
+  });
+  if (error) throw new Error(error.message);
+  const followersNew = Number(data?.followers_new) || 0;
+  const followersPct = trendPct(followersNew, data?.followers_previous);
+  const r = data?.reviews || {};
+  const reviewCount = Number(r.count) || 0;
+  const reviewsPct = trendPct(reviewCount, r.previous);
+  return {
+    followers: {
+      total: Number(data?.followers_total) || 0,
+      new: followersNew,
+      // Older apps read `trend` as a whole number: it stays one, 0 when there is nothing to compare with.
+      trend: followersPct === null ? 0 : followersPct,
+      trend_pct: followersPct,
+    },
+    reviews: {
+      count: reviewCount,
+      trend: reviewsPct === null ? 0 : reviewsPct,
+      trend_pct: reviewsPct,
+      average_rating: r.average_rating === null || r.average_rating === undefined ? null : Number(r.average_rating),
+      total_count: Number(r.total_count) || 0,
+      unreplied_count: Number(r.unreplied_count) || 0,
+    },
+  };
+}
+
+async function customersSection(businessId, w) {
+  const { data, error } = await supabaseAdmin.rpc('business_insights_customers', {
+    p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
+  });
+  if (error) throw new Error(error.message);
+  const paid = Number(data?.paid_customers) || 0;
+  const repeat = Number(data?.repeat_customers) || 0;
+  const fresh = Number(data?.new_in_period) || 0;
+  return {
+    total: Number(data?.total) || 0,
+    new_in_period: fresh,
+    trend: trendPct(fresh, data?.new_previous),
+    paid_customers: paid,
+    repeat_customers: repeat,
+    // A share of paying customers (all-time), never of all customers.
+    repeat_rate: paid > 0 ? Math.round((repeat / paid) * 100) : null,
+    by_source: { pantopus: Number(data?.pantopus) || 0, own: Number(data?.own) || 0 },
+  };
+}
+
+async function actionQueueSection(businessId) {
+  const { data, error } = await supabaseAdmin.rpc('business_insights_action_queue', { p_business_user_id: businessId });
+  if (error) throw new Error(error.message);
+  const n = (key) => Number(data?.[key]) || 0;
+  return {
+    unread_messages: n('unread_messages'),
+    pending_quotes: n('pending_quotes'),
+    matched_pulse_asks: n('matched_pulse_asks'),
+    unreplied_reviews: n('unreplied_reviews'),
+    live_moments: n('live_moments'),
+  };
+}
+
+/** One section with the time limit: its value, or FAILED (logged). Never rejects. */
+const FAILED = Symbol('failed');
+function timed(name, businessId, run) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${SECTION_TIMEOUT_MS} ms`)), SECTION_TIMEOUT_MS);
+  });
+  return Promise.race([Promise.resolve().then(run), limit]).finally(() => clearTimeout(timer)).catch((err) => {
+    logger.warn('businessInsights.section_failed', { section: name, businessId, error: err.message });
+    throw err;
+  });
+}
+
+/** The cached part of the payload: every section for this business, period and money view. */
+async function computePayload(businessId, period, hasFinance, { freshPotential = false } = {}) {
+  const timezone = await timezoneOf(businessId).catch(() => 'UTC');
+  const w = windowFor(period, timezone);
+  const jobs = {
+    views: () => viewsSection(businessId, w),
+    funnel: () => funnelSection(businessId, w),
+    audience: () => audienceSection(businessId, w),
+    presence: () => presenceSection(businessId, w),
+    services: () => servicesSection(businessId, w),
+    customers: () => customersSection(businessId, w),
+    revenue: hasFinance ? () => revenueSection(businessId, w) : () => null,
+    local_potential: () => localPotentialSection(businessId, { fresh: freshPotential }),
+    action_queue: () => actionQueueSection(businessId),
+  };
+  const names = Object.keys(jobs);
+  const settled = await Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name])));
+  const out = {};
+  const failed = [];
+  names.forEach((name, i) => {
+    if (settled[i].status === 'fulfilled') out[name] = settled[i].value;
+    else {
+      out[name] = null;
+      failed.push(name);
+    }
+  });
+  const views = out.views;
+  return {
+    generated_at: new Date().toISOString(),
+    window: w,
+    failed,
+    views,
+    followers: out.audience ? out.audience.followers : null,
+    reviews: out.audience ? out.audience.reviews : null,
+    funnel: out.funnel ? {
+      map_card_opens: out.funnel.map_card_opens,
+      profile_views: views ? views.total : null,
+      action_taps: out.funnel.action_taps,
+    } : null,
+    presence: out.presence,
+    services: out.services,
+    customers: out.customers,
+    revenue: hasFinance ? out.revenue : null,
+    local_potential: out.local_potential,
+    action_queue: out.action_queue,
+  };
+}
+
+/** What the caller's switches show (per caller, so never cached with the payload). */
+async function capabilitiesFor(user, hasFinance) {
+  const who = user.role === undefined ? user.id : { id: user.id, role: user.role };
+  const on = (flag) => isFeatureEnabled(flag, who).catch(() => false);
+  const { schedulingOn } = require('../scheduling/schedulingShared');
+  const [map, moments, replies, mail] = await Promise.all([
+    on('business_map'), on('business_moments'), on('business_pulse_replies'), on(MAIL_CAMPAIGNS_FLAG),
+  ]);
+  return {
+    can_view_finance: hasFinance,
+    business_map_on: map,
+    business_moments_on: moments,
+    business_pulse_replies_on: replies,
+    public_scheduling_on: Boolean(schedulingOn()),
+    mail_campaigns_on: mail,
+  };
+}
+
+/** The caller's Insights permissions: { insights, finance }, or null when the check couldn't be made. */
+async function accessOf(businessId, userId) {
+  if (!UUID.test(String(businessId || ''))) return { insights: false, finance: false };
+  try {
+    const access = await getUserAccess(businessId, userId);
+    const perms = new Set(access.permissions || []);
+    return { insights: access.hasAccess && perms.has('insights.view'), finance: access.hasAccess && perms.has('finance.view') };
+  } catch (err) {
+    logger.warn('businessInsights.access_unchecked', { businessId, error: err.message });
+    return null;
+  }
+}
+
+/** GET /:businessId/insights (v2). */
+async function respond(req, res) {
+  const { businessId } = req.params;
+  const access = await accessOf(businessId, req.user.id);
+  if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
+  if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
+  const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '30d';
+  const fresh = req.query.refresh === '1';
+  const key = `${String(businessId).toLowerCase()}:${period}:${access.finance ? 'f' : 'o'}`;
+  const [{ value, cached }, capabilities] = await Promise.all([
+    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { freshPotential: fresh }), {
+      fresh, minAgeMs: REFRESH_MIN_AGE_MS, ttlOf: (p) => (p.failed.length ? DEGRADED_TTL_MS : CACHE_TTL_MS),
+    }),
+    capabilitiesFor(req.user, access.finance),
+  ]);
+  const w = value.window;
+  res.set('Cache-Control', 'private, no-store');
+  res.set('X-Insights-Cache', cached ? 'hit' : 'miss');
+  return res.json({
+    period,
+    days: w.days,
+    generated_at: value.generated_at,
+    timezone: w.timezone,
+    window: { from: w.from, to: w.to, previous_from: w.prevFrom, previous_to: w.prevTo },
+    capabilities,
+    views: value.views,
+    followers: value.followers,
+    reviews: value.reviews,
+    funnel: value.funnel,
+    presence: value.presence,
+    services: value.services,
+    customers: value.customers,
+    // Never money without finance.view: the payload computed for this caller has none.
+    revenue: access.finance ? value.revenue : null,
+    local_potential: value.local_potential
+      ? { ...value.local_potential, mail_cta: { ...value.local_potential.mail_cta, available: capabilities.mail_campaigns_on } }
+      : null,
+    action_queue: value.action_queue,
+    unavailable: value.failed,
+  });
+}
+
+/** GET /:businessId/local-potential (insights.view; 5-minute cache). */
+async function respondLocalPotential(req, res) {
+  const { businessId } = req.params;
+  const access = await accessOf(businessId, req.user.id);
+  if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
+  if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
+  const mailOn = await isFeatureEnabled(MAIL_CAMPAIGNS_FLAG, req.user.role === undefined ? req.user.id : { id: req.user.id, role: req.user.role })
+    .catch(() => false);
+  try {
+    const potential = await localPotentialSection(businessId, { mailOn, fresh: req.query.refresh === '1' });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ local_potential: potential });
+  } catch (err) {
+    logger.warn('businessInsights.local_potential_failed', { businessId, error: err.message });
+    return res.status(503).json({ error: "We couldn't load this right now. Please try again.", code: 'UNAVAILABLE' });
+  }
+}
+
+module.exports = {
+  v2On, respond, respondLocalPotential, windowFor, computePayload, FLAG, PERIODS, SECTION_TIMEOUT_MS, _cache: insightsCache,
+};
