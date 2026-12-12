@@ -263,6 +263,16 @@ struct CustomerRow: View {
         return "\(paid) in all"
     }
 
+    /// The way-in badge and "since Dec 2026".
+    @ViewBuilder private var wayInLine: some View {
+        CustomerBadge(broughtBy: customer.broughtBy, wayIn: customer.wayIn, wayText: customer.wayText)
+        if let since = BusinessMoneyFormat.shortMonth(customer.firstMet) {
+            Text("since \(since)")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+    }
+
     private static let tints: [(Color, Color)] = [
         (Theme.Color.primary100, Theme.Color.primary700),
         (Theme.Color.successBg, Theme.Color.successDk),
@@ -302,13 +312,10 @@ struct CustomerRow: View {
                     Text(["\(customer.paidCount) paid", paidTotal, customer.lastText].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                    HStack(spacing: Spacing.s2) {
-                        CustomerBadge(broughtBy: customer.broughtBy, wayIn: customer.wayIn, wayText: customer.wayText)
-                        if let since = BusinessMoneyFormat.shortMonth(customer.firstMet) {
-                            Text("since \(since)")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
+                    // The way in reads whole ("You · the Business Map"): "since" moves under it when both don't fit.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Spacing.s2) { wayInLine }
+                        VStack(alignment: .leading, spacing: Spacing.s1) { wayInLine }
                     }
                     if !customer.tags.isEmpty {
                         HStack(spacing: Spacing.s1) {
