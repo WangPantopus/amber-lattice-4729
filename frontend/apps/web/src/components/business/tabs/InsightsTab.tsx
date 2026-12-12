@@ -534,10 +534,12 @@ function CustomersCard({ data, span, showRevenue, customersHref, statementHref, 
           } />
           <StatRow
             label="Came back"
-            hint="Share of paying customers who paid more than once"
+            hint={c.repeat_rate != null && c.paid_customers > 0
+              ? 'Share of paying customers who paid more than once'
+              : 'No paying customers yet'}
             value={c.repeat_rate != null && c.paid_customers > 0
               ? `${count(c.repeat_customers)} of ${count(c.paid_customers)} · ${c.repeat_rate}%`
-              : 'No paying customers yet'}
+              : '—'}
           />
           {c.by_source && (
             <>
