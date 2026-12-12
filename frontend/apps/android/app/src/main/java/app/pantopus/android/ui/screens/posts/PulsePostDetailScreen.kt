@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
@@ -873,6 +874,7 @@ fun PulsePostDetailLoadedContent(
                                 businessId = businessId,
                                 businessName = row.authorName,
                                 href = attachment.href,
+                                source = BusinessBeaconSource.PulseReply.key,
                             ),
                         )
                     }

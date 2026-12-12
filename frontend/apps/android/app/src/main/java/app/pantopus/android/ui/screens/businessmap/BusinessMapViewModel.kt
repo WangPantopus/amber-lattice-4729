@@ -569,7 +569,9 @@ class BusinessMapViewModel
             val name = card.pin.business.name
             val initials = name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("").uppercase()
             viewModelScope.launch {
-                when (val result = repo.ask(card.pin.business.id, subject = "Quote from $name", catalogItemId = serviceId)) {
+                val asked =
+                    repo.ask(card.pin.business.id, subject = "Quote from $name", catalogItemId = serviceId, source = BusinessBeaconSource.BusinessMap.key)
+                when (val result = asked) {
                     is NetworkResult.Success ->
                         _quoteChats.tryEmit(
                             GigOpenChatEvent(

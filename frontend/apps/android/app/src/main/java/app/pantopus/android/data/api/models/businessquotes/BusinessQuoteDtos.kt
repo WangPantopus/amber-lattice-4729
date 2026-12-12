@@ -320,6 +320,8 @@ data class AskForBusinessQuoteRequest(
     @Json(name = "catalog_item_id") val catalogItemId: String? = null,
     /** Wave F: says this open is "Ask for a quote", so the business's Insights count a quote request. */
     val intent: String? = "quote",
+    /** Wave F: where the person opened it from (allowlisted); their way in if they accept the quote. */
+    val source: String? = null,
 )
 
 /** `POST …/inbox/start` → the chat, and words for its message box. Camel case, as the route has always answered. */

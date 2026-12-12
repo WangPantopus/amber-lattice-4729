@@ -413,6 +413,15 @@ data class BusinessDashboardResponse(
     val profile: BusinessDashboardProfileDto? = null,
     val onboarding: BusinessOnboardingDto? = null,
     val access: BusinessAccessDto? = null,
+    /** Wave F: the business's switches the app's navigation needs before Insights loads; null from an older server. */
+    val features: BusinessDashboardFeaturesDto? = null,
+)
+
+/** `GET /:businessId/dashboard` → `features` (Wave F). */
+@JsonClass(generateAdapter = true)
+data class BusinessDashboardFeaturesDto(
+    /** `business_insights_v2` for this business: the Insights screen, the queue and the Customers row. */
+    @Json(name = "insights_v2") val insightsV2: Boolean = false,
 )
 
 /**
@@ -446,6 +455,8 @@ data class BusinessInsightsReviewsDto(
     val trend: Int? = null,
     @Json(name = "trend_pct") val trendPct: Int? = null,
     @Json(name = "average_rating") val averageRating: Double? = null,
+    /** Wave F: the rating the public page shows (all-time); null with no reviews. */
+    @Json(name = "average_rating_all_time") val averageRatingAllTime: Double? = null,
     @Json(name = "total_count") val totalCount: Int? = null,
     @Json(name = "unreplied_count") val unrepliedCount: Int? = null,
 )
@@ -528,6 +539,10 @@ data class BusinessFollowResponse(
 @JsonClass(generateAdapter = true)
 data class StartBusinessInquiryRequest(
     val subject: String? = null,
+    /** Wave F: `quote` when this open is "Ask for a quote", so Insights counts a quote request. */
+    val intent: String? = null,
+    /** Wave F: where the person opened the chat from (allowlisted); a customer's way in if they accept a quote. */
+    val source: String? = null,
 )
 
 /**

@@ -82,6 +82,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.R
 import app.pantopus.android.data.businesses.BusinessBeaconEvent
 import app.pantopus.android.ui.components.InviteLinks
@@ -233,7 +234,15 @@ fun BusinessMapScreen(
                 report = { id, name -> reporting = id to name },
                 message = { b ->
                     viewModel.tapped(BusinessBeaconEvent.Message)
-                    message(BusinessActionLink(type = "message", id = null, businessId = b.id, businessName = b.name))
+                    message(
+                        BusinessActionLink(
+                            type = "message",
+                            id = null,
+                            businessId = b.id,
+                            businessName = b.name,
+                            source = BusinessBeaconSource.BusinessMap.key,
+                        ),
+                    )
                 },
                 follow = viewModel::follow,
                 openPage = onOpenBusiness,

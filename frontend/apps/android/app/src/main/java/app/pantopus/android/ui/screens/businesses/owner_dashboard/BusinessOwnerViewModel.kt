@@ -423,6 +423,8 @@ class BusinessOwnerViewModel
                         dashboard.profile?.identityVerificationTier,
                     ),
                 access = access,
+                // The dashboard says whether Wave F is on, so its entries draw with the page, not after Insights loads.
+                insightsV2 = dashboard.features?.insightsV2 == true,
             ).let { content -> insights?.let { content.withInsights(it) } ?: content }
         }
 
@@ -431,7 +433,6 @@ class BusinessOwnerViewModel
             if (!insights.isV2) {
                 return copy(
                     insights = legacyTiles(insights),
-                    insightsV2 = false,
                     actionQueue = null,
                     customersSummary = null,
                 )

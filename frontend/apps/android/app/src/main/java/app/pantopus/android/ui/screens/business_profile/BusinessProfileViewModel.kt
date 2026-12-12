@@ -265,7 +265,8 @@ class BusinessProfileViewModel
                     "Inquiry for $name"
                 }
             viewModelScope.launch {
-                when (val result = businesses.startInquiry(businessId, subject)) {
+                // Where the person found the page is their way in, should they become a customer (Wave F).
+                when (val result = businesses.startInquiry(businessId, subject, source = source)) {
                     is NetworkResult.Success -> {
                         _openChatEvents.emit(
                             GigOpenChatEvent(
@@ -295,7 +296,7 @@ class BusinessProfileViewModel
             isStartingInquiry = true
             val name = loaded.content.header.displayName
             viewModelScope.launch {
-                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId)) {
+                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId, source = source)) {
                     is NetworkResult.Success ->
                         _openChatEvents.emit(
                             GigOpenChatEvent(

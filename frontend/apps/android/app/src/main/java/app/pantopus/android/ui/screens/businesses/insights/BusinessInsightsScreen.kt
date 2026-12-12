@@ -521,6 +521,14 @@ private fun ServicesCard(report: InsightsReport) {
                     InsightsReport.count(reviews.count)
                 },
             ) { TrendPill(InsightsTrend.of(reviews.trendPct), report.period) }
+            val allTime = reviews.averageRatingAllTime
+            val totalReviews = reviews.totalCount
+            if (allTime != null && totalReviews != null && totalReviews > 0) {
+                StatLine(
+                    "Rating · all-time",
+                    String.format(java.util.Locale.US, "%.1f", allTime) + "★ from ${InsightsReport.spokenCount(totalReviews, "review", "reviews")}",
+                )
+            }
             reviews.unrepliedCount?.takeIf { it > 0 }?.let {
                 InsightsNote("$it ${if (it == 1) "review is" else "reviews are"} waiting for your reply.")
             }

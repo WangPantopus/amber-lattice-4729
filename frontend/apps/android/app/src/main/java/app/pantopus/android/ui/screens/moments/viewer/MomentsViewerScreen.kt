@@ -136,6 +136,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.api.models.moments.MomentAuthorDto
 import app.pantopus.android.data.api.models.moments.MomentBusinessActionDto
 import app.pantopus.android.data.api.models.moments.MomentDto
@@ -929,6 +930,7 @@ fun MomentsViewerScreen(
                                     businessId = moment.business?.id ?: moment.author.id,
                                     businessName = moment.author.name ?: "this business",
                                     href = action.href,
+                                    source = BusinessBeaconSource.BusinessMoment.key,
                                 ),
                             )
                         },

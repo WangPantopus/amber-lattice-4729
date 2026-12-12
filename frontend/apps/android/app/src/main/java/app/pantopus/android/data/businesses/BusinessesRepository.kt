@@ -115,7 +115,15 @@ open class BusinessesRepository
         open suspend fun startInquiry(
             businessId: String,
             subject: String? = null,
-        ): NetworkResult<StartBusinessInquiryResponse> = safeApiCall { api.startInquiry(businessId, StartBusinessInquiryRequest(subject)) }
+            source: String? = null,
+            asksForQuote: Boolean = false,
+        ): NetworkResult<StartBusinessInquiryResponse> =
+            safeApiCall {
+                api.startInquiry(
+                    businessId,
+                    StartBusinessInquiryRequest(subject, intent = "quote".takeIf { asksForQuote }, source = source),
+                )
+            }
 
         /** Adds the business's primary location (`POST /:businessId/locations`). */
         open suspend fun createLocation(
