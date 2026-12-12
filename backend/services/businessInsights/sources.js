@@ -1,0 +1,56 @@
+'use strict';
+
+/**
+ * The names Wave F's business metrics are counted under (spec 4.1): where a page view came from, and the public
+ * events a business's page, map card and Moments send. Allowlists only: nothing free-form is ever stored.
+ */
+
+// Where a business page view came from (BusinessProfileView.source). A client may say one of these; anything else is
+// stored as the reading route's default. 'public_page' is the default the /api/b page reads have always stored.
+const VIEW_SOURCES = Object.freeze(['business_map', 'business_moment', 'pulse_reply', 'search', 'plan', 'mail_coupon', 'direct_link']);
+const LEGACY_VIEW_SOURCES = Object.freeze(['public_page']);
+
+// How Insights names each source. A view with any other stored source (none, 'public_page', or something an older
+// client sent) is a direct open as far as anyone can tell, and is counted under direct_link.
+const VIEW_SOURCE_LABELS = Object.freeze({
+  business_map: 'Business Map',
+  business_moment: 'Business Moments',
+  pulse_reply: 'Pulse replies',
+  search: 'Search',
+  plan: 'Plans',
+  mail_coupon: 'Digital Mail',
+  direct_link: 'Direct & other',
+});
+
+/** The allowlisted source to store for a page view, or `fallback` when the client sent none we know. */
+function viewSourceOr(raw, fallback) {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return VIEW_SOURCES.includes(value) || LEGACY_VIEW_SOURCES.includes(value) ? value : fallback;
+}
+
+/** The source Insights reports a stored view under. */
+function reportedViewSource(stored) {
+  return Object.prototype.hasOwnProperty.call(VIEW_SOURCE_LABELS, stored) ? stored : 'direct_link';
+}
+
+// POST /:businessId/public-events: what a person did on the business's public surfaces, and where.
+const PUBLIC_EVENTS = Object.freeze(['map_card_open', 'cta_call', 'cta_directions', 'cta_website', 'cta_message', 'cta_quote', 'cta_book']);
+const PUBLIC_EVENT_SOURCES = Object.freeze(['business_map', 'business_page', 'business_moment', 'pulse_reply', 'search', 'mail_coupon']);
+const PUBLIC_EVENT_PREFIX = 'business_public_';
+const CTA_EVENTS = Object.freeze(PUBLIC_EVENTS.filter((e) => e.startsWith('cta_')));
+
+// POST /:businessId/inbox/start `source`: where the person opened the conversation from (a page view's or a tap's).
+const INQUIRY_SOURCES = Object.freeze([...new Set([...VIEW_SOURCES, ...PUBLIC_EVENT_SOURCES])]);
+
+module.exports = {
+  VIEW_SOURCES,
+  LEGACY_VIEW_SOURCES,
+  VIEW_SOURCE_LABELS,
+  viewSourceOr,
+  reportedViewSource,
+  PUBLIC_EVENTS,
+  PUBLIC_EVENT_SOURCES,
+  PUBLIC_EVENT_PREFIX,
+  CTA_EVENTS,
+  INQUIRY_SOURCES,
+};
