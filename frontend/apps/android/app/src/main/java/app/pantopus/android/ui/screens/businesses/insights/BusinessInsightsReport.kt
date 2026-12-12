@@ -119,8 +119,32 @@ class InsightsReport(
 
     val days: List<InsightsDay> = response.views?.byDay.orEmpty().map(::day)
 
-    /** "Days are counted in America/New_York time" (rule 5), when the server names its zone. */
-    val dayCaption: String? = response.timezone?.takeIf { it.isNotBlank() }?.let { "Days are counted in $it time." }
+    /**
+     * "Updated 4 min ago" when the server's answer was computed more than a minute before [nowMillis] (it may serve a
+     * complete answer up to a few minutes old while it recomputes); nothing while it is fresh.
+     */
+    fun updatedLine(nowMillis: Long): String? {
+        val generated = response.generatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return null
+        val age = nowMillis - generated
+        if (age <= FRESH_MS) return null
+        val minutes = (age / MS_PER_MINUTE).coerceAtLeast(1)
+        return if (minutes < MINUTES_PER_HOUR) "Updated $minutes min ago" else "Updated ${minutes / MINUTES_PER_HOUR} h ago"
+    }
+
+    /**
+     * "Days in Eastern Time" (rule 5): named only when the business's zone isn't the reader's (the server counts days
+     * in the business's zone), as the web does. Null when they match or the server names none.
+     */
+    fun dayCaption(
+        device: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        now: java.time.Instant = java.time.Instant.now(),
+    ): String? {
+        val name = response.timezone?.takeIf { it.isNotBlank() } ?: return null
+        val zone = runCatching { java.time.ZoneId.of(name) }.getOrNull() ?: return "Days in $name"
+        if (zone == device || zone.rules.getOffset(now) == device.rules.getOffset(now)) return null
+        val words = runCatching { zone.getDisplayName(java.time.format.TextStyle.FULL, Locale.US) }.getOrNull()
+        return "Days in ${words?.takeIf { it.isNotBlank() } ?: name}"
+    }
 
     val sources: List<InsightsSourceRow> =
         response.views?.bySource.orEmpty()
@@ -317,6 +341,8 @@ class InsightsReport(
         }
 
         private const val ISO_DAY_LENGTH = 10
+        private const val FRESH_MS = 60_000L
+        private const val MS_PER_MINUTE = 60_000L
         private const val MINUTES_PER_HOUR = 60
         private const val HOURS_PER_DAY = 24
     }

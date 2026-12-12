@@ -519,7 +519,10 @@ class BusinessOwnerViewModel
             )
         }
 
-        /** An older server (Wave F off): the tiles exactly as before. */
+        /**
+         * An older server (Wave F off): the same three tiles, without trend pills. Its formula says +100% whenever the
+         * week before had nothing, so its trends are never drawn (Wave F metric rule 4).
+         */
         private fun legacyTiles(insights: BusinessInsightsResponse): List<OwnerInsightTile> {
             return listOf(
                 OwnerInsightTile(
@@ -527,21 +530,18 @@ class BusinessOwnerViewModel
                     icon = PantopusIcon.Eye,
                     value = formatCount(insights.views?.total ?: 0),
                     label = "Views",
-                    delta = trendLabel(insights.views?.trend),
                 ),
                 OwnerInsightTile(
                     id = "followers",
                     icon = PantopusIcon.Users,
                     value = formatCount(insights.followers?.total ?: 0),
                     label = "Followers",
-                    delta = trendLabel(insights.followers?.trend),
                 ),
                 OwnerInsightTile(
                     id = "reviews",
                     icon = PantopusIcon.Star,
                     value = formatCount(insights.reviews?.count ?: 0),
                     label = "Reviews",
-                    delta = trendLabel(insights.reviews?.trend),
                 ),
             )
         }
@@ -614,9 +614,6 @@ class BusinessOwnerViewModel
             val truncated = value / 1_000.0
             return String.format(java.util.Locale.US, "%.1fk", truncated).replace(".0k", "k")
         }
-
-        /** An older server's tiles: only positive trends render a pill, drawn with a fixed up-arrow. */
-        private fun trendLabel(trend: Int?): String? = trend?.takeIf { it > 0 }?.let { "$it%" }
 
         private fun relativeTimestamp(iso: String?): String? {
             if (iso.isNullOrEmpty()) return null

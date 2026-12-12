@@ -241,6 +241,10 @@ private fun InsightsBody(
         LegacyInsights(report)
         return
     }
+    // A served answer older than a minute says so; a fresh one says nothing. Pull down to recompute.
+    report.updatedLine(System.currentTimeMillis())?.let {
+        InsightsNote(it, modifier = Modifier.testTag("businessInsights.updated"))
+    }
     KpiGrid(report)
     if (report.isZeroData) {
         ZeroDataCard(onSharePage = onSharePage, onShareMoment = onShareMoment, onOpenAsks = onOpenAsks)
@@ -252,7 +256,7 @@ private fun InsightsBody(
             QuietUnavailable("Page views", "businessInsights.views.unavailable")
         } else {
             InsightsDailyBars(days = report.days)
-            report.dayCaption?.let { InsightsNote(it) }
+            report.dayCaption()?.let { InsightsNote(it) }
         }
         Spacer(Modifier.height(Spacing.s1))
         Text(

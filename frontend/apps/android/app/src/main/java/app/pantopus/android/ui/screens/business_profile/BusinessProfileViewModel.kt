@@ -114,8 +114,13 @@ class BusinessProfileViewModel
         private val beacons: BusinessBeacons? = null,
     ) : ViewModel() {
         /** Wave F: where this page was opened from; its first read counts one view from there. */
-        private val source: String =
-            BusinessBeaconSource.pageSource(savedStateHandle.get<String>(BUSINESS_PROFILE_SOURCE_KEY))?.key ?: DIRECT_LINK_SOURCE
+        private val openedFrom: String? = BusinessBeaconSource.pageSource(savedStateHandle.get<String>(BUSINESS_PROFILE_SOURCE_KEY))?.key
+
+        /** The page view's source: where it was opened from, else a direct open. */
+        private val source: String = openedFrom ?: DIRECT_LINK_SOURCE
+
+        /** A chat's or quote's way in (Wave F): where the page was opened from, else the business's page itself. */
+        private val inquirySource: String = openedFrom ?: BusinessBeaconSource.BusinessPage.key
 
         /** The page view is counted once, on the first read; reads after it (Back, a refresh) aren't visits. */
         private var viewCounted = false
@@ -266,7 +271,7 @@ class BusinessProfileViewModel
                 }
             viewModelScope.launch {
                 // Where the person found the page is their way in, should they become a customer (Wave F).
-                when (val result = businesses.startInquiry(businessId, subject, source = source)) {
+                when (val result = businesses.startInquiry(businessId, subject, source = inquirySource)) {
                     is NetworkResult.Success -> {
                         _openChatEvents.emit(
                             GigOpenChatEvent(
@@ -296,7 +301,7 @@ class BusinessProfileViewModel
             isStartingInquiry = true
             val name = loaded.content.header.displayName
             viewModelScope.launch {
-                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId, source = source)) {
+                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId, source = inquirySource)) {
                     is NetworkResult.Success ->
                         _openChatEvents.emit(
                             GigOpenChatEvent(
