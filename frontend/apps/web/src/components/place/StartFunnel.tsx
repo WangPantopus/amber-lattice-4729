@@ -78,6 +78,7 @@ import BallotTeaser from '@/components/ballot/BallotTeaser';
 import { ballotTeaserData } from '@/components/ballot/BallotCard';
 import SunCard from '@/components/sky/SunCard';
 import { useMe } from '@/lib/me';
+import { CompareAddressesPanel, LicensedProsBridge, StartGrowthBar } from './StartGrowthExtras';
 import { areaSunData, areaTodayQuery, useHasNoPlace, useKeptArea } from '@/lib/todayArea';
 
 
@@ -1402,6 +1403,14 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
   };
 
   const [continuationError, setContinuationError] = useState('');
+  const [compareOpen, setCompareOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(new URLSearchParams(window.location.search).get('compare')?.trim());
+  });
+  const [initialCompare] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('compare')?.trim() || null;
+  });
   const goBrowse = () => {
     clearPendingPlaces();
     // Launch cut #1 (Beacon): browsing lands on Pulse, not the Beacons feed.
@@ -1530,6 +1539,23 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
                   </button>
                 }
               />
+              {(preview.status === 'ready' || preview.status === 'partial') ? (
+                <>
+                  <StartGrowthBar
+                    preview={preview}
+                    comparing={compareOpen}
+                    onToggleCompare={() => setCompareOpen((v) => !v)}
+                  />
+                  {compareOpen ? (
+                    <CompareAddressesPanel
+                      primaryAddress={addressLabel}
+                      primaryPreview={preview}
+                      initialCompare={initialCompare}
+                      onClose={() => setCompareOpen(false)}
+                    />
+                  ) : null}
+                </>
+              ) : null}
               {side === 'v1' ? (
                 <>
                   {preview.status === 'ready' || preview.status === 'partial' ? (
@@ -1575,6 +1601,9 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
                   stack
                 />
               )}
+              {(preview.status === 'ready' || preview.status === 'partial') ? (
+                <LicensedProsBridge preview={preview} />
+              ) : null}
               <div className="h-4" />
             </div>
             <WallBar onWall={goWall} shareAddress={selected?.label ?? submitted ?? ''} invite={invite} signedIn={liveSession} layout={side} />

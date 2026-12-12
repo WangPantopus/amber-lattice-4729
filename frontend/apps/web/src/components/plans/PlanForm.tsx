@@ -15,6 +15,7 @@ import PlanPublicPlace from './PlanPublicPlace';
 import PlanScheduleFields, { readRepeat, readTimes } from './PlanScheduleFields';
 import PlanBusinessFields, { readBusinessFields } from './PlanBusinessFields';
 import { startPlanFromMoment, useMomentPlanSeed, type MomentPlanSeed } from '@/components/reinvented/plan/WantToCome';
+import { clearPendingPlan, readPendingPlan, type PendingPlanDraft } from './pendingPlan';
 
 const newer: plans.Kind[] = ['food_drinks', 'game_night', 'outdoors', 'something_else'];
 const onlineKinds: plans.Kind[] = [
@@ -35,13 +36,17 @@ export default function PlanForm({
   againId,
   samePeople,
   fromMoment,
+  draftId,
 }: {
   initial?: plans.Detail;
   againId?: string;
   samePeople?: boolean;
   /** Pulse, reinvented "Want to come?" (CONTRACT 6g): the author's own Moment the plan starts from. Unset: today's form. */
   fromMoment?: string;
+  /** Signed-out /plans builder draft id (Track G3). */
+  draftId?: string;
 }) {
+  const [webDraft] = useState<PendingPlanDraft | null>(() => readPendingPlan(draftId));
   const seed = useMomentPlanSeed(fromMoment);
   const again = useQuery({
     queryKey: ['plans', 'again', againId],
@@ -118,13 +123,14 @@ export default function PlanForm({
         </label>
       )}
       <PlanEditor
-        key={hostId || againId || occasion?.key || 'personal'}
+        key={hostId || againId || occasion?.key || webDraft?.id || 'personal'}
         initial={initial}
         business={business}
         again={again.data}
         samePeople={samePeople}
         occasion={hostId ? undefined : occasion}
         fromMoment={seed.data}
+        webDraft={webDraft}
       />
     </>
   );
@@ -137,6 +143,7 @@ function PlanEditor({
   samePeople,
   occasion,
   fromMoment,
+  webDraft,
 }: {
   initial?: plans.Detail;
   business?: plans.BusinessHost;
@@ -144,6 +151,7 @@ function PlanEditor({
   samePeople?: boolean;
   occasion?: plans.Occasion;
   fromMoment?: MomentPlanSeed;
+  webDraft?: PendingPlanDraft | null;
 }) {
   const [initial] = useState(current);
   const defaults = initial ?? again;
@@ -162,15 +170,15 @@ function PlanEditor({
   const datePolls = useFeatureFlag('plans_find_date');
   const repeats = useFeatureFlag('plans_repeat');
   const [kind, setKind] = useState<plans.Kind>(
-    defaults?.kind || occasion?.kind || business?.kinds[0]?.kind || (gameId ? 'watch_party' : 'walk_coffee'),
+    defaults?.kind || occasion?.kind || webDraft?.kind || business?.kinds[0]?.kind || (gameId ? 'watch_party' : 'walk_coffee'),
   );
   const [audience, setAudience] = useState(
-    initial?.audience || (privatePlans && (again?.audience || occasion?.fills.audience)) || 'nearby',
+    initial?.audience || (privatePlans && (again?.audience || occasion?.fills.audience || webDraft?.audience)) || 'nearby',
   );
   const [placeMode, setPlaceMode] = useState<PlaceMode>(
-    initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || 'public',
+    initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),
   );
-  const [offerDates, setOfferDates] = useState(!!initial?.dates);
+  const [offerDates, setOfferDates] = useState(!!initial?.dates || Boolean(webDraft?.offerDates));
   const poll =
     !!initial?.dates ||
     (!initial && audience === 'invited' && kind !== 'playdate' && datePolls && offerDates);
@@ -217,6 +225,7 @@ function PlanEditor({
       return plans.edit(initial!.id, { ...input.changes, gps: fix ?? undefined });
     },
     onSuccess: async (plan) => {
+      if (webDraft?.id) clearPendingPlan(webDraft.id);
       await client.invalidateQueries({ queryKey: ['plans'] });
       router.replace(
         detailPath(plan.id) +
@@ -423,7 +432,7 @@ function PlanEditor({
             className={fieldClass}
             name="title"
             maxLength={80}
-            defaultValue={defaults?.title || fromMoment?.title || occasion?.fills.title}
+            defaultValue={defaults?.title || fromMoment?.title || occasion?.fills.title || webDraft?.title}
             required
           />
         </label>
@@ -435,7 +444,17 @@ function PlanEditor({
         </div>
         <label className={inputLabel}>
           About the plan (optional)
-          <textarea className={fieldClass} name="about" maxLength={500} defaultValue={defaults?.about} />
+          <textarea
+            className={fieldClass}
+            name="about"
+            maxLength={500}
+            defaultValue={
+              defaults?.about
+              || (webDraft?.bringItems?.length
+                ? `Bring list ideas: ${webDraft.bringItems.join(', ')}`
+                : undefined)
+            }
+          />
         </label>
         {!initial && !isBusiness && datePolls && audience === 'invited' && kind !== 'playdate' && (
           <label className="block">
