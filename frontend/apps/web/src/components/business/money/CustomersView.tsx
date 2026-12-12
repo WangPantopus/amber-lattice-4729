@@ -99,7 +99,8 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
   // The server's word on what this member may do here (Wave F), else the workspace's role rule.
   const first = list.data?.pages[0];
   const showMoney = moneyByRole && first?.can_view_finance !== false;
-  const canEditMeta = notesOn && (typeof first?.can_edit_notes === 'boolean' ? first.can_edit_notes : canEditByRole);
+  // Only when the server says so (an older one doesn't: its rows stay read-only), and the role allows it.
+  const canEditMeta = notesOn && canEditByRole && first?.can_edit_notes === true;
   // The tags this business has used (Wave F; over everyone it may see, whatever the filter). A chosen tag nobody has
   // any more (its last person hid, say) is let go.
   const tagsUsed = useMemo(() => (notesOn ? list.data?.pages[0]?.tags_used || [] : []), [list.data, notesOn]);
@@ -309,7 +310,10 @@ function TeamNotes({ businessId, customer, canEdit, onSaved, onGone }: {
   const [note, setNote] = useState(savedNote);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  // Errors on the field they're about (the server's 422 names it), and one for anything else.
   const [error, setError] = useState('');
+  const [noteError, setNoteError] = useState('');
+  const [saveError, setSaveError] = useState('');
   // A fresher answer for this person (their history arrived) replaces what hasn't been edited.
   useEffect(() => { setTags(savedTags); }, [savedTags]);
   useEffect(() => { setNote(savedNote); }, [savedNote]);
@@ -330,6 +334,8 @@ function TeamNotes({ businessId, customer, canEdit, onSaved, onGone }: {
   const save = async () => {
     setSaving(true);
     setError('');
+    setNoteError('');
+    setSaveError('');
     try {
       const trimmed = note.trim();
       const meta = await businessMoney.updateCustomerMeta(businessId, customer.user_id, { tags, private_note: trimmed ? trimmed : null });
@@ -338,7 +344,11 @@ function TeamNotes({ businessId, customer, canEdit, onSaved, onGone }: {
     } catch (e) {
       const err = apiError(e);
       if (err.status === 404) { onGone(); return; }
-      setError(err.message || 'Couldn’t save. Please try again.');
+      const field = (e as { data?: { field?: string } } | null)?.data?.field;
+      const message = err.message || 'Couldn’t save. Please try again.';
+      if (err.status === 422 && field === 'private_note') setNoteError(message);
+      else if (err.status === 422 && field === 'tags') setError(message);
+      else setSaveError(err.status === 403 ? 'Your role on this team can’t change notes.' : message);
     } finally {
       setSaving(false);
     }
@@ -398,20 +408,22 @@ function TeamNotes({ businessId, customer, canEdit, onSaved, onGone }: {
           )}
         </>
       )}
+      {error && <p role="alert" className="mt-1 text-xs text-red-600">{error}</p>}
       <label className="mt-3 block">
         <span className="text-xs font-medium text-app-text-secondary">Private note</span>
         <textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, businessMoney.CUSTOMER_NOTE_MAX_LENGTH))}
           maxLength={businessMoney.CUSTOMER_NOTE_MAX_LENGTH} rows={3} placeholder="e.g. Prefers morning visits"
           aria-describedby="customer-note-count"
           className="mt-1 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text" />
+        {noteError && <span role="alert" className="block text-xs text-red-600">{noteError}</span>}
         <span id="customer-note-count" className="block text-right text-[11px] tabular-nums text-app-text-muted">
           {note.length}/{businessMoney.CUSTOMER_NOTE_MAX_LENGTH}
         </span>
       </label>
-      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+      {saveError && <p role="alert" className="text-xs text-red-600">{saveError}</p>}
       <div className="mt-2 flex justify-end gap-2">
         {dirty && (
-          <button type="button" onClick={() => { setTags(savedTags); setNote(savedNote); setError(''); }}
+          <button type="button" onClick={() => { setTags(savedTags); setNote(savedNote); setError(''); setNoteError(''); setSaveError(''); }}
             className="h-9 rounded-lg px-3 text-sm font-medium text-app-text-secondary hover:bg-app-hover">
             Undo
           </button>

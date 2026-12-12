@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { useCanShareMoment } from '@/components/business/insights/useCanShareMoment';
 import { useBusinessInsights } from '@/components/business/insights/useBusinessInsights';
-import { count, isWaveF, plural, shownTrend } from '@/components/business/insights/insightsFormat';
+import { count, isWaveF, legacyTrend, plural, shownTrend } from '@/components/business/insights/insightsFormat';
 import { KpiSkeleton, KpiTile } from '@/components/business/insights/InsightsParts';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { formatCents } from '@/components/money/money';
@@ -426,7 +426,10 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
   const c = data?.customers;
   const f = data?.funnel;
   const quoteRequests = data?.services?.quote_requests;
-  const rating = business?.review_count ? business.average_rating : null;
+  // The all-time rating, as the public page shows it: the server's all-time pair when it sends it, else the business's.
+  const allTime = data?.reviews?.average_rating_all_time;
+  const reviewTotal = allTime != null ? data?.reviews?.total_count ?? 0 : business?.review_count ?? 0;
+  const rating = allTime != null ? allTime : reviewTotal ? business?.average_rating ?? null : null;
   const actionButton = 'inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm font-medium text-app-text hover:bg-app-hover';
 
   return (
@@ -449,7 +452,7 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy="true"><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /></div>
         ) : (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <KpiTile label="Page views" value={count(data.views?.total)} unavailable={!data.views} sub="Last 7 days" trend={shownTrend(data, data.views?.trend_pct)} period="7d"
+            <KpiTile label="Page views" value={count(data.views?.total)} unavailable={!data.views} sub="Last 7 days" trend={shownTrend(data, legacyTrend(data.views))} period="7d"
               onOpen={() => go(tab('insights'))} openLabel="Open Insights" />
             <KpiTile label="Inquiries & quotes" value={count(f?.action_taps?.total)} unavailable={!f} period="7d"
               trend={shownTrend(data, f?.action_taps?.trend)}
@@ -464,8 +467,8 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
                 onOpen={() => go(tab('money'))} openLabel="Open Money" />
             ) : (
               <KpiTile label="Rating & reviews" period="7d"
-                value={rating != null ? <>{Number(rating).toFixed(1)}<span className="text-amber-500" aria-hidden>★</span><span className="sr-only"> stars</span></> : '—'}
-                sub={business?.review_count ? `${plural(business.review_count, 'review', 'reviews')} all time${data.reviews?.count ? ` · ${count(data.reviews.count)} new this week` : ''}` : 'No reviews yet'}
+                value={rating != null && reviewTotal > 0 ? <>{Number(rating).toFixed(1)}<span className="text-amber-500" aria-hidden>★</span><span className="sr-only"> stars</span></> : '—'}
+                sub={reviewTotal ? `${plural(reviewTotal, 'review', 'reviews')} all time${data.reviews?.count ? ` · ${count(data.reviews.count)} new this week` : ''}` : 'No reviews yet'}
                 onOpen={can('reviews.view') ? () => go(tab('reviews')) : undefined} openLabel="Open Reviews" />
             )}
           </div>

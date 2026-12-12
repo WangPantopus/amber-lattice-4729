@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
-import { count, dayWords, plural } from './insightsFormat';
+import { count, dayWords, plural, zoneCaption } from './insightsFormat';
 
 /**
  * Page views per day (Wave F §5.2): one bar per server calendar day, drawn as the server sent them (zero-filled, oldest
@@ -15,6 +15,8 @@ export default function InsightsDailyChart({ days, periodLabel, timezone }: {
   timezone?: string | null;
 }) {
   const [picked, setPicked] = useState<number | null>(null);
+  // Named only when the business's zone isn't the reader's (the server counts days in the business's zone).
+  const zone = useMemo(() => zoneCaption(timezone), [timezone]);
   const plotRef = useRef<HTMLDivElement>(null);
   const tipId = useId();
   const max = useMemo(() => days.reduce((m, d) => Math.max(m, Number(d.count) || 0), 0), [days]);
@@ -115,7 +117,7 @@ export default function InsightsDailyChart({ days, periodLabel, timezone }: {
           <span>{last ? dayWords(last) : ''}</span>
         </div>
       </div>
-      {timezone && <p className="mt-1 pl-9 text-[11px] text-app-text-muted">Days are counted in {timezone} time.</p>}
+      {zone && <p className="mt-1 pl-9 text-[11px] text-app-text-muted">Days in {zone}</p>}
     </div>
   );
 }

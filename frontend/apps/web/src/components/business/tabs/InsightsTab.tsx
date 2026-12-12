@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import * as api from '@pantopus/api';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Link2, MessageSquareText, RotateCw, Sparkles, Users } from 'lucide-react';
@@ -12,7 +14,7 @@ import { toast } from '@/components/ui/toast-store';
 import { useBusinessInsights } from '../insights/useBusinessInsights';
 import { useCanShareMoment } from '../insights/useCanShareMoment';
 import {
-  PERIODS, count, isWaveF, isZeroData, minutesWords, periodWords, plural, shownTrend, sourceLabel, updatedWords,
+  PERIODS, count, isWaveF, isZeroData, legacyTrend, minutesWords, periodWords, plural, shownTrend, sourceLabel, updatedWords,
 } from '../insights/insightsFormat';
 import {
   CardSkeleton, ChartSkeleton, InsightCard, KpiSkeleton, KpiTile, Pill, SectionUnavailable, ShareBar, StatRow, TrendPill,
@@ -203,7 +205,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
             )}
           </div>
         </section>
-        <LocalPotentialCard potential={data.local_potential} onRetry={onRetry} retrying={retrying} mailOn={caps.mail_campaigns_on === true} />
+        <LocalPotentialCard businessId={businessId} potential={data.local_potential} mailOn={caps.mail_campaigns_on === true} />
         {composer}
       </div>
     );
@@ -219,7 +221,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
       {/* Headline numbers */}
       <div className={`grid grid-cols-2 gap-3 ${showRevenue ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         <KpiTile label="Page views" value={count(views?.total)} sub={capital(span)} unavailable={!views}
-          trend={shownTrend(data, views?.trend_pct)} period={period} />
+          trend={shownTrend(data, legacyTrend(views))} period={period} />
         <KpiTile label="Action taps" value={count(funnel?.action_taps?.total)} unavailable={!funnel}
           sub={`Call, route, message, quote… · ${span}`} trend={shownTrend(data, funnel?.action_taps?.trend)} period={period} />
         <KpiTile label="Customers · all time" value={count(customers?.total)} unavailable={!customers} period={period}
@@ -285,7 +287,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
           go={go} onRetry={onRetry} retrying={retrying} />
 
         {/* 6 · Verified homes nearby */}
-        <LocalPotentialCard potential={data.local_potential} onRetry={onRetry} retrying={retrying} mailOn={caps.mail_campaigns_on === true}
+        <LocalPotentialCard businessId={businessId} potential={data.local_potential} mailOn={caps.mail_campaigns_on === true}
           className="lg:col-span-2" />
       </div>
       {composer}
@@ -590,13 +592,21 @@ function CustomersCard({ data, span, showRevenue, customersHref, statementHref, 
  * Verified homes near the business (F-INV-3): the server's rounded bands only, for each distance it offers. Below ten
  * homes it says "Growing nearby"; a home-based business is read around its general area, never its address.
  */
-function LocalPotentialCard({ potential, onRetry, retrying, mailOn, className = '' }: {
+function LocalPotentialCard({ businessId, potential: inPayload, mailOn, className = '' }: {
+  businessId: string;
   potential: LocalPotential | null | undefined;
-  onRetry: () => void;
-  retrying: boolean;
   mailOn: boolean;
   className?: string;
 }) {
+  // A section that timed out with the rest (null) is read on its own (GET …/local-potential, kept five minutes there).
+  const alone = useQuery({
+    queryKey: ['business-local-potential', businessId],
+    queryFn: () => api.businesses.getLocalPotential(businessId),
+    enabled: inPayload === null,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
+  const potential = inPayload === null ? alone.data ?? null : inPayload;
   const radii = useMemo(() => potential?.radii || [], [potential]);
   const [radius, setRadius] = useState<number | null>(null);
   useEffect(() => {
@@ -613,8 +623,10 @@ function LocalPotentialCard({ potential, onRetry, retrying, mailOn, className = 
     <InsightCard title="Verified homes nearby" eyebrow="Local potential" className={className}>
       {potential === undefined ? (
         <p className="text-sm text-app-text-secondary">Not available yet.</p>
+      ) : !potential && alone.isLoading ? (
+        <div className="h-24 animate-pulse rounded-lg bg-app-surface-sunken" aria-busy="true" aria-label="Loading verified homes nearby" />
       ) : !potential ? (
-        <SectionUnavailable what="verified homes nearby" onRetry={onRetry} retrying={retrying} />
+        <SectionUnavailable what="verified homes nearby" onRetry={() => void alone.refetch()} retrying={alone.isFetching} />
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div>

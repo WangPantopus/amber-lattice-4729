@@ -54,6 +54,7 @@ export default function BusinessDashboardPage() {
     access,
     onboarding,
     foundingOffer,
+    features,
     loading,
     error,
     refresh,
@@ -67,7 +68,7 @@ export default function BusinessDashboardPage() {
   const moneyHub = useMoneyHub(businessId, access.hasAccess);
   const money = moneyHubOn(moneyHub.data);
   // Wave F: Customers straight from the workspace, and the live Overview, while business_insights_v2 is on.
-  const insightsV2 = useInsightsV2(businessId, access);
+  const insightsV2 = useInsightsV2(businessId, access, features?.insights_v2);
   const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on });
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);

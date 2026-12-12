@@ -304,7 +304,8 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const router = useRouter();
   const page = useQuery({
     queryKey: ['businessMap', 'business', marker.username],
-    queryFn: () => api.businesses.getPublicBusinessProfile(marker.username),
+    // The card's content, not a visit to the page (Wave F): never counted as a page view.
+    queryFn: () => api.businesses.getPublicBusinessProfile(marker.username, { countView: false }),
     staleTime: 5 * 60_000,
     // Read again each time the card opens (shown from what was kept meanwhile): a Moment that ended or was muted in the
     // viewer leaves the card when the person comes back to it.

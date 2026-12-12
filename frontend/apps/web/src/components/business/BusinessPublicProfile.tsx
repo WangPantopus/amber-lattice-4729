@@ -112,12 +112,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     retry: false,
   });
 
-  // Where this visit came from (?source=, Wave F): sent with the read that counts the visit, once.
+  // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
+  // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
   const sourceRead = useRef(false);
-  const consumeSource = useCallback(() => {
+  const consumeSource = useCallback((): api.BusinessPageSource | null => {
     if (sourceRead.current) return null;
     sourceRead.current = true;
-    return takePageSource();
+    return takePageSource() || 'direct_link';
   }, []);
 
   const loadBusinessProfile = useCallback(async (background = false) => {
@@ -125,7 +126,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     setError('');
     setLoadFailed(false);
     try {
-      const res = await api.businesses.getPublicBusinessPage(username, { source: consumeSource() });
+      const source = consumeSource();
+      const res = await api.businesses.getPublicBusinessPage(username, source ? { source } : { countView: false });
       setBusiness(res.business);
       setProfile(res.profile);
       setLocations(res.locations || []);
@@ -164,7 +166,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   // for that answer, so the business's own team, or someone blocked, never gets a conversation out of the first page.
   const confirmCanAsk = useCallback(async (): Promise<boolean> => {
     if (askAnswered.current || !api.getAuthToken()) return true;
-    const res = await api.businesses.getPublicBusinessPage(username);
+    const res = await api.businesses.getPublicBusinessPage(username, { countView: false });
     const can = Boolean(res.can_ask_quote ?? res.business?.can_ask_quote);
     askAnswered.current = true;
     setCanAskQuote(can);
@@ -188,7 +190,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   useEffect(() => {
     if (!seededBusinessId || lastLoggedBizId.current === seededBusinessId || api.getAuthToken()) return;
     lastLoggedBizId.current = seededBusinessId;
-    api.businesses.logProfileView(seededBusinessId, consumeSource() || 'public_page').catch(() => {});
+    api.businesses.logProfileView(seededBusinessId, consumeSource() || 'direct_link').catch(() => {});
   }, [seededBusinessId, consumeSource]);
 
   useEffect(() => {
@@ -824,7 +826,8 @@ function CustomPageTab({
     (async () => {
       setLoading(true);
       try {
-        const res = await api.businesses.getPublicBusinessPageBySlug(username, pageSlug);
+        // Another tab of the page already open: not a new visit.
+        const res = await api.businesses.getPublicBusinessPageBySlug(username, pageSlug, { countView: false });
         setBlocks(res.currentPage?.blocks || []);
       } catch {
         setBlocks([]);

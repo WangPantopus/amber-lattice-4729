@@ -254,6 +254,8 @@ export interface BusinessDashboardResponse {
   pages: any[];
   access: { hasAccess: boolean; isOwner: boolean; role_base: string | null };
   onboarding: OnboardingStatus;
+  /** Switches decided for this business (Wave F: insights_v2); absent from older servers. */
+  features?: { insights_v2?: boolean } | null;
 }
 
 // ---- Username Check ----
@@ -723,7 +725,23 @@ export interface BusinessLiveMoment {
   action: BusinessMomentAction | null;
 }
 
-export async function getPublicBusinessProfile(username: string): Promise<{
+/**
+ * How a read of a business's public page counts (Wave F): a real open says where it came from (`source`, allowlisted;
+ * the server counts it as a page view); any other read (a map card's content, a check before "Ask for a quote", another
+ * tab of the same page) says `countView: false` so it's never counted.
+ */
+export interface PublicReadOptions {
+  source?: BusinessPageSource | null;
+  countView?: boolean;
+}
+
+function publicReadParams(options?: PublicReadOptions): Record<string, string> | undefined {
+  if (options?.countView === false) return { count_view: '0' };
+  const source = options?.source && isBusinessPageSource(options.source) ? options.source : null;
+  return source ? { source } : undefined;
+}
+
+export async function getPublicBusinessProfile(username: string, options?: PublicReadOptions): Promise<{
   business: BusinessUser;
   profile: BusinessProfile;
   locations: BusinessLocation[];
@@ -739,7 +757,7 @@ export async function getPublicBusinessProfile(username: string): Promise<{
   /** Its newest live Business Moments this viewer may see, at most two (CONTRACT §11). */
   active_moments?: BusinessLiveMoment[];
 }> {
-  return get(`/api/businesses/public/${username}`);
+  return get(`/api/businesses/public/${username}`, publicReadParams(options));
 }
 
 /**
@@ -1130,7 +1148,7 @@ export async function getMyEndorsements(businessId: string): Promise<{
 /**
  * Get the full public business profile (SEO-friendly route).
  */
-export async function getPublicBusinessPage(username: string, options?: { source?: BusinessPageSource | null }): Promise<{
+export async function getPublicBusinessPage(username: string, options?: PublicReadOptions): Promise<{
   business: BusinessUser & { bio?: string; tagline?: string };
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
@@ -1150,15 +1168,13 @@ export async function getPublicBusinessPage(username: string, options?: { source
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  // Wave F: where the visit came from (the map, a Moment, a Pulse reply, search), counted with the visit.
-  const source = options?.source && isBusinessPageSource(options.source) ? options.source : null;
-  return get(`/api/b/${encodeURIComponent(username)}`, source ? { source } : undefined);
+  return get(`/api/b/${encodeURIComponent(username)}`, publicReadParams(options));
 }
 
 /**
  * Get one published public business page by slug.
  */
-export async function getPublicBusinessPageBySlug(username: string, slug: string): Promise<{
+export async function getPublicBusinessPageBySlug(username: string, slug: string, options?: PublicReadOptions): Promise<{
   business: BusinessUser & { bio?: string; tagline?: string };
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
@@ -1179,7 +1195,7 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   defaultPage: BusinessPage | null;
   currentPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`);
+  return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`, publicReadParams(options));
 }
 
 // ---- Reviews ----
@@ -1434,9 +1450,12 @@ export interface BusinessInsights {
     count: number;
     trend: number;
     trend_pct?: InsightsTrend;
+    /** The window's reviews' average (2 decimals); null with none in the window. */
     average_rating: number | null;
+    /** All-time count, unreplied count and average (the public page's rating); newer servers. */
     total_count?: number;
     unreplied_count?: number;
+    average_rating_all_time?: number | null;
   } | null;
   funnel?: InsightsFunnel | null;
   presence?: InsightsPresence | null;

@@ -43,6 +43,44 @@ export function shownTrend(data: BusinessInsights | null | undefined, trend: Ins
   return typeof trend === 'number' && Number.isFinite(trend) ? Math.round(trend) : null;
 }
 
+/**
+ * The trend of views, followers or reviews: their `trend_pct` when the server sends that key (null → no pill), else
+ * their older whole-number `trend` (kept for shipped apps, 0 when there is nothing to compare).
+ */
+export function legacyTrend(section: { trend?: number | null; trend_pct?: number | null } | null | undefined): InsightsTrend | undefined {
+  if (!section) return undefined;
+  return 'trend_pct' in section ? section.trend_pct ?? null : section.trend;
+}
+
+/** The browser's own time zone, when it says. */
+function browserZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "Central Time" for the zone the server counted its days in, only when it differs from the browser's (a person in
+ * the business's own zone needs no caption). Null otherwise.
+ */
+export function zoneCaption(zone: string | null | undefined): string | null {
+  if (!zone) return null;
+  const here = browserZone();
+  try {
+    const now = new Date();
+    const sameOffset = (z: string) => new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' })
+      .formatToParts(now).find((p) => p.type === 'timeZoneName')?.value;
+    if (here && (here === zone || sameOffset(here) === sameOffset(zone))) return null;
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' })
+      .formatToParts(now).find((p) => p.type === 'timeZoneName')?.value;
+    return name || zone;
+  } catch {
+    return zone;
+  }
+}
+
 /** "Up 24% from the previous 30 days". */
 export function trendWords(trend: number, period: InsightsPeriod | string): string {
   if (trend === 0) return `Same as ${previousWords(period)}`;

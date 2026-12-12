@@ -4,7 +4,6 @@ import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { InsightsPeriod } from '@pantopus/api';
-import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { isWaveF } from './insightsFormat';
 
 /** One cache entry per business and period, shared by Overview (7d) and Insights, so switching back is instant. */
@@ -45,17 +44,20 @@ export function useBusinessInsights(businessId: string, period: InsightsPeriod, 
 }
 
 /**
- * Whether Wave F (business_insights_v2) is on here, as the server decides it: on for the business or for the person.
- * Read from the shared 7-day Insights answer (its Wave F shape), so the workspace's tabs and Overview follow the
- * server; the person's own switch stands in while that answer can't be read. `pending` while neither is known yet.
+ * Whether Wave F (business_insights_v2) is on here, as the server decides it for the business (or the person): the
+ * business's own `features.insights_v2` when its dashboard read says so, else the shared 7-day Insights answer's Wave F
+ * shape (`capabilities`). Never the person's own flag route, which can disagree in a partial rollout. `pending` while
+ * neither is known yet.
  */
-export function useInsightsV2(businessId: string, access: { hasAccess: boolean; isOwner: boolean; permissions: string[] } | null | undefined) {
+export function useInsightsV2(
+  businessId: string,
+  access: { hasAccess: boolean; isOwner: boolean; permissions: string[] } | null | undefined,
+  businessFeature?: boolean | null,
+) {
   const has = access?.hasAccess === true;
   const canInsights = has && (access!.isOwner || access!.permissions.includes('insights.view'));
+  const known = typeof businessFeature === 'boolean';
   const week = useBusinessInsights(businessId, '7d', canInsights);
-  const flag = useFeatureFlagState('business_insights_v2', { enabled: has });
-  const payloadKnown = Boolean(week.data);
-  const on = payloadKnown ? isWaveF(week.data) : flag.enabled;
-  const pending = canInsights ? week.isLoading : has && flag.isLoading;
-  return { on, pending };
+  if (known) return { on: businessFeature as boolean, pending: false };
+  return { on: isWaveF(week.data), pending: canInsights && week.isLoading };
 }
