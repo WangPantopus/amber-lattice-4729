@@ -86,6 +86,11 @@ CREATE INDEX IF NOT EXISTS idx_analytics_event_biz_event_created
 CREATE INDEX IF NOT EXISTS idx_bpv_business_viewed_source
   ON public."BusinessProfileView" (business_user_id, viewed_at) INCLUDE (source);
 
+-- Business Moment Action Chip taps in a window with the Moment each was on, read from the index alone.
+CREATE INDEX IF NOT EXISTS idx_analytics_event_moment_tap
+  ON public."AnalyticsEvent" (user_id, created_at) INCLUDE (properties)
+  WHERE event = 'business_moment_action_tap';
+
 -- The business's Pulse replies in a window.
 CREATE INDEX IF NOT EXISTS idx_post_comment_biz_created
   ON public."PostComment" (user_id, created_at DESC)
@@ -355,7 +360,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- Followers and reviews (the payload's original blocks): new followers and reviews in the window and the previous one,
--- the window's average rating, every review and every review without the business's reply.
+-- the window's average rating, every review and every review without the business's reply, and the account's own
+-- rating (User.average_rating, the one its public page shows).
 CREATE OR REPLACE FUNCTION public.business_insights_audience(
   p_business_user_id uuid, p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
@@ -371,8 +377,44 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
                   'average_rating', round(avg(r.rating) FILTER (WHERE r.created_at >= p_from AND r.created_at < p_to), 2),
                   'total_count', count(*),
                   'unreplied_count', count(*) FILTER (WHERE r.owner_response IS NULL))
-                  FROM "Review" r WHERE r.reviewee_id = p_business_user_id)
+                  FROM "Review" r WHERE r.reviewee_id = p_business_user_id),
+    'account', (SELECT jsonb_build_object('average_rating', u.average_rating, 'review_count', u.review_count)
+                  FROM "User" u WHERE u.id = p_business_user_id)
   );
+$$;
+
+-- Insights revenue's payments: exactly the monthly statement's set (services/businessStatement.js monthPayments: a
+-- status in p_statuses, which the server passes as the statement's CAPTURED list; paid to the business, or for it to
+-- someone else), captured in either window, with only the fields the statement's lineOf reads. Rows are compact arrays
+-- (services/businessStatement.js linePayments names them): [window (1 this one, 0 the previous one), amount_total,
+-- refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, fee_basis, and
+-- metadata's business_card_fee_cents, card_fee_cents, card_fee_by, tip_card_fee_by, tip_card_fee_cents, tax_cents].
+-- The sums are lineOf's, in the server; nothing is priced here.
+CREATE OR REPLACE FUNCTION public.business_insights_payments(
+  p_business_user_id uuid, p_statuses text[], p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
+RETURNS json LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  WITH paid AS (
+    SELECT p.captured_at, p.amount_total, p.refunded_amount, p.amount_platform_fee, p.amount_processing_fee, p.tip_cents,
+           p.payment_status, p.sold_type, p.fee_basis, p.metadata
+      FROM "Payment" p
+     WHERE p.payee_id = p_business_user_id
+       AND p.payment_status = ANY (p_statuses)
+       AND ((p.captured_at >= p_from AND p.captured_at < p_to) OR (p.captured_at >= p_prev_from AND p.captured_at < p_prev_to))
+    UNION ALL
+    SELECT p.captured_at, p.amount_total, p.refunded_amount, p.amount_platform_fee, p.amount_processing_fee, p.tip_cents,
+           p.payment_status, p.sold_type, p.fee_basis, p.metadata
+      FROM "Payment" p
+     WHERE (p.metadata->>'business_user_id') = p_business_user_id::text AND p.payee_id <> p_business_user_id
+       AND p.payment_status = ANY (p_statuses)
+       AND ((p.captured_at >= p_from AND p.captured_at < p_to) OR (p.captured_at >= p_prev_from AND p.captured_at < p_prev_to))
+  )
+  SELECT COALESCE(json_agg(json_build_array(
+           CASE WHEN p.captured_at >= p_from THEN 1 ELSE 0 END,
+           p.amount_total, p.refunded_amount, p.amount_platform_fee, p.amount_processing_fee, p.tip_cents,
+           p.payment_status, p.sold_type, p.fee_basis,
+           p.metadata->'business_card_fee_cents', p.metadata->'card_fee_cents', p.metadata->>'card_fee_by',
+           p.metadata->>'tip_card_fee_by', p.metadata->'tip_card_fee_cents', p.metadata->'tax_cents')), '[]'::json)
+    FROM paid p;
 $$;
 
 -- Verified-home counts of the given geohash-6 cells, for services/place/densityReader.js only (it bands them; a raw
@@ -410,6 +452,7 @@ REVOKE ALL ON FUNCTION public.business_insights_customers(uuid, timestamptz, tim
 REVOKE ALL ON FUNCTION public.business_insights_action_queue(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.business_insights_audience(uuid, timestamptz, timestamptz, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.neighborhood_preview_cell_counts(text[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.business_insights_payments(uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.local_ask_demand_count(double precision, double precision, double precision, text[], timestamptz) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.business_insights_views(uuid, timestamptz, timestamptz, timestamptz, timestamptz, text) TO service_role;
@@ -422,6 +465,7 @@ GRANT EXECUTE ON FUNCTION public.business_insights_customers(uuid, timestamptz, 
 GRANT EXECUTE ON FUNCTION public.business_insights_action_queue(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.business_insights_audience(uuid, timestamptz, timestamptz, timestamptz, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.neighborhood_preview_cell_counts(text[]) TO service_role;
+GRANT EXECUTE ON FUNCTION public.business_insights_payments(uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.local_ask_demand_count(double precision, double precision, double precision, text[], timestamptz) TO service_role;
 
 -- ── 4. The switch (decision F1: on for everyone; the row is the kill switch) ──
