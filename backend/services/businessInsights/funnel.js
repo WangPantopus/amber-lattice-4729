@@ -1,0 +1,139 @@
+'use strict';
+
+/**
+ * Page views and the discovery funnel (Wave F, spec 4.1 and 4.4), and the public events that feed it.
+ *
+ * The funnel's steps are independent counts over the same window, not a nested funnel: a page can be opened without a
+ * map card (a link, a search), so page views may exceed map-card opens. No step-to-step rate is computed.
+ *
+ * Public events (POST /:businessId/public-events) are stored as AnalyticsEvent rows keyed by the business
+ * (user_id = business id), never by the person who acted (F-INV-2): only the event's name and an allowlisted source.
+ */
+
+const { createHash } = require('node:crypto');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const { rpc } = require('./db');
+const {
+  VIEW_SOURCE_LABELS, reportedViewSource, PUBLIC_EVENTS, PUBLIC_EVENT_SOURCES, PUBLIC_EVENT_PREFIX, CTA_EVENTS,
+} = require('./sources');
+const { TtlLru } = require('./cache');
+
+const FUNNEL_EVENTS = Object.freeze(PUBLIC_EVENTS.map((e) => `${PUBLIC_EVENT_PREFIX}${e}`));
+
+/** A percentage change against the previous window, or null when it had nothing to compare with. */
+function trendPct(current, previous) {
+  const prev = Number(previous) || 0;
+  if (prev <= 0) return null;
+  return Math.round(((Number(current) - prev) / prev) * 100);
+}
+
+/** The views section: total, trend, every day of the window (zero-filled), and where people found the page. */
+async function viewsSection(businessId, w) {
+  const { data, error } = await rpc('business_insights_views', {
+    p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo, p_tz: w.timezone,
+  });
+  if (error) throw new Error(error.message);
+  const total = Number(data?.total) || 0;
+  const previous = Number(data?.previous_total) || 0;
+  const byDay = data?.by_day || {};
+  const bySource = new Map();
+  for (const [stored, n] of Object.entries(data?.by_source || {})) {
+    const source = reportedViewSource(stored);
+    bySource.set(source, (bySource.get(source) || 0) + (Number(n) || 0));
+  }
+  const pct = trendPct(total, previous);
+  return {
+    total,
+    // Older apps read `trend` as a whole number: it stays one, 0 when there is nothing to compare with.
+    trend: pct === null ? 0 : pct,
+    trend_pct: pct,
+    by_day: w.dates.map((date) => ({ date, count: Number(byDay[date]) || 0 })),
+    by_source: [...bySource.entries()]
+      .map(([source, count]) => ({ source, label: VIEW_SOURCE_LABELS[source], count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+  };
+}
+
+/** The funnel's event counts: map-card opens and call / directions / website / message / quote / book taps. */
+async function funnelSection(businessId, w) {
+  const { data, error } = await rpc('business_insights_events', {
+    p_business_user_id: businessId, p_events: FUNNEL_EVENTS, p_from: w.from, p_to: w.to, p_prev_from: w.prevFrom, p_prev_to: w.prevTo,
+  });
+  if (error) throw new Error(error.message);
+  const cur = data?.current || {};
+  const prev = data?.previous || {};
+  const n = (counts, event) => Number(counts[`${PUBLIC_EVENT_PREFIX}${event}`]) || 0;
+  const taps = Object.fromEntries(CTA_EVENTS.map((e) => [e.slice(4), n(cur, e)]));
+  const total = CTA_EVENTS.reduce((sum, e) => sum + n(cur, e), 0);
+  const previousTotal = CTA_EVENTS.reduce((sum, e) => sum + n(prev, e), 0);
+  return {
+    map_card_opens: n(cur, 'map_card_open'),
+    action_taps: { total, trend: trendPct(total, previousTotal), ...taps },
+  };
+}
+
+// ── Recording public events ────────────────────────────────────
+
+// The same person tapping the same thing again within this window is one tap. Held in memory only, never stored, and
+// keyed by a hash so not even this process keeps who tapped.
+const DUPLICATE_WINDOW_MS = 10_000;
+const recentTaps = new TtlLru({ max: 20_000, ttlMs: DUPLICATE_WINDOW_MS });
+// Whether a business may be counted (a published business page): asked once a minute per business.
+const countable = new TtlLru({ max: 20_000, ttlMs: 60_000 });
+
+async function isCountableBusiness(businessId) {
+  const hit = countable.get(businessId);
+  if (hit) return hit.value;
+  const [{ data: user, error: userError }, { data: profile, error: profileError }] = await Promise.all([
+    supabaseAdmin.from('User').select('id, account_type').eq('id', businessId).maybeSingle(),
+    supabaseAdmin.from('BusinessProfile').select('is_published').eq('business_user_id', businessId).maybeSingle(),
+  ]);
+  if (userError || profileError) throw new Error((userError || profileError).message);
+  const ok = Boolean(user && user.account_type === 'business' && profile?.is_published === true);
+  countable.set(businessId, ok);
+  return ok;
+}
+
+/**
+ * Counts one public event for a business. Answers why it wasn't counted ('not_published', 'team', 'duplicate') or
+ * 'counted'. Throws only when it couldn't tell (a read failed): nothing is counted then.
+ * @param {{ businessId: string, event: string, source: string, viewerId?: string|null, viewerKey: string }} input
+ */
+async function recordPublicEvent({ businessId, event, source, viewerId = null, viewerKey }) {
+  if (!PUBLIC_EVENTS.includes(event) || !PUBLIC_EVENT_SOURCES.includes(source)) return 'invalid';
+  if (!(await isCountableBusiness(businessId))) return 'not_published';
+  if (viewerId) {
+    // The business's own account and team don't count toward its numbers.
+    if (String(viewerId).toLowerCase() === String(businessId).toLowerCase()) return 'team';
+    const { isBusinessInsider } = require('../businessMoney/shared');
+    if (await isBusinessInsider(businessId, viewerId)) return 'team';
+  }
+  const key = createHash('sha256').update(`${viewerKey}|${businessId}|${event}|${source}`).digest('base64url');
+  if (recentTaps.get(key)) return 'duplicate';
+  recentTaps.set(key, true);
+  const { error } = await supabaseAdmin.from('AnalyticsEvent').insert({
+    event: `${PUBLIC_EVENT_PREFIX}${event}`,
+    user_id: businessId,
+    properties: { source },
+  });
+  if (error) {
+    recentTaps.delete(key);
+    throw new Error(error.message);
+  }
+  return 'counted';
+}
+
+/** True when the same thing (any string; hashed, kept in memory only) was seen within the duplicate window; notes it. */
+function seenRecently(what) {
+  const key = createHash('sha256').update(String(what)).digest('base64url');
+  if (recentTaps.get(key)) return true;
+  recentTaps.set(key, true);
+  return false;
+}
+
+function _resetForTests() {
+  recentTaps.clear();
+  countable.clear();
+}
+
+module.exports = { viewsSection, funnelSection, recordPublicEvent, seenRecently, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };
