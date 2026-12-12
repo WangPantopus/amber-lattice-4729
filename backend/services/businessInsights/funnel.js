@@ -122,9 +122,17 @@ async function recordPublicEvent({ businessId, event, source, viewerId = null, v
   return 'counted';
 }
 
+/** True when the same thing (any string; hashed, kept in memory only) was seen within the duplicate window; notes it. */
+function seenRecently(what) {
+  const key = createHash('sha256').update(String(what)).digest('base64url');
+  if (recentTaps.get(key)) return true;
+  recentTaps.set(key, true);
+  return false;
+}
+
 function _resetForTests() {
   recentTaps.clear();
   countable.clear();
 }
 
-module.exports = { viewsSection, funnelSection, recordPublicEvent, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };
+module.exports = { viewsSection, funnelSection, recordPublicEvent, seenRecently, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };

@@ -909,13 +909,17 @@ router.get('/:businessId/customers', verifyToken, async (req, res) => {
     const acting = await actingFor(req, res, 'insights.view');
     if (!acting) return;
     const filter = ['all', 'pantopus', 'own', 'repeat', 'new'].includes(req.query.filter) ? req.query.filter : 'all';
+    const notesOn = await isFeatureEnabled('business_insights_v2', String(businessId));
     const [list, money, notes] = await Promise.all([
       customers.listCustomers(businessId, { q: req.query.q, filter, cursor: req.query.cursor, limit: req.query.limit,
-        tag: typeof req.query.tag === 'string' ? req.query.tag : null }),
+        tag: notesOn && typeof req.query.tag === 'string' ? req.query.tag : null }),
       seesMoney(acting, businessId),
-      editsNotes(acting, businessId),
+      notesOn ? editsNotes(acting, businessId) : false,
     ]);
-    res.json({ ...(money ? list : { ...list, customers: list.customers.map(customers.rowWithoutMoney) }),
+    let rows = money ? list.customers : list.customers.map(customers.rowWithoutMoney);
+    if (!notesOn) rows = rows.map(customers.rowWithoutNotes);
+    const { tags_used: tagsUsed, ...rest } = list;
+    res.json({ ...rest, customers: rows, ...(notesOn ? { tags_used: tagsUsed } : {}),
       // What this staff member may do here, so the apps show only what the server allows.
       can_view_finance: money, can_edit_notes: notes });
   } catch (err) {
@@ -934,9 +938,11 @@ router.get('/:businessId/customers/:userId/history', verifyToken, async (req, re
     if (!(await customersOn(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     const acting = await actingFor(req, res, 'insights.view');
     if (!acting) return;
-    const [found, money] = await Promise.all([customers.history(businessId, userId), seesMoney(acting, businessId)]);
+    const [found, money, notesOn] = await Promise.all([customers.history(businessId, userId), seesMoney(acting, businessId),
+      isFeatureEnabled('business_insights_v2', String(businessId))]);
     if (!found) return res.status(404).json({ error: 'Customer not found', code: 'NOT_FOUND' });
-    res.json(money ? found : customers.historyWithoutMoney(found));
+    const shown = money ? found : customers.historyWithoutMoney(found);
+    res.json(notesOn ? shown : { ...shown, customer: customers.rowWithoutNotes(shown.customer) });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't load this right now. Please try again.", code: err.code });
     sendError(res, err, 'Failed to load the customer', 'Customer history error');
