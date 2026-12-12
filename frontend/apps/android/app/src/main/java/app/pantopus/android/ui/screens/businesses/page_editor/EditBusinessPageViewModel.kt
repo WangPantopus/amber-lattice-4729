@@ -705,7 +705,8 @@ class EditBusinessPageViewModel
         /** Public payload folds in hours + catalog; a failure is not fatal. */
         private suspend fun fetchPublicPayload(username: String?): BusinessPublicResponse? {
             if (username.isNullOrBlank()) return null
-            return when (val result = businesses.publicBusiness(username)) {
+            // The editor isn't a visit to the page (Wave F: no view counted).
+            return when (val result = businesses.publicBusiness(username, source = null, countsView = false)) {
                 is NetworkResult.Success -> result.data
                 is NetworkResult.Failure -> null
             }

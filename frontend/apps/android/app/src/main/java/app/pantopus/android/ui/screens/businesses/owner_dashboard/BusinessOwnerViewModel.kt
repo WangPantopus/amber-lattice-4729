@@ -25,6 +25,7 @@ import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileContent
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileMapper
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
+import app.pantopus.android.ui.screens.businesses.insights.TrendDirection
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -249,7 +250,8 @@ class BusinessOwnerViewModel
                     async {
                         payload.business.username
                             ?.takeIf { it.isNotEmpty() }
-                            ?.let { (businesses.publicBusiness(it) as? NetworkResult.Success)?.data }
+                            // The owner's own dashboard isn't a visit to the page (Wave F: no view counted).
+                            ?.let { (businesses.publicBusiness(it, source = null, countsView = false) as? NetworkResult.Success)?.data }
                     }
                 val dash = dashboardRead.await()
                 if (dash is NetworkResult.Failure) {
@@ -289,8 +291,9 @@ class BusinessOwnerViewModel
             }
             if (access.allows(BusinessPermission.INSIGHTS_VIEW)) {
                 launch {
-                    val insights = (businesses.insights(businessId) as? NetworkResult.Success)?.data ?: return@launch
-                    updateContent(request) { it.copy(insights = insightTiles(insights)) }
+                    // The "This week" strip is the last 7 days (Wave F); an older server answers the same three keys.
+                    val insights = (businesses.insights(businessId, OWNER_TILES_PERIOD) as? NetworkResult.Success)?.data ?: return@launch
+                    updateContent(request) { it.withInsights(insights) }
                 }
             }
             if (access.allows(BusinessPermission.REVIEWS_VIEW)) {
@@ -407,7 +410,7 @@ class BusinessOwnerViewModel
                 businessId = businessId,
                 isLive = isLive,
                 editedMeta = editedMeta(dashboard.profile?.updatedAt, isLive),
-                insights = insightTiles(insights),
+                insights = emptyList(),
                 profileStrength = profileStrength(dashboard.onboarding, access),
                 reviewsToReplyLabel = if (pending > 0) "$pending to reply" else null,
                 reviews = mappedReviews,
@@ -420,32 +423,125 @@ class BusinessOwnerViewModel
                         dashboard.profile?.identityVerificationTier,
                     ),
                 access = access,
+                // The dashboard says whether Wave F is on, so its entries draw with the page, not after Insights loads.
+                insightsV2 = dashboard.features?.insightsV2 == true,
+            ).let { content -> insights?.let { content.withInsights(it) } ?: content }
+        }
+
+        /** The 7-day answer folded into the dashboard: its tiles, and on a v2 server the queue and Customers line. */
+        private fun BusinessOwnerContent.withInsights(insights: BusinessInsightsResponse): BusinessOwnerContent {
+            if (!insights.isV2) {
+                return copy(
+                    insights = legacyTiles(insights),
+                    actionQueue = null,
+                    customersSummary = null,
+                )
+            }
+            val customers = insights.customers
+            return copy(
+                insights = v2Tiles(insights),
+                insightsV2 = true,
+                actionQueue = insights.actionQueue,
+                customersSummary =
+                    customers?.let {
+                        val people = if (it.total == 1) "person" else "people"
+                        "${formatCount(it.total)} $people all-time · ${formatCount(it.newInPeriod)} new in the last 7 days"
+                    },
             )
         }
 
-        private fun insightTiles(insights: BusinessInsightsResponse?): List<OwnerInsightTile> {
-            if (insights == null) return emptyList()
+        /**
+         * Wave F tiles from `?period=7d`: Views and Actions (action taps) with the server's trend against the 7 days before
+         * (none when that window was empty, down as well as up), and Customers, which is all-time and says so.
+         */
+        private fun v2Tiles(insights: BusinessInsightsResponse): List<OwnerInsightTile> {
+            val views = insights.views
+            val taps = insights.funnel?.actionTaps
+            val customers = insights.customers
+            return listOf(
+                // The honest trend is `trend_pct` on these older blocks (Wave F); `trend` stays a number for old apps.
+                if (views != null) {
+                    v2Tile("views", PantopusIcon.Eye, views.total, "Views", "page views in the last 7 days", views.trendPct)
+                } else {
+                    OwnerInsightTile("views", PantopusIcon.Eye, "–", "Views", spoken = "Views didn't load")
+                },
+                if (taps != null) {
+                    v2Tile("actions", PantopusIcon.Hand, taps.total, "Actions", "action taps in the last 7 days", taps.trend)
+                } else {
+                    OwnerInsightTile("actions", PantopusIcon.Hand, "–", "Actions", spoken = "Action taps didn't load")
+                },
+                if (customers != null) {
+                    OwnerInsightTile(
+                        id = "customers",
+                        icon = PantopusIcon.Users,
+                        value = formatCount(customers.total),
+                        label = "Customers",
+                        note = "All-time · +${formatCount(customers.newInPeriod)} new",
+                        spoken =
+                            "${customers.total} ${if (customers.total == 1) "customer" else "customers"} all-time, " +
+                                "${customers.newInPeriod} new in the last 7 days",
+                    )
+                } else {
+                    OwnerInsightTile("customers", PantopusIcon.Users, "–", "Customers", spoken = "Customers didn't load")
+                },
+            )
+        }
+
+        private fun v2Tile(
+            id: String,
+            icon: PantopusIcon,
+            value: Int,
+            label: String,
+            spokenWhat: String,
+            trend: Int?,
+        ): OwnerInsightTile {
+            val direction =
+                when {
+                    trend == null || trend == 0 -> TrendDirection.Flat
+                    trend > 0 -> TrendDirection.Up
+                    else -> TrendDirection.Down
+                }
+            val spokenTrend =
+                when {
+                    trend == null -> ""
+                    trend > 0 -> ", up $trend% on the 7 days before"
+                    trend < 0 -> ", down ${-trend}% on the 7 days before"
+                    else -> ", level with the 7 days before"
+                }
+            return OwnerInsightTile(
+                id = id,
+                icon = icon,
+                value = formatCount(value),
+                label = label,
+                delta = trend?.let { "${kotlin.math.abs(it)}%" },
+                deltaDirection = direction,
+                spoken = "$value $spokenWhat$spokenTrend",
+            )
+        }
+
+        /**
+         * An older server (Wave F off): the same three tiles, without trend pills. Its formula says +100% whenever the
+         * week before had nothing, so its trends are never drawn (Wave F metric rule 4).
+         */
+        private fun legacyTiles(insights: BusinessInsightsResponse): List<OwnerInsightTile> {
             return listOf(
                 OwnerInsightTile(
                     id = "views",
                     icon = PantopusIcon.Eye,
-                    value = formatCount(insights.views.total),
+                    value = formatCount(insights.views?.total ?: 0),
                     label = "Views",
-                    delta = trendLabel(insights.views.trend),
                 ),
                 OwnerInsightTile(
                     id = "followers",
                     icon = PantopusIcon.Users,
-                    value = formatCount(insights.followers.total),
+                    value = formatCount(insights.followers?.total ?: 0),
                     label = "Followers",
-                    delta = trendLabel(insights.followers.trend),
                 ),
                 OwnerInsightTile(
                     id = "reviews",
                     icon = PantopusIcon.Star,
-                    value = formatCount(insights.reviews.count),
+                    value = formatCount(insights.reviews?.count ?: 0),
                     label = "Reviews",
-                    delta = trendLabel(insights.reviews.trend),
                 ),
             )
         }
@@ -519,9 +615,6 @@ class BusinessOwnerViewModel
             return String.format(java.util.Locale.US, "%.1fk", truncated).replace(".0k", "k")
         }
 
-        /** Only positive trends render a pill — the tile draws a fixed up-arrow. */
-        private fun trendLabel(trend: Int): String? = if (trend > 0) "$trend%" else null
-
         private fun relativeTimestamp(iso: String?): String? {
             if (iso.isNullOrEmpty()) return null
             val instant =
@@ -541,6 +634,9 @@ class BusinessOwnerViewModel
         }
 
         companion object {
+            /** The owner strip's window (Wave F §5.1): the last 7 days. */
+            const val OWNER_TILES_PERIOD = "7d"
+
             /** Pure projection of the status payload (exposed for unit tests). */
             fun foundingOfferFrom(
                 status: FoundingOfferStatusDto,

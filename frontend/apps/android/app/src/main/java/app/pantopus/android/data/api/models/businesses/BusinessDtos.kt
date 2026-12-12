@@ -413,42 +413,86 @@ data class BusinessDashboardResponse(
     val profile: BusinessDashboardProfileDto? = null,
     val onboarding: BusinessOnboardingDto? = null,
     val access: BusinessAccessDto? = null,
+    /** Wave F: the business's switches the app's navigation needs before Insights loads; null from an older server. */
+    val features: BusinessDashboardFeaturesDto? = null,
 )
 
-/** `views` block — total + week-over-week trend percentage. */
+/** `GET /:businessId/dashboard` → `features` (Wave F). */
+@JsonClass(generateAdapter = true)
+data class BusinessDashboardFeaturesDto(
+    /** `business_insights_v2` for this business: the Insights screen, the queue and the Customers row. */
+    @Json(name = "insights_v2") val insightsV2: Boolean = false,
+)
+
+/**
+ * `views` block — total + trend against the previous window of equal length. [trend] stays a whole number for older
+ * apps (0 when there is nothing to compare); a Wave F server adds [trendPct], the honest trend, null when the previous
+ * window counted nothing (no pill then). [byDay] is the server's zero-filled calendar days in its `timezone`, drawn as
+ * given.
+ */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsViewsDto(
     val total: Int = 0,
-    val trend: Int = 0,
+    val trend: Int? = null,
+    @Json(name = "trend_pct") val trendPct: Int? = null,
+    @Json(name = "by_day") val byDay: List<BusinessInsightsDayDto>? = null,
+    @Json(name = "by_source") val bySource: List<BusinessInsightsSourceDto>? = null,
 )
 
-/** `followers` block — running total, new in-period, and trend. */
+/** `followers` block — running total (all-time), new in-period, and trend ([trendPct] on a Wave F server). */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsFollowersDto(
     val total: Int = 0,
     val new: Int = 0,
-    val trend: Int = 0,
+    val trend: Int? = null,
+    @Json(name = "trend_pct") val trendPct: Int? = null,
 )
 
-/** `reviews` block — in-period count, trend, and period average. */
+/** `reviews` block — in-period count, trend, and period average; v2 adds the all-time count and unreplied ones. */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsReviewsDto(
     val count: Int = 0,
-    val trend: Int = 0,
+    val trend: Int? = null,
+    @Json(name = "trend_pct") val trendPct: Int? = null,
     @Json(name = "average_rating") val averageRating: Double? = null,
+    /** Wave F: the rating the public page shows (all-time); null with no reviews. */
+    @Json(name = "average_rating_all_time") val averageRatingAllTime: Double? = null,
+    @Json(name = "total_count") val totalCount: Int? = null,
+    @Json(name = "unreplied_count") val unrepliedCount: Int? = null,
 )
 
 /**
- * `GET /api/businesses/:businessId/insights` response (subset) — drives the
- * owner dashboard's "This week" tiles. Route
- * `backend/routes/businesses.js:3915`.
+ * `GET /api/businesses/:businessId/insights?period=7d|30d|90d` — the owner dashboard's "This week" tiles and, on a
+ * Wave F server (`business_insights_v2` on), the Insights screen. An older server always sends [views], [followers]
+ * and [reviews]; a Wave F server sends `null` for any section that failed or timed out (named in [unavailable]), so
+ * every section is nullable here. [capabilities] marks the v2 shape. Route `backend/routes/businesses.js:4506`
+ * (`backend/services/businessInsights/` on a Wave F server).
  */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsResponse(
-    val views: BusinessInsightsViewsDto = BusinessInsightsViewsDto(),
-    val followers: BusinessInsightsFollowersDto = BusinessInsightsFollowersDto(),
-    val reviews: BusinessInsightsReviewsDto = BusinessInsightsReviewsDto(),
-)
+    val period: String? = null,
+    val days: Int? = null,
+    @Json(name = "generated_at") val generatedAt: String? = null,
+    /** The IANA time zone the days are counted in (the business's own; Wave F). */
+    val timezone: String? = null,
+    val capabilities: BusinessInsightsCapabilitiesDto? = null,
+    val views: BusinessInsightsViewsDto? = null,
+    val followers: BusinessInsightsFollowersDto? = null,
+    val reviews: BusinessInsightsReviewsDto? = null,
+    val funnel: BusinessInsightsFunnelDto? = null,
+    val presence: BusinessInsightsPresenceDto? = null,
+    val services: BusinessInsightsServicesDto? = null,
+    val customers: BusinessInsightsCustomersDto? = null,
+    /** Null whenever the caller lacks `finance.view` (F-INV-4): never shown as $0. */
+    val revenue: BusinessInsightsRevenueDto? = null,
+    @Json(name = "local_potential") val localPotential: BusinessLocalPotentialDto? = null,
+    @Json(name = "action_queue") val actionQueue: BusinessActionQueueDto? = null,
+    /** The sections that failed or timed out this time (each is null above). */
+    val unavailable: List<String>? = null,
+) {
+    /** A Wave F server answered: the sections, the zero-filled days and the honest (nullable) trends apply. */
+    val isV2: Boolean get() = capabilities != null
+}
 
 /**
  * One enriched `Review` row from the owner reviews endpoint. `comment` is the
@@ -495,6 +539,10 @@ data class BusinessFollowResponse(
 @JsonClass(generateAdapter = true)
 data class StartBusinessInquiryRequest(
     val subject: String? = null,
+    /** Wave F: `quote` when this open is "Ask for a quote", so Insights counts a quote request. */
+    val intent: String? = null,
+    /** Wave F: where the person opened the chat from (allowlisted); a customer's way in if they accept a quote. */
+    val source: String? = null,
 )
 
 /**

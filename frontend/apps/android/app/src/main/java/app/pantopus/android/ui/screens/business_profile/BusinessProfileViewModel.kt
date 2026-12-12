@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "TooManyFunctions")
+@file:Suppress("PackageNaming", "TooManyFunctions", "LongParameterList")
 
 package app.pantopus.android.ui.screens.business_profile
 
@@ -15,6 +15,9 @@ import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessBeaconEvent
+import app.pantopus.android.data.businesses.BusinessBeaconSource
+import app.pantopus.android.data.businesses.BusinessBeacons
 import app.pantopus.android.data.businesses.BusinessPagesRepository
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
@@ -54,6 +57,12 @@ const val BUSINESS_PROFILE_PAGE_SLUG_KEY = "pageSlug"
 
 /** "How was your visit?" opened the page (Wave C). */
 const val BUSINESS_PROFILE_REVIEW_KEY = "review"
+
+/** Wave F §4.1: where the page was opened from (`business_map`, `business_moment`, `pulse_reply`, `search`). */
+const val BUSINESS_PROFILE_SOURCE_KEY = "source"
+
+/** A page opened from anywhere else (a link, a notification, a list) counts as a direct open (§4.1 allowlist). */
+private const val DIRECT_LINK_SOURCE = "direct_link"
 
 /**
  * C4 — state of the named custom page the deep link asked for. [None] when
@@ -101,7 +110,21 @@ class BusinessProfileViewModel
         private val bookingFlags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
         /** Who is looking, so their own reviews have nothing to report. */
         private val viewer: AuthRepository? = null,
+        /** Wave F: the page's button taps, counted for the business without saying who tapped. */
+        private val beacons: BusinessBeacons? = null,
     ) : ViewModel() {
+        /** Wave F: where this page was opened from; its first read counts one view from there. */
+        private val openedFrom: String? = BusinessBeaconSource.pageSource(savedStateHandle.get<String>(BUSINESS_PROFILE_SOURCE_KEY))?.key
+
+        /** The page view's source: where it was opened from, else a direct open. */
+        private val source: String = openedFrom ?: DIRECT_LINK_SOURCE
+
+        /** A chat's or quote's way in (Wave F): where the page was opened from, else the business's page itself. */
+        private val inquirySource: String = openedFrom ?: BusinessBeaconSource.BusinessPage.key
+
+        /** The page view is counted once, on the first read; reads after it (Back, a refresh) aren't visits. */
+        private var viewCounted = false
+
         /**
          * The business id. A `/b/:username` link opens with the username, which
          * [loadDetail] resolves to the id.
@@ -221,6 +244,16 @@ class BusinessProfileViewModel
         }
 
         /**
+         * Wave F §4.1: a button on this page was tapped (Call, Directions, Message, Quote, Book). Fire-and-forget; never
+         * for the business's own team, whom the server would drop anyway.
+         */
+        fun tapped(event: BusinessBeaconEvent) {
+            val loaded = _state.value as? BusinessProfileUiState.Loaded ?: return
+            if (loaded.content.viewerOnTeam) return
+            beacons?.send(businessId, event, BusinessBeaconSource.BusinessPage)
+        }
+
+        /**
          * Contact dock — `POST /api/businesses/:id/inbox/start`, then emit a
          * one-shot chat open event. Mirrors RN/web `startBusinessInquiry`.
          */
@@ -237,7 +270,8 @@ class BusinessProfileViewModel
                     "Inquiry for $name"
                 }
             viewModelScope.launch {
-                when (val result = businesses.startInquiry(businessId, subject)) {
+                // Where the person found the page is their way in, should they become a customer (Wave F).
+                when (val result = businesses.startInquiry(businessId, subject, source = inquirySource)) {
                     is NetworkResult.Success -> {
                         _openChatEvents.emit(
                             GigOpenChatEvent(
@@ -267,7 +301,7 @@ class BusinessProfileViewModel
             isStartingInquiry = true
             val name = loaded.content.header.displayName
             viewModelScope.launch {
-                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId)) {
+                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId, source = inquirySource)) {
                     is NetworkResult.Success ->
                         _openChatEvents.emit(
                             GigOpenChatEvent(
@@ -295,7 +329,7 @@ class BusinessProfileViewModel
             val notFound = detail is NetworkResult.Failure && detail.error == NetworkError.NotFound
             if (!notFound || runCatching { UUID.fromString(businessId) }.isSuccess) return detail
             val resolvedId =
-                (businesses.publicBusiness(businessId) as? NetworkResult.Success)
+                (businesses.publicBusiness(businessId, source = null, countsView = false) as? NetworkResult.Success)
                     ?.data
                     ?.business
                     ?.id
@@ -315,7 +349,10 @@ class BusinessProfileViewModel
                         payload.business.username
                             ?.takeIf { it.isNotEmpty() }
                             ?.let { username ->
-                                (businesses.publicBusiness(username) as? NetworkResult.Success)?.data
+                                val counts = !viewCounted
+                                (businesses.publicBusiness(username, source, countsView = counts) as? NetworkResult.Success)
+                                    ?.data
+                                    ?.also { if (counts) viewCounted = true }
                             }
                     page = BusinessProfilePage(payload, publicResponse)
                     publish()
@@ -348,7 +385,7 @@ class BusinessProfileViewModel
                                 payload.business.username
                                     ?.takeIf { it.isNotEmpty() }
                                     ?.let { username ->
-                                        when (val result = businesses.publicBusiness(username)) {
+                                        when (val result = businesses.publicBusiness(username, source = null, countsView = false)) {
                                             is NetworkResult.Success -> result.data
                                             // No public page any more (unpublished) shows as a first read would.
                                             is NetworkResult.Failure -> previous.takeUnless { result.error == NetworkError.NotFound }

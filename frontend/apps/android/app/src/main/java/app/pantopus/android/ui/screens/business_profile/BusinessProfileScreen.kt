@@ -63,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
+import app.pantopus.android.data.businesses.BusinessBeaconEvent
 import app.pantopus.android.ui.components.AvatarWithIdentityRing
 import app.pantopus.android.ui.components.BizBannerHeader
 import app.pantopus.android.ui.components.BizStatusBadge
@@ -227,18 +228,42 @@ fun BusinessProfileScreen(
                         onShare = { onShare(businessShareText(current.content)) },
                         onMore = { viewModel.setShowOverflow(true) },
                         onToggleSavedPlace = { pending?.let(savedPlacesStore::toggle) },
-                        onContact = viewModel::startInquiry,
-                        onBook = onBook,
-                        onCall = { telUri(current.content.phoneNumber)?.let(onOpenWebsite) },
+                        // Wave F §4.1: each customer button counts one tap for the business, fire-and-forget.
+                        onContact = {
+                            viewModel.tapped(BusinessBeaconEvent.Message)
+                            viewModel.startInquiry()
+                        },
+                        onBook = {
+                            viewModel.tapped(BusinessBeaconEvent.Book)
+                            onBook()
+                        },
+                        onCall = {
+                            viewModel.tapped(BusinessBeaconEvent.Call)
+                            telUri(current.content.phoneNumber)?.let(onOpenWebsite)
+                        },
+                        onDirectionsTapped = { viewModel.tapped(BusinessBeaconEvent.Directions) },
                         namedPage = namedPage,
                         onReport = { showReportSheet = true },
                         onRetryReviews = viewModel::retryReviews,
                         onDockHeightChanged = { dockHeightPx = it },
                         upcomingPlans = upcomingPlans,
                         onOpenPlan = onOpenPlan,
-                        onAskForQuote = viewModel::askForQuote.takeIf { current.content.canAskForQuote },
-                        onBookService = onBookService,
-                        onBookTimes = current.content.bookingPageSlug?.let { slug -> { onBookTimes(slug) } },
+                        onAskForQuote =
+                            { serviceId: String? ->
+                                viewModel.tapped(BusinessBeaconEvent.Quote)
+                                viewModel.askForQuote(serviceId)
+                            }.takeIf { current.content.canAskForQuote },
+                        onBookService = {
+                            viewModel.tapped(BusinessBeaconEvent.Book)
+                            onBookService(it)
+                        },
+                        onBookTimes =
+                            current.content.bookingPageSlug?.let { slug ->
+                                {
+                                    viewModel.tapped(BusinessBeaconEvent.Book)
+                                    onBookTimes(slug)
+                                }
+                            },
                         onWriteReview = reviewCheck?.eligible?.firstOrNull()?.let { about -> { review.open(about) } },
                         onReportReview = { reportedReview = it },
                         ownReviewId = reviewCheck?.myReview?.id,
@@ -408,6 +433,8 @@ internal fun BusinessProfileLoadedFrame(
     onReportReview: ((reviewId: String) -> Unit)? = null,
     // The viewer's own review has nothing to report.
     ownReviewId: String? = null,
+    // Wave F: the service area's Directions was tapped (it opens Maps itself); the owner preview counts nothing.
+    onDirectionsTapped: () -> Unit = {},
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -451,6 +478,7 @@ internal fun BusinessProfileLoadedFrame(
                     onWriteReview = onWriteReview,
                     onReportReview = onReportReview,
                     ownReviewId = ownReviewId,
+                    onDirectionsTapped = onDirectionsTapped,
                 )
             }
         }
@@ -509,6 +537,7 @@ private fun Sections(
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
     ownReviewId: String? = null,
+    onDirectionsTapped: () -> Unit = {},
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -593,7 +622,7 @@ private fun Sections(
     SectionHeader(title = "Service area")
     val area = content.serviceArea
     if (area != null) {
-        ServiceAreaCard(area = area)
+        ServiceAreaCard(area = area, onDirectionsTapped = onDirectionsTapped)
     } else {
         EmptyBlock(
             icon = PantopusIcon.MapPin,
@@ -837,7 +866,10 @@ private fun JustOpenedNote(
 }
 
 @Composable
-private fun ServiceAreaCard(area: BusinessServiceArea) {
+private fun ServiceAreaCard(
+    area: BusinessServiceArea,
+    onDirectionsTapped: () -> Unit = {},
+) {
     Column(
         modifier =
             Modifier
@@ -898,6 +930,7 @@ private fun ServiceAreaCard(area: BusinessServiceArea) {
                             .clip(RoundedCornerShape(Radii.md))
                             .background(PantopusColors.businessBg)
                             .clickable(role = Role.Button, onClickLabel = "Open Maps") {
+                                onDirectionsTapped()
                                 runCatching { uriHandler.openUri(directionsUrl) }
                             }
                             .padding(horizontal = 11.dp, vertical = 7.dp)

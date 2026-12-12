@@ -140,6 +140,7 @@ import app.pantopus.android.data.api.models.moments.MomentAuthorDto
 import app.pantopus.android.data.api.models.moments.MomentBusinessActionDto
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentViewerDto
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.moments.MomentGallerySaver
 import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.ToastController
@@ -929,6 +930,7 @@ fun MomentsViewerScreen(
                                     businessId = moment.business?.id ?: moment.author.id,
                                     businessName = moment.author.name ?: "this business",
                                     href = action.href,
+                                    source = BusinessBeaconSource.BusinessMoment.key,
                                 ),
                             )
                         },

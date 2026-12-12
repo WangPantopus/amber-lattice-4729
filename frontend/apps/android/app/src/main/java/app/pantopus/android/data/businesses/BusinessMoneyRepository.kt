@@ -1,6 +1,8 @@
 package app.pantopus.android.data.businesses
 
 import app.pantopus.android.data.api.models.businesses.BusinessCustomerHistoryResponse
+import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaRequest
+import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCustomersResponse
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentResponse
@@ -88,15 +90,25 @@ open class BusinessMoneyRepository
                 withContext(Dispatchers.IO) { body.use { it.string() } }
             }
 
-        /** `GET /{id}/customers`. */
+        /** `GET /{id}/customers`; [tag] narrows to one of the business's own tags (Wave F). */
         open suspend fun customers(
             businessId: String,
             query: String?,
             filter: String,
             cursor: String?,
             limit: Int,
+            tag: String? = null,
         ): NetworkResult<BusinessCustomersResponse> =
-            safeApiCall { api.customers(businessId, q = query?.ifBlank { null }, filter = filter, cursor = cursor, limit = limit) }
+            safeApiCall {
+                api.customers(businessId, q = query?.ifBlank { null }, filter = filter, cursor = cursor, limit = limit, tag = tag)
+            }
+
+        /** `PATCH /{id}/customers/{userId}/meta` (Wave F) — the team's private tags and service note. Logs nothing. */
+        open suspend fun updateCustomerMeta(
+            businessId: String,
+            userId: String,
+            request: BusinessCustomerMetaRequest,
+        ): NetworkResult<BusinessCustomerMetaResponse> = safeApiCall { api.updateCustomerMeta(businessId, userId, request) }
 
         /** `GET /{id}/customers/{userId}/history`. */
         open suspend fun customerHistory(

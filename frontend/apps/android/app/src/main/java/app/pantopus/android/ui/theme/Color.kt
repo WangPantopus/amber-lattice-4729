@@ -107,6 +107,12 @@ object PantopusColors {
     val businessOnDark = Color(0xFFA78BFA)
     val businessBgDark = Color(0xFF221833)
 
+    /** A rise ("↑ 24%") on a dark theme: the success green lifted to read on `appSurfaceDark` (Business Insights). */
+    val successOnDark = Color(0xFF4ADE80)
+
+    /** A fall ("↓ 12%") on a dark theme: the error red lifted to read on `appSurfaceDark` (Business Insights). */
+    val errorOnDark = Color(0xFFF87171)
+
     /**
      * Warm-amber identity pillar — `#B45309`. The "porch tone" accent for
      * support-train and other warm-tinted wizards (A12.11). Tailwind

@@ -3,6 +3,8 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.businesses.BusinessCustomerHistoryResponse
+import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaRequest
+import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCustomersResponse
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentResponse
@@ -103,7 +105,10 @@ interface BusinessMoneyApi {
         @Query("month") month: String,
     ): ResponseBody
 
-    /** `GET api/businesses/{businessId}/customers` — route `businessMoney.js:942`. insights.view. */
+    /**
+     * `GET api/businesses/{businessId}/customers` — route `businessMoney.js:880`. insights.view (Wave F: with
+     * `business_insights_v2` or `business_statement` on). `tag` narrows to one of the business's own tags (Wave F).
+     */
     @Headers("Cache-Control: no-store")
     @GET("api/businesses/{businessId}/customers")
     suspend fun customers(
@@ -112,9 +117,21 @@ interface BusinessMoneyApi {
         @Query("filter") filter: String? = null,
         @Query("cursor") cursor: String? = null,
         @Query("limit") limit: Int? = null,
+        @Query("tag") tag: String? = null,
     ): BusinessCustomersResponse
 
-    /** `GET api/businesses/{businessId}/customers/{userId}/history` — route `businessMoney.js:956`. finance.view. */
+    /**
+     * `PATCH api/businesses/{businessId}/customers/{userId}/meta` — Wave F private tags and service note (§4.2).
+     * insights.view and (inbox.reply, or owner/admin); 404 once the person hid or a block exists.
+     */
+    @PATCH("api/businesses/{businessId}/customers/{userId}/meta")
+    suspend fun updateCustomerMeta(
+        @Path("businessId") businessId: String,
+        @Path("userId") userId: String,
+        @Body request: BusinessCustomerMetaRequest,
+    ): BusinessCustomerMetaResponse
+
+    /** `GET api/businesses/{businessId}/customers/{userId}/history` — route `businessMoney.js:894`. Amounts need finance.view. */
     @Headers("Cache-Control: no-store")
     @GET("api/businesses/{businessId}/customers/{userId}/history")
     suspend fun customerHistory(

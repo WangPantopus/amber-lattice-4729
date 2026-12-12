@@ -68,6 +68,8 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheet
+import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetViewModel
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -86,6 +88,10 @@ private const val LOCK_NOTE =
 /**
  * People you know (board M3): search, the chips with their counts, the list and its privacy note. A row opens the
  * person's history; a paid row there opens the payment; "Send invoice" opens the send sheet with them picked.
+ *
+ * Wave F §5.3 — the CRM: quick tag chips, tags and a repeat badge on each row, the team's private tags and note in the
+ * history sheet, quotes in the timeline, and Message / Send quote / Send invoice by permission. Dollar figures show
+ * only when the server sends them (`finance.view`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,6 +99,12 @@ fun BusinessCustomersScreen(
     canOpenPayouts: Boolean,
     onBack: () -> Unit,
     onOpenPayouts: () -> Unit,
+    /** Wave F: may edit tags and the note (insights.view and inbox.reply, or owner/admin); the server may say otherwise. */
+    canEditMeta: Boolean = false,
+    /** Wave F: may write to a customer as the business ("Message"). */
+    canMessage: Boolean = false,
+    /** Wave F: opens a chat room as the business: (`roomId`, first name). */
+    onOpenChat: (String, String) -> Unit = { _, _ -> },
     viewModel: BusinessCustomersViewModel = hiltViewModel(),
     sendViewModel: SendMoneyViewModel = hiltViewModel(),
     paymentViewModel: BusinessPaymentDetailViewModel = hiltViewModel(),
@@ -102,14 +114,26 @@ fun BusinessCustomersScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val hub by viewModel.hub.collectAsStateWithLifecycle()
+    val tag by viewModel.tag.collectAsStateWithLifecycle()
+    val serverCanEdit by viewModel.serverCanEditMeta.collectAsStateWithLifecycle()
+    val metaSave by viewModel.metaSave.collectAsStateWithLifecycle()
+    val mayEditMeta = serverCanEdit ?: canEditMeta
     val toast = remember { ToastController() }
     var showSend by remember { mutableStateOf(false) }
+    var quoteFor by remember { mutableStateOf<BusinessCustomerDto?>(null) }
 
     LaunchedEffect(Unit) { viewModel.load() }
     LaunchedEffect(Unit) {
         sendViewModel.sent.collect {
             toast.success(it)
             viewModel.refresh()
+        }
+    }
+    LaunchedEffect(Unit) { viewModel.notices.collect { toast.info(it) } }
+    LaunchedEffect(Unit) {
+        viewModel.chats.collect { (roomId, name) ->
+            viewModel.closeHistory()
+            onOpenChat(roomId, name)
         }
     }
 
@@ -153,6 +177,43 @@ fun BusinessCustomersScreen(
                         }
                     }
                 }
+                // Wave F: the business's own tags, once it has used some (or while one is picked).
+                val tagsUsed = (state as? BusinessCustomersUiState.Loaded)?.tagsUsed.orEmpty()
+                if (tagsUsed.isNotEmpty() || tag != null) {
+                    item("tagChips") {
+                        Row(
+                            modifier =
+                                Modifier.fillMaxWidth().horizontalScroll(
+                                    rememberScrollState(),
+                                ).testTag("businessCustomers.tagChips"),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PantopusIconImage(
+                                icon = PantopusIcon.Tag,
+                                contentDescription = "Tags",
+                                size = 16.dp,
+                                tint = PantopusColors.appTextSecondary,
+                            )
+                            // The picked tag stays a chip even when no one on this page carries it any more.
+                            val picked = tag
+                            val shown =
+                                if (picked != null && tagsUsed.none { it.equals(picked, ignoreCase = true) }) {
+                                    listOf(picked) + tagsUsed
+                                } else {
+                                    tagsUsed
+                                }
+                            shown.forEach { name ->
+                                FilterChip(
+                                    label = name,
+                                    selected = name.equals(tag, ignoreCase = true),
+                                    tag = "businessCustomers.tagChip.$name",
+                                    onClick = { viewModel.setTag(name) },
+                                )
+                            }
+                        }
+                    }
+                }
                 customerItems(
                     state = state,
                     query = query,
@@ -183,6 +244,7 @@ fun BusinessCustomersScreen(
 
     if (history != CustomerHistoryState.Hidden) {
         ModalBottomSheet(
+            modifier = Modifier.sheetKeyboardRules(),
             onDismissRequest = viewModel::closeHistory,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = PantopusColors.appBg,
@@ -190,6 +252,21 @@ fun BusinessCustomersScreen(
             HistorySheet(
                 state = history,
                 canSend = hub?.canManage == true,
+                canEditMeta = mayEditMeta,
+                metaSave = metaSave,
+                onSaveMeta = viewModel::saveMeta,
+                onMessage = viewModel::message.takeIf { canMessage },
+                onSendQuote =
+                    (
+                        { customer: BusinessCustomerDto ->
+                            viewModel.closeHistory()
+                            quoteFor = customer
+                        }
+                    ).takeIf { hub?.canQuote == true },
+                onOpenChat = { roomId, name ->
+                    viewModel.closeHistory()
+                    onOpenChat(roomId, name)
+                },
                 onRetry = viewModel::retryHistory,
                 onOpenPayment = paymentViewModel::open,
                 onSendInvoice = { customer ->
@@ -225,6 +302,31 @@ fun BusinessCustomersScreen(
                 },
                 onDismiss = { showSend = false },
                 onCopied = { toast.info("Link copied.") },
+            )
+        }
+    }
+    quoteFor?.let { customer ->
+        val sheet: QuoteSheetViewModel = hiltViewModel(key = "customersQuoteSheet")
+        LaunchedEffect(customer.userId) { sheet.open(viewModel.business, customer.userId, customer.firstName ?: "Customer", change = null) }
+        ModalBottomSheet(
+            modifier = Modifier.sheetKeyboardRules(),
+            onDismissRequest = { quoteFor = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = PantopusColors.appBg,
+        ) {
+            QuoteSheet(
+                viewModel = sheet,
+                taxOffered = hub?.switches?.invoiceTips == true,
+                canOpenPayouts = canOpenPayouts,
+                onOpenPayouts = {
+                    quoteFor = null
+                    onOpenPayouts()
+                },
+                onSent = {
+                    quoteFor = null
+                    toast.success("Quote sent.")
+                    viewModel.refresh()
+                },
             )
         }
     }
@@ -425,9 +527,22 @@ private fun CustomerRow(
     ) {
         Initial(name)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            Text(name, color = PantopusColors.appText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                Text(
+                    name,
+                    color = PantopusColors.appText,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                // Wave F: a repeat customer's badge.
+                if (customer.paidCount >= 2) {
+                    StatusChip(text = "${customer.paidCount} visits", variant = StatusChipVariant.Success)
+                }
+            }
             Text(
-                listOfNotNull("${customer.paidCount} paid", customer.lastText).joinToString(" · "),
+                // The dollar total only when the server sends it (finance.view); everyone else sees the count.
+                listOfNotNull("${customer.paidCount} paid", customer.paidText, customer.lastText).joinToString(" · "),
                 color = PantopusColors.appTextSecondary,
                 fontSize = 14.sp,
             )
@@ -437,6 +552,7 @@ private fun CustomerRow(
                     Text("since $it", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
                 }
             }
+            customer.tags?.takeIf { it.isNotEmpty() }?.let { TagPills(it, onRemove = null, max = 3) }
         }
     }
 }
@@ -447,6 +563,12 @@ private fun CustomerRow(
 private fun HistorySheet(
     state: CustomerHistoryState,
     canSend: Boolean,
+    canEditMeta: Boolean,
+    metaSave: CustomerMetaSave,
+    onSaveMeta: (BusinessCustomerDto, List<String>, String) -> Unit,
+    onMessage: ((BusinessCustomerDto) -> Unit)?,
+    onSendQuote: ((BusinessCustomerDto) -> Unit)?,
+    onOpenChat: (String, String) -> Unit,
     onRetry: () -> Unit,
     onOpenPayment: (String) -> Unit,
     onSendInvoice: (BusinessCustomerDto) -> Unit,
@@ -468,27 +590,19 @@ private fun HistorySheet(
                 .testTag("businessCustomers.history"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-            Initial(customer.firstName ?: "Customer")
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                Text(customer.firstName ?: "Customer", color = PantopusColors.appText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    listOfNotNull(
-                        "${customer.paidCount} paid",
-                        customer.paidText,
-                        MoneyText.sinceLabel(customer.firstMet)?.let { "since $it" },
-                    ).joinToString(" · "),
-                    color = PantopusColors.appTextSecondary,
-                    fontSize = 13.sp,
-                )
-                WayBadge(customer)
-            }
-        }
-        if (canSend && customer.canInvoice) {
-            PrimaryButton(
-                title = "Send invoice",
-                onClick = { onSendInvoice(customer) },
-                modifier = Modifier.fillMaxWidth().testTag("businessCustomers.history.sendInvoice"),
+        HistoryHeader(customer)
+        // Wave F: Message, Send quote and Send invoice, each only for someone who may.
+        HistoryActions(
+            onMessage = onMessage?.let { { it(customer) } },
+            onSendQuote = onSendQuote?.let { { it(customer) } },
+            onSendInvoice = { onSendInvoice(customer) }.takeIf { canSend && customer.canInvoice },
+        )
+        if (state is CustomerHistoryState.Loaded) {
+            CustomerMetaSection(
+                customer = customer,
+                canEdit = canEditMeta,
+                save = metaSave,
+                onSave = { tags, note -> onSaveMeta(customer, tags, note) },
             )
         }
         MoneySectionHeader(title = "History")
@@ -503,13 +617,11 @@ private fun HistorySheet(
                 if (state.history.history.isEmpty()) {
                     Text("Nothing yet.", color = PantopusColors.appTextSecondary, fontSize = 14.sp)
                 } else {
-                    MoneyCard {
-                        state.history.history.forEachIndexed { index, item ->
-                            if (index > 0) HorizontalDivider(color = PantopusColors.appBorderSubtle)
-                            val paymentId = item.paymentId?.takeIf { item.status in OPENABLE }
-                            HistoryRow(item, onOpen = paymentId?.let { id -> { onOpenPayment(id) } })
-                        }
-                    }
+                    HistoryTimeline(
+                        items = state.history.history,
+                        onOpenChat = { room -> onOpenChat(room, customer.firstName ?: "Customer") },
+                        onOpenPayment = onOpenPayment,
+                    )
                 }
             CustomerHistoryState.Hidden -> Unit
         }
@@ -519,10 +631,115 @@ private fun HistorySheet(
 
 private val OPENABLE = setOf("paid", "refunded")
 
+/** The person at the top of the sheet: their initial, first name, what they paid (money only with finance) and way in. */
+@Composable
+private fun HistoryHeader(customer: BusinessCustomerDto) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        Initial(customer.firstName ?: "Customer")
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text(customer.firstName ?: "Customer", color = PantopusColors.appText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                listOfNotNull(
+                    "${customer.paidCount} paid",
+                    customer.paidText,
+                    MoneyText.sinceLabel(customer.firstMet)?.let { "since $it" },
+                ).joinToString(" · "),
+                color = PantopusColors.appTextSecondary,
+                fontSize = 13.sp,
+            )
+            WayBadge(customer)
+        }
+    }
+}
+
+/** Wave F: Message and Send quote side by side, Send invoice under them; each only when given. */
+@Composable
+private fun HistoryActions(
+    onMessage: (() -> Unit)?,
+    onSendQuote: (() -> Unit)?,
+    onSendInvoice: (() -> Unit)?,
+) {
+    if (onMessage != null || onSendQuote != null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
+            onMessage?.let {
+                SheetAction("Message", PantopusIcon.MessageCircle, it, "businessCustomers.history.message", Modifier.weight(1f))
+            }
+            onSendQuote?.let {
+                SheetAction("Send quote", PantopusIcon.FileText, it, "businessCustomers.history.sendQuote", Modifier.weight(1f))
+            }
+        }
+    }
+    if (onSendInvoice != null) {
+        PrimaryButton(
+            title = "Send invoice",
+            onClick = onSendInvoice,
+            modifier = Modifier.fillMaxWidth().testTag("businessCustomers.history.sendInvoice"),
+        )
+    }
+}
+
+/** The dealings, newest first: a quote opens its chat (Wave F), a paid row its payment for someone who sees money. */
+@Composable
+private fun HistoryTimeline(
+    items: List<BusinessCustomerHistoryItemDto>,
+    onOpenChat: (String) -> Unit,
+    onOpenPayment: (String) -> Unit,
+) {
+    MoneyCard {
+        items.forEachIndexed { index, item ->
+            if (index > 0) HorizontalDivider(color = PantopusColors.appBorderSubtle)
+            // A payment opens only for someone who sees money: the server leaves amounts out otherwise.
+            val paymentId =
+                item.paymentId?.takeIf {
+                    item.status in OPENABLE && (item.amountCents != null || item.amountText != null)
+                }
+            val room = item.chatRoomId?.takeIf { item.kind == "quote" && it.isNotBlank() }
+            val open: (() -> Unit)? =
+                when {
+                    room != null -> {
+                        { onOpenChat(room) }
+                    }
+                    paymentId != null -> {
+                        { onOpenPayment(paymentId) }
+                    }
+                    else -> null
+                }
+            HistoryRow(item, onOpen = open, openLabel = if (room != null) "Open the chat" else "Open payment")
+        }
+    }
+}
+
+/** An outlined action in the history sheet (Message, Send quote). */
+@Composable
+private fun SheetAction(
+    title: String,
+    icon: PantopusIcon,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(Radii.lg))
+                .border(1.dp, PantopusColors.business, RoundedCornerShape(Radii.lg))
+                .clickable(onClick = onClick)
+                .padding(horizontal = Spacing.s3, vertical = 10.dp)
+                .testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PantopusIconImage(icon = icon, contentDescription = null, size = 16.dp, tint = PantopusColors.business)
+        Text(title, color = PantopusColors.business, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 private fun HistoryRow(
     item: BusinessCustomerHistoryItemDto,
     onOpen: (() -> Unit)?,
+    openLabel: String = "Open payment",
 ) {
     Row(
         modifier =
@@ -536,11 +753,13 @@ private fun HistoryRow(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.what, color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            // Tips and refunds are dollars too: drawn only on a row that carries its amount (finance.view, F-INV-4).
+            val hasMoney = item.amountCents != null || item.amountText != null
             val extras =
                 listOfNotNull(
                     MoneyText.dayLabel(item.at),
-                    item.tipCents?.takeIf { it > 0 }?.let { "tip ${MoneyText.money(it)}" },
-                    item.refundedCents?.takeIf { it > 0 }?.let { "${MoneyText.money(it)} refunded" },
+                    item.tipCents?.takeIf { hasMoney && it > 0 }?.let { "tip ${MoneyText.money(it)}" },
+                    item.refundedCents?.takeIf { hasMoney && it > 0 }?.let { "${MoneyText.money(it)} refunded" },
                 )
             Text(extras.joinToString(" · "), color = PantopusColors.appTextSecondary, fontSize = 12.5.sp)
         }
@@ -551,7 +770,7 @@ private fun HistoryRow(
         if (onOpen != null) {
             PantopusIconImage(
                 icon = PantopusIcon.ChevronRight,
-                contentDescription = "Open payment",
+                contentDescription = openLabel,
                 size = 16.dp,
                 tint = PantopusColors.appTextMuted,
             )
@@ -566,6 +785,10 @@ private fun HistoryStatus(status: String) {
             "paid" -> "Paid" to StatusChipVariant.Success
             "refunded" -> "Refunded" to StatusChipVariant.Neutral
             "open" -> "Open" to StatusChipVariant.Info
+            // Wave F quotes.
+            "accepted" -> "Accepted" to StatusChipVariant.Success
+            "sent" -> "Sent" to StatusChipVariant.Info
+            "declined" -> "Declined" to StatusChipVariant.Neutral
             else -> status.replace('_', ' ').replaceFirstChar(Char::uppercase) to StatusChipVariant.Neutral
         }
     StatusChip(text = label, variant = variant)

@@ -31,6 +31,8 @@ data class BusinessActionLink(
     val businessName: String,
     /** The server's web path for it; only a pay link, which has no screen in the app, opens by it. */
     val href: String? = null,
+    /** Wave F: where the chip was tapped (`business_moment`, `pulse_reply`, `business_map`), the chat's way in. */
+    val source: String? = null,
 )
 
 /** Where a business's action chips lead, given by the host's navigation: each opens over the post or the Moment. */
@@ -68,7 +70,15 @@ class BusinessActionViewModel
             if (starting) return
             starting = true
             viewModelScope.launch {
-                when (val result = businesses.startInquiry(link.businessId, "Inquiry for ${link.businessName}")) {
+                val result =
+                    businesses.startInquiry(
+                        link.businessId,
+                        "Inquiry for ${link.businessName}",
+                        source = link.source,
+                        // An "Ask for a quote" chip is a quote request in the business's Insights (Wave F).
+                        asksForQuote = link.type == "message_quote",
+                    )
+                when (result) {
                     is NetworkResult.Success -> _chats.emit(BusinessChat(result.data.roomId, link.businessName))
                     is NetworkResult.Failure -> _problems.emit(result.error.displayMessage("Couldn't open the chat. Try again."))
                 }

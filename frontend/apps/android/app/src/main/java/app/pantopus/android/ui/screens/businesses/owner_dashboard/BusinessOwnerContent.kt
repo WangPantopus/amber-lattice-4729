@@ -3,8 +3,11 @@
 package app.pantopus.android.ui.screens.businesses.owner_dashboard
 
 import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
+import app.pantopus.android.data.api.models.businesses.BusinessActionQueueDto
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
+import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileContent
+import app.pantopus.android.ui.screens.businesses.insights.TrendDirection
 import app.pantopus.android.ui.theme.PantopusIcon
 
 // A10.7 — render-only models for the single-business owner dashboard, the
@@ -22,6 +25,12 @@ data class OwnerInsightTile(
     val label: String,
     /** Week-over-week delta ("18%"); `null` renders no trend pill. */
     val delta: String? = null,
+    /** Which way [delta] points (Wave F); an older server's tiles only ever rise. */
+    val deltaDirection: TrendDirection = TrendDirection.Up,
+    /** A plain line under the label (Wave F: "All-time · +3 new"); `null` draws nothing. */
+    val note: String? = null,
+    /** What TalkBack reads (Wave F); `null` reads the value, label and delta. */
+    val spoken: String? = null,
 )
 
 /** One checklist row in the profile-strength card. */
@@ -99,8 +108,20 @@ data class BusinessOwnerContent(
     val access: BusinessAccessDto = BusinessAccessDto(),
     /** `GET /:businessId/money` (Wave A): the "Money" row shows when it says `can_view`; null until it answers. */
     val money: BusinessMoneyHubDto? = null,
+    /**
+     * Wave F: the 7-day insights answered in the v2 shape (`business_insights_v2` on). Only then do the Insights
+     * entries, the queue pills and the Customers row show, so with the switch off the dashboard is exactly as before.
+     */
+    val insightsV2: Boolean = false,
+    /** Wave F: what waits on the business now; the pills draw only for counts above zero. */
+    val actionQueue: BusinessActionQueueDto? = null,
+    /** Wave F: "47 people all-time · 3 new in the last 7 days" under the Customers row; null until known. */
+    val customersSummary: String? = null,
 ) {
     fun allows(permission: String): Boolean = access.allows(permission)
+
+    /** Wave F: the Insights screen and the Customers row open for `insights.view` once the server speaks v2. */
+    val showsInsightsScreen: Boolean get() = insightsV2 && allows(BusinessPermission.INSIGHTS_VIEW)
 
     /**
      * [publicProfile] for the preview frame, with the replies this dashboard holds: the public read comes from
