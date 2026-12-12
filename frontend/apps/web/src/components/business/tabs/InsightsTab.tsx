@@ -551,7 +551,7 @@ function CustomersCard({ data, span, showRevenue, customersHref, statementHref, 
           />
           {c.by_source && (
             <>
-              <StatRow label="Found you through Pantopus" hint="All time" value={count(c.by_source.pantopus)} />
+              <StatRow label="Brought by Pantopus" hint="All time" value={count(c.by_source.pantopus)} />
               <StatRow label="Your own customers" hint="All time" value={count(c.by_source.own)} />
             </>
           )}
