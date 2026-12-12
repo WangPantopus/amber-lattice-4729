@@ -185,7 +185,7 @@ class BusinessOwnerViewModelTest {
 
     private fun stubLiveLoad() {
         coEvery { businesses.business("marlow") } returns NetworkResult.Success(detail())
-        coEvery { businesses.publicBusiness("marlow-co") } returns NetworkResult.Success(BusinessPublicResponse())
+        coEvery { businesses.publicBusiness("marlow-co", any(), any()) } returns NetworkResult.Success(BusinessPublicResponse())
         coEvery { profiles.publicProfile("marlow") } returns NetworkResult.Success(publicProfile())
         coEvery { businesses.dashboard("marlow") } returns NetworkResult.Success(dashboard())
         coEvery { businesses.insights("marlow", any()) } returns NetworkResult.Success(insights())
@@ -228,7 +228,7 @@ class BusinessOwnerViewModelTest {
     @Test fun load_dashboardForbiddenEmitsError() =
         runTest {
             coEvery { businesses.business("marlow") } returns NetworkResult.Success(detail())
-            coEvery { businesses.publicBusiness("marlow-co") } returns NetworkResult.Success(BusinessPublicResponse())
+            coEvery { businesses.publicBusiness("marlow-co", any(), any()) } returns NetworkResult.Success(BusinessPublicResponse())
             coEvery { profiles.publicProfile("marlow") } returns NetworkResult.Success(publicProfile())
             coEvery { businesses.dashboard("marlow") } returns NetworkResult.Failure(NetworkError.Forbidden)
             val vm = makeVm()

@@ -180,6 +180,8 @@ fun PulsePostDetailScreen(
     onEdit: (String) -> Unit = {},
     /** "Nearby Providers" tap-through. Carries the business *username*. */
     onOpenBusiness: (String) -> Unit = {},
+    /** Wave F: a business's name on a reply (a Pulse reply), so its page counts the visit as from there. */
+    onOpenBusinessFromReply: (String) -> Unit = onOpenBusiness,
     /** Where the action chip on a business's reply leads (Wave B). */
     businessActions: BusinessActionRoutes = BusinessActionRoutes(),
     onContentLoaded: () -> Unit = {},
@@ -352,6 +354,7 @@ fun PulsePostDetailScreen(
                     onOpenProfile = onOpenProfile,
                     nearbyProviders = nearbyProviders,
                     onOpenBusiness = onOpenBusiness,
+                    onOpenBusinessFromReply = onOpenBusinessFromReply,
                     onReactionTap = { viewModel.tapReaction() },
                     onChooseReaction = viewModel::chooseReaction,
                     onSendTap = { viewModel.sendComment() },
@@ -674,6 +677,7 @@ fun PulsePostDetailLoadedContent(
     /** Organically matched local businesses — empty hides the card. */
     nearbyProviders: List<NearbyProviderRow> = emptyList(),
     onOpenBusiness: (String) -> Unit = {},
+    onOpenBusinessFromReply: (String) -> Unit = onOpenBusiness,
     /** An Event's Going. */
     onReactionTap: () -> Unit = {},
     /** An emoji tapped under the post (a chip, or the picker's). */
@@ -859,7 +863,7 @@ fun PulsePostDetailLoadedContent(
                 hiddenReplyCount = content.hiddenReplyCount,
                 onShowMoreReplies = onShowMoreReplies,
                 onCommentAvatarTap = onOpenProfile,
-                onCommentBusinessTap = onOpenBusiness,
+                onCommentBusinessTap = onOpenBusinessFromReply,
                 onCommentActionTap = { row, attachment ->
                     (attachment.businessId ?: row.authorUserId)?.let { businessId ->
                         onOpenAction(

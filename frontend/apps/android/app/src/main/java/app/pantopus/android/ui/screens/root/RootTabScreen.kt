@@ -66,6 +66,7 @@ import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.sharein.ShareInCardPhoto
@@ -111,6 +112,7 @@ import app.pantopus.android.ui.screens.beacon_profile.BeaconProfileScreen
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_REVIEW_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_SOURCE_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
 import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
@@ -1124,13 +1126,22 @@ private object ChildRoutes {
     /** P1.6 — Typed Business **public** profile screen (A10.6). `businessId`
      *  is the business User UUID. Lives at the singular `business/{id}` so the
      *  plural `businesses/{id}` is free for the A10.7 owner view (B1.6). */
-    const val BUSINESS_PROFILE = "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}"
+    const val BUSINESS_PROFILE =
+        "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}" +
+            "&$BUSINESS_PROFILE_SOURCE_KEY={$BUSINESS_PROFILE_SOURCE_KEY}"
 
-    /** Build the concrete path for a Business Profile. */
+    /**
+     * Build the concrete path for a Business Profile. [source] (Wave F §4.1) says where it was opened from, so its
+     * first read counts one page view from there: `business_map`, `business_moment`, `pulse_reply` or `search`.
+     */
     fun businessProfile(
         businessId: String,
         review: Boolean = false,
-    ): String = if (review) "business/$businessId?$BUSINESS_PROFILE_REVIEW_KEY=true" else "business/$businessId"
+        source: String? = null,
+    ): String {
+        val query = listOfNotNull("$BUSINESS_PROFILE_REVIEW_KEY=true".takeIf { review }, source?.let { "$BUSINESS_PROFILE_SOURCE_KEY=$it" })
+        return "business/$businessId" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+    }
 
     /** P4.2 — A13.10 Edit Business Page (owner-only). Pushed from the
      *  `BusinessProfileScreen` overflow when `viewerIsOwner` is true,
@@ -3965,7 +3976,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
                             },
                             openProfile = { userId, business ->
-                                val page = if (business) ChildRoutes.businessProfile(userId) else ChildRoutes.publicProfile(userId)
+                                val page =
+                                    if (business) {
+                                        ChildRoutes.businessProfile(userId, source = BusinessBeaconSource.BusinessMoment.key)
+                                    } else {
+                                        ChildRoutes.publicProfile(userId)
+                                    }
                                 navController.navigate(page)
                             },
                             businessActions = businessActions,
@@ -4041,7 +4057,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                             onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
                                             onOpenMomentAuthor = { userId, business ->
                                                 val page = ChildRoutes.publicProfile(userId)
-                                                navController.navigate(if (business) ChildRoutes.businessProfile(userId) else page)
+                                                val moment = BusinessBeaconSource.BusinessMoment.key
+                                                navController.navigate(
+                                                    if (business) ChildRoutes.businessProfile(userId, source = moment) else page,
+                                                )
                                             },
                                             businessActions = businessActions,
                                         ),
@@ -4352,7 +4371,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!businessMapOn) return@composable LaunchCutPlaceholder("Business map", navController)
                     BusinessMapScreen(
                         onOpenMenu = openMenu,
-                        onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
+                        onOpenBusiness = { businessId ->
+                            navController.navigate(ChildRoutes.businessProfile(businessId, source = BusinessBeaconSource.BusinessMap.key))
+                        },
                         onOpenChat = businessActions.openChat,
                         onClaim = { candidateId, name -> navController.navigate(ChildRoutes.createBusinessClaim(candidateId, name)) },
                         // Wave C from a card, as the business page does it.
@@ -6406,6 +6427,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.BoolType
                                 defaultValue = false
                             },
+                            navArgument(BUSINESS_PROFILE_SOURCE_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
                         ),
                 ) { backStackEntry ->
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
@@ -6556,6 +6582,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenBusiness = { business ->
                             // A "Nearby Providers" row (username) or a business author (id) → `/business/:key`.
                             navController.navigate(ChildRoutes.businessProfile(business))
+                        },
+                        onOpenBusinessFromReply = { business ->
+                            navController.navigate(ChildRoutes.businessProfile(business, source = BusinessBeaconSource.PulseReply.key))
                         },
                         businessActions = businessActions,
                         onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
@@ -7391,7 +7420,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onSelect = { target ->
                             when (target) {
                                 is DiscoverBusinessesTarget.Business ->
-                                    navController.navigate(ChildRoutes.businessProfile(target.businessId))
+                                    navController.navigate(
+                                        ChildRoutes.businessProfile(target.businessId, source = BusinessBeaconSource.Search.key),
+                                    )
                                 DiscoverBusinessesTarget.SetHomeAddress ->
                                     navController.navigate(ChildRoutes.ADD_HOME)
                                 DiscoverBusinessesTarget.InviteBusiness ->
@@ -8551,6 +8582,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
                         onShareMoment = { id -> navController.navigate(MomentsRoutes.composeAsBusiness(id)) },
+                        onOpenCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId)) },
                     )
                 }
                 composable(
@@ -8643,16 +8675,38 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         ),
                 ) {
                     val businessId = it.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
+                    // Wave F: insights.view opens it (owners, admins, editors); the server leaves out every dollar figure
+                    // for someone without finance.view, so the money stays theirs alone.
                     BusinessAccessGate(
                         title = "People you know",
                         refusal = "You don't have permission to see this business's customers.",
-                        allows = { access -> access.canOpenMoney && access.allows(BusinessPermission.INSIGHTS_VIEW) },
+                        allows = { access -> access.allows(BusinessPermission.INSIGHTS_VIEW) },
                         onBack = { navController.popBackStack() },
                     ) { access ->
                         BusinessCustomersScreen(
                             canOpenPayouts = access.canOpenPayments,
                             onBack = { navController.popBackStack() },
                             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                            // Wave F §4.2: insights.view and (inbox.reply, or an owner or admin); the server checks again.
+                            canEditMeta =
+                                access.allows(BusinessPermission.INSIGHTS_VIEW) &&
+                                    (
+                                        access.allows(BusinessPermission.INBOX_REPLY) ||
+                                            access.isOwner ||
+                                            access.roleBase == "admin"
+                                    ),
+                            canMessage = access.allows(BusinessPermission.INBOX_REPLY) || access.isOwner,
+                            onOpenChat = { roomId, name ->
+                                navController.navigate(
+                                    ChildRoutes.chatConversationRoom(
+                                        roomId = roomId,
+                                        displayName = name,
+                                        initials = initialsFromName(name),
+                                        verified = false,
+                                        asBusinessUserId = businessId,
+                                    ),
+                                )
+                            },
                         )
                     }
                 }
@@ -9688,7 +9742,8 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
         is UniversalSearchDestination.Task -> ChildRoutes.gigDetail(destination.gigId)
         is UniversalSearchDestination.Person -> ChildRoutes.publicProfile(destination.userId)
         is UniversalSearchDestination.Beacon -> ChildRoutes.beaconProfile(destination.handle)
-        is UniversalSearchDestination.Business -> ChildRoutes.businessProfile(destination.businessId)
+        is UniversalSearchDestination.Business ->
+            ChildRoutes.businessProfile(destination.businessId, source = BusinessBeaconSource.Search.key)
         is UniversalSearchDestination.Home -> ChildRoutes.homeDashboard(destination.homeId)
     }
 

@@ -91,8 +91,11 @@ fun BusinessInboxScreen(
     onOpenPost: (String) -> Unit = {},
     /** Opens the business's verification (Wave B); null leaves the prompt without it. */
     onVerify: (() -> Unit)? = null,
+    /** Wave F: the section a dashboard pill or Insights opened the inbox on; null keeps the inbox's own. */
+    initialSection: BusinessInboxSection? = null,
     viewModel: BusinessInboxViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(initialSection) { initialSection?.let(viewModel::selectSection) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val section by viewModel.section.collectAsStateWithLifecycle()
     val totalUnread by viewModel.totalUnread.collectAsStateWithLifecycle()

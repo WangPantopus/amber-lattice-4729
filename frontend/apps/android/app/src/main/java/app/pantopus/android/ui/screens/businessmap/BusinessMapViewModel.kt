@@ -16,6 +16,9 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.businessdiscovery.BusinessMapFilters
+import app.pantopus.android.data.businesses.BusinessBeaconEvent
+import app.pantopus.android.data.businesses.BusinessBeaconSource
+import app.pantopus.android.data.businesses.BusinessBeacons
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.location.LocationProvider
@@ -282,6 +285,8 @@ class BusinessMapViewModel
         private val places: PlanLocationResolver,
         /** "Ask for a quote" from a card (Wave C), as the business page asks. */
         private val quotes: BusinessQuotesRepository? = null,
+        /** Wave F §4.1: a card opened and its buttons tapped, counted for the business without saying who. */
+        private val beacons: BusinessBeacons? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(BusinessMapState())
         val state: StateFlow<BusinessMapState> = _state.asStateFlow()
@@ -484,6 +489,24 @@ class BusinessMapViewModel
             pin: BusinessPin,
             glide: Boolean = false,
         ) {
+            // Wave F: one map-card open for a business on Pantopus (a listing isn't one); a retry isn't another.
+            if (pin is BusinessPin.OnPantopus) {
+                beacons?.send(pin.business.id, BusinessBeaconEvent.MapCardOpen, BusinessBeaconSource.BusinessMap)
+            }
+            openCard(pin, glide)
+        }
+
+        /** Wave F: a button on the open card was tapped (Call, Directions, Website, Message, Book). Only on Pantopus. */
+        fun tapped(event: BusinessBeaconEvent) {
+            val card = _state.value.card as? BusinessCard.OnPantopus ?: return
+            if (card.detail?.access?.hasAccess == true) return
+            beacons?.send(card.pin.business.id, event, BusinessBeaconSource.BusinessMap)
+        }
+
+        private fun openCard(
+            pin: BusinessPin,
+            glide: Boolean,
+        ) {
             if (glide) pin.point?.let { glideTo(it) }
             cardJob?.cancel()
             _state.update { it.copy(card = BusinessCard.Loading(pin)) }
@@ -515,7 +538,7 @@ class BusinessMapViewModel
         }
 
         fun retryCard() {
-            _state.value.card?.pin?.let { open(it) }
+            _state.value.card?.pin?.let { openCard(it, glide = false) }
         }
 
         /** Follow (a toggle, as on the business page). */
@@ -541,6 +564,7 @@ class BusinessMapViewModel
             val card = _state.value.card as? BusinessCard.OnPantopus ?: return
             val repo = quotes ?: return
             if (askingQuote) return
+            tapped(BusinessBeaconEvent.Quote)
             askingQuote = true
             val name = card.pin.business.name
             val initials = name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("").uppercase()
@@ -649,7 +673,11 @@ class BusinessMapViewModel
             kept: BusinessCard.OnPantopus? = null,
         ): BusinessCard.OnPantopus {
             val detail = viewModelScope.async { businesses.business(pin.business.id).orKept(kept?.detail) }
-            val page = viewModelScope.async { pin.business.username?.let { businesses.publicBusiness(it).orKept(kept?.page) } }
+            // The card's read isn't a page visit: the card open is counted on its own (Wave F).
+            val page =
+                viewModelScope.async {
+                    pin.business.username?.let { businesses.publicBusiness(it, source = null, countsView = false).orKept(kept?.page) }
+                }
             val read = detail.await()
             return BusinessCard.OnPantopus(pin, read, page.await())
         }
