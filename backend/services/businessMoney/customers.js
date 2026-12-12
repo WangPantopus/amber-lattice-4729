@@ -214,7 +214,8 @@ async function history(businessId, userId) {
       status: b.status, booking_id: b.id, payment_id: b.payment_id || null });
   }
   for (const q of quotes || []) {
-    items.push({ at: q.created_at, kind: 'quote', what: q.title || 'Quote', amount_cents: q.total_cents,
+    // In the timeline at its latest step: when it was accepted, else when it was sent.
+    items.push({ at: q.accepted_at || q.created_at, kind: 'quote', what: q.title || 'Quote', amount_cents: q.total_cents,
       amount_text: shared.money(q.total_cents), status: q.status, quote_id: q.id, accepted_at: q.accepted_at || null,
       chat_room_id: q.room_id || null, payment_id: null });
   }
