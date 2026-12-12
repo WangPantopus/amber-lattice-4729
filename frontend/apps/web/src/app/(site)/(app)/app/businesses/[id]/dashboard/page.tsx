@@ -69,7 +69,7 @@ export default function BusinessDashboardPage() {
   // Wave F: Customers straight from the workspace, and the live Overview, while business_insights_v2 is on.
   const insightsV2 = useInsightsV2(businessId, access);
   const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on });
-  const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can };
+  const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
 

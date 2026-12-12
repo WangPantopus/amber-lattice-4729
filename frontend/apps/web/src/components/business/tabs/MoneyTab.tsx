@@ -78,7 +78,8 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
       {section === 'statement' && <StatementView key={version} businessId={businessId} />}
       {section === 'customers' && (
         <CustomersView businessId={businessId} onOpenPayment={setPaymentId}
-          actions={customerAccess ? customerActions : undefined}
+          actions={customerAccess?.notesOn ? customerActions : undefined}
+          notesOn={customerAccess?.notesOn === true}
           canEditMeta={customerAccess ? canEditCustomerMeta(customerAccess) : false}
           onInvoice={hub.can_manage ? (c) => {
             setPreset({ id: c.user_id, name: c.first_name, username: '', profile_picture_url: null, relation: 'customer' });

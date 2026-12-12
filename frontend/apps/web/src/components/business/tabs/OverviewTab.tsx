@@ -449,7 +449,7 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy="true"><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /></div>
         ) : (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <KpiTile label="Page views" value={count(data.views?.total)} unavailable={!data.views} sub="Last 7 days" trend={shownTrend(data, data.views?.trend)} period="7d"
+            <KpiTile label="Page views" value={count(data.views?.total)} unavailable={!data.views} sub="Last 7 days" trend={shownTrend(data, data.views?.trend_pct)} period="7d"
               onOpen={() => go(tab('insights'))} openLabel="Open Insights" />
             <KpiTile label="Inquiries & quotes" value={count(f?.action_taps?.total)} unavailable={!f} period="7d"
               trend={shownTrend(data, f?.action_taps?.trend)}

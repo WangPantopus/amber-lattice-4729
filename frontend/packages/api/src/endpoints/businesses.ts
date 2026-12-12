@@ -1361,9 +1361,13 @@ export interface InsightsCustomers {
 
 /** Money in cents, reconciled with the Monthly Statement. Sent only to people with finance.view. */
 export interface InsightsRevenue {
+  /** What customers paid (the Monthly Statement's paid_cents). */
   gross_cents: number;
+  /** gross − refunded − fees: what the business keeps (the statement's yours_cents). */
   net_cents: number;
   refunded_cents: number;
+  /** Pantopus's fee and card fees. */
+  fees_cents?: number;
   tips_cents: number;
   paid_transactions: number;
   avg_order_cents: number | null;
@@ -1408,10 +1412,14 @@ export interface BusinessInsights {
   /** Sections the server couldn't count this time (each of them is null). */
   unavailable?: string[];
   capabilities?: InsightsCapabilities | null;
-  /** Null (Wave F) when the server couldn't count it this time. */
+  /**
+   * Null (Wave F) when the server couldn't count it this time. On views, followers and reviews `trend` stays a whole
+   * number for older apps (0 when there is nothing to compare with); `trend_pct` is the Wave F trend, null then.
+   */
   views: {
     total: number;
-    trend: InsightsTrend;
+    trend: number;
+    trend_pct?: InsightsTrend;
     /** Every calendar day of the window, oldest first, zero-filled by the server (Wave F). */
     by_day: Array<{ date: string; count: number }>;
     by_source: InsightsViewSource[];
@@ -1419,11 +1427,13 @@ export interface BusinessInsights {
   followers: {
     total: number;
     new: number;
-    trend: InsightsTrend;
+    trend: number;
+    trend_pct?: InsightsTrend;
   } | null;
   reviews: {
     count: number;
-    trend: InsightsTrend;
+    trend: number;
+    trend_pct?: InsightsTrend;
     average_rating: number | null;
     total_count?: number;
     unreplied_count?: number;

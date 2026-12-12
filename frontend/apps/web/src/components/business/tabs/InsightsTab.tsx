@@ -219,7 +219,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
       {/* Headline numbers */}
       <div className={`grid grid-cols-2 gap-3 ${showRevenue ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         <KpiTile label="Page views" value={count(views?.total)} sub={capital(span)} unavailable={!views}
-          trend={shownTrend(data, views?.trend)} period={period} />
+          trend={shownTrend(data, views?.trend_pct)} period={period} />
         <KpiTile label="Action taps" value={count(funnel?.action_taps?.total)} unavailable={!funnel}
           sub={`Call, route, message, quote… · ${span}`} trend={shownTrend(data, funnel?.action_taps?.trend)} period={period} />
         <KpiTile label="Customers · all time" value={count(customers?.total)} unavailable={!customers} period={period}
@@ -555,7 +555,8 @@ function CustomersCard({ data, span, showRevenue, customersHref, statementHref, 
               <StatRow label="Paid by customers" hint={`${plural(rev.paid_transactions, 'payment', 'payments')}${rev.tips_cents ? `, ${formatCents(rev.tips_cents)} of it tips` : ''}`}
                 value={formatCents(rev.gross_cents)} />
               {rev.refunded_cents > 0 && <StatRow label="Refunded" value={formatCents(rev.refunded_cents)} />}
-              <StatRow label="Net" hint="As your Monthly Statement counts it" value={formatCents(rev.net_cents)} />
+              {(rev.fees_cents ?? 0) > 0 && <StatRow label="Fees" hint="Pantopus and card fees" value={formatCents(rev.fees_cents)} />}
+              <StatRow label="Yours after refunds and fees" hint="As your Monthly Statement counts it" value={formatCents(rev.net_cents)} />
               {rev.avg_order_cents != null && <StatRow label="Average payment" value={formatCents(rev.avg_order_cents)} />}
               {rev.by_basis && (
                 <>

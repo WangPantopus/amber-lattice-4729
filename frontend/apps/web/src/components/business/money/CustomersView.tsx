@@ -59,11 +59,13 @@ export interface CustomerActions {
  * hides leaves the list. Dollar figures show only when the server sends them (finance.view); tags and the private note
  * are the team's own, wiped when the person hides or blocks.
  */
-export default function CustomersView({ businessId, onOpenPayment, onInvoice, actions = {}, canEditMeta: canEditByRole = false, showMoney: moneyByRole = true }: {
+export default function CustomersView({ businessId, onOpenPayment, onInvoice, actions = {}, notesOn = false, canEditMeta: canEditByRole = false, showMoney: moneyByRole = true }: {
   businessId: string;
   onOpenPayment?: (paymentId: string) => void;
   onInvoice?: (customer: businessMoney.Customer) => void;
   actions?: CustomerActions;
+  /** Wave F (business_insights_v2) is on: the team's tags and private note are shown (and the tag chips). */
+  notesOn?: boolean;
   /** insights.view with inbox.reply (or owner/admin): may change tags and the note. The server checks again. */
   canEditMeta?: boolean;
   /** finance.view. The server leaves money out without it; this keeps any older answer's amounts off screen too. */
@@ -97,14 +99,17 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
   // The server's word on what this member may do here (Wave F), else the workspace's role rule.
   const first = list.data?.pages[0];
   const showMoney = moneyByRole && first?.can_view_finance !== false;
-  const canEditMeta = typeof first?.can_edit_notes === 'boolean' ? first.can_edit_notes : canEditByRole;
-  // The tags this business has used (Wave F). Kept from the unfiltered answers, so choosing one keeps the row of chips.
-  const [tagsUsed, setTagsUsed] = useState<string[]>([]);
-  const firstTags = list.data?.pages[0]?.tags_used;
-  useEffect(() => { if (Array.isArray(firstTags) && !tag) setTagsUsed(firstTags); }, [firstTags, tag]);
+  const canEditMeta = notesOn && (typeof first?.can_edit_notes === 'boolean' ? first.can_edit_notes : canEditByRole);
+  // The tags this business has used (Wave F; over everyone it may see, whatever the filter). A chosen tag nobody has
+  // any more (its last person hid, say) is let go.
+  const tagsUsed = useMemo(() => (notesOn ? list.data?.pages[0]?.tags_used || [] : []), [list.data, notesOn]);
+  useEffect(() => {
+    if (tag && list.data && !tagsUsed.some((t) => t.toLowerCase() === tag.toLowerCase())) setTag(null);
+  }, [tag, tagsUsed, list.data]);
   // The server's own words for the person, once their history is read (fresher than the row).
   const person = history.data?.customer ? { ...open, ...history.data.customer } as businessMoney.Customer : open;
-  const money = (c: businessMoney.Customer | null) => (showMoney && c?.paid_text ? c.paid_text : null);
+  // What they paid, only with finance.view and once they have paid (no "$0.00" for someone who only asked).
+  const money = (c: businessMoney.Customer | null) => (showMoney && c?.paid_text && c.paid_count > 0 ? c.paid_text : null);
   // A person who hid from the business (or a block either way) is gone: the history answers 404.
   useEffect(() => {
     if (!open || !history.error) return;
@@ -123,7 +128,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
         <h2 className="text-lg font-semibold text-app-text">People you know</h2>
         {counts && (
           <p className="text-sm text-app-text-secondary">
-            Everyone who has paid, booked, accepted a quote or joined something with your business. {counts.all} {counts.all === 1 ? 'person' : 'people'} in all, {counts.new} new this month.
+            Everyone who has {notesOn ? 'paid, booked, accepted a quote' : 'paid, booked'} or joined something with your business. {counts.all} {counts.all === 1 ? 'person' : 'people'} in all, {counts.new} new this month.
           </p>
         )}
       </div>
@@ -156,7 +161,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
       <ul className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">
         {rows.map((c, i) => {
           const way = wayOf(c);
-          const tags = c.tags || [];
+          const tags = notesOn ? c.tags || [] : [];
           const paid = money(c);
           return (
             <li key={c.user_id}>
@@ -200,7 +205,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
       )}
       <p className="flex gap-2 text-sm text-app-text-secondary">
         <Lock className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />
-        You see a first name, how each person first found you and what they did with you. Never a last name, address, phone or email. Someone who hides from you leaves this list, and your team’s tags and notes about them are erased.
+        You see a first name, how each person first found you and what they did with you. Never a last name, address, phone or email. Someone who hides from you leaves this list{notesOn ? ', and your team’s tags and notes about them are erased' : ''}.
       </p>
 
       <SidePanel open={Boolean(open)} title={person ? person.first_name : ''} onClose={() => setOpen(null)}>
@@ -238,7 +243,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
               </div>
             )}
 
-            <TeamNotes key={person.user_id} businessId={businessId} customer={person} canEdit={canEditMeta}
+            {notesOn && <TeamNotes key={person.user_id} businessId={businessId} customer={person} canEdit={canEditMeta}
               onSaved={(meta) => {
                 setOpen((cur) => (cur && cur.user_id === person.user_id ? { ...cur, ...meta } : cur));
                 queryClient.setQueryData(['business-customer-history', businessId, person.user_id],
@@ -251,7 +256,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
                 toast.info('This person is no longer on your list.');
                 void queryClient.invalidateQueries({ queryKey: ['business-customers', businessId] });
               }}
-            />
+            />}
 
             <div>
               <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">What you’ve done together</h4>

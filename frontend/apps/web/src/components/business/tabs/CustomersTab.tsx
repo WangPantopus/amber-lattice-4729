@@ -16,6 +16,8 @@ export interface CustomerAccess {
   isOwner: boolean;
   role_base?: string | null;
   can: (permission: string) => boolean;
+  /** Wave F (business_insights_v2) is on here: the team's tags and private note exist. */
+  notesOn?: boolean;
 }
 
 /** Message, Send Quote and a quote's conversation, for the roles that may do them (the server checks each again). */
@@ -44,7 +46,8 @@ export function useCustomerActions(businessId: string, access: CustomerAccess): 
 
 /** Tags and the private note: insights.view, and inbox.reply or an owner or admin (spec §4.2.4). */
 export function canEditCustomerMeta(access: CustomerAccess): boolean {
-  return access.can('insights.view') && (access.isOwner || access.role_base === 'admin' || access.can('inbox.reply'));
+  return access.notesOn === true && access.can('insights.view')
+    && (access.isOwner || access.role_base === 'admin' || access.can('inbox.reply'));
 }
 
 /**
@@ -64,6 +67,7 @@ export default function CustomersTab({ businessId, access }: { businessId: strin
       <CustomersView
         businessId={businessId}
         showMoney={finance}
+        notesOn={access.notesOn === true}
         canEditMeta={canEditCustomerMeta(access)}
         actions={actions}
         onOpenPayment={finance && hub.data ? setPaymentId : undefined}
