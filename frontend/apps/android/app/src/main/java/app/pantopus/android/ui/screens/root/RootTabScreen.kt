@@ -8583,6 +8583,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
                         onShareMoment = { id -> navController.navigate(MomentsRoutes.composeAsBusiness(id)) },
                         onOpenCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId)) },
+                        onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
                     )
                 }
                 composable(

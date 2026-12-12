@@ -147,6 +147,8 @@ fun BusinessOwnerScreen(
     onShareMoment: (String) -> Unit = {},
     /** Wave F — People you know (the CRM), straight from the dashboard and Insights; null hides those entries. */
     onOpenCustomers: (() -> Unit)? = null,
+    /** Wave F — Insights' "Monthly Statement" link to the Money hub's statement. */
+    onOpenStatement: () -> Unit = {},
     viewModel: BusinessOwnerViewModel = hiltViewModel(),
     momentOptions: OwnerMomentEntryViewModel = hiltViewModel(),
 ) {
@@ -217,6 +219,8 @@ fun BusinessOwnerScreen(
                         BusinessInsightsScreen(
                             onBack = { mode = OwnerViewMode.Owner },
                             onOpenCustomers = onOpenCustomers,
+                            // Only where `GET /money` opens the statement to this person (finance.view and its switch).
+                            onOpenStatement = onOpenStatement.takeIf { loaded?.money?.showsStatement == true },
                             onShareMoment =
                                 ({ onShareMoment(loaded?.businessId.orEmpty()) }).takeIf {
                                     loaded != null && storefronts.isNotEmpty()

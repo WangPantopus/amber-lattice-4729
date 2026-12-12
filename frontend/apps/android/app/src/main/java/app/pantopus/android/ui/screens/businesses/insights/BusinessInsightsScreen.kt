@@ -51,8 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.businesses.BusinessInsightsCustomersDto
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsMomentsDto
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsPulseRepliesDto
+import app.pantopus.android.data.api.models.businesses.BusinessInsightsRevenueDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialDto
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.Shimmer
@@ -80,6 +82,8 @@ const val BUSINESS_INSIGHTS_TAG = "businessInsights"
 fun BusinessInsightsScreen(
     onBack: () -> Unit,
     onOpenCustomers: (() -> Unit)? = null,
+    /** The Money hub's monthly statement; null (no finance, or its switch is off) hides the link. */
+    onOpenStatement: (() -> Unit)? = null,
     onShareMoment: (() -> Unit)? = null,
     onOpenAsks: (() -> Unit)? = null,
     /** Wave E's Digital Mailbox campaigns; null keeps the card at "Coming soon". */
@@ -130,6 +134,7 @@ fun BusinessInsightsScreen(
                             radius = radius,
                             onRadius = viewModel::selectRadius,
                             onOpenCustomers = onOpenCustomers,
+                            onOpenStatement = onOpenStatement,
                             onShareMoment = onShareMoment,
                             onOpenAsks = onOpenAsks,
                             onSharePage = sharePage,
@@ -231,6 +236,7 @@ private fun InsightsBody(
     radius: Int?,
     onRadius: (Int) -> Unit,
     onOpenCustomers: (() -> Unit)?,
+    onOpenStatement: (() -> Unit)?,
     onShareMoment: (() -> Unit)?,
     onOpenAsks: (() -> Unit)?,
     onSharePage: (() -> Unit)?,
@@ -271,7 +277,7 @@ private fun InsightsBody(
     FunnelCard(report)
     PresenceCard(report, onShareMoment = onShareMoment, onOpenAsks = onOpenAsks)
     ServicesCard(report)
-    CustomersCard(report, onOpenCustomers = onOpenCustomers)
+    CustomersCard(report, onOpenCustomers = onOpenCustomers, onOpenStatement = onOpenStatement)
     LocalPotentialCard(response.localPotential, radius, onRadius, onOpenMailCampaigns)
 }
 
@@ -325,7 +331,7 @@ private fun KpiTile(
             TrendPill(kpi.trend, period)
         }
         Text(text = kpi.window, color = palette.textSecondary, fontSize = 11.sp)
-        kpi.note?.let { Text(text = it, color = palette.textStrong, fontSize = 11.5.sp) }
+        kpi.notes.forEach { Text(text = it, color = palette.textStrong, fontSize = 11.5.sp) }
     }
 }
 
@@ -347,7 +353,7 @@ private fun FunnelCard(report: InsightsReport) {
         if (report.showsMapOpens) StatLine("Map card opens", funnel.mapCardOpens?.let { InsightsReport.count(it) })
         StatLine("Page views", (funnel.profileViews ?: report.response.views?.total)?.let { InsightsReport.count(it) })
         val taps = funnel.actionTaps
-        StatLine("Button taps", taps?.let { InsightsReport.count(it.total) }, strong = true)
+        StatLine("Action taps", taps?.let { InsightsReport.count(it.total) }, strong = true)
         InsightsNote(
             "Each is counted on its own: someone can open your page without opening a map card, so these aren't steps " +
                 "of one path.",
@@ -547,6 +553,7 @@ private fun ServicesCard(report: InsightsReport) {
 private fun CustomersCard(
     report: InsightsReport,
     onOpenCustomers: (() -> Unit)?,
+    onOpenStatement: (() -> Unit)?,
 ) {
     val response = report.response
     InsightsCard(title = "Customers & retention", window = null, tag = "businessInsights.customers", icon = PantopusIcon.Users) {
@@ -554,51 +561,73 @@ private fun CustomersCard(
         if (customers == null) {
             QuietUnavailable("Customer numbers", "businessInsights.customers.unavailable")
         } else {
-            StatLine("People you know · all-time", InsightsReport.count(customers.total), strong = true)
-            StatLine("New · ${report.period.window.lowercase()}", InsightsReport.count(customers.newInPeriod)) {
-                TrendPill(InsightsTrend.of(customers.trend), report.period)
-            }
-            StatLine(
-                "Repeat customers · all-time",
-                InsightsReport.count(customers.repeatCustomers) +
-                    (customers.repeatRate?.let { " · $it% of ${InsightsReport.count(customers.paidCustomers)} paying" } ?: ""),
-            )
-            customers.bySource?.let {
-                StatLine("Brought by Pantopus · all-time", InsightsReport.count(it.pantopus))
-                StatLine("Your own customers · all-time", InsightsReport.count(it.own))
-            }
+            CustomerLines(customers, report.period)
         }
         // Money only with finance.view (rule 6): the server leaves revenue out, and so does this card.
-        val revenue = response.revenue
-        if (report.canViewFinance && revenue != null) {
-            HorizontalDivider(color = insightsPalette.borderSubtle)
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1), modifier = Modifier.testTag("businessInsights.revenue")) {
-                Text(
-                    text = "Revenue · ${report.period.window.lowercase()}",
-                    color = insightsPalette.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.semantics { heading() },
-                )
-                StatLine(
-                    "Gross",
-                    InsightsReport.money(revenue.grossCents),
-                    strong = true,
-                ) { TrendPill(InsightsTrend.of(revenue.trend), report.period) }
-                if (revenue.refundedCents > 0) StatLine("Refunded", InsightsReport.money(revenue.refundedCents))
-                revenue.feesCents?.takeIf { it > 0 }?.let { StatLine("Fees", InsightsReport.money(it)) }
-                StatLine("Net (yours)", InsightsReport.money(revenue.netCents))
-                if (revenue.tipsCents > 0) StatLine("Tips", InsightsReport.money(revenue.tipsCents))
-                StatLine("Paid transactions", InsightsReport.count(revenue.paidTransactions))
-                StatLine("Average order", revenue.avgOrderCents?.takeIf { revenue.paidTransactions > 0 }?.let { InsightsReport.money(it) })
-                revenue.byBasis?.let {
-                    StatLine("From Pantopus customers", InsightsReport.money(it.pantopusCents))
-                    StatLine("From your own customers", InsightsReport.money(it.ownCents))
-                }
-            }
-        }
+        val revenue = response.revenue?.takeIf { report.canViewFinance }
+        revenue?.let { RevenueLines(it, report.period) }
         onOpenCustomers?.let {
             InsightsLink(title = "Open Customers", onClick = it, tag = "businessInsights.openCustomers")
+        }
+        if (revenue != null) {
+            onOpenStatement?.let {
+                InsightsLink(title = "Monthly Statement", onClick = it, tag = "businessInsights.openStatement")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomerLines(
+    customers: BusinessInsightsCustomersDto,
+    period: InsightsPeriod,
+) {
+    StatLine("Customers (all time)", InsightsReport.count(customers.total), strong = true)
+    StatLine("New · ${period.window.lowercase()}", InsightsReport.count(customers.newInPeriod)) {
+        TrendPill(InsightsTrend.of(customers.trend), period)
+    }
+    // A share of paying customers (rule 2); with none yet there is nothing to divide by.
+    val rate = customers.repeatRate?.takeIf { customers.paidCustomers > 0 }
+    StatLine(
+        "Came back",
+        rate?.let {
+            "${InsightsReport.count(customers.repeatCustomers)} of ${InsightsReport.count(customers.paidCustomers)} paying customers · $it%"
+        } ?: "No paying customers yet",
+    )
+    customers.bySource?.let {
+        StatLine("Brought by Pantopus", InsightsReport.count(it.pantopus))
+        StatLine("Your own customers", InsightsReport.count(it.own))
+    }
+}
+
+@Composable
+private fun RevenueLines(
+    revenue: BusinessInsightsRevenueDto,
+    period: InsightsPeriod,
+) {
+    HorizontalDivider(color = insightsPalette.borderSubtle)
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1), modifier = Modifier.testTag("businessInsights.revenue")) {
+        Text(
+            text = "Revenue · ${period.window.lowercase()}",
+            color = insightsPalette.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        val payments = InsightsReport.spokenCount(revenue.paidTransactions, "payment", "payments")
+        StatLine(
+            "Paid by customers ($payments)",
+            InsightsReport.money(revenue.grossCents),
+            strong = true,
+        ) { TrendPill(InsightsTrend.of(revenue.trend), period) }
+        if (revenue.refundedCents > 0) StatLine("Refunded", InsightsReport.money(revenue.refundedCents))
+        revenue.feesCents?.takeIf { it > 0 }?.let { StatLine("Fees", InsightsReport.money(it)) }
+        StatLine("Yours after refunds and fees", InsightsReport.money(revenue.netCents))
+        if (revenue.tipsCents > 0) StatLine("Tips", InsightsReport.money(revenue.tipsCents))
+        StatLine("Average payment", revenue.avgOrderCents?.takeIf { revenue.paidTransactions > 0 }?.let { InsightsReport.money(it) })
+        revenue.byBasis?.let {
+            StatLine("From customers Pantopus brought", InsightsReport.money(it.pantopusCents))
+            StatLine("From your own customers", InsightsReport.money(it.ownCents))
         }
     }
 }

@@ -451,7 +451,7 @@ class BusinessOwnerViewModel
         }
 
         /**
-         * Wave F tiles from `?period=7d`: Views and Button taps with the server's trend against the 7 days before
+         * Wave F tiles from `?period=7d`: Views and Actions (action taps) with the server's trend against the 7 days before
          * (none when that window was empty, down as well as up), and Customers, which is all-time and says so.
          */
         private fun v2Tiles(insights: BusinessInsightsResponse): List<OwnerInsightTile> {
@@ -466,9 +466,9 @@ class BusinessOwnerViewModel
                     OwnerInsightTile("views", PantopusIcon.Eye, "–", "Views", spoken = "Views didn't load")
                 },
                 if (taps != null) {
-                    v2Tile("actions", PantopusIcon.Hand, taps.total, "Taps", "button taps in the last 7 days", taps.trend)
+                    v2Tile("actions", PantopusIcon.Hand, taps.total, "Actions", "action taps in the last 7 days", taps.trend)
                 } else {
-                    OwnerInsightTile("actions", PantopusIcon.Hand, "–", "Taps", spoken = "Button taps didn't load")
+                    OwnerInsightTile("actions", PantopusIcon.Hand, "–", "Actions", spoken = "Action taps didn't load")
                 },
                 if (customers != null) {
                     OwnerInsightTile(

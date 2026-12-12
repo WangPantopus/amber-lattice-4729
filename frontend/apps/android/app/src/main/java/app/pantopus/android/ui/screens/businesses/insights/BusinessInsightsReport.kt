@@ -15,7 +15,7 @@ import java.util.Locale
  * Wave F §5.2 — the Insights screen's words, from the server's numbers. Pure, so web, iOS and Android say the same
  * thing about the same answer. The rules the founder set for these numbers:
  *  1. The funnel's steps are independent counts: never a step-to-step conversion percentage.
- *  2. The repeat rate is a share of paying customers, never of all customers.
+ *  2. The came-back rate is a share of paying customers, never of all customers.
  *  3. All-time numbers say "all-time"; period numbers name their window.
  *  4. A trend compares with the previous window of equal length; null draws no pill, and nothing is invented.
  *  5. Daily bars are the server's calendar days, drawn as given.
@@ -80,8 +80,8 @@ data class InsightsKpi(
     /** "Last 30 days" or "All-time" (rule 3). */
     val window: String,
     val trend: InsightsTrend? = null,
-    /** A second line under the value ("41% of paying customers repeat"). */
-    val note: String? = null,
+    /** Lines under the window ("+3 new · last 30 days", "41% of paying customers came back"). */
+    val notes: List<String> = emptyList(),
     val spoken: String,
 )
 
@@ -178,26 +178,29 @@ class InsightsReport(
                     add(
                         InsightsKpi(
                             id = "actions",
-                            label = "Button taps",
+                            label = "Action taps",
                             value = count(taps.total),
                             window = period.window,
                             trend = trend,
                             spoken =
-                                spokenCount(taps.total, "button tap", "button taps") + ", ${period.window.lowercase()}" +
+                                spokenCount(taps.total, "action tap", "action taps") + ", ${period.window.lowercase()}" +
                                     (trend?.let { ", ${it.spoken(period)}" } ?: ""),
                         ),
                     )
                 }
                 response.customers?.let { c ->
-                    val repeat = repeatShare(c.repeatRate)
+                    val newLine = "+${count(c.newInPeriod)} new · ${period.window.lowercase()}"
+                    val cameBack = cameBackShare(c.repeatRate, c.paidCustomers)
                     add(
                         InsightsKpi(
                             id = "customers",
                             label = "Customers",
                             value = count(c.total),
                             window = "All-time",
-                            note = repeat,
-                            spoken = spokenCount(c.total, "customer", "customers") + " all-time" + (repeat?.let { ", $it" } ?: ""),
+                            notes = listOfNotNull(newLine, cameBack),
+                            spoken =
+                                spokenCount(c.total, "customer", "customers") + " all-time, " +
+                                    "${count(c.newInPeriod)} new, ${period.window.lowercase()}" + (cameBack?.let { ", $it" } ?: ""),
                         ),
                     )
                 }
@@ -219,7 +222,7 @@ class InsightsReport(
                 }
             }
 
-    /** The funnel's button taps, largest first, only those that happened. */
+    /** The funnel's action taps, largest first, only those that happened. */
     val tapBreakdown: List<InsightsTapCount>
         get() {
             val taps = response.funnel?.actionTaps ?: return emptyList()
@@ -227,7 +230,7 @@ class InsightsReport(
                 InsightsTapCount("directions", "Directions", taps.directions),
                 InsightsTapCount("call", "Call", taps.call),
                 InsightsTapCount("message", "Message", taps.message),
-                InsightsTapCount("quote", "Quote", taps.quote),
+                InsightsTapCount("quote", "Ask for a quote", taps.quote),
                 InsightsTapCount("website", "Website", taps.website),
                 InsightsTapCount("book", "Book", taps.book),
             ).filter { it.count > 0 }.sortedByDescending { it.count }
@@ -316,8 +319,11 @@ class InsightsReport(
             many: String,
         ): String = "${count(value)} ${if (value == 1) one else many}"
 
-        /** "41% of paying customers repeat" (rule 2), or nothing when the server had no paying customers to divide by. */
-        fun repeatShare(rate: Int?): String? = rate?.let { "$it% of paying customers repeat" }
+        /** "41% of paying customers came back" (rule 2), or nothing when there were no paying customers to divide by. */
+        fun cameBackShare(
+            rate: Int?,
+            paidCustomers: Int,
+        ): String? = rate?.takeIf { paidCustomers > 0 }?.let { "$it% of paying customers came back" }
 
         /**
          * Exact cents (rule 6), as the statement writes them: `482000` → `"$4,820.00"`; negative reads `"−$1.00"`.
