@@ -4095,6 +4095,7 @@ public struct HubTabRoot: View {
                 onOpenInvoices: { Task { @MainActor in push(.businessInvoicesOwner(businessId: businessId)) } },
                 onOpenLegal: { Task { @MainActor in push(.businessLegal(businessId: businessId)) } },
                 onOpenMoney: { Task { @MainActor in push(.businessMoney(businessId: businessId)) } },
+                onOpenCustomers: { Task { @MainActor in push(.businessCustomers(businessId: businessId, filter: "all")) } },
                 onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
                 onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
@@ -4130,9 +4131,13 @@ public struct HubTabRoot: View {
         case let .businessStatement(businessId):
             BusinessStatementView(businessId: businessId)
         case let .businessCustomers(businessId, filter):
-            BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
-                push(.businessPaymentsOwner(businessId: businessId))
-            }
+            BusinessCustomersView(
+                businessId: businessId,
+                filter: BusinessCustomerFilter(rawValue: filter) ?? .all,
+                onOpenPayouts: { push(.businessPaymentsOwner(businessId: businessId)) },
+                // Wave F: Message, Send quote and a quote's chat, as the business.
+                onOpenChat: { destination in push(.chatConversation(destination)) }
+            )
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
         case .businessMap:
@@ -4618,6 +4623,8 @@ struct BusinessProfileDestination: View {
     let onShare: @MainActor (String) -> Void
     /// Gets the id the page resolved; `businessId` is the username on a `/b/:username` link.
     let onEdit: @MainActor (String) -> Void
+    /// Where the page was opened from (Wave F); nil takes a mark left by the opener, else a direct link.
+    var source: BusinessPageSource?
 
     @Environment(\.openURL) private var openURL
 
@@ -4629,7 +4636,8 @@ struct BusinessProfileDestination: View {
             onOpenMessages: onOpenMessages,
             onShare: onShare,
             onOpenWebsite: { url in openURL(url) },
-            onEdit: onEdit
+            onEdit: onEdit,
+            source: source
         )
     }
 }

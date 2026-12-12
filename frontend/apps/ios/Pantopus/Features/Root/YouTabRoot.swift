@@ -2893,6 +2893,9 @@ public struct YouTabRoot: View {
                 onOpenMoney: {
                     Task { @MainActor in path.append(.businessMoney(businessId: businessId)) }
                 },
+                onOpenCustomers: {
+                    Task { @MainActor in path.append(.businessCustomers(businessId: businessId, filter: "all")) }
+                },
                 onOpenClaim: { Task { @MainActor in path.append(.claimBusiness(businessId: businessId)) } },
                 onOpenFile: { Task { @MainActor in path.append(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
@@ -2930,9 +2933,13 @@ public struct YouTabRoot: View {
         case let .businessStatement(businessId):
             BusinessStatementView(businessId: businessId)
         case let .businessCustomers(businessId, filter):
-            BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
-                path.append(.businessPaymentsOwner(businessId: businessId))
-            }
+            BusinessCustomersView(
+                businessId: businessId,
+                filter: BusinessCustomerFilter(rawValue: filter) ?? .all,
+                onOpenPayouts: { path.append(.businessPaymentsOwner(businessId: businessId)) },
+                // Wave F: Message, Send quote and a quote's chat, as the business.
+                onOpenChat: { destination in path.append(.chatConversation(destination)) }
+            )
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
         case let .claimBusiness(businessId):

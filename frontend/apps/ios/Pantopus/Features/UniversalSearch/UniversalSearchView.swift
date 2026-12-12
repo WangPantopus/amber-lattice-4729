@@ -289,6 +289,10 @@ public struct UniversalSearchView: View {
                     }
                     UniversalSearchResultsCard(section: section) { destination in
                         fieldFocused = false
+                        // A business found here: its page views say Search (Wave F).
+                        if case let .business(businessId) = destination {
+                            BusinessPageOpenSource.mark(.search, businessKey: businessId)
+                        }
                         onOpen(destination)
                     }
                 }

@@ -105,7 +105,11 @@ public enum BusinessPagesEndpoints {
     /// including its published blocks. No auth. This is the surface the
     /// `pantopus://b/:username/:slug` universal link resolves to.
     /// Route `backend/routes/businessPublicPage.js:62` (mount `backend/app.js:350`).
-    public static func publicPage(username: String, slug: String) -> Endpoint {
+    ///
+    /// This route records a profile view on every read unless it carries `count_view=0` (Wave F). The app's
+    /// business page counts its one view on its own read (`GET /api/businesses/public/:username?source=`), so a
+    /// named page loaded inside it never counts again: `countsView` stays false.
+    public static func publicPage(username: String, slug: String, countsView: Bool = false) -> Endpoint {
         let encodedUser = username.addingPercentEncoding(
             withAllowedCharacters: .urlPathAllowed
         ) ?? username
@@ -115,6 +119,7 @@ public enum BusinessPagesEndpoints {
         return Endpoint(
             method: .get,
             path: "/api/b/\(encodedUser)/\(encodedSlug)",
+            query: countsView ? [:] : ["count_view": "0"],
             authenticated: false
         )
     }

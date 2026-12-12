@@ -161,6 +161,14 @@ public struct PulsePostDetailLoadedContent: View {
         return { onOpenProfile(userId) }
     }
 
+    /// A business's name on its Pulse reply: its page, whose views say they came from a Pulse reply (Wave F).
+    private var replyBusinessTap: @MainActor (String) -> Void {
+        { businessId in
+            BusinessPageOpenSource.mark(.pulseReply, businessKey: businessId)
+            onOpenBusiness(businessId)
+        }
+    }
+
     /// A made-up name tapped on a reply: its small card.
     private var replyPenNameTap: @MainActor (String) -> Void {
         { onOpenPenName($0, false) }
@@ -277,7 +285,7 @@ public struct PulsePostDetailLoadedContent: View {
                     composerPrompt: story == nil ? nil : "What do you think? People around here can read your reply…",
                     aboveComposer: aboveComposer,
                     onCommentPenNameTap: replyPenNameTap,
-                    onCommentBusinessTap: onOpenBusiness,
+                    onCommentBusinessTap: replyBusinessTap,
                     onCommentActionTap: onBusinessAction
                 ) { userId in
                     onOpenProfile(userId)

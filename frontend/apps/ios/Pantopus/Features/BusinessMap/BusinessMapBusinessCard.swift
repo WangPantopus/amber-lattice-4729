@@ -35,7 +35,8 @@ struct BusinessMapBusinessCard: View {
         self.marker = marker
         self.map = map
         self.actions = actions
-        _page = State(initialValue: BusinessProfileViewModel(businessId: marker.businessUserId))
+        // The card's read is not a page view: its opening is counted on its own (`map_card_open`, Wave F).
+        _page = State(initialValue: BusinessProfileViewModel(businessId: marker.businessUserId, countsView: false))
     }
 
     private var content: BusinessProfileContent? {
@@ -185,7 +186,12 @@ struct BusinessMapBusinessCard: View {
         }
         let tap: (() -> Void)? = {
             guard !content.viewerOnTeam else { return nil }
-            if let booking = service.booking { return { bookingStart = .service(booking) } }
+            if let booking = service.booking {
+                return {
+                    count(.book)
+                    bookingStart = .service(booking)
+                }
+            }
             if service.asksQuote { return { askQuote(service) } }
             return nil
         }()
@@ -217,7 +223,11 @@ struct BusinessMapBusinessCard: View {
     }
 
     private var openPage: some View {
-        Button { actions.openBusiness(marker.businessUserId) } label: {
+        Button {
+            // The page's views say it was found on the Business Map (Wave F).
+            BusinessPageOpenSource.mark(.businessMap, businessKey: marker.businessUserId)
+            actions.openBusiness(marker.businessUserId)
+        } label: {
             Text("See the whole page")
                 .pulseFont(sized: 14, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
@@ -245,7 +255,10 @@ extension BusinessMapBusinessCard {
     private func primary(_ content: BusinessProfileContent) -> BusinessMapCardButton? {
         let name = content.header.displayName
         if let start = bookStart(content) {
-            return .init(id: "book", title: "Book", icon: .calendar, spoken: "Book \(name)") { bookingStart = start }
+            return .init(id: "book", title: "Book", icon: .calendar, spoken: "Book \(name)") {
+                count(.book)
+                bookingStart = start
+            }
         }
         if !content.viewerOnTeam, content.dock.asksQuote {
             return .init(id: "quote", title: "Ask for a quote", icon: .fileText, spoken: "Ask \(name) for a quote") {
@@ -261,16 +274,21 @@ extension BusinessMapBusinessCard {
         let name = content.header.displayName
         if !content.viewerOnTeam {
             row.append(.init(id: "message", title: "Message", icon: .messageCircle, spoken: "Message \(name)") {
+                count(.message)
                 Task {
                     if let destination = await page.resolveChatDestination() { actions.openChat(destination) }
                 }
             })
         }
         if let phone = content.phoneNumber, let url = BusinessMapOpen.call(phone) {
-            row.append(.init(id: "call", title: "Call", icon: .phone, spoken: "Call \(name)") { openURL(url) })
+            row.append(.init(id: "call", title: "Call", icon: .phone, spoken: "Call \(name)") {
+                count(.call)
+                openURL(url)
+            })
         }
         let point = BusinessMapItem.business(marker).coordinate
         row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)") {
+            count(.directions)
             BusinessMapOpen.directions(to: point, name: name)
         })
         return row
@@ -317,9 +335,16 @@ extension BusinessMapBusinessCard {
 
     /// Ask for a quote, for the business or one service: its chat opens with the words waiting, unsent.
     private func askQuote(_ service: BusinessServiceRow?) {
+        count(.quote)
         Task {
             if let destination = await page.resolveQuoteDestination(service: service) { actions.openChat(destination) }
         }
+    }
+
+    /// A tap on the card that counts for the business's funnel (Wave F): fire-and-forget, never for its own team.
+    private func count(_ event: BusinessPublicEvent) {
+        guard content?.viewerOnTeam != true else { return }
+        BusinessBeacon.send(event, businessId: marker.businessUserId, source: .businessMap)
     }
 
     /// "4h left", "40m left", as the Moments viewer says it; nil once it has ended.
