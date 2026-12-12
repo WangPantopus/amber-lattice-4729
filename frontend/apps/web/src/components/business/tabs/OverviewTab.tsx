@@ -37,6 +37,8 @@ interface OverviewTabProps {
   can?: (permission: string) => boolean;
   /** Wave F (business_insights_v2): the live week, the action queue and quick actions in place of the static counts. */
   liveHome?: boolean;
+  /** Whether Wave F is on isn't known yet: the live week's placeholders hold its place. */
+  liveHomePending?: boolean;
 }
 
 export default function OverviewTab({
@@ -52,6 +54,7 @@ export default function OverviewTab({
   onUpdate,
   can = () => false,
   liveHome = false,
+  liveHomePending = false,
 }: OverviewTabProps) {
   const router = useRouter();
   const [momentOpen, setMomentOpen] = useState(false);
@@ -61,9 +64,9 @@ export default function OverviewTab({
   const { canShare: canShareMoment, meId } = useCanShareMoment(businessId);
   // Wave F: this week, live (the same cached read Insights uses for 7d).
   const canInsights = can('insights.view');
-  const week = useBusinessInsights(businessId, '7d', liveHome && canInsights);
+  const week = useBusinessInsights(businessId, '7d', canInsights);
   const weekData = week.data && isWaveF(week.data) ? week.data : null;
-  const live = liveHome && canInsights && !week.isError && !(week.data && !weekData);
+  const live = canInsights && (liveHomePending || (liveHome && !week.isError && !(week.data && !weekData)));
   // What founding gives, in the server's words (money loop): without them the banner says nothing about money.
   const foundingText = useMoneyHub(businessId).data?.fee_rule?.founding_text || null;
 

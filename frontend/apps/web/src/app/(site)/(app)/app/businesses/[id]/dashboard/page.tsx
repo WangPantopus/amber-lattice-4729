@@ -27,6 +27,7 @@ import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
 import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { safeRedirectPath } from '@/lib/auth-utils';
 
@@ -66,8 +67,8 @@ export default function BusinessDashboardPage() {
   const moneyHub = useMoneyHub(businessId, access.hasAccess);
   const money = moneyHubOn(moneyHub.data);
   // Wave F: Customers straight from the workspace, and the live Overview, while business_insights_v2 is on.
-  const insightsV2 = useFeatureFlag('business_insights_v2', { enabled: access.hasAccess });
-  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money, business_insights_v2: insightsV2 });
+  const insightsV2 = useInsightsV2(businessId, access);
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on });
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can };
   const tabAllowed = tabs.some((t) => t.key === tab);
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
@@ -222,7 +223,8 @@ export default function BusinessDashboardPage() {
             foundingOffer={access.isOwner ? foundingOffer : null}
             onUpdate={refresh}
             can={can}
-            liveHome={insightsV2}
+            liveHome={insightsV2.on}
+            liveHomePending={insightsV2.pending}
           />
         )}
         {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}

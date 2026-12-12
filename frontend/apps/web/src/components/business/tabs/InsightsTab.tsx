@@ -540,8 +540,10 @@ function CustomersCard({ data, span, showRevenue, customersHref, statementHref, 
               : 'No paying customers yet'}
           />
           {c.by_source && (
-            <StatRow label="How they first came" hint="All time"
-              value={`${count(c.by_source.pantopus)} via Pantopus · ${count(c.by_source.own)} your own`} />
+            <>
+              <StatRow label="Found you through Pantopus" hint="All time" value={count(c.by_source.pantopus)} />
+              <StatRow label="Your own customers" hint="All time" value={count(c.by_source.own)} />
+            </>
           )}
         </>
       )}
@@ -556,8 +558,10 @@ function CustomersCard({ data, span, showRevenue, customersHref, statementHref, 
               <StatRow label="Net" hint="As your Monthly Statement counts it" value={formatCents(rev.net_cents)} />
               {rev.avg_order_cents != null && <StatRow label="Average payment" value={formatCents(rev.avg_order_cents)} />}
               {rev.by_basis && (
-                <StatRow label="By who brought the customer"
-                  value={`Pantopus ${formatCents(rev.by_basis.pantopus_cents)} · You ${formatCents(rev.by_basis.own_cents)}`} />
+                <>
+                  <StatRow label="From customers Pantopus brought" value={formatCents(rev.by_basis.pantopus_cents)} />
+                  <StatRow label="From your own customers" value={formatCents(rev.by_basis.own_cents)} />
+                </>
               )}
             </>
           )}
@@ -635,9 +639,9 @@ function LocalPotentialCard({ potential, onRetry, retrying, mailOn, className = 
               <p className="text-sm text-app-text-secondary">Add your business location to see verified homes nearby.</p>
             )}
             {demand?.display && demand.tier !== 'none' && (
-              <p className="mt-3 text-sm text-app-text">
-                <span className="font-semibold">{demand.display}</span>
-                <span className="text-app-text-secondary"> in your categories, from Pulse asks nearby</span>
+              <p className="mt-3 text-sm">
+                <span className="block font-semibold text-app-text">{demand.display}</span>
+                <span className="block text-xs text-app-text-secondary">Pulse asks nearby in your categories</span>
               </p>
             )}
             <p className="mt-3 text-xs text-app-text-muted">

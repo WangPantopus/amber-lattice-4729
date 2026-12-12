@@ -31,6 +31,7 @@ import { HomePermissionsProvider, useHomePermissions } from '@/components/home/u
 import { businessAccessQuery } from '@/components/business/useBusinessData';
 import { businessTabHref, businessTabsFor, isBusinessDashboard, type BusinessTab, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
+import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
@@ -1201,10 +1202,10 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
 
   const onDash = isBusinessDashboard(pathname, businessId);
   const businessFile = useFeatureFlag('business_file', { enabled: access?.hasAccess === true });
-  const insightsV2 = useFeatureFlag('business_insights_v2', { enabled: access?.hasAccess === true });
+  const insightsV2 = useInsightsV2(businessId, access);
   const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
   // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
-  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2 });
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2.on });
 
   const goTab = (tab: BusinessTabKey) => {
     router.push(businessTabHref(businessId, tab));

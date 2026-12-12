@@ -22,11 +22,11 @@ export default function InsightsDailyChart({ days, periodLabel, timezone }: {
   const busiest = useMemo(() => days.reduce<{ date: string; count: number } | null>(
     (best, d) => (!best || d.count > best.count ? d : best), null,
   ), [days]);
-  // A rounded top for the axis: 1, 2, 5, 10, 20, 50 … (labelled; the bars are drawn against it).
+  // A rounded top for the axis just above the busiest day (labelled; the bars are drawn against it).
   const top = useMemo(() => {
     if (max <= 0) return 1;
     const step = 10 ** Math.floor(Math.log10(max));
-    for (const k of [1, 2, 5, 10]) if (k * step >= max) return k * step;
+    for (const k of [1, 1.5, 2, 3, 4, 5, 6, 8, 10]) if (k * step >= max) return k * step;
     return 10 * step;
   }, [max]);
 
