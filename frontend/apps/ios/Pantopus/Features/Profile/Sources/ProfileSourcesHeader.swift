@@ -2,10 +2,13 @@
 //  ProfileSourcesHeader.swift
 //  Pantopus
 //
-//  The top card of the profile with sources (boards 1–4): the sky over the
-//  person's city when the server sends a place, the mark around the portrait,
-//  the name and headline, the buttons for where the viewer stands, the record
-//  well ("12 years on record", Open the record) and up to three key lines.
+//  The top of the profile with sources (boards 1–4), drawn full width on the
+//  phone: the sky over the person's city when the server sends a place,
+//  running up under the status bar and the page's top bar; the mark around
+//  the portrait; the name and headline; the city and its time, and how the
+//  viewer sees the page; the buttons for where the viewer stands; the record
+//  strip ("On record since 2023", Record ›); and up to three key lines. The
+//  tab bar follows it directly.
 //
 
 import SwiftUI
@@ -14,79 +17,95 @@ struct ProfileSourcesHeader<Actions: View>: View {
     let content: ProfileSourcesContent
     /// The colour behind initials when there's no photo (today's feed tint for this person).
     let avatarColor: ProfileAvatarColor
-    /// The lines under the well (`key_lines`), when the first tab starts with them.
+    /// The lines under the record strip (`key_lines`), when the first tab starts with them.
     let keyLines: [ProfilePageLineDTO]
+    /// The room the status bar and the page's top bar take above the header: the sky runs up under them, and
+    /// without a sky the mark starts below them. 0 where nothing lies over the page (a preview, under its banner).
+    var topRoom: CGFloat = 0
     /// Opens the Record tab; nil when there is none.
     var onOpenRecord: (() -> Void)?
     var onOpenLink: ((ProfilePageLinkDTO) -> Void)?
+    /// Where the name's last line is in the scroll view, as the page scrolls: the top bar takes the name once it's gone.
+    var onNameMoved: ((CGFloat) -> Void)?
     @ViewBuilder let actions: () -> Actions
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// The two chips' width on one line each, and the room over the sky: "Seen as …" moves under the mark when both
-    /// don't fit on one line.
-    @State private var chipsWidth: CGFloat = 0
-    @State private var skyWidth: CGFloat = .infinity
 
-    private var chipsFitOnSky: Bool {
-        !typeSize.isAccessibilitySize && chipsWidth <= skyWidth
+    /// How much sky shows below the top bar; the mark covers its lower half.
+    static var skyBelowBar: CGFloat {
+        80
     }
 
     private var header: ProfilePageHeaderDTO {
         content.header
     }
 
+    /// "Seen from nearby", "Seen as a connection": for anyone but the owner on their own page.
+    private var seenAs: String? {
+        content.isOwner ? nil : trimmed(header.seenAs)
+    }
+
+    private var markSize: CGFloat {
+        typeSize.isAccessibilitySize ? 120 : 140
+    }
+
     var body: some View {
-        ProfileBlockCard(padded: false) {
-            VStack(spacing: Spacing.s0) {
-                top
-                VStack(spacing: 2) {
-                    Text(header.name)
-                        .scaledFont(30, weight: .bold)
-                        .tracking(-0.6)
-                        .foregroundStyle(Theme.Color.appText)
+        VStack(spacing: Spacing.s0) {
+            top
+            VStack(spacing: 2) {
+                Text(header.name)
+                    .scaledFont(26, weight: .bold)
+                    .tracking(-0.5)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("profileSourcesName")
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).maxY } action: { onNameMoved?($0) }
+                if let headline = trimmed(header.headline) {
+                    Text(headline)
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("profileSourcesName")
-                    if let headline = trimmed(header.headline) {
-                        Text(headline)
-                            .scaledFont(15)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel("\(headline). Said")
-                    }
-                    if let accountName = trimmed(header.accountName), accountName != header.name {
-                        ProfilePrivateNameLine(text: "Your account name, \(accountName), stays private.")
-                            .padding(.top, Spacing.s2)
-                    }
+                        .accessibilityLabel("\(headline). Said")
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, Spacing.s5)
-                .padding(.top, 6)
-                .padding(.bottom, Spacing.s4)
-
-                actions()
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.bottom, Spacing.s4)
-
-                if let summary = content.page.summary, summary.seenMonths + summary.signedMonths + summary.saidMonths > 0 {
-                    ProfileRecordWell(summary: summary, onOpen: onOpenRecord)
-                        .padding(.horizontal, Spacing.s4)
+                if header.place != nil || seenAs != nil {
+                    ProfilePlaceLine(place: header.place, seenAs: seenAs)
+                        .padding(.top, 6)
                 }
-
-                if !keyLines.isEmpty {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        ForEach(Array(keyLines.enumerated()), id: \.offset) { index, line in
-                            ProfileInkLineView(line: line.sourceLine(at: index), onOpen: linkOpener(line))
-                        }
-                    }
-                    .padding(.horizontal, Spacing.s5)
-                    .padding(.top, Spacing.s4)
+                if let accountName = trimmed(header.accountName), accountName != header.name {
+                    ProfilePrivateNameLine(text: "Your account name, \(accountName), stays private.")
+                        .padding(.top, Spacing.s2)
                 }
-                Color.clear.frame(height: Spacing.s5)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s4)
+
+            actions()
+                .padding(.horizontal, Spacing.s4)
+                .padding(.bottom, Spacing.s3)
+
+            if let summary = content.page.summary, summary.seenMonths + summary.signedMonths + summary.saidMonths > 0 {
+                ProfileRecordWell(summary: summary, since: since(summary), onOpen: onOpenRecord)
+                    .padding(.horizontal, Spacing.s4)
+            }
+
+            if !keyLines.isEmpty {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(Array(keyLines.enumerated()), id: \.offset) { index, line in
+                        ProfileInkLineView(line: line.sourceLine(at: index), onOpen: linkOpener(line))
+                    }
+                }
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s4)
+            }
+            Color.clear.frame(height: Spacing.s4)
         }
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("profileSourcesHeader")
     }
@@ -96,103 +115,64 @@ struct ProfileSourcesHeader<Actions: View>: View {
         return { _ in onOpenLink(link) }
     }
 
-    /// The sky band with the place and how this viewer sees the page, then the mark over it; without a place, the
-    /// mark alone with the phrase above it.
+    /// The first year on record: the centre ring's year, as the server sends it; else counted back from the years.
+    private func since(_ summary: ProfilePageSummaryDTO) -> Int {
+        if let first = content.rings?.firstYear, first > 0 { return first }
+        return Calendar.current.component(.year, from: .now) - max(1, summary.years) + 1
+    }
+
+    /// The sky edge to edge with the mark half over it; without a place, the mark alone under the top bar.
     @ViewBuilder private var top: some View {
-        let markSize: CGFloat = typeSize.isAccessibilitySize ? 150 : 176
         if let place = header.place {
+            let sky = ProfileSky(place.sky)
             VStack(spacing: Spacing.s0) {
-                ZStack(alignment: .top) {
-                    ProfileSkyBand(sky: ProfileSky(place.sky))
-                        .frame(height: 132)
-                        .accessibilityElement()
-                        .accessibilityLabel("The sky over \(place.label) now: \(ProfileSky(place.sky).spoken)")
-                    if !typeSize.isAccessibilitySize {
-                        skyChips(place: place)
-                            .padding(10)
-                    }
-                }
-                mark(size: markSize)
+                ProfileSkyBand(sky: sky)
+                    .frame(height: topRoom + Self.skyBelowBar)
+                    .accessibilityElement()
+                    .accessibilityLabel("The sky over \(place.label) now: \(sky.spoken)")
+                    .accessibilityIdentifier("profileSourcesSky")
+                mark
                     .padding(.top, -markSize / 2)
-                // At the accessibility sizes the chips would cover the sky and the mark: they go under it instead.
-                if typeSize.isAccessibilitySize {
-                    chips(place: place)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s2)
-                } else if !chipsFitOnSky, let seenAs = trimmed(header.seenAs) {
-                    // Too long to share the sky's line with the place: it goes under the mark, on one line.
-                    ProfileSeenAsChip(text: seenAs, onSky: false)
-                        .padding(.top, Spacing.s1)
-                }
             }
         } else {
-            VStack(spacing: Spacing.s2) {
-                if let seenAs = trimmed(header.seenAs) {
-                    ProfileSeenAsChip(text: seenAs, onSky: false)
-                }
-                mark(size: markSize)
-            }
-            .padding(.top, Spacing.s4)
+            mark
+                .padding(.top, topRoom + Spacing.s3)
         }
     }
 
-    /// The place, and "Seen as …" beside it when both fit on one line; each chip stays on one line.
-    private func skyChips(place: ProfilePagePlaceDTO) -> some View {
-        HStack(alignment: .top, spacing: Spacing.s2) {
-            ProfilePlaceChip(place: place)
-            Spacer(minLength: 0)
-            if chipsFitOnSky, let seenAs = trimmed(header.seenAs) {
-                ProfileSeenAsChip(text: seenAs, onSky: true)
+    /// The rings around the portrait; a tap on the rings opens the record, a tap on the portrait its Moments.
+    private var mark: some View {
+        let portraitSize = (markSize * 88 / 140).rounded()
+        return ZStack {
+            if let onOpenRecord {
+                Button(action: onOpenRecord) { rings(portraitSize: portraitSize) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(markLabel)
+                    .accessibilityHint("Opens the record")
+                    .accessibilityIdentifier("profileSourcesMark")
+            } else {
+                rings(portraitSize: portraitSize)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(markLabel)
+                    .accessibilityAddTraits(.isImage)
             }
+            // The photo lets a tap through to the rings, but for its own Moments ring, which plays them.
+            portrait(size: portraitSize)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { skyWidth = $0 }
-        .background(alignment: .topLeading) {
-            // Measures both chips at their one-line widths, unseen.
-            HStack(spacing: Spacing.s2) {
-                ProfilePlaceChip(place: place)
-                if let seenAs = trimmed(header.seenAs) {
-                    ProfileSeenAsChip(text: seenAs, onSky: true)
-                }
-            }
-            .fixedSize()
-            .hidden()
-            .accessibilityHidden(true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chipsWidth = $0 }
-        }
+        .frame(width: markSize, height: markSize)
+        .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder
-    private func chips(place: ProfilePagePlaceDTO) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2))
-        layout {
-            ProfilePlaceChip(place: place)
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            if let seenAs = trimmed(header.seenAs) {
-                ProfileSeenAsChip(text: seenAs, onSky: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func mark(size: CGFloat) -> some View {
+    private func rings(portraitSize: CGFloat) -> some View {
         Group {
             if let rings = content.rings {
-                ProfileRingMark(rings: rings, size: size, spoken: markLabel) { portrait(size: size * 80 / 176) }
+                ProfileRingMark(rings: rings, size: markSize, portraitRatio: portraitSize / markSize) { Color.clear }
             } else {
-                ZStack {
-                    Color.clear
-                        .accessibilityElement()
-                        .accessibilityLabel(markLabel)
-                        .accessibilityAddTraits(.isImage)
-                    portrait(size: size * 80 / 176)
-                }
-                .frame(width: size, height: size)
+                Circle().fill(Theme.Color.appSurface)
             }
         }
-        .accessibilityElement(children: .contain)
+        .frame(width: markSize, height: markSize)
+        .contentShape(Circle())
     }
 
     private func portrait(size: CGFloat) -> some View {
@@ -203,12 +183,14 @@ struct ProfileSourcesHeader<Actions: View>: View {
             color: avatarColor,
             size: size
         )
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
         .momentsRing(of: header.userId, profileMark: false)
     }
 
     private var markLabel: String {
         guard let summary = content.page.summary, summary.years > 0 else { return "\(header.name)'s photo" }
-        return "\(header.name)'s photo, in rings: \(ProfileRecordWell.yearsText(summary.years))"
+        return "\(header.name)'s photo, in rings: \(ProfileRecordWell.sinceText(since(summary)))"
     }
 
     private func trimmed(_ text: String?) -> String? {
@@ -217,69 +199,88 @@ struct ProfileSourcesHeader<Actions: View>: View {
     }
 }
 
-// MARK: - Chips
+// MARK: - The place line
 
-/// "Camas, WA · 7:12 PM": the city and its time now, kept running from the city's time zone.
-struct ProfilePlaceChip: View {
-    let place: ProfilePagePlaceDTO
+/// "Camas, WA · 7:12 PM", the city and its time now (kept running from the city's time zone), then how the viewer
+/// sees the page as a small pill: one centred line, or one under the other when they don't fit.
+struct ProfilePlaceLine: View {
+    let place: ProfilePagePlaceDTO?
+    let seenAs: String?
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            Text(label(at: context.date))
-                .scaledFont(12, weight: .semibold)
-                .foregroundStyle(Theme.Color.appSurface)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 28)
-                .background(Theme.Color.appText, in: Capsule())
+            let placeText = place.map { label($0, at: context.date) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    if let placeText {
+                        Text(placeText).lineLimit(1)
+                        if seenAs != nil { Text("·").accessibilityHidden(true) }
+                    }
+                    if let seenAs { ProfileSeenAsChip(text: seenAs, onSky: false, compact: true) }
+                }
+                VStack(spacing: 6) {
+                    if let placeText {
+                        Text(placeText).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let seenAs { ProfileSeenAsChip(text: seenAs, onSky: false, compact: true) }
+                }
+            }
+            .scaledFont(13, weight: .medium)
+            .foregroundStyle(Theme.Color.appTextSecondary)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("profileSourcesPlace")
     }
 
-    private func label(at date: Date) -> String {
-        guard let time = time(at: date) else { return place.label }
+    private func label(_ place: ProfilePagePlaceDTO, at date: Date) -> String {
+        guard let time = time(place, at: date) else { return place.label }
         return "\(place.label) · \(time)"
     }
 
-    private func time(at date: Date) -> String? {
+    private func time(_ place: ProfilePagePlaceDTO, at date: Date) -> String? {
         guard let id = place.timeZone, let zone = TimeZone(identifier: id) else { return place.time }
         let style = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
         return date.formatted(style)
     }
 }
 
-/// "Seen from nearby", "Seen as a connection", "This is your page".
+/// "Seen from nearby", "Seen as a connection".
 struct ProfileSeenAsChip: View {
     let text: String
     let onSky: Bool
+    /// The small pill on the place line.
+    var compact = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Icon(.eye, size: 13, strokeWidth: 2.2, color: Theme.Color.appText)
+        HStack(spacing: compact ? 4 : 6) {
+            Icon(.eye, size: compact ? 12 : 13, strokeWidth: 2.2, color: compact ? Theme.Color.appTextSecondary : Theme.Color.appText)
             Text(text)
                 .scaledFont(12, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
+                .foregroundStyle(compact ? Theme.Color.appTextSecondary : Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 28)
+        .padding(.horizontal, compact ? Spacing.s2 : 10)
+        .frame(minHeight: compact ? 24 : 28)
         .background(onSky ? Theme.Color.appSurface : Theme.Color.appSurfaceSunken, in: Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("profileSourcesSeenAs")
     }
 }
 
-// MARK: - The record well
+// MARK: - The record strip
 
-/// "12 years on record · Open the record", the meter, and each ink with how long it covers. An ink with no months
-/// is left out of both, never shown as zero.
+/// "On record since 2023 ⓘ · Record ›", a slim meter, and each ink with how long it covers, on one line. An ink with no
+/// months is left out of both, never shown as zero. The whole strip opens the record.
 struct ProfileRecordWell: View {
     let summary: ProfilePageSummaryDTO
+    /// The first year on record.
+    let since: Int
     var onOpen: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    static func yearsText(_ years: Int) -> String {
-        years == 1 ? "1 year on record" : "\(years) years on record"
+    static func sinceText(_ year: Int) -> String {
+        "On record since \(String(year))"
     }
 
     /// Months as the board writes them: under two years in months, from two years in years.
@@ -296,43 +297,49 @@ struct ProfileRecordWell: View {
     }
 
     var body: some View {
+        // At the accessibility sizes "Record ›" goes under the year instead of squeezing it.
+        let top = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Spacing.s2))
         let content = VStack(alignment: .leading, spacing: Spacing.s2) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(Self.yearsText(summary.years))
-                    .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                Spacer(minLength: Spacing.s2)
-                if onOpen != nil {
-                    Text("Open the record")
+            top {
+                HStack(spacing: 5) {
+                    Text(Self.sinceText(since))
                         .scaledFont(13, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryInk)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Icon(.info, size: 13, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
+                }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s2) }
+                if onOpen != nil {
+                    HStack(spacing: 2) {
+                        Text("Record")
+                            .scaledFont(12, weight: .semibold)
+                        Icon(.chevronRight, size: 12, strokeWidth: 2.4, color: Theme.Color.primaryInk)
+                    }
+                    .foregroundStyle(Theme.Color.primaryInk)
                 }
             }
-            ProfileRecordMeter(seen: summary.seenMonths, signed: summary.signedMonths, said: summary.saidMonths)
+            ProfileRecordMeter(seen: summary.seenMonths, signed: summary.signedMonths, said: summary.saidMonths, slim: true)
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s2))
             layout {
-                ForEach(inks, id: \.0) { ink, months in
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 6) {
-                            ProfileInkGlyph(ink: ink)
-                            Text(ink.word)
-                                .scaledFont(12, weight: .semibold)
-                                .foregroundStyle(Theme.Color.appTextStrong)
-                        }
-                        Text(Self.amount(months))
+                ForEach(Array(inks.enumerated()), id: \.element.0) { index, item in
+                    if index > 0, !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    HStack(spacing: 5) {
+                        ProfileInkGlyph(ink: item.0)
+                        inkLabel(item.0, months: item.1)
                             .scaledFont(12)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     }
-                    .frame(maxWidth: typeSize.isAccessibilitySize ? nil : .infinity, alignment: .leading)
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, Spacing.s3)
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
         if let onOpen {
             Button(action: onOpen) { content }
@@ -349,8 +356,17 @@ struct ProfileRecordWell: View {
         }
     }
 
+    /// "Seen 2 months": the ink in its strong colour, how long in the quiet one.
+    private func inkLabel(_ ink: ProfileInk, months: Int) -> Text {
+        Text(ink.word)
+            .fontWeight(.semibold)
+            .foregroundStyle(Theme.Color.appTextStrong)
+            + Text(" \(Self.amount(months))")
+            .foregroundStyle(Theme.Color.appTextSecondary)
+    }
+
     private var spoken: String {
-        ([Self.yearsText(summary.years)] + inks.map { "\($0.0.word), \(Self.amount($0.1))" }).joined(separator: ". ")
+        ([Self.sinceText(since)] + inks.map { "\($0.0.word), \(Self.amount($0.1))" }).joined(separator: ". ")
     }
 }
 

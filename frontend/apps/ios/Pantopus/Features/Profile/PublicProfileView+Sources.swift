@@ -46,6 +46,11 @@ extension PublicProfileView {
         let pieces: (@MainActor () -> Void)? = isOwner ? openOwnerPieces : nil
         var editPiece: (@MainActor (ProfilePieceEditorStart) -> Void)?
         if isOwner, preview == nil { editPiece = { start in open(.piece(start)) } }
+        // "Shake hands" sits in the top bar while the server offers it (a verified home, your switch on).
+        var shakeHands: (@MainActor () -> Void)?
+        if ProfileOfferedActions(content.page.actions).handshake != nil, preview == nil, viewModel.connection != .blocked {
+            shakeHands = { page.openHandshake() }
+        }
         let context = blockContext(payload, page: page, content: content, isOwner: isOwner)
         return ProfileSourcesPage(
             content: content,
@@ -57,6 +62,8 @@ extension PublicProfileView {
             onShare: share,
             onMore: more,
             moreLabel: "More: follow, block or report",
+            onShakeHands: shakeHands,
+            shakeHandsLabel: isOwner ? "Shake hands" : "Shake hands with \(content.header.firstName)",
             onRefresh: refresh,
             onManagePieces: pieces,
             onEditPiece: editPiece,
@@ -77,7 +84,7 @@ extension PublicProfileView {
         if let preview {
             previewSourcesActions(content, audience: preview)
         } else if isOwner {
-            ownerSourcesActions(content, page: page)
+            ownerSourcesActions()
         } else {
             visitorSourcesActions(content, payload: payload, page: page)
         }
@@ -233,28 +240,20 @@ extension PublicProfileView {
 
     // MARK: - Buttons
 
-    /// Edit profile and Preview as ▾, as on today's page; Share is in the top bar. "Shake hands" under them while
-    /// the server offers it (a verified home, your switch on).
-    private func ownerSourcesActions(_ content: ProfileSourcesContent, page: ProfilePageModel) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            ProfileActionRow {
-                ProfileActionButton(title: "Edit profile", icon: .pencil)
-                    .button { showEditProfile = true }
-                    .accessibilityIdentifier("publicProfileEditProfile")
-                ProfileActionButton(title: "Preview as", icon: .eye, style: .secondary, showsChevron: true)
-                    .button(spoken: "Preview your profile as") { showPreviewMenu = true }
-                    .accessibilityIdentifier("profilePreviewAs")
-            }
-            if let shake = ProfileOfferedActions(content.page.actions).handshake {
-                ProfileActionButton(title: shake, icon: .users, style: .secondary)
-                    .button { page.openHandshake() }
-                    .accessibilityIdentifier("profileShakeHands")
-            }
+    /// Edit profile and Preview as ▾, as on today's page, in one row; Share and Shake hands are in the top bar.
+    private func ownerSourcesActions() -> some View {
+        ProfileActionRow {
+            ProfileActionButton(title: "Edit profile", icon: .pencil)
+                .button { showEditProfile = true }
+                .accessibilityIdentifier("publicProfileEditProfile")
+            ProfileActionButton(title: "Preview as", icon: .eye, style: .secondary, showsChevron: true)
+                .button(spoken: "Preview your profile as") { showPreviewMenu = true }
+                .accessibilityIdentifier("profilePreviewAs")
         }
     }
 
     /// Connect and Message as today's rules allow (the server says which), today's buttons and confirms for each
-    /// state, then Call and Email when the person shows them to this viewer.
+    /// state, then Call and Email when the person shows them to this viewer. Shake hands is in the top bar.
     @ViewBuilder
     private func visitorSourcesActions(
         _ content: ProfileSourcesContent,
@@ -292,11 +291,6 @@ extension PublicProfileView {
                         .accessibilityIdentifier("profileAskTheRecord")
                 }
                 contactRow(offered, firstName: content.header.firstName)
-                if let shake = offered.handshake {
-                    ProfileActionButton(title: shake, icon: .users, style: .secondary)
-                        .button(spoken: "Shake hands with \(content.header.firstName)") { page.openHandshake() }
-                        .accessibilityIdentifier("profileShakeHands")
-                }
                 sendCardButton(for: payload)
             }
             .task(id: "\(payload.profile.id)|\(HolidayCardDoors.shared.isOpen)") {
