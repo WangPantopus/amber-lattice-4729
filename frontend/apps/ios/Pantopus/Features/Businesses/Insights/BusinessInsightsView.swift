@@ -112,11 +112,15 @@ public struct BusinessInsightsView: View {
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
-            if let updated = updatedText {
-                Text(updated)
-                    .scaledFont(11.5)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+            // Re-read every 30 s so "Updated N min ago" appears (and counts up) while the screen stays open.
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                if let updated = updatedText(at: context.date) {
+                    Text(updated)
+                        .scaledFont(11.5)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                        .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                        .accessibilityIdentifier("insights.updated")
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -128,9 +132,9 @@ public struct BusinessInsightsView: View {
         .accessibilityIdentifier("insights.periods")
     }
 
-    private var updatedText: String? {
+    private func updatedText(at now: Date) -> String? {
         guard case let .loaded(response) = viewModel.state else { return nil }
-        return BusinessInsightsFormat.updated(response.generatedAt)
+        return BusinessInsightsFormat.updated(response.generatedAt, now: now)
     }
 
     // MARK: - States

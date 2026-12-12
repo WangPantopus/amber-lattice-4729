@@ -137,13 +137,18 @@ enum BusinessInsightsFormat {
         dayParser.date(from: date).map(spokenDay.string(from:)) ?? date
     }
 
-    /// "Updated 2:14 PM", from the server's `generated_at`.
-    static func updated(_ iso: String?) -> String? {
+    /// "Updated 3 min ago" once the numbers are more than a minute old (the server may serve a payload computed a few
+    /// minutes earlier while it recomputes; `generated_at` is when it was computed). Nothing while they're fresh.
+    static func updated(_ iso: String?, now: Date = Date()) -> String? {
         guard let iso else { return nil }
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let date = fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return nil }
-        return "Updated \(date.formatted(date: .omitted, time: .shortened))"
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        guard minutes >= 1 else { return nil }
+        if minutes < 60 { return "Updated \(minutes) min ago" }
+        let hours = minutes / 60
+        return hours < 24 ? "Updated \(hours) hr ago" : "Updated \(date.formatted(date: .abbreviated, time: .shortened))"
     }
 
     /// The words for where a page view came from, when the server sent none.
