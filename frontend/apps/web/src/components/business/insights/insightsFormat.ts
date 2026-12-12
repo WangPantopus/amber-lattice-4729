@@ -134,13 +134,18 @@ export function minutesWords(minutes: number | null | undefined): string | null 
   return `${Math.round(m / (60 * 24))} days`;
 }
 
-/** "Updated just now" / "Updated 3 min ago" from the server's generated_at. */
+/** How old numbers may be and still read as live: older ones say when they were counted (the server may serve a copy). */
+export const FRESH_MS = 60_000;
+
+/**
+ * "Updated 3 min ago" when the server counted these numbers more than a minute ago (it can answer from a copy up to a
+ * few minutes old); nothing while they are fresh. `generated_at` is when they were counted.
+ */
 export function updatedWords(generatedAt: string | undefined, now = Date.now()): string | null {
   if (!generatedAt) return null;
   const at = Date.parse(generatedAt);
-  if (!Number.isFinite(at)) return null;
+  if (!Number.isFinite(at) || now - at <= FRESH_MS) return null;
   const mins = Math.floor((now - at) / 60_000);
-  if (mins < 1) return 'Updated just now';
   if (mins < 60) return `Updated ${mins} min ago`;
   return `Updated ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
 }

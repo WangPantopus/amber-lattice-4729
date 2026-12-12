@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { InsightsPeriod } from '@pantopus/api';
@@ -60,4 +60,14 @@ export function useInsightsV2(
   const week = useBusinessInsights(businessId, '7d', canInsights);
   if (known) return { on: businessFeature as boolean, pending: false };
   return { on: isWaveF(week.data), pending: canInsights && week.isLoading };
+}
+
+/** The time now, again every `everyMs` while mounted (so "Updated N min ago" keeps up while a page stays open). */
+export function useNow(everyMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(t);
+  }, [everyMs]);
+  return now;
 }

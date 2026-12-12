@@ -3,8 +3,8 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { useCanShareMoment } from '@/components/business/insights/useCanShareMoment';
-import { useBusinessInsights } from '@/components/business/insights/useBusinessInsights';
-import { count, isWaveF, legacyTrend, plural, shownTrend } from '@/components/business/insights/insightsFormat';
+import { useBusinessInsights, useNow } from '@/components/business/insights/useBusinessInsights';
+import { count, isWaveF, legacyTrend, plural, shownTrend, updatedWords } from '@/components/business/insights/insightsFormat';
 import { KpiSkeleton, KpiTile } from '@/components/business/insights/InsightsParts';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { formatCents } from '@/components/money/money';
@@ -415,6 +415,8 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
 }) {
   const tab = (key: Parameters<typeof businessTabHref>[1], extra = '') => `${businessTabHref(businessId, key)}${extra}`;
   const q = data?.action_queue || null;
+  // Said only when the numbers are more than a minute old (the server may answer from a recent copy).
+  const updated = updatedWords(data?.generated_at, useNow());
   const queue = q ? [
     can('inbox.reply') && (q.unread_messages ?? 0) > 0 && { key: 'unread', text: plural(q.unread_messages, 'unread message', 'unread messages'), href: tab('inbox') },
     can('inbox.reply') && (q.pending_quotes ?? 0) > 0 && { key: 'quotes', text: plural(q.pending_quotes, 'pending quote', 'pending quotes'), href: tab('inbox') },
@@ -447,7 +449,9 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
       )}
 
       <section aria-label="This week">
-        <h2 className="mb-2 text-sm font-semibold text-app-text">This week <span className="font-normal text-app-text-secondary">· last 7 days</span></h2>
+        <h2 className="mb-2 text-sm font-semibold text-app-text">
+          This week <span className="font-normal text-app-text-secondary">· last 7 days{updated ? ` · ${updated}` : ''}</span>
+        </h2>
         {loading || !data ? (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy="true"><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /></div>
         ) : (

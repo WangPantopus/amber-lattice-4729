@@ -11,7 +11,7 @@ import MetricTile from '../shared/MetricTile';
 import { businessTabHref } from '../workspaceTabs';
 import { formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import { useBusinessInsights } from '../insights/useBusinessInsights';
+import { useBusinessInsights, useNow } from '../insights/useBusinessInsights';
 import { useCanShareMoment } from '../insights/useCanShareMoment';
 import {
   PERIODS, count, isWaveF, isZeroData, legacyTrend, minutesWords, periodWords, plural, shownTrend, sourceLabel, updatedWords,
@@ -44,6 +44,7 @@ export default function InsightsTab({ businessId, businessUsername = null, can =
   const [period, setPeriod] = useState<InsightsPeriod>('30d');
   const insights = useBusinessInsights(businessId, period);
   const data = insights.data;
+  const now = useNow();
 
   if (insights.isError && !data) {
     return (
@@ -66,7 +67,8 @@ export default function InsightsTab({ businessId, businessUsername = null, can =
       <Header
         period={period}
         onPeriod={setPeriod}
-        updated={updatedWords(data?.generated_at)}
+        updated={updatedWords(data?.generated_at, now)}
+        updatedAt={data?.generated_at}
         refreshing={insights.refreshing}
         onRefresh={async () => {
           const ok = await insights.refresh();
@@ -90,20 +92,24 @@ export default function InsightsTab({ businessId, businessUsername = null, can =
   );
 }
 
-function Header({ period, onPeriod, updated, refreshing, onRefresh }: {
+function Header({ period, onPeriod, updated, updatedAt, refreshing, onRefresh }: {
   period: InsightsPeriod;
   onPeriod: (p: InsightsPeriod) => void;
+  /** "Updated 3 min ago" when the numbers aren't fresh; null when they are. */
   updated: string | null;
+  updatedAt?: string;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 className="text-lg font-semibold text-app-text">Insights</h2>
-        <p className="min-h-[1rem] text-xs text-app-text-secondary">{updated || ' '}</p>
-      </div>
-      <div className="flex items-center gap-2">
+      <h2 className="text-lg font-semibold text-app-text">Insights</h2>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {updated && (
+          <span className="text-xs text-app-text-secondary" title={updatedAt ? new Date(updatedAt).toLocaleString() : undefined}>
+            {updated}
+          </span>
+        )}
         <div role="group" aria-label="Time period" className="inline-flex rounded-lg border border-app-border bg-app-surface p-0.5">
           {PERIODS.map((p) => (
             <button
