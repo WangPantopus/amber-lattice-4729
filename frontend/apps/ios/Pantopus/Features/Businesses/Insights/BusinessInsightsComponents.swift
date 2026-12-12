@@ -256,7 +256,7 @@ extension BusinessInsightsResponse {
             tiles.append(BizInsightsKPI(
                 id: "actions",
                 icon: .handPointer,
-                label: "Actions",
+                label: "Action taps",
                 value: BusinessInsightsFormat.count(taps.total),
                 window: window,
                 trend: trend,
@@ -264,15 +264,20 @@ extension BusinessInsightsResponse {
             ))
         }
         if let customers {
-            let repeatNote = customers.repeatRate.map { "\($0)% of paying customers repeat" }
-            let words = ["\(BusinessInsightsFormat.count(customers.total, "customer")) all-time", repeatNote]
+            let newNote = "+\(BusinessInsightsFormat.count(customers.newInPeriod)) new \u{00B7} \(period.heading.lowercased())"
+            let cameBack = customers.repeatRate.map { "\($0)% of paying customers came back" }
+            let words = [
+                "\(BusinessInsightsFormat.count(customers.total, "customer")) all-time",
+                "\(customers.newInPeriod) new in \(period.phrase)",
+                cameBack
+            ]
             tiles.append(BizInsightsKPI(
                 id: "customers",
                 icon: .users,
                 label: "Customers",
                 value: BusinessInsightsFormat.count(customers.total),
                 window: "all-time",
-                note: repeatNote,
+                note: [newNote, cameBack].compactMap { $0 }.joined(separator: "\n"),
                 spoken: words.compactMap { $0 }.joined(separator: ", ")
             ))
         }

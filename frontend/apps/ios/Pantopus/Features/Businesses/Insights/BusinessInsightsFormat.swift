@@ -94,12 +94,10 @@ enum BusinessInsightsFormat {
         "\(count(value)) \(value == 1 ? singular : plural ?? singular + "s")"
     }
 
-    /// Integer cents, exact: "$4,820" for whole dollars, "$4,820.50" otherwise (no floating point).
+    /// Integer cents, exact, always with cents ("$36.00", "$4,820.50"), so it reads like the Monthly Statement
+    /// (no floating point).
     static func money(_ cents: Int) -> String {
-        guard cents % 100 == 0 else { return BusinessMoneyFormat.money(cents) }
-        return (Decimal(cents) / 100).formatted(
-            .currency(code: "USD").locale(Locale(identifier: "en_US")).precision(.fractionLength(0))
-        )
+        BusinessMoneyFormat.money(cents)
     }
 
     private static let dayParser: DateFormatter = {

@@ -311,23 +311,19 @@ struct BizInsightsCustomersCard: View {
                         value: BusinessInsightsFormat.count(customers.total),
                         detail: "All-time \u{00B7} \(BusinessInsightsFormat.count(customers.newInPeriod)) new in \(period.phrase)"
                     )
-                    BizInsightsLine(
-                        label: "Repeat customers",
-                        value: BusinessInsightsFormat.count(customers.repeatCustomers),
-                        detail: customers.repeatRate.map {
-                            "\($0)% of \(BusinessInsightsFormat.count(customers.paidCustomers, "paying customer")) paid more than once"
-                        } ?? "No paying customers yet",
-                        spoken: customers.repeatRate.map {
-                            "\(customers.repeatCustomers) repeat customers: \($0) percent of "
-                                + "\(customers.paidCustomers) paying customers paid more than once"
-                        }
-                    )
+                    cameBackLine(customers)
                     if let sources = customers.bySource {
                         BizInsightsLine(
-                            label: "How they first came",
-                            value: [sources.pantopus, sources.own].map { BusinessInsightsFormat.count($0) }.joined(separator: " \u{00B7} "),
-                            detail: "Via Pantopus \u{00B7} your own (all-time)",
-                            spoken: "\(sources.pantopus) came via Pantopus, \(sources.own) are your own, all-time"
+                            label: "Brought by Pantopus",
+                            value: BusinessInsightsFormat.count(sources.pantopus),
+                            detail: "All-time",
+                            spoken: "Brought by Pantopus: \(BusinessInsightsFormat.count(sources.pantopus, "customer")), all-time"
+                        )
+                        BizInsightsLine(
+                            label: "Your own customers",
+                            value: BusinessInsightsFormat.count(sources.own),
+                            detail: "All-time",
+                            spoken: "Your own customers: \(sources.own), all-time"
                         )
                     }
                 }
@@ -343,6 +339,19 @@ struct BizInsightsCustomersCard: View {
                 )
             }
         }
+    }
+
+    /// "Came back: 0 of 1 paying customers · 0%": of the people who paid, those who paid more than once.
+    private func cameBackLine(_ customers: BusinessInsightsCustomersDTO) -> some View {
+        let paying = BusinessInsightsFormat.count(customers.paidCustomers, "paying customer")
+        return BizInsightsLine(
+            label: "Came back",
+            value: customers.repeatRate.map { "\(customers.repeatCustomers) of \(customers.paidCustomers) \u{00B7} \($0)%" } ?? "\u{2014}",
+            detail: customers.repeatRate == nil ? "No paying customers yet" : "Paying customers who paid more than once",
+            spoken: customers.repeatRate.map {
+                "Came back: \(customers.repeatCustomers) of \(paying), \($0) percent, paid more than once"
+            } ?? "Came back: no paying customers yet"
+        )
     }
 }
 
@@ -362,41 +371,39 @@ struct BizInsightsRevenueCard: View {
             if let revenue {
                 VStack(spacing: Spacing.s3) {
                     // The monthly statement's lines and words: paid, less refunds and fees, is yours.
-                    BizInsightsLine(label: "Paid by customers", value: BusinessInsightsFormat.money(revenue.grossCents))
+                    BizInsightsLine(label: paidLabel(revenue), value: BusinessInsightsFormat.money(revenue.grossCents))
                     if let refunded = revenue.refundedCents, refunded > 0 {
                         BizInsightsLine(label: "Refunded", value: "\u{2212} \(BusinessInsightsFormat.money(refunded))")
                     }
-                    if let fees = revenue.feesCents, fees > 0 {
-                        BizInsightsLine(label: "Pantopus and card fees", value: "\u{2212} \(BusinessInsightsFormat.money(fees))")
+                    if let fees = revenue.feesCents {
+                        BizInsightsLine(label: "Fees", value: "\u{2212} \(BusinessInsightsFormat.money(fees))")
                     }
                     if let net = revenue.netCents {
-                        BizInsightsLine(label: "Yours", value: BusinessInsightsFormat.money(net))
+                        BizInsightsLine(label: "Yours after refunds and fees", value: BusinessInsightsFormat.money(net))
                     }
                     if let tips = revenue.tipsCents, tips > 0 {
                         BizInsightsLine(label: "Tips", value: BusinessInsightsFormat.money(tips))
                     }
-                    if let count = revenue.paidTransactions {
-                        BizInsightsLine(
-                            label: "Paid sales",
-                            value: BusinessInsightsFormat.count(count),
-                            detail: revenue.avgOrderCents.map { "\(BusinessInsightsFormat.money($0)) average" }
-                        )
+                    if let average = revenue.avgOrderCents {
+                        BizInsightsLine(label: "Average payment", value: BusinessInsightsFormat.money(average))
                     }
                     if let basis = revenue.byBasis {
                         BizInsightsLine(
-                            label: "Via Pantopus \u{00B7} your own",
-                            value: [basis.pantopusCents, basis.ownCents]
-                                .map { BusinessInsightsFormat.money($0) }
-                                .joined(separator: " \u{00B7} "),
-                            spoken: "\(BusinessInsightsFormat.money(basis.pantopusCents)) via Pantopus, "
-                                + "\(BusinessInsightsFormat.money(basis.ownCents)) from your own customers"
+                            label: "From customers Pantopus brought",
+                            value: BusinessInsightsFormat.money(basis.pantopusCents)
                         )
+                        BizInsightsLine(label: "From your own customers", value: BusinessInsightsFormat.money(basis.ownCents))
                     }
                 }
             } else {
                 BizInsightsUnavailableLine()
             }
         }
+    }
+
+    /// "Paid by customers (1 payment)".
+    private func paidLabel(_ revenue: BusinessInsightsRevenueDTO) -> String {
+        revenue.paidTransactions.map { "Paid by customers (\(BusinessInsightsFormat.count($0, "payment")))" } ?? "Paid by customers"
     }
 }
 
