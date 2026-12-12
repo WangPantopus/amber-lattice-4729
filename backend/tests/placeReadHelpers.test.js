@@ -19,6 +19,9 @@ const {
   DENSITY_BUCKET,
   K_ANON_MIN,
   FEW_MAX,
+  bandVerifiedHomes,
+  bandCategoryDemand,
+  localPotentialForBusiness,
 } = require('../services/place/densityReader');
 
 const {
@@ -157,6 +160,136 @@ describe('densityReader.getDensityBucket', () => {
     expect((await getDensityBucket('')).bucket).toBe('none');
     expect((await getDensityBucket(null)).bucket).toBe('none');
     expect((await getDensityBucket(undefined)).bucket).toBe('none');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// Local verified-home potential (Wave F, F-INV-3): k-anon bands, never a raw
+// count, home-based coarsening
+// ─────────────────────────────────────────────────────────────────────────
+describe('densityReader.bandVerifiedHomes — step-floored k-anon bands', () => {
+  it('shows nothing countable below K_ANON_MIN (6 homes → "Growing nearby", never "6")', () => {
+    for (let n = 0; n < K_ANON_MIN; n += 1) {
+      expect(bandVerifiedHomes(n)).toEqual({ tier: 'forming', count_floor: null, display: 'Growing nearby' });
+    }
+    expect(JSON.stringify(bandVerifiedHomes(6))).not.toMatch(/6/);
+  });
+
+  it('floors to 10s below 100, 25s below 500 and 50s from 500 (47 → "40+", never "47")', () => {
+    expect(bandVerifiedHomes(47)).toEqual({ tier: 'ready', count_floor: 40, display: '40+ verified homes' });
+    expect(JSON.stringify(bandVerifiedHomes(47))).not.toMatch(/47/);
+    expect(bandVerifiedHomes(10).count_floor).toBe(10);
+    expect(bandVerifiedHomes(99).count_floor).toBe(90);
+    expect(bandVerifiedHomes(100).count_floor).toBe(100);
+    expect(bandVerifiedHomes(438)).toEqual({ tier: 'ready', count_floor: 425, display: '425+ verified homes' });
+    expect(bandVerifiedHomes(499).count_floor).toBe(475);
+    expect(bandVerifiedHomes(500).count_floor).toBe(500);
+    expect(bandVerifiedHomes(1284)).toEqual({ tier: 'ready', count_floor: 1250, display: '1,250+ verified homes' });
+  });
+
+  it('never exceeds the real count, moves by whole steps, and hides single-home changes inside a step', () => {
+    let last = 0;
+    for (let n = K_ANON_MIN; n <= 3000; n += 1) {
+      const { count_floor: floor } = bandVerifiedHomes(n);
+      const step = n < 100 ? 10 : n < 500 ? 25 : 50;
+      expect(floor).toBeLessThanOrEqual(n);
+      expect(n - floor).toBeLessThan(step);
+      expect(floor % step).toBe(0);
+      expect(floor).toBeGreaterThanOrEqual(last);
+      last = floor;
+    }
+    // One more verified home inside a step reads the same.
+    expect(bandVerifiedHomes(41)).toEqual(bandVerifiedHomes(42));
+  });
+
+  it('fails closed on junk input', () => {
+    for (const junk of [null, undefined, NaN, -5, 'lots', Infinity]) {
+      expect(bandVerifiedHomes(junk).count_floor).toBeNull();
+    }
+  });
+});
+
+describe('densityReader.bandCategoryDemand', () => {
+  it('shows no count below 5 local requests', () => {
+    expect(bandCategoryDemand(0)).toEqual({ tier: 'none', count: 0, display: 'No local requests yet' });
+    for (let n = 1; n < 5; n += 1) {
+      expect(bandCategoryDemand(n)).toEqual({ tier: 'few', count: null, display: 'A few local requests' });
+    }
+    expect(bandCategoryDemand(14)).toEqual({ tier: 'active', count: 14, display: '14 local requests in 30 days' });
+  });
+});
+
+describe('densityReader.localPotentialForBusiness', () => {
+  const PDX = { latitude: 45.5231, longitude: -122.6765 };
+  const answer = (cellCount, demand = 0, calls = []) => setRpcMock(async (name, args) => {
+    calls.push({ name, args });
+    if (name === 'neighborhood_preview_cell_counts') {
+      // Every count sits in the business's own geohash-6 cell.
+      const own = require('../utils/geohash').encodeGeohash(PDX.latitude, PDX.longitude, 6);
+      return { data: args.p_cells.includes(own) ? [{ geohash: own, verified_users_count: cellCount }] : [], error: null };
+    }
+    if (name === 'local_ask_demand_count') return { data: demand, error: null };
+    return { data: null, error: { message: 'Unconfigured RPC' } };
+  });
+
+  it('6 verified homes read "forming" on every radius, with no number', async () => {
+    answer(6);
+    const out = await localPotentialForBusiness({ ...PDX });
+    expect(out.radii.map((r) => r.radius_miles)).toEqual([1, 3, 5]);
+    for (const r of out.radii) expect(r).toMatchObject({ tier: 'forming', count_floor: null, display: 'Growing nearby' });
+    expect(JSON.stringify(out)).not.toMatch(/"6"|\b6\+|: 6\b/);
+  });
+
+  it('47 verified homes read "40+ verified homes", never 47', async () => {
+    answer(47);
+    const out = await localPotentialForBusiness({ ...PDX });
+    expect(out.default_radius_miles).toBe(3);
+    expect(out.radii.find((r) => r.radius_miles === 3)).toEqual({ radius_miles: 3, tier: 'ready', count_floor: 40, display: '40+ verified homes' });
+    expect(JSON.stringify(out)).not.toMatch(/47/);
+  });
+
+  it('reads every radius in one query of the largest radius\'s cells', async () => {
+    const calls = [];
+    answer(120, 0, calls);
+    await localPotentialForBusiness({ ...PDX });
+    expect(calls.filter((c) => c.name === 'neighborhood_preview_cell_counts')).toHaveLength(1);
+    const { p_cells: cells } = calls[0].args;
+    expect(cells.length).toBeGreaterThan(100);
+    expect(cells.every((c) => /^[0-9b-hjkmnp-z]{6}$/.test(c))).toBe(true);
+  });
+
+  it('a home-based business drops the 1-mile radius and is measured from its geohash-5 cell, not its address', async () => {
+    const callsA = [];
+    answer(47, 0, callsA);
+    const a = await localPotentialForBusiness({ ...PDX, isHomeBased: true });
+    expect(a.is_home_based).toBe(true);
+    expect(a.radii.map((r) => r.radius_miles)).toEqual([3, 5]);
+    // Another address in the same geohash-5 cell reads exactly the same cells: the private address never centers it.
+    const callsB = [];
+    answer(47, 0, callsB);
+    await localPotentialForBusiness({ latitude: PDX.latitude + 0.004, longitude: PDX.longitude - 0.006, isHomeBased: true });
+    const prefix5 = require('../utils/geohash').encodeGeohash(PDX.latitude, PDX.longitude, 5);
+    expect(require('../utils/geohash').encodeGeohash(PDX.latitude + 0.004, PDX.longitude - 0.006, 5)).toBe(prefix5);
+    expect([...callsB[0].args.p_cells].sort()).toEqual([...callsA[0].args.p_cells].sort());
+  });
+
+  it('bands local category demand from the same center', async () => {
+    const calls = [];
+    answer(0, 3, calls);
+    const few = await localPotentialForBusiness({ ...PDX, categories: ['plumbing'], serviceRadiusMiles: 2 });
+    expect(few.category_demand_30d).toEqual({ tier: 'few', count: null, display: 'A few local requests' });
+    const demandCall = calls.find((c) => c.name === 'local_ask_demand_count');
+    // At least 5 miles, whatever the service radius.
+    expect(demandCall.args.p_radius_m).toBeCloseTo(5 * 1609.344, 3);
+    answer(0, 14);
+    expect((await localPotentialForBusiness({ ...PDX, categories: ['plumbing'] })).category_demand_30d.display)
+      .toBe('14 local requests in 30 days');
+  });
+
+  it('fails closed: a read error answers null, not a guess', async () => {
+    setRpcMock(async () => ({ data: null, error: { message: 'boom' } }));
+    expect(await localPotentialForBusiness({ ...PDX })).toBeNull();
+    expect(await localPotentialForBusiness({ latitude: 'x', longitude: 1 })).toBeNull();
   });
 });
 
