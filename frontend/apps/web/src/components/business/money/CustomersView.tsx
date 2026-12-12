@@ -22,6 +22,9 @@ const FILTERS: { key: businessMoney.CustomerFilter; label: string }[] = [
 ];
 const AVATAR = ['bg-blue-100 text-blue-700', 'bg-green-100 text-green-700', 'bg-pink-100 text-pink-700', 'bg-amber-100 text-amber-700', 'bg-indigo-100 text-indigo-700'];
 const PRIVACY_HELPER = 'Visible only to your team. Do not enter personal contact info or addresses.';
+/** People per page, and how many pages a short search reads on its own before Load more. */
+const PAGE = 50;
+const AUTO_PAGES = 5;
 
 function since(month: string | null) {
   if (!month) return '';
@@ -82,7 +85,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
   const list = useInfiniteQuery({
     queryKey: ['business-customers', businessId, filter, q, tag || ''],
     queryFn: ({ pageParam }) => businessMoney.listCustomers(businessId, {
-      filter, q: q || undefined, tag: tag || undefined, cursor: pageParam || undefined, limit: 50,
+      filter, q: q || undefined, tag: tag || undefined, cursor: pageParam || undefined, limit: PAGE,
     }),
     initialPageParam: '' as string,
     getNextPageParam: (last) => last.next_cursor || undefined,
@@ -96,6 +99,14 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
   });
   const counts = list.data?.pages[0]?.counts;
   const rows = list.data?.pages.flatMap((p) => p.customers) || [];
+  // A name or tag search can come back short (even empty) with more to read: the server stopped scanning. Keep reading
+  // on its own until a page's worth is shown or the list ends (a few pages at most, then Load more takes over).
+  const pagesRead = list.data?.pages.length ?? 0;
+  const lastShort = (list.data?.pages[pagesRead - 1]?.customers.length ?? PAGE) < PAGE;
+  const filling = list.hasNextPage && lastShort && rows.length < PAGE && pagesRead < AUTO_PAGES;
+  useEffect(() => {
+    if (filling && !list.isFetchingNextPage) void list.fetchNextPage();
+  }, [filling, list.isFetchingNextPage]); // eslint-disable-line react-hooks/exhaustive-deps
   // The server's word on what this member may do here (Wave F), else the workspace's role rule.
   const first = list.data?.pages[0];
   const showMoney = moneyByRole && first?.can_view_finance !== false;
@@ -194,10 +205,12 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
             </li>
           );
         })}
-        {!list.isLoading && rows.length === 0 && (
-          <li className="px-4 py-6 text-center text-sm text-app-text-secondary">{q || tag || filter !== 'all' ? 'No one matches.' : 'No one here yet.'}</li>
+        {!list.isLoading && !filling && !list.isFetchingNextPage && rows.length === 0 && (
+          <li className="px-4 py-6 text-center text-sm text-app-text-secondary">
+            {list.hasNextPage ? 'No one found so far.' : q || tag || filter !== 'all' ? 'No one matches.' : 'No one here yet.'}
+          </li>
         )}
-        {list.isLoading && <li className="px-4 py-6 text-center text-sm text-app-text-secondary">Loading…</li>}
+        {(list.isLoading || (filling && rows.length === 0)) && <li className="px-4 py-6 text-center text-sm text-app-text-secondary">Loading…</li>}
       </ul>
       {list.hasNextPage && (
         <button type="button" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage} className="w-full py-2 text-sm font-medium text-violet-600 hover:underline">
