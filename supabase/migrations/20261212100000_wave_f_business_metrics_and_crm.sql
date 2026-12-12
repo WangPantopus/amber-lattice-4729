@@ -101,6 +101,11 @@ CREATE INDEX IF NOT EXISTS idx_post_matched_business_ids
   ON public."Post" USING gin (matched_business_ids)
   WHERE archived_at IS NULL;
 
+-- Local asks near a point (local potential's category demand): only posts that ask for a kind of service.
+CREATE INDEX IF NOT EXISTS idx_post_ask_location
+  ON public."Post" USING gist (location)
+  WHERE archived_at IS NULL AND service_category IS NOT NULL;
+
 -- A business's captured sales in a window (Insights revenue reads them as the monthly statement does).
 CREATE INDEX IF NOT EXISTS idx_payment_payee_captured
   ON public."Payment" (payee_id, captured_at)
@@ -378,15 +383,17 @@ $$;
 CREATE OR REPLACE FUNCTION public.local_ask_demand_count(
   p_latitude double precision, p_longitude double precision, p_radius_m double precision, p_categories text[], p_since timestamptz)
 RETURNS integer LANGUAGE sql STABLE SET search_path = public, extensions, pg_temp AS $$
+  WITH wanted AS (
+    SELECT array_agg(DISTINCT public.business_category_key(c)) AS keys FROM unnest(p_categories) AS c
+  )
   SELECT count(*)::integer
-    FROM "Post" p
-   WHERE p.archived_at IS NULL AND p.location IS NOT NULL
-     AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(p_longitude, p_latitude), 4326)::geography, p_radius_m)
+    FROM "Post" p, wanted w
+   WHERE public.business_category_key(p.service_category) = ANY (w.keys)
+     AND p.archived_at IS NULL AND p.service_category IS NOT NULL
      AND p.created_at >= p_since
      AND (p.post_type = 'ask_local' OR p.purpose = 'ask')
-     AND p.service_category IS NOT NULL
-     AND public.business_category_key(p.service_category) IN (
-           SELECT public.business_category_key(c) FROM unnest(p_categories) AS c);
+     AND p.location IS NOT NULL
+     AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(p_longitude, p_latitude), 4326)::geography, p_radius_m);
 $$;
 
 REVOKE ALL ON FUNCTION public.business_insights_views(uuid, timestamptz, timestamptz, timestamptz, timestamptz, text) FROM PUBLIC, anon, authenticated;
