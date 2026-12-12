@@ -80,10 +80,10 @@ import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequest
 import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequestSaver
 import app.pantopus.android.ui.screens.profile.sources.RoleEditorResult
 import app.pantopus.android.ui.screens.profile.sources.RoleSignatureActions
+import app.pantopus.android.ui.screens.profile.sources.SourcesBar
 import app.pantopus.android.ui.screens.profile.sources.SourcesBlockActions
 import app.pantopus.android.ui.screens.profile.sources.SourcesFrameSlots
 import app.pantopus.android.ui.screens.profile.sources.SourcesType
-import app.pantopus.android.ui.screens.profile.sources.SourcesVisitorBar
 import app.pantopus.android.ui.screens.profile.sources.WORKED_LEARNED
 import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
 import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
@@ -319,20 +319,37 @@ internal fun ProfileSourcesPage(
     val workHasRoles = page.tabs.firstOrNull { it.key == "work" }?.blocks?.any { it.id == WORKED_LEARNED } == true
     val slots =
         SourcesFrameSlots(
-            topBar = {
+            // A preview's banner sits above the page; your own page and someone else's have the bar over it ([bar]).
+            topBar = { (mode as? ProfileFrameMode.Preview)?.let { PreviewBanner(audience = it.audience, onDone = it.onDone) } },
+            bar =
                 when (mode) {
-                    is ProfileFrameMode.Preview -> PreviewBanner(audience = mode.audience, onDone = mode.onDone)
+                    is ProfileFrameMode.Preview -> null
+                    // Shake hands moved from under the name into the bar (phone profile spec §5), the same sheet.
                     is ProfileFrameMode.Owner ->
-                        OwnerTopBar(cover = mode.cover, onClose = host.onBack, onShare = host.onOpenShareSheet, onMenu = mode.onMenu)
-                    ProfileFrameMode.Visitor ->
-                        SourcesVisitorBar(
-                            firstName = header.firstName,
+                        SourcesBar(
+                            onMenu = mode.onMenu,
                             onBack = host.onBack,
+                            closes = mode.cover,
+                            backTag = "ownerProfileClose",
+                            onShakeHands = shakeHands?.let { { handshake = UUID.randomUUID().toString() } },
+                            shakeHandsLabel = shakeHands?.text ?: "Shake hands",
+                            onShare = host.onOpenShareSheet,
+                            shareLabel = "Share your profile",
+                            shareTag = "ownerProfileShare",
+                            tag = "ownerProfileTopBar",
+                        )
+                    ProfileFrameMode.Visitor ->
+                        SourcesBar(
+                            onMenu = null,
+                            onBack = host.onBack,
+                            backTag = "publicProfileBack",
+                            onShakeHands = shakeHands?.let { { handshake = UUID.randomUUID().toString() } },
+                            shakeHandsLabel = "Shake hands with ${header.firstName}",
                             onShare = shareUrl?.let { url -> { host.onShareLink(url) } },
+                            shareLabel = "Share ${header.firstName}'s page",
                             onMore = host.onOverflow,
                         )
-                }
-            },
+                },
             headerActions = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileFrameHeaderActions(
@@ -342,20 +359,9 @@ internal fun ProfileSourcesPage(
                         actions = actions,
                         callbacks = callbacks,
                         hasNoPins = pinned?.isEmpty() == true,
-                        // The web's SourcesProfile draws the owner's tips under the header card, not in it.
+                        // The web's SourcesProfile draws the owner's tips on the first tab, not under the name.
                         withTips = false,
                     )
-                    shakeHands?.let { action ->
-                        ProfileActionButton(
-                            title = action.text,
-                            icon = PantopusIcon.Users,
-                            primary = false,
-                            onClick = { handshake = UUID.randomUUID().toString() },
-                            modifier = Modifier.fillMaxWidth(),
-                            testTag = "profileSources.shakeHands",
-                            clickLabel = if (owner == null) "Shake hands with ${header.firstName}" else null,
-                        )
-                    }
                     askAction?.let { action ->
                         ProfileActionButton(
                             title = action.text,
@@ -472,6 +478,7 @@ internal fun ProfileSourcesPage(
                 actions = blockActions,
                 month = month?.takeIf { it !is ProfileMonthState.Empty }?.at,
                 scrollToTop = owner?.scrollToTop,
+                covered = covered,
             )
         }
         if (knownForList != null) {

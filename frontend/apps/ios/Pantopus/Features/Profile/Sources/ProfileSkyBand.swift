@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  The band over the portrait (boards 1–4): the sky over the person's city
-//  right now. Drawn only when the server sends a place (the city part is on
+//  right now, over two soft hills. Drawn only when the server sends a place (the city part is on
 //  for this viewer); otherwise the header starts with the mark. A still
 //  picture in the Today sky's palette (`SkyPalette`), so it reads the same in
 //  light and dark, as a sky does.
@@ -81,7 +81,8 @@ struct ProfileSkyBand: View {
                         with: .color(SkyPalette.white.color(opacity: 0.55 + seed.next() * 0.4))
                     )
                 }
-                let moon = CGRect(x: size.width * 0.84, y: size.height * 0.18, width: 18, height: 18)
+                // Clear of the status bar and the top bar when the band runs up under them.
+                let moon = CGRect(x: size.width * 0.84, y: max(size.height * 0.18, size.height - 72), width: 18, height: 18)
                 context.fill(Path(ellipseIn: moon), with: .color(SkyPalette.moon.color))
                 context.fill(Path(ellipseIn: moon.offsetBy(dx: 5, dy: -3)), with: .color(palette.top.color))
             }
@@ -119,24 +120,45 @@ struct ProfileSkyBand: View {
                     }
                 }
             }
-            // A line of trees along the bottom, darker than the horizon.
-            let tree = palette.bottom.mixed(with: SkyPalette.black, by: sky.phase == .night ? 0.45 : 0.6)
-            var ridge = Path()
-            ridge.move(to: CGPoint(x: 0, y: size.height))
-            var x: CGFloat = -6
-            while x < size.width + 12 {
-                let width = 9 + seed.next() * 8
-                let height = 14 + seed.next() * 16
-                ridge.addLine(to: CGPoint(x: x, y: size.height - 6))
-                ridge.addLine(to: CGPoint(x: x + width / 2, y: size.height - 6 - height))
-                ridge.addLine(to: CGPoint(x: x + width, y: size.height - 6))
-                x += width * 0.8
-            }
-            ridge.addLine(to: CGPoint(x: size.width, y: size.height))
-            ridge.closeSubpath()
-            context.fill(ridge, with: .color(tree.color))
+            // Two soft hills along the bottom, darker than the horizon, and a little mist where they meet the page.
+            let night = sky.phase == .night
+            let back = palette.bottom.mixed(with: SkyPalette.black, by: night ? 0.35 : 0.5)
+            let front = palette.bottom.mixed(with: SkyPalette.black, by: night ? 0.55 : 0.68)
+            context.fill(
+                hill(in: size, rise: [24, 44, 22, 34, 18], at: [0, 0.17, 0.38, 0.74, 1]),
+                with: .color(back.color(opacity: night ? 0.42 : 0.36))
+            )
+            context.fill(
+                hill(in: size, rise: [12, 28, 13, 22], at: [0, 0.26, 0.52, 1]),
+                with: .color(front.color(opacity: night ? 0.66 : 0.58))
+            )
+            let mist = CGRect(x: 0, y: size.height - 16, width: size.width, height: 16)
+            context.fill(
+                Path(mist),
+                with: .linearGradient(
+                    Gradient(colors: [SkyPalette.white.color(opacity: 0), SkyPalette.white.color(opacity: night ? 0.1 : 0.18)]),
+                    startPoint: CGPoint(x: 0, y: mist.minY),
+                    endPoint: CGPoint(x: 0, y: mist.maxY)
+                )
+            )
         }
         .accessibilityHidden(true)
+    }
+
+    /// A smooth hill line through points `rise` pt above the bottom at fractions `at` of the width, filled down to the
+    /// bottom edge.
+    private func hill(in size: CGSize, rise: [CGFloat], at: [CGFloat]) -> Path {
+        let points = zip(at, rise).map { CGPoint(x: size.width * $0, y: size.height - $1) }
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: size.height))
+        path.addLine(to: points[0])
+        for (from, to) in zip(points, points.dropFirst()) {
+            let midX = (from.x + to.x) / 2
+            path.addCurve(to: to, control1: CGPoint(x: midX, y: from.y), control2: CGPoint(x: midX, y: to.y))
+        }
+        path.addLine(to: CGPoint(x: size.width, y: size.height))
+        path.closeSubpath()
+        return path
     }
 }
 

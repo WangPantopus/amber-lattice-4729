@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { ProfileLane, ProfileRings } from '@pantopus/api';
 import ProfileAvatar from '@/components/profile/public/atoms/ProfileAvatar';
 import {
@@ -47,26 +47,58 @@ export function yearsText(years: number): string {
 }
 
 /** The mark around a portrait (176 at full size): one line a year, the portrait in the middle. */
-export function RingMark({ rings, name, hasName = true, photoUrl, seed, size = MARK_SIZE, wrapPortrait }: {
+export function RingMark({ rings, name, hasName = true, photoUrl, seed, size = MARK_SIZE, portraitRatio, wrapPortrait, label: spoken, onOpen, openHint }: {
   rings: ProfileRings;
   name: string;
   hasName?: boolean;
   photoUrl?: string | null;
   seed: string;
   size?: number;
+  /**
+   * The portrait's width as a share of the mark (80 of 176 when left out). A larger portrait keeps the rings in the
+   * band between it (plus a 6 px gap) and the plate's edge: the phone hero's 88 in 140.
+   */
+  portraitRatio?: number;
   /** Wraps the portrait (the Moments ring and link around today's profile photo). */
   wrapPortrait?: (portrait: ReactNode) => ReactNode;
+  /** The mark's spoken label, in place of "<Name>'s rings: N years on record". */
+  label?: string;
+  /** The rings open something (the Record tab); the portrait keeps its own tap (Moments). */
+  onOpen?: (() => void) | null;
+  /** What a tap on the rings does, said after the label ("Opens the record"). */
+  openHint?: string;
 }) {
   const scale = size / MARK_SIZE;
-  const portrait = Math.round(80 * scale);
+  const portrait = portraitRatio ? Math.round(size * portraitRatio) : Math.round(80 * scale);
+  // The innermost ring sits 6 px outside a larger portrait, in the mark's own units.
+  const inner = portraitRatio ? (portrait / 2 + 6) / scale : undefined;
   const facts = markFacts(rings);
-  const label = `${hasName ? `${name}'s` : 'Their'} rings: ${yearsText(facts.years).toLowerCase()}`;
+  const label = spoken ?? `${hasName ? `${name}'s` : 'Their'} rings: ${yearsText(facts.years).toLowerCase()}`;
+  const hintId = useId();
+  const art = (
+    <svg role={onOpen ? undefined : 'img'} aria-label={onOpen ? undefined : label} aria-hidden={onOpen ? true : undefined} viewBox={`0 0 ${MARK_SIZE} ${MARK_SIZE}`} width={size} height={size} className="block">
+      <Shapes shapes={headerMarkShapes(rings, inner)} />
+    </svg>
+  );
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg role="img" aria-label={label} viewBox={`0 0 ${MARK_SIZE} ${MARK_SIZE}`} width={size} height={size} className="block">
-        <Shapes shapes={headerMarkShapes(rings)} />
-      </svg>
-      <div className="absolute" style={{ left: (size - portrait) / 2, top: (size - portrait) / 2 }}>
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={label}
+          aria-describedby={openHint ? hintId : undefined}
+          className="block rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-link)]"
+        >
+          {art}
+          {openHint ? <span id={hintId} className="sr-only">{openHint}</span> : null}
+        </button>
+      ) : art}
+      {/* Over the rings' button, a tap on a plain portrait still opens the rings; a Moments link keeps its own. */}
+      <div
+        className={onOpen ? 'absolute pointer-events-none [&_a]:pointer-events-auto [&_button]:pointer-events-auto' : 'absolute'}
+        style={{ left: (size - portrait) / 2, top: (size - portrait) / 2 }}
+      >
         {wrapPortrait
           ? wrapPortrait(<ProfileAvatar name={hasName ? name : null} seed={seed} photoUrl={photoUrl} size={portrait} />)
           : <ProfileAvatar name={hasName ? name : null} seed={seed} photoUrl={photoUrl} size={portrait} />}

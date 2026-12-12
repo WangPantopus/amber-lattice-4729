@@ -1,17 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, Lock, Mail, Phone, Sparkles } from 'lucide-react';
+import { ChevronRight, Eye, Info, Lock, Mail, Phone, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type {
   ProfileDoor, ProfileLink, ProfileLinesBlock, ProfileMonthRead, ProfilePage, ProfilePageSummary, ProfilePageTab,
-  ProfilePieceRead, ProfilePreviewView, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
+  ProfilePieceRead, ProfilePreviewView, ProfileRings, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
 } from '@pantopus/api';
 import { buildGigPath, buildPlanPath, buildSupportTrainPath, buildUserProfilePath } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { MomentAvatar } from '@/components/moments/MomentLinks';
-import { Blocks, HeaderLines, card, drawable, pieceInks, type BlockContext } from './blocks';
+import { Blocks, HeaderLines, drawable, pieceInks, type BlockContext } from './blocks';
 import { InkGlyph, InkLine, howText, type Target } from './ink';
 import { RingMark, yearsText } from './RingArt';
 import PieceView from './PieceView';
@@ -33,6 +33,32 @@ export const SKIES: Record<string, string> = {
   evening: '/profile-sources/sky-evening-rain.svg',
   night: '/profile-sources/sky-night.svg',
 };
+
+/** The phone hero's skies (below `lg`): a shorter band, its horizon two soft hills and a mist strip, not firs. */
+const SOFT_SKIES: Record<string, string> = {
+  day: '/profile-sources/sky-day-soft.svg',
+  dawn: '/profile-sources/sky-dawn-soft.svg',
+  evening: '/profile-sources/sky-evening-rain-soft.svg',
+  night: '/profile-sources/sky-night-soft.svg',
+};
+
+const LG_UP = '(min-width: 1024px)';
+
+function subscribeLgUp(onChange: () => void): () => void {
+  if (typeof window.matchMedia !== 'function') return () => {};
+  const query = window.matchMedia(LG_UP);
+  query.addEventListener?.('change', onChange);
+  return () => query.removeEventListener?.('change', onChange);
+}
+
+/** Whether the page is at its desktop width (`lg`, the two columns); false on the server and on phones. */
+function useLgUp(): boolean {
+  return useSyncExternalStore(
+    subscribeLgUp,
+    () => typeof window.matchMedia === 'function' && window.matchMedia(LG_UP).matches,
+    () => false,
+  );
+}
 
 /** The city's clock: the composed time first (the server-rendered page), then the time there, kept running. */
 function useCityClock(tz: string | null | undefined, composed: string | null | undefined): string | null {
@@ -112,22 +138,37 @@ function withOwnDoors(blocks: ProfilePageTab['blocks'], firstName: string): Prof
   return at < 0 ? [...blocks, doors] : [...blocks.slice(0, at), doors, ...blocks.slice(at)];
 }
 
-/**
- * "12 years on record", the ink meter and each ink's months (board 1; the card's back, board 17). With no months
- * this view may see, there is no well: a bare "1 year on record" would claim a record nobody can see (as on iOS
- * and Android).
- */
-export function SummaryWell({ summary, onOpenRecord, className = 'mx-4' }: { summary: ProfilePageSummary; onOpenRecord: (() => void) | null; className?: string }) {
-  const parts = ([
+/** Each ink with months this view may see, in the record's order. */
+function inkParts(summary: ProfilePageSummary) {
+  return ([
     ['seen', summary.seen_months],
     ['signed', summary.signed_months],
     ['said', summary.said_months],
   ] as const).filter(([, months]) => typeof months === 'number' && months > 0);
+}
+
+/**
+ * The year the record starts: the rings' first year (the server sends it), else this year less the years on record.
+ * "On record since 2023" never sits over months that add up to less, as "4 years on record" over "5 months" did.
+ */
+export function recordSince(rings: ProfileRings | null | undefined, years: number): number {
+  const from = Number(rings?.from);
+  if (Number.isInteger(from) && from > 1900) return from;
+  return new Date().getFullYear() - Math.floor(Math.max(0, Number(years) || 0)) + 1;
+}
+
+/**
+ * "12 years on record" (on the header, "On record since 2014" with `since`), the ink meter and each ink's months
+ * (board 1; the card's back, board 17). With no months this view may see, there is no well: a bare "1 year on
+ * record" would claim a record nobody can see (as on iOS and Android).
+ */
+export function SummaryWell({ summary, onOpenRecord, className = 'mx-4', since = null }: { summary: ProfilePageSummary; onOpenRecord: (() => void) | null; className?: string; since?: number | null }) {
+  const parts = inkParts(summary);
   if (parts.length === 0) return null;
   return (
     <div className={`${className} rounded-2xl bg-app-surface-sunken px-3.5 py-3 flex flex-col gap-2`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="text-[0.9375rem] leading-[1.3125rem] font-semibold text-app">{yearsText(summary.years)}</p>
+        <p className="text-[0.9375rem] leading-[1.3125rem] font-semibold text-app">{since != null ? `On record since ${since}` : yearsText(summary.years)}</p>
         {onOpenRecord ? (
           <button type="button" onClick={onOpenRecord} className="min-h-[2.75rem] -my-3 text-[0.8125rem] font-semibold text-app-link hover:underline print:hidden">
             Open the record
@@ -153,6 +194,73 @@ export function SummaryWell({ summary, onOpenRecord, className = 'mx-4' }: { sum
       </dl>
     </div>
   );
+}
+
+/**
+ * The phone hero's record (spec 6): "On record since 2023", a thinner ink meter and each ink's months on one line,
+ * the whole strip one button to the Record tab. With no months this view may see, no strip (as the well).
+ */
+function RecordStrip({ summary, since, onOpenRecord }: { summary: ProfilePageSummary; since: number; onOpenRecord: (() => void) | null }) {
+  const hintId = useId();
+  const parts = inkParts(summary);
+  if (parts.length === 0) return null;
+  const body = (
+    <>
+      <span className="flex items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-1 text-[0.8125rem] leading-[1.125rem] font-semibold text-app">
+          On record since {since}
+          <Info aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-app-muted" strokeWidth={2} />
+        </span>
+        {onOpenRecord ? (
+          <span className="inline-flex items-center text-xs leading-4 font-semibold text-app-link">
+            Record<ChevronRight aria-hidden="true" className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
+          </span>
+        ) : null}
+      </span>
+      <span aria-hidden="true" className="flex items-center gap-[3px] h-1">
+        {parts.map(([ink, months]) => (
+          <i
+            key={ink}
+            className={`block rounded-sm min-w-[6px] ${ink === 'seen' ? 'h-[4px] bg-[rgb(var(--app-text))]' : ink === 'signed' ? 'h-[1.5px] bg-[rgb(var(--app-text))]' : 'h-[2px] bg-[repeating-linear-gradient(90deg,rgb(var(--app-text-muted))_0_2px,transparent_2px_5px)]'}`}
+            style={{ flexGrow: months, flexBasis: 0 }}
+          />
+        ))}
+      </span>
+      {/* One line at phone widths (360 and up); it wraps at large text sizes. */}
+      <span className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 text-xs leading-4 text-app-secondary">
+        {parts.map(([ink, months]) => (
+          <span key={ink} className="inline-flex items-center gap-1">
+            <InkGlyph ink={ink} inline />
+            <span><strong className="font-semibold text-app-strong">{howText(ink)}</strong> {monthsText(months)}</span>
+          </span>
+        ))}
+      </span>
+    </>
+  );
+  const strip = 'mx-4 rounded-xl bg-app-surface-sunken px-3 py-2.5 flex flex-col gap-1.5 text-left';
+  if (!onOpenRecord) return <div className={strip}>{body}</div>;
+  const spoken = [`On record since ${since}`, ...parts.map(([ink, months]) => `${howText(ink)}, ${monthsText(months)}`)].join('. ');
+  return (
+    <button
+      type="button"
+      onClick={onOpenRecord}
+      aria-label={spoken}
+      aria-describedby={hintId}
+      className={`${strip} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-link)]`}
+    >
+      {body}
+      <span id={hintId} className="sr-only">Opens the record</span>
+    </button>
+  );
+}
+
+/** The first tab's opening run, as the phones draw it: notices, cards and lines for you, Says, Known for, doors. */
+const LEAD_KINDS = new Set(['notice', 'cards', 'lines_for_you', 'says', 'known_for', 'known_for_write', 'known_for_hidden', 'in_common', 'doors', 'open_doors']);
+
+function leadRun(blocks: ProfilePageTab['blocks']): number {
+  let at = 0;
+  while (at < blocks.length && LEAD_KINDS.has(blocks[at]?.kind)) at += 1;
+  return at;
 }
 
 /** What Seen, Signed and Said mean (board 12's "How to read a line"). */
@@ -327,9 +435,17 @@ export default function SourcesProfile({
   const shownKey = tabs.some((tab) => tab.key === activeKey) ? activeKey! : tabs[0]?.key ?? null;
   const place = header.place && header.place.label ? header.place : null;
   const sky = place ? SKIES[String(place.sky || '').split('_')[0]] ?? null : null;
+  const softSky = place ? SOFT_SKIES[String(place.sky || '').split('_')[0]] ?? null : null;
   const clock = useCityClock(place?.time ? place.tz : null, place?.time);
   const placeText = place ? [place.label, clock].filter(Boolean).join(' · ') : null;
   const seenAs = header.seen_as?.trim() || null;
+  // The phone hero's seen-as: never on the person's own page ("This is your page"); a preview shows its audience's.
+  const heroSeenAs = page.view === 'owner' && !previewAs ? null : seenAs;
+  const since = recordSince(header.rings, page.summary?.years ?? 0);
+  const recordShown = Boolean(page.summary) && inkParts(page.summary).length > 0;
+  // At desktop width the owner's tips sit under the header card; on phones, in the first tab after its opening run.
+  const lgUp = useLgUp();
+  const tipsInTab = !lgUp && tabs.length > 0;
   const accountName = header.account_name?.trim() && header.account_name.trim() !== name ? header.account_name.trim() : null;
   const asOf = dayText(page.footer?.as_of);
   const contact = (page.actions || []).filter((action) => (action.kind === 'call' && action.phone) || (action.kind === 'email' && action.email));
@@ -657,14 +773,24 @@ export default function SourcesProfile({
   };
 
   const chip = 'inline-flex items-center gap-1.5 min-h-7 py-1 px-2.5 rounded-full text-xs leading-4 font-semibold';
+  const openRecord = tabs.length > 1 && tabs.some((t) => t.key === 'record') ? () => openTab('record') : null;
+  // Moments open with this page's address to come back to; a link for one purpose keeps its key to itself.
+  const wrapPortrait = viaLink ? undefined : (portrait: ReactNode) => <MomentAvatar id={personId} name={name} mark={false}>{portrait}</MomentAvatar>;
+  // Phones (below `lg`): one hero, edge to edge, from the sky down to the tab bar, with no card around it (spec 1).
+  // Desktop: the bordered card in the left column, as it was.
   const headerCard = (
-    <section aria-label={name} className={`${card} relative overflow-hidden flex flex-col`}>
+    <section aria-label={name} className="relative overflow-hidden flex flex-col bg-surface -mx-5 lg:mx-0 lg:rounded-[1.25rem] lg:border lg:border-app lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] print:mx-0">
       {sky || placeText || seenAs ? (
-        <div className={`relative ${sky ? 'min-h-[132px]' : ''}`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {sky ? <img src={sky} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover" /> : null}
-          {/* The two chips share a row and wrap at large text sizes rather than covering each other. */}
-          <div className={`relative p-2.5 flex flex-wrap items-start justify-between gap-2 ${sky ? 'pb-[92px]' : ''}`}>
+        <div className={`relative ${sky ? 'h-[120px] lg:h-auto lg:min-h-[132px]' : 'hidden lg:block'}`}>
+          {sky ? (
+            <picture>
+              {/* Phones: the shorter band with the soft horizon and nothing drawn on it (spec 2). */}
+              <source media="(min-width: 1024px)" srcSet={sky} />
+              <img src={softSky ?? sky} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover object-bottom lg:object-center" />
+            </picture>
+          ) : null}
+          {/* Desktop: the two chips share a row and wrap at large text sizes rather than covering each other. */}
+          <div className={`relative p-2.5 hidden lg:flex flex-wrap items-start justify-between gap-2 ${sky ? 'pb-[92px]' : ''}`}>
             {placeText ? <span className={`${chip} bg-gray-900 text-white`}>{placeText}</span> : <span />}
             {seenAs ? (
               <span className={`${chip} ${sky ? 'bg-white text-gray-900' : 'bg-app-surface-sunken text-app'}`}>
@@ -674,20 +800,47 @@ export default function SourcesProfile({
           </div>
         </div>
       ) : null}
-      <div className={`self-center ${sky ? '-mt-[88px]' : placeText || seenAs ? 'mt-1' : 'mt-6'}`}>
+      {/* Phones: the 140 mark around an 88 portrait, half over the sky; its rings open the record (spec 3). */}
+      <div className={`self-center lg:hidden ${sky ? '-mt-[70px]' : 'mt-4'}`}>
         <RingMark
           rings={header.rings}
           name={name}
           hasName={Boolean(header.name?.trim())}
           photoUrl={header.portrait_url}
           seed={personId}
-          // Moments open with this page's address to come back to; a link for one purpose keeps its key to itself.
-          wrapPortrait={viaLink ? undefined : (portrait) => <MomentAvatar id={personId} name={name} mark={false}>{portrait}</MomentAvatar>}
+          size={140}
+          portraitRatio={88 / 140}
+          label={recordShown ? `${header.name?.trim() ? `${name}'s` : 'Their'} photo, in rings: on record since ${since}` : undefined}
+          onOpen={openRecord}
+          openHint="Opens the record"
+          wrapPortrait={wrapPortrait}
+        />
+      </div>
+      <div className={`self-center hidden lg:block ${sky ? '-mt-[88px]' : placeText || seenAs ? 'mt-1' : 'mt-6'}`}>
+        <RingMark
+          rings={header.rings}
+          name={name}
+          hasName={Boolean(header.name?.trim())}
+          photoUrl={header.portrait_url}
+          seed={personId}
+          wrapPortrait={wrapPortrait}
         />
       </div>
       <div className="px-5 pt-1.5 pb-4 flex flex-col items-center gap-0.5 text-center">
-        <h1 className="text-[1.875rem] leading-9 font-bold tracking-[-0.02em] text-app [overflow-wrap:anywhere]">{name}</h1>
+        <h1 className="text-[1.625rem] leading-8 lg:text-[1.875rem] lg:leading-9 font-bold tracking-[-0.02em] text-app [overflow-wrap:anywhere]">{name}</h1>
         {header.headline ? <p className="text-[0.9375rem] leading-[1.3125rem] text-app-secondary [overflow-wrap:anywhere]">{header.headline}</p> : null}
+        {/* Phones: the city and its clock under the headline, then (for anyone but the owner) the seen-as (spec 4). */}
+        {placeText || heroSeenAs ? (
+          <div className="lg:hidden mt-1 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-[0.8125rem] leading-[1.125rem] font-medium text-app-secondary">
+            {placeText ? <span>{placeText}</span> : null}
+            {placeText && heroSeenAs ? <span aria-hidden="true">·</span> : null}
+            {heroSeenAs ? (
+              <span className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full bg-app-surface-sunken text-xs leading-4 font-semibold text-app-secondary">
+                <Eye aria-hidden="true" className="w-3 h-3 shrink-0" strokeWidth={2.2} />{heroSeenAs}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {accountName ? (
           <p className="mt-1.5 flex items-start gap-1.5 text-left text-[0.8125rem] leading-[1.125rem] text-app-muted print:hidden">
             <Lock aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0" strokeWidth={2} />
@@ -696,7 +849,8 @@ export default function SourcesProfile({
         ) : null}
       </div>
       {actions || contact.length > 0 || askAction ? (
-        <div className="px-4 pb-4 flex flex-col gap-2.5 print:hidden">
+        // Phones: the row follows the place line closely, without the buttons' own top margin.
+        <div className="px-4 pb-4 flex flex-col gap-2.5 print:hidden max-lg:[&>:first-child]:mt-0">
           {actions}
           {askAction ? (
             <button
@@ -727,8 +881,13 @@ export default function SourcesProfile({
           ) : null}
         </div>
       ) : null}
-      {page.summary ? <SummaryWell summary={page.summary} onOpenRecord={tabs.length > 1 && tabs.some((t) => t.key === 'record') ? () => openTab('record') : null} /> : null}
-      {headerLines ? <div className="px-5 pt-4 pb-5" inert={inert || undefined}><HeaderLines block={headerLines} ctx={ctx} /></div> : <div className="h-4" />}
+      {page.summary ? (
+        <>
+          <div className="lg:hidden flex flex-col"><RecordStrip summary={page.summary} since={since} onOpenRecord={openRecord} /></div>
+          <div className="hidden lg:block"><SummaryWell summary={page.summary} since={since} onOpenRecord={openRecord} /></div>
+        </>
+      ) : null}
+      {headerLines ? <div className="px-4 pt-3 pb-4 lg:px-5 lg:pt-4 lg:pb-5" inert={inert || undefined}><HeaderLines block={headerLines} ctx={ctx} /></div> : <div className="h-4" />}
     </section>
   );
 
@@ -738,11 +897,12 @@ export default function SourcesProfile({
       <div className="lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:gap-x-10 xl:gap-x-14 lg:items-start">
         <div className="min-w-0 flex flex-col gap-3 lg:sticky lg:top-4">
           {headerCard}
-          {afterHeader}
+          {tipsInTab ? null : afterHeader}
         </div>
-        <div className="min-w-0 mt-3 lg:mt-0">
+        {/* Phones: the tab bar sits flush under the hero. */}
+        <div className="min-w-0">
           {tabs.length > 1 ? (
-            <div ref={tabsRef} role="tablist" aria-label={`${firstName}'s profile`} className="scroll-mt-2 flex bg-surface border-y border-app -mx-5 lg:mx-0 lg:rounded-xl lg:border print:hidden">
+            <div ref={tabsRef} role="tablist" aria-label={`${firstName}'s profile`} className="scroll-mt-14 lg:scroll-mt-2 flex bg-surface border-y border-app -mx-5 lg:mx-0 lg:rounded-xl lg:border print:hidden">
               {tabs.map((tab) => {
                 const active = tab.key === shownKey;
                 return (
@@ -764,9 +924,11 @@ export default function SourcesProfile({
               })}
             </div>
           ) : null}
-          {tabs.map((tab) => {
+          {tabs.map((tab, index) => {
             const active = tab.key === shownKey;
             const blocks = tab.blocks;
+            // Phones: the owner's tips (or a review owed) sit in the first tab, after its opening run (spec 8).
+            const lead = index === 0 ? leadRun(blocks) : 0;
             return (
               <div
                 key={tab.key}
@@ -787,7 +949,13 @@ export default function SourcesProfile({
                     onAddRole={() => setRoleEdit({ role: null })}
                   />
                 ) : null}
-                <Blocks blocks={blocks} ctx={ctx} keyPrefix={tab.key} />
+                {index === 0 ? (
+                  <>
+                    <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} />
+                    {tipsInTab && afterHeader ? <div className="contents [&>ul]:mt-0">{afterHeader}</div> : null}
+                    <Blocks blocks={blocks.slice(lead)} ctx={ctx} keyPrefix={tab.key} />
+                  </>
+                ) : <Blocks blocks={blocks} ctx={ctx} keyPrefix={tab.key} />}
               </div>
             );
           })}

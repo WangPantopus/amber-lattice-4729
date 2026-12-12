@@ -3,11 +3,14 @@
 //  Pantopus
 //
 //  A person's profile with sources (SPEC §5 phase 1, boards 1–4, 7, 12, 13):
-//  the header card, the first tab's opening blocks (Says, Known for, You and,
-//  doors), then the tabs (first name, Work, Record) that stay under the top bar
-//  as the page scrolls. A tab with nothing isn't sent; with one tab left there
-//  is no tab bar. The screen's buttons, sheets and the owner's own parts come
-//  from `PublicProfileView`, as on today's page.
+//  the full-width header (the sky runs up under the status bar and the top
+//  bar), then the tabs (first name, Work, Record) that stay under the top bar
+//  as the page scrolls, then the picked tab: the first one opens with its lead
+//  blocks (Says, Known for, You and, doors) and your own tips. A tab with
+//  nothing isn't sent; with one tab left there is no tab bar. The top bar
+//  floats over the sky as round glass buttons and turns solid once the sky
+//  has gone under it. The screen's buttons, sheets and the owner's own parts
+//  come from `PublicProfileView`, as on today's page.
 //
 
 import SwiftUI
@@ -25,13 +28,16 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// ⋯: follow, block, report and the rest, as today.
     let onMore: (@MainActor () -> Void)?
     let moreLabel: String
+    /// "Shake hands" in the top bar, while the server offers it (a verified home, the switch on); nil otherwise.
+    var onShakeHands: (@MainActor () -> Void)?
+    var shakeHandsLabel = "Shake hands"
     var onRefresh: (@MainActor () async -> Void)?
     /// Your own page: today's portfolio (add, open, delete), on Work, or on the first tab while there is no Work.
     var onManagePieces: (@MainActor () -> Void)?
     /// Your own page on a server with pieces (phase 2): the editor, pushed, for a new piece or one started from a job.
     var onEditPiece: (@MainActor (ProfilePieceEditorStart) -> Void)?
     @ViewBuilder let actions: () -> Actions
-    /// Your own page: the tips only you see, under the header.
+    /// Your own page: the tips only you see, on the first tab after its lead blocks.
     @ViewBuilder let ownerTop: () -> OwnerTop
     /// Your own page: your month, Your account and Log out, at the foot.
     @ViewBuilder let ownerBottom: () -> OwnerBottom
@@ -39,6 +45,12 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     @State private var headerGone = false
     /// The tabs have scrolled up under the top bar: a copy stays drawn there.
     @State private var tabsPinned = false
+    /// The status bar's height: the page runs up under it, and so does the sky.
+    @State private var topInset: CGFloat = 0
+    /// The top bar's own height, below the status bar.
+    @State private var barHeight: CGFloat = 52
+    /// Where the header's top is now in the scroll view (0 at rest, negative as the page scrolls up).
+    @State private var headerTop: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
@@ -85,50 +97,84 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         content.tab(model.selectedTab) ?? content.tabs.first
     }
 
+    /// A preview has its own banner with Done, and nothing else to put in a bar.
+    private var hasBar: Bool {
+        leading != nil || onShare != nil || onMore != nil || onShakeHands != nil
+    }
+
+    /// The room the status bar and the top bar take over the page.
+    private var topRoom: CGFloat {
+        hasBar ? topInset + barHeight : 0
+    }
+
+    private var sky: ProfileSky? {
+        content.header.place.map { ProfileSky($0.sky) }
+    }
+
+    /// The bar is solid (the page's surface, plain buttons) once the sky has gone under it, and always without one.
+    private var barSolid: Bool {
+        sky == nil || headerTop < -(ProfileSourcesHeader<Actions>.skyBelowBar - 24)
+    }
+
+    /// The first tab (or the only content) is showing: it opens with the lead blocks and your tips.
+    private var onFirstTab: Bool {
+        selected == nil || selected?.key == content.tabs.first?.key
+    }
+
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            // A preview has its own banner with Done, and nothing else to put in the bar.
-            if leading != nil || onShare != nil || onMore != nil {
-                topBar
-            }
-            ScrollViewReader { scroller in
+        ScrollViewReader { scroller in
+            ZStack(alignment: .top) {
+                // What a pull past the top shows: more sky, or the header's surface.
+                (sky.map { SkyPalette.sky($0.phase, $0.weather).top.color } ?? Theme.Color.appSurface)
+                    .frame(height: topRoom + ProfileSourcesHeader<Actions>.skyBelowBar)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
+                    .accessibilityHidden(true)
                 ScrollView {
                     // A plain stack: every block is laid out, so picking a tab lands exactly on its top. The tabs stay
                     // under the top bar by a copy drawn over the page once the real ones have scrolled up there.
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        Color.clear.frame(height: 0).id(Self.topAnchor)
                         ProfileSourcesHeader(
                             content: content,
                             avatarColor: avatarColor,
                             keyLines: keyLines,
+                            topRoom: topRoom,
                             onOpenRecord: content.tab(.record) == nil ? nil : { select(.record, scroller) },
                             onOpenLink: context.openLink,
+                            // The name moves into the top bar once it has gone under it.
+                            onNameMoved: { headerGone = $0 < topRoom },
                             actions: actions
                         )
-                        // The name moves into the top bar as the card's last lines go under it.
-                        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 56 } action: { headerGone = $0 }
-                        .id(Self.topAnchor)
-                        .padding(.horizontal, Spacing.s4)
-                        // The tips keep today's own inset (20 pt); the page's cards sit 16 pt in.
-                        ownerTop()
-                            .padding(.horizontal, Spacing.s4 - Spacing.s5)
-                        ProfileBlockList(blocks: leadBlocks, context: context)
-                            .padding(.horizontal, Spacing.s4)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { headerTop = $0 }
+                        // Picking a tab brings the tabs up to just under the top bar.
+                        .overlay(alignment: .bottom) {
+                            Color.clear.frame(height: topRoom).id(Self.tabsAnchor).accessibilityHidden(true)
+                        }
                         if content.tabs.count > 1 {
                             tabBar(scroller)
-                                .id(Self.tabsAnchor)
-                                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < 0 } action: { tabsPinned = $0 }
+                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: {
+                                    tabsPinned = $0 < topRoom
+                                }
                         }
-                        tabContent
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            if onFirstTab {
+                                ProfileBlockList(blocks: leadBlocks, context: context)
+                                    .padding(.horizontal, Spacing.s4)
+                                // The tips keep today's own inset (20 pt); the page's cards sit 16 pt in.
+                                ownerTop()
+                                    .padding(.horizontal, Spacing.s4 - Spacing.s5)
+                            }
+                            tabContent
+                        }
+                        .padding(.top, Spacing.s3)
+                        .padding(.bottom, Spacing.s10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.Color.appBg)
                     }
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s10)
                 }
-                .overlay(alignment: .top) {
-                    if tabsPinned, content.tabs.count > 1 {
-                        tabBar(scroller)
-                            .accessibilityHidden(true)
-                    }
-                }
+                .ignoresSafeArea(edges: hasBar ? .top : [])
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
                 .refreshable {
                     if let onRefresh { await Task { await onRefresh() }.value }
                 }
@@ -142,6 +188,16 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                     model.scrollsToTabs = false
                     await Task.yield()
                     scroller.scrollTo(Self.tabsAnchor, anchor: .top)
+                }
+
+                VStack(spacing: Spacing.s0) {
+                    if hasBar {
+                        topBar
+                    }
+                    if tabsPinned, content.tabs.count > 1 {
+                        tabBar(scroller)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         }
@@ -200,75 +256,6 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         }
     }
 
-    // MARK: - Top bar
-
-    /// Back, the person's small picture and name once the header has scrolled away, Share and ⋯.
-    private var topBar: some View {
-        HStack(spacing: Spacing.s0) {
-            if leading == .menu {
-                NavigationMenuButton(accessibilityIdentifier: "profile.menu")
-            } else if let leading {
-                Button(action: onBack) {
-                    Icon(leading == .back ? .chevronLeft : .x, size: 24, strokeWidth: 2.25, color: Theme.Color.appText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(leading == .back ? "Back" : "Close")
-                .accessibilityIdentifier("publicProfileBack")
-            } else {
-                Color.clear.frame(width: 44, height: 44)
-            }
-            Spacer(minLength: Spacing.s2)
-            if headerGone {
-                HStack(spacing: Spacing.s2) {
-                    ProfileAvatarDisc(
-                        name: content.header.name,
-                        showsInitials: !content.header.name.isEmpty,
-                        imageURL: content.header.portraitURL,
-                        color: avatarColor,
-                        size: 26
-                    )
-                    .momentsRing(of: content.header.userId, lineWidth: 1.5, gap: 1.5, spoken: false)
-                    Text(content.header.name)
-                        .scaledFont(16, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
-                }
-                .accessibilityHidden(true)
-                .transition(.opacity)
-            }
-            Spacer(minLength: Spacing.s2)
-            if let onShare {
-                Button(action: onShare) {
-                    Icon(.share, size: 20, color: Theme.Color.appText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(content.isOwner ? "Share your profile" : "Share \(content.header.firstName)'s profile")
-                .accessibilityIdentifier("profileSourcesShare")
-            }
-            if let onMore {
-                Button(action: onMore) {
-                    Icon(.moreHorizontal, size: 20, color: Theme.Color.appText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(moreLabel)
-                .accessibilityIdentifier("publicProfileMore")
-            }
-        }
-        .padding(.horizontal, 6)
-        .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: headerGone ? 1 : 0)
-        }
-        .animation(.easeOut(duration: 0.15), value: headerGone)
-        .topBarSpansWindow()
-    }
-
     // MARK: - Tabs
 
     private func tabBar(_ scroller: ScrollViewProxy) -> some View {
@@ -308,6 +295,89 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
             await Task.yield()
             scroller.scrollTo(Self.tabsAnchor, anchor: .top)
         }
+    }
+}
+
+// MARK: - Top bar
+
+extension ProfileSourcesPage {
+    /// ☰ or Back, the person's small picture and name once the header has scrolled away, Shake hands, Share and ⋯:
+    /// round glass buttons over the sky, plain ones on the solid bar.
+    private var topBar: some View {
+        let solid = barSolid
+        return HStack(spacing: Spacing.s0) {
+            if leading == .menu {
+                NavigationMenuButton(accessibilityIdentifier: "profile.menu", onPicture: !solid)
+            } else if let leading {
+                barButton(leading == .back ? .chevronLeft : .x, size: 24, solid: solid, action: onBack)
+                    .accessibilityLabel(leading == .back ? "Back" : "Close")
+                    .accessibilityIdentifier("publicProfileBack")
+            } else {
+                Color.clear.frame(width: 44, height: 44)
+            }
+            Spacer(minLength: Spacing.s2)
+            if headerGone, solid {
+                HStack(spacing: Spacing.s2) {
+                    ProfileAvatarDisc(
+                        name: content.header.name,
+                        showsInitials: !content.header.name.isEmpty,
+                        imageURL: content.header.portraitURL,
+                        color: avatarColor,
+                        size: 26
+                    )
+                    .momentsRing(of: content.header.userId, lineWidth: 1.5, gap: 1.5, spoken: false)
+                    Text(content.header.name)
+                        .scaledFont(16, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(1)
+                }
+                .accessibilityHidden(true)
+                .transition(.opacity)
+            }
+            Spacer(minLength: Spacing.s2)
+            if let onShakeHands {
+                barButton(.qrCode, size: 19, solid: solid, action: onShakeHands)
+                    .accessibilityLabel(shakeHandsLabel)
+                    .accessibilityIdentifier("profileShakeHands")
+            }
+            if let onShare {
+                barButton(.share, size: 20, solid: solid, action: onShare)
+                    .accessibilityLabel(content.isOwner ? "Share your profile" : "Share \(content.header.firstName)'s profile")
+                    .accessibilityIdentifier("profileSourcesShare")
+            }
+            if let onMore {
+                barButton(.moreHorizontal, size: 20, solid: solid, action: onMore)
+                    .accessibilityLabel(moreLabel)
+                    .accessibilityIdentifier("publicProfileMore")
+            }
+        }
+        .padding(.horizontal, 6)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+        .background {
+            if solid {
+                Theme.Color.appSurface.ignoresSafeArea(edges: .top)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            // The pinned tabs bring their own line.
+            Rectangle().fill(Theme.Color.appBorder).frame(height: solid && headerTop < -8 && !tabsPinned ? 1 : 0)
+        }
+        .animation(.easeOut(duration: 0.15), value: headerGone)
+        .animation(.easeOut(duration: 0.15), value: solid)
+        .topBarSpansWindow()
+    }
+
+    private func barButton(_ icon: PantopusIcon, size: CGFloat, solid: Bool, action: @escaping @MainActor () -> Void) -> some View {
+        Button(action: action) {
+            if solid {
+                Icon(icon, size: size, strokeWidth: icon == .chevronLeft || icon == .x ? 2.25 : 2, color: Theme.Color.appText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            } else {
+                PictureBarButtonFace(icon: icon, iconSize: min(size, 20))
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 

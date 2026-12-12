@@ -75,6 +75,7 @@ import app.pantopus.android.sharein.ShareInPlaces
 import app.pantopus.android.sharein.ShareInPlansScreen
 import app.pantopus.android.sharein.ShareInRequest
 import app.pantopus.android.ui.components.ClosesKeyboardOnNavigation
+import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.EmailFallbackDialog
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.InviteLinks
@@ -3747,12 +3748,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         },
     ) {
         Scaffold(
-            // The Moments viewer and camera stand on black, the strip behind the status bar included.
+            // The Moments viewer and camera stand on black, the strip behind the status bar included. On a phone with
+            // no camera cutout that strip is this container, so a screen's band color (the profile's sky) shows there.
             containerColor =
                 if (backStackEntry?.destination?.route in MomentsRoutes.fullScreen) {
                     PantopusColors.momentStage
                 } else {
-                    MaterialTheme.colorScheme.background
+                    CutoutBand.color ?: MaterialTheme.colorScheme.background
                 },
             topBar = {
                 val route = backStackEntry?.destination?.route
