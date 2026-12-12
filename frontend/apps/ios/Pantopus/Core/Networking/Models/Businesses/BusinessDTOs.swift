@@ -639,47 +639,33 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let profile: BusinessDashboardProfileDTO?
     public let onboarding: BusinessOnboardingDTO?
     public let access: BusinessAccessDTO?
+    /// The business's switches (Wave F): nil from a server that doesn't say.
+    public let features: BusinessDashboardFeaturesDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case profile, onboarding, access
+        case profile, onboarding, access, features
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        profile = try container.decodeIfPresent(BusinessDashboardProfileDTO.self, forKey: .profile)
+        onboarding = try container.decodeIfPresent(BusinessOnboardingDTO.self, forKey: .onboarding)
+        access = try container.decodeIfPresent(BusinessAccessDTO.self, forKey: .access)
+        features = container.lenient(BusinessDashboardFeaturesDTO.self, forKey: .features)
     }
 }
 
-// MARK: - /:businessId/insights (P1-C — owner dashboard tiles)
-
-/// `views` block — total + week-over-week trend percentage.
-public struct BusinessInsightsViewsDTO: Decodable, Sendable, Hashable {
-    public let total: Int
-    public let trend: Int
-}
-
-/// `followers` block — running total, new in-period, and trend.
-public struct BusinessInsightsFollowersDTO: Decodable, Sendable, Hashable {
-    public let total: Int
-    public let new: Int
-    public let trend: Int
-}
-
-/// `reviews` block — in-period count, trend, and the period average.
-public struct BusinessInsightsReviewsDTO: Decodable, Sendable, Hashable {
-    public let count: Int
-    public let trend: Int
-    public let averageRating: Double?
+/// `features` on `GET /:businessId/dashboard`: `insights_v2` is `business_insights_v2` evaluated for the business, the
+/// same answer every Wave F route gives, so Insights and Customers show before Insights itself loads.
+public struct BusinessDashboardFeaturesDTO: Decodable, Sendable, Hashable {
+    public let insightsV2: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case count, trend
-        case averageRating = "average_rating"
+        case insightsV2 = "insights_v2"
     }
 }
 
-/// `GET /api/businesses/:businessId/insights` response (subset). Drives the
-/// owner dashboard's "This week" insight tiles. Route
-/// `backend/routes/businesses.js:3915`.
-public struct BusinessInsightsResponse: Decodable, Sendable, Hashable {
-    public let views: BusinessInsightsViewsDTO
-    public let followers: BusinessInsightsFollowersDTO
-    public let reviews: BusinessInsightsReviewsDTO
-}
+// The insights DTOs (owner tiles and the Business Insights screen) live in `BusinessInsightsDTOs.swift`.
 
 // MARK: - /:businessId/reviews (P1-C — owner reviews + reply)
 
@@ -726,15 +712,21 @@ public struct StartBusinessInquiryBody: Encodable, Sendable {
     public let subject: String?
     /// The service a quote is asked for (business Wave C).
     public let catalogItemId: String?
+    /// `quote` when the person asked for a quote (Wave F counts it for the business).
+    public let intent: String?
+    /// Where the person opened the conversation from (Wave F): their way in if they become a customer.
+    public let source: String?
 
     private enum CodingKeys: String, CodingKey {
-        case subject
+        case subject, intent, source
         case catalogItemId = "catalog_item_id"
     }
 
-    public init(subject: String? = nil, catalogItemId: String? = nil) {
+    public init(subject: String? = nil, catalogItemId: String? = nil, intent: String? = nil, source: String? = nil) {
         self.subject = subject
         self.catalogItemId = catalogItemId
+        self.intent = intent
+        self.source = source
     }
 }
 

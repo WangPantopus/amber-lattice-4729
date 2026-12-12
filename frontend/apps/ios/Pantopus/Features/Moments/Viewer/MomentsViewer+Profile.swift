@@ -29,10 +29,17 @@ struct MomentsViewerProfile: Identifiable, Hashable {
         self.initialChat = initialChat
     }
 
-    /// A chat with a business, started (or found again) as its page's Message button starts one.
-    static func chat(with businessId: String, name: String, initials: String, verified: Bool) async throws -> MomentsViewerProfile {
+    /// A chat with a business, started (or found again) as its page's Message button starts one. `source` says where it
+    /// was opened from (Wave F: a Moment's chip, a Pulse reply's).
+    static func chat(
+        with businessId: String,
+        name: String,
+        initials: String,
+        verified: Bool,
+        source: BusinessPageSource? = nil
+    ) async throws -> MomentsViewerProfile {
         let response: StartBusinessInquiryResponse = try await APIClient.shared.request(
-            BusinessesEndpoints.startInquiry(businessId: businessId, subject: "Inquiry for \(name)")
+            BusinessesEndpoints.startInquiry(businessId: businessId, subject: "Inquiry for \(name)", source: source)
         )
         let chat = InboxConversationDestination(
             mode: .room(id: response.roomId),
@@ -120,7 +127,8 @@ extension MomentsViewer {
                         with: businessId,
                         name: moment.author.name,
                         initials: moment.author.initials,
-                        verified: moment.author.verified
+                        verified: moment.author.verified,
+                        source: .businessMoment
                     )
                 } catch {
                     model.show(.init(text: (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Try again."))
@@ -221,7 +229,9 @@ struct MomentsProfilePage: View {
                 onBack: back,
                 onOpenMessages: { path.append(.chat($0)) },
                 onShare: { shared = SharedLink(link: $0) },
-                onEdit: { _ in }
+                onEdit: { _ in },
+                // A business page opened over its Moment (Wave F).
+                source: .businessMoment
             )
             .toolbar(.hidden, for: .navigationBar)
         case let .chat(destination):
