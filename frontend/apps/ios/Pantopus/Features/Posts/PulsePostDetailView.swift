@@ -632,7 +632,8 @@ extension PulsePostDetailView {
                         with: businessId,
                         name: comment.authorName,
                         initials: String(comment.authorName.split(separator: " ").prefix(2).compactMap(\.first)).uppercased(),
-                        verified: comment.isVerifiedBusiness
+                        verified: comment.isVerifiedBusiness,
+                        source: .pulseReply
                     )
                 } catch {
                     viewModel.toastMessage = (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Try again."

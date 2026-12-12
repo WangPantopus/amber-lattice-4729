@@ -192,6 +192,14 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     /// The 7-day Insights answer in its Wave F shape (`business_insights_v2` on): it opens Insights at once and
     /// brings the action queue, the Insights link and the Customers row. Nil keeps the dashboard as it was.
     public let liveInsights: BusinessInsightsResponse?
+    /// The dashboard's `features.insights_v2` (Wave F); nil from a server that doesn't say.
+    public let insightsV2: Bool?
+
+    /// Wave F's surfaces show: the dashboard says the switch is on, or (an older server) Insights answered in the
+    /// Wave F shape.
+    public var hasInsightsV2: Bool {
+        insightsV2 ?? (liveInsights != nil)
+    }
 
     public init(
         businessId: String,
@@ -206,8 +214,10 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         foundingOffer: OwnerFoundingOffer? = nil,
         isVerified: Bool = false,
         access: BusinessTeamAccessDTO = .init(hasAccess: true, isOwner: true, roleBase: "owner"),
-        liveInsights: BusinessInsightsResponse? = nil
+        liveInsights: BusinessInsightsResponse? = nil,
+        insightsV2: Bool? = nil
     ) {
+        self.insightsV2 = insightsV2
         self.access = access
         self.liveInsights = liveInsights?.isWaveF == true ? liveInsights : nil
         self.foundingOffer = foundingOffer
@@ -270,7 +280,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             foundingOffer: foundingOffer,
             isVerified: isVerified,
             access: access,
-            liveInsights: liveInsights
+            liveInsights: liveInsights,
+            insightsV2: insightsV2
         )
     }
 
@@ -290,7 +301,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             foundingOffer: offer,
             isVerified: isVerified,
             access: access,
-            liveInsights: liveInsights
+            liveInsights: liveInsights,
+            insightsV2: insightsV2
         )
     }
 
@@ -315,7 +327,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             foundingOffer: foundingOffer,
             isVerified: isVerified,
             access: access,
-            liveInsights: liveInsights ?? self.liveInsights
+            liveInsights: liveInsights ?? self.liveInsights,
+            insightsV2: insightsV2
         )
     }
 

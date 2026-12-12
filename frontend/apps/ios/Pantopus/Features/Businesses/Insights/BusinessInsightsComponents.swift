@@ -239,37 +239,54 @@ extension BusinessInsightsResponse {
         var tiles: [BizInsightsKPI] = []
         if let views {
             let trend = BusinessTrendPill(views.trendPct)
+            let words = "\(BusinessInsightsFormat.count(views.total, "page view")) in \(period.phrase)"
             tiles.append(BizInsightsKPI(
-                id: "views", icon: .eye, label: "Page views", value: BusinessInsightsFormat.count(views.total), window: window,
+                id: "views",
+                icon: .eye,
+                label: "Page views",
+                value: BusinessInsightsFormat.count(views.total),
+                window: window,
                 trend: trend,
-                spoken: Self.spoken("\(BusinessInsightsFormat.count(views.total, "page view")) in \(period.phrase)", trend, period)
+                spoken: Self.spoken(words, trend, period)
             ))
         }
         if let taps = funnel?.actionTaps {
             let trend = BusinessTrendPill(taps.trend)
+            let words = "\(BusinessInsightsFormat.count(taps.total, "action tap")) in \(period.phrase)"
             tiles.append(BizInsightsKPI(
-                id: "actions", icon: .handPointer, label: "Actions", value: BusinessInsightsFormat.count(taps.total), window: window,
+                id: "actions",
+                icon: .handPointer,
+                label: "Actions",
+                value: BusinessInsightsFormat.count(taps.total),
+                window: window,
                 trend: trend,
-                spoken: Self.spoken("\(BusinessInsightsFormat.count(taps.total, "action tap")) in \(period.phrase)", trend, period)
+                spoken: Self.spoken(words, trend, period)
             ))
         }
         if let customers {
             let repeatNote = customers.repeatRate.map { "\($0)% of paying customers repeat" }
+            let words = ["\(BusinessInsightsFormat.count(customers.total, "customer")) all-time", repeatNote]
             tiles.append(BizInsightsKPI(
-                id: "customers", icon: .usersRound, label: "Customers", value: BusinessInsightsFormat.count(customers.total),
-                window: "all-time", note: repeatNote,
-                spoken: [
-                    "\(BusinessInsightsFormat.count(customers.total, "customer")) all-time",
-                    repeatNote
-                ].compactMap { $0 }.joined(separator: ", ")
+                id: "customers",
+                icon: .usersRound,
+                label: "Customers",
+                value: BusinessInsightsFormat.count(customers.total),
+                window: "all-time",
+                note: repeatNote,
+                spoken: words.compactMap { $0 }.joined(separator: ", ")
             ))
         }
         if let revenue = visibleRevenue {
             let trend = BusinessTrendPill(revenue.trend)
             let money = BusinessInsightsFormat.money(revenue.grossCents)
             tiles.append(BizInsightsKPI(
-                id: "revenue", icon: .dollarSign, label: "Revenue", value: money, window: "gross \u{00B7} \(window)",
-                trend: trend, spoken: Self.spoken("\(money) gross revenue in \(period.phrase)", trend, period)
+                id: "revenue",
+                icon: .dollarSign,
+                label: "Revenue",
+                value: money,
+                window: "gross \u{00B7} \(window)",
+                trend: trend,
+                spoken: Self.spoken("\(money) gross revenue in \(period.phrase)", trend, period)
             ))
         }
         if funnel == nil, customers == nil, !isWaveF {
@@ -282,14 +299,21 @@ extension BusinessInsightsResponse {
         var tiles: [BizInsightsKPI] = []
         if let followers {
             tiles.append(BizInsightsKPI(
-                id: "followers", icon: .users, label: "Followers", value: BusinessInsightsFormat.count(followers.total),
-                window: "all-time", note: "+\(BusinessInsightsFormat.count(followers.new)) new",
+                id: "followers",
+                icon: .users,
+                label: "Followers",
+                value: BusinessInsightsFormat.count(followers.total),
+                window: "all-time",
+                note: "+\(BusinessInsightsFormat.count(followers.new)) new",
                 spoken: "\(BusinessInsightsFormat.count(followers.total, "follower")) all-time, \(followers.new) new in \(period.phrase)"
             ))
         }
         if let reviews {
             tiles.append(BizInsightsKPI(
-                id: "reviews", icon: .star, label: "Reviews", value: BusinessInsightsFormat.count(reviews.count),
+                id: "reviews",
+                icon: .star,
+                label: "Reviews",
+                value: BusinessInsightsFormat.count(reviews.count),
                 window: period.label,
                 spoken: "\(BusinessInsightsFormat.count(reviews.count, "review")) in \(period.phrase)"
             ))

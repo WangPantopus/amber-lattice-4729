@@ -197,6 +197,8 @@ public struct BusinessInsightsReviewsDTO: Decodable, Sendable, Hashable {
     public let legacyTrend: Int?
     public let trendPct: Int?
     public let averageRating: Double?
+    /// The rating the public page shows (all-time); nil with no reviews.
+    public let averageRatingAllTime: Double?
     public let totalCount: Int?
     public let unrepliedCount: Int?
 
@@ -205,6 +207,7 @@ public struct BusinessInsightsReviewsDTO: Decodable, Sendable, Hashable {
         case legacyTrend = "trend"
         case trendPct = "trend_pct"
         case averageRating = "average_rating"
+        case averageRatingAllTime = "average_rating_all_time"
         case totalCount = "total_count"
         case unrepliedCount = "unreplied_count"
     }
@@ -215,6 +218,7 @@ public struct BusinessInsightsReviewsDTO: Decodable, Sendable, Hashable {
         legacyTrend = container.lenientCount(forKey: .legacyTrend)
         trendPct = container.lenientCount(forKey: .trendPct)
         averageRating = container.lenient(Double.self, forKey: .averageRating)
+        averageRatingAllTime = container.lenient(Double.self, forKey: .averageRatingAllTime)
         totalCount = container.lenientCount(forKey: .totalCount)
         unrepliedCount = container.lenientCount(forKey: .unrepliedCount)
     }

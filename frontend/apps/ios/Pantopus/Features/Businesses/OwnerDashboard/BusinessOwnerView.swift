@@ -589,7 +589,7 @@ private extension OwnerEditFrame {
     /// Wave F: Business Insights, while the server answers in the Wave F shape (`business_insights_v2` on) for a
     /// member with `insights.view`; nil hides every way in, as before.
     var openInsights: (@MainActor () -> Void)? {
-        guard content.liveInsights != nil, content.allows("insights.view") else { return nil }
+        guard content.hasInsightsV2, content.allows("insights.view") else { return nil }
         return onOpenInsights
     }
 
@@ -624,14 +624,14 @@ private extension OwnerEditFrame {
         InsightTiles(
             insights: content.insights,
             onOpenInsights: openInsights,
-            title: content.liveInsights != nil ? "Last 7 days" : "This week"
+            title: content.hasInsightsV2 ? "Last 7 days" : "This week"
         )
         .padding(.top, 14)
     }
 
     /// Wave F: Insights and "People you know" a tap from the dashboard, not through Money.
     @ViewBuilder var insightsAndCustomersSection: some View {
-        let customers = content.liveInsights != nil && content.allows("insights.view") ? onOpenCustomers : nil
+        let customers = content.hasInsightsV2 && content.allows("insights.view") ? onOpenCustomers : nil
         if openInsights != nil || customers != nil {
             OwnerSectionHeader(title: "Insights & customers")
             VStack(spacing: Spacing.s2) {

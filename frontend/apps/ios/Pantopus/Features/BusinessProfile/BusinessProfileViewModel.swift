@@ -431,8 +431,10 @@ extension BusinessProfileViewModel {
                     businessId: businessId,
                     subject: subject,
                     catalogItemId: service?.id,
-                    // A quote request for the business's Insights (Wave F), with or without a service.
-                    intent: asksQuote ? "quote" : nil
+                    // A quote request for the business's Insights (Wave F), with or without a service, and where the
+                    // conversation was opened from (the customer's way in if they accept a quote).
+                    intent: asksQuote ? "quote" : nil,
+                    source: inquirySource()
                 )
             )
             if asksQuote {
@@ -466,15 +468,27 @@ extension BusinessProfileViewModel {
         BusinessBeacon.send(event, businessId: businessId, source: .businessPage, client: client)
     }
 
-    /// The source to name on this public read: only until one read has counted this visit's page view, and never
-    /// for the owner's preview or the map card.
-    private func viewSource() -> BusinessPageSource? {
-        guard countsView, !viewCounted else { return nil }
+    /// Where the page was opened from, taken once (the host's, a mark its opener left, else a direct link); none for
+    /// the owner's preview.
+    private func pageOrigin() -> BusinessPageSource? {
+        guard !isPreview else { return nil }
         if !sourceTaken {
             sourceTaken = true
             source = source ?? BusinessPageOpenSource.take(openedWith) ?? .directLink
         }
         return source
+    }
+
+    /// The source to name on this public read: only until one read has counted this visit's page view, and never
+    /// for the owner's preview or the map card.
+    private func viewSource() -> BusinessPageSource? {
+        guard countsView, !viewCounted else { return nil }
+        return pageOrigin()
+    }
+
+    /// Where a conversation started here was opened from: the map card says the Business Map, the page its origin.
+    private func inquirySource() -> BusinessPageSource? {
+        countsView ? pageOrigin() : (isPreview ? nil : .businessMap)
     }
 }
 

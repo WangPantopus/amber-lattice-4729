@@ -65,7 +65,7 @@ struct BizInsightsDailyBars: View {
             let peak = max(days.map(\.count).max() ?? 0, 1)
             HStack(alignment: .bottom, spacing: gap) {
                 ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                    let height = day.count > 0 ? max(3, CGFloat(day.count) / CGFloat(peak) * geo.size.height) : 1
+                    let height = day.count >= 1 ? max(3, CGFloat(day.count) / CGFloat(peak) * geo.size.height) : 1
                     RoundedRectangle(cornerRadius: min(width / 2, 3), style: .continuous)
                         .fill(fill(for: index, count: day.count))
                         .frame(width: width, height: height)

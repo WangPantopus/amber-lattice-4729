@@ -397,7 +397,8 @@ extension BusinessOwnerViewModel {
                 roleBase: dashboard.access?.roleBase,
                 permissions: dashboard.access?.permissions ?? []
             ),
-            liveInsights: insights
+            liveInsights: insights,
+            insightsV2: dashboard.features?.insightsV2
         )
     }
 

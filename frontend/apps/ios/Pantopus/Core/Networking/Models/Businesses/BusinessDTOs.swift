@@ -639,9 +639,29 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let profile: BusinessDashboardProfileDTO?
     public let onboarding: BusinessOnboardingDTO?
     public let access: BusinessAccessDTO?
+    /// The business's switches (Wave F): nil from a server that doesn't say.
+    public let features: BusinessDashboardFeaturesDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case profile, onboarding, access
+        case profile, onboarding, access, features
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        profile = try container.decodeIfPresent(BusinessDashboardProfileDTO.self, forKey: .profile)
+        onboarding = try container.decodeIfPresent(BusinessOnboardingDTO.self, forKey: .onboarding)
+        access = try container.decodeIfPresent(BusinessAccessDTO.self, forKey: .access)
+        features = container.lenient(BusinessDashboardFeaturesDTO.self, forKey: .features)
+    }
+}
+
+/// `features` on `GET /:businessId/dashboard`: `insights_v2` is `business_insights_v2` evaluated for the business, the
+/// same answer every Wave F route gives, so Insights and Customers show before Insights itself loads.
+public struct BusinessDashboardFeaturesDTO: Decodable, Sendable, Hashable {
+    public let insightsV2: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case insightsV2 = "insights_v2"
     }
 }
 
@@ -694,16 +714,19 @@ public struct StartBusinessInquiryBody: Encodable, Sendable {
     public let catalogItemId: String?
     /// `quote` when the person asked for a quote (Wave F counts it for the business).
     public let intent: String?
+    /// Where the person opened the conversation from (Wave F): their way in if they become a customer.
+    public let source: String?
 
     private enum CodingKeys: String, CodingKey {
-        case subject, intent
+        case subject, intent, source
         case catalogItemId = "catalog_item_id"
     }
 
-    public init(subject: String? = nil, catalogItemId: String? = nil, intent: String? = nil) {
+    public init(subject: String? = nil, catalogItemId: String? = nil, intent: String? = nil, source: String? = nil) {
         self.subject = subject
         self.catalogItemId = catalogItemId
         self.intent = intent
+        self.source = source
     }
 }
 

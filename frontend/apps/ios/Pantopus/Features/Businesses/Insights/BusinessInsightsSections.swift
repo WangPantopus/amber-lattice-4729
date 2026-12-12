@@ -254,22 +254,32 @@ struct BizInsightsServicesCard: View {
 
     @ViewBuilder private var reviewsLine: some View {
         if let reviews {
-            if reviews.count > 0, let average = reviews.averageRating {
+            let allTime = Self.allTimeWords(reviews)
+            if reviews.count >= 1, let average = reviews.averageRating {
                 BizInsightsLine(
                     label: "New reviews",
-                    value: "\(String(format: "%.1f", average))\u{2605}",
-                    detail: "Average of \(BusinessInsightsFormat.count(reviews.count, "new review"))",
+                    value: "\(Self.stars(average))\u{2605}",
+                    detail: ["Average of \(BusinessInsightsFormat.count(reviews.count, "new review"))", allTime]
+                        .compactMap { $0 }.joined(separator: " \u{00B7} "),
                     spoken: "\(BusinessInsightsFormat.count(reviews.count, "new review")), averaging "
-                        + "\(String(format: "%.1f", average)) stars"
+                        + "\(Self.stars(average)) stars" + (allTime.map { ". \($0)" } ?? "")
                 )
             } else {
-                BizInsightsLine(
-                    label: "New reviews",
-                    value: "0",
-                    detail: reviews.totalCount.map { "\(BusinessInsightsFormat.count($0, "review")) all-time" }
-                )
+                BizInsightsLine(label: "New reviews", value: "0", detail: allTime)
             }
         }
+    }
+
+    /// One decimal, as the public page shows a rating.
+    static func stars(_ rating: Double) -> String {
+        String(format: "%.1f", rating)
+    }
+
+    /// "23 reviews all-time · 4.8★", as the public page counts them.
+    static func allTimeWords(_ reviews: BusinessInsightsReviewsDTO) -> String? {
+        guard let total = reviews.totalCount, total > 0 else { return nil }
+        let rating = reviews.averageRatingAllTime.map { " \u{00B7} \(stars($0))\u{2605}" } ?? ""
+        return "\(BusinessInsightsFormat.count(total, "review")) all-time\(rating)"
     }
 
     /// 18 → "18 min", 95 → "1 h 35 min", 2880 → "2 days".

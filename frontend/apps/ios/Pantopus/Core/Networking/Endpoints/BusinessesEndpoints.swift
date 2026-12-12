@@ -135,19 +135,21 @@ public enum BusinessesEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/inbox/start` — open (or resume) a
-    /// direct inquiry chat with a business. Body `{ subject?, catalog_item_id?, intent? }`
-    /// (`intent: "quote"` counts a quote request in the business's Insights, Wave F);
+    /// direct inquiry chat with a business. Body `{ subject?, catalog_item_id?, intent?, source? }`
+    /// (`intent: "quote"` counts a quote request in the business's Insights, and `source` says where the
+    /// conversation was opened from, Wave F);
     /// returns `{ roomId, existing, draft_text }`. Route `backend/routes/businesses.js:4442`.
     public static func startInquiry(
         businessId: String,
         subject: String? = nil,
         catalogItemId: String? = nil,
-        intent: String? = nil
+        intent: String? = nil,
+        source: BusinessPageSource? = nil
     ) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/businesses/\(businessId)/inbox/start",
-            body: StartBusinessInquiryBody(subject: subject, catalogItemId: catalogItemId, intent: intent)
+            body: StartBusinessInquiryBody(subject: subject, catalogItemId: catalogItemId, intent: intent, source: source?.rawValue)
         )
     }
 

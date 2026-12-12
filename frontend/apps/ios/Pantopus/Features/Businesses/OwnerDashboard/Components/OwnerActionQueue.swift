@@ -28,28 +28,20 @@ struct OwnerActionQueue: View {
     var items: [Item] {
         var items: [Item] = []
         if canOpenInbox, queue.unreadMessages > 0 {
-            items.append(Item(
-                id: "messages", icon: .messageCircle,
-                text: BusinessInsightsFormat.count(queue.unreadMessages, "unread message"), action: onOpenMessages
-            ))
+            let text = BusinessInsightsFormat.count(queue.unreadMessages, "unread message")
+            items.append(Item(id: "messages", icon: .messageCircle, text: text, action: onOpenMessages))
         }
         if canOpenInbox, queue.pendingQuotes > 0 {
-            items.append(Item(
-                id: "quotes", icon: .fileText,
-                text: BusinessInsightsFormat.count(queue.pendingQuotes, "pending quote"), action: onOpenMessages
-            ))
+            let text = BusinessInsightsFormat.count(queue.pendingQuotes, "pending quote")
+            items.append(Item(id: "quotes", icon: .fileText, text: text, action: onOpenMessages))
         }
         if canOpenInbox, queue.matchedPulseAsks > 0 {
-            items.append(Item(
-                id: "asks", icon: .messageSquare,
-                text: BusinessInsightsFormat.count(queue.matchedPulseAsks, "nearby Pulse ask"), action: onOpenMentions
-            ))
+            let text = BusinessInsightsFormat.count(queue.matchedPulseAsks, "nearby Pulse ask")
+            items.append(Item(id: "asks", icon: .messageSquare, text: text, action: onOpenMentions))
         }
         if queue.unrepliedReviews > 0 {
-            items.append(Item(
-                id: "reviews", icon: .star,
-                text: BusinessInsightsFormat.count(queue.unrepliedReviews, "unreplied review"), action: onOpenReviews
-            ))
+            let text = BusinessInsightsFormat.count(queue.unrepliedReviews, "unreplied review")
+            items.append(Item(id: "reviews", icon: .star, text: text, action: onOpenReviews))
         }
         return items
     }
