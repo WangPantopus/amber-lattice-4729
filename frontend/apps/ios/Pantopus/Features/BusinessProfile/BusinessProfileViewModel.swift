@@ -487,8 +487,12 @@ extension BusinessProfileViewModel {
     }
 
     /// Where a conversation started here was opened from: the map card says the Business Map, the page its origin.
+    /// A page opened directly is the way in itself (`business_page`, as the web and Android say it), so the
+    /// business's customer record reads "your page".
     private func inquirySource() -> BusinessPageSource? {
-        countsView ? pageOrigin() : (isPreview ? nil : .businessMap)
+        guard countsView else { return isPreview ? nil : .businessMap }
+        let origin = pageOrigin()
+        return origin == .directLink ? .businessPage : origin
     }
 }
 

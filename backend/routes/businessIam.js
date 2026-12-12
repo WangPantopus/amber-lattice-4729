@@ -675,6 +675,10 @@ router.get('/:businessId/audit-log', verifyToken, async (req, res) => {
         )
       `)
       .eq('business_user_id', businessId)
+      // What the team did, not who looked: a person opening a conversation or asking for a quote leaves a line here
+      // only so the business's Insights and the quote's way in can be counted (routes/businesses.js recordQuoteAsk).
+      // It is never listed: they may not have sent a word.
+      .not('action', 'in', '("quote.asked","inbox.started")')
       .order('created_at', { ascending: false })
       .range(Number(offset), Number(offset) + Number(limit) - 1);
 
