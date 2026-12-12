@@ -708,15 +708,15 @@ async function wayInOf(quoteId) {
   return quote ? quoteWayIn(quote) : null;
 }
 
-// The places a customer opens a conversation from where Pantopus found them the business (founder decision, Wave F):
-// the Business Map and Search. A quote's customer who came from one of them and is new to the business is charged as
-// one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory is). Every other place keeps the
-// business's own rate.
-const DISCOVERED_SOURCES = new Set(['business_map', 'search']);
+// The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
+// the Business Map, Search, a Business Moment and a Pulse reply. A quote's customer who came from one of them and is
+// new to the business is charged as one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory
+// is). Every other place (the business's own page, a Plan, a direct link, a mail coupon) keeps the business's own rate.
+const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'business_moment', 'pulse_reply']);
 
 /**
  * Who brought a quote's customer, for its price, its deposit, its final bill and its customer record alike:
- * feeBasisFor, with `discovered` when they opened the conversation from the Business Map or Search. feeBasisFor's own
+ * feeBasisFor, with `discovered` when they opened the conversation from one of DISCOVERED_SOURCES. feeBasisFor's own
  * order decides the rest, so this only ever reaches someone the business has no record of: an existing customer keeps
  * their record's basis. A source that can't be read counts as none ('own'): nobody pays a newcomer's rate on a guess.
  */

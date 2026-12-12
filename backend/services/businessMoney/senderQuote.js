@@ -13,8 +13,8 @@
  *
  * Who brought the customer sets the rate (shared.feeBasisFor): a business's own customer pays Pantopus 2% plus the
  * card fee (0% in a founding business's first year); a customer Pantopus brought (a task, or a new customer who found the
- * business on the Business Map or in Search and was quoted) pays the business's full
- * rate with the card fee included. A person's request is always the "own" rate: 2% plus the card fee. A tip is never in
+ * business on the Business Map, in Search, in a Business Moment or a Pulse reply and was quoted) pays the business's
+ * full rate with the card fee included. A person's request is always the "own" rate: 2% plus the card fee. A tip is never in
  * the quote (it all goes to the business). The payer never pays a fee on top.
  */
 
