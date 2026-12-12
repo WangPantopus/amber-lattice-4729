@@ -82,7 +82,14 @@ class BusinessInsightsViewModel
         private var started = false
 
         fun load() {
-            if (started) return
+            if (started) {
+                // Back on the screen: an answer older than the server's cache is read again behind what it shows.
+                val have = kept[_period.value]
+                if (have == null || now() - have.readAtMillis > STALE_MS) {
+                    launchRead(_period.value, refresh = false, showLoading = have == null)
+                }
+                return
+            }
             started = true
             viewModelScope.launch {
                 coroutineScope {

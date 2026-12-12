@@ -83,6 +83,7 @@ object CustomerMetaRules {
     const val MAX_TAG_LENGTH = 24
     const val MAX_NOTE_LENGTH = 500
     val PRESETS = listOf("Regular", "VIP", "Morning", "Weekend", "Commercial", "Follow up")
+
     /** The server's rule (`customers.checkedMeta`): letters and digits in any script, spaces and hyphens. */
     private val TAG = Regex("""^[\p{L}\p{N}][\p{L}\p{N} \-]*$""")
 

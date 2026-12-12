@@ -196,7 +196,13 @@ fun BusinessCustomersScreen(
                                 tint = PantopusColors.appTextSecondary,
                             )
                             // The picked tag stays a chip even when no one on this page carries it any more.
-                            val shown = if (tag != null && tagsUsed.none { it.equals(tag, ignoreCase = true) }) listOf(tag.orEmpty()) + tagsUsed else tagsUsed
+                            val picked = tag
+                            val shown =
+                                if (picked != null && tagsUsed.none { it.equals(picked, ignoreCase = true) }) {
+                                    listOf(picked) + tagsUsed
+                                } else {
+                                    tagsUsed
+                                }
                             shown.forEach { name ->
                                 FilterChip(
                                     label = name,
@@ -584,43 +590,13 @@ private fun HistorySheet(
                 .testTag("businessCustomers.history"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-            Initial(customer.firstName ?: "Customer")
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                Text(customer.firstName ?: "Customer", color = PantopusColors.appText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    listOfNotNull(
-                        "${customer.paidCount} paid",
-                        customer.paidText,
-                        MoneyText.sinceLabel(customer.firstMet)?.let { "since $it" },
-                    ).joinToString(" · "),
-                    color = PantopusColors.appTextSecondary,
-                    fontSize = 13.sp,
-                )
-                WayBadge(customer)
-            }
-        }
+        HistoryHeader(customer)
         // Wave F: Message, Send quote and Send invoice, each only for someone who may.
-        val invoice = { onSendInvoice(customer) }.takeIf { canSend && customer.canInvoice }
-        val quote = onSendQuote?.let { { it(customer) } }
-        val message = onMessage?.let { { it(customer) } }
-        if (message != null || quote != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
-                message?.let {
-                    SheetAction("Message", PantopusIcon.MessageCircle, it, "businessCustomers.history.message", Modifier.weight(1f))
-                }
-                quote?.let {
-                    SheetAction("Send quote", PantopusIcon.FileText, it, "businessCustomers.history.sendQuote", Modifier.weight(1f))
-                }
-            }
-        }
-        if (invoice != null) {
-            PrimaryButton(
-                title = "Send invoice",
-                onClick = invoice,
-                modifier = Modifier.fillMaxWidth().testTag("businessCustomers.history.sendInvoice"),
-            )
-        }
+        HistoryActions(
+            onMessage = onMessage?.let { { it(customer) } },
+            onSendQuote = onSendQuote?.let { { it(customer) } },
+            onSendInvoice = { onSendInvoice(customer) }.takeIf { canSend && customer.canInvoice },
+        )
         if (state is CustomerHistoryState.Loaded) {
             CustomerMetaSection(
                 customer = customer,
@@ -641,25 +617,11 @@ private fun HistorySheet(
                 if (state.history.history.isEmpty()) {
                     Text("Nothing yet.", color = PantopusColors.appTextSecondary, fontSize = 14.sp)
                 } else {
-                    MoneyCard {
-                        state.history.history.forEachIndexed { index, item ->
-                            if (index > 0) HorizontalDivider(color = PantopusColors.appBorderSubtle)
-                            val paymentId = item.paymentId?.takeIf { item.status in OPENABLE }
-                            // A quote (Wave F) opens the chat it lives in; a paid row its payment.
-                            val room = item.chatRoomId?.takeIf { item.kind == "quote" && it.isNotBlank() }
-                            val open: (() -> Unit)? =
-                                when {
-                                    room != null -> {
-                                        { onOpenChat(room, customer.firstName ?: "Customer") }
-                                    }
-                                    paymentId != null -> {
-                                        { onOpenPayment(paymentId) }
-                                    }
-                                    else -> null
-                                }
-                            HistoryRow(item, onOpen = open, openLabel = if (room != null) "Open the chat" else "Open payment")
-                        }
-                    }
+                    HistoryTimeline(
+                        items = state.history.history,
+                        onOpenChat = { room -> onOpenChat(room, customer.firstName ?: "Customer") },
+                        onOpenPayment = onOpenPayment,
+                    )
                 }
             CustomerHistoryState.Hidden -> Unit
         }
@@ -668,6 +630,84 @@ private fun HistorySheet(
 }
 
 private val OPENABLE = setOf("paid", "refunded")
+
+/** The person at the top of the sheet: their initial, first name, what they paid (money only with finance) and way in. */
+@Composable
+private fun HistoryHeader(customer: BusinessCustomerDto) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        Initial(customer.firstName ?: "Customer")
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text(customer.firstName ?: "Customer", color = PantopusColors.appText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                listOfNotNull(
+                    "${customer.paidCount} paid",
+                    customer.paidText,
+                    MoneyText.sinceLabel(customer.firstMet)?.let { "since $it" },
+                ).joinToString(" · "),
+                color = PantopusColors.appTextSecondary,
+                fontSize = 13.sp,
+            )
+            WayBadge(customer)
+        }
+    }
+}
+
+/** Wave F: Message and Send quote side by side, Send invoice under them; each only when given. */
+@Composable
+private fun HistoryActions(
+    onMessage: (() -> Unit)?,
+    onSendQuote: (() -> Unit)?,
+    onSendInvoice: (() -> Unit)?,
+) {
+    if (onMessage != null || onSendQuote != null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
+            onMessage?.let {
+                SheetAction("Message", PantopusIcon.MessageCircle, it, "businessCustomers.history.message", Modifier.weight(1f))
+            }
+            onSendQuote?.let {
+                SheetAction("Send quote", PantopusIcon.FileText, it, "businessCustomers.history.sendQuote", Modifier.weight(1f))
+            }
+        }
+    }
+    if (onSendInvoice != null) {
+        PrimaryButton(
+            title = "Send invoice",
+            onClick = onSendInvoice,
+            modifier = Modifier.fillMaxWidth().testTag("businessCustomers.history.sendInvoice"),
+        )
+    }
+}
+
+/** The dealings, newest first: a quote opens its chat (Wave F), a paid row its payment for someone who sees money. */
+@Composable
+private fun HistoryTimeline(
+    items: List<BusinessCustomerHistoryItemDto>,
+    onOpenChat: (String) -> Unit,
+    onOpenPayment: (String) -> Unit,
+) {
+    MoneyCard {
+        items.forEachIndexed { index, item ->
+            if (index > 0) HorizontalDivider(color = PantopusColors.appBorderSubtle)
+            // A payment opens only for someone who sees money: the server leaves amounts out otherwise.
+            val paymentId =
+                item.paymentId?.takeIf {
+                    item.status in OPENABLE && (item.amountCents != null || item.amountText != null)
+                }
+            val room = item.chatRoomId?.takeIf { item.kind == "quote" && it.isNotBlank() }
+            val open: (() -> Unit)? =
+                when {
+                    room != null -> {
+                        { onOpenChat(room) }
+                    }
+                    paymentId != null -> {
+                        { onOpenPayment(paymentId) }
+                    }
+                    else -> null
+                }
+            HistoryRow(item, onOpen = open, openLabel = if (room != null) "Open the chat" else "Open payment")
+        }
+    }
+}
 
 /** An outlined action in the history sheet (Message, Send quote). */
 @Composable

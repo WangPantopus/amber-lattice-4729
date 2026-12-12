@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "TooManyFunctions")
+@file:Suppress("PackageNaming", "TooManyFunctions", "LongParameterList")
 
 package app.pantopus.android.ui.screens.business_profile
 

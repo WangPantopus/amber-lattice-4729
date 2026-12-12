@@ -46,13 +46,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
 import app.pantopus.android.data.api.models.posts.BusinessReplyOptionDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
 import app.pantopus.android.data.api.models.posts.PostReactionEmoji
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.plans.PlanFormat
 import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.ui.components.EmptyState

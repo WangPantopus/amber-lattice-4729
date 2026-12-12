@@ -71,8 +71,7 @@ open class BusinessesRepository
             username: String,
             source: String?,
             countsView: Boolean,
-        ): NetworkResult<BusinessPublicResponse> =
-            safeApiCall { api.publicBusiness(username, source = source.takeIf { countsView }) }
+        ): NetworkResult<BusinessPublicResponse> = safeApiCall { api.publicBusiness(username, source = source.takeIf { countsView }) }
 
         /** A13.10 — owner/staff catalog list. Answers before the profile is
          *  published, unlike [publicBusiness]. */

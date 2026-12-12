@@ -137,16 +137,16 @@ class InsightsReport(
                     val views = v.total
                     val viewsTrend = InsightsTrend.of(v.trendPct)
                     add(
-                    InsightsKpi(
-                        id = "views",
-                        label = "Page views",
-                        value = count(views),
-                        window = period.window,
-                        trend = viewsTrend,
-                        spoken =
-                            spokenCount(views, "page view", "page views") + ", ${period.window.lowercase()}" +
-                                (viewsTrend?.let { ", ${it.spoken(period)}" } ?: ""),
-                    ),
+                        InsightsKpi(
+                            id = "views",
+                            label = "Page views",
+                            value = count(views),
+                            window = period.window,
+                            trend = viewsTrend,
+                            spoken =
+                                spokenCount(views, "page view", "page views") + ", ${period.window.lowercase()}" +
+                                    (viewsTrend?.let { ", ${it.spoken(period)}" } ?: ""),
+                        ),
                     )
                 }
                 response.funnel?.actionTaps?.let { taps ->
@@ -254,7 +254,6 @@ class InsightsReport(
                 maximumFractionDigits = 2
                 isGroupingUsed = true
             }
-        private val wholeDollars: NumberFormat = NumberFormat.getIntegerInstance(Locale.US)
 
         private val SOURCE_LABELS =
             mapOf(
@@ -297,17 +296,11 @@ class InsightsReport(
         fun repeatShare(rate: Int?): String? = rate?.let { "$it% of paying customers repeat" }
 
         /**
-         * Exact cents (rule 6): `482000` → `"$4,820"`, `482050` → `"$4,820.50"`; negative reads `"−$1.00"`. Decimal
-         * arithmetic only, so nothing drifts.
+         * Exact cents (rule 6), as the statement writes them: `482000` → `"$4,820.00"`; negative reads `"−$1.00"`.
+         * Decimal arithmetic only, so nothing drifts.
          */
         fun money(cents: Long): String {
-            val abs = kotlin.math.abs(cents)
-            val text =
-                if (abs % CENTS_PER_DOLLAR == 0L) {
-                    "$" + wholeDollars.format(abs / CENTS_PER_DOLLAR)
-                } else {
-                    "$" + dollars.format(BigDecimal.valueOf(abs, 2))
-                }
+            val text = "$" + dollars.format(BigDecimal.valueOf(kotlin.math.abs(cents), 2))
             return if (cents < 0) "−$text" else text
         }
 
@@ -324,7 +317,6 @@ class InsightsReport(
         }
 
         private const val ISO_DAY_LENGTH = 10
-        private const val CENTS_PER_DOLLAR = 100L
         private const val MINUTES_PER_HOUR = 60
         private const val HOURS_PER_DAY = 24
     }

@@ -526,7 +526,8 @@ private fun ServicesCard(report: InsightsReport) {
             if (allTime != null && totalReviews != null && totalReviews > 0) {
                 StatLine(
                     "Rating · all-time",
-                    String.format(java.util.Locale.US, "%.1f", allTime) + "★ from ${InsightsReport.spokenCount(totalReviews, "review", "reviews")}",
+                    String.format(java.util.Locale.US, "%.1f", allTime) + "★ from " +
+                        InsightsReport.spokenCount(totalReviews, "review", "reviews"),
                 )
             }
             reviews.unrepliedCount?.takeIf { it > 0 }?.let {
@@ -559,7 +560,8 @@ private fun CustomersCard(
                     (customers.repeatRate?.let { " · $it% of ${InsightsReport.count(customers.paidCustomers)} paying" } ?: ""),
             )
             customers.bySource?.let {
-                StatLine("Via Pantopus · your own", "${InsightsReport.count(it.pantopus)} · ${InsightsReport.count(it.own)}")
+                StatLine("Brought by Pantopus · all-time", InsightsReport.count(it.pantopus))
+                StatLine("Your own customers · all-time", InsightsReport.count(it.own))
             }
         }
         // Money only with finance.view (rule 6): the server leaves revenue out, and so does this card.

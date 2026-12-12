@@ -74,16 +74,18 @@ internal fun InsightsDailyBars(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("businessInsights.chart.readout"),
         )
         Row {
-            // The tallest bar's count, so the bars have a scale.
-            Text(
-                text = InsightsReport.count(max),
-                color = palette.textSecondary,
-                fontSize = 10.sp,
-                modifier =
-                    Modifier.padding(
-                        end = 6.dp,
-                    ).semantics { contentDescription = "Scale: up to ${InsightsReport.count(max)} a day" },
-            )
+            // The tallest bar's count, so the bars have a scale (none while every day is zero).
+            if (max > 0) {
+                Text(
+                    text = InsightsReport.count(max),
+                    color = palette.textSecondary,
+                    fontSize = 10.sp,
+                    modifier =
+                        Modifier.padding(
+                            end = 6.dp,
+                        ).semantics { contentDescription = "Scale: up to ${InsightsReport.count(max)} a day" },
+                )
+            }
             Box(
                 modifier =
                     Modifier
@@ -106,7 +108,7 @@ internal fun InsightsDailyBars(
                     val barWidth = (slot - gap).coerceAtLeast(1f)
                     val radius = CornerRadius((barWidth / 2f).coerceAtMost(3.dp.toPx()))
                     // The top guide marks the tallest bar; the baseline holds the quiet days.
-                    drawLine(palette.borderSubtle, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+                    if (max > 0) drawLine(palette.borderSubtle, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
                     days.forEachIndexed { index, day ->
                         if (day.count <= 0 || max <= 0) return@forEachIndexed
                         val height = size.height * day.count / max
