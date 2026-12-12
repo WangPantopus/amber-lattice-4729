@@ -36,6 +36,7 @@ import {
 import MomentDialog from './MomentDialog';
 import { MomentFace } from './MomentFace';
 import { momentAuthorPath, opensProfile } from './momentAuthor';
+import { withPageSource } from '@/components/business/public/publicEvents';
 import { colors, messageOf, timeAgo } from './momentState';
 import type { StudioViewerSlots } from '@/components/reinvented/viewer/slots';
 
@@ -534,7 +535,8 @@ export default function MomentViewer(props: Props) {
                 ) : moment.action.href ? (
                   <Link
                     // The app's own plan page: the server's link is the one shared with people outside the app.
-                    href={moment.action.type === 'plan' && moment.action.id ? `/app/plans/${moment.action.id}` : moment.action.href}
+                    // A chip to the business's page says the visit came from its Moment (Wave F, ?source=).
+                    href={moment.action.type === 'plan' && moment.action.id ? `/app/plans/${moment.action.id}` : withPageSource(moment.action.href, 'business_moment')}
                     onClick={() => void moments.recordActionTap(moment.id).catch(() => {})}
                     className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition"
                   >

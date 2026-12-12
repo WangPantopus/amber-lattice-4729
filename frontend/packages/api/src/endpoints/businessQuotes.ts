@@ -214,6 +214,8 @@ export const declineQuote = (quoteId: string, reason?: string) =>
  * "Ask for a quote": opens (or finds) the conversation with the business. `draft_text` ("Hi! I'd like a quote for Deep
  * clean.") goes in the message box, unsent.
  */
+/** `intent: 'quote'` counts the ask as a quote request in the business's Insights (Wave F); older servers ignore it. */
 export const askForQuote = (businessId: string, catalogItemId?: string) =>
   post<{ roomId: string; existing: boolean; draft_text?: string }>(
-    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`, catalogItemId ? { catalog_item_id: catalogItemId } : {});
+    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`,
+    catalogItemId ? { catalog_item_id: catalogItemId, intent: 'quote' } : { intent: 'quote' });

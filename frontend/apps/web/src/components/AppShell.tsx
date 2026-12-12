@@ -1201,9 +1201,10 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
 
   const onDash = isBusinessDashboard(pathname, businessId);
   const businessFile = useFeatureFlag('business_file', { enabled: access?.hasAccess === true });
+  const insightsV2 = useFeatureFlag('business_insights_v2', { enabled: access?.hasAccess === true });
   const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
   // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
-  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data) });
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2 });
 
   const goTab = (tab: BusinessTabKey) => {
     router.push(businessTabHref(businessId, tab));

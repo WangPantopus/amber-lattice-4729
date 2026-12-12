@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, FileCheck, Inbox, Receipt, Scale } from 'lucide-react';
+import { Activity, Contact, FileCheck, Inbox, Receipt, Scale } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
 
 // The business workspace's one list of tabs. The app sidebar and the dashboard's own tab bar both draw it, so a
@@ -16,6 +16,7 @@ export type BusinessTabKey =
   | 'team'
   | 'reviews'
   | 'insights'
+  | 'customers'
   | 'money'
   | 'invoices'
   | 'payments'
@@ -42,7 +43,7 @@ export interface BusinessTab {
   /** Who may open it: the same rule the tab's server route applies. */
   allowed: (access: BusinessTabAccess) => boolean;
   /** A server switch the tab waits for (shown only while it is on for the person). */
-  flag?: 'business_file' | 'business_money';
+  flag?: 'business_file' | 'business_money' | 'business_insights_v2';
   /** A switch that replaces the tab: while it is on, the tab gives way to the one that took it over. */
   hiddenWhen?: 'business_money';
 }
@@ -67,6 +68,9 @@ export const BUSINESS_TABS: BusinessTab[] = [
   { key: 'team', label: 'Team', icon: BusinessIcons.team, group: 'people', allowed: can('team.view') },
   { key: 'reviews', label: 'Reviews', icon: BusinessIcons.reviews, group: 'people', allowed: can('reviews.view') },
   { key: 'insights', label: 'Insights', icon: BusinessIcons.insights, group: 'people', allowed: can('insights.view') },
+  // Wave F: the people the business knows, by first name, straight from the workspace (the same list Money's Customers
+  // section shows). insights.view reads it (GET …/customers); money figures need finance.view on the server.
+  { key: 'customers', label: 'Customers', icon: Contact, group: 'people', allowed: can('insights.view'), flag: 'business_insights_v2' },
   // Wave A: Money brings invoices, payment links, the statement, customers and payouts together while any of the
   // business's money switches is on (business_money: GET /api/businesses/:id/money); Invoices and Payments give way.
   { key: 'money', label: 'Money', icon: BusinessIcons.payments, group: 'people', allowed: can('finance.view'), flag: 'business_money' },

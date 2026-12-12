@@ -21,6 +21,7 @@ import { chosenUsername } from '@pantopus/utils';
 import { useMe } from '@/lib/me';
 import { queryKeys } from '@/lib/query-keys';
 import PostAsChoice, { type PostAsValue } from '@/components/penName/PostAsChoice';
+import { withPageSource } from '@/components/business/public/publicEvents';
 import { MadeUpAuthorName, MadeUpAuthorPicture, MadeUpNameMarks, OnlyYouLine, PenNameAvatar } from '@/components/penName/MadeUpName';
 import {
   isMadeUp, isMadeUpByMe, penNameIdOf, takesPenNameReply, usePenNameMe, voiceInConversation,
@@ -364,8 +365,12 @@ export default function CommentThread({
       : (comment.author?.displayName || chosenUsername(comment.author?.handle) || 'Someone nearby');
     const authorInitial = authorName[0]?.toUpperCase() || '?';
     const avatarUrl = comment.author?.avatar_url || comment.author?.avatarUrl;
+    // Wave F: a visit from a business's Pulse reply says so (?source=pulse_reply).
     const businessHref = isBusinessComment
-      ? (comment.author?.href || (comment.author?.username ? `/b/${comment.author.username}` : null))
+      ? (() => {
+        const href = comment.author?.href || (comment.author?.username ? `/b/${comment.author.username}` : null);
+        return href ? withPageSource(href, 'pulse_reply') : null;
+      })()
       : null;
     const isOwn = comment.user_id === currentUserId || comment.can_delete === true;
     // Under a made-up name: the drawn picture and the name open the small card; the writer reads "(you)".

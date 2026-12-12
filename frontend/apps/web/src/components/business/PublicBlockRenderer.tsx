@@ -158,7 +158,7 @@ function CtaButton({ target, className, children }: { target: CtaTarget; classNa
     );
   }
   return (
-    <button type="button" onClick={() => void target.onClick()} className={className}>
+    <button type="button" onClick={() => void target.onClick()} className={className} data-cta="cta_message">
       {children}
     </button>
   );
@@ -560,6 +560,7 @@ function PublicContactForm({
           type="button"
           onClick={() => void send()}
           disabled={canContact && (!message || sending)}
+          data-cta={canContact ? 'cta_message' : undefined}
           className="px-5 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {canContact ? (sending ? 'Sending…' : 'Send Message') : 'Log in to Contact'}

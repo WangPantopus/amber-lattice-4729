@@ -5,7 +5,7 @@
 // fact isn't drawn, and nothing is invented. A listing (not claimed yet) ends in "Is this your business? Claim it"; a
 // business on Pantopus in "On Pantopus since …".
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -25,6 +25,7 @@ import { useMe } from '@/lib/me';
 import { toast } from '@/components/ui/toast-store';
 import { bookPath, businessBookPath, useAskForQuote } from '@/components/business/public/AskForQuote';
 import { colors as momentColors } from '@/components/moments/momentState';
+import { businessPagePath, trackBusinessTap } from '@/components/business/public/publicEvents';
 import { groupOf } from './groups';
 import { clock, distanceLine, monthYear, phoneDisplay, priceLine, routeHref, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
 
@@ -44,9 +45,11 @@ function Back({ onBack }: { onBack(): void }) {
   );
 }
 
+type ActionItem = { label: string; href?: string; onClick?(): void; external?: boolean; wide?: boolean; /** Counts the tap (Wave F); never stops it. */ track?(): void };
+
 /** The four buttons under the name: the first one filled, the others outlined. Only those with something to do are drawn. */
-function Actions({ items }: { items: Array<{ label: string; href?: string; onClick?(): void; external?: boolean; wide?: boolean } | null | false> }) {
-  const shown = items.filter(Boolean) as Array<{ label: string; href?: string; onClick?(): void; external?: boolean; wide?: boolean }>;
+function Actions({ items }: { items: Array<ActionItem | null | false> }) {
+  const shown = items.filter(Boolean) as ActionItem[];
   if (!shown.length) return null;
   return (
     <div className="bm-actions" style={{ gridTemplateColumns: shown.map((a) => (a.wide ? '2fr' : 'minmax(0, 1fr)')).join(' ') }}>
@@ -57,12 +60,14 @@ function Actions({ items }: { items: Array<{ label: string; href?: string; onCli
             className="bm-action"
             data-first={i === 0 || undefined}
             href={a.href}
+            onClick={a.track}
             {...(a.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
           >
             {a.label}
           </a>
         ) : (
-          <button key={a.label} type="button" className="bm-action" data-first={i === 0 || undefined} onClick={a.onClick}>
+          <button key={a.label} type="button" className="bm-action" data-first={i === 0 || undefined}
+            onClick={() => { a.track?.(); a.onClick?.(); }}>
             {a.label}
           </button>
         ),
@@ -316,6 +321,16 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   });
   const team =
     me.data?.id === marker.business_user_id || !!mine.data?.businesses?.some((m) => m.business_user_id === marker.business_user_id);
+  // Wave F: the card opening, and each of its buttons, counted for the business (never who tapped). The server drops
+  // its own team's taps.
+  const bizId = marker.business_user_id;
+  const tap = (event: Parameters<typeof trackBusinessTap>[1]) => () => trackBusinessTap(bizId, event, 'business_map');
+  const counted = useRef<string | null>(null);
+  useEffect(() => {
+    if (counted.current === bizId) return;
+    counted.current = bizId;
+    trackBusinessTap(bizId, 'map_card_open', 'business_map');
+  }, [bizId]);
   const quote = useAskForQuote({ businessId: marker.business_user_id, signedIn: !!getAuthToken() });
   const follow = useQuery({
     queryKey: ['businessMap', 'follow', marker.business_user_id],
@@ -376,8 +391,8 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const serviceTap = (i: PublicCatalogItem): (() => void) | null => {
     if (team) return null;
     const book = bookPath(i);
-    if (book) return () => router.push(book);
-    if (canAsk && i.can_ask_quote) return () => void quote.ask(i.id);
+    if (book) return () => { tap('cta_book')(); router.push(book); };
+    if (canAsk && i.can_ask_quote) return () => { tap('cta_quote')(); void quote.ask(i.id); };
     return null;
   };
   // The live Moment (Wave B): the page's answer once read (it may say none now), the map marker's until then.
@@ -403,15 +418,15 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
     router.push(`/app/moments?person=${encodeURIComponent(marker.business_user_id)}&returnTo=${encodeURIComponent(window.location.pathname)}`);
   // At most four buttons, the first filled; with five, Follow goes beside the name (one tap away, CONTRACT §11).
   const primary = bookPage
-    ? { label: 'Book', onClick: () => router.push(bookPage) }
+    ? { label: 'Book', onClick: () => router.push(bookPage), track: tap('cta_book') }
     : canAsk
-      ? { label: quote.busy ? 'Opening…' : 'Ask for a quote', onClick: () => void quote.ask() }
+      ? { label: quote.busy ? 'Opening…' : 'Ask for a quote', onClick: () => void quote.ask(), track: tap('cta_quote') }
       : null;
   const followButton = !team && { label: isFollowing ? 'Following' : 'Follow', onClick: () => void toggleFollow() };
   const rest = [
-    !team && { label: 'Message', onClick: onMessage, wide: !primary },
-    !!phone && { label: 'Call', href: `tel:${phone}` },
-    { label: 'Route', href: routeHref(marker.latitude, marker.longitude), external: true },
+    !team && { label: 'Message', onClick: onMessage, wide: !primary, track: tap('cta_message') },
+    !!phone && { label: 'Call', href: `tel:${phone}`, track: tap('cta_call') },
+    { label: 'Route', href: routeHref(marker.latitude, marker.longitude), external: true, track: tap('cta_directions') },
   ].filter(Boolean);
   const followBesideName = !!followButton && !!primary && rest.length + 2 > 4;
   const buttons = [primary && { ...primary, wide: true }, ...rest, !followBesideName && followButton];
@@ -506,12 +521,12 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
           })}
           {phone && (
             <li>
-              <a href={`tel:${phone}`}>{phoneDisplay(phone)}</a>
+              <a href={`tel:${phone}`} onClick={tap('cta_call')}>{phoneDisplay(phone)}</a>
             </li>
           )}
           {site && profile?.website && (
             <li>
-              <a href={site} target="_blank" rel="noopener noreferrer">
+              <a href={site} target="_blank" rel="noopener noreferrer" onClick={tap('cta_website')}>
                 {websiteDisplay(profile.website)}
               </a>
             </li>
@@ -520,7 +535,7 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
       )}
       <div className="bm-card-foot">
         {foot && <p className="bm-fine">{foot}</p>}
-        <Link href={`/b/${encodeURIComponent(marker.username)}`} className="bm-claim-quiet">
+        <Link href={businessPagePath(marker.username, 'business_map')} className="bm-claim-quiet">
           Open their page
         </Link>
       </div>
