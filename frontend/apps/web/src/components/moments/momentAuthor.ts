@@ -17,7 +17,8 @@ export function opensProfile(author: Author): boolean {
 export async function momentAuthorPath(author: Author): Promise<string> {
   if (author.kind === 'business') {
     const username = author.username || (await users.getProfileById(author.id).catch(() => null))?.username;
-    return `/b/${encodeURIComponent(username || author.id)}`;
+    // Wave F: a visit from a Business Moment says so (?source=business_moment).
+    return `/b/${encodeURIComponent(username || author.id)}?source=business_moment`;
   }
   const profile = await users.getProfileById(author.id).catch(() => null);
   return buildUserProfilePath(profile?.username || author.id);

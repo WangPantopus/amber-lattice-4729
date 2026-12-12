@@ -7,6 +7,7 @@
 import { get, post } from '../client';
 import type { LineItem } from './businessMoney';
 import type { SendQuote } from './money';
+import type { InquirySource } from './businesses';
 
 const quotePath = (quoteId: string) => `/api/quotes/${encodeURIComponent(quoteId)}`;
 const businessPath = (businessId: string, quoteId?: string) =>
@@ -214,6 +215,11 @@ export const declineQuote = (quoteId: string, reason?: string) =>
  * "Ask for a quote": opens (or finds) the conversation with the business. `draft_text` ("Hi! I'd like a quote for Deep
  * clean.") goes in the message box, unsent.
  */
-export const askForQuote = (businessId: string, catalogItemId?: string) =>
+/**
+ * `intent: 'quote'` counts the ask as a quote request in the business's Insights, and `source` says where the person
+ * opened it from (Wave F); older servers ignore both.
+ */
+export const askForQuote = (businessId: string, catalogItemId?: string, source?: InquirySource | null) =>
   post<{ roomId: string; existing: boolean; draft_text?: string }>(
-    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`, catalogItemId ? { catalog_item_id: catalogItemId } : {});
+    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`,
+    { ...(catalogItemId ? { catalog_item_id: catalogItemId } : {}), intent: 'quote', ...(source ? { source } : {}) });

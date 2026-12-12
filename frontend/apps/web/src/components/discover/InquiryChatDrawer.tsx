@@ -2,7 +2,20 @@
 
 import { useEffect, useState, useRef } from 'react';
 import * as api from '@pantopus/api';
+import type { InquirySource } from '@pantopus/api';
 import ConversationView from '@/components/chat/ConversationView';
+
+/** Find or start the conversation: through the business's inbox when there's a source to say, else directly. */
+async function openRoom(businessUserId: string, source?: InquirySource) {
+  if (source) {
+    try {
+      return await api.businesses.startBusinessInquiry(businessUserId, undefined, source);
+    } catch {
+      // An older server, or the inbox couldn't say: the same conversation, without the source.
+    }
+  }
+  return api.chat.createDirectChat(businessUserId);
+}
 
 /**
  * InquiryChatDrawer — slide-over panel to contact a business
@@ -13,10 +26,16 @@ import ConversationView from '@/components/chat/ConversationView';
 export default function InquiryChatDrawer({
   businessUserId,
   businessName,
+  source,
   onClose,
 }: {
   businessUserId: string;
   businessName?: string;
+  /**
+   * Where the person opened this from (the Business Map; Wave F). The conversation is then opened through the
+   * business's inbox so the business learns where it came from; it is the same conversation either way.
+   */
+  source?: InquirySource;
   onClose: () => void;
 }) {
   const [resolving, setResolving] = useState(true);
@@ -28,7 +47,7 @@ export default function InquiryChatDrawer({
   useEffect(() => {
     (async () => {
       try {
-        await api.chat.createDirectChat(businessUserId);
+        await openRoom(businessUserId, source);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Unable to start chat';
         setError(message);
@@ -36,7 +55,7 @@ export default function InquiryChatDrawer({
         setResolving(false);
       }
     })();
-  }, [businessUserId]);
+  }, [businessUserId, source]);
 
   // Escape key to close + focus trap
   useEffect(() => {
@@ -120,7 +139,7 @@ export default function InquiryChatDrawer({
                   onClick={() => {
                     setError(null);
                     setResolving(true);
-                    api.chat.createDirectChat(businessUserId)
+                    openRoom(businessUserId, source)
                       .then(() => setResolving(false))
                       .catch((err: unknown) => {
                         const msg = err instanceof Error ? err.message : 'Unable to start chat';

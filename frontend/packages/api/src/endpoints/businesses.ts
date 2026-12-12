@@ -3,7 +3,7 @@
 // Business CRUD, locations, hours, catalog, pages & blocks
 // ============================================================
 
-import { get, post, put, del, patch } from '../client';
+import { get, post, put, del, patch, getApiBaseUrl, fetchAuthHeaders } from '../client';
 import type { BusinessMomentAction } from './moments';
 import type {
   ValidateBusinessAddressRequest,
@@ -254,6 +254,8 @@ export interface BusinessDashboardResponse {
   pages: any[];
   access: { hasAccess: boolean; isOwner: boolean; role_base: string | null };
   onboarding: OnboardingStatus;
+  /** Switches decided for this business (Wave F: insights_v2); absent from older servers. */
+  features?: { insights_v2?: boolean } | null;
 }
 
 // ---- Username Check ----
@@ -723,7 +725,23 @@ export interface BusinessLiveMoment {
   action: BusinessMomentAction | null;
 }
 
-export async function getPublicBusinessProfile(username: string): Promise<{
+/**
+ * How a read of a business's public page counts (Wave F): a real open says where it came from (`source`, allowlisted;
+ * the server counts it as a page view); any other read (a map card's content, a check before "Ask for a quote", another
+ * tab of the same page) says `countView: false` so it's never counted.
+ */
+export interface PublicReadOptions {
+  source?: BusinessPageSource | null;
+  countView?: boolean;
+}
+
+function publicReadParams(options?: PublicReadOptions): Record<string, string> | undefined {
+  if (options?.countView === false) return { count_view: '0' };
+  const source = options?.source && isBusinessPageSource(options.source) ? options.source : null;
+  return source ? { source } : undefined;
+}
+
+export async function getPublicBusinessProfile(username: string, options?: PublicReadOptions): Promise<{
   business: BusinessUser;
   profile: BusinessProfile;
   locations: BusinessLocation[];
@@ -739,7 +757,7 @@ export async function getPublicBusinessProfile(username: string): Promise<{
   /** Its newest live Business Moments this viewer may see, at most two (CONTRACT §11). */
   active_moments?: BusinessLiveMoment[];
 }> {
-  return get(`/api/businesses/public/${username}`);
+  return get(`/api/businesses/public/${username}`, publicReadParams(options));
 }
 
 /**
@@ -1130,7 +1148,7 @@ export async function getMyEndorsements(businessId: string): Promise<{
 /**
  * Get the full public business profile (SEO-friendly route).
  */
-export async function getPublicBusinessPage(username: string): Promise<{
+export async function getPublicBusinessPage(username: string, options?: PublicReadOptions): Promise<{
   business: BusinessUser & { bio?: string; tagline?: string };
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
@@ -1150,13 +1168,13 @@ export async function getPublicBusinessPage(username: string): Promise<{
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  return get(`/api/b/${encodeURIComponent(username)}`);
+  return get(`/api/b/${encodeURIComponent(username)}`, publicReadParams(options));
 }
 
 /**
  * Get one published public business page by slug.
  */
-export async function getPublicBusinessPageBySlug(username: string, slug: string): Promise<{
+export async function getPublicBusinessPageBySlug(username: string, slug: string, options?: PublicReadOptions): Promise<{
   business: BusinessUser & { bio?: string; tagline?: string };
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
@@ -1177,7 +1195,7 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   defaultPage: BusinessPage | null;
   currentPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`);
+  return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`, publicReadParams(options));
 }
 
 // ---- Reviews ----
@@ -1257,38 +1275,264 @@ export async function logProfileView(businessId: string, source?: string): Promi
 
 // ---- Business Inbox ----
 
-export async function startBusinessInquiry(businessId: string, subject?: string): Promise<{
+/**
+ * Where a conversation with a business was opened from (Wave F): the page's own origin when it is known, else the
+ * business page itself. The latest one becomes the way in of someone who then accepts a quote.
+ */
+export type InquirySource = BusinessPageSource | 'business_page';
+
+export async function startBusinessInquiry(businessId: string, subject?: string, source?: InquirySource | null): Promise<{
   roomId: string;
   existing: boolean;
 }> {
-  return post(`/api/businesses/${businessId}/inbox/start`, { subject });
+  return post(`/api/businesses/${businessId}/inbox/start`, { subject, ...(source ? { source } : {}) });
 }
 
-// ---- Insights ----
+// ---- Insights (Wave F: GET /api/businesses/:businessId/insights, spec §4.4) ----
+// Every Wave F section is optional or nullable: an older server, the business_insights_v2 switch off, or one section
+// that timed out on the server (it answers that section null) never breaks a screen. Clients show what the server
+// counted and never compute a count, a rate or a trend of their own.
+
+export type InsightsPeriod = '7d' | '30d' | '90d';
+
+/** The previous window of equal length is the comparison; null (Wave F) when that window had nothing. */
+export type InsightsTrend = number | null;
+
+export interface InsightsCapabilities {
+  /** finance.view: without it the server leaves revenue (and every customer dollar figure) out. */
+  can_view_finance: boolean;
+  business_map_on?: boolean;
+  business_moments_on?: boolean;
+  business_pulse_replies_on?: boolean;
+  public_scheduling_on?: boolean;
+  mail_campaigns_on?: boolean;
+}
+
+export interface InsightsViewSource {
+  source: string;
+  /** The server's words for the source ("Business Map"); absent from older servers. */
+  label?: string;
+  count: number;
+}
+
+export interface InsightsActionTaps {
+  total: number;
+  trend?: InsightsTrend;
+  call?: number;
+  directions?: number;
+  website?: number;
+  message?: number;
+  quote?: number;
+  book?: number;
+}
+
+export interface InsightsFunnel {
+  map_card_opens: number;
+  /** The same count as views.total; null when views couldn't be counted. */
+  profile_views: number | null;
+  action_taps: InsightsActionTaps;
+}
+
+export interface InsightsTopMoment {
+  id: string;
+  caption: string | null;
+  views: number;
+  action_taps: number;
+  action_label?: string | null;
+  expires_at?: string | null;
+}
+
+export interface InsightsPresence {
+  moments?: {
+    posted_count: number;
+    live_now_count: number;
+    total_views: number;
+    action_taps: number;
+    top_moment?: InsightsTopMoment | null;
+  } | null;
+  pulse_replies?: {
+    replies_sent: number;
+    helpful_count: number;
+    unsolicited_quota?: { used: number; limit: number; remaining: number } | null;
+    matched_asks_open?: number;
+  } | null;
+}
+
+export interface InsightsServices {
+  quote_requests: number;
+  quotes_sent: number;
+  quotes_accepted: number;
+  /** Accepted ÷ sent, a whole percent; null when none were sent. */
+  quote_acceptance_rate: number | null;
+  median_response_minutes: number | null;
+  bookings_completed: number;
+  bookings_cancelled: number;
+}
+
+export interface InsightsCustomers {
+  /** All-time. */
+  total: number;
+  new_in_period: number;
+  trend?: InsightsTrend;
+  paid_customers: number;
+  repeat_customers: number;
+  /** repeat_customers ÷ paid_customers, a whole percent; null when nobody has paid. */
+  repeat_rate: number | null;
+  by_source?: { pantopus: number; own: number } | null;
+}
+
+/** Money in cents, reconciled with the Monthly Statement. Sent only to people with finance.view. */
+export interface InsightsRevenue {
+  /** What customers paid (the Monthly Statement's paid_cents). */
+  gross_cents: number;
+  /** gross − refunded − fees: what the business keeps (the statement's yours_cents). */
+  net_cents: number;
+  refunded_cents: number;
+  /** Pantopus's fee and card fees. */
+  fees_cents?: number;
+  tips_cents: number;
+  paid_transactions: number;
+  avg_order_cents: number | null;
+  trend?: InsightsTrend;
+  by_basis?: { pantopus_cents: number; own_cents: number } | null;
+}
+
+export type LocalPotentialTier = 'forming' | 'ready';
+
+/** A banded reach the server worked out (k-anonymous, step-floored). Clients print `display` and nothing else. */
+export interface LocalPotentialRadius {
+  radius_miles: number;
+  tier: LocalPotentialTier | (string & {});
+  count_floor: number | null;
+  display: string;
+}
+
+export interface LocalPotential {
+  is_home_based: boolean;
+  default_radius_miles: number;
+  radii: LocalPotentialRadius[];
+  category_demand_30d?: { tier: 'none' | 'few' | 'active' | (string & {}); count?: number | null; display: string | null } | null;
+  mail_cta?: { available: boolean; headline: string; subcopy: string; href?: string | null } | null;
+}
+
+export interface InsightsActionQueue {
+  unread_messages?: number;
+  pending_quotes?: number;
+  matched_pulse_asks?: number;
+  unreplied_reviews?: number;
+  live_moments?: number;
+}
 
 export interface BusinessInsights {
   period: string;
   days: number;
+  generated_at?: string;
+  /** The timezone the server's calendar days are counted in (by_day), when it names one. */
+  timezone?: string | null;
+  /** The window's bounds (Wave F): [from, to) and the previous window a trend compares with. */
+  window?: { from: string; to: string; previous_from: string; previous_to: string } | null;
+  /** Sections the server couldn't count this time (each of them is null). */
+  unavailable?: string[];
+  capabilities?: InsightsCapabilities | null;
+  /**
+   * Null (Wave F) when the server couldn't count it this time. On views, followers and reviews `trend` stays a whole
+   * number for older apps (0 when there is nothing to compare with); `trend_pct` is the Wave F trend, null then.
+   */
   views: {
     total: number;
     trend: number;
+    trend_pct?: InsightsTrend;
+    /** Every calendar day of the window, oldest first, zero-filled by the server (Wave F). */
     by_day: Array<{ date: string; count: number }>;
-    by_source: Array<{ source: string; count: number }>;
-  };
+    by_source: InsightsViewSource[];
+  } | null;
   followers: {
     total: number;
     new: number;
     trend: number;
-  };
+    trend_pct?: InsightsTrend;
+  } | null;
   reviews: {
     count: number;
     trend: number;
-    average_rating: number;
-  };
+    trend_pct?: InsightsTrend;
+    /** The window's reviews' average (2 decimals); null with none in the window. */
+    average_rating: number | null;
+    /** All-time count, unreplied count and average (the public page's rating); newer servers. */
+    total_count?: number;
+    unreplied_count?: number;
+    average_rating_all_time?: number | null;
+  } | null;
+  funnel?: InsightsFunnel | null;
+  presence?: InsightsPresence | null;
+  services?: InsightsServices | null;
+  customers?: InsightsCustomers | null;
+  revenue?: InsightsRevenue | null;
+  local_potential?: LocalPotential | null;
+  action_queue?: InsightsActionQueue | null;
 }
 
-export async function getBusinessInsights(businessId: string, period?: '7d' | '30d' | '90d'): Promise<BusinessInsights> {
-  return get(`/api/businesses/${businessId}/insights`, period ? { period } : undefined);
+/** `refresh` skips the server's one-minute cache (a pull to refresh). */
+export async function getBusinessInsights(
+  businessId: string,
+  period?: InsightsPeriod,
+  options?: { refresh?: boolean },
+): Promise<BusinessInsights> {
+  const params: Record<string, string> = {};
+  if (period) params.period = period;
+  if (options?.refresh) params.refresh = '1';
+  return get(`/api/businesses/${businessId}/insights`, Object.keys(params).length ? params : undefined);
+}
+
+/** The business's banded verified-home reach on its own (insights.view; cached five minutes on the server). */
+export async function getLocalPotential(businessId: string): Promise<LocalPotential> {
+  const res = await get<LocalPotential | { local_potential: LocalPotential }>(`/api/businesses/${businessId}/local-potential`);
+  return 'local_potential' in res ? res.local_potential : res;
+}
+
+// ---- Public funnel events (Wave F §4.1: POST /api/businesses/:businessId/public-events) ----
+
+export type BusinessPublicEvent =
+  | 'map_card_open'
+  | 'cta_call'
+  | 'cta_directions'
+  | 'cta_website'
+  | 'cta_message'
+  | 'cta_quote'
+  | 'cta_book';
+
+export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'mail_coupon';
+
+/** Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). */
+export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'plan' | 'mail_coupon' | 'direct_link';
+
+export const BUSINESS_PAGE_SOURCES: readonly BusinessPageSource[] = [
+  'business_map', 'business_moment', 'pulse_reply', 'search', 'plan', 'mail_coupon', 'direct_link',
+];
+
+export function isBusinessPageSource(value: unknown): value is BusinessPageSource {
+  return typeof value === 'string' && (BUSINESS_PAGE_SOURCES as readonly string[]).indexOf(value) >= 0;
+}
+
+/**
+ * Count one tap on a business's map card or page (fire-and-forget). The request outlives the page (keepalive), so a
+ * tap that leaves for a call, a route or another page is still counted, and nothing waits for it or reports a failure.
+ * The server keeps only the business, the event and its source: never who tapped.
+ */
+export function sendBusinessPublicEvent(businessId: string, event: BusinessPublicEvent, source: BusinessPublicEventSource): void {
+  if (!businessId || typeof fetch !== 'function') return;
+  try {
+    const url = `${getApiBaseUrl()}/api/businesses/${encodeURIComponent(businessId)}/public-events`;
+    void fetch(url, {
+      method: 'POST',
+      keepalive: true,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...fetchAuthHeaders('POST') },
+      body: JSON.stringify({ event, source }),
+    }).catch(() => { /* a lost count never interrupts the person */ });
+  } catch {
+    /* a lost count never interrupts the person */
+  }
 }
 
 // ---- Catalog Reorder ----

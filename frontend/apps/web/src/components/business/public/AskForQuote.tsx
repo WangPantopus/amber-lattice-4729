@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
+import type { InquirySource } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { authPageHref } from '@/lib/auth-utils';
@@ -13,15 +14,17 @@ import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
  * "Ask for a quote": the conversation with the business opens with the words already in the box, unsent; the person
  * adds what they like (and photos) and sends. Back returns to the business's page.
  */
-export function AskForQuoteButton({ businessId, itemId, signedIn, className, confirm }: {
+export function AskForQuoteButton({ businessId, itemId, signedIn, className, confirm, getSource }: {
   businessId: string;
   itemId?: string;
   signedIn: boolean;
   className: string;
   /** Whether this viewer may ask, when the page isn't sure yet (it was first read signed out). Throws when it can't tell. */
   confirm?: () => Promise<boolean>;
+  /** Where the person opened this from (Wave F), read when they tap. */
+  getSource?: () => InquirySource | null;
 }) {
-  const { ask, busy } = useAskForQuote({ businessId, signedIn, confirm });
+  const { ask, busy } = useAskForQuote({ businessId, signedIn, confirm, getSource });
   return (
     <button type="button" onClick={() => void ask(itemId)} disabled={busy} data-testid={itemId ? `ask-quote-${itemId}` : 'ask-quote'} className={className}>
       {busy ? 'Opening…' : 'Ask for a quote'}
@@ -30,10 +33,12 @@ export function AskForQuoteButton({ businessId, itemId, signedIn, className, con
 }
 
 /** What "Ask for a quote" does, for a button drawn elsewhere (the business map's card): `ask(itemId?)`, and whether it is opening. */
-export function useAskForQuote({ businessId, signedIn, confirm }: {
+export function useAskForQuote({ businessId, signedIn, confirm, getSource }: {
   businessId: string;
   signedIn: boolean;
   confirm?: () => Promise<boolean>;
+  /** Where the person opened this from (the Business Map, the business's page…; Wave F), read when they tap. */
+  getSource?: () => InquirySource | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -51,7 +56,7 @@ export function useAskForQuote({ businessId, signedIn, confirm }: {
       }
     }
     try {
-      const { draft_text: words } = await api.businessQuotes.askForQuote(businessId, itemId);
+      const { draft_text: words } = await api.businessQuotes.askForQuote(businessId, itemId, getSource?.() ?? null);
       const params = new URLSearchParams({ ...(words ? { start: words } : {}), returnTo: pathname || '/app/chat' });
       router.push(`/app/chat/conversation/${encodeURIComponent(businessId)}?${params.toString()}`);
     } catch (error) {
@@ -105,13 +110,14 @@ export function businessBookPath(items: ServiceItem[] | null | undefined): strin
 }
 
 /** A service's one button: Book where it can be booked online, otherwise Ask for a quote, as the server says. */
-export function ServiceAction({ item, businessId, signedIn, canAskQuote, confirm }: {
+export function ServiceAction({ item, businessId, signedIn, canAskQuote, confirm, getSource }: {
   item: ServiceItem;
   businessId: string;
   signedIn: boolean;
   /** The business's own answer: a service's button needs both. */
   canAskQuote: boolean;
   confirm?: () => Promise<boolean>;
+  getSource?: () => InquirySource | null;
 }) {
   const book = bookPath(item);
   if (book) {
@@ -125,7 +131,7 @@ export function ServiceAction({ item, businessId, signedIn, canAskQuote, confirm
   }
   if (!item.can_ask_quote || !canAskQuote) return null;
   return (
-    <AskForQuoteButton businessId={businessId} itemId={item.id} signedIn={signedIn} confirm={confirm}
+    <AskForQuoteButton businessId={businessId} itemId={item.id} signedIn={signedIn} confirm={confirm} getSource={getSource}
       className="mt-3 flex h-10 w-full items-center justify-center rounded-lg border border-violet-200 bg-violet-50 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60" />
   );
 }

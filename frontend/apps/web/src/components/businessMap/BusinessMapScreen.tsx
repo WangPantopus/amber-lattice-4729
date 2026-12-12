@@ -27,6 +27,7 @@ import { openSideMenu } from '@/components/reinvented/pulse/sideMenu';
 import type { Box, Point } from '@/components/reinvented/pulse/listApi';
 import type { MapEngine } from '@/components/reinvented/pulse/pulseMapEngine';
 import { ListingCard, PantopusCard } from './BusinessCard';
+import { businessPagePath } from '@/components/business/public/publicEvents';
 import { FILTER_CHIPS, GROUP_CHIPS, groupOf, type FilterChip } from './groups';
 import { distanceLine, type Here } from './format';
 import type { FlyTarget, MapState } from './BusinessMapView';
@@ -500,7 +501,7 @@ function BusinessMap({ account }: { account: string }) {
                   here={here}
                   onPick={() => {
                     if (r.marker) choose({ kind: 'business', marker: r.marker }, { latitude: r.marker.latitude, longitude: r.marker.longitude });
-                    else router.push(`/b/${encodeURIComponent(r.result.username)}`);
+                    else router.push(businessPagePath(r.result.username, 'search'));
                   }}
                 />
               ) : null}
@@ -520,7 +521,7 @@ function BusinessMap({ account }: { account: string }) {
         onBack={() => setChosen(null)}
         onClaimed={(username) => {
           setChosen(null);
-          router.push(`/b/${encodeURIComponent(username)}`);
+          router.push(businessPagePath(username, 'business_map'));
         }}
       />
     ) : (
@@ -662,7 +663,7 @@ function BusinessMap({ account }: { account: string }) {
       {/* Over the app's top bar too (data-covers-shell lifts the page's layer), so its own header and close button show. */}
       {chatWith && (
         <div data-covers-shell="">
-          <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} onClose={() => setChatWith(null)} />
+          <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} source="business_map" onClose={() => setChatWith(null)} />
         </div>
       )}
     </div>

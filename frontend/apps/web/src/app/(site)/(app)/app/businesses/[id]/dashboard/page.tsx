@@ -22,10 +22,12 @@ import {
   InboxTab,
 } from '@/components/business/tabs';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
+import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
 import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { safeRedirectPath } from '@/lib/auth-utils';
 
@@ -52,6 +54,7 @@ export default function BusinessDashboardPage() {
     access,
     onboarding,
     foundingOffer,
+    features,
     loading,
     error,
     refresh,
@@ -64,7 +67,10 @@ export default function BusinessDashboardPage() {
   // Wave A: the business's money switches (read for the business) decide whether Money replaces Invoices and Payments.
   const moneyHub = useMoneyHub(businessId, access.hasAccess);
   const money = moneyHubOn(moneyHub.data);
-  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money });
+  // Wave F: Customers straight from the workspace, and the live Overview, while business_insights_v2 is on.
+  const insightsV2 = useInsightsV2(businessId, access, features?.insights_v2);
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on });
+  const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
 
@@ -217,6 +223,9 @@ export default function BusinessDashboardPage() {
             onboarding={can('profile.edit') ? onboarding : null}
             foundingOffer={access.isOwner ? foundingOffer : null}
             onUpdate={refresh}
+            can={can}
+            liveHome={insightsV2.on}
+            liveHomePending={insightsV2.pending}
           />
         )}
         {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
@@ -249,11 +258,12 @@ export default function BusinessDashboardPage() {
         )}
         {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
-        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} />}
+        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessUsername={business?.username} can={can} />}
+        {tabAllowed && tab === 'customers' && <CustomersTab businessId={businessId} access={customerAccess} />}
         {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('finance.manage')} chatInvoice={chatInvoice} />}
         {tabAllowed && tab === 'money' && moneyHub.data && (
           <MoneyTab businessId={businessId} businessName={business?.name || 'your business'} hub={moneyHub.data} isOwner={access.isOwner}
-            chatInvoice={chatInvoice} />
+            chatInvoice={chatInvoice} customerAccess={customerAccess} />
         )}
         {tabAllowed && tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
