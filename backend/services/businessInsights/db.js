@@ -9,12 +9,27 @@
  * Answers what supabase-js's rpc does: { data, error }.
  */
 
+const { AsyncLocalStorage } = require('node:async_hooks');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const directDb = require('../../config/directDb');
 
 const NAME = /^[a-z_][a-z0-9_]*$/;
 
+// The computation in progress (services/businessInsights/index.js computePayload): each call's round trip is noted
+// on it for Server-Timing (`rt.<function>`, the longest when a function is called more than once).
+const timingStore = new AsyncLocalStorage();
+
 async function rpc(fn, args) {
+  const started = performance.now();
+  try {
+    return await call(fn, args);
+  } finally {
+    const timings = timingStore.getStore();
+    if (timings) timings[`rt.${fn}`] = Math.max(timings[`rt.${fn}`] || 0, performance.now() - started);
+  }
+}
+
+async function call(fn, args) {
   if (directDb.mode() === 'on' && NAME.test(fn)) {
     const names = Object.keys(args);
     try {
@@ -28,4 +43,4 @@ async function rpc(fn, args) {
   return supabaseAdmin.rpc(fn, args);
 }
 
-module.exports = { rpc };
+module.exports = { rpc, timingStore };

@@ -15,15 +15,17 @@
  *
  * Each section runs on its own with a 1.5 s limit (Promise.allSettled): one that fails or runs out is null in the
  * payload and logged, and the rest still answer. Payloads are cached 60 s per business, period and money view
- * (10 s when a section failed); `?refresh=1` recomputes (at most once every 5 s).
+ * (10 s when a section failed), then a complete one is served up to 5 minutes longer while it is computed again in
+ * the background (generated_at is always when it was computed); `?refresh=1` recomputes (at most once every 5 s).
  */
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { rpc } = require('./db');
+const { monitorEventLoopDelay } = require('node:perf_hooks');
+const { rpc, timingStore } = require('./db');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
-const { insightsCache, TtlLru } = require('./cache');
+const { insightsCache, TtlLru, INSIGHTS_STALE_MS } = require('./cache');
 const { viewsSection, funnelSection, trendPct } = require('./funnel');
 const { presenceSection } = require('./presence');
 const { servicesSection } = require('./services');
@@ -203,7 +205,7 @@ async function computePayload(businessId, period, hasFinance, { freshPotential =
     action_queue: () => actionQueueSection(businessId),
   };
   const names = Object.keys(jobs);
-  const settled = await Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name], timings)));
+  const settled = await timingStore.run(timings, () => Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name], timings))));
   const out = {};
   const failed = [];
   names.forEach((name, i) => {
@@ -275,8 +277,15 @@ async function accessOf(businessId, userId) {
 }
 
 /** GET /:businessId/insights (v2). */
+// How long this process's event loop was held up while a request was answered (the worst wait, in ms): with the
+// process's CPU time, it tells time spent waiting for a core from time spent on queries.
+const loopDelay = monitorEventLoopDelay({ resolution: 5 });
+loopDelay.enable();
+
 async function respond(req, res) {
   const started = performance.now();
+  const cpuStarted = process.cpuUsage();
+  loopDelay.reset();
   const marks = {};
   // One spelling of the id everywhere (the cache key, every read): metadata->>business_user_id compares text.
   const businessId = String(req.params.businessId).toLowerCase();
@@ -289,9 +298,12 @@ async function respond(req, res) {
   const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '30d';
   const fresh = req.query.refresh === '1';
   const key = `${businessId}:${period}:${access.finance ? 'f' : 'o'}`;
-  const [{ value, cached }, capabilities] = await Promise.all([
+  const [{ value, cached, stale }, capabilities] = await Promise.all([
     insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { freshPotential: fresh, zone }), {
       fresh, minAgeMs: REFRESH_MIN_AGE_MS, ttlOf: (p) => (p.failed.length ? DEGRADED_TTL_MS : CACHE_TTL_MS),
+      // A complete payload is served up to 5 minutes past its minute while a fresh one is computed; one with a failed
+      // section never is.
+      staleOf: (p) => (p.failed.length ? 0 : INSIGHTS_STALE_MS),
     }),
     withLimit(capabilitiesFor(req.user, access.finance), {
       can_view_finance: access.finance, business_map_on: false, business_moments_on: false, business_pulse_replies_on: false,
@@ -300,10 +312,13 @@ async function respond(req, res) {
   ]);
   const w = value.window;
   res.set('Cache-Control', 'private, no-store');
-  res.set('X-Insights-Cache', cached ? 'hit' : 'miss');
+  // hit, stale (served past its minute while a fresh one is computed; generated_at says when it was) or miss.
+  res.set('X-Insights-Cache', stale ? 'stale' : cached ? 'hit' : 'miss');
   // This handler's own time (access check, cache or sections), apart from sign-in and the rest of the request; on a
   // computed answer, each section's too.
-  const parts = [`insights;dur=${(performance.now() - started).toFixed(1)}`, `access;dur=${marks.access.toFixed(1)}`];
+  const cpu = process.cpuUsage(cpuStarted);
+  const parts = [`insights;dur=${(performance.now() - started).toFixed(1)}`, `access;dur=${marks.access.toFixed(1)}`,
+    `cpu;dur=${((cpu.user + cpu.system) / 1000).toFixed(1)}`, `loop;dur=${(loopDelay.max / 1e6).toFixed(1)}`];
   if (!cached) for (const [name, ms] of Object.entries(value.timings || {})) parts.push(`${name};dur=${ms.toFixed(1)}`);
   res.set('Server-Timing', parts.join(', '));
   return res.json({
