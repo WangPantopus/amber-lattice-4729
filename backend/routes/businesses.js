@@ -109,6 +109,7 @@ const serviceBooking = require('../services/scheduling/serviceBooking');
 const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
+const { clientIpKey } = require('../utils/clientIpKey');
 const insightSources = require('../services/businessInsights/sources');
 
 
@@ -3900,9 +3901,13 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
 //  PUBLIC BUSINESS PROFILE (no auth required)
 // ================================================================
 
-/** One page view from an app's open (never who viewed: F-INV-2), unless the reader is on the business's team. */
-async function logPublicView(businessId, viewerId, source) {
+/**
+ * One page view from an app's open (never who viewed: F-INV-2), unless the reader is on the business's team or opened
+ * the same page from the same place a few seconds ago (counted once; `readerKey` is held in memory only).
+ */
+async function logPublicView(businessId, viewerId, source, readerKey) {
   try {
+    if (require('../services/businessInsights/funnel').seenRecently(`view|${readerKey}|${businessId}|${source}`)) return;
     if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
     const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });
     if (error) throw error;
@@ -3949,7 +3954,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // An app opening the page says where from (?source=, allowlisted): that open is a page view (Wave F). Without a
     // source nothing is counted, as before; the business's own team never is.
     if (insightSources.VIEW_SOURCES.includes(String(req.query.source || ''))) {
-      void logPublicView(bizUser.id, req.user?.id || null, req.query.source);
+      void logPublicView(bizUser.id, req.user?.id || null, req.query.source,
+        req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`);
     }
 
     // Get active locations, as anyone outside the business may see them
@@ -4738,7 +4744,7 @@ const publicEventLimiter = rateLimit({
   limit: 60,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  keyGenerator: (req) => `business-public-event:${req.ip}:${req.user?.id || ''}`,
+  keyGenerator: (req) => `business-public-event:${clientIpKey(req)}:${req.user?.id || ''}`,
   message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMITED' },
 });
 
@@ -4760,7 +4766,7 @@ router.post('/:businessId/public-events', optionalAuth, publicEventLimiter, vali
   try {
     if (!(await businessInsights.v2On(businessId, req.user))) return;
     // Who tapped, only to tell a repeated tap apart, and only in this process's memory.
-    const viewerKey = req.user?.id ? `u:${req.user.id}` : `a:${req.ip}:${req.get('user-agent') || ''}`;
+    const viewerKey = req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`;
     await require('../services/businessInsights/funnel').recordPublicEvent({
       businessId, event: req.body.event, source: req.body.source, viewerId: req.user?.id || null, viewerKey,
     });

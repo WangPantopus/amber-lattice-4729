@@ -134,8 +134,22 @@ async function actionQueueSection(businessId) {
   };
 }
 
-/** One section with the time limit: its value, or FAILED (logged). Never rejects. */
-const FAILED = Symbol('failed');
+/** A read that isn't a section, with the same time limit: its value, or `fallback` (logged). Never rejects. */
+function withLimit(promise, fallback, name, businessId) {
+  let timer;
+  const limit = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      logger.warn('businessInsights.read_slow', { read: name, businessId });
+      resolve(fallback);
+    }, SECTION_TIMEOUT_MS);
+  });
+  return Promise.race([Promise.resolve(promise).catch((err) => {
+    logger.warn('businessInsights.read_failed', { read: name, businessId, error: err.message });
+    return fallback;
+  }), limit]).finally(() => clearTimeout(timer));
+}
+
+/** One section with the time limit: its value, or a rejection (logged), for Promise.allSettled. */
 function timed(name, businessId, run) {
   let timer;
   const limit = new Promise((_, reject) => {
@@ -149,7 +163,7 @@ function timed(name, businessId, run) {
 
 /** The cached part of the payload: every section for this business, period and money view. */
 async function computePayload(businessId, period, hasFinance, { freshPotential = false } = {}) {
-  const timezone = await timezoneOf(businessId).catch(() => 'UTC');
+  const timezone = await withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId);
   const w = windowFor(period, timezone);
   const jobs = {
     views: () => viewsSection(businessId, w),
@@ -229,18 +243,22 @@ async function accessOf(businessId, userId) {
 /** GET /:businessId/insights (v2). */
 async function respond(req, res) {
   const started = performance.now();
-  const { businessId } = req.params;
+  // One spelling of the id everywhere (the cache key, every read): metadata->>business_user_id compares text.
+  const businessId = String(req.params.businessId).toLowerCase();
   const access = await accessOf(businessId, req.user.id);
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
   if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
   const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '30d';
   const fresh = req.query.refresh === '1';
-  const key = `${String(businessId).toLowerCase()}:${period}:${access.finance ? 'f' : 'o'}`;
+  const key = `${businessId}:${period}:${access.finance ? 'f' : 'o'}`;
   const [{ value, cached }, capabilities] = await Promise.all([
     insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { freshPotential: fresh }), {
       fresh, minAgeMs: REFRESH_MIN_AGE_MS, ttlOf: (p) => (p.failed.length ? DEGRADED_TTL_MS : CACHE_TTL_MS),
     }),
-    capabilitiesFor(req.user, access.finance),
+    withLimit(capabilitiesFor(req.user, access.finance), {
+      can_view_finance: access.finance, business_map_on: false, business_moments_on: false, business_pulse_replies_on: false,
+      public_scheduling_on: false, mail_campaigns_on: false,
+    }, 'capabilities', businessId),
   ]);
   const w = value.window;
   res.set('Cache-Control', 'private, no-store');
@@ -273,7 +291,7 @@ async function respond(req, res) {
 
 /** GET /:businessId/local-potential (insights.view; 5-minute cache). */
 async function respondLocalPotential(req, res) {
-  const { businessId } = req.params;
+  const businessId = String(req.params.businessId).toLowerCase();
   const access = await accessOf(businessId, req.user.id);
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
   if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
