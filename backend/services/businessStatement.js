@@ -122,6 +122,36 @@ async function monthPayments(businessId, range) {
   return [...byId.values()].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)));
 }
 
+// What business_insights_payments answers for each payment of the window: the fields lineOf reads, then the metadata
+// keys it reads (migration 20261212100000).
+const LINE_FIELDS = ['amount_total', 'refunded_amount', 'amount_platform_fee', 'amount_processing_fee', 'tip_cents', 'payment_status',
+  'sold_type', 'fee_basis'];
+const LINE_METADATA = ['business_card_fee_cents', 'card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'tip_card_fee_cents', 'tax_cents'];
+
+/**
+ * For summing lineOf over a window, and comparing its paid total with the window before (Insights revenue): the
+ * payments monthPayments reads for those ranges (a CAPTURED status, to the business or for it to someone else), in one
+ * read. The window's payments come with only the fields lineOf uses, so its sums and the statement's for the same days
+ * agree to the cent; the previous window comes as its paid total only (the statement's paid_cents: a plain sum of
+ * amount_total). Answers { current: [...payments], previousPaidCents }.
+ */
+async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
+  const { data, error } = await require('./businessInsights/db').rpc('business_insights_payments', {
+    p_business_user_id: businessId, p_statuses: CAPTURED, p_from: from, p_to: to, p_prev_from: prevFrom, p_prev_to: prevTo,
+  });
+  if (error) throw new Error(`Failed to read the sales: ${error.message}`);
+  const current = (data?.rows || []).map((row) => {
+    const p = { metadata: {} };
+    LINE_FIELDS.forEach((field, i) => { p[field] = row[i]; });
+    LINE_METADATA.forEach((key, i) => {
+      const value = row[i + LINE_FIELDS.length];
+      if (value !== null && value !== undefined) p.metadata[key] = value;
+    });
+    return p;
+  });
+  return { current, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
+}
+
 /**
  * The month's payouts: what the business's wallet sent to its own payout account (withdrawals), and, flagged, what went
  * to its owner's own wallet for it before it had a payout account (legacy owner-wallet invoice payments).
@@ -357,5 +387,5 @@ function statementCsv(statement) {
 
 // monthPayments reads any range ({ from, to }): Insights revenue (services/businessInsights/revenue.js) reads its window
 // with it and sums lineOf, so the two always agree to the cent.
-module.exports = { statementFor, statementCsv, monthRange, monthPayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, csvCell,
-  FEATURE_LABELS, CAPTURED };
+module.exports = { statementFor, statementCsv, monthRange, monthPayments, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf,
+  csvCell, FEATURE_LABELS, CAPTURED };
