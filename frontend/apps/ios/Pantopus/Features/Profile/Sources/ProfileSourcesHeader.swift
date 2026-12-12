@@ -36,6 +36,12 @@ struct ProfileSourcesHeader<Actions: View>: View {
         80
     }
 
+    /// The sky's height: up under the status bar and the top bar, or a band of its own under a preview's banner (as
+    /// Android and the web draw it).
+    private var skyHeight: CGFloat {
+        topRoom > 0 ? topRoom + Self.skyBelowBar : 120
+    }
+
     private var header: ProfilePageHeaderDTO {
         content.header
     }
@@ -127,7 +133,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
             let sky = ProfileSky(place.sky)
             VStack(spacing: Spacing.s0) {
                 ProfileSkyBand(sky: sky)
-                    .frame(height: topRoom + Self.skyBelowBar)
+                    .frame(height: skyHeight)
                     .accessibilityElement()
                     .accessibilityLabel("The sky over \(place.label) now: \(sky.spoken)")
                     .accessibilityIdentifier("profileSourcesSky")

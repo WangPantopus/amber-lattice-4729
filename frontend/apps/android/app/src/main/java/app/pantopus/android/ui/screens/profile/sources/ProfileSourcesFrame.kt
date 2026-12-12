@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.screens.moments.components.momentsRing
@@ -492,9 +493,12 @@ private fun Hero(
                 // The mark opens the record, as the strip does; the portrait keeps its own tap (Moments).
                 modifier =
                     if (onOpenRecord != null) {
-                        Modifier.clip(CircleShape).clickable(onClickLabel = "Open the record", role = Role.Button, onClick = onOpenRecord)
-                    } else {
                         Modifier
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = "Open the record", role = Role.Button, onClick = onOpenRecord)
+                            .testTag("profileSources.mark")
+                    } else {
+                        Modifier.testTag("profileSources.mark")
                     },
             ) {
                 ProfileAvatar(
@@ -651,10 +655,16 @@ private fun SkyBand(
                 close()
             }
         drawPath(front, shade(0.28f), alpha = 0.6f)
+        // The mist fades up from the bottom (a flat strip read as a grey bar over the night sky).
+        val mist = PantopusColors.appTextInverse
         drawRect(
-            PantopusColors.appTextInverse.copy(alpha = 0.15f),
-            topLeft = Offset(0f, b - 10 * u),
-            size = Size(size.width, 10 * u),
+            Brush.verticalGradient(
+                listOf(mist.copy(alpha = 0f), mist.copy(alpha = if (night) 0.1f else 0.18f)),
+                startY = b - 16 * u,
+                endY = b,
+            ),
+            topLeft = Offset(0f, b - 16 * u),
+            size = Size(size.width, 16 * u),
         )
     }
 }
@@ -759,9 +769,10 @@ private fun RecordStrip(
                 .testTag("profileSources.recordWell"),
     ) {
         // Said once, in [spoken].
+        val large = profileLargeText()
         Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            val sinceRow: @Composable (Modifier) -> Unit = { modifier ->
+                Row(modifier, verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "On record since $since",
                         style = SourcesType.secondary.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appText),
@@ -770,6 +781,8 @@ private fun RecordStrip(
                     Spacer(Modifier.width(4.dp))
                     PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 13.dp, tint = PantopusColors.appTextMuted)
                 }
+            }
+            val record: @Composable () -> Unit = {
                 if (onOpenRecord != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Record", style = SourcesType.link.copy(fontSize = 12.sp, lineHeight = 16.sp))
@@ -782,8 +795,20 @@ private fun RecordStrip(
                     }
                 }
             }
+            // At the largest text sizes "Record ›" goes under the year instead of squeezing it (as on iPhone).
+            if (large) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    sinceRow(Modifier)
+                    record()
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    sinceRow(Modifier.weight(1f))
+                    record()
+                }
+            }
             InkMeter(summary, seenWidth = 4.dp)
-            InkCounts(summary, stacked = profileLargeText())
+            InkCounts(summary, stacked = large)
         }
     }
 }
@@ -979,26 +1004,47 @@ private fun Modifier.glassBehind(glass: Float): Modifier =
         drawBehind { drawCircle(PantopusColors.appText.copy(alpha = GLASS_ALPHA * glass), radius = GLASS.toPx() / 2) }
     }
 
+/** The page painting the band behind the status bar now: only it gives the band back (a page pushed over another paints first). */
+private object SkyBandOwner {
+    var token: Any? = null
+
+    /** Paints the band in [color] with light icons, and takes it as [token]'s. */
+    fun paint(
+        controller: WindowInsetsControllerCompat,
+        color: Color,
+        token: Any,
+    ) {
+        controller.isAppearanceLightStatusBars = false
+        CutoutBand.color = color
+        this.token = token
+    }
+}
+
 /**
  * While the sky is under the status bar ([color], its top colour): light status-bar icons, and the band behind the
  * status bar in the sky's colour, so the sky runs on up to the top of the screen. Null, or leaving the page, gives the
- * app's own band and dark icons back (the app is edge to edge and always light).
+ * app's own band and dark icons back (the app is edge to edge and always light), unless another profile page has
+ * painted the band since. Something else giving the band back while the sky shows (the Moments viewer closing over the
+ * page, a page above this one going away) paints it again.
  */
 @Composable
 private fun SkyUnderStatusBar(color: Color?) {
     val view = LocalView.current
-    DisposableEffect(view, color) {
-        val window = if (color != null) (view.context as? Activity)?.window else null
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (controller != null) {
-            controller.isAppearanceLightStatusBars = false
-            CutoutBand.color = color
-        }
+    val controller = remember(view) { (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) } }
+    val token = remember(color) { Any() }
+    DisposableEffect(controller, color) {
+        if (controller != null && color != null) SkyBandOwner.paint(controller, color, token)
         onDispose {
-            if (controller != null) {
+            if (controller != null && SkyBandOwner.token === token) {
                 controller.isAppearanceLightStatusBars = true
                 CutoutBand.color = null
+                SkyBandOwner.token = null
             }
+        }
+    }
+    if (controller != null && color != null) {
+        LaunchedEffect(controller, color) {
+            snapshotFlow { CutoutBand.color }.collect { if (it == null) SkyBandOwner.paint(controller, color, token) }
         }
     }
 }
