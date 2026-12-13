@@ -22,10 +22,9 @@ export interface OfferBusiness {
 }
 
 export interface OfferOrderTarget {
-  /** What the composer linked the coupon to, e.g. 'pay_link', 'counter', 'booking', 'listing'. */
+  /** What "Order on Pantopus" opens, as the composer set it: business_page, pay_link, catalog_item, event_type or listing. */
   kind: string | null;
   id: string | null;
-  url: string | null;
 }
 
 /** The campaign's creative, locked once the campaign is funded. */
@@ -34,15 +33,20 @@ export interface OfferCreative {
   format: 'coupon' | 'postcard' | 'customer_note';
   headline: string | null;
   subline: string | null;
+  body: string | null;
   hero_image_url: string | null;
   fine_print: string | null;
   cta_label: string | null;
   cta_url: string | null;
-  /** "25% OFF", "$5 OFF", "FREE ITEM", "BUY 1 GET 1"; null for a piece with no coupon. */
+  /** "25% OFF", "$5 OFF", "FREE COOKIE", "BOGO"; null for a piece with no coupon. */
   discount_label: string | null;
   discount_type: 'percentage' | 'fixed' | 'free_item' | 'bogo' | null;
+  /** The percentage, for a percentage coupon; null otherwise. */
   discount_value: number | null;
+  /** The amount off in cents, for an amount-off coupon; null otherwise. */
   discount_value_cents: number | null;
+  /** The item a free-item or two-for-one coupon is for. */
+  item_label: string | null;
   min_purchase_cents: number;
   max_discount_cents: number | null;
   /** Where the coupon can be used; null for a piece with no coupon. */
@@ -204,7 +208,7 @@ export interface ScannedCoupon {
     expires_at: string;
   };
   redeemed_at: string | null;
-  /** Present when `receipt_subtotal_cents` was sent. */
+  /** Present when `receipt_subtotal_cents` was sent and the coupon is a percentage or an amount off. */
   discount:
     | { ok: true; subtotal_cents: number; discount_cents: number; discount_text: string; net_cents: number; net_text: string }
     | { ok: false; code: string; text: string }
@@ -222,7 +226,7 @@ export interface CouponRedeemed {
   redeemed: true;
   redemption_id: string;
   redeemed_at: string;
-  /** Null when no receipt subtotal was entered. */
+  /** Null when no receipt subtotal was entered, or for a free-item or two-for-one coupon (it names no price). */
   discount_cents: number | null;
   discount_text: string | null;
   /** "Redeemed · $6.12 off" */

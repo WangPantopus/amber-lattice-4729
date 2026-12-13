@@ -7,13 +7,12 @@
  * Who may open one: a person who may read the Home's mail now (a proven occupancy: utils/homeMailAccess), or the
  * person a customer note was sent to. Anyone else is answered as if it did not exist.
  *
- * The creative is read from AdCampaign.creative_payload with the linked "EarnOffer" behind it. The keys read are
- * listed at `termsOf` and `creativeOf`; a key the composer leaves out falls back to the EarnOffer row or to nothing.
+ * The creative is the campaign's, locked once funded and kept in memory by the creative cache
+ * (services/mailCampaigns/creativeCache); `termsOf` and `creativeOf` say what is read from it.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { getAccessibleHomeIds } = require('../../utils/homeMailAccess');
-const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { discountLabel } = require('./couponMath');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,105 +29,95 @@ const NOT_FOUND = () => fail(404, 'OFFER_NOT_FOUND', "This offer isn't available
 const text = (value, max) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
 const cents = (value) => (Number.isSafeInteger(Number(value)) && Number(value) >= 0 && value !== null && value !== '' ? Number(value) : null);
 
-/** The composer keeps the offer's terms under creative_payload.offer; a flat payload is read the same way. */
-function offerPart(campaign) {
-  const c = campaign?.creative_payload || {};
-  return c.offer && typeof c.offer === 'object' ? { ...c, ...c.offer } : c;
-}
-
 /**
- * The coupon's terms, for the discount math (couponMath.applyCoupon).
- * Keys read from creative_payload.offer: discount_type, discount_value, discount_value_cents, max_discount_cents,
- * min_purchase_cents, eligible_item_cents. discount_type and discount_value fall back to the EarnOffer row.
+ * The coupon's terms, for the discount math (couponMath.applyCoupon), from the creative's offer as the composer keeps
+ * it (services/mailCampaigns/campaigns.js): discount_type; discount_value, a percentage (1 to 100) or, for an amount
+ * off, cents; min_purchase_cents; max_discount_cents. A free item and a two-for-one carry no price (only item_label):
+ * what they take off is worked out from the sale's own lines. Null for a piece with no coupon.
  */
-function termsOf(campaign, offer) {
-  const c = offerPart(campaign);
-  const type = text(c.discount_type, 20) || offer?.discount_type || null;
-  if (!['percentage', 'fixed', 'free_item', 'bogo'].includes(type)) return null;
-  const value = c.discount_value ?? offer?.discount_value ?? null;
+function termsOf({ creative }) {
+  const offer = creative?.offer;
+  if (!offer || !['percentage', 'fixed', 'free_item', 'bogo'].includes(offer.discount_type)) return null;
+  const fixed = offer.discount_type === 'fixed';
   return {
-    discount_type: type,
-    discount_value: value === null ? null : Number(value),
-    discount_value_cents: cents(c.discount_value_cents),
-    max_discount_cents: cents(c.max_discount_cents),
-    min_purchase_cents: cents(c.min_purchase_cents) || 0,
-    eligible_item_cents: cents(c.eligible_item_cents),
+    discount_type: offer.discount_type,
+    discount_value: offer.discount_type === 'percentage' ? Number(offer.discount_value) : null,
+    discount_value_cents: fixed ? cents(offer.discount_value) : null,
+    max_discount_cents: cents(offer.max_discount_cents),
+    min_purchase_cents: cents(offer.min_purchase_cents) || 0,
+    eligible_item_cents: null,
+    item_label: text(offer.item_label, 48),
   };
 }
 
 /** 'order' | 'qr' | 'both': where the coupon can be used. A postcard or a note with no coupon answers null. */
-function redemptionModeOf(campaign) {
-  const mode = String(offerPart(campaign).redemption_mode || '').toLowerCase();
-  if (['order', 'pantopus', 'online'].includes(mode)) return 'order';
-  if (['qr', 'in_store', 'instore', 'store'].includes(mode)) return 'qr';
-  if (mode === 'both') return 'both';
-  return campaign?.format === 'coupon' ? 'both' : null;
+function redemptionModeOf({ creative }) {
+  if (!creative?.offer) return null;
+  const mode = String(creative.offer.redemption_mode || '').toLowerCase();
+  if (mode === 'online') return 'order';
+  if (mode === 'instore') return 'qr';
+  return 'both';
 }
 
-/**
- * What the ticket shows. Keys read from creative_payload: headline (or title), subline (or subtitle),
- * hero_image_url (or image_url), fine_print, cta_label, cta_url, order_target { kind, id, url }.
- */
-function creativeOf(campaign, offer) {
-  const c = offerPart(campaign);
-  const terms = termsOf(campaign, offer);
-  const target = c.order_target && typeof c.order_target === 'object' ? {
-    kind: text(c.order_target.kind, 40), id: text(String(c.order_target.id || ''), 80), url: text(c.order_target.url, 500),
-  } : null;
+/** What the ticket shows: the campaign's creative (from the creative cache) with the offer's terms spelled out. */
+function creativeOf(loaded) {
+  const c = loaded.creative || {};
+  const terms = termsOf(loaded);
+  const target = c.offer?.order_target;
   return {
-    version: campaign?.creative_version || 1,
-    format: campaign?.format || 'coupon',
-    headline: text(c.headline, 120) || text(c.title, 120) || text(offer?.offer_title, 120),
-    subline: text(c.subline, 200) || text(c.subtitle, 200) || text(offer?.offer_subtitle, 200),
-    hero_image_url: text(c.hero_image_url, 1000) || text(c.image_url, 1000),
+    version: c.creative_version || 1,
+    format: c.format || 'coupon',
+    headline: text(c.headline, 120),
+    subline: text(c.subline, 200),
+    body: text(c.body, 600),
+    hero_image_url: text(c.hero_image_url, 1000),
     fine_print: text(c.fine_print, 2000),
-    cta_label: text(c.cta_label, 60),
-    cta_url: text(c.cta_url, 500),
-    discount_label: discountLabel(terms),
+    cta_label: text(c.cta?.label, 60),
+    cta_url: text(c.cta?.url, 1000),
+    discount_label: terms ? text(c.offer.pill, 40) || discountLabel(terms) : null,
     discount_type: terms?.discount_type || null,
     discount_value: terms?.discount_value ?? null,
     discount_value_cents: terms?.discount_value_cents ?? null,
+    item_label: terms?.item_label || null,
     min_purchase_cents: terms?.min_purchase_cents || 0,
     max_discount_cents: terms?.max_discount_cents ?? null,
-    redemption_mode: terms ? redemptionModeOf(campaign) : null,
-    order_target: target && (target.kind || target.url) ? target : null,
+    redemption_mode: redemptionModeOf(loaded),
+    // What "Order on Pantopus" opens: 'business_page' | 'pay_link' | 'catalog_item' | 'event_type' | 'listing'.
+    order_target: target?.type ? { kind: text(target.type, 40), id: target.id ? text(String(target.id), 100) : null } : null,
   };
 }
 
-async function businessCard(businessUserId) {
-  const [{ data: user }, { data: profile }] = await Promise.all([
-    supabaseAdmin.from('User').select('id, name, username, profile_picture_url').eq('id', businessUserId).maybeSingle(),
-    supabaseAdmin.from('BusinessProfile').select('verification_status').eq('business_user_id', businessUserId).maybeSingle(),
-  ]);
+/** The business as a resident sees it on the ticket. */
+function businessCard({ creative, campaign }) {
+  const b = creative?.business || {};
   return {
-    id: businessUserId,
-    name: (user?.name || user?.username || 'A business').trim(),
-    username: user?.username || null,
-    logo_url: user?.profile_picture_url || null,
-    verified: PANTOPUS_VERIFIED_STATUSES.has(profile?.verification_status),
+    id: campaign.business_user_id,
+    name: (b.name || b.username || 'A business').trim(),
+    username: b.username || null,
+    logo_url: b.logo_url || null,
+    verified: b.verified === true,
   };
 }
 
-/** The delivery with its campaign and offer, whoever asks (no access check). Null when there is none. */
+/**
+ * The delivery with its campaign (its state and money switches only) and its creative, whoever asks (no access check).
+ * The creative comes from the creative cache (services/mailCampaigns/creativeCache), so opening an offer reads no
+ * creative bytes from the database. Null when there is none.
+ */
 async function loadDelivery(deliveryId) {
   if (!UUID.test(String(deliveryId || ''))) return null;
   const { data: delivery, error } = await supabaseAdmin.from('CampaignDelivery').select('*').eq('id', deliveryId).maybeSingle();
   if (error) throw fail(503, 'OFFER_UNAVAILABLE', "We couldn't load this offer. Please try again.");
   if (!delivery) return null;
-  const { data: campaign, error: campaignError } = await supabaseAdmin.from('AdCampaign')
-    .select('id, business_user_id, name, status, format, audience_mode, offer_id, creative_payload, creative_version, '
-      + 'earn_enabled, resident_reward_cents, price_per_read_cents, ends_at')
-    .eq('id', delivery.campaign_id).maybeSingle();
-  if (campaignError) throw fail(503, 'OFFER_UNAVAILABLE', "We couldn't load this offer. Please try again.");
-  if (!campaign) return null;
-  let offer = null;
-  if (campaign.offer_id) {
-    const { data } = await supabaseAdmin.from('EarnOffer')
-      .select('id, offer_title, offer_subtitle, offer_code, discount_type, discount_value, expires_at, status, merchant_id')
-      .eq('id', campaign.offer_id).maybeSingle();
-    offer = data || null;
-  }
-  return { delivery, campaign, offer };
+  const [{ data: campaign, error: campaignError }, creative] = await Promise.all([
+    supabaseAdmin.from('AdCampaign')
+      .select('id, business_user_id, status, format, offer_id, earn_enabled, resident_reward_cents, ends_at')
+      .eq('id', delivery.campaign_id).maybeSingle(),
+    require('../mailCampaigns/creativeCache').getCreative(delivery.campaign_id).catch(() => undefined),
+  ]);
+  if (campaignError || creative === undefined) throw fail(503, 'OFFER_UNAVAILABLE', "We couldn't load this offer. Please try again.");
+  if (!campaign || !creative) return null;
+  return { delivery, campaign, creative };
 }
 
 /**
@@ -159,7 +148,8 @@ function isExpired(delivery) {
 }
 
 /** The offer as the resident's screen draws it. Never who else opened it, never the campaign's money. */
-async function offerView({ delivery, campaign, offer }, redemption = null) {
+async function offerView(loaded, redemption = null) {
+  const { delivery, campaign } = loaded;
   const left = Date.parse(delivery.expires_at) - Date.now();
   return {
     delivery_id: delivery.id,
@@ -172,8 +162,8 @@ async function offerView({ delivery, campaign, offer }, redemption = null) {
     clipped_at: delivery.clipped_at || null,
     redeemed_at: delivery.redeemed_at || null,
     vault_mail_id: delivery.vault_mail_id || null,
-    business: await businessCard(campaign.business_user_id),
-    creative: creativeOf(campaign, offer),
+    business: businessCard(loaded),
+    creative: creativeOf(loaded),
     redemption: redemption ? redemptionView(redemption) : null,
   };
 }

@@ -70,8 +70,8 @@ function held(row) {
  */
 async function clip({ deliveryId, user, saveToVault = false }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id);
-  const { delivery, campaign, offer } = loaded;
-  const terms = deliveries.termsOf(campaign, offer);
+  const { delivery, campaign } = loaded;
+  const terms = deliveries.termsOf(loaded);
   if (!terms || !campaign.offer_id) throw fail(409, 'NOT_A_COUPON', 'There is no coupon to clip on this one.');
 
   let redemption = await redemptionForDelivery(loaded, user.id);
@@ -132,10 +132,11 @@ async function localOffersFolder(userId, homeId) {
  * delivery's), shared with the household for a Home's offer. Answers its id, or null when it couldn't be filed (the
  * clip stands either way).
  */
-async function fileCoupon({ delivery, campaign, offer }, userId, redemption) {
+async function fileCoupon(loaded, userId, redemption) {
+  const { delivery, campaign } = loaded;
   try {
-    const creative = deliveries.creativeOf(campaign, offer);
-    const business = await deliveries.businessCard(campaign.business_user_id);
+    const creative = deliveries.creativeOf(loaded);
+    const business = deliveries.businessCard(loaded);
     const id = uuidFrom(`pantopus:coupon-vault:v1:${delivery.id}`);
     const now = new Date().toISOString();
     const title = [creative.discount_label, creative.headline].filter(Boolean).join(' · ') || `An offer from ${business.name}`;
@@ -203,7 +204,7 @@ async function fileCoupon({ delivery, campaign, offer }, userId, redemption) {
  */
 async function qrFor({ deliveryId, user }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id);
-  const mode = deliveries.redemptionModeOf(loaded.campaign);
+  const mode = deliveries.redemptionModeOf(loaded);
   if (mode === 'order') throw fail(409, 'COUPON_ONLINE_ONLY', 'This coupon is for ordering on Pantopus.');
   const { redemption: view } = await clip({ deliveryId, user });
   const redemption = await readRedemption(view.id);
@@ -212,7 +213,7 @@ async function qrFor({ deliveryId, user }) {
   }
   if (held(redemption)) throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in a checkout right now.', { reserved_until: redemption.reserved_until });
   if (!USABLE.has(redemption.status) && redemption.status !== 'reserved') throw fail(410, 'OFFER_EXPIRED', 'This coupon has expired.');
-  const business = await deliveries.businessCard(loaded.campaign.business_user_id);
+  const business = deliveries.businessCard(loaded);
   return {
     ...qr.qrPayload(redemption.id),
     manual_code: qr.manualCode(redemption.id, business.name),
@@ -254,14 +255,14 @@ async function scanned({ businessId, qrPayload, code }) {
 
 /** What the cashier's sheet shows before the burn. Never who the customer is or where they live. */
 function scanView({ redemption, loaded }, { subtotalCents = null } = {}) {
-  const creative = deliveries.creativeOf(loaded.campaign, loaded.offer);
-  const terms = deliveries.termsOf(loaded.campaign, loaded.offer);
+  const creative = deliveries.creativeOf(loaded);
+  const terms = deliveries.termsOf(loaded);
   const expired = deliveries.isExpired(loaded.delivery);
   const state = redemption.status === 'redeemed' ? 'redeemed'
     : redemption.status === 'cancelled' ? 'cancelled'
       : expired || redemption.status === 'expired' ? 'expired'
         : held(redemption) ? 'in_checkout'
-          : deliveries.redemptionModeOf(loaded.campaign) === 'order' ? 'online_only' : 'valid';
+          : deliveries.redemptionModeOf(loaded) === 'order' ? 'online_only' : 'valid';
   const out = {
     redemption_id: redemption.id,
     state,
@@ -280,7 +281,8 @@ function scanView({ redemption, loaded }, { subtotalCents = null } = {}) {
     redeemed_at: redemption.redeemed_at || null,
     discount: null,
   };
-  if (subtotalCents !== null && terms) {
+  // A free item or a two-for-one names no price, so at the counter only a percentage or an amount off is worked out.
+  if (subtotalCents !== null && terms && ['percentage', 'fixed'].includes(terms.discount_type)) {
     const applied = math.applyCoupon(terms, { subtotalCents, lineItems: [{ amount_cents: subtotalCents, quantity: 1 }] });
     out.discount = applied.ok
       ? { ok: true, subtotal_cents: subtotalCents, discount_cents: applied.discountCents, discount_text: money(applied.discountCents),
@@ -326,7 +328,7 @@ async function redeemForStaff({ businessId, actorId, qrPayload = null, code = nu
   }
   await afterBurn({ redemption: { ...redemption, status: 'redeemed', redeemed_at: burned.redeemed_at }, loaded, where: 'in_store',
     discountCents: discount, orderTotalCents: view.discount?.ok ? view.discount.net_cents : null, payerId: null });
-  const business = await deliveries.businessCard(businessId);
+  const business = deliveries.businessCard(loaded);
   return {
     redeemed: true,
     redemption_id: redemption.id,
@@ -440,8 +442,8 @@ async function couponForSale({ redemptionId, buyerId, businessUserId, subtotalCe
   const loaded = redemption.delivery_id ? await deliveries.loadDelivery(redemption.delivery_id) : null;
   if (!loaded) throw COUPON_GONE();
   if (deliveries.isExpired(loaded.delivery)) throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.');
-  if (deliveries.redemptionModeOf(loaded.campaign) === 'qr') throw fail(409, 'COUPON_IN_STORE_ONLY', 'This coupon is for use in store. Show its QR at checkout.');
-  const terms = deliveries.termsOf(loaded.campaign, loaded.offer);
+  if (deliveries.redemptionModeOf(loaded) === 'qr') throw fail(409, 'COUPON_IN_STORE_ONLY', 'This coupon is for use in store. Show its QR at checkout.');
+  const terms = deliveries.termsOf(loaded);
   const applied = math.applyCoupon(terms, { subtotalCents, taxCents, lineItems });
   if (!applied.ok) throw fail(...SALE_REFUSALS[applied.code](applied));
   return {
@@ -449,7 +451,7 @@ async function couponForSale({ redemptionId, buyerId, businessUserId, subtotalCe
     discountCents: applied.discountCents,
     netSaleCents: applied.netSaleCents,
     taxCents: applied.taxCents,
-    label: math.discountLabel(terms) || 'Coupon',
+    label: deliveries.creativeOf(loaded).discount_label || 'Coupon',
     campaignId: loaded.campaign.id,
     deliveryId: loaded.delivery.id,
   };

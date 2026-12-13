@@ -1453,11 +1453,11 @@ router.post('/coupon/order', async (req, res, next) => {
     if (!loaded || deliveries.isExpired(loaded.delivery) || ['expired', 'cancelled'].includes(redemption.status)) {
       return res.status(410).json({ error: 'This coupon has expired.', code: 'COUPON_EXPIRED' });
     }
-    if (deliveries.redemptionModeOf(loaded.campaign) === 'qr') {
+    if (deliveries.redemptionModeOf(loaded) === 'qr') {
       return res.status(409).json({ error: 'This coupon is for use in store. Show its QR at checkout.', code: 'COUPON_IN_STORE_ONLY' });
     }
-    const creative = deliveries.creativeOf(loaded.campaign, loaded.offer);
-    const business = await deliveries.businessCard(loaded.campaign.business_user_id);
+    const creative = deliveries.creativeOf(loaded);
+    const business = deliveries.businessCard(loaded);
     await logMailEvent(req.user.id, 'coupon_order_started', null, { offer_id: req.body.offerId, redemption_id: redemption.id });
     res.json({
       offer_redemption_id: redemption.id,
