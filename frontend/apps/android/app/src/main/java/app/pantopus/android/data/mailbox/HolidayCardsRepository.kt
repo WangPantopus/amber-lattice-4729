@@ -31,6 +31,8 @@ import app.pantopus.android.data.api.models.mailbox.SentCard
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.SentMailResponse
 import app.pantopus.android.data.api.models.mailbox.TakeBackHolidayCardResponse
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
+import app.pantopus.android.data.api.models.mailbox.sendsNow
 import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -56,11 +58,11 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The two fields the side menu and chat need when only thank-you cards are open. */
+/** The two fields the side menu and chat need when only thank-you cards (or the year-round photo card) are open. */
 data class ThankYouCardEntry(val entry: String, val closesOn: String?)
 
 private fun HolidayCardsResponse?.thankYouEntry(): ThankYouCardEntry? =
-    this?.thankYouNow?.takeIf { it.only }?.let { ThankYouCardEntry(it.entry, it.closesOn) }
+    this?.onlyEntry?.let { entry -> ThankYouCardEntry(entry, thankYouNow?.takeIf { it.only }?.closesOn) }
 
 /**
  * Christmas cards (launch keys `holiday_cards` + `mailbox`): the season's pictures and today's card, sending one card a
@@ -520,7 +522,7 @@ class HolidayCardsRepository
              * with it (TABCARD §2).
              */
             fun cardsOpen(cards: HolidayCardsResponse?): Boolean =
-                LaunchFeatures.holidayCards && LaunchFeatures.mailbox && (cards?.open == true || cards?.thankYouNow != null)
+                LaunchFeatures.holidayCards && LaunchFeatures.mailbox && cards?.sendsNow == true
 
             val latest: StateFlow<HolidayCardsResponse?> = latestFlow.asStateFlow()
 

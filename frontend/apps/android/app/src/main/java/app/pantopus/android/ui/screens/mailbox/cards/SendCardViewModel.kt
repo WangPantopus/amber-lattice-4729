@@ -252,13 +252,13 @@ data class SendCardForm(
     /** A new card with [sent]'s picture kept, for "Send this card to someone else"; null [sent]: this card as it is. */
     fun withPictureOf(sent: SendCardForm?): SendCardForm =
         // A photo card's photo went with that card (cards-next 4.2): the next starts in the studio, empty.
-        if (sent?.design == null || sent.design == PhotoFront.DESIGN) this else copy(design = sent.design, samePicture = true)
+        if (sent?.design == null || PhotoFront.isPhoto(sent.design)) this else copy(design = sent.design, samePicture = true)
 
     /** Only the print under a note may carry motion. A photo-card front is always a still. */
-    val photoLive: String? get() = photo?.motion?.sentId?.takeIf { design != PhotoFront.DESIGN && photo?.fileId != null }
+    val photoLive: String? get() = photo?.motion?.sentId?.takeIf { !PhotoFront.isPhoto(design) && photo?.fileId != null }
 
     /** The photo card's front as it goes; null for any other card. */
-    val sentFront: CardFrontBody? get() = photoFront?.takeIf { design == PhotoFront.DESIGN }
+    val sentFront: CardFrontBody? get() = photoFront?.takeIf { PhotoFront.isPhoto(design) }
 }
 
 /** The send flow's route flag: "Send this card to someone else" from Sent keeps the named picture (plan Part 6). */

@@ -444,6 +444,7 @@ object MailSentWords {
                     sentTo = first,
                     year = sentFace?.year,
                     frontThumb = sentFace?.frontThumb,
+                    strip = sentFace?.ownStrip,
                     mailedOn = card.envelope?.postmarkedOn,
                 ),
         )
@@ -615,6 +616,7 @@ private fun SentRow(
                             face.year,
                             row.card.envelope?.postmarkedOn,
                             Modifier.width(30.dp).rotate(-3f).shadow(4.dp, RoundedCornerShape(2.dp)),
+                            strip = face.ownStrip,
                         ) {
                             TiltedThumb(design, width = 30.dp, tilt = -3f, pictureHeight = face.height, paper = face.paper)
                         }
