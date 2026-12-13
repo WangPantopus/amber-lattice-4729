@@ -239,7 +239,6 @@ private struct TicketShape: Shape {
         path.addEllipse(in: CGRect(x: x - notch, y: rect.maxY - notch, width: notch * 2, height: notch * 2))
         return path
     }
-
 }
 
 private struct Perforation: Shape {

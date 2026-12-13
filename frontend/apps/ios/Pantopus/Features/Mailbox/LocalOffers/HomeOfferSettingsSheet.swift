@@ -218,9 +218,9 @@ struct HomeOfferSettingsSheet: View {
             "Never mixed with bills or personal mail. Offers arrive only with the 7:00 AM round, "
                 + "and businesses never see your address or who opened what."
         )
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.Color.appTextMuted)
-            .fixedSize(horizontal: false, vertical: true)
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.Color.appTextMuted)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func card(@ViewBuilder _ content: () -> some View) -> some View {
