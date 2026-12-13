@@ -149,7 +149,6 @@ fun HolidayCardsResponse.arrivalsFor(design: String?): HolidayCardArrivals {
 fun HolidayCardsResponse.thankYouPersonArrivals(design: String?): List<String>? =
     thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals?.person ?: everydayPhoto(design)?.arrivals?.person
 
-
 /** What a design with a name of its own is called: "thank-you card", or the year-round "photo card"; else null. */
 fun HolidayCardsResponse.thankYouName(id: String?): String? =
     thankYouNow?.takeIf { isThankYouDesign(id) }?.name ?: everydayPhoto(id)?.name?.takeIf { it.isNotBlank() }

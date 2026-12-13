@@ -58,8 +58,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
-import app.pantopus.android.data.api.models.mailbox.sendsNow
-import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
@@ -67,6 +65,8 @@ import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.StampBalance
 import app.pantopus.android.data.api.models.mailbox.forSending
 import app.pantopus.android.data.api.models.mailbox.isThankYouDesign
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
+import app.pantopus.android.data.api.models.mailbox.sendsNow
 import app.pantopus.android.data.api.models.mailbox.thankYouName
 import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.models.mailbox.thankYouStrip

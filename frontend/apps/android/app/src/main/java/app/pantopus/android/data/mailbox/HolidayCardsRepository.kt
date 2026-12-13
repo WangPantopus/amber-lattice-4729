@@ -3,8 +3,6 @@ package app.pantopus.android.data.mailbox
 import android.content.Context
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
-import app.pantopus.android.data.api.models.mailbox.sendsNow
-import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.data.api.models.mailbox.CardEmailedAgainResponse
 import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnBody
@@ -33,6 +31,8 @@ import app.pantopus.android.data.api.models.mailbox.SentCard
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.SentMailResponse
 import app.pantopus.android.data.api.models.mailbox.TakeBackHolidayCardResponse
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
+import app.pantopus.android.data.api.models.mailbox.sendsNow
 import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult

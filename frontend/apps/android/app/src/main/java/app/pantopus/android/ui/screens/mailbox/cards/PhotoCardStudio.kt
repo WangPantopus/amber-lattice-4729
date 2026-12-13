@@ -116,7 +116,12 @@ internal fun PhotoCardPill(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         PantopusIconImage(icon = PantopusIcon.Image, contentDescription = null, size = 18.dp, tint = PantopusColors.cardWax)
-        Text("Make a ${name?.takeIf { it.isNotBlank() } ?: "photo card"}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.cardTextStrong)
+        Text(
+            "Make a ${name?.takeIf { it.isNotBlank() } ?: "photo card"}",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.cardTextStrong,
+        )
     }
 }
 
@@ -355,7 +360,13 @@ internal fun PhotoCardStudio(
             DeskField(
                 value = caption,
                 onValueChange = { caption = it.replace('\n', ' ').takeLetters(rules.captionLimit) },
-                placeholder = if (style != null) "The Huber Family" else if (rules.name != null) "The two of us" else "Merry Christmas from the Riveras",
+                placeholder =
+                    when {
+                        style != null -> "The Huber Family"
+                        // The year-round photo card names no season.
+                        rules.name != null -> "The two of us"
+                        else -> "Merry Christmas from the Riveras"
+                    },
                 label = if (style != null) "Family line" else "Front caption",
                 tag = "photoCardCaption",
                 autoFocus = false,
