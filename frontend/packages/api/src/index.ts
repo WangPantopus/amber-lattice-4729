@@ -80,6 +80,7 @@ export * as businesses from './endpoints/businesses';       // Business profiles
 export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
 export * as mailCampaigns from './endpoints/mailCampaigns'; // Mail campaign drafts and reach, the Local Offers shelf, household offer settings (Wave E)
 export type { MailCampaign, MailCampaignInput, MailCampaignPatch, ReachEstimate, LocalOffersShelf, LocalOfferItem, HomeMailPreferences, HomeMailPreferencesPatch, DismissOfferResult } from './endpoints/mailCampaigns';
+export * as mailCampaignMoney from './endpoints/mailCampaignMoney'; // Wave E: fund, pause, end and metrics of a mail campaign; the Earn summary
 export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
 export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
 export * as businessReviews from './endpoints/businessReviews'; // Reviews of a business by people who paid it (Wave C)
