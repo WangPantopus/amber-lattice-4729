@@ -141,7 +141,9 @@ struct HolidayCardLookStep: View {
     /// comes sealed until Christmas is read without its photo and front, as a sealed card is: the flow's own front
     /// stands in, as on the sealing table, or the stock picture showed where their photo goes.
     private var photoFront: CardPhotoFrontSpec? {
-        CardPhotoFrontSpec(front: card?.front, photo: card?.photo) { .own(fileId: $0.fileId) } ?? viewModel.photoFrontSpec
+        CardPhotoFrontSpec(front: card?.front, photo: card?.photo, strip: card?.strip ?? viewModel.cardStrip) {
+            .own(fileId: $0.fileId)
+        } ?? viewModel.photoFrontSpec
     }
 
     /// What the front says: a photo card's own (its style's greeting and family line), else the picture's caption.
@@ -537,7 +539,7 @@ struct HolidayCardLookStep: View {
             mailedOn: envelope.postmarkDate,
             photoFront: photoFront,
             photoPreview: viewModel.attachments.photo?.preview,
-            strip: card?.thankYou?.strip ?? viewModel.cardThankYou?.strip
+            strip: card?.strip ?? viewModel.cardStrip
         )
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
@@ -557,7 +559,7 @@ struct HolidayCardLookStep: View {
             signature: card?.signature,
             noteText: note,
             leaf: leaf,
-            strip: card?.thankYou?.strip ?? viewModel.cardThankYou?.strip
+            strip: card?.strip ?? viewModel.cardStrip
         ) { width in
             HolidayCardReadNote(text: note, number: design.number, cardWidth: width, leaf: leaf)
         }
@@ -662,6 +664,7 @@ private extension HolidayCardLookStep {
         )
         content.photoFront = photoFront
         content.thankYou = card?.thankYou ?? viewModel.cardThankYou
+        content.strip = card?.strip ?? viewModel.cardStrip
         return content
     }
 }

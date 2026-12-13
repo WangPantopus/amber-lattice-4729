@@ -41,6 +41,9 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
     /// Digital stamps left (postage on; nil when they couldn't be read).
     public let stamps: HolidayCardStamps?
     public let open: Bool
+    /// The server's own `open`: Christmas cards can be sent now (`open` is also true while a thank-you card or the
+    /// year-round photo card can be).
+    public let christmasOpen: Bool
     public let holiday: String
     public let year: Int
     /// The last day cards can be sent (`YYYY-MM-DD`).
@@ -103,11 +106,15 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
     /// Thank-you cards (cards-next Wave 5, only while `improved`): present while one can be sent now. Its collections
     /// and designs are folded into `collections` and `designs` (last, or alone once `only`), so Pick a card shows them.
     public let thankYou: HolidayCardThankYouSpec?
+    /// The year-round photo card (G5.3, only while `improved`): present while one can be sent now, by the server's
+    /// clock alone. Nil: nothing new is offered.
+    public let photoCardEveryday: HolidayCardEverydayPhotoSpec?
 
     private enum CodingKeys: String, CodingKey {
         case open, holiday, year, designs, collections, arrivals, today, stamps, signature, media, travel, shelves, opening
         case improved, welcome
         case photoCard = "photo_card"
+        case photoCardEveryday = "photo_card_everyday"
         case thankYou = "thank_you"
         case noteHelp = "note_help"
         case maxRecipients = "max_recipients"
@@ -137,8 +144,12 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
         improved = (try? c.decodeIfPresent(Bool.self, forKey: .improved)) == true
         let thankYou = improved ? try? c.decodeIfPresent(HolidayCardThankYouSpec.self, forKey: .thankYou) : nil
         self.thankYou = thankYou
-        let only = thankYou?.only == true
-        open = try c.decode(Bool.self, forKey: .open) || thankYou != nil
+        let everyday = improved ? try? c.decodeIfPresent(HolidayCardEverydayPhotoSpec.self, forKey: .photoCardEveryday) : nil
+        photoCardEveryday = everyday
+        // Christmas cards are closed: a thank-you read says so, or the year-round photo card's does.
+        let only = thankYou?.only == true || everyday?.only == true
+        christmasOpen = try c.decode(Bool.self, forKey: .open)
+        open = christmasOpen || thankYou != nil || everyday != nil
         postageEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .postageEnabled)) ?? false
         stamps = try? c.decodeIfPresent(HolidayCardStamps.self, forKey: .stamps)
         holiday = (try? c.decodeIfPresent(String.self, forKey: .holiday)) ?? "christmas"
@@ -278,9 +289,12 @@ public struct HolidayCardThankYouSpec: Decodable, Sendable, Hashable {
     }
 }
 
-/// A thank-you card's own fields on any read that describes it (`kind: "thank_you"`, Wave 5): what to call it, what it
-/// prints under its picture and which envelope it lies on. Nil for a Christmas card, which is drawn as before.
+/// The fields of a card that says its `kind` on any read that describes it (`"thank_you"`, Wave 5; `"photo"`, the
+/// year-round photo card, G5.3): what to call it, what it prints under its picture and which envelope it lies on. A
+/// kind this build doesn't know is held the same way (its name, strip and envelope; no mantel, no share video). Nil for
+/// a Christmas card, which is drawn as before.
 public struct CardThankYou: Decodable, Sendable, Hashable {
+    public let kind: String
     public let name: String
     public let strip: String?
     public let envelope: String?
@@ -289,18 +303,38 @@ public struct CardThankYou: Decodable, Sendable, Hashable {
         case kind, name, strip, envelope
     }
 
-    /// Nil unless the card says `kind: "thank_you"`.
+    /// Nil unless the card says a `kind`.
     static func read(_ decoder: any Decoder) -> CardThankYou? {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self),
-              (try? c.decodeIfPresent(String.self, forKey: .kind)) == "thank_you" else { return nil }
+              let kind = try? c.decodeIfPresent(String.self, forKey: .kind), !kind.isEmpty else { return nil }
+        let fallback = switch kind {
+        case "thank_you": "thank-you card"
+        case "photo": "photo card"
+        default: "card"
+        }
         return CardThankYou(
-            name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "thank-you card",
-            strip: try? c.decodeIfPresent(String.self, forKey: .strip),
-            envelope: try? c.decodeIfPresent(String.self, forKey: .envelope)
+            name: line(try? c.decodeIfPresent(String.self, forKey: .name)) ?? fallback,
+            strip: line(try? c.decodeIfPresent(String.self, forKey: .strip)),
+            envelope: try? c.decodeIfPresent(String.self, forKey: .envelope),
+            kind: kind
         )
     }
 
-    public init(name: String, strip: String?, envelope: String?) {
+    /// What any card's read says to print under its picture (`strip`, verbatim), whatever its kind, a Christmas card's
+    /// included; nil when it says none: "CHRISTMAS, {year}" as before.
+    static func strip(_ decoder: any Decoder) -> String? {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return nil }
+        return line(try? c.decodeIfPresent(String.self, forKey: .strip))
+    }
+
+    /// A line the server sent, or nil when it is missing or blank. Never changed.
+    static func line(_ text: String?) -> String? {
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+
+    public init(name: String, strip: String?, envelope: String?, kind: String = "thank_you") {
+        self.kind = kind
         self.name = name
         self.strip = strip
         self.envelope = envelope
@@ -308,7 +342,7 @@ public struct CardThankYou: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         guard let read = Self.read(decoder) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "not a thank-you card"))
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "a card without a kind"))
         }
         self = read
     }
@@ -316,6 +350,11 @@ public struct CardThankYou: Decodable, Sendable, Hashable {
     /// It lies on the cream linen envelope.
     public var cream: Bool {
         envelope == "cream"
+    }
+
+    /// The year-round photo card.
+    public var isPhoto: Bool {
+        kind == "photo"
     }
 }
 
@@ -391,6 +430,86 @@ public struct HolidayCardPhotoCardSpec: Decodable, Sendable, Hashable {
         defaultFrame = (try? c.decodeIfPresent(String.self, forKey: .defaultFrame)) ?? frames.first ?? "heirloom"
         captionLimit = (try? c.decodeIfPresent(Int.self, forKey: .captionLimit)) ?? 42
         shapes = (try? c.decodeIfPresent([Shape].self, forKey: .shapes)) ?? []
+    }
+
+    private init(copying spec: HolidayCardPhotoCardSpec, styles: [String]) {
+        design = spec.design
+        frames = spec.frames
+        self.styles = styles
+        defaultFrame = spec.defaultFrame
+        captionLimit = spec.captionLimit
+        shapes = spec.shapes
+    }
+
+    /// The same card with the three frames alone (the year-round photo card has no decorated style).
+    func withoutStyles() -> HolidayCardPhotoCardSpec {
+        HolidayCardPhotoCardSpec(copying: self, styles: [])
+    }
+}
+
+/// `photo_card_everyday` on `GET /api/mailbox/cards` (G5.3, `server-everyday-photo-fields.md` section 1): the
+/// year-round photo card. Its studio facts are the Christmas photo card's in shape (`photo`, with no decorated
+/// styles); the rest is what to call it, what it prints under the photo, its envelope, table and arrivals.
+public struct HolidayCardEverydayPhotoSpec: Decodable, Sendable, Hashable {
+    /// Christmas cards are closed: this card and the thank-you cards are all there is to send.
+    public let only: Bool
+    public let entry: String
+    public let name: String
+    public let plural: String
+    /// What a card sent now prints under the photo, verbatim.
+    public let strip: String?
+    public let envelope: String?
+    public let caption: String
+    public let paper: String
+    public let height: Int?
+    public let table: String?
+    public let mood: String?
+    /// The design, the three frames, the caption's limit and the shapes; `styles` is always empty.
+    public let photo: HolidayCardPhotoCardSpec
+    public let personArrivals: [HolidayCardArrival]
+    public let emailArrivals: [HolidayCardArrival]
+    public let linkArrivals: [HolidayCardArrival]
+
+    private enum CodingKeys: String, CodingKey {
+        case only, entry, name, plural, strip, envelope, caption, paper, height, table, mood, arrivals
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        photo = try HolidayCardPhotoCardSpec(from: decoder).withoutStyles()
+        only = (try? c.decodeIfPresent(Bool.self, forKey: .only)) == true
+        entry = (try? c.decodeIfPresent(String.self, forKey: .entry)) ?? "Send a photo card"
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "photo card"
+        plural = (try? c.decodeIfPresent(String.self, forKey: .plural)) ?? "photo cards"
+        strip = CardThankYou.line(try? c.decodeIfPresent(String.self, forKey: .strip))
+        envelope = try? c.decodeIfPresent(String.self, forKey: .envelope)
+        caption = (try? c.decodeIfPresent(String.self, forKey: .caption)) ?? "A note for you"
+        paper = (try? c.decodeIfPresent(String.self, forKey: .paper)) ?? "#f7f0e2"
+        height = try? c.decodeIfPresent(Int.self, forKey: .height)
+        table = try? c.decodeIfPresent(String.self, forKey: .table)
+        mood = try? c.decodeIfPresent(String.self, forKey: .mood)
+        let arrivals = try? c.decodeIfPresent([String: [String]].self, forKey: .arrivals)
+        func choices(_ key: String) -> [HolidayCardArrival] {
+            (arrivals?[key] ?? []).compactMap(HolidayCardArrival.init(rawValue:))
+        }
+        personArrivals = choices("person")
+        emailArrivals = choices("email")
+        linkArrivals = choices("link")
+    }
+
+    /// The card as a design the flow can hold (it is never in `designs`): the server's stock fields.
+    public var design: HolidayCardDesign {
+        HolidayCardDesign(
+            id: photo.design,
+            number: 0,
+            caption: caption,
+            paper: paper,
+            height: height ?? 1056,
+            slug: nil,
+            table: table,
+            verse: nil,
+            mood: mood
+        )
     }
 }
 
@@ -1220,8 +1339,11 @@ public struct MailCard: Decodable, Sendable, Hashable {
     /// A photo card's frame and line (cards-next 4.2): `photo` is drawn in this frame as the card's front. Nil for every
     /// other card, while sealed, and with the switch off.
     public let front: CardFront?
-    /// A thank-you card's own words and envelope (Wave 5); nil for a Christmas card.
+    /// A thank-you card's or year-round photo card's own words and envelope (its `kind`); nil for a Christmas card.
     public let thankYou: CardThankYou?
+    /// What the read says to print under the picture and in the back's footer, verbatim, whatever the card's kind;
+    /// nil prints "CHRISTMAS, {year}" as before.
+    public let strip: String?
     /// "Send a thank-you card" on an opened Christmas card someone received (Wave 5); nil otherwise.
     public let sendThankYou: CardSendThankYou?
     /// A museum painting's credit line (`HolidayCardDesign.credit`), for the card's info; nil for every other card.
@@ -1269,6 +1391,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         joinedFor = false
         front = nil
         thankYou = reply.thankYou
+        strip = reply.thankYou?.strip
         sendThankYou = nil
         credit = nil
         frontThumb = nil
@@ -1298,6 +1421,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         joinedFor = false
         front = nil
         self.thankYou = thankYou
+        strip = thankYou?.strip
         sendThankYou = nil
         credit = design.credit
         self.frontThumb = frontThumb
@@ -1325,6 +1449,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         joinedFor = card.joinedFor
         front = card.front
         thankYou = card.thankYou
+        strip = card.strip
         sendThankYou = card.sendThankYou
         credit = card.credit
         frontThumb = card.frontThumb
@@ -1358,6 +1483,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         joinedFor = (try? c.decodeIfPresent(Bool.self, forKey: .joinedFor)) == true
         front = sealed ? nil : try? c.decodeIfPresent(CardFront.self, forKey: .front)
         thankYou = CardThankYou.read(decoder)
+        strip = CardThankYou.strip(decoder)
         sendThankYou = try? c.decodeIfPresent(CardSendThankYou.self, forKey: .sendThankYou)
         credit = try? c.decodeIfPresent(String.self, forKey: .credit)
         frontThumb = sealed ? nil : try? c.decodeIfPresent(CardFrontThumb.self, forKey: .frontThumb)

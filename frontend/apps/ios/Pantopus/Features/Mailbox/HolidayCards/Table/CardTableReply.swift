@@ -141,7 +141,7 @@ struct CardTableReplySheet: View {
             year: content.year,
             signature: signature,
             noteText: text,
-            strip: content.thankYou?.strip
+            strip: content.strip
         ) { width in
             HolidayCardNoteText(
                 text: $text,

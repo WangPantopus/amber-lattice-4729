@@ -75,6 +75,7 @@ extension HolidayCardFlowViewModel {
             // A photo card (cards-next 4.2): sealed with its photo as the front.
             content.photoFront = photoFrontSpec
             content.thankYou = cardThankYou
+            content.strip = cardStrip
             return content
         }
         var content = CardTableContent(
@@ -99,6 +100,7 @@ extension HolidayCardFlowViewModel {
         )
         content.photoFront = photoFrontSpec
         content.thankYou = cardThankYou
+        content.strip = cardStrip
         return content
     }
 }

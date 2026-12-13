@@ -380,7 +380,7 @@ private struct CardTableCardView: View {
                 number: content.number,
                 signature: content.signature,
                 leaf: model.noteLeaves == nil ? .whole : .second,
-                strip: content.thankYou?.strip
+                strip: content.strip
             )
             .equatable()
         }
@@ -401,7 +401,7 @@ private struct CardTableCardView: View {
             number: content.number,
             signature: content.signature,
             leaf: .first,
-            strip: content.thankYou?.strip
+            strip: content.strip
         )
         .equatable()
         return face(leaf, darken: 0.22 * turned)
@@ -426,7 +426,8 @@ private struct CardTableCardView: View {
                 year: content.year,
                 mailedOn: content.mailedOn,
                 paperGrain: art.paper,
-                veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil
+                veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil,
+                strip: content.strip
             )
             .equatable()
         } else {
@@ -437,7 +438,7 @@ private struct CardTableCardView: View {
                 caption: content.caption,
                 year: content.year,
                 mailedOn: content.mailedOn,
-                strip: content.thankYou?.strip
+                strip: content.strip
             )
             .equatable()
         }

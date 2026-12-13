@@ -63,6 +63,9 @@ struct CardTableContent: Equatable {
     var photoFront: CardPhotoFrontSpec?
     /// A thank-you card (Wave 5): its name, the line under its picture and its cream envelope. Nil for a Christmas card.
     var thankYou: CardThankYou?
+    /// What the card's read says to print under its picture and in its back's footer, verbatim, whatever its kind;
+    /// nil prints "CHRISTMAS, {year}" as before.
+    var strip: String?
     /// A card you sent, from Sent: its id and its public link's id (nil while private), for the share sheet's "Public
     /// link" (2026-11-29: Christmas cards can be public, private by default). Nil for every other card.
     var publicLink: CardPublicLink?
@@ -79,7 +82,7 @@ struct CardTableContent: Equatable {
 
     /// A photo card (cards-next 4.2), sealed or not: never shared as a picture, a video or a public page.
     var isPhotoCard: Bool {
-        photoFront != nil || design == CardPhotoFrontSpec.designId
+        photoFront != nil || CardPhotoFrontSpec.isPhotoCard(design: design) || thankYou?.isPhoto == true
     }
 }
 
@@ -130,13 +133,17 @@ extension CardTableContent {
         travel = CardTravelEnvelope(sent: piece.travel, year: piece.card.year)
         mood = piece.card.mood
         thankYou = piece.card.thankYou
+        strip = piece.card.strip
         // Your card's public link (never a reply's). Nor a photo card's: it has no public page, and the server refuses to
         // make one public. One already made public keeps its link, so it can still be turned off.
-        let photoCard = piece.card.front != nil || piece.card.design == CardPhotoFrontSpec.designId
+        let photoCard = piece.card.front != nil || CardPhotoFrontSpec.isPhotoCard(design: piece.card.design)
+            || piece.card.thankYou?.isPhoto == true
         let offersPublic = piece.cardReply == nil && (!photoCard || piece.card.publicId != nil)
         publicLink = offersPublic ? CardPublicLink(cardId: piece.id, publicId: piece.card.publicId) : nil
         // A photo card: your photo is its front.
-        let front = CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo) { .sent(cardId: piece.id, fileId: $0.fileId) }
+        let front = CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo, strip: piece.card.strip) {
+            .sent(cardId: piece.id, fileId: $0.fileId)
+        }
         if let front {
             photoFront = front
             photo = nil
@@ -173,11 +180,13 @@ extension CardTableContent {
         travel = CardTravelEnvelope(card.card.travel, year: card.card.year)
         mood = card.card.mood
         thankYou = card.card.thankYou
+        strip = card.card.strip
         // A photo card (cards-next 4.2): its photo is the front, veiled first when covered; not shown again inside.
         if !card.card.sealed, let front = CardPhotoFrontSpec(
             front: card.card.front,
             photo: card.card.photo,
             covered: card.card.photo?.covered == true,
+            strip: card.card.strip,
             source: { .piece(mailId: letter.piece.id, fileId: $0.fileId) }
         ) {
             photoFront = front

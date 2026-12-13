@@ -308,7 +308,12 @@ struct HolidayCardTakenOut: View {
     @ViewBuilder
     private var takenOutCard: some View {
         if let thumb = CardFrontThumb.shown(card.frontThumb) {
-            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: model.postmarkDate.isEmpty ? nil : model.postmarkDate)
+            CardFrontThumbFace(
+                thumb: thumb,
+                year: card.year,
+                mailedOn: model.postmarkDate.isEmpty ? nil : model.postmarkDate,
+                strip: card.strip
+            )
                 .frame(width: 125, height: 150)
                 .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
                 .shadow(color: MailPaper.cardTakenOutShadow, radius: 7, x: 0, y: 6)

@@ -138,7 +138,9 @@ struct HolidayCardView: View {
     /// stock front as an older build does.
     private var photoFront: CardPhotoFrontSpec? {
         guard !card.card.sealed, card.card.photo?.covered != true else { return nil }
-        return CardPhotoFrontSpec(front: card.card.front, photo: card.card.photo) { .piece(mailId: letter.piece.id, fileId: $0.fileId) }
+        return CardPhotoFrontSpec(front: card.card.front, photo: card.card.photo, strip: card.card.strip) {
+            .piece(mailId: letter.piece.id, fileId: $0.fileId)
+        }
     }
 
     private var theCard: some View {
@@ -151,7 +153,7 @@ struct HolidayCardView: View {
                 year: card.card.year,
                 mailedOn: card.mailedOn,
                 photoFront: photoFront,
-                strip: card.card.thankYou?.strip
+                strip: card.card.strip
             )
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
@@ -162,7 +164,7 @@ struct HolidayCardView: View {
                 year: card.card.year,
                 signature: card.card.signature,
                 noteText: card.note,
-                strip: card.card.thankYou?.strip
+                strip: card.card.strip
             ) { width in
                 HolidayCardReadNote(text: card.note, number: card.card.number, cardWidth: width)
             }

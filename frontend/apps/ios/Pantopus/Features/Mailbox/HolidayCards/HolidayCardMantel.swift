@@ -161,7 +161,7 @@ struct HolidayCardMantel: View {
     @ViewBuilder
     private func face(_ card: Card) -> some View {
         if let thumb = CardFrontThumb.shown(card.thumb) {
-            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: card.mailedOn)
+            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: card.mailedOn, strip: card.strip)
         } else {
             CardTableFrontPage(design: card.design, caption: card.caption, paper: card.paper, year: card.year, mailedOn: card.mailedOn)
         }

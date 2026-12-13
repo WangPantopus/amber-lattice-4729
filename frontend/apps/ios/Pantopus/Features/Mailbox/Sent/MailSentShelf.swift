@@ -177,7 +177,7 @@ private struct MailSentRow: View {
                         HStack(spacing: 10) {
                             if let thumb = CardFrontThumb.shown(piece.card.frontThumb) {
                                 // A photo card: its own photo in its frame (the round on).
-                                CardFrontThumbFace(thumb: thumb, year: piece.card.year)
+                                CardFrontThumbFace(thumb: thumb, year: piece.card.year, strip: piece.card.strip)
                                     .frame(width: 30)
                                     .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
                                     .shadow(color: MailPaper.cardShadow.opacity(0.25), radius: 3, x: 0, y: 2)

@@ -437,12 +437,12 @@ extension HolidayCardToStep {
             .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
             .shadow(color: MailPaper.cardShadow.opacity(0.22), radius: 3, x: 0, y: 2)
             .accessibilityHidden(true)
-            Text(viewModel.isPhotoCard ? "Your photo card" : design.caption)
+            Text(viewModel.isPhotoCard ? "Your \(viewModel.photoCardName)" : design.caption)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(HolidayCardDesk.text(scheme))
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(viewModel.isPhotoCard ? "Your photo card" : "Your card: \(design.caption)")
+                .accessibilityLabel(viewModel.isPhotoCard ? "Your \(viewModel.photoCardName)" : "Your card: \(design.caption)")
             Button {
                 focused = false
                 viewModel.changeCard()
@@ -473,18 +473,18 @@ extension HolidayCardToStep {
                 year: viewModel.cards?.year ?? 2026,
                 photoFront: viewModel.photoFrontSpec,
                 photoPreview: viewModel.attachments.photo?.preview,
-                strip: viewModel.cardThankYou?.strip
+                strip: viewModel.cardStrip
             )
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
             .accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
-                Text(viewModel.isPhotoCard ? "Your photo card" : design.caption)
+                Text(viewModel.isPhotoCard ? "Your \(viewModel.photoCardName)" : design.caption)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(HolidayCardDesk.text(scheme))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(viewModel.isPhotoCard ? "Your photo card" : "Your card: \(design.caption)")
+                    .accessibilityLabel(viewModel.isPhotoCard ? "Your \(viewModel.photoCardName)" : "Your card: \(design.caption)")
                 Button {
                     focused = false
                     viewModel.changeCard()
@@ -510,7 +510,7 @@ extension HolidayCardToStep {
     /// also holds while only thank-you cards are open, so those days are left out by name.)
     @ViewBuilder
     var freeCardLine: some View {
-        if viewModel.improved, let cards = viewModel.cards, cards.postageEnabled, cards.open, cards.onlyThankYou == nil {
+        if viewModel.improved, let cards = viewModel.cards, cards.postageEnabled, cards.open, !cards.christmasClosed {
             Text("If they join from your card, you get one more free card.")
                 .font(.system(size: 14))
                 .foregroundStyle(HolidayCardDesk.muted(scheme))
@@ -616,7 +616,7 @@ struct HolidayCardPickStep: View {
     var body: some View {
         // "Make a photo card" (cards-next 4.2): one quiet pill over the catalog while the server offers it.
         if viewModel.photoCardSpec != nil {
-            HolidayCardPhotoCardPill { viewModel.makesPhotoCard = true }
+            HolidayCardPhotoCardPill(name: viewModel.photoCardName) { viewModel.makesPhotoCard = true }
                 .padding(.bottom, Spacing.s3)
         }
         if cards.showsShelves {
@@ -826,7 +826,7 @@ struct HolidayCardPickBar: View {
                     .frame(width: 40)
                     .shadow(color: MailPaper.cardShadow.opacity(0.22), radius: 3, x: 0, y: 2)
                     .accessibilityHidden(true)
-                    Text("Your photo card")
+                    Text("Your \(viewModel.photoCardName)")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(HolidayCardDesk.text(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1016,7 +1016,7 @@ struct HolidayCardWriteStep: View {
             year: cards.year,
             photoFront: viewModel.photoFrontSpec,
             photoPreview: viewModel.attachments.photo?.preview,
-            strip: viewModel.cardThankYou?.strip
+            strip: viewModel.cardStrip
         )
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
@@ -1030,7 +1030,7 @@ struct HolidayCardWriteStep: View {
             year: cards.year,
             signature: viewModel.signature,
             noteText: viewModel.message,
-            strip: viewModel.cardThankYou?.strip
+            strip: viewModel.cardStrip
         ) { width in
             HolidayCardNoteText(
                 text: $viewModel.message,
