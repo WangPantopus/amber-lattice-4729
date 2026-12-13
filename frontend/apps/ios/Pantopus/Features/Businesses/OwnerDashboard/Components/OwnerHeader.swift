@@ -26,6 +26,8 @@ struct OwnerTopBar: View {
     let onBack: @MainActor () -> Void
     /// Nil hides the Insights action (no native Insights screen yet).
     var onOpenInsights: (@MainActor () -> Void)?
+    /// Wave E — the staff coupon scanner; nil (the switch is off, or the member doesn't serve customers) hides it.
+    var onScanCoupon: (@MainActor () -> Void)?
     let onOpenSettings: @MainActor () -> Void
     var canEdit = false
     var roleLabel = "BUSINESS"
@@ -47,6 +49,10 @@ struct OwnerTopBar: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            if let onScanCoupon {
+                iconButton(.scanLine, label: "Scan coupon", action: onScanCoupon)
+                    .accessibilityIdentifier("businessOwner.scanCoupon")
+            }
             if let onOpenInsights {
                 iconButton(.barChart3, label: "Insights", action: onOpenInsights)
             }

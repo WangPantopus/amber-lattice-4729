@@ -8,7 +8,7 @@
 import { cardStampFile, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, TABLE_ART, tableTint, cardTrimmedPicture } from './cardArt';
 import { postmarksSvgString } from './TravelPostmarks';
 import { cardHand, cardPen } from './cardFont';
-import { isThankYouCard, stripFooter } from './cardKind';
+import { cardStrip, isCreamCard, stripFooter } from './cardKind';
 import { measureNote, NOTE_HEIGHT, penWords, type NoteFit } from './CardPaper';
 import { drawableSignature, signaturePath, SIGNATURE_INK, SIGNATURE_LINE, SIGNATURE_ON_CARD, SIGNATURE_STROKE, SIGNATURE_W } from './cardSignature';
 import type { CardSignature, CardTravelPostmark } from '@pantopus/api';
@@ -259,7 +259,7 @@ function cardFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: 
     const yearSize = u * 2.2;
     ctx.fillStyle = '#2b2622';
     ctx.font = `${yearSize}px ${SERIF}`;
-    spacedText(ctx, (isThankYouCard(card) && card.strip) || `CHRISTMAS, ${card.year}`, u * 4.2, baselineIn(ctx, u * 114.2, yearSize, yearSize), yearSize * 0.42);
+    spacedText(ctx, cardStrip(card) ?? `CHRISTMAS, ${card.year}`, u * 4.2, baselineIn(ctx, u * 114.2, yearSize, yearSize), yearSize * 0.42);
 
     drawPostmark(ctx, u, postmarkDay(details.mailedOn || new Date().toISOString()), card.year);
     paperFinish(ctx, art.paper, width, h, u);
@@ -380,7 +380,7 @@ function cardBack(ctx: Ctx, details: ShareDetails, art: Art, fit: NoteFit, width
     const footSize = u * 1.9;
     ctx.font = `${footSize}px ${SERIF}`;
     ctx.fillStyle = '#8a7f70';
-    spacedText(ctx, isThankYouCard(card) && card.strip ? `PANTOPUS POST · ${stripFooter(card.strip)}` : `PANTOPUS POST · CHRISTMAS ${card.year}`, width / 2, baselineIn(ctx, h - (u * 3.2) - footSize, footSize, footSize), footSize * 0.3, true);
+    spacedText(ctx, card.strip ? `PANTOPUS POST · ${stripFooter(card.strip)}` : `PANTOPUS POST · CHRISTMAS ${card.year}`, width / 2, baselineIn(ctx, h - (u * 3.2) - footSize, footSize, footSize), footSize * 0.3, true);
 
     paperFinish(ctx, art.paper, width, h, u);
   });
@@ -627,7 +627,7 @@ async function loadArt(design: string, sealed: boolean, cream = false): Promise<
 }
 
 /** A thank-you card's cream envelope (Wave 5). */
-const creamEnvelope = (card: ShareCard): boolean => isThankYouCard(card) && card.envelope === 'cream';
+const creamEnvelope = (card: ShareCard): boolean => isCreamCard(card);
 
 async function loadFonts() {
   await Promise.all([

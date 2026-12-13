@@ -16,12 +16,14 @@ import { createPortal } from 'react-dom';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import type { CardFrame, CardShape, HolidayCards } from '@pantopus/api';
 import PhotoCardFront, { FRAME_NAMES, type PhotoFront } from './PhotoCardFront';
+import { CardStripContext } from './cardKind';
 import { TABLE_ART, WAX } from './cardArt';
 import { usePhotoStyles } from './photoStyles';
 import { useDarkPage } from './useDarkPage';
 import styles from './PhotoCardStudio.module.css';
 
-type PhotoCardConfig = NonNullable<HolidayCards['photo_card']>;
+/** The Christmas photo card's `photo_card`, or the year-round one's `photo_card_everyday` (its `styles` is empty). */
+type PhotoCardConfig = Pick<NonNullable<HolidayCards['photo_card']>, 'design' | 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;
 /** `frame` is the style's fallback when a decorated `style` is chosen (sent with it, for a server without styles). */
 export type PhotoCardMade = { file: File; frame: CardFrame; style: string | null; caption: string; shape: CardShape; aspect: number };
 
@@ -152,9 +154,13 @@ function CropArea({ src, imageRatio, boxRatio, crop, onCrop, onImage }: {
   );
 }
 
-export default function PhotoCardStudio({ config, year, busy = false, error = null, onClose, onUse }: {
+export default function PhotoCardStudio({ config, year, strip = null, cardName = 'photo card', busy = false, error = null, onClose, onUse }: {
   config: PhotoCardConfig;
   year: number;
+  /** What the card prints under the photo, as the read says (the year-round photo card's `strip`); null: "CHRISTMAS, {year}". */
+  strip?: string | null;
+  /** What the read calls the card (`photo_card_everyday.name`). */
+  cardName?: string;
   /** The upload that follows "Use this photo card" (the flow's own). */
   busy?: boolean;
   error?: string | null;
@@ -264,12 +270,14 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f]" data-testid="photoCardClose">
             <X className="h-5 w-5" aria-hidden />
           </button>
-          <h1 id={titleId} className="flex-1 text-center text-[18px] font-semibold">Make a photo card</h1>
+          <h1 id={titleId} className="flex-1 text-center text-[18px] font-semibold">Make a {cardName}</h1>
           <span className="w-11" aria-hidden />
         </div>
 
         <div className={`mx-auto mt-4 w-full max-w-[340px] rotate-[-1deg] drop-shadow-[0_10px_22px_rgba(0,0,0,0.5)] ${styles.card}`}>
-          <PhotoCardFront front={front} year={year} />
+          <CardStripContext.Provider value={strip}>
+            <PhotoCardFront front={front} year={year} />
+          </CardStripContext.Provider>
         </div>
         {photo ? <p className={`mt-3 text-center text-[13px] text-[#f6ecd9]/75 ${styles.hint}`}>Drag to move it. Pinch or scroll to zoom.</p> : null}
         <span className="sr-only" aria-live="polite">{photo ? `${SHAPE_NAMES[shape]}, ${chosen ? (chosen.groupName ? `${chosen.groupName}, ${chosen.word}` : chosen.name) : FRAME_NAMES[frame] ?? ''}` : ''}</span>
@@ -337,7 +345,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           type="text"
           value={caption}
           onChange={(event) => setCaption(foldCaption(event.target.value, config.caption_limit))}
-          placeholder={chosen ? 'The Huber Family' : 'Merry Christmas from the Riveras'}
+          placeholder={chosen ? 'The Huber Family' : strip ? 'The two of us' : 'Merry Christmas from the Riveras'}
           autoComplete="off"
           data-testid="photoCardCaptionInput"
           aria-describedby={`${titleId}-left`}
@@ -351,7 +359,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[16px] font-semibold text-[#fff7ed] transition hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f] disabled:opacity-50"
             style={{ backgroundColor: WAX }}>
             {making || busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
-            Use this photo card
+            Use this {cardName}
           </button>
         </div>
       </div>

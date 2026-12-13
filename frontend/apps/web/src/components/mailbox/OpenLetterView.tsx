@@ -35,7 +35,7 @@ import CardTable, { type TableMenuItem } from './cards/CardTable';
 import { firstNameOf } from './cards/cardArt';
 import { travelCameLine } from './cards/TravelPostmarks';
 import { markCardClaimPath } from './cards/cardNoticeHold';
-import { CardStripContext, cardKindName, isThankYouCard } from './cards/cardKind';
+import { CardStripContext, cardKindName, cardStrip, isCreamCard } from './cards/cardKind';
 
 type Letter = EscrowedMailView['mail'];
 
@@ -161,7 +161,7 @@ export function LinkPageSummary({ letter }: { letter: LinkPageLetter }) {
       <section aria-label={card ? 'Card' : 'Letter preview'} className="mt-5 rounded-xl border border-app-border-subtle bg-app-surface-raised p-4">
         {letter.subject && <h2 className="text-[15px] font-semibold text-app-text break-words">{letter.subject}</h2>}
         {front ? (
-          <div className="mx-auto mt-3 w-[min(100%,15rem)] -rotate-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.25)]" role="img" aria-label={`A Christmas card: ${front.caption}`} data-testid="cardLinkFront">
+          <div className="mx-auto mt-3 w-[min(100%,15rem)] -rotate-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.25)]" role="img" aria-label={`A ${cardKindName(card)}: ${front.caption}`} data-testid="cardLinkFront">
             <PaperFront design={front.design} caption={front.caption} paper={front.paper} year={front.year} mailedOn={front.mailedOn} />
           </div>
         ) : null}
@@ -1100,9 +1100,9 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
     }
 
     return (
-      <CardStripContext.Provider value={isThankYouCard(letter.card) ? letter.card?.strip ?? null : null}>
+      <CardStripContext.Provider value={cardStrip(letter.card)}>
       <CardLinkScene front={linkPageFront(letter)} postmarks={letter.card?.travel?.postmarks ?? null} improved={improved}
-        cream={isThankYouCard(letter.card) && letter.card?.envelope === 'cream'}>
+        cream={isCreamCard(letter.card)} kindName={cardKindName(letter.card)}>
         <CardLinkWords letter={letter} />
 
         {signedIn === false && (

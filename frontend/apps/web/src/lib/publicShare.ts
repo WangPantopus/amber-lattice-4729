@@ -86,6 +86,13 @@ export type PublicCardDesigns = {
       mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
   };
   /**
+   * The year-round photo card (December 13; only while the server's CARD_EVERYDAY switch is on): the sender's own photo
+   * in a plain frame, any day of the year; `open` by Pacific time. It has no public page of its own (no slug), so
+   * nothing here builds one or lists one for search.
+   */
+  photo_card_everyday?: { design: string; entry: string; name: string; plural: string; caption: string; envelope: 'cream';
+    opens_on: string; closes_on: string | null; open: boolean };
+  /**
    * The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: their old
    * pages go to /cards, except a card already sent with one whose sender made it public (`?card=`), which still shows.
    */

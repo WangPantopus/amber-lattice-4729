@@ -26,7 +26,7 @@ import { CardFromEnvelope, SealedNotice, useCardOpening } from './HolidayCardVie
 import { cardMood, daysAway, emailGoesAt, longDay, SERIF } from './cardArt';
 import CardPrint from './CardPrint';
 import CardGreeting from './CardGreeting';
-import { cardKindName, isThankYouCard } from './cardKind';
+import { cardKindName, isCreamCard, kindFields } from './cardKind';
 import CardTable from './CardTable';
 import { useNoteLeaves } from './CardPaper';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -212,7 +212,7 @@ export default function LookItOver({
     card: { holiday: card.holiday, year: card.year, sealed: preview.link_page.sealed, front: preview.link_page.front ?? null,
       by_link: preview.link_page.by_link, ...(guestOpen ? { guest_open: true } : {}),
       // A thank-you card (Wave 5): its name, strip and envelope on the page its link opens.
-      ...(isThankYouCard(card) ? { kind: card.kind, name: card.name, strip: card.strip, envelope: card.envelope } : {}) },
+      ...kindFields(card) },
   } : null;
 
   const headPart = (
@@ -260,7 +260,7 @@ export default function LookItOver({
               <h3 className={`${sectionLabel} px-1`}>The page its link opens</h3>
               {launchFeatures.cardTable ? (
                 <div className="mt-2">
-                  <CardLinkScene framed front={linkPageFront(linkPage)} improved={improved} cream={isThankYouCard(card) && card.envelope === 'cream'}>
+                  <CardLinkScene framed front={linkPageFront(linkPage)} improved={improved} cream={isCreamCard(card)} kindName={cardKindName(card)}>
                     <CardLinkWords letter={linkPage} />
                     <CardLinkSignIn letter={linkPage} />
                   </CardLinkScene>
