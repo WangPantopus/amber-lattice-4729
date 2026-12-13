@@ -203,7 +203,7 @@ final class MailCampaignComposerViewModel {
     /// What is wrong with the ZIP codes as typed; nil when they can be sent.
     var zipProblem: String? {
         guard audienceMode == "zipcodes" else { return nil }
-        let pieces = zipText.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
+        let pieces = zipText.split { $0 == "," || $0.isWhitespace }.map(String.init)
         if pieces.isEmpty { return "Type one to five ZIP codes, separated by commas." }
         if pieces.contains(where: { !Self.isZip($0) }) { return "A ZIP code is five digits." }
         if pieces.count > 5 { return "Choose up to five ZIP codes." }
