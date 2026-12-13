@@ -301,6 +301,9 @@ class ScanCouponViewModel
         /** What was scanned or typed, kept to send again with Redeem. */
         private var scanned: CouponScanRequest? = null
 
+        private var lastScan: String? = null
+        private var lastScanAt = 0L
+
         fun reset() {
             scanned = null
             _state.value = ScanCouponUiState.Entry()
@@ -314,6 +317,11 @@ class ScanCouponViewModel
         fun onScanned(payload: String) {
             val entry = _state.value as? ScanCouponUiState.Entry ?: return
             if (entry.checking) return
+            // A code that was just refused stays in front of the camera: it isn't asked about again on every frame.
+            val now = System.currentTimeMillis()
+            if (payload == lastScan && now - lastScanAt < RESCAN_AFTER_MS) return
+            lastScan = payload
+            lastScanAt = now
             verify(CouponScanRequest(qrPayload = payload))
         }
 
@@ -471,6 +479,7 @@ class ScanCouponViewModel
             const val CODE_MIN = 6
             const val CODE_MAX = 24
             const val SUBTOTAL_MAX = 9
+            const val RESCAN_AFTER_MS = 5000L
         }
     }
 
