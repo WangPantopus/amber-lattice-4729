@@ -55,9 +55,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentCard
-import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.models.mailbox.v2.MailHome
 import app.pantopus.android.data.api.models.mailbox.v2.MailSentSummary
 import app.pantopus.android.data.api.models.mailbox.v2.MailVacationHold
@@ -494,7 +494,7 @@ private fun LazyListScope.welcomeItem(
                     viewModel.shutWelcome()
                 },
                 modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s2),
-                sendWords = cards.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card",
+                sendWords = cards.onlyEntry ?: "Send a Christmas card",
             )
         }
     }

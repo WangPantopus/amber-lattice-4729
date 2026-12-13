@@ -58,6 +58,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.mailbox.sendsNow
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
@@ -191,21 +193,33 @@ fun SendCardScreen(
     // studio opens empty while photo cards are offered, else Pick a card (cards-next 4.2), as the web. Once only
     // thank-you cards are open no photo card is offered (Wave 5): a restored one goes back to Pick a card too, keeping
     // who it's for and the note.
-    val offered = season?.photoCardDesign() != null
-    val photoless = season != null && form.design == PhotoFront.DESIGN && (form.photoFront == null || !offered)
+    // A draft of the other photo card (the Christmas one once only the year-round one goes, or the reverse) starts over
+    // in the studio too: its design, and a decorated style, would be refused.
+    val offeredDesign = season?.photoCardDesign()?.id
+    val offered = offeredDesign != null
+    val photoless = season != null && PhotoFront.isPhoto(form.design) && (form.photoFront == null || offeredDesign != form.design)
     LaunchedEffect(photoless) {
         if (photoless) {
             viewModel.dropPhotoCard()
             if (offered) studioOpen = true
         }
     }
+    // The year-round photo card alone (no thank-you cards open): its entry leads straight to the studio, once.
+    var studioLed by rememberSaveable { mutableStateOf(false) }
+    val studioOnly = season != null && offered && season.designs.isEmpty() && form.design == null && form.step == SendCardStep.Pick
+    LaunchedEffect(studioOnly) {
+        if (studioOnly && !studioLed) {
+            studioLed = true
+            studioOpen = true
+        }
+    }
     // A Christmas card's draft once only thank-you cards can go (Wave 5): back to Pick a card with its person and note.
     val design = form.design
     val christmasPast =
-        season?.thankYouNow?.only == true && design != null && design != PhotoFront.DESIGN && !season.isThankYouDesign(design)
+        season != null && season.onlyEntry != null && design != null && !PhotoFront.isPhoto(design) && !season.isThankYouDesign(design)
     LaunchedEffect(christmasPast) { if (christmasPast) viewModel.dropDesign() }
     val sendAgain = {
-        val photoCard = form.design == PhotoFront.DESIGN
+        val photoCard = PhotoFront.isPhoto(form.design)
         viewModel.startAnotherCard(samePicture = true)
         if (photoCard) studioOpen = true
     }
@@ -233,6 +247,7 @@ fun SendCardScreen(
             val onPick = onSteps && form.step == SendCardStep.Pick
             if (onPick && !collectionOpen && season?.photoCardDesign() != null) {
                 PhotoCardPill(
+                    name = season.photoCard?.name,
                     onClick = { studioOpen = true },
                     modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s1, bottom = Spacing.s1),
                 )
@@ -512,7 +527,7 @@ internal const val SEND_THIS_CARD_AGAIN = "Send this card to someone else"
 /** Another card can go now (plan Part 6): a stamp left with digital stamps on, else today's card not used yet. */
 internal fun HolidayCardsResponse?.canSendAnother(stamps: StampBalance?): Boolean {
     val season = this ?: return false
-    if (!season.open && season.thankYouNow == null) return false
+    if (!season.sendsNow) return false
     return if (season.postageEnabled) (stamps?.available ?: season.stamps?.available ?: 0) > 0 else season.todaysCard == null
 }
 
@@ -973,7 +988,7 @@ internal fun SentCardSection(
                 fromFirst = fromName.trim().substringBefore(' ').ifEmpty { "someone" },
                 copyWords = if (card.link != null) "Copy link" else "Copy link again",
                 modifier = Modifier.padding(top = Spacing.s3),
-                cardName = card.name.takeIf { card.kind == "thank_you" },
+                cardName = card.name.takeIf { card.kind != null },
             )
         }
         takeBackLine(card, zone)?.let {

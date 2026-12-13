@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.pantopus.android.data.api.models.mailbox.sendsNow
+import app.pantopus.android.data.api.models.mailbox.onlyPlural
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.data.api.models.mailbox.HolidayCardStamps
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
@@ -88,7 +91,7 @@ fun HolidayCardRow(
     val title =
         when {
             // Once only thank-you cards are open, the server's words (cards-next Wave 5).
-            today == null -> cards.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card"
+            today == null -> cards.onlyEntry ?: "Send a Christmas card"
             today.byLink && today.status != "claimed" -> "Today’s card · by link"
             else -> "Today’s card · to ${today.toName ?: "them"}"
         }
@@ -163,7 +166,7 @@ private fun HolidayStampPromotion(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 Text(
                     // Once only thank-you cards are open, "THANK-YOU CARDS" (cards-next Wave 5), as the iPhone.
-                    cards.thankYouNow?.takeIf { it.only }?.plural?.uppercase() ?: "CHRISTMAS CARDS",
+                    cards.onlyPlural?.uppercase() ?: "CHRISTMAS CARDS",
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -207,7 +210,7 @@ private fun HolidayStampPromotion(
         PromotionButtons(
             leadsWithCreate = leadsWithCreate(cards, stamps.balance?.available),
             // Once only thank-you cards are open, the entry says so (cards-next Wave 5).
-            createTitle = cards.thankYouNow?.takeIf { it.only }?.entry ?: "Create a Christmas card",
+            createTitle = cards.onlyEntry ?: "Create a Christmas card",
             booksTitle = if (stamps.balance?.salesOpen == false) "View stamp books" else "Buy stamp books",
             onCreate = onOpen,
             onBooks = {
@@ -241,7 +244,7 @@ private fun HolidayStampPromotion(
 private fun leadsWithCreate(
     cards: HolidayCardsResponse,
     available: Int?,
-): Boolean = cards.improved && (cards.open || cards.thankYouNow != null) && (available ?: cards.stamps?.available ?: 0) > 0
+): Boolean = cards.improved && cards.sendsNow && (available ?: cards.stamps?.available ?: 0) > 0
 
 /** Making a card and the stamp books: making a card first while it [leadsWithCreate], else the stamp books, as before. */
 @Composable

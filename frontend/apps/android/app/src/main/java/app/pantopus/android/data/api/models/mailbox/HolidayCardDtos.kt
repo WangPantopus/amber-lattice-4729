@@ -71,7 +71,29 @@ data class HolidayCardsResponse(
     @Json(name = "photo_card") val photoCard: PhotoCardRules? = null,
     /** Thank-you cards that can be sent now (cards-next Wave 5, only while improved); absent: nothing new. */
     @Json(name = "thank_you") val thankYou: ThankYouRules? = null,
+    /**
+     * The year-round photo card, while it can be sent now (founder, 2026-12-13; the server's `CARD_EVERYDAY`): its own
+     * design, name, strip and envelope. Absent: nothing new. The phone's clock never decides it.
+     */
+    @Json(name = "photo_card_everyday") val photoCardEveryday: PhotoCardRules? = null,
 )
+
+/** The year-round photo card can be sent now: only from a read that says `improved`. */
+val HolidayCardsResponse.everydayPhotoNow: PhotoCardRules? get() = photoCardEveryday?.takeIf { improved }
+
+/** A card of some kind can be sent now: a Christmas card, a thank-you card or the year-round photo card. */
+val HolidayCardsResponse.sendsNow: Boolean get() = open || thankYouNow != null || everydayPhotoNow != null
+
+/**
+ * The words of the one "send a card" entry once Christmas cards are closed: the thank-you cards' while they're open,
+ * else the year-round photo card's ("Send a photo card"); null while Christmas cards are open ("Send a Christmas card").
+ */
+val HolidayCardsResponse.onlyEntry: String?
+    get() = thankYouNow?.let { thanks -> thanks.entry.takeIf { thanks.only } } ?: everydayPhotoNow?.takeIf { it.only }?.entry
+
+/** What the cards that can go once Christmas cards are closed are called, several of them ("thank-you cards"). */
+val HolidayCardsResponse.onlyPlural: String?
+    get() = thankYouNow?.let { thanks -> thanks.plural.takeIf { thanks.only } } ?: everydayPhotoNow?.takeIf { it.only }?.plural
 
 /** Thank-you cards can be sent now: only from a read that says `improved` (cards-next Wave 5). */
 val HolidayCardsResponse.thankYouNow: ThankYouRules? get() = thankYou?.takeIf { improved }
@@ -81,40 +103,56 @@ val HolidayCardsResponse.thankYouNow: ThankYouRules? get() = thankYou?.takeIf { 
  * collection, or alone once [ThankYouRules.only]; open while either kind can be sent. Without them, this read as it is.
  */
 fun HolidayCardsResponse.forSending(): HolidayCardsResponse {
-    val thanks = thankYouNow ?: return this
-    val ids = thanks.collections.map { it.id }
+    val thanks = thankYouNow
+    // The year-round photo card takes the Christmas one's place while Christmas cards are closed (a Christmas photo
+    // card would be refused then); while they're open the Christmas one stays, as today.
+    val everyday = everydayPhotoNow?.takeIf { !open }
+    if (thanks == null && everyday == null) return this
+    val ids = thanks?.collections.orEmpty().map { it.id }
+    // Christmas cards are closed and something else is open: none of the Christmas pictures can go.
+    val christmasOver = thanks?.only ?: (everyday?.only == true)
     return copy(
         open = true,
-        designs = designs + thanks.designs,
-        collections = if (thanks.only) thanks.collections else collections + thanks.collections,
+        // With the photo card alone (no thank-you cards), no picture is left to pick: the studio is all there is.
+        designs = if (christmasOver && thanks == null) emptyList() else designs + thanks?.designs.orEmpty(),
+        collections = if (christmasOver) thanks?.collections.orEmpty() else collections + thanks?.collections.orEmpty(),
         // The opening row stays Christmas while Christmas cards are open; the thank-you shelf is last (as web and iPhone).
-        opening = if (thanks.only) ids else opening,
-        // The photo card prints CHRISTMAS and goes only while Christmas cards do (the server refuses it after): none then.
-        photoCard = photoCard.takeIf { !thanks.only },
+        opening = if (christmasOver) ids else opening,
+        // The Christmas photo card prints CHRISTMAS and goes only while Christmas cards do (the server refuses it after).
+        photoCard = everyday ?: photoCard.takeIf { !christmasOver },
     )
 }
+
+/** The year-round photo card's rules while [id] is its design and it can be sent now; else null. */
+private fun HolidayCardsResponse.everydayPhoto(id: String?): PhotoCardRules? = everydayPhotoNow?.takeIf { id != null && it.design == id }
 
 /** A thank-you design while thank-you cards are open (Wave 5): no travel switch, its own strip and envelope. */
 fun HolidayCardsResponse.isThankYouDesign(id: String?): Boolean = thankYouNow?.designs?.any { it.id == id } == true
 
-/** What a thank-you design prints under its picture while thank-you cards are open ("THANK YOU, 2026"); else null. */
-fun HolidayCardsResponse.thankYouStrip(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.strip
+/**
+ * What a design with a strip of its own prints under its picture, as the server sent it: a thank-you design's ("THANK
+ * YOU, 2026") or the year-round photo card's ("2027"); else null.
+ */
+fun HolidayCardsResponse.thankYouStrip(id: String?): String? =
+    thankYouNow?.takeIf { isThankYouDesign(id) }?.strip ?: everydayPhoto(id)?.strip?.takeIf { it.isNotBlank() }
 
 /**
  * The arrival choices for [design]: a thank-you card's own (`thank_you.arrivals`, nothing sealed; cards-next Wave 5), else
  * the read's.
  */
 fun HolidayCardsResponse.arrivalsFor(design: String?): HolidayCardArrivals {
-    val own = thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals ?: return arrivals
+    val own = thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals ?: everydayPhoto(design)?.arrivals ?: return arrivals
     return HolidayCardArrivals(person = own.person, email = own.email, emailAll = own.email, personAll = own.person, link = own.link)
 }
 
 /** A thank-you design's choices for a person, which their own clock's choices are narrowed to; null for anything else. */
 fun HolidayCardsResponse.thankYouPersonArrivals(design: String?): List<String>? =
-    thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals?.person
+    thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals?.person ?: everydayPhoto(design)?.arrivals?.person
 
-/** What a thank-you design is called while thank-you cards are open ("thank-you card"); else null. */
-fun HolidayCardsResponse.thankYouName(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.name
+
+/** What a design with a name of its own is called: "thank-you card", or the year-round "photo card"; else null. */
+fun HolidayCardsResponse.thankYouName(id: String?): String? =
+    thankYouNow?.takeIf { isThankYouDesign(id) }?.name ?: everydayPhoto(id)?.name?.takeIf { it.isNotBlank() }
 
 /**
  * `thank_you` on `GET /api/mailbox/cards`: [only] once Christmas cards are closed (the entry reads [entry] and Pick a
@@ -160,6 +198,10 @@ data class CardWelcome(
  * `photo_card`: the photo card's design id, its frames (the first the default), its decorated styles in studio order
  * (photo-styles round; none from a server before it, or while the card improvements are off), the caption's limit and
  * the shapes.
+ *
+ * `photo_card_everyday` (the year-round photo card, 2026-12-13) has the same shape with more: [only] and [entry] as
+ * [ThankYouRules]', what to call it ([name], [plural]), the [strip] a card sent now prints under the photo, its
+ * [envelope], its own [arrivals] (nothing sealed) and its stock picture's facts. `photo_card` sends none of these.
  */
 @JsonClass(generateAdapter = true)
 data class PhotoCardRules(
@@ -169,10 +211,29 @@ data class PhotoCardRules(
     val styles: List<String> = emptyList(),
     @Json(name = "caption_limit") val captionLimit: Int = 42,
     val shapes: List<PhotoCardShape> = emptyList(),
+    val only: Boolean = false,
+    val entry: String? = null,
+    val name: String? = null,
+    val plural: String? = null,
+    val strip: String? = null,
+    val envelope: String? = null,
+    val caption: String? = null,
+    val paper: String? = null,
+    val height: Int? = null,
+    val table: String? = null,
+    val mood: String? = null,
+    val arrivals: ThankYouArrivals? = null,
 ) {
     /** The photo card's stock fields, as the server's design entry has them; it's in no collection. */
     fun stockDesign(): HolidayCardDesign =
-        HolidayCardDesign(id = design, caption = "Merry Christmas", paper = "#f7f0e2", height = 1056, table = "#1c2233", mood = "nostalgia")
+        HolidayCardDesign(
+            id = design,
+            caption = caption ?: "Merry Christmas",
+            paper = paper ?: "#f7f0e2",
+            height = height ?: 1056,
+            table = table ?: "#1c2233",
+            mood = mood ?: "nostalgia",
+        )
 }
 
 /** One shape a photo card's photo is cropped to: `portrait` 4:5, `square` 1:1, `landscape` 4:3. */
@@ -927,8 +988,8 @@ data class SentCard(
     /** A card that travels (the server's switch `card_travel`): its journey, towns, miles and the town it's in now. */
     val travel: SentCardTravel? = null,
 ) {
-    /** A thank-you card's name ("thank-you card"; cards-next Wave 5), from its [card]; null for a Christmas card. */
-    val name: String? get() = card?.name?.takeIf { card.isThankYou }
+    /** A thank-you card's or a photo card's name ("thank-you card", "photo card"), from its [card]; null for a Christmas card. */
+    val name: String? get() = card?.ownName
 }
 
 /** `POST /api/mailbox/cards/:id/email-again`: the card's email went this time. */
@@ -982,6 +1043,18 @@ data class SentCardFace(
     val envelope: String? = null,
 ) {
     val isThankYou: Boolean get() = kind == "thank_you"
+
+    /**
+     * What a card of a kind the server names is called ("thank-you card", "photo card", and any later kind's; year-round
+     * photo card, 2026-12-13); null for a Christmas card, which carries no `kind`.
+     */
+    val ownName: String? get() = name?.takeIf { kind != null && it.isNotBlank() }
+
+    /** The line printed under its picture, exactly as the server sent it, on any card; null: CHRISTMAS and the year. */
+    val ownStrip: String? get() = strip?.takeIf { it.isNotBlank() }
+
+    /** It comes in the cream envelope (`envelope: "cream"`). */
+    val cream: Boolean get() = envelope == "cream"
 }
 
 /**
