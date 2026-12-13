@@ -92,7 +92,7 @@ const { registerPgBossJobs } = moduleStub.exports;
       return work(name, options, fn);
     };
     await registerPgBossJobs(boss);
-    assert.equal(consumers.length, 22);
+    assert.equal(consumers.length, 23);
     const schedules = await boss.getSchedules();
     assert.equal(schedules.length, consumers.length);
     for (const name of consumers) {
