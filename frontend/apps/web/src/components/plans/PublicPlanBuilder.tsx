@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { stashPendingPlan } from './pendingPlan';
+import { stampEntryIntent } from '@/lib/entryIntent';
 
 interface OccasionPreset {
   label: string;
@@ -66,6 +67,7 @@ export default function PublicPlanBuilder() {
 
   const handleContinue = (e: FormEvent) => {
     e.preventDefault();
+    stampEntryIntent('plan');
     const finalTitle = title.trim() || preset.placeholder;
     const draftId = stashPendingPlan({
       title: finalTitle,

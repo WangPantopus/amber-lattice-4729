@@ -70,6 +70,7 @@ import { absoluteMediaUrl, getStoreDownloadCta, type StoreDownloadCta } from '@/
 import StoreLink from '@/components/public-share/StoreLink';
 import { clearPendingPlaces, stashPendingPlace } from './pendingPlace';
 import { authPageHref } from '@/lib/auth-utils';
+import { stampEntryIntent } from '@/lib/entryIntent';
 import { launchFeatures } from '@/lib/featureFlags';
 import PrivacyPromise from './PrivacyPromise';
 import AddressAutocomplete, { type SelectedAddress } from './AddressAutocomplete';
@@ -1368,6 +1369,7 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
   useEffect(() => {
     if (submitted && previewStatus && viewedPreview.current !== submitted) {
       viewedPreview.current = submitted;
+      stampEntryIntent('address');
       api.recordFunnelEvent('t0_preview_viewed', { status: previewStatus, layout: side });
     }
   }, [submitted, previewStatus, side]);

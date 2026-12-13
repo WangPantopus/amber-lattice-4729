@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import { stampEntryIntent } from '@/lib/entryIntent';
 
 function claimDestination(c: api.businesses.PublicBusinessSearchCandidate): string {
   if (c.already_claimed && c.claimed_username) return `/b/${encodeURIComponent(c.claimed_username)}`;
@@ -36,6 +37,9 @@ export default function BusinessLookupHero() {
     }, 320);
     return () => window.clearTimeout(id);
   }, [qInput, cityInput, stateInput]);
+
+  // Looked a business up (Growth G6.1): came in by the business door.
+  useEffect(() => { if (submitted) stampEntryIntent('business'); }, [submitted]);
 
   const search = useQuery({
     queryKey: ['public', 'businesses', 'find', submitted?.q || '', submitted?.city || '', submitted?.state || ''],

@@ -30,6 +30,7 @@ import { markLeavingAuthPage, useLeavingAuthPage } from '@/lib/auth-leaving';
 import { launchFeatures } from '@/lib/featureFlags';
 import { OAUTH_ATTEMPT_UNAVAILABLE_ERROR, beginOAuthAttempt } from '@/lib/oauth-attempt';
 import { rememberPendingSignIn } from '@/lib/pending-sign-in';
+import { stampEntryIntentFromPath } from '@/lib/entryIntent';
 import WithSearchParams, { type SearchParamsProps } from '@/components/auth/WithSearchParams';
 
 const PASSWORD_MIN_LENGTH = 12;
@@ -149,6 +150,7 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
       });
 
       bindPlaceArrival(redirectTo, response.user?.id);
+      stampEntryIntentFromPath(redirectTo);
       const token = response.accessToken || response.token;
       // From here the next page is on its way: keep the form busy until it shows (lib/auth-leaving).
       markLeavingAuthPage();

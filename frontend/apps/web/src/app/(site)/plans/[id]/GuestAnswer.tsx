@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import type { PublicPlan, PublicPlanBring, PublicPlanChipIn, PublicPlanDates, PublicPlanGift, PublicPlanGuestState } from '@/lib/publicShare';
 import { Icon, KindGlyph, kindColors } from '@/components/plans/planKind';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { stampEntryIntent } from '@/lib/entryIntent';
 
 // Plans for the holidays, H1: the plan's page for a guest without an account (docs/product/plans-holidays/
 // 06-screens.md, W1 to W3). W1 is the invitation and its form; W2 the wait after "I'm in" (for the host's yes, or for
@@ -870,6 +871,8 @@ function DatesForm(props: GuestAnswerProps & { dates: PublicPlanDates }) {
 // ── The page ─────────────────────────────────────────────────
 
 export default function GuestAnswer(props: GuestAnswerProps) {
+  // Came in by a plan's link (Growth G6.1): nothing asks this person for a home address unprompted.
+  useEffect(() => { stampEntryIntent('plan'); }, []);
   // Find a date: while the host picks, the times take the three answers' place.
   if (props.plan.answer?.dates) return <DatesForm {...props} dates={props.plan.answer.dates} />;
   return <GuestAnswerPage {...props} />;
