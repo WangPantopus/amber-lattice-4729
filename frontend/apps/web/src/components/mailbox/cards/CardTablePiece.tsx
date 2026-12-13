@@ -33,6 +33,7 @@ import { sendOneBackPath } from './sendOneBack';
 import { moveToNextCard, nextCards } from './cardRun';
 import { launchFeatures } from '@/lib/featureFlags';
 import type { SentHolidayCard } from '@pantopus/api';
+import { isEverydayPhotoCard } from './cardKind';
 import PassOnSheet, { type PassOnReady } from './PassOnSheet';
 import { arrivalLine, firstName, sendMessage, takeBackLine } from './SendCardFlow';
 import { holdForCard } from './cardNoticeHold';
@@ -357,7 +358,7 @@ export default function CardTablePiece({
       reply={reply}
       nextCard={nextCard}
       // A photo card (Wave 4.2) has no public page, share picture or share video.
-      onShare={replyPiece || card.front ? undefined : () => setSheet('share')}
+      onShare={replyPiece || card.front || isEverydayPhotoCard(card) ? undefined : () => setSheet('share')}
       onClose={onClose}
       overlay={(
         <>

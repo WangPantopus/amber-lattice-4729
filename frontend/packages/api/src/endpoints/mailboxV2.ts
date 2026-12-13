@@ -5,6 +5,7 @@
 
 import { get, post } from '../client';
 import { patch } from '../client';
+import type { CardKind } from './mailbox';
 import type { LocalOffersShelf } from './mailCampaigns';
 
 // ============ TYPES ============
@@ -163,7 +164,7 @@ export interface MailCard {
    * ("thank-you card"), what prints under its picture ("THANK YOU, 2026", the year it was sent) and its envelope
    * ('cream'). A Christmas card has none of them and is drawn exactly as before.
    */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   strip?: string;
   envelope?: 'cream';
@@ -236,7 +237,7 @@ export interface MailCardReply {
   card_id: string;
   design: string | null;
   /** A reply to a thank-you card (Wave 5). */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   number: number | null;
   caption: string | null;

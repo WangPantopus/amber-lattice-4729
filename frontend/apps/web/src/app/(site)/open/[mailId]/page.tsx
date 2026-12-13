@@ -7,7 +7,10 @@
 // Christmas card's link previews as the fixed sealed envelope, never the
 // card, whoever it's for and whoever sent it. A thank-you card (Wave 5) is
 // never sealed: its link previews as its design's own link picture, the one
-// its email shows, and says "thank-you card".
+// its email shows, and says "thank-you card". The year-round photo card
+// (`kind: 'photo'`) is never sealed either: its link previews as the stock
+// picture on the cream envelope (its email's picture, never the sender's
+// photo) and says what the server calls it.
 // ============================================================
 
 import { cache } from 'react';
@@ -54,7 +57,22 @@ function thanksMetadata(design: string | null): Metadata {
   };
 }
 
-type CardLink = { thanks: { design: string | null } | null };
+/** The year-round photo card's link: the server's name for it, and its email's picture (never the sender's photo). */
+function photoMetadata(name: string): Metadata {
+  const title = `A ${name} for you`;
+  const line = `Someone sent you a ${name} on Pantopus.`;
+  const image = '/holiday-cards/share/photo-card-link.jpg';
+  return {
+    metadataBase: new URL(APP_WEB_URL),
+    title,
+    description: line,
+    robots: { index: false, follow: false },
+    openGraph: { title, description: line, type: 'website', images: [{ url: image, width: 1200, height: 630, alt: `A ${name} on a cream envelope` }] },
+    twitter: { card: 'summary_large_image', title, description: line, images: [image] },
+  };
+}
+
+type CardLink = { thanks: { design: string | null } | null; photo: { name: string } | null };
 
 /**
  * Whether this link is a card's, and a thank-you card's (Wave 5) with its design. Only the server knows, and it tells
@@ -67,11 +85,15 @@ const cardLink = cache(async (mailId: string, token: string): Promise<CardLink |
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    type Card = { kind?: string; front?: { design?: string | null } | null };
+    type Card = { kind?: string; name?: string; front?: { design?: string | null } | null };
     const answer = await response.json() as { mail?: { card?: Card | null }; card?: Card | null };
     const card = answer.mail?.card || answer.card;
     if (!card) return null;
-    return { thanks: card.kind === 'thank_you' ? { design: card.front?.design ?? null } : null };
+    return {
+      thanks: card.kind === 'thank_you' ? { design: card.front?.design ?? null } : null,
+      // Its name is the server's; kept to letters, spaces and hyphens since it goes into the page's title.
+      photo: card.kind === 'photo' ? { name: /^[\p{L} -]{1,40}$/u.test(card.name ?? '') ? (card.name as string) : 'photo card' } : null,
+    };
   } catch {
     return null;
   }
@@ -86,7 +108,7 @@ export async function generateMetadata({ params, searchParams }: OpenLetterParam
   const { mailId } = await params;
   const { token } = await searchParams;
   const link = await cardLink(mailId, typeof token === 'string' ? token : '');
-  return !link ? LETTER : link.thanks ? thanksMetadata(link.thanks.design) : CARD;
+  return !link ? LETTER : link.thanks ? thanksMetadata(link.thanks.design) : link.photo ? photoMetadata(link.photo.name) : CARD;
 }
 
 export const viewport: Viewport = {
