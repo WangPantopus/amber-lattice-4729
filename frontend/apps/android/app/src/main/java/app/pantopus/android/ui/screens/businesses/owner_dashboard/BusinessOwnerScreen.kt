@@ -88,6 +88,9 @@ import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimEntries
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxScreen
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxSection
 import app.pantopus.android.ui.screens.businesses.insights.BusinessInsightsScreen
+import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersEntryViewModel
+import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
+import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponViewModel
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.FoundingOfferBanner
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.InsightTiles
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.OwnerActionQueuePills
@@ -149,11 +152,18 @@ fun BusinessOwnerScreen(
     onOpenCustomers: (() -> Unit)? = null,
     /** Wave F — Insights' "Monthly Statement" link to the Money hub's statement. */
     onOpenStatement: () -> Unit = {},
+    /** Wave E: "Mail & Offers" (the business's name goes along for the composer's ticket preview). */
+    onOpenMailOffers: (businessName: String) -> Unit = {},
     viewModel: BusinessOwnerViewModel = hiltViewModel(),
     momentOptions: OwnerMomentEntryViewModel = hiltViewModel(),
+    mailOffers: MailOffersEntryViewModel = hiltViewModel(),
+    couponScanner: ScanCouponViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    // Wave E: both ways in show only while `business_mail_campaigns` is on for this person.
+    val mailOffersOn by mailOffers.on.collectAsStateWithLifecycle()
+    var scanningCoupon by remember { mutableStateOf(false) }
     val storefronts by momentOptions.storefronts.collectAsStateWithLifecycle()
     // Saved, so returning from a customer conversation lands back in the inbox it was opened from.
     var mode by rememberSaveable { mutableStateOf(OwnerViewMode.Owner) }
@@ -172,8 +182,10 @@ fun BusinessOwnerScreen(
 
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
+        mailOffers.refresh()
         onPauseOrDispose { viewModel.pause() }
     }
+    if (scanningCoupon) ScanCouponSheet(viewModel = couponScanner, onDismiss = { scanningCoupon = false })
 
     Box(
         modifier =
@@ -284,6 +296,22 @@ fun BusinessOwnerScreen(
                                                     BusinessClaimEntries(onClaim = onClaim, onOpenFile = onOpenFile)
                                                 }
                                             },
+                                            mailOffersEntry = {
+                                                if (mailOffersOn && current.content.allows(MAIL_ADS_VIEW)) {
+                                                    OwnerSectionHeader(title = "Mail & offers")
+                                                    OwnerNavRow(
+                                                        icon = PantopusIcon.Mail,
+                                                        title = "Mail & Offers",
+                                                        subtitle = "Send coupons and postcards to verified homes nearby",
+                                                        testTagValue = "businessOwner.mailOffersRow",
+                                                        onOpen = { onOpenMailOffers(current.content.publicProfile.header.displayName) },
+                                                    )
+                                                }
+                                            },
+                                            onScanCoupon =
+                                                ({ scanningCoupon = true }).takeIf {
+                                                    mailOffersOn && MAIL_SCAN_PERMISSIONS.any(current.content::allows)
+                                                },
                                         )
                                     OwnerViewMode.Preview ->
                                         OwnerPreviewFrame(
@@ -384,6 +412,9 @@ internal fun OwnerEditFrame(
     onDismissFounding: () -> Unit = {},
     /** The claim banner and the business file row, above the sections (nothing while their switches are off). */
     claimEntries: @Composable () -> Unit = {},
+    /** Wave E: the "Mail & Offers" row and the header's Scan coupon (nothing while `business_mail_campaigns` is off). */
+    mailOffersEntry: @Composable () -> Unit = {},
+    onScanCoupon: (() -> Unit)? = null,
 ) {
     val profile = content.publicProfile
     // A null action hides its control: the dashboard offers only what this person's permissions allow.
@@ -395,6 +426,7 @@ internal fun OwnerEditFrame(
                 onOpenInsights = onOpenInsights?.takeIf { content.allows(BusinessPermission.INSIGHTS_VIEW) },
                 onOpenSettings = onOpenSettings.takeIf { content.allows(BusinessPermission.PROFILE_EDIT) },
                 roleLabel = "${BusinessRole.parse(content.access.roleBase).label.uppercase()} VIEW",
+                onScanCoupon = onScanCoupon,
             )
             OwnerLiveBar(isLive = content.isLive, editedMeta = content.editedMeta, onPreview = onPreview)
             Column(
@@ -435,6 +467,7 @@ internal fun OwnerEditFrame(
                         onOpenInboxSection = onOpenInboxSection,
                         onOpenCustomers = onOpenCustomers,
                         momentEntry = momentEntry,
+                        mailOffersEntry = mailOffersEntry,
                         onSubmitReply = onSubmitReply,
                         onClaimFounding = onClaimFounding,
                         onDismissFounding = onDismissFounding,
@@ -476,6 +509,7 @@ private fun OwnerSections(
     onOpenInboxSection: (BusinessInboxSection) -> Unit,
     onOpenCustomers: (() -> Unit)?,
     momentEntry: @Composable () -> Unit,
+    mailOffersEntry: @Composable () -> Unit,
     onSubmitReply: (String, String) -> Unit,
     onClaimFounding: () -> Unit,
     onDismissFounding: () -> Unit,
@@ -681,6 +715,8 @@ private fun OwnerSections(
             onOpen = onOpenCustomers,
         )
     }
+
+    mailOffersEntry()
 
     // Wave A: the Money hub when `GET /money` says this person may see the business's money and one of its switches is
     // on (the web's rule). It holds the invoices, so the Invoices row shows only while the hub doesn't (every switch
@@ -1225,3 +1261,7 @@ private fun OwnerMessageLayout(
         )
     }
 }
+
+/** Wave E: who sees "Mail & Offers" (`ads.view`) and who may scan a coupon at the counter. */
+private const val MAIL_ADS_VIEW = "ads.view"
+private val MAIL_SCAN_PERMISSIONS = listOf("ads.view", "finance.view", "inbox.reply")
