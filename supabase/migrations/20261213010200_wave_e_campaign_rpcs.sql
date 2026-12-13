@@ -205,12 +205,6 @@ BEGIN
       v_reason := 'BUDGET_EXHAUSTED';
     ELSE
       v_verified := true; v_billed := true; v_price := c.price_per_read_cents;
-      INSERT INTO public."CampaignLedgerEntry" (campaign_id, entry_type, amount_cents, direction, delivery_id,
-        idempotency_key, metadata)
-      VALUES (c.id, 'read_reserved', v_price, 'debit', d.id, 'read_reserved:' || d.id,
-        jsonb_build_object('shard_idx', v_shard, 'session_id', s.id, 'user_id', p_user_id, 'home_id', d.home_id,
-          'verified_dwell_ms', v_dwell, 'risk_score', v_risk));
-
       -- Tier E3: one pending reward per home per campaign, held 48 hours. ON CONFLICT covers both unique rules (the
       -- home's, and the legacy one per user and offer): whoever loses that race still read a billed, verified read.
       IF p_earn_eligible IS TRUE AND c.earn_enabled AND c.resident_reward_cents > 0 AND c.offer_id IS NOT NULL THEN
@@ -224,6 +218,12 @@ BEGIN
         RETURNING id INTO v_earn_id;
         IF v_earn_id IS NULL THEN v_earn_status := NULL; END IF;
       END IF;
+
+      INSERT INTO public."CampaignLedgerEntry" (campaign_id, entry_type, amount_cents, direction, delivery_id,
+        earn_transaction_id, idempotency_key, metadata)
+      VALUES (c.id, 'read_reserved', v_price, 'debit', d.id, v_earn_id, 'read_reserved:' || d.id,
+        jsonb_build_object('shard_idx', v_shard, 'session_id', s.id, 'user_id', p_user_id, 'home_id', d.home_id,
+          'verified_dwell_ms', v_dwell, 'risk_score', v_risk));
     END IF;
   END IF;
 
@@ -312,7 +312,7 @@ END $$;
 
 -- ── 4. Coupon: hold for a checkout ──────────────────────────────────────────
 -- A clipped (or legacy 'pending') coupon, or one whose earlier hold ran out, is held for p_hold_minutes (1 to 60) and
--- bound to the PaymentIntent. The same PaymentIntent asking again keeps its hold and its deadline.
+-- bound to the PaymentIntent. p_user_id is whoever clipped it or a verified member of the coupon's home. The same PaymentIntent asking again keeps its hold and its deadline.
 CREATE OR REPLACE FUNCTION public.reserve_offer_redemption(
   p_redemption_id uuid, p_user_id uuid, p_payment_intent_id text, p_hold_minutes integer DEFAULT 10)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
@@ -322,8 +322,14 @@ DECLARE
   v_now timestamptz := clock_timestamp();
   v_until timestamptz := clock_timestamp() + make_interval(mins => LEAST(GREATEST(coalesce(p_hold_minutes, 10), 1), 60));
 BEGIN
-  SELECT * INTO r FROM public."OfferRedemption" WHERE id = p_redemption_id AND user_id = p_user_id FOR UPDATE;
+  SELECT * INTO r FROM public."OfferRedemption" WHERE id = p_redemption_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('success', false, 'error', 'REDEMPTION_NOT_FOUND'); END IF;
+  -- A home has one coupon per campaign, so whoever clipped it and every verified member of that home may use it.
+  IF r.user_id IS DISTINCT FROM p_user_id AND NOT (r.home_id IS NOT NULL AND EXISTS (
+      SELECT FROM public."HomeOccupancy" ho WHERE ho.home_id = r.home_id AND ho.user_id = p_user_id
+        AND ho.is_active = true AND ho.verification_status = 'verified')) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'NOT_YOURS');
+  END IF;
 
   IF r.status = 'redeemed' THEN
     RETURN jsonb_build_object('success', false, 'error', 'ALREADY_REDEEMED', 'redeemed_at', r.redeemed_at);
