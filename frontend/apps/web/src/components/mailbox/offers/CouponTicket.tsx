@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import type { ReactNode } from 'react';
-import { BadgeCheck, Clock } from 'lucide-react';
+import { BadgeCheck, Clock, Star } from 'lucide-react';
 
 /** "BO" for "Brass Owl Bakery". */
 export function businessInitials(name: string | null | undefined): string {
@@ -48,6 +48,20 @@ export interface CouponTicketProps {
   trustText?: string;
   /** The opened coupon is larger than the composer's preview. */
   size?: 'full' | 'preview';
+  /** The campaign's photo (16:9), across the top of the ticket. */
+  heroUrl?: string | null;
+  /** The page's stars, once it has a review. */
+  rating?: { value: number; count: number } | null;
+}
+
+/** "4.8 (126)" beside a star: the business page's own average. */
+export function RatingText({ rating, className = '' }: { rating: { value: number; count: number }; className?: string }) {
+  return (
+    <span className={`inline-flex flex-shrink-0 items-center gap-0.5 tabular-nums ${className}`} aria-label={`${rating.value.toFixed(1)} stars from ${rating.count} ${rating.count === 1 ? 'review' : 'reviews'}`}>
+      <Star className="h-3 w-3 fill-current" aria-hidden="true" />
+      <span aria-hidden="true">{rating.value.toFixed(1)}{rating.count ? ` (${rating.count})` : ''}</span>
+    </span>
+  );
 }
 
 /**
@@ -55,7 +69,7 @@ export interface CouponTicketProps {
  * perforation with a punched notch at each end. Its colours are the coupon's own in light and dark.
  */
 export default function CouponTicket({
-  business, discountLabel, subline, meta, daysLeft, terms, stub, ribbon, trustText, size = 'full',
+  business, discountLabel, subline, meta, daysLeft, terms, stub, ribbon, trustText, size = 'full', heroUrl, rating,
 }: CouponTicketProps) {
   const full = size === 'full';
   const urgent = typeof daysLeft === 'number' && daysLeft <= 3;
@@ -73,6 +87,7 @@ export default function CouponTicket({
           {ribbon.text}
         </div>
       ) : null}
+      {heroUrl ? <img src={heroUrl} alt="" className={`block w-full object-cover ${full ? 'aspect-[16/7]' : 'aspect-[16/6]'}`} data-testid="coupon-photo" /> : null}
       <div className={`relative grid ${full ? 'grid-cols-[1fr_128px]' : 'grid-cols-[1fr_104px]'}`}>
         <div className={`relative flex min-w-0 flex-col border-r-[1.5px] border-dashed border-[#f59e0b] ${full ? 'p-4 pb-[18px]' : 'p-3.5'}`}>
           <div className="mb-3 flex items-center gap-1.5">
@@ -98,7 +113,10 @@ export default function CouponTicket({
           <div className="mb-3 flex items-center gap-2.5">
             <BusinessMark name={business.name} logoUrl={business.logo_url} initials={business.initials} size={full ? 38 : 34} />
             <div className="min-w-0">
-              <div className="truncate text-[13px] font-bold text-[#111827]">{business.name}</div>
+              <div className="flex items-center gap-1.5 text-[13px] font-bold text-[#111827]">
+                <span className="truncate">{business.name}</span>
+                {rating ? <RatingText rating={rating} className="text-[11px] font-semibold text-[#92400e]" /> : null}
+              </div>
               {meta ? <div className="truncate text-[11px] text-[#78350f]">{meta}</div> : null}
             </div>
           </div>

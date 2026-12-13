@@ -3,16 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { mailCampaigns, type HomeMailPreferences, type HomeMailPreferencesPatch } from '@pantopus/api';
+
+type CategoryOption = mailCampaigns.HomeOfferCategoryOption;
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { mailboxKeys } from '@/lib/mailbox-queries';
 import { BusinessMark } from './CouponTicket';
-
-/** The kinds of business a household can keep its offers to. The values are the business categories' own words. */
-const CATEGORIES = [
-  'Restaurant', 'Cafe', 'Bakery', 'Grocery', 'Retail', 'Salon', 'Fitness', 'Home services', 'Auto', 'Health', 'Pets', 'Entertainment',
-];
 
 interface Props {
   open: boolean;
@@ -31,6 +28,8 @@ export default function OfferSettingsSheet({ open, onClose, homes, initialHomeId
   const queryClient = useQueryClient();
   const [homeId, setHomeId] = useState<string | null>(initialHomeId || homes[0]?.home_id || null);
   const [prefs, setPrefs] = useState<HomeMailPreferences | null>(null);
+  // The kinds of business to choose from are the server's own list (the business map's groups).
+  const [options, setOptions] = useState<CategoryOption[]>([]);
   const [canEdit, setCanEdit] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -52,6 +51,7 @@ export default function OfferSettingsSheet({ open, onClose, homes, initialHomeId
       .then((answer) => {
         if (cancelled) return;
         setPrefs(answer.preferences);
+        setOptions(answer.category_options ?? []);
         setWeekly(answer.preferences.max_offers_per_week);
         setCanEdit(answer.can_edit);
       })
@@ -67,6 +67,7 @@ export default function OfferSettingsSheet({ open, onClose, homes, initialHomeId
       const answer = await mailCampaigns.updateHomeMailPreferences(homeId, changes);
       if (loadedFor.current !== homeId) return;
       setPrefs(answer.preferences);
+      if (answer.category_options) setOptions(answer.category_options);
       setWeekly(answer.preferences.max_offers_per_week);
       // The shelf is part of the Home drawer's list: read it again.
       void queryClient.invalidateQueries({ queryKey: [...mailboxKeys.all, 'drawer', 'home'] });
@@ -81,8 +82,7 @@ export default function OfferSettingsSheet({ open, onClose, homes, initialHomeId
 
   const off = prefs ? !prefs.allow_local_offers : false;
   const chosen = new Set(prefs?.preferred_categories ?? []);
-  // A category the household chose elsewhere stays listed so it can be taken off.
-  const categories = [...CATEGORIES, ...(prefs?.preferred_categories ?? []).filter((c) => !CATEGORIES.includes(c))];
+  const known = new Set<string>(options.map((option) => option.key));
 
   return (
     <BottomSheet open={open} onClose={onClose} title="Household offer settings" subhead="For everyone at this home. Offers are never mixed with bills or personal mail.">
@@ -157,29 +157,33 @@ export default function OfferSettingsSheet({ open, onClose, homes, initialHomeId
               <div className="flex justify-between text-[11px] text-app-text-secondary"><span>0</span><span>5</span><span>10</span></div>
             </div>
 
-            <div className={off ? 'opacity-50' : ''}>
-              <p className="text-sm font-semibold text-app-text">Kinds of business</p>
-              <p className="text-xs text-app-text-secondary">{chosen.size ? 'Only the kinds you chose.' : 'Any kind. Choose some to narrow it.'}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {categories.map((category) => {
-                  const on = chosen.has(category);
-                  return (
-                    <button
-                      key={category}
-                      type="button"
-                      aria-pressed={on}
-                      disabled={!canEdit || off || saving}
-                      onClick={() => void save({ preferred_categories: on ? [...chosen].filter((c) => c !== category) : [...chosen, category] })}
-                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:cursor-not-allowed ${on
-                        ? 'border-primary-600 bg-primary-600 text-white'
-                        : 'border-app-border bg-app-surface text-app-text-strong hover:bg-app-hover'}`}
-                    >
-                      {category}
-                    </button>
-                  );
-                })}
+            {options.length > 0 ? (
+              <div className={off ? 'opacity-50' : ''} data-testid="offer-categories">
+                <p className="text-sm font-semibold text-app-text">Kinds of business</p>
+                <p className="text-xs text-app-text-secondary">{chosen.size ? 'Only the kinds you chose.' : 'Any kind. Choose some to narrow it.'}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {options.map((option) => {
+                    const on = chosen.has(option.key);
+                    // Only listed keys are sent: an older free-text choice is dropped by the first change.
+                    const kept = [...chosen].filter((key) => known.has(key));
+                    return (
+                      <button
+                        key={option.key}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={!canEdit || off || saving}
+                        onClick={() => void save({ preferred_categories: on ? kept.filter((key) => key !== option.key) : [...kept, option.key] })}
+                        className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:cursor-not-allowed ${on
+                          ? 'border-primary-600 bg-primary-600 text-white'
+                          : 'border-app-border bg-app-surface text-app-text-strong hover:bg-app-hover'}`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : null}
 
             <div>
               <p className="text-sm font-semibold text-app-text">Stopped businesses</p>

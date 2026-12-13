@@ -19,7 +19,7 @@ import { webFeatureFlags } from "@/lib/featureFlags";
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
-type Search = { start?: string; end?: string; tz?: string; duration?: string };
+type Search = { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string };
 
 function hostName(
   title: string | null | undefined,
@@ -134,6 +134,7 @@ export default async function ConfirmPage({
       endAt={sp.end ?? null}
       initialTz={sp.tz ?? page.timezone ?? ""}
       durationMin={Number.isFinite(duration) && duration > 0 ? duration : null}
+      coupon={sp.coupon && sp.offer ? { redemptionId: sp.coupon, deliveryId: sp.offer } : null}
     />
   );
 }

@@ -34,6 +34,15 @@ export function pieceKind(item: Pick<MailItemV2, 'kind' | 'mail_object_type' | '
   return item.mail_type === 'bill' ? 'bill' : item.mail_type === 'notice' ? 'notice' : 'letter';
 }
 
+/**
+ * Where a piece opens. A coupon saved to the Vault (Wave E) opens the live coupon, with its QR and its order button;
+ * its saved copy is one tap from there. Everything else opens as its letter, in `drawer` (its own unless given).
+ */
+export function mailItemHref(item: Pick<MailItemV2, 'id' | 'drawer' | 'local_offer'>, drawer: string = item.drawer): string {
+  if (item.local_offer?.kind === 'coupon') return `/app/mailbox/home/offers/${item.local_offer.delivery_id}?saved=${item.id}`;
+  return `/app/mailbox/${drawer}/${item.id}`;
+}
+
 /** What you hold when you open it: "envelope" for letters, bills and notices, else the piece itself. */
 export function pieceOutside(kind: PieceKind): string {
   return kind === 'postcard' || kind === 'booklet' || kind === 'parcel' || kind === 'bundle' ? kind : 'envelope';
@@ -86,7 +95,7 @@ export function pieceSentence(item: MailItemV2, opened: boolean): string {
     // Write back (mail-cards-experience Part 3): a reply to your card (a thank-you card's, Wave 5, in its words).
     return `${(item.sender_display || 'Someone').trim().split(/\s+/)[0]} wrote back to your ${cardKindName(item.card_reply)}${opened ? ', opened' : ''}`;
   }
-  const what = item.special_delivery ? `Special delivery ${KIND_WORDS[kind].toLowerCase()}` : KIND_WORDS[kind];
+  const what = item.local_offer?.label || (item.special_delivery ? `Special delivery ${KIND_WORDS[kind].toLowerCase()}` : KIND_WORDS[kind]);
   const from = item.sender_display || 'an unknown sender';
   // Pantopus's own mail is already "from Pantopus": no trust words after it.
   const trust = item.from_pantopus ? '' : `, ${pieceTrust(item).label.toLowerCase()}`;

@@ -94,6 +94,13 @@ export default function PublicSlotPicker({
     return { notifyVia: linked ? ("app" as const) : ("email" as const) };
   };
 
+  // Opened from a mail coupon's "Order" (Wave E); read after mount, the server renders this page without it.
+  const [hasCoupon, setHasCoupon] = useState(false);
+  useEffect(() => {
+    const here = new URLSearchParams(window.location.search);
+    setHasCoupon(Boolean(here.get("coupon") && here.get("offer")));
+  }, []);
+
   const handlePick = (slot: BookingSlot) => {
     setPicked(slot.start);
     // Hand off to W6 (confirm). The route 404s until W6 merges — expected
@@ -104,6 +111,12 @@ export default function PublicSlotPicker({
       tz,
       duration: String(eventType.default_duration),
     });
+    // Opened from a mail coupon (Wave E): the coupon goes on to the checkout.
+    const here = new URLSearchParams(window.location.search);
+    for (const key of ["coupon", "offer"]) {
+      const value = here.get(key);
+      if (value) params.set(key, value);
+    }
     router.push(
       `${buildBookingEventPath(slug, eventTypeSlug)}/confirm?${params.toString()}`,
     );
@@ -111,6 +124,11 @@ export default function PublicSlotPicker({
 
   return (
     <div className="space-y-3">
+      {hasCoupon ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" role="status" data-testid="booking-coupon-hint">
+          Pick a time. Your coupon is taken off before you pay.
+        </p>
+      ) : null}
       {/* Event-type summary */}
       <div className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 shadow-sm">
         <span
