@@ -166,7 +166,7 @@ export function middleware(req: NextRequest) {
   // Requests next.config.js rewrites to the API carry the edge secret, so the API trusts
   // the visitor's address that Vercel wrote into X-Forwarded-For instead of treating every
   // web visitor as Vercel's address (backend/middleware/edgeClientIp.js).
-  if (pathname.startsWith('/api/') || pathname.startsWith('/socket.io')) {
+  if (pathname.startsWith('/api/')) {
     const edgeSecret = process.env.EDGE_PROXY_SECRET;
     if (!edgeSecret) return NextResponse.next();
     const headers = new Headers(req.headers);
@@ -292,6 +292,7 @@ export const config = {
   matcher: [
     '/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)',
     '/api/:path*',
-    '/socket.io/:path*',
+    // Not /socket.io: an open signed-in tab polls it about 20 times a minute (Vercel doesn't pass WebSockets on) and
+    // every run of this file is billed. The API's Socket.IO answers before Express, so it never reads the edge secret.
   ],
 };
