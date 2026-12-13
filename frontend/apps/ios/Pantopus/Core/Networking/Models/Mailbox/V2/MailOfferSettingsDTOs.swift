@@ -51,16 +51,29 @@ public struct HomeMailPreferencesResponse: Decodable, Sendable, Hashable {
     public let preferences: HomeMailPreferencesDTO
     /// The Home's owner or an admin; others read only.
     public let canEdit: Bool
+    /// The fixed list `preferred_categories` is chosen from, in the order to show it; empty from an older server.
+    public let categoryOptions: [CategoryOption]
+
+    public struct CategoryOption: Decodable, Sendable, Hashable, Identifiable {
+        public let key: String
+        public let label: String
+
+        public var id: String {
+            key
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case preferences
         case canEdit = "can_edit"
+        case categoryOptions = "category_options"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         preferences = try c.decode(HomeMailPreferencesDTO.self, forKey: .preferences)
         canEdit = try (c.decodeIfPresent(Bool.self, forKey: .canEdit)) ?? false
+        categoryOptions = (try? c.decodeIfPresent([CategoryOption].self, forKey: .categoryOptions)) ?? []
     }
 }
 
@@ -69,17 +82,25 @@ public struct HomeMailPreferencesPatch: Encodable, Sendable {
     public var allowLocalOffers: Bool?
     public var maxOffersPerWeek: Int?
     public var blockedBusinessIds: [String]?
+    public var preferredCategories: [String]?
 
     private enum CodingKeys: String, CodingKey {
+        case preferredCategories = "preferred_categories"
         case allowLocalOffers = "allow_local_offers"
         case maxOffersPerWeek = "max_offers_per_week"
         case blockedBusinessIds = "blocked_business_ids"
     }
 
-    public init(allowLocalOffers: Bool? = nil, maxOffersPerWeek: Int? = nil, blockedBusinessIds: [String]? = nil) {
+    public init(
+        allowLocalOffers: Bool? = nil,
+        maxOffersPerWeek: Int? = nil,
+        blockedBusinessIds: [String]? = nil,
+        preferredCategories: [String]? = nil
+    ) {
         self.allowLocalOffers = allowLocalOffers
         self.maxOffersPerWeek = maxOffersPerWeek
         self.blockedBusinessIds = blockedBusinessIds
+        self.preferredCategories = preferredCategories
     }
 }
 
@@ -256,5 +277,31 @@ public struct MailEarnPreference: Codable, Sendable, Hashable {
 
     public init(optedIn: Bool) {
         self.optedIn = optedIn
+    }
+}
+
+/// `POST /api/mailbox/v2/offers/:deliveryId/preview` body: the price the coupon would come off.
+public struct OfferPreviewRequest: Encodable, Sendable {
+    public let subtotalCents: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case subtotalCents = "subtotal_cents"
+    }
+
+    public init(subtotalCents: Int) {
+        self.subtotalCents = subtotalCents
+    }
+}
+
+/// What the home's clipped coupon takes off a price, for a checkout with no quote of its own (a booking).
+public struct OfferPreviewResponse: Decodable, Sendable, Hashable {
+    public let label: String
+    public let discountText: String
+    public let netText: String
+
+    private enum CodingKeys: String, CodingKey {
+        case label
+        case discountText = "discount_text"
+        case netText = "net_text"
     }
 }

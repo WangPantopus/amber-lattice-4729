@@ -260,7 +260,7 @@ final class InviteeReviewConfirmViewModel {
         // Already made, and only waiting to be paid for.
         if let unpaidToken { return await pay(manageToken: unpaidToken) }
         state = .confirming
-        let request = PublicBookingCreateRequest(
+        var request = PublicBookingCreateRequest(
             startAt: bookingStart,
             name: draft.fullName,
             email: draft.email,
@@ -270,6 +270,8 @@ final class InviteeReviewConfirmViewModel {
             answers: draft.answersJSON(event.questions ?? []),
             address: event.addressNeeded == true ? draft.address : nil
         )
+        // A local offer's coupon opened this booking (Wave E): it comes off the price at payment.
+        request.offerRedemptionId = BookingCoupon.shared.coupon(pageSlug: slug, eventTypeSlug: eventTypeSlug)?.redemptionId
         do {
             let response: PublicBookingCreateResponse = try await client.request(
                 SchedulingPublicEndpoints.createBooking(

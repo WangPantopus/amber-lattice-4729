@@ -551,7 +551,8 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// card" (experience plan Part 4).
     public func openMail(_ mailId: String) {
         // A coupon saved from a local offer opens the offer itself (its QR, its live state), not its filed copy.
-        if let saved = loadedMail.first(where: { $0.id == mailId }), let deliveryId = saved.campaignDeliveryId {
+        if let saved = loadedMail.first(where: { $0.id == mailId }),
+           let deliveryId = saved.localOffer?.deliveryId ?? saved.campaignDeliveryId {
             openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: saved.item.recipientHomeId, savedMailId: mailId)
             return
         }

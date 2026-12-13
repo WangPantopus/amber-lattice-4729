@@ -189,7 +189,8 @@ struct MailCampaignsView: View {
     }
 
     private func open(_ campaign: MailCampaignDTO) {
-        // A draft opens in the composer again; so does one whose payment was started and never finished.
+        // A draft opens in the composer again; so does one whose payment was started and never finished. The composer
+        // reads the campaign itself and fills every field from it.
         if campaign.status == "draft" || campaign.status == "funding_pending", canManage {
             openComposer(draft: campaign)
         } else {

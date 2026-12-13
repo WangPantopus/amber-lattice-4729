@@ -69,7 +69,7 @@ final class OfferCheckoutViewModel {
     func load() async {
         guard phase == .checking else { return }
         let closed = "\(request.business.name) isn't taking payments on Pantopus right now. Show the QR in store instead."
-        guard let username = request.business.username, !username.isEmpty else {
+        guard let username = request.counterUsername, !username.isEmpty else {
             phase = .unavailable(message: closed)
             return
         }

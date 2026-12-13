@@ -63,10 +63,16 @@ public struct LocalOfferBusinessDTO: Decodable, Sendable, Hashable {
     public let logoUrl: String?
     public let initials: String?
     public let verified: Bool
+    /// What the verification is; nil for a business Pantopus has not verified (or an older server).
+    public let verification: LocalOfferVerificationDTO?
+    /// The page's average stars; nil until it has a review.
+    public let rating: Double?
+    public let reviewCount: Int
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, username, initials, verified
+        case id, name, username, initials, verified, verification, rating
         case logoUrl = "logo_url"
+        case reviewCount = "review_count"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -77,15 +83,9 @@ public struct LocalOfferBusinessDTO: Decodable, Sendable, Hashable {
         logoUrl = try c.decodeIfPresent(String.self, forKey: .logoUrl)
         initials = try c.decodeIfPresent(String.self, forKey: .initials)
         verified = try (c.decodeIfPresent(Bool.self, forKey: .verified)) ?? false
-    }
-
-    public init(id: String, name: String, username: String? = nil, logoUrl: String? = nil, initials: String? = nil, verified: Bool = true) {
-        self.id = id
-        self.name = name
-        self.username = username
-        self.logoUrl = logoUrl
-        self.initials = initials
-        self.verified = verified
+        verification = try? c.decodeIfPresent(LocalOfferVerificationDTO.self, forKey: .verification)
+        rating = try? c.decodeIfPresent(Double.self, forKey: .rating)
+        reviewCount = (try? c.decodeIfPresent(Int.self, forKey: .reviewCount)) ?? 0
     }
 
     /// Two letters for the monogram: the server's, else from the name.
@@ -115,13 +115,20 @@ public struct LocalOfferItemDTO: Decodable, Sendable, Hashable, Identifiable {
     public let offerPill: String?
     public let distanceMiles: Double?
     public let clipped: Bool
+    public let heroImageUrl: String?
+    /// "Open · closes 6 PM"; nil when the location lists no hours.
+    public let hours: LocalOfferHoursDTO?
+    /// Whether a verified read of this piece can still pay this reader, and how much (tier E3). Nil from an older
+    /// server: then no reward is promised.
+    public let earn: LocalOfferEarnDTO?
 
     public var id: String {
         deliveryId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, format, status, unread, business, headline, subline, clipped
+        case kind, format, status, unread, business, headline, subline, clipped, hours, earn
+        case heroImageUrl = "hero_image_url"
         case deliveryId = "delivery_id"
         case campaignId = "campaign_id"
         case homeId = "home_id"
@@ -148,6 +155,121 @@ public struct LocalOfferItemDTO: Decodable, Sendable, Hashable, Identifiable {
         offerPill = try c.decodeIfPresent(String.self, forKey: .offerPill)
         distanceMiles = try c.decodeIfPresent(Double.self, forKey: .distanceMiles)
         clipped = try (c.decodeIfPresent(Bool.self, forKey: .clipped)) ?? false
+        heroImageUrl = try? c.decodeIfPresent(String.self, forKey: .heroImageUrl)
+        hours = try? c.decodeIfPresent(LocalOfferHoursDTO.self, forKey: .hours)
+        earn = try? c.decodeIfPresent(LocalOfferEarnDTO.self, forKey: .earn)
+    }
+}
+
+/// What a business's verification is, in the server's words.
+public struct LocalOfferVerificationDTO: Decodable, Sendable, Hashable {
+    /// "Verified business".
+    public let label: String
+    /// The ticket's one line: "Verified business · State license on file", or the label alone.
+    public let text: String
+}
+
+/// Where the campaign's business location is, as its public page shows it.
+public struct LocalOfferPlaceDTO: Decodable, Sendable, Hashable {
+    public let label: String?
+    /// Street address; nil for a home-based business that keeps its address private.
+    public let address: String?
+    public let city: String?
+    public let state: String?
+    public let zipcode: String?
+    public let latitude: Double?
+    public let longitude: Double?
+    /// True when the point is only near the business: Directions go by name, never by the point.
+    public let approximate: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case label, address, city, state, zipcode, latitude, longitude, approximate
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
+        address = try? c.decodeIfPresent(String.self, forKey: .address)
+        city = try? c.decodeIfPresent(String.self, forKey: .city)
+        state = try? c.decodeIfPresent(String.self, forKey: .state)
+        zipcode = try? c.decodeIfPresent(String.self, forKey: .zipcode)
+        latitude = try? c.decodeIfPresent(Double.self, forKey: .latitude)
+        longitude = try? c.decodeIfPresent(Double.self, forKey: .longitude)
+        // Unsaid is treated as approximate: a point is used for Directions only when the server says it is exact.
+        approximate = (try? c.decodeIfPresent(Bool.self, forKey: .approximate)) ?? true
+    }
+
+    /// "12 Juniper St, Junipertown, NV 89995"; nil when nothing is public.
+    public var addressLine: String? {
+        let region = [state, zipcode].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        let parts = [address, city, region].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}
+
+/// From the location's weekly hours.
+public struct LocalOfferHoursDTO: Decodable, Sendable, Hashable {
+    public let openNow: Bool?
+    public let openLine: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case openNow = "open_now"
+        case openLine = "open_line"
+    }
+}
+
+/// Whether a verified read can still pay this reader (tier E3).
+public struct LocalOfferEarnDTO: Decodable, Sendable, Hashable {
+    public let eligible: Bool
+    public let rewardCents: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case eligible
+        case rewardCents = "reward_cents"
+    }
+}
+
+/// What "Order on Pantopus" opens: the counter (`business_page`), or a service booked and paid online
+/// (`catalog_item`, `event_type`).
+public struct LocalOfferOrderTargetDTO: Decodable, Sendable, Hashable {
+    public let kind: String?
+    public let id: String?
+    public let label: String?
+    /// The web address of the checkout, for a target the app has no checkout of its own for.
+    public let url: String?
+    /// The counter's business username.
+    public let username: String?
+    public let available: Bool?
+    public let priceCents: Int?
+    public let booking: Booking?
+
+    public struct Booking: Decodable, Sendable, Hashable {
+        public let pageSlug: String
+        public let eventTypeSlug: String
+        public let priceCents: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case pageSlug = "page_slug"
+            case eventTypeSlug = "event_type_slug"
+            case priceCents = "price_cents"
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, id, label, url, username, available, booking
+        case priceCents = "price_cents"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try? c.decodeIfPresent(String.self, forKey: .kind)
+        id = try? c.decodeIfPresent(String.self, forKey: .id)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
+        url = try? c.decodeIfPresent(String.self, forKey: .url)
+        username = try? c.decodeIfPresent(String.self, forKey: .username)
+        available = try? c.decodeIfPresent(Bool.self, forKey: .available)
+        priceCents = try? c.decodeIfPresent(Int.self, forKey: .priceCents)
+        booking = try? c.decodeIfPresent(Booking.self, forKey: .booking)
     }
 }
 
@@ -169,12 +291,7 @@ public struct LocalOfferCreativeDTO: Decodable, Sendable, Hashable {
     public let minPurchaseCents: Int
     /// `order`, `qr` or `both`; nil for a piece with no coupon.
     public let redemptionMode: String?
-    public let orderTarget: OrderTarget?
-
-    public struct OrderTarget: Decodable, Sendable, Hashable {
-        public let kind: String?
-        public let id: String?
-    }
+    public let orderTarget: LocalOfferOrderTargetDTO?
 
     private enum CodingKeys: String, CodingKey {
         case format, headline, subline, body
@@ -203,7 +320,7 @@ public struct LocalOfferCreativeDTO: Decodable, Sendable, Hashable {
         discountType = try c.decodeIfPresent(String.self, forKey: .discountType)
         minPurchaseCents = try (c.decodeIfPresent(Int.self, forKey: .minPurchaseCents)) ?? 0
         redemptionMode = try c.decodeIfPresent(String.self, forKey: .redemptionMode)
-        orderTarget = try c.decodeIfPresent(OrderTarget.self, forKey: .orderTarget)
+        orderTarget = try? c.decodeIfPresent(LocalOfferOrderTargetDTO.self, forKey: .orderTarget)
     }
 
     public var isCoupon: Bool {
@@ -261,13 +378,22 @@ public struct LocalOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     public let business: LocalOfferBusinessDTO
     public let creative: LocalOfferCreativeDTO
     public let redemption: LocalOfferRedemptionDTO?
+    /// The Home it came to; nil for a note addressed to the person.
+    public let homeId: String?
+    /// Where the business is, as its public page shows it; nil when it has no published location.
+    public let place: LocalOfferPlaceDTO?
+    /// From that Home to the business; nil for a note.
+    public let distanceMiles: Double?
+    public let hours: LocalOfferHoursDTO?
 
     public var id: String {
         deliveryId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, business, creative, redemption
+        case status, business, creative, redemption, place, hours
+        case homeId = "home_id"
+        case distanceMiles = "distance_miles"
         case deliveryId = "delivery_id"
         case campaignId = "campaign_id"
         case expiresAt = "expires_at"
@@ -290,6 +416,10 @@ public struct LocalOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         business = try c.decode(LocalOfferBusinessDTO.self, forKey: .business)
         creative = try c.decode(LocalOfferCreativeDTO.self, forKey: .creative)
         redemption = try c.decodeIfPresent(LocalOfferRedemptionDTO.self, forKey: .redemption)
+        homeId = try? c.decodeIfPresent(String.self, forKey: .homeId)
+        place = try? c.decodeIfPresent(LocalOfferPlaceDTO.self, forKey: .place)
+        distanceMiles = try? c.decodeIfPresent(Double.self, forKey: .distanceMiles)
+        hours = try? c.decodeIfPresent(LocalOfferHoursDTO.self, forKey: .hours)
     }
 
     public var isExpired: Bool {
@@ -304,4 +434,17 @@ public struct LocalOfferDTO: Decodable, Sendable, Hashable, Identifiable {
 /// `GET /api/mailbox/v2/offers/:deliveryId` → `{ offer }`.
 public struct LocalOfferResponse: Decodable, Sendable, Hashable {
     public let offer: LocalOfferDTO
+}
+
+/// A coupon saved to the Vault, or the receipt of an order paid with one (`local_offer` on a mailbox row): the row is
+/// called `label` ("Coupon", "Receipt") and `deliveryId` opens the live offer.
+public struct MailLocalOfferRef: Decodable, Sendable, Hashable {
+    public let kind: String
+    public let label: String
+    public let deliveryId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, label
+        case deliveryId = "delivery_id"
+    }
 }

@@ -57,9 +57,14 @@ struct LocalOfferDetailView: View {
         }
         .onChange(of: showsSettings) { _, _ in syncForeground() }
         .onChange(of: viewModel.checkout) { _, _ in syncForeground() }
+        .onChange(of: viewModel.booking) { _, _ in syncForeground() }
         .onChange(of: viewModel.closed) { _, closed in if closed { dismiss() } }
         .sheet(item: $viewModel.checkout) { request in
             OfferCheckoutSheet(request: request) { Task { await viewModel.reread() } }
+        }
+        .sheet(item: $viewModel.booking) { start in
+            // The business's own booking flow; the coupon rides along (`BookingCoupon`) and comes off at payment.
+            ServiceBookingFlow(start: start) { viewModel.bookingClosed() }
         }
         .sheet(isPresented: $showsSettings) {
             if let homeId = viewModel.homeId {
@@ -84,7 +89,8 @@ struct LocalOfferDetailView: View {
 
     /// Reading time counts only with this screen on top of an active app.
     private func syncForeground() {
-        viewModel.setForeground(isVisible && scenePhase == .active && !showsSettings && viewModel.checkout == nil)
+        let covered = showsSettings || viewModel.checkout != nil || viewModel.booking != nil
+        viewModel.setForeground(isVisible && scenePhase == .active && !covered)
     }
 
     // MARK: - Chrome
@@ -188,6 +194,7 @@ private extension LocalOfferDetailView {
     func loaded(_ offer: LocalOfferDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             LocalOfferTicket(model: ticket(for: offer))
+            LocalOfferFacts(offer: offer)
             if offer.isRedeemed {
                 banner(icon: .circleCheck, text: redeemedLine(offer), ink: Theme.Color.successDk, fill: Theme.Color.successBg)
                     .accessibilityIdentifier("localOfferDetail.redeemed")
@@ -242,10 +249,12 @@ private extension LocalOfferDetailView {
             businessName: offer.business.name,
             monogram: offer.business.monogram,
             logoURL: offer.business.logoUrl.flatMap(URL.init(string:)),
+            heroURL: creative.heroImageUrl.flatMap(URL.init(string:)),
             verified: offer.business.verified,
             daysLeftText: offer.isRedeemed ? nil : LocalOfferTicketModel.daysLeftText(offer.daysLeft),
             daysLeft: offer.daysLeft,
-            metaLine: offer.business.verified ? "Verified business" : "Local business",
+            metaLine: LocalOfferTicketModel.metaLine(rating: offer.business.rating, distanceMiles: offer.distanceMiles)
+                ?? (offer.business.verified ? "Verified business" : "Local business"),
             amount: creative.discountLabel ?? creative.headline ?? offer.business.name,
             subline: creative.discountLabel == nil ? creative.subline : [creative.headline, creative.subline]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
@@ -313,7 +322,7 @@ private extension LocalOfferDetailView {
                 ) { Task { await viewModel.clip(saveToVault: true) } }
             }
             quietAction(icon: .navigation, title: "Directions", identifier: "localOfferDetail.directions") {
-                LocalOfferDirections.open(businessName: offer.business.name)
+                LocalOfferDirections.open(businessName: offer.business.name, place: offer.place)
             }
             if offer.creative.isCoupon, !offer.isExpired, !offer.isRedeemed, viewModel.homeId != nil {
                 quietAction(

@@ -66,6 +66,12 @@ public enum MailOffersEndpoints {
         Endpoint(method: .post, path: "\(base(deliveryId))/dismiss", body: OfferDismissRequest(stopBusiness: stopBusiness))
     }
 
+    /// `POST …/preview { subtotal_cents }` — route `backend/routes/mailOfferCoupons.js`. What the clipped coupon takes
+    /// off a price, for a booking's review; nothing is held.
+    public static func preview(deliveryId: String, subtotalCents: Int) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(deliveryId))/preview", body: OfferPreviewRequest(subtotalCents: subtotalCents))
+    }
+
     /// `GET /api/homes/:homeId/mail-preferences` — route `backend/routes/homeMailPreferences.js`.
     public static func homePreferences(homeId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/homes/\(homeId)/mail-preferences")
