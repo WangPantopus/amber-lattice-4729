@@ -125,6 +125,7 @@ class LocalOfferViewModel
         private var session: OfferReadStartDto? = null
         private var readSettled = false
         private var heartbeatCounted = false
+        private var beatFailures = 0
         private var activeMs = 0L
         private var foregroundSince: Long? = null
         private var inForeground = false
@@ -148,6 +149,7 @@ class LocalOfferViewModel
                         session = result.data
                         readSettled = false
                         heartbeatCounted = false
+                        beatFailures = 0
                         activeMs = 0
                         foregroundSince = if (inForeground) SystemClock.elapsedRealtime() else null
                         val mark = if (result.data.earnEligible) OfferReadMark.Reading(0f) else null
@@ -243,8 +245,11 @@ class LocalOfferViewModel
             when (val result = offers.heartbeatRead(deliveryId, open.sessionId, open.sessionNonce)) {
                 is NetworkResult.Success ->
                     if (result.data.counted) heartbeatCounted = true else delay(result.data.retryAfterMs ?: RETRY_MS)
-                // A session the server no longer knows can't be verified: stop quietly.
-                is NetworkResult.Failure -> if (result.error.code in SESSION_OVER) settleQuietly() else delay(RETRY_MS)
+                // A session the server no longer knows can't be verified: stop quietly. So does a phone that stays offline.
+                is NetworkResult.Failure -> {
+                    beatFailures += 1
+                    if (result.error.code in SESSION_OVER || beatFailures >= MAX_BEAT_FAILURES) settleQuietly() else delay(RETRY_MS)
+                }
             }
         }
 
@@ -429,6 +434,7 @@ class LocalOfferViewModel
             private const val HTTP_GONE = 410
             private const val TICK_MS = 250L
             private const val RETRY_MS = 1000L
+            private const val MAX_BEAT_FAILURES = 5
             private const val CLOSE_MARGIN_MS = 300L
             private const val QR_POLL_MS = 3000L
             private const val MILLIS = 1000L
