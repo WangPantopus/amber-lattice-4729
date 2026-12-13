@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.businesses.mail_offers
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
@@ -16,6 +17,7 @@ import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,7 @@ import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.util.UUID
 import javax.inject.Inject
 
 private const val BUSINESS_ID_KEY = "businessId"
@@ -144,6 +147,73 @@ class CampaignDashboardViewModel
             }
         }
 
+        private val _checkout = MutableSharedFlow<CampaignFundingSheetDto>(extraBufferCapacity = 1)
+
+        /** Stripe's payment sheet for a campaign that was saved but not paid yet. */
+        val checkout: SharedFlow<CampaignFundingSheetDto> = _checkout.asSharedFlow()
+
+        /** One id per page, so asking again returns the same payment sheet. */
+        private val fundRequestId: String = UUID.randomUUID().toString().replace("-", "")
+
+        /** "Pay and schedule" on a campaign that is still a draft or waiting for its payment. */
+        fun fund() {
+            val shown = _state.value as? CampaignDashboardUiState.Loaded ?: return
+            if (shown.working != null) return
+            _state.value = shown.copy(working = FUND)
+            viewModelScope.launch {
+                when (val result = offers.fund(businessId, campaignId, fundRequestId)) {
+                    is NetworkResult.Success ->
+                        if (result.data.clientSecret.isNullOrBlank()) {
+                            endFunding("Couldn't start the checkout. Please try again.", failed = true)
+                        } else {
+                            _checkout.emit(result.data)
+                        }
+                    is NetworkResult.Failure ->
+                        endFunding(mailOffersMessage(result.error, "Couldn't start the checkout. Please try again."), failed = true)
+                }
+            }
+        }
+
+        /** Stripe's sheet closed. The server, asking Stripe, says whether the budget was paid. */
+        fun onCheckoutOutcome(outcome: CheckoutOutcome) {
+            viewModelScope.launch {
+                when (outcome) {
+                    CheckoutOutcome.Canceled -> endFunding("Checkout closed. Nothing was charged.", failed = false)
+                    is CheckoutOutcome.Declined ->
+                        endFunding(outcome.message ?: "That payment didn't go through. Nothing was charged.", failed = true)
+                    CheckoutOutcome.Paid ->
+                        when (val result = offers.confirmFunding(businessId, campaignId)) {
+                            is NetworkResult.Success ->
+                                when {
+                                    result.data.review == "rejected" ->
+                                        endFunding(
+                                            "This mailer didn't pass our content check. Your budget was refunded in full.",
+                                            failed = true,
+                                        )
+                                    result.data.funding == "funded" -> endFunding("Funded and scheduled.", failed = false)
+                                    result.data.funding == "processing" ->
+                                        endFunding("Your bank payment is processing. It's scheduled once it clears.", failed = false)
+                                    else -> endFunding("That payment didn't complete. Nothing was charged.", failed = true)
+                                }
+                            is NetworkResult.Failure ->
+                                endFunding(
+                                    mailOffersMessage(result.error, "Couldn't confirm the payment. Refresh to check it."),
+                                    failed = true,
+                                )
+                        }
+                }
+            }
+        }
+
+        private suspend fun endFunding(
+            message: String,
+            failed: Boolean,
+        ) {
+            _notice.emit(message to failed)
+            read()
+            _state.update { if (it is CampaignDashboardUiState.Loaded) it.copy(working = null) else it }
+        }
+
         /** [action]: `pause`, `resume` or `end`. */
         fun act(action: String) {
             val shown = _state.value as? CampaignDashboardUiState.Loaded ?: return
@@ -173,6 +243,10 @@ class CampaignDashboardViewModel
 
         companion object {
             const val CAMPAIGN_ID_KEY = "campaignId"
+            const val FUND = "fund"
+
+            /** Saved but never paid: the page offers to pay now. */
+            val UNPAID = setOf("draft", "funding_pending")
         }
     }
 

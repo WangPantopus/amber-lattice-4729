@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -51,12 +52,14 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import com.stripe.android.paymentsheet.rememberPaymentSheet
 import java.util.Locale
 
 /**
@@ -286,6 +289,23 @@ fun CampaignDashboardScreen(
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { viewModel.notice.collect { (text, failed) -> if (failed) toast.error(text) else toast.success(text) } }
+    // A campaign saved but not paid yet is paid from here, through the same Stripe sheet as the composer's.
+    val context = LocalContext.current
+    val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
+    LaunchedEffect(Unit) {
+        viewModel.checkout.collect { sheet ->
+            paymentSheet.presentWithPaymentIntent(
+                paymentIntentClientSecret = sheet.clientSecret.orEmpty(),
+                configuration =
+                    StripePaymentSheets.paymentConfiguration(
+                        context = context,
+                        customerId = sheet.customerId,
+                        ephemeralKey = sheet.ephemeralKey,
+                        publishableKey = sheet.publishableKey,
+                    ),
+            )
+        }
+    }
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("campaignDashboard")) {
         Column(Modifier.fillMaxSize()) {
             ContentDetailTopBar(
@@ -324,6 +344,7 @@ fun CampaignDashboardScreen(
                         working = shown.working,
                         canManage = canManage,
                         onAct = { action -> if (action == "end") confirmEnd = true else viewModel.act(action) },
+                        onFund = viewModel::fund,
                     )
             }
         }
@@ -365,6 +386,7 @@ private fun DashboardBody(
     working: String?,
     canManage: Boolean,
     onAct: (String) -> Unit,
+    onFund: () -> Unit,
 ) {
     val campaign = metrics.campaign
     Column(
@@ -385,7 +407,20 @@ private fun DashboardBody(
                 )
             }
             metrics.budget?.let { BudgetMeter(it, ended = campaign.status in setOf("settling", "completed", "cancelled")) }
-                ?: Text("Not funded yet.", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                ?: Text(
+                    "Not paid for yet. It goes out only once its budget is paid; you pay just for verified reads and the rest is refunded.",
+                    color = PantopusColors.appTextSecondary,
+                    fontSize = 13.sp,
+                )
+            if (canManage && campaign.status in CampaignDashboardViewModel.UNPAID && campaign.format != "customer_note") {
+                PrimaryButton(
+                    title = "Pay and schedule",
+                    onClick = onFund,
+                    isLoading = working == CampaignDashboardViewModel.FUND,
+                    isEnabled = working == null,
+                    modifier = Modifier.fillMaxWidth().testTag("campaignDashboard.fund"),
+                )
+            }
             val hasControls = campaign.canPause || campaign.canResume || campaign.canEnd
             if (canManage && hasControls) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
