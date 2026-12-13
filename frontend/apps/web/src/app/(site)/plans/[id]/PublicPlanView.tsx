@@ -647,20 +647,48 @@ const BUSINESS_CAPTION = "A person's plan still shows only its area here.";
 /** A private plan's link without a live invitation: nothing about the plan is read, so there is no card. */
 const isPrivateOnly = (plan: PublicPlan) => plan.private === true && !plan.kind;
 
+function planOgImageUrl(id: string, open: string | null, token: string | null): string {
+  const qs = new URLSearchParams({ id });
+  if (open) qs.set('open', open);
+  else if (token) qs.set('invite', token);
+  return `/api/og/plan?${qs.toString()}`;
+}
+
 export async function publicPlanMetadata({ params, searchParams }: PageProps, at: PlanPageAt = 'plans'): Promise<Metadata> {
   const { id } = await params;
   const token = await inviteFrom(searchParams);
-  const { data: plan } = await fetchPublicPlan(id, token, await openFrom(searchParams), await guestKeyFor(id));
+  const open = await openFrom(searchParams);
+  const { data: plan } = await fetchPublicPlan(id, token, open, await guestKeyFor(id));
   const base = { robots: { index: false, follow: false } };
   if (!plan) {
     return { ...base, title: 'Plan not available | Pantopus', description: "This plan isn't available." };
   }
+  const ogImage = planOgImageUrl(id, open, token);
   if (isPrivateOnly(plan)) {
-    return { ...base, title: 'A private plan | Pantopus', description: 'Only the people invited can see this plan.' };
+    return {
+      ...base,
+      ...buildShareMetadata({
+        title: 'A private plan',
+        description: 'Only the people invited can see this plan.',
+        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        image: ogImage,
+        smartBanner: false,
+      }),
+    };
   }
   // A guest's own page (H1) says only the plan's card in its preview: never a place.
   if (plan.answer && plan.title) {
-    return { ...base, title: `${plan.title} | Pantopus`, description: [KIND_LABEL[plan.kind], whenText(plan), whereText(plan)].filter(Boolean).join(' · ') };
+    const desc = [plan.occasion?.text || KIND_LABEL[plan.kind], whenText(plan), whereText(plan)].filter(Boolean).join(' · ');
+    return {
+      ...base,
+      ...buildShareMetadata({
+        title: plan.title,
+        description: desc || 'Tap to RSVP — no app needed.',
+        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        image: ogImage,
+        smartBanner: false,
+      }),
+    };
   }
   // A texted invitation's preview says whose it is. Its page goes to someone who may not have the app yet, so
   // Safari's banner, which drops the invitation through an install, stays off; the page's buttons carry it.
@@ -674,6 +702,7 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
         title: `${invitedBy}A playdate ${nearPhrase(plan)}`,
         description: 'Open it in Pantopus with a verified address to see the details and ask to join.',
         path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        image: ogImage,
         appArgument: buildPlanAppUrl(id),
         smartBanner,
       }),
@@ -692,13 +721,14 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
         !businessName || plan.place?.name === businessName ? null : `Hosted by ${businessName}`,
         priceText(plan.price) || 'Free',
       ].filter(Boolean).join(' · ')
-    : [KIND_LABEL[plan.kind], when, whereText(plan)].filter(Boolean).join(' · ');
+    : [plan.occasion?.text || KIND_LABEL[plan.kind], when, whereText(plan)].filter(Boolean).join(' · ');
   return {
     ...base,
     ...buildShareMetadata({
       title: `${invitedBy}${plan.title || labelOf(plan)}`,
       description: summarizeText(`${description}. ${plan.about || ''}`, 160, description),
       path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+      image: ogImage,
       appArgument: buildPlanAppUrl(id),
       smartBanner,
     }),
