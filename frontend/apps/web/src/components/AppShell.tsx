@@ -1205,7 +1205,10 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
   const insightsV2 = useInsightsV2(businessId, access);
   const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
   // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
-  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2.on });
+  const mailCampaigns = useFeatureFlag('business_mail_campaigns', { enabled: access?.hasAccess === true });
+  const tabs = businessTabsFor(access, {
+    business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
+  });
 
   const goTab = (tab: BusinessTabKey) => {
     router.push(businessTabHref(businessId, tab));

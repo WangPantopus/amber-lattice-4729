@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, Contact, FileCheck, Inbox, Receipt, Scale } from 'lucide-react';
+import { Activity, Contact, FileCheck, Inbox, Mailbox, Receipt, Scale } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
 
 // The business workspace's one list of tabs. The app sidebar and the dashboard's own tab bar both draw it, so a
@@ -17,6 +17,7 @@ export type BusinessTabKey =
   | 'reviews'
   | 'insights'
   | 'customers'
+  | 'mail'
   | 'money'
   | 'invoices'
   | 'payments'
@@ -43,7 +44,7 @@ export interface BusinessTab {
   /** Who may open it: the same rule the tab's server route applies. */
   allowed: (access: BusinessTabAccess) => boolean;
   /** A server switch the tab waits for (shown only while it is on for the person). */
-  flag?: 'business_file' | 'business_money' | 'business_insights_v2';
+  flag?: 'business_file' | 'business_money' | 'business_insights_v2' | 'business_mail_campaigns';
   /** A switch that replaces the tab: while it is on, the tab gives way to the one that took it over. */
   hiddenWhen?: 'business_money';
 }
@@ -71,6 +72,9 @@ export const BUSINESS_TABS: BusinessTab[] = [
   // Wave F: the people the business knows, by first name, straight from the workspace (the same list Money's Customers
   // section shows). insights.view reads it (GET …/customers); money figures need finance.view on the server.
   { key: 'customers', label: 'Customers', icon: Contact, group: 'people', allowed: can('insights.view'), flag: 'business_insights_v2' },
+  // Wave E: Mail & Offers, the business's mail campaigns to verified homes nearby and free notes to its own
+  // customers (business_mail_campaigns; ads.view reads GET …/mail-campaigns, ads.manage writes).
+  { key: 'mail', label: 'Mail & Offers', shortLabel: 'Mail & Offers', icon: Mailbox, group: 'people', allowed: can('ads.view'), flag: 'business_mail_campaigns' },
   // Wave A: Money brings invoices, payment links, the statement, customers and payouts together while any of the
   // business's money switches is on (business_money: GET /api/businesses/:id/money); Invoices and Payments give way.
   { key: 'money', label: 'Money', icon: BusinessIcons.payments, group: 'people', allowed: can('finance.view'), flag: 'business_money' },
