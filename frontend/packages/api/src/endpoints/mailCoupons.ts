@@ -186,6 +186,30 @@ export const getOfferQr = (deliveryId: string) => get<OfferQr>(`/api/mailbox/v2/
 export const releaseOffer = (deliveryId: string) =>
   post<{ released: boolean; redemption: OfferRedemptionView }>(`/api/mailbox/v2/offers/${deliveryId}/release`, {});
 
+export interface OfferPreview {
+  /** Pass this as `offer_redemption_id` to the checkout. */
+  offer_redemption_id: string;
+  label: string;
+  subtotal_cents: number;
+  discount_cents: number;
+  discount_text: string;
+  net_cents: number;
+  net_text: string;
+  /** The tax sent, in proportion to the net sale. */
+  tax_cents: number;
+  total_cents: number;
+  total_text: string;
+}
+
+/**
+ * What the home's clipped coupon takes off a sale of `subtotal_cents`, for a checkout that has no quote of its own (a
+ * booking: send the service's price). Nothing is held. 404 COUPON_NOT_CLIPPED, and the checkout refusals:
+ * 409 ALREADY_REDEEMED | COUPON_IN_USE | COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE |
+ * COUPON_NOT_APPLICABLE | COUPON_COVERS_SALE.
+ */
+export const previewOffer = (deliveryId: string, body: { subtotal_cents: number; tax_cents?: number }) =>
+  post<OfferPreview>(`/api/mailbox/v2/offers/${deliveryId}/preview`, body);
+
 // ---- The staff scanner (ads.view, finance.view or inbox.reply) ----
 
 /** Exactly one of `qr_payload` (the scanned QR) and `code` (typed; dashes, spaces and case do not matter). */

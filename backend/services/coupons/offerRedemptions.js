@@ -350,13 +350,13 @@ const first = (data) => (Array.isArray(data) ? data[0] : data) || {};
  * Answers { ok, error?, reserved_until }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
  * 'not_valid', or 'unavailable' (the database couldn't be asked).
  */
-async function reserve({ redemptionId, paymentIntentId, attach = {} }) {
+async function reserve({ redemptionId, paymentIntentId, attach = {}, holdMinutes = HOLD_MINUTES }) {
   // The database holds a coupon for the person it was clipped by. Who may spend it (that person, or their household)
   // is decided before this (couponForSale), so the hold is always asked for in the clipper's name.
   const owner = await readRedemption(redemptionId).catch(() => null);
   if (!owner) return { ok: false, error: 'unavailable' };
   const { data, error } = await supabaseAdmin.rpc('reserve_offer_redemption', {
-    p_redemption_id: redemptionId, p_user_id: owner.user_id, p_payment_intent_id: paymentIntentId, p_hold_minutes: HOLD_MINUTES,
+    p_redemption_id: redemptionId, p_user_id: owner.user_id, p_payment_intent_id: paymentIntentId, p_hold_minutes: holdMinutes,
   });
   if (error) {
     logger.warn('coupons.reserve_failed', { redemptionId, error: error.message });
@@ -458,6 +458,57 @@ async function couponForSale({ redemptionId, buyerId, businessUserId, subtotalCe
 }
 
 /**
+ * Uses up the coupon a captured payment was made with, then what follows a burn (the campaign's recount, the customer
+ * record). For any checkout: safe to repeat, since the same payment burning again is answered as done.
+ * Answers 'done', 'retry' (the database couldn't be asked, or the customer record wasn't written: call again) or 'lost'
+ * (the coupon was used by something else: the sale stands and a person is told).
+ */
+async function burnCaptured({ redemptionId, paymentId, payerId, orderTotalCents, discountCents, at = null }) {
+  const burned = await burn({ redemptionId, paymentId, orderTotalCents, discountCents });
+  if (!burned.ok && burned.error === 'unavailable') return 'retry';
+  const row = await readRedemption(redemptionId).catch(() => undefined);
+  if (row === undefined) return 'retry';
+  if (!row || row.status !== 'redeemed' || row.payment_id !== paymentId) {
+    logger.error('coupons.not_burned_by_its_payment', { paymentId, redemptionId, error: burned.error });
+    const { sendAlert, SEVERITY } = require('../alertingService');
+    await sendAlert({
+      severity: SEVERITY.WARNING, title: 'Mail coupon not used up by its payment',
+      message: `Payment ${paymentId} was captured with coupon ${redemptionId} (${money(discountCents)} off), but the coupon could not be marked used (${burned.error || row?.status}).`,
+      metadata: { paymentId, redemptionId }, dedup_key: `coupon-not-burned:${paymentId}`,
+    }).catch(() => null);
+    return 'lost';
+  }
+  return (await afterBurn({ redemption: row, where: 'online', payerId, at })) ? 'done' : 'retry';
+}
+
+/**
+ * What the reader's coupon would take off a sale of `subtotalCents` (and its tax), for a checkout to show before it
+ * starts. Nothing is written or held. The refusals are couponForSale's.
+ */
+async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 0 }) {
+  const loaded = await deliveries.readableDelivery(deliveryId, user.id);
+  const redemption = await redemptionForDelivery(loaded, user.id);
+  if (!redemption) throw fail(404, 'COUPON_NOT_CLIPPED', 'Clip this coupon first.');
+  const applied = await couponForSale({
+    redemptionId: redemption.id, buyerId: user.id, businessUserId: loaded.campaign.business_user_id, subtotalCents, taxCents,
+    lineItems: [{ amount_cents: subtotalCents, quantity: 1 }],
+  });
+  const total = applied.netSaleCents + applied.taxCents;
+  return {
+    offer_redemption_id: redemption.id,
+    label: applied.label,
+    subtotal_cents: subtotalCents,
+    discount_cents: applied.discountCents,
+    discount_text: money(applied.discountCents),
+    net_cents: applied.netSaleCents,
+    net_text: money(applied.netSaleCents),
+    tax_cents: applied.taxCents,
+    total_cents: total,
+    total_text: money(total),
+  };
+}
+
+/**
  * The resident calls off the checkout that holds their coupon (they backed out, or took the coupon off): that
  * checkout's unfinished payment is let go at Stripe and the coupon is theirs to use again. A payment already being
  * taken is not undone here. Answers { released, redemption }.
@@ -469,14 +520,17 @@ async function releaseForResident({ deliveryId, user }) {
   if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption) };
   const intentId = redemption.reserved_payment_intent_id;
   const { data: payment, error } = intentId
-    ? await supabaseAdmin.from('Payment').select('id, payer_id, payment_status, metadata').eq('stripe_payment_intent_id', intentId).maybeSingle()
+    ? await supabaseAdmin.from('Payment').select('id, payer_id, payment_status, metadata, booking_id').eq('stripe_payment_intent_id', intentId).maybeSingle()
     : { data: null, error: null };
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
   // Someone else in the household is paying with it: only they call their checkout off.
   if (payment && payment.payer_id !== user.id) {
     throw fail(409, 'COUPON_IN_USE', 'Someone in your household is using this coupon in a checkout right now.', { reserved_until: redemption.reserved_until });
   }
-  if (payment) {
+  if (payment?.booking_id) {
+    // A booking's checkout: the booking they haven't paid for gives its time back, and the coupon comes back with it.
+    await require('../scheduling/bookingService').letGoCouponCheckout(payment.booking_id);
+  } else if (payment) {
     // Lets the card hold go and, with it, the coupon's hold (invoicePayments.undoPayment). A captured payment stays.
     await require('../businessMoney/invoicePayments').undoPayment(payment.id, 'coupon_released');
   } else {
@@ -511,5 +565,5 @@ async function afterBurn({ redemption, loaded = null, where, payerId = null, at 
 
 module.exports = {
   HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
-  reserve, release, releaseForResident, burn, couponForSale, afterBurn, uuidFrom,
+  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, uuidFrom,
 };
