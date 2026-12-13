@@ -1421,33 +1421,83 @@ router.post('/coupon/browse', validate(couponBrowseSchema), async (req, res, nex
   } catch (err) { next(err); }
 });
 
-// POST /coupon/order — disabled: coupon orders aren't available yet, and no app calls this route.
-// The previous handler set the caller's EarnTransaction for any existing offer to `available`. It did so with no
-// checks, lifting risk holds (flagged, under_review, rejected), and it could be repeated. Nothing here writes
-// EarnTransaction now. A real implementation needs at least:
-//   - ownership: the offer was delivered to the caller and they opened it;
-//   - a status filter: release only a transaction that passed the dwell check (`verified`), never a held
-//     (`flagged`, `under_review`, `suspended`) or `rejected` one;
-//   - idempotency: one order per user and offer, so a repeat can't add redemptions or re-release a payout;
-//   - a price minimum: every item price must be positive;
-//   - a valid receipt type: `Mail.type` 'receipt' fails Mail_type_check, so the receipt letter was never created.
-router.post('/coupon/order', (req, res) => {
-  res.status(410).json({ error: "Coupon orders aren't available yet." });
+// POST /coupon/order — where to order with a clipped mail coupon (Wave E).
+// The handler before this one set the caller's EarnTransaction for any offer to `available` with no checks, and was
+// switched off (410). A coupon order is now an ordinary business payment with the coupon taken off it: the caller's
+// clipped coupon for this offer is found (their own, or their household's), and the answer says what to send to the
+// business's checkout (`offer_redemption_id` on its quote and pay routes; services/coupons). Nothing is written here:
+// the coupon is held when that checkout starts and used up when its payment is captured, once, and no Earn row is
+// ever touched. While mail campaigns are off for the caller this answers 410 as before.
+router.post('/coupon/order', async (req, res, next) => {
+  try {
+    const { isFeatureEnabled } = require('../services/featureFlagService');
+    // Off: 410 whatever was sent, as before.
+    if (!(await isFeatureEnabled('business_mail_campaigns', { id: req.user.id, role: req.user.role }))) {
+      return res.status(410).json({ error: "Coupon orders aren't available yet." });
+    }
+    if (!MAIL_ID.test(String(req.body?.offerId || ''))) return res.status(400).json({ error: 'offerId is required' });
+    const coupons = require('../services/coupons/offerRedemptions');
+    const deliveries = require('../services/coupons/offerDeliveries');
+    const homeIds = await getAccessibleHomeIds(req.user.id);
+    const { data: rows, error } = await supabaseAdmin.from('OfferRedemption').select('*')
+      .eq('offer_id', req.body.offerId).not('campaign_id', 'is', null)
+      .or([`user_id.eq.${req.user.id}`, ...(homeIds.length ? [`home_id.in.(${homeIds.join(',')})`] : [])].join(','))
+      .order('created_at').limit(1);
+    if (error) return res.status(503).json({ error: "We couldn't check this coupon. Please try again.", code: 'COUPON_UNAVAILABLE' });
+    const redemption = rows?.[0];
+    if (!redemption) return res.status(404).json({ error: 'Clip this coupon first.', code: 'COUPON_NOT_CLIPPED' });
+    if (redemption.status === 'redeemed') {
+      return res.status(409).json({ error: 'This coupon has already been used.', code: 'ALREADY_REDEEMED', redeemed_at: redemption.redeemed_at });
+    }
+    const loaded = redemption.delivery_id ? await deliveries.loadDelivery(redemption.delivery_id) : null;
+    if (!loaded || deliveries.isExpired(loaded.delivery) || ['expired', 'cancelled'].includes(redemption.status)) {
+      return res.status(410).json({ error: 'This coupon has expired.', code: 'COUPON_EXPIRED' });
+    }
+    if (deliveries.redemptionModeOf(loaded) === 'qr') {
+      return res.status(409).json({ error: 'This coupon is for use in store. Show its QR at checkout.', code: 'COUPON_IN_STORE_ONLY' });
+    }
+    const creative = deliveries.creativeOf(loaded);
+    const business = deliveries.businessCard(loaded);
+    await logMailEvent(req.user.id, 'coupon_order_started', null, { offer_id: req.body.offerId, redemption_id: redemption.id });
+    res.json({
+      offer_redemption_id: redemption.id,
+      delivery_id: loaded.delivery.id,
+      redemption: deliveries.redemptionView(redemption),
+      held: coupons.held(redemption),
+      business,
+      discount_label: creative.discount_label,
+      min_purchase_cents: creative.min_purchase_cents,
+      // Where the composer pointed the coupon, when it did; otherwise the business's own counter page.
+      order_target: creative.order_target,
+      counter_username: business.username,
+    });
+  } catch (err) { next(err); }
 });
 
-// POST /coupon/save — save offer for later/in-store use
-router.post('/coupon/save', async (req, res, next) => {
+// POST /coupon/save — save offer for later/in-store use.
+// This upserts on (offer_id, user_id), which had no unique index until Wave E's first migration, so the statement
+// failed every time while the route answered "Offer saved" (its error was never read). Now the offer must exist, a
+// row already there is left as it is (a save never resets a used coupon to pending), and a failed write is an error.
+router.post('/coupon/save', validate(couponBrowseSchema), async (req, res, next) => {
   try {
     const { offerId } = req.body;
+    const { data: offer, error: offerError } = await supabaseAdmin.from('EarnOffer').select('id, merchant_id').eq('id', offerId).maybeSingle();
+    if (offerError) return res.status(503).json({ error: "We couldn't save this offer. Please try again." });
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
 
-    await supabaseAdmin
+    const { error } = await supabaseAdmin
       .from('OfferRedemption')
       .upsert({
         offer_id: offerId,
         user_id: req.user.id,
+        merchant_id: offer.merchant_id || null,
         redemption_type: 'save',
         status: 'pending',
-      }, { onConflict: 'offer_id,user_id' });
+      }, { onConflict: 'offer_id,user_id', ignoreDuplicates: true });
+    if (error) {
+      logger.error('[Coupon] save failed', { offerId, error: error.message });
+      return res.status(500).json({ error: "We couldn't save this offer. Please try again." });
+    }
 
     await logMailEvent(req.user.id, 'coupon_code_saved', null, { offer_id: offerId });
 

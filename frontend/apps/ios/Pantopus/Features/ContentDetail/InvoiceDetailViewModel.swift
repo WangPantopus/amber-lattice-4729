@@ -59,6 +59,9 @@ public final class InvoiceDetailViewModel {
     /// A refused custom tip, a changed total or a failed start, said in the sheet.
     public internal(set) var tipMessage: String?
 
+    /// The verified review a paid invoice offers — see `InvoiceDetailViewModel+Review.swift`.
+    var reviewOffer: PaidInvoiceReviewOffer = .none
+
     let invoiceId: String
     let api: APIClient
     let checkout: CheckoutCoordinator
@@ -137,6 +140,7 @@ public final class InvoiceDetailViewModel {
             )
             invoice = response.invoice
             quote = response.pay
+            readReview(response)
             state = .loaded(Self.project(response.invoice, quote: response.pay))
         } catch {
             state = .error(

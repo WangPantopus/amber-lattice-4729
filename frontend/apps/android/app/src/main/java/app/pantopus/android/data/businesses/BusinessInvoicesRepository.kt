@@ -52,16 +52,23 @@ class BusinessInvoicesRepository
             invoiceId: String,
             tipCents: Int? = null,
             expectedTotalCents: Int? = null,
+            /** A clipped mail coupon to take off the payment (Wave E). */
+            offerRedemptionId: String? = null,
         ): NetworkResult<PayInvoiceResponse> =
             safeApiCall {
-                api.payInvoice(invoiceId, PayInvoiceRequest(tipCents = tipCents, expectedTotalCents = expectedTotalCents))
+                api.payInvoice(
+                    invoiceId,
+                    PayInvoiceRequest(tipCents = tipCents, expectedTotalCents = expectedTotalCents, offerRedemptionId = offerRedemptionId),
+                )
             }
 
         /** `POST api/businesses/invoices/{invoiceId}/quote` — the server's lines and total for a custom tip. */
         suspend fun quoteInvoice(
             invoiceId: String,
             tipCents: Int,
-        ): NetworkResult<InvoiceQuoteResponse> = safeApiCall { api.quoteInvoice(invoiceId, InvoiceQuoteRequest(tipCents)) }
+            offerRedemptionId: String? = null,
+        ): NetworkResult<InvoiceQuoteResponse> =
+            safeApiCall { api.quoteInvoice(invoiceId, InvoiceQuoteRequest(tipCents, offerRedemptionId)) }
 
         /** `POST api/businesses/invoices/{invoiceId}/confirm` — mark it paid. */
         suspend fun confirmInvoicePayment(invoiceId: String): NetworkResult<BusinessInvoiceResponse> =

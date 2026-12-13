@@ -268,6 +268,8 @@ const createSchema = Joi.object({
   timezone: Joi.string().max(64).allow('', null),
   answers: Joi.object().unknown(true).default({}),
   address: Joi.string().allow('', null), // where a business should come to, when its event type says address_needed
+  // A clipped mail coupon to take off a business's service paid for when it is booked (Wave E).
+  offer_redemption_id: Joi.string().uuid().allow(null),
 });
 
 /** The customer's address, or null when this isn't done at theirs; undefined when it was needed and the refusal is sent. */
@@ -441,6 +443,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       invitee: { user_id: inviteeUserId, name: req.body.name, email: inviteeEmail, phone: req.body.phone, timezone: req.body.timezone },
       intakeAnswers: req.body.answers,
       createdVia: 'one_off',
+      offerRedemptionId: req.body.offer_redemption_id || null,
       actorUserId: inviteeUserId,
       address,
     }, req.user);
@@ -487,6 +490,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       createdVia: 'public_link',
       actorUserId: inviteeUserId,
       address,
+      offerRedemptionId: req.body.offer_redemption_id || null,
     }, req.user);
     res.status(result.again ? 200 : 201).json({
       booking: {

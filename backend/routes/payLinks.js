@@ -38,7 +38,9 @@ router.use((req, res, next) => {
 function sendError(res, err, fallback, logLine) {
   if (err?.statusCode && err.statusCode < 500 && !isStripeFault(err)) {
     return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}),
-      ...(err.quote ? { quote: err.quote } : {}) });
+      ...(err.quote ? { quote: err.quote } : {}),
+      // A mail coupon's refusal (Wave E): when it was used, or until when another checkout holds it.
+      ...(err.redeemed_at ? { redeemed_at: err.redeemed_at } : {}), ...(err.reserved_until ? { reserved_until: err.reserved_until } : {}) });
   }
   if (err?.statusCode === 503 && !isStripeFault(err)) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
   logger.error(logLine, { error: err?.message });
@@ -102,6 +104,8 @@ router.post('/:token/claim', verifyToken, financialWriteLimiter, async (req, res
 const tipSchema = Joi.object({
   tip_cents: Joi.number().integer().min(0).allow(null).default(0),
   expected_total_cents: Joi.number().integer().min(0).allow(null),
+  // A clipped mail coupon to take off this payment (Wave E).
+  offer_redemption_id: Joi.string().uuid().allow(null),
 });
 
 router.post('/:token/quote', verifyToken, validate(tipSchema), async (req, res) => {
@@ -110,8 +114,9 @@ router.post('/:token/quote', verifyToken, validate(tipSchema), async (req, res) 
     if (!invoice) return;
     if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) return res.status(409).json({ error: 'This is no longer payable.', code: invoice.status });
     const business = await payLinks.publicBusiness(invoice.business_user_id);
-    const tip = invoicePayments.checkedTip(invoice, req.body.tip_cents);
-    res.json({ pay: invoicePayments.quote(invoice, business?.name, { tipCents: tip }) });
+    const coupon = await invoicePayments.couponFor(invoice, req.user.id, req.body.offer_redemption_id || null);
+    const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(invoice, coupon), req.body.tip_cents);
+    res.json({ pay: invoicePayments.quote(invoice, business?.name, { tipCents: tip, coupon }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Pay-link quote error');
   }
@@ -126,6 +131,7 @@ router.post('/:token/pay', verifyToken, financialWriteLimiter, validate(tipSchem
     const held = await payLinks.claim(invoice.id, viewer);
     const sheet = await invoicePayments.startPayment(held, viewer, {
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null,
+      offerRedemptionId: req.body.offer_redemption_id || null,
     });
     res.json(sheet);
   } catch (err) {

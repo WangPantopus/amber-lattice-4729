@@ -1,0 +1,201 @@
+package app.pantopus.android.data.mailoffers
+
+import app.pantopus.android.data.api.models.mailoffers.CampaignFundingResultDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignLifecycleResultDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
+import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
+import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
+import app.pantopus.android.data.api.models.mailoffers.EarnPreferenceDto
+import app.pantopus.android.data.api.models.mailoffers.EarnSummaryDto
+import app.pantopus.android.data.api.models.mailoffers.EstimateReachRequest
+import app.pantopus.android.data.api.models.mailoffers.FundCampaignRequest
+import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesPatch
+import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesResponse
+import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
+import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
+import app.pantopus.android.data.api.models.mailoffers.MailCampaignRequest
+import app.pantopus.android.data.api.models.mailoffers.MailCampaignResponse
+import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
+import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferDismissDto
+import app.pantopus.android.data.api.models.mailoffers.OfferDismissRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
+import app.pantopus.android.data.api.models.mailoffers.OfferReadBeatRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferReadCloseDto
+import app.pantopus.android.data.api.models.mailoffers.OfferReadHeartbeatDto
+import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
+import app.pantopus.android.data.api.models.mailoffers.OfferReadStartRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferReleaseDto
+import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
+import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.safeApiCall
+import app.pantopus.android.data.api.services.MailOffersApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Wave E behind [MailOffersApi]: a resident's Local Offers (the shelf's pieces, the timed read, the coupon, the QR,
+ * the household's settings, the rewards summary) and a business's mail campaigns and coupon scanner. Nothing here
+ * logs what it reads or sends, and the read's nonce is never stored.
+ */
+@Singleton
+@Suppress("TooManyFunctions")
+class MailOffersRepository
+    @Inject
+    constructor(
+        private val api: MailOffersApi,
+    ) {
+        private val _shelfChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** A piece was opened, clipped, used or taken off, or the household's settings changed: the shelf reads again. */
+        val shelfChanged: SharedFlow<Unit> = _shelfChanged.asSharedFlow()
+
+        fun noteShelfChanged() {
+            _shelfChanged.tryEmit(Unit)
+        }
+
+        /** `business_mail_campaigns` for the signed-in person; anything but a clear true is off. */
+        suspend fun campaignsOn(): Boolean = (safeApiCall { api.flag(CAMPAIGNS_FLAG) } as? NetworkResult.Success)?.data?.enabled == true
+
+        // ---- the resident ----
+
+        suspend fun offer(deliveryId: String): NetworkResult<LocalOfferDto> = safeApiCall { api.offer(deliveryId).offer }
+
+        suspend fun startRead(deliveryId: String): NetworkResult<OfferReadStartDto> =
+            safeApiCall { api.startRead(deliveryId, OfferReadStartRequest()) }.also { noteShelfChanged() }
+
+        suspend fun heartbeatRead(
+            deliveryId: String,
+            sessionId: String,
+            nonce: String,
+        ): NetworkResult<OfferReadHeartbeatDto> = safeApiCall { api.heartbeatRead(deliveryId, OfferReadBeatRequest(sessionId, nonce)) }
+
+        suspend fun closeRead(
+            deliveryId: String,
+            sessionId: String,
+            nonce: String,
+            activeMs: Long,
+        ): NetworkResult<OfferReadCloseDto> = safeApiCall { api.closeRead(deliveryId, OfferReadBeatRequest(sessionId, nonce, activeMs)) }
+
+        /**
+         * The page closed before the read was settled: the close is still sent, on its own scope, with the foreground
+         * time counted so far. Too short a read simply isn't verified; nothing is shown either way.
+         */
+        fun closeReadDetached(
+            deliveryId: String,
+            sessionId: String,
+            nonce: String,
+            activeMs: Long,
+        ) {
+            detached.launch { closeRead(deliveryId, sessionId, nonce, activeMs) }
+        }
+
+        private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        suspend fun clip(
+            deliveryId: String,
+            saveToVault: Boolean,
+        ): NetworkResult<OfferClipDto> =
+            safeApiCall { api.clip(deliveryId, OfferClipRequest(saveToVault = saveToVault.takeIf { it })) }.also { noteShelfChanged() }
+
+        suspend fun qr(deliveryId: String): NetworkResult<OfferQrDto> = safeApiCall { api.qr(deliveryId) }
+
+        suspend fun release(deliveryId: String): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId) }
+
+        suspend fun dismiss(
+            deliveryId: String,
+            stopBusiness: Boolean,
+        ): NetworkResult<OfferDismissDto> =
+            safeApiCall { api.dismiss(deliveryId, OfferDismissRequest(stopBusiness = stopBusiness.takeIf { it })) }
+                .also { noteShelfChanged() }
+
+        suspend fun homePreferences(homeId: String): NetworkResult<HomeMailPreferencesResponse> =
+            safeApiCall { api.homePreferences(homeId) }
+
+        suspend fun updateHomePreferences(
+            homeId: String,
+            patch: HomeMailPreferencesPatch,
+        ): NetworkResult<HomeMailPreferencesResponse> = safeApiCall { api.updateHomePreferences(homeId, patch) }.also { noteShelfChanged() }
+
+        /** The rewards summary; a failure of any kind (404 while rewards are off here) means no rewards surface. */
+        suspend fun earnSummary(): EarnSummaryDto? = (safeApiCall { api.earnSummary() } as? NetworkResult.Success)?.data?.earn
+
+        suspend fun setEarnOptedIn(optedIn: Boolean): NetworkResult<EarnPreferenceDto> =
+            safeApiCall { api.setEarnPreference(EarnPreferenceDto(optedIn)) }
+
+        // ---- the business ----
+
+        suspend fun campaigns(businessId: String): NetworkResult<List<MailCampaignDto>> =
+            safeApiCall {
+                api.campaigns(
+                    businessId,
+                ).campaigns
+            }
+
+        suspend fun estimateReach(
+            businessId: String,
+            request: EstimateReachRequest,
+        ): NetworkResult<ReachEstimateDto> = safeApiCall { api.estimateReach(businessId, request).estimate }
+
+        suspend fun createCampaign(
+            businessId: String,
+            request: MailCampaignRequest,
+        ): NetworkResult<MailCampaignDto> = safeApiCall { api.createCampaign(businessId, request).campaign }
+
+        suspend fun updateCampaign(
+            businessId: String,
+            campaignId: String,
+            request: MailCampaignRequest,
+        ): NetworkResult<MailCampaignDto> = safeApiCall { api.updateCampaign(businessId, campaignId, request).campaign }
+
+        suspend fun sendNote(
+            businessId: String,
+            campaignId: String,
+        ): NetworkResult<MailCampaignResponse> = safeApiCall { api.sendNote(businessId, campaignId) }
+
+        suspend fun fund(
+            businessId: String,
+            campaignId: String,
+            clientRequestId: String,
+        ): NetworkResult<CampaignFundingSheetDto> = safeApiCall { api.fund(businessId, campaignId, FundCampaignRequest(clientRequestId)) }
+
+        suspend fun confirmFunding(
+            businessId: String,
+            campaignId: String,
+        ): NetworkResult<CampaignFundingResultDto> = safeApiCall { api.confirmFunding(businessId, campaignId) }
+
+        /** [action]: `pause`, `resume` or `end`. */
+        suspend fun lifecycle(
+            businessId: String,
+            campaignId: String,
+            action: String,
+        ): NetworkResult<CampaignLifecycleResultDto> = safeApiCall { api.lifecycle(businessId, campaignId, action) }
+
+        suspend fun metrics(
+            businessId: String,
+            campaignId: String,
+        ): NetworkResult<CampaignMetricsDto> = safeApiCall { api.metrics(businessId, campaignId) }
+
+        suspend fun verifyCoupon(
+            businessId: String,
+            request: CouponScanRequest,
+        ): NetworkResult<ScannedCouponDto> = safeApiCall { api.verifyCoupon(businessId, request).coupon }
+
+        suspend fun redeemCoupon(
+            businessId: String,
+            request: CouponScanRequest,
+        ): NetworkResult<CouponRedeemedDto> = safeApiCall { api.redeemCoupon(businessId, request) }
+
+        private companion object {
+            const val CAMPAIGNS_FLAG = "business_mail_campaigns"
+        }
+    }

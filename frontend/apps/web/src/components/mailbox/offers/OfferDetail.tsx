@@ -1,0 +1,521 @@
+'use client';
+
+/* eslint-disable @next/next/no-img-element */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { BadgeCheck, Bookmark, BookmarkCheck, Check, ChevronDown, ChevronRight, MapPin, QrCode, Share2, ShoppingBag } from 'lucide-react';
+import { businesses, mailCampaigns, mailCoupons } from '@pantopus/api';
+import QRCode from '@/components/ui/QRCode';
+import { toast } from '@/components/ui/toast-store';
+import { apiError, formatCents } from '@/components/money/money';
+import { mailboxKeys } from '@/lib/mailbox-queries';
+import useMailAddressee from '@/components/mailbox/useMailAddressee';
+import CouponTicket, { BusinessMark } from './CouponTicket';
+import OfferSettingsSheet from './OfferSettingsSheet';
+import useOfferRead from './useOfferRead';
+import styles from './offers.module.css';
+
+type Offer = mailCoupons.LocalOffer;
+
+const POLL_MS = 3000;
+
+/** "25% off" for "25% OFF"; a two-for-one keeps its capitals. */
+function offWords(label: string | null): string {
+  if (!label) return 'your coupon';
+  return label === 'BOGO' ? 'BOGO' : label.toLowerCase();
+}
+
+function clock(iso: string): string {
+  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+function dayText(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function termsLine(offer: Offer): string {
+  const c = offer.creative;
+  return [c.min_purchase_cents > 0 ? `${formatCents(c.min_purchase_cents)} minimum` : 'No minimum', `Through ${dayText(offer.expires_at)}`, '1 per home'].join(' · ');
+}
+
+/** The Tier E3 ring: fills over the read, then says what the home earned. Never drawn outside Tier E3. */
+function ReadRing({ fraction, earn }: { fraction: number; earn: { status: string; amount_cents: number } | null }) {
+  const r = 9;
+  const c = 2 * Math.PI * r;
+  const paid = earn && earn.status === 'verified';
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-app-border bg-app-surface px-2.5 py-1 text-xs font-semibold text-app-text" data-testid="offer-read-ring" role="status">
+      {paid ? (
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white"><Check className="h-3 w-3" aria-hidden="true" /></span>
+      ) : (
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r={r} fill="none" stroke="rgb(var(--app-border))" strokeWidth="3" />
+          <circle cx="12" cy="12" r={r} fill="none" stroke="#059669" strokeWidth="3" strokeLinecap="round"
+            strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, Math.max(0, fraction)))} transform="rotate(-90 12 12)" style={{ transition: 'stroke-dashoffset 250ms linear' }} />
+        </svg>
+      )}
+      <span className={paid ? 'text-emerald-700 dark:text-emerald-300' : ''}>
+        {paid ? `+${earn.amount_cents}¢ earned` : earn ? 'Read · in review' : 'Reading…'}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * An opened Local Offer (Wave E, design A17.5): the perforated coupon, its timed read, "Order with N% off" into the
+ * business's Pantopus checkout with the coupon attached, the rotating in-store QR with its typed code, Save to
+ * Vault, and the household's controls. Outside Tier E3 nothing on this screen mentions earning.
+ */
+export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string; drawer: string }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const read = useOfferRead(deliveryId, setOffer);
+  const { homes } = useMailAddressee();
+
+  const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'stop' | 'release' | null>(null);
+  const [qr, setQr] = useState<mailCoupons.OfferQr | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrProblem, setQrProblem] = useState('');
+  const [finePrintOpen, setFinePrintOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [place, setPlace] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [homeId, setHomeId] = useState<string | null>(null);
+
+  const refreshLists = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: [...mailboxKeys.all, 'drawer', 'home'] });
+  }, [queryClient]);
+
+  // The shelf row stops being "new" once the offer has opened.
+  const opened = Boolean(offer);
+  useEffect(() => { if (opened) refreshLists(); }, [opened, refreshLists]);
+
+  // Tier E3: a read that earned shows in the Earn wallet at once.
+  const earned = Boolean(read.result?.earn);
+  useEffect(() => { if (earned) void queryClient.invalidateQueries({ queryKey: ['mailbox', 'earn-summary'] }); }, [earned, queryClient]);
+
+  // Which Home this offer came to (for its settings), from the shelf the list already loaded.
+  useEffect(() => {
+    const lists = queryClient.getQueriesData<{ pages?: Array<{ local_offers_shelf?: { items: Array<{ delivery_id: string; home_id: string | null }> } }> }>({
+      queryKey: [...mailboxKeys.all, 'drawer', 'home'],
+    });
+    for (const [, data] of lists) {
+      const found = data?.pages?.[0]?.local_offers_shelf?.items.find((item) => item.delivery_id === deliveryId);
+      if (found) { setHomeId(found.home_id); return; }
+    }
+  }, [queryClient, deliveryId, opened]);
+
+  // Where the business is, for Directions (its public page's own point; a home-based business gives none).
+  const username = offer?.business.username ?? null;
+  useEffect(() => {
+    if (!username) return;
+    let cancelled = false;
+    businesses.getPublicBusinessProfile(username, { countView: false })
+      .then((page) => {
+        if (cancelled) return;
+        const spot = (page.locations.find((l) => l.is_primary) || page.locations[0]) as
+          { location?: { latitude: number; longitude: number } | null; is_home_based?: boolean } | undefined;
+        setPlace(spot?.location && !spot.is_home_based ? spot.location : null);
+      })
+      .catch(() => { /* no Directions */ });
+    return () => { cancelled = true; };
+  }, [username]);
+
+  const redemption = offer?.redemption ?? null;
+  const redeemed = offer?.status === 'redeemed' || redemption?.status === 'redeemed';
+  const expired = !redeemed && (read.problem === 'expired' || offer?.status === 'expired' || redemption?.status === 'expired');
+  const held = redemption?.status === 'reserved';
+
+  // While the QR is on screen (or a checkout holds the coupon), ask the server whether it has been used: the
+  // screen flips to "Redeemed" by itself when the cashier scans it.
+  const watching = Boolean(offer) && !redeemed && !expired && (qrOpen || held);
+  useEffect(() => {
+    if (!watching) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => { /* next round */ });
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [watching, deliveryId]);
+
+  useEffect(() => {
+    if (!redeemed) return;
+    setQrOpen(false);
+    refreshLists();
+    void queryClient.invalidateQueries({ queryKey: mailboxKeys.vaultFolders() });
+  }, [redeemed, refreshLists, queryClient]);
+
+  // The QR is good for five minutes: ask for the next one while it stays on screen.
+  const qrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadQr = useCallback(async () => {
+    try {
+      const next = await mailCoupons.getOfferQr(deliveryId);
+      setQr(next);
+      setQrProblem('');
+      if (qrTimer.current) clearTimeout(qrTimer.current);
+      qrTimer.current = setTimeout(() => { void loadQr(); }, Math.max(30, next.refresh_after_seconds) * 1000);
+      return true;
+    } catch (error) {
+      const problem = apiError(error);
+      setQrProblem(problem.message);
+      if (problem.code === 'ALREADY_REDEEMED' || problem.code === 'COUPON_IN_USE') {
+        mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => {});
+      }
+      return false;
+    }
+  }, [deliveryId]);
+  // Closing the panel stops the renewals; leaving the screen does too. (Opening it must not: the first code's
+  // timer is armed just before the panel shows.)
+  useEffect(() => {
+    if (!qrOpen && qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
+  }, [qrOpen]);
+  useEffect(() => () => { if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
+
+  if (read.loading) {
+    return (
+      <Frame drawer={drawer}>
+        <div className="space-y-3" role="status" aria-label="Opening the offer">
+          <div className="h-[230px] animate-pulse rounded-[18px] bg-app-surface-sunken" />
+          <div className="h-12 animate-pulse rounded-xl bg-app-surface-sunken" />
+        </div>
+      </Frame>
+    );
+  }
+
+  if (!offer) {
+    return (
+      <Frame drawer={drawer}>
+        <div className="flex flex-col items-center px-6 py-16 text-center">
+          <h2 className="text-lg font-semibold text-app-text">{read.problem === 'failed' ? "Couldn't open this offer" : 'This offer is no longer here'}</h2>
+          <p className="mt-1 max-w-xs text-sm text-app-text-secondary">
+            {read.problem === 'failed' ? read.problemText : 'It may have ended, or your household stopped offers from this business.'}
+          </p>
+          <Link href={`/app/mailbox/${drawer}`} className="mt-5 inline-flex min-h-[44px] items-center rounded-xl bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700">
+            Back to Mail
+          </Link>
+        </div>
+      </Frame>
+    );
+  }
+
+  const c = offer.creative;
+  const isCoupon = c.format === 'coupon' && Boolean(c.discount_label);
+  const canOrder = isCoupon && (c.redemption_mode === 'order' || c.redemption_mode === 'both');
+  const canQr = isCoupon && (c.redemption_mode === 'qr' || c.redemption_mode === 'both');
+  const live = !redeemed && !expired;
+  const saved = Boolean(offer.vault_mail_id);
+  const businessName = offer.business.name;
+
+  const clip = async (saveToVault: boolean) => {
+    const answer = await mailCoupons.clipOffer(deliveryId, saveToVault ? { save_to_vault: true } : {});
+    setOffer(answer.offer);
+    refreshLists();
+    return answer;
+  };
+
+  const order = async () => {
+    setBusy('order');
+    try {
+      const held = redemption ?? (await clip(false)).redemption;
+      const query = `coupon=${encodeURIComponent(held.id)}&offer=${encodeURIComponent(deliveryId)}`;
+      // A single-use pay-link when the business chose one; otherwise its counter checkout (pay what you owe).
+      if (c.order_target?.kind === 'pay_link' && c.order_target.id) router.push(`/pay/${encodeURIComponent(c.order_target.id)}?${query}`);
+      else if (offer.business.username) router.push(`/pay/b/${encodeURIComponent(offer.business.username)}?${query}`);
+      else toast.error("This business isn't taking orders on Pantopus right now.");
+    } catch (error) {
+      toast.error(apiError(error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const showQr = async () => {
+    if (qrOpen) { setQrOpen(false); return; }
+    setBusy('qr');
+    const ok = await loadQr();
+    setBusy(null);
+    setQrOpen(true);
+    if (ok) {
+      // Asking for the QR clips the coupon for the home.
+      mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => {});
+      refreshLists();
+    }
+  };
+
+  const save = async () => {
+    setBusy('save');
+    try {
+      const answer = await clip(true);
+      void queryClient.invalidateQueries({ queryKey: mailboxKeys.vaultFolders() });
+      void queryClient.invalidateQueries({ queryKey: [...mailboxKeys.all, 'drawer', 'home'] });
+      toast.success('Saved to your Vault, in Local Offers.', undefined, answer.vault_mail_id
+        ? { label: 'Open', onClick: () => router.push(`/app/mailbox/home/${answer.vault_mail_id}`) } : undefined);
+    } catch (error) {
+      toast.error(apiError(error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const release = async () => {
+    setBusy('release');
+    try {
+      const answer = await mailCoupons.releaseOffer(deliveryId);
+      setOffer((was) => (was ? { ...was, redemption: answer.redemption } : was));
+    } catch (error) {
+      toast.error(apiError(error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const share = async () => {
+    const url = `${window.location.origin}/app/mailbox/home/offers/${deliveryId}`;
+    const title = `${businessName}: ${c.discount_label || c.headline || 'a local offer'}`;
+    try {
+      if (navigator.share) { await navigator.share({ title, url }); return; }
+      await navigator.clipboard.writeText(url);
+      toast.success('Link copied. Only people in your household can open it.');
+    } catch { /* the share sheet was closed */ }
+  };
+
+  const stop = async () => {
+    setBusy('stop');
+    try {
+      const answer = await mailCampaigns.dismissOffer(deliveryId, { stop_business: true });
+      refreshLists();
+      toast.success(answer.stopped_business?.scope === 'personal'
+        ? `${businessName} won't send you notes any more.`
+        : `Offers from ${businessName} are stopped for your household.`);
+      router.replace(`/app/mailbox/${drawer}`);
+    } catch (error) {
+      toast.error(apiError(error).message);
+      setBusy(null);
+    }
+  };
+
+  const ringShown = live && (read.earnEligible || Boolean(read.result?.earn));
+  const sheetHomes = (homeId ? [homeId] : (homes ?? []).filter((h) => h.mail_access === 'open').map((h) => h.home_id)).map((id) => {
+    const known = homes?.find((h) => h.home_id === id);
+    return { home_id: id, label: known?.name || known?.address_line || null };
+  });
+
+  return (
+    <Frame drawer={drawer}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ background: '#d97706' }} aria-hidden="true" />
+          <h1 className="truncate text-xs font-bold uppercase tracking-[0.06em] text-app-text-secondary">
+            {isCoupon ? 'Coupon' : c.format === 'customer_note' ? 'A note for you' : 'Local offer'} · {businessName}
+          </h1>
+        </div>
+        {ringShown ? <ReadRing fraction={read.activeMs / read.verifiedAfterMs} earn={read.result?.earn ?? null} /> : null}
+      </div>
+
+      {redeemed ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-800 dark:bg-emerald-950/30" role="status" data-testid="offer-redeemed">
+          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white"><Check className="h-5 w-5" aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-emerald-900 dark:text-emerald-100">
+              Redeemed at {businessName}{redemption?.discount_applied_cents ? ` · Saved ${formatCents(redemption.discount_applied_cents)}` : ''}
+            </p>
+            <p className="text-xs text-emerald-800 dark:text-emerald-200">
+              {redemption?.redeemed_at ? `${dayText(redemption.redeemed_at)}, ${clock(redemption.redeemed_at)}` : 'Used'}
+              {redemption?.where === 'online' ? ' · on Pantopus' : redemption?.where === 'in_store' ? ' · in store' : ''}
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {expired ? (
+        <p className="rounded-2xl border border-app-border bg-app-surface-sunken px-4 py-3 text-sm text-app-text-secondary" role="status">
+          This offer ended {dayText(offer.expires_at)}.
+        </p>
+      ) : null}
+
+      {isCoupon ? (
+        <CouponTicket
+          business={offer.business}
+          discountLabel={c.discount_label as string}
+          subline={c.headline || c.subline}
+          meta={c.headline && c.subline ? c.subline : 'Local offer'}
+          daysLeft={live ? offer.days_left : null}
+          terms={termsLine(offer)}
+          trustText={offer.business.verified ? 'Verified business' : undefined}
+          ribbon={redeemed ? { text: 'Redeemed', tone: 'success' } : expired ? { text: 'Ended', tone: 'muted' } : saved ? { text: 'Saved', tone: 'success' } : null}
+          stub={qr && live ? (
+            <>
+              <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-[#92400e]">Single-use code</div>
+              <div className="break-all font-mono text-[13px] font-extrabold tracking-wider text-[#451a03]" data-testid="offer-code">{qr.manual_code}</div>
+            </>
+          ) : undefined}
+        />
+      ) : (
+        <article className="overflow-hidden rounded-[18px] border border-app-border bg-app-surface">
+          {c.hero_image_url ? <img src={c.hero_image_url} alt="" className="aspect-video w-full object-cover" /> : null}
+          <div className="space-y-2 p-4">
+            <div className="flex items-center gap-2.5">
+              <BusinessMark name={businessName} logoUrl={offer.business.logo_url} size={36} />
+              <div className="min-w-0">
+                <p className="flex items-center gap-1 text-sm font-bold text-app-text">
+                  <span className="truncate">{businessName}</span>
+                  {offer.business.verified ? <BadgeCheck className="h-3.5 w-3.5 flex-shrink-0 text-emerald-600" aria-label="Verified business" /> : null}
+                </p>
+                <p className="text-xs text-app-text-secondary">{c.format === 'customer_note' ? 'To its customers and followers' : 'To verified homes nearby'}</p>
+              </div>
+            </div>
+            {c.headline ? <h2 className="text-xl font-bold leading-snug text-app-text">{c.headline}</h2> : null}
+            {c.subline ? <p className="text-sm font-medium text-app-text-strong">{c.subline}</p> : null}
+            {c.body ? <p className="whitespace-pre-line text-sm leading-6 text-app-text">{c.body}</p> : null}
+          </div>
+        </article>
+      )}
+
+      {/* The actions, by where the coupon can be used */}
+      {live && isCoupon ? (
+        <div className={`grid grid-cols-1 gap-2.5 ${canOrder && canQr ? 'sm:grid-cols-[1fr_auto]' : ''}`}>
+          {canOrder ? (
+            <button type="button" onClick={() => void order()} disabled={busy !== null || held}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50">
+              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+              {busy === 'order' ? 'Opening checkout…' : `Order with ${offWords(c.discount_label)}`}
+            </button>
+          ) : null}
+          {canQr ? (
+            <button type="button" onClick={() => void showQr()} disabled={busy !== null || held} aria-expanded={qrOpen}
+              className={canOrder
+                ? 'inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-app-border bg-app-surface px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50'
+                : 'inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50'}>
+              <QrCode className="h-4 w-4" aria-hidden="true" />
+              {busy === 'qr' ? 'Getting your code…' : qrOpen ? 'Hide QR' : canOrder ? 'Show QR in-store' : 'Show QR at checkout'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {live && !isCoupon && c.cta_url && c.cta_label ? (
+        <a href={c.cta_url} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700">
+          {c.cta_label}
+        </a>
+      ) : null}
+
+      {live && held ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-app-border bg-app-surface-sunken px-3 py-2.5 text-sm text-app-text">
+          <span>A checkout is holding this coupon{redemption?.reserved_until ? ` until ${clock(redemption.reserved_until)}` : ''}.</span>
+          <button type="button" onClick={() => void release()} disabled={busy !== null} className="font-semibold text-primary-600 hover:underline disabled:opacity-50">
+            {busy === 'release' ? 'Letting it go…' : 'Cancel that checkout'}
+          </button>
+        </div>
+      ) : null}
+
+      {live && qrOpen ? (
+        <div className="flex flex-col items-center gap-4 rounded-2xl border border-app-border bg-app-surface p-4 sm:flex-row" data-testid="offer-qr">
+          {qr ? (
+            <>
+              <div className={styles.shimmer}>
+                <div className="relative rounded-xl bg-white p-2">
+                  <QRCode value={qr.qr_payload} size={148} label={`Coupon QR for ${businessName}`} />
+                </div>
+              </div>
+              <div className="min-w-0 space-y-1.5 text-center text-sm sm:text-left">
+                <p className="font-bold text-app-text">Show this to {businessName} staff at checkout</p>
+                <p className="text-app-text-secondary">Keep this screen open for staff to scan. The code renews by itself every few minutes.</p>
+                <p className="text-app-text-secondary">
+                  Or they can type <strong className="font-mono text-base tracking-wider text-app-text">{qr.manual_code}</strong>
+                </p>
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">● Live · single use</p>
+              </div>
+            </>
+          ) : (
+            <p role="alert" className="text-sm text-app-text">{qrProblem || 'The code could not be made. Try again.'}</p>
+          )}
+        </div>
+      ) : null}
+
+      {/* Fine print: the business's own terms, opened on a tap */}
+      {c.fine_print && isCoupon ? (
+        <div className="overflow-hidden rounded-2xl border border-app-border bg-app-surface">
+          <button type="button" onClick={() => setFinePrintOpen((open) => !open)} aria-expanded={finePrintOpen}
+            className="flex min-h-[44px] w-full items-center justify-between px-4 text-left">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-app-text-secondary">Fine print</span>
+            <ChevronDown className={`h-4 w-4 text-app-text-secondary transition-transform ${finePrintOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          {finePrintOpen ? <p className="whitespace-pre-line px-4 pb-4 text-sm leading-6 text-app-text-strong">{c.fine_print}</p> : null}
+        </div>
+      ) : null}
+
+      {/* From */}
+      {offer.business.username ? (
+        <Link href={`/b/${offer.business.username}`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 hover:bg-app-hover">
+          <BusinessMark name={businessName} logoUrl={offer.business.logo_url} size={40} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-app-text-secondary">From</span>
+            <span className="block truncate text-sm font-semibold text-app-text">{businessName}</span>
+          </span>
+          {offer.business.verified ? <span className="flex-shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">Verified business</span> : null}
+          <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+        </Link>
+      ) : null}
+
+      {/* The calm controls */}
+      <div className="flex gap-2">
+        {isCoupon ? (
+          saved ? (
+            <Link href={`/app/mailbox/home/${offer.vault_mail_id}`} className={chip}>
+              <BookmarkCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" /> In your Vault
+            </Link>
+          ) : (
+            <button type="button" onClick={() => void save()} disabled={busy !== null || !live} className={chip}>
+              <Bookmark className="h-4 w-4" aria-hidden="true" /> {busy === 'save' ? 'Saving…' : 'Save to Vault'}
+            </button>
+          )
+        ) : null}
+        {place ? (
+          <a href={`https://maps.google.com/?q=${place.latitude},${place.longitude}`} target="_blank" rel="noopener noreferrer" className={chip}>
+            <MapPin className="h-4 w-4" aria-hidden="true" /> Directions
+          </a>
+        ) : null}
+        {offer.creative.format !== 'customer_note' ? (
+          <button type="button" onClick={() => void share()} className={chip}>
+            <Share2 className="h-4 w-4" aria-hidden="true" /> Share with household
+          </button>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-app-border pt-3 text-sm">
+        <button type="button" onClick={() => void stop()} disabled={busy !== null} className="min-h-[40px] text-app-text-secondary hover:text-red-600 disabled:opacity-50">
+          {busy === 'stop' ? 'Stopping…' : `Stop ${c.format === 'customer_note' ? 'notes' : 'offers'} from ${businessName}`}
+        </button>
+        {sheetHomes.length > 0 && c.format !== 'customer_note' ? (
+          <button type="button" onClick={() => setSettingsOpen(true)} className="min-h-[40px] font-semibold text-primary-600 hover:underline">
+            Household offer settings
+          </button>
+        ) : null}
+      </div>
+
+      <OfferSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} homes={sheetHomes} initialHomeId={homeId} />
+    </Frame>
+  );
+}
+
+const chip = 'inline-flex min-h-[56px] min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-xl border border-app-border bg-app-surface px-2 py-1.5 text-center text-xs font-semibold leading-tight text-app-text hover:bg-app-hover disabled:opacity-50';
+
+/** The detail pane's chrome, as a letter's: a back bar on phones, the content in a column. */
+function Frame({ drawer, children }: { drawer: string; children: React.ReactNode }) {
+  const router = useRouter();
+  return (
+    <div className="flex h-full flex-col md:overflow-hidden">
+      <div className="flex flex-shrink-0 items-center px-2 py-1.5 md:hidden">
+        <button type="button" onClick={() => router.push(`/app/mailbox/${drawer}`)}
+          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2 text-sm font-medium text-app-text-secondary hover:bg-app-hover hover:text-app-text">
+          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+          Mail
+        </button>
+      </div>
+      <div className="flex-1 md:min-h-0 md:overflow-y-auto">
+        <div className="mx-auto w-full max-w-2xl space-y-3.5 px-4 pb-24 pt-2 md:pt-5">{children}</div>
+      </div>
+    </div>
+  );
+}

@@ -8,12 +8,18 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
+import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
 import app.pantopus.android.data.businesses.confirmRefusal
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.mailoffers.MailOffersRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.money.MoneyRepository
+import app.pantopus.android.data.reviews.REVIEW_ALREADY_REVIEWED
+import app.pantopus.android.data.reviews.REVIEW_CLOSED_CODES
+import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -25,6 +31,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.Instant
@@ -55,14 +62,30 @@ class InvoiceDetailViewModel
         private val invoicesRepository: BusinessInvoicesRepository,
         /** A person's request (money loop, Dec 3): Decline, and the side menu's To pay number after a payment. */
         private val money: MoneyRepository? = null,
+        /** Growth G2.3: what the payer can review at the business once the invoice is paid. */
+        private val reviews: ReviewsRepository? = null,
+        /** Wave E: lets go of a mail coupon when the payer backs out of the card sheet. */
+        private val offers: MailOffersRepository? = null,
     ) : ViewModel() {
         companion object {
             const val INVOICE_ID_KEY = "invoiceId"
+
+            /** Wave E: a clipped mail coupon's redemption id, when "Order with N% off" opened this invoice. */
+            const val COUPON_KEY = "coupon"
+
+            /** The offer ([COUPON_KEY]'s delivery) the coupon came from. */
+            const val COUPON_OFFER_KEY = "couponOffer"
             private const val HTTP_BAD_REQUEST = 400
             private const val HTTP_CONFLICT = 409
+            private const val MAX_STARS = 5
+            private const val MAX_REVIEW_COMMENT = 2000
         }
 
         private val invoiceId: String = savedStateHandle.get<String>(INVOICE_ID_KEY).orEmpty()
+
+        /** The mail coupon to take off this payment; null (always, outside Wave E) leaves every request as it was. */
+        private var couponId: String? = savedStateHandle.get<String>(COUPON_KEY)?.takeIf { it.isNotBlank() }
+        private val couponOfferId: String? = savedStateHandle.get<String>(COUPON_OFFER_KEY)?.takeIf { it.isNotBlank() }
 
         private val _state = MutableStateFlow<ContentDetailUiState>(ContentDetailUiState.Loading)
         val state: StateFlow<ContentDetailUiState> = _state.asStateFlow()
@@ -84,6 +107,12 @@ class InvoiceDetailViewModel
         val tip: StateFlow<InvoiceTipState?> = _tip.asStateFlow()
 
         private var customQuote: Job? = null
+
+        /** The review card under a paid invoice (Growth G2.3); null while there is nothing to ask or to say. */
+        private val _review = MutableStateFlow<InvoiceReviewState?>(null)
+        val review: StateFlow<InvoiceReviewState?> = _review.asStateFlow()
+
+        private var reviewCheck: Job? = null
 
         fun load() {
             fetch(showLoading = true)
@@ -170,7 +199,7 @@ class InvoiceDetailViewModel
             _tip.value = current.copy(quoting = true, error = null)
             customQuote =
                 viewModelScope.launch {
-                    val result = invoicesRepository.quoteInvoice(invoiceId, cents)
+                    val result = invoicesRepository.quoteInvoice(invoiceId, cents, couponId)
                     val latest = _tip.value ?: return@launch
                     _tip.value =
                         when (result) {
@@ -200,7 +229,7 @@ class InvoiceDetailViewModel
             val expectedTotal = chosen?.second ?: quote?.totalCents
             _paymentStatus.value = InvoicePaymentStatus.Paying
             viewModelScope.launch {
-                when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal)) {
+                when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal, couponId)) {
                     is NetworkResult.Success ->
                         _events.emit(
                             InvoiceDetailEvent.PresentCheckout(
@@ -279,10 +308,106 @@ class InvoiceDetailViewModel
                         money?.refreshToPayCount()
                     }
                 }
-                CheckoutOutcome.Canceled -> _paymentStatus.value = InvoicePaymentStatus.Canceled
+                CheckoutOutcome.Canceled -> {
+                    _paymentStatus.value = InvoicePaymentStatus.Canceled
+                    // The payer backed out: the coupon the payment held is free again at once, not in ten minutes.
+                    val offer = couponOfferId
+                    if (couponId != null && offer != null) viewModelScope.launch { offers?.release(offer) }
+                }
                 is CheckoutOutcome.Declined ->
                     _paymentStatus.value =
                         InvoicePaymentStatus.Declined(outcome.message ?: "Your card was declined.")
+            }
+        }
+
+        // ─── The verified review (Growth G2.3) ────────────────────────
+
+        fun setReviewRating(value: Int) = _review.update { it?.copy(rating = value, error = null) }
+
+        fun setReviewComment(value: String) = _review.update { it?.copy(comment = value.take(MAX_REVIEW_COMMENT), error = null) }
+
+        /** Posts the stars and words with what the server said to send back; the card then says thanks in place. */
+        fun postReview() {
+            val repo = reviews ?: return
+            val draft = _review.value ?: return
+            val post = draft.post ?: return
+            if (draft.posting || draft.reviewed || draft.rating !in 1..MAX_STARS) return
+            _review.value = draft.copy(posting = true, error = null)
+            viewModelScope.launch {
+                val result = repo.reviewBusiness(post, draft.rating, draft.comment.trim().ifEmpty { null })
+                val refusal = (result as? NetworkResult.Failure)?.error
+                if (refusal == null) {
+                    _review.value = draft.copy(posting = false, reviewed = true)
+                } else {
+                    reviewRefused(draft, refusal.serverCode, refusal.moneyMessage("Couldn't post your review. Try again."))
+                }
+            }
+        }
+
+        private fun reviewRefused(
+            draft: InvoiceReviewState,
+            code: String?,
+            said: String,
+        ) {
+            if (code == REVIEW_ALREADY_REVIEWED) {
+                // Their review is in already (posted from the chat or the business's page).
+                _review.value = draft.copy(posting = false, reviewed = true)
+            } else if (code != null && code in REVIEW_CLOSED_CODES) {
+                // It can't be reviewed any more (refunded, closed): the card goes, with the server's words.
+                _review.value = null
+                _notice.tryEmit(said)
+            } else {
+                _review.value = draft.copy(posting = false, error = said)
+            }
+        }
+
+        /**
+         * Asks the server what this person can review at the business, once the invoice is paid and not refunded: this
+         * invoice (or the quote it bills) listed draws the card, a review already there draws the thanks, and anything
+         * else, an older server or a failed ask included, draws nothing.
+         */
+        private fun checkReview(current: BusinessInvoiceDto) {
+            val repo = reviews ?: return
+            val businessId = current.businessUserId?.takeIf { it.isNotBlank() && current.asksForReview }
+            if (businessId == null) {
+                reviewCheck?.cancel()
+                _review.value = null
+                return
+            }
+            if (reviewInHand()) return
+            reviewCheck?.cancel()
+            reviewCheck =
+                viewModelScope.launch {
+                    val answer = (repo.eligible(businessId) as? NetworkResult.Success)?.data ?: return@launch
+                    if (!reviewInHand()) _review.value = reviewState(current, answer)
+                }
+        }
+
+        /** What is being written, or was just posted, stays as it is. */
+        private fun reviewInHand(): Boolean = _review.value?.let { it.posting || it.reviewed || it.rating > 0 } == true
+
+        /** A business's invoice, paid and not refunded in full. */
+        private val BusinessInvoiceDto.asksForReview: Boolean
+            get() = status == "paid" && !isPersonRequest && state != "refunded"
+
+        private fun reviewState(
+            current: BusinessInvoiceDto,
+            answer: ReviewEligibilityDto,
+        ): InvoiceReviewState? {
+            val opening =
+                answer.eligible.firstOrNull { it.post?.get("invoice_id") == current.id }
+                    ?: current.quoteId?.let { quoteId -> answer.eligible.firstOrNull { it.post?.get("quote_id") == quoteId } }
+            val post = opening?.post
+            return when {
+                opening != null && post != null ->
+                    InvoiceReviewState(
+                        businessName = current.askerName,
+                        post = post,
+                        prompt = opening.prompt?.takeIf { it.isNotBlank() },
+                        paidCustomer = opening.paidCustomer,
+                    )
+                answer.myReview != null -> InvoiceReviewState(businessName = current.askerName, reviewed = true)
+                else -> null
             }
         }
 
@@ -297,8 +422,8 @@ class InvoiceDetailViewModel
                 when (val result = invoicesRepository.invoice(invoiceId)) {
                     is NetworkResult.Success -> {
                         invoice = result.data.invoice
-                        quote = result.data.pay
-                        val pay = result.data.pay
+                        val pay = couponQuote(result.data.invoice) ?: result.data.pay
+                        quote = pay
                         _tip.value =
                             if (pay != null && pay.tipsOn && Projection.isPayable(result.data.invoice.status)) {
                                 // A re-read keeps the payer's choice while the server's choices are the same.
@@ -307,12 +432,31 @@ class InvoiceDetailViewModel
                                 null
                             }
                         publish()
+                        checkReview(result.data.invoice)
                     }
                     is NetworkResult.Failure ->
                         _state.value =
                             ContentDetailUiState.Error(
                                 result.error.displayMessage("Couldn't load this invoice."),
                             )
+                }
+            }
+        }
+
+        /**
+         * Wave E: the server's quote with the mail coupon taken off (a `coupon` line, the net total and tip choices
+         * worked out from it), for an invoice that can still be paid. A coupon the server won't take here (a minimum
+         * not met, another business's) is said once and dropped, and the invoice is as it would be without one.
+         */
+        private suspend fun couponQuote(current: BusinessInvoiceDto): InvoicePayQuoteDto? {
+            val coupon = couponId ?: return null
+            if (!Projection.isPayable(current.status)) return null
+            return when (val priced = invoicesRepository.quoteInvoice(invoiceId, 0, coupon)) {
+                is NetworkResult.Success -> priced.data.pay
+                is NetworkResult.Failure -> {
+                    couponId = null
+                    _notice.tryEmit(priced.error.moneyMessage("That coupon can't be used on this invoice."))
+                    null
                 }
             }
         }
@@ -600,7 +744,7 @@ class InvoiceDetailViewModel
             }
 
             /** A quote with a tax line, a tip offered or a tip paid draws its own lines; otherwise the table is as before. */
-            private fun InvoicePayQuoteDto.hasQuotedLines(): Boolean = tipsOn || taxCents > 0 || tipCents > 0
+            private fun InvoicePayQuoteDto.hasQuotedLines(): Boolean = tipsOn || taxCents > 0 || tipCents > 0 || coupon != null
 
             /** The line table with the server's quote lines (subtotal, tax, the chosen tip) and its total. */
             private fun quotedLineItems(

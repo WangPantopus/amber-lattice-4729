@@ -1,0 +1,274 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, EyeOff, Pause, Play, Square } from 'lucide-react';
+import { mailCampaignMoney } from '@pantopus/api';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { toast } from '@/components/ui/toast-store';
+import { apiError, formatCents } from '@/components/money/money';
+
+type Metrics = mailCampaignMoney.MailCampaignMetrics;
+type Status = mailCampaignMoney.MailCampaignStatus;
+
+const REFRESH_MS = 20000;
+
+const STATUS_WORDS: Record<Status, string> = {
+  draft: 'Draft', funding_pending: 'Waiting for payment', funded: 'Paid · being checked', scheduled: 'Scheduled', dispatching: 'Going out',
+  active: 'Active', paused: 'Paused', budget_exhausted: 'Budget used up', settling: 'Ended · settling', completed: 'Completed',
+  cancelled: 'Cancelled', disputed: 'On hold · payment disputed',
+};
+
+export function campaignStatusTone(status: Status): string {
+  if (status === 'active' || status === 'dispatching') return 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300';
+  if (status === 'paused' || status === 'budget_exhausted' || status === 'funding_pending' || status === 'disputed') return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200';
+  if (status === 'scheduled' || status === 'funded') return 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-200';
+  return 'border-app-border bg-app-surface-sunken text-app-text-secondary';
+}
+
+export function campaignStatusWords(status: Status): string {
+  return STATUS_WORDS[status] || status;
+}
+
+function day(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+}
+
+function statusLine(campaign: Metrics['campaign']): string {
+  const words = campaignStatusWords(campaign.status);
+  if (campaign.status === 'scheduled' && campaign.starts_at) return `${words} · arrives ${day(campaign.starts_at)}, 7:00 a.m.`;
+  if ((campaign.status === 'active' || campaign.status === 'paused' || campaign.status === 'budget_exhausted') && campaign.ends_at) return `${words} · ends ${day(campaign.ends_at)}`;
+  if (campaign.status === 'completed' && campaign.settled_at) return `${words} · closed ${day(campaign.settled_at)}`;
+  return words;
+}
+
+const BAR_TONES: Record<string, string> = {
+  delivered: 'bg-violet-600', opened: 'bg-violet-500', verified_read: 'bg-violet-400', clipped: 'bg-amber-500', redeemed: 'bg-emerald-600',
+};
+
+/** A count the server withheld (fewer than `k` homes behind it): said calmly, never as a zero or an error. */
+function Withheld({ k }: { k: number }) {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-app-text-secondary" title={`Shown once at least ${k} homes are behind it, so no single household can be told apart.`}>
+      <EyeOff className="h-3 w-3" aria-hidden="true" /> Fewer than {k} · kept private
+    </span>
+  );
+}
+
+/**
+ * One campaign's results (Wave E, surface 3): the budget meter, its status with pause, resume and end, the funnel
+ * from delivered to redeemed, the sales it brought and the comparison with paper. Every figure is the server's
+ * aggregate; there is no per-home data to show, and small counts are withheld.
+ */
+export default function CampaignDashboard({ businessId, campaignId, canManage, onBack }: {
+  businessId: string; campaignId: string; canManage: boolean; onBack: () => void;
+}) {
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<'pause' | 'resume' | 'end' | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setMetrics(await mailCampaignMoney.getMailCampaignMetrics(businessId, campaignId));
+      setError('');
+    } catch (e) {
+      setError(apiError(e).message);
+    }
+  }, [businessId, campaignId]);
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  // Back from the bank's own page after paying (3-D Secure): the same confirm step finishes it.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('paid') !== '1') return;
+    params.delete('paid');
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params.toString()}`);
+    mailCampaignMoney.confirmMailCampaignFunding(businessId, campaignId).then(() => load()).catch((e) => toast.error(apiError(e).message));
+  }, [businessId, campaignId, load]);
+
+  const act = async (what: 'pause' | 'resume' | 'end') => {
+    if (what === 'end') {
+      const refundable = metrics?.budget ? formatCents(metrics.budget.refundable_cents) : null;
+      const yes = await confirmStore.open({
+        title: 'End this campaign now?',
+        description: `Residents who clipped the coupon keep it until its last day. ${refundable ? `About ${refundable} of unused budget goes back to your card 48 hours after it ends.` : 'Unused budget goes back to your card 48 hours after it ends.'} This can't be undone.`,
+        confirmLabel: 'End and refund unused', cancelLabel: 'Keep it running', variant: 'destructive',
+      });
+      if (!yes) return;
+    }
+    setBusy(what);
+    try {
+      const call = what === 'pause' ? mailCampaignMoney.pauseMailCampaign : what === 'resume' ? mailCampaignMoney.resumeMailCampaign : mailCampaignMoney.endMailCampaign;
+      const answer = await call(businessId, campaignId);
+      toast.success(what === 'pause' ? 'Paused. No new reads are billed.' : what === 'resume' ? 'Running again.'
+        : answer.refund ? `Ended. About ${answer.refund.estimated_text} goes back to your card after ${day(answer.refund.after)}${answer.refund.fee_cents > 0 ? ` (a ${formatCents(answer.refund.fee_cents)} fee is kept on a campaign ended unused)` : ''}.` : 'Ended.');
+      await load();
+    } catch (e) {
+      toast.error(apiError(e).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!metrics) {
+    return (
+      <div className="space-y-4">
+        <BackBar onBack={onBack} title="Campaign" />
+        {error ? <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
+          : <div className="h-64 animate-pulse rounded-2xl bg-app-surface-sunken" role="status" aria-label="Loading the campaign" />}
+      </div>
+    );
+  }
+
+  const { campaign, budget, funnel, k_anonymity_min: k } = metrics;
+  const note = campaign.format === 'customer_note';
+  const delivered = funnel.find((f) => f.key === 'delivered');
+  const spentPct = budget && budget.funded_cents > 0 ? Math.min(100, Math.round((budget.spent_cents / budget.funded_cents) * 100)) : 0;
+
+  return (
+    <div className="space-y-5" data-testid="campaign-dashboard">
+      <BackBar onBack={onBack} title={campaign.name || 'Campaign'} sub="Totals only. No home, name or address is ever shown here." />
+
+      {/* Status and its controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold ${campaignStatusTone(campaign.status)}`} data-testid="campaign-status">{statusLine(campaign)}</span>
+        {canManage && (campaign.can_pause || campaign.can_resume || campaign.can_end) ? (
+          <div className="flex flex-wrap gap-2">
+            {campaign.can_pause ? (
+              <button type="button" onClick={() => void act('pause')} disabled={busy !== null} className={control}><Pause className="h-4 w-4" aria-hidden="true" /> {busy === 'pause' ? 'Pausing…' : 'Pause'}</button>
+            ) : null}
+            {campaign.can_resume ? (
+              <button type="button" onClick={() => void act('resume')} disabled={busy !== null} className={control}><Play className="h-4 w-4" aria-hidden="true" /> {busy === 'resume' ? 'Resuming…' : 'Resume'}</button>
+            ) : null}
+            {campaign.can_end ? (
+              <button type="button" onClick={() => void act('end')} disabled={busy !== null} className={control}><Square className="h-4 w-4" aria-hidden="true" /> {busy === 'end' ? 'Ending…' : 'End & refund unused'}</button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Budget meter */}
+      {budget ? (
+        <section aria-label="Budget" className="space-y-2 rounded-xl border border-app-border bg-app-surface p-4" data-testid="budget-meter">
+          <div className="flex flex-wrap justify-between gap-2 text-sm">
+            <span className="font-semibold text-app-text">Budget</span>
+            <span className="font-bold tabular-nums text-app-text">{budget.spent_text} spent of {budget.funded_text} · {budget.billed_reads.toLocaleString()} of {budget.total_reads.toLocaleString()} reads</span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-app-surface-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={spentPct} aria-label="Budget spent">
+            <div className="h-full rounded-full bg-violet-600" style={{ width: `${spentPct}%` }} />
+          </div>
+          <div className="flex flex-wrap justify-between gap-2 text-xs tabular-nums text-app-text-secondary">
+            <span>
+              {formatCents(budget.price_per_read_cents)} for each verified read
+              {budget.released_reads > 0 ? ` · ${budget.released_reads} flagged ${budget.released_reads === 1 ? 'read was' : 'reads were'} credited back` : ''}
+            </span>
+            <span>
+              {budget.refunded_cents > 0 ? `${formatCents(budget.refunded_cents)} refunded to your card`
+                : budget.refund_pending_cents > 0 ? `${formatCents(budget.refund_pending_cents)} on its way back to your card`
+                  : campaign.status === 'settling' ? `${formatCents(budget.refundable_cents)} goes back to your card, 48 hours after it ended`
+                    : `${formatCents(budget.refundable_cents)} goes back to your card if unspent`}
+              {/* A campaign ended unused within the hour, after the month's one refund in full: the server's fee. */}
+              {budget.cancellation_fee_cents > 0 ? ` · ${formatCents(budget.cancellation_fee_cents)} fee kept (ended unused)` : ''}
+            </span>
+          </div>
+        </section>
+      ) : note ? (
+        <p className="rounded-xl border border-app-border bg-app-surface p-4 text-sm text-app-text-secondary">A free note to your own customers and followers. Nothing is charged.</p>
+      ) : (
+        <p className="rounded-xl border border-app-border bg-app-surface p-4 text-sm text-app-text-secondary">Not paid for yet. Nothing has been sent.</p>
+      )}
+
+      {/* Funnel */}
+      <section aria-label="Funnel" className="space-y-3 rounded-xl border border-app-border bg-app-surface p-4" data-testid="campaign-funnel">
+        {funnel.map((step) => {
+          const width = step.key === 'delivered' ? (step.count ? 100 : 0) : step.rate_of_delivered ?? 0;
+          return (
+            <div key={step.key} className="space-y-1">
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="text-app-text">{step.label}</span>
+                {step.suppressed || step.count == null ? <Withheld k={k} /> : (
+                  <strong className={`tabular-nums ${step.key === 'redeemed' ? 'text-emerald-700 dark:text-emerald-300' : 'text-app-text'}`}>
+                    {step.count.toLocaleString()}{step.rate_of_delivered != null ? ` (${step.rate_of_delivered}%)` : step.key === 'delivered' && step.count > 0 ? ' (100%)' : ''}
+                  </strong>
+                )}
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-app-surface-sunken">
+                {step.suppressed || step.count == null
+                  ? <div className="h-full w-full bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,rgb(var(--app-border))_6px,rgb(var(--app-border))_8px)]" />
+                  : <div className={`h-full rounded-full ${BAR_TONES[step.key] || 'bg-violet-600'}`} style={{ width: `${Math.min(100, Math.max(width > 0 ? 1.5 : 0, width))}%` }} />}
+              </div>
+              {step.key === 'redeemed' && !step.suppressed && (step.count ?? 0) > 0 ? (
+                <p className="text-xs text-app-text-secondary">
+                  {metrics.redeemed.online.suppressed || metrics.redeemed.in_store.suppressed
+                    ? 'On Pantopus and in store, together.'
+                    : `${metrics.redeemed.online.count ?? 0} on Pantopus · ${metrics.redeemed.in_store.count ?? 0} in store`}
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
+      </section>
+
+      {/* What it brought */}
+      {!note ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Kpi label="Attributed sales" value={metrics.sales.suppressed ? null : metrics.sales.attributed_text} k={k} sub="Orders and scans that used the coupon" />
+          <Kpi label="Return on ad spend" value={metrics.sales.suppressed || metrics.sales.roas == null ? (metrics.sales.suppressed ? null : '—') : `${metrics.sales.roas}x`} k={k} tone="good"
+            sub={metrics.sales.cost_per_customer_cents != null ? `${formatCents(metrics.sales.cost_per_customer_cents)} for each customer` : 'Sales for each dollar spent'} />
+          <Kpi label="Saved vs. paper" value={metrics.paper_comparison.suppressed ? null : metrics.paper_comparison.saved_text} k={k} tone="accent"
+            sub={metrics.paper_comparison.paper_cost_text ? `Paper would cost about ${metrics.paper_comparison.paper_cost_text}` : `${formatCents(metrics.paper_comparison.per_home_cents)} a home by post`} />
+        </div>
+      ) : null}
+
+      {!note && !metrics.paper_comparison.suppressed && metrics.paper_comparison.paper_cost_text && delivered?.count ? (
+        <p className="rounded-xl border border-app-border bg-app-surface-sunken p-4 text-sm leading-6 text-app-text" data-testid="paper-callout">
+          Sending {delivered.count.toLocaleString()} paper postcards would cost about <strong>{metrics.paper_comparison.paper_cost_text}</strong>, read or not.
+          {metrics.paper_comparison.saved_text ? <> So far you have saved <strong>{metrics.paper_comparison.saved_text}</strong></> : null}
+          {(() => {
+            const redeemed = funnel.find((f) => f.key === 'redeemed');
+            return redeemed && !redeemed.suppressed && redeemed.count
+              ? <>{metrics.paper_comparison.saved_text ? ' and brought in ' : ' You have brought in '}<strong>{redeemed.count} verified {redeemed.count === 1 ? 'order' : 'orders'}</strong>{metrics.sales.cost_per_customer_cents != null ? <> at <strong>{formatCents(metrics.sales.cost_per_customer_cents)} a customer</strong></> : null}.</>
+              : metrics.paper_comparison.saved_text ? '.' : null;
+          })()}
+        </p>
+      ) : null}
+
+      <p className="text-xs text-app-text-secondary">
+        {metrics.updated_at ? `Counted ${new Date(metrics.updated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. ` : ''}
+        Counts under {k} are kept private so no household can be told apart.
+      </p>
+    </div>
+  );
+}
+
+const control = 'inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+
+function BackBar({ onBack, title, sub }: { onBack: () => void; title: string; sub?: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <button type="button" onClick={onBack} aria-label="Back to Mail & Offers" className="rounded-lg p-2 text-app-text-secondary hover:bg-app-hover hover:text-app-text">
+        <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+      </button>
+      <div className="min-w-0">
+        <h2 className="truncate text-base font-bold text-app-text">{title}</h2>
+        {sub ? <p className="text-xs text-app-text-secondary">{sub}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function Kpi({ label, value, sub, k, tone }: { label: string; value: string | null; sub: string; k: number; tone?: 'good' | 'accent' }) {
+  return (
+    <div className="rounded-xl border border-app-border bg-app-surface p-4">
+      <p className="text-xs font-medium text-app-text-secondary">{label}</p>
+      {value == null ? <p className="mt-1.5"><Withheld k={k} /></p> : (
+        <p className={`mt-1 text-2xl font-extrabold tabular-nums ${tone === 'good' ? 'text-emerald-700 dark:text-emerald-300' : tone === 'accent' ? 'text-violet-700 dark:text-violet-300' : 'text-app-text'}`}>{value}</p>
+      )}
+      <p className="mt-0.5 text-xs text-app-text-secondary">{sub}</p>
+    </div>
+  );
+}
