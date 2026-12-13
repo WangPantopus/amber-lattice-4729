@@ -127,7 +127,9 @@ export default function WalletTransactionList({ refreshKey = 0 }: { refreshKey?:
               const config = { ...txStyle, icon: TX_ICONS[txStyle.iconName] || TX_ICONS.Settings };
               const isCredit = tx.direction === 'credit';
               // An invoice payment is booked as `gig_income` with an "Invoice …" description.
-              const label = tx.type === 'gig_income' && tx.description?.startsWith('Invoice') ? 'Invoice Income' : config.label;
+              // A resident's reward for a verified read of local mail (Wave E, Tier E3) is its own kind of earning.
+              const label = tx.type === 'earn_ad_income' ? 'Local mail reward'
+                : tx.type === 'gig_income' && tx.description?.startsWith('Invoice') ? 'Invoice Income' : config.label;
 
               return (
                 <div key={tx.id} className="px-4 py-3 flex items-center gap-3 hover:bg-app-hover transition">

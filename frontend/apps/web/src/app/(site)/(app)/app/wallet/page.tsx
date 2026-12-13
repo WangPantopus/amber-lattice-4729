@@ -14,6 +14,7 @@ import { getAuthToken } from "@pantopus/api";
 import WalletBalanceCard from "@/components/wallet/WalletBalanceCard";
 import WalletTransactionList from "@/components/wallet/WalletTransactionList";
 import WithdrawModal from "@/components/wallet/WithdrawModal";
+import EarnWalletSection from "@/components/wallet/EarnWalletSection";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
 
 function WalletContent() {
@@ -57,6 +58,9 @@ function WalletContent() {
           onWithdraw={() => setShowWithdraw(true)}
         />
       </div>
+
+      {/* Earn (Wave E, Tier E3): drawn only where the server's Earn summary answers for this person. */}
+      <EarnWalletSection key={`earn-${refreshKey}`} onCashOut={() => setShowWithdraw(true)} />
 
       {/* Invoices businesses sent you: the way back to one once its notification is gone. */}
       <Link

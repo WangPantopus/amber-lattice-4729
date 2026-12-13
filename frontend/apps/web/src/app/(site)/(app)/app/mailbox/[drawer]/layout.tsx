@@ -26,6 +26,9 @@ import { startCardRun } from '@/components/mailbox/cards/cardRun';
 import MailMantel, { mantelCards } from '@/components/mailbox/cards/MailMantel';
 import CardWelcomeStrip from '@/components/mailbox/cards/CardWelcomeStrip';
 import { MailboxRest, useMailWide } from '@/components/mailbox/MailboxToday';
+import LocalOffersShelf, { LocalOffersOff } from '@/components/mailbox/offers/LocalOffersShelf';
+import type { LocalOfferItem } from '@pantopus/api';
+import { EarnMiniCard } from '@/components/wallet/EarnWalletSection';
 
 // ── Types ────────────────────────────────────────────────────
 type DrawerParam = MailboxDrawer;
@@ -231,6 +234,29 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
   // Incoming lists a bundle once and leaves out its pieces (the server's rule, SRV-5).
   const rows = allItems;
 
+  // Local Offers (Wave E): the Home drawer's shelf comes with the first page, only while the server's
+  // `business_mail_campaigns` switch is on for the person. It is its own card under the household's mail.
+  const offersShelf = drawer === 'home' ? data?.pages?.[0]?.local_offers_shelf : undefined;
+  const selectedOfferId = pathname.match(/\/mailbox\/home\/offers\/([^/]+)/)?.[1];
+  const openOffer = useCallback((item: LocalOfferItem) => {
+    const href = `/app/mailbox/home/offers/${item.delivery_id}`;
+    if (window.innerWidth >= 768) {
+      window.history.pushState(null, '', href);
+      router.push(href, { scroll: false });
+    } else {
+      router.push(href);
+    }
+  }, [router]);
+  const offers = drawer !== 'home' || isPending ? null : (
+    <>
+      {offersShelf && offersShelf.items.length > 0
+        ? <LocalOffersShelf shelf={offersShelf} homes={homes} selectedId={selectedOfferId} onOpen={openOffer} />
+        : <LocalOffersOff shelf={offersShelf} homes={homes} />}
+      {/* Tier E3 only: the way to the Earn wallet, where the server's Earn summary answers. */}
+      {offersShelf ? <EarnMiniCard /> : null}
+    </>
+  );
+
   // Pieces under day headings, in the mailbox's own time zone.
   const groups = useMemo(() => {
     const out: { label: string; items: MailItemV2[] }[] = [];
@@ -310,11 +336,14 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
               onRetry={() => { void refetch(); void queryClient.invalidateQueries({ queryKey: mailboxKeys.drawers() }); }}
             />
           ) : rows.length === 0 ? (
-            <section aria-label="No mail" className="flex flex-col items-center px-6 py-12 text-center">
-              <MailboxIllustration state="open-empty" size={132} />
-              <h3 className="mt-3 text-lg font-semibold text-app-text">Your mailbox is empty</h3>
-              <p className="mt-1 max-w-xs text-sm text-app-text-secondary">{EMPTY_LINES[drawer]}</p>
-            </section>
+            <>
+              <section aria-label="No mail" className={`flex flex-col items-center px-6 text-center ${offersShelf?.items.length ? 'pb-4 pt-8' : 'py-12'}`}>
+                <MailboxIllustration state="open-empty" size={offersShelf?.items.length ? 96 : 132} />
+                <h3 className="mt-3 text-lg font-semibold text-app-text">Your mailbox is empty</h3>
+                <p className="mt-1 max-w-xs text-sm text-app-text-secondary">{EMPTY_LINES[drawer]}</p>
+              </section>
+              {offers ? <div className="pb-6">{offers}</div> : null}
+            </>
           ) : (
             <div className="pb-6">
               {groups.map((group) => (
@@ -345,6 +374,9 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
                   </div>
                 </section>
               ))}
+
+              {/* Local Offers: under the household's mail, never among it. Shown once the last page is in. */}
+              {!hasNextPage ? offers : null}
 
               {/* Infinite scroll sentinel */}
               <div ref={sentinelRef} className="h-4" />
