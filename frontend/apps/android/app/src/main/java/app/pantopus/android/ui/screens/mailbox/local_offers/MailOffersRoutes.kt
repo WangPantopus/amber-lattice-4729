@@ -27,4 +27,40 @@ object MailOffersRoutes {
         deliveryId: String,
         homeId: String?,
     ): String = "mailbox/offers/$deliveryId" + homeId?.let { "?${LocalOfferViewModel.HOME_ID_KEY}=${Uri.encode(it)}" }.orEmpty()
+
+    const val BUSINESS_ID_KEY = "businessId"
+    const val BUSINESS_NAME_KEY = "businessName"
+    const val CAMPAIGN_ID_KEY = "campaignId"
+
+    /** "Mail & Offers" for a business: its mail campaigns, the composer and the coupon scanner. */
+    const val BUSINESS_MAIL_OFFERS = "businesses/{$BUSINESS_ID_KEY}/mail-offers?$BUSINESS_NAME_KEY={$BUSINESS_NAME_KEY}"
+
+    val businessMailOffersArguments: List<NamedNavArgument> =
+        listOf(
+            navArgument(BUSINESS_ID_KEY) { type = NavType.StringType },
+            navArgument(BUSINESS_NAME_KEY) {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        )
+
+    fun businessMailOffers(
+        businessId: String,
+        businessName: String,
+    ): String = "businesses/$businessId/mail-offers?$BUSINESS_NAME_KEY=${Uri.encode(businessName)}"
+
+    /** One campaign's page: budget, status, funnel, paper comparison. */
+    const val BUSINESS_CAMPAIGN = "businesses/{$BUSINESS_ID_KEY}/mail-offers/{$CAMPAIGN_ID_KEY}"
+
+    val businessCampaignArguments: List<NamedNavArgument> =
+        listOf(
+            navArgument(BUSINESS_ID_KEY) { type = NavType.StringType },
+            navArgument(CAMPAIGN_ID_KEY) { type = NavType.StringType },
+        )
+
+    fun businessCampaign(
+        businessId: String,
+        campaignId: String,
+    ): String = "businesses/$businessId/mail-offers/$campaignId"
 }

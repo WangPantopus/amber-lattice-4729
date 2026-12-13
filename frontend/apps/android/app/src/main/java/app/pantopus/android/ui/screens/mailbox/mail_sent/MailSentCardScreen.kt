@@ -832,9 +832,9 @@ private fun sentLetterCard(card: SentCard): MailLetterCard? {
         mood = face.mood,
         front = face.front,
         // A thank-you card (cards-next Wave 5): its name, the strip under its picture and its cream envelope.
-        name = face.name.takeIf { face.isThankYou },
-        strip = face.strip.takeIf { face.isThankYou },
-        cream = face.isThankYou && face.envelope == "cream",
+        name = face.ownName,
+        strip = face.ownStrip,
+        cream = face.cream,
     )
 }
 

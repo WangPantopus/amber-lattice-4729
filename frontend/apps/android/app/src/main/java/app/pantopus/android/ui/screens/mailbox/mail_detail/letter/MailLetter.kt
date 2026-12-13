@@ -227,9 +227,9 @@ data class MailLetter(
                 mood = card.mood,
                 joinedFor = card.joinedFor,
                 front = card.front?.takeIf { !card.sealed },
-                name = card.name.takeIf { card.isThankYou },
-                strip = card.strip.takeIf { card.isThankYou },
-                cream = card.isThankYou && card.envelope == "cream",
+                name = card.ownName,
+                strip = card.ownStrip,
+                cream = card.cream,
                 sendThankYou = card.sendThankYou?.takeIf { it.to != null },
             )
         }

@@ -19,6 +19,7 @@ const { validTimezone, timezoneFromCoordinates } = require('../../utils/timezone
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { MORNING_HOUR, FALLBACK_TIME_ZONE, nextRound } = require('../mailDelivery');
 const reach = require('./reach');
+const orderTargets = require('./orderTargets');
 const C = require('./constants');
 
 class CampaignError extends Error {
@@ -91,6 +92,33 @@ function checkOffer(offer) {
   if (['free_item', 'bogo'].includes(offer.discount_type) && !offer.item_label) {
     throw invalid('Say which item the offer is for.', 'offer.item_label');
   }
+}
+
+/**
+ * A campaign's photo is one this business uploaded for its campaigns (POST /api/upload/mail-campaign-media/:id): a
+ * picture kept anywhere else can't be looked at by the content gate when the campaign is funded.
+ */
+function checkHeroPhoto(businessUserId, url) {
+  if (!url) return null;
+  let path = '';
+  try { path = decodeURIComponent(new URL(url).pathname); } catch (_) { /* refused below */ }
+  // eslint-disable-next-line global-require
+  if (!require('../s3Service').isPublicStorageUrl(url) || !path.includes(`/${C.CAMPAIGN_MEDIA_FOLDER}/${businessUserId}/${C.CAMPAIGN_MEDIA_PREFIX}`)) {
+    throw invalid('Upload the photo again: a campaign uses a photo uploaded for it.', 'creative.hero_image_url');
+  }
+  return url;
+}
+
+/** The chosen "Order on Pantopus" target as it is stored ({ type, id }), checked against what the business has. */
+async function checkOrderTarget(businessUserId, offer) {
+  const chosen = offer.order_target;
+  if ((offer.redemption_mode || 'both') === 'instore') return null;
+  if (!chosen || chosen.type === 'business_page') return chosen ? { type: 'business_page', id: null } : null;
+  const found = await orderTargets.resolve({ id: businessUserId }, chosen);
+  if (!found) {
+    throw invalid("Choose what the coupon opens from this business's list: that one can't take a coupon online.", 'offer.order_target');
+  }
+  return { type: found.type, id: found.id };
 }
 
 // ---- dates ----
@@ -188,7 +216,7 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
       max_discount_cents: input.offer.max_discount_cents ?? null,
       redemption_mode: input.offer.redemption_mode || 'both',
       code_prefix: input.offer.code_prefix || null,
-      order_target: input.offer.order_target || null,
+      order_target: await checkOrderTarget(businessUserId, input.offer),
     };
     offer.pill = offerPill(offer);
   }
@@ -197,7 +225,7 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
     headline: creativeIn.headline,
     subline: creativeIn.subline || null,
     body: creativeIn.body || null,
-    hero_image_url: creativeIn.hero_image_url || null,
+    hero_image_url: checkHeroPhoto(businessUserId, creativeIn.hero_image_url || null),
     cta: creativeIn.cta || null,
     fine_print: finePrint(creativeIn, offer, endsAt, timeZone),
     fine_print_custom: Boolean(creativeIn.fine_print),
@@ -278,6 +306,9 @@ function view(row) {
       expires_in_days: creative.expires_in_days ?? null,
       expires_on: creative.expires_on || null,
     },
+    // Everything the composer needs to open this campaign again: the body it would send to save it as it is
+    // (POST or PATCH), with null where nothing was chosen.
+    composer: composerOf(row),
     offer_id: row.offer_id || null,
     delivered_count: row.delivered_count || 0,
     dispatch_completed_at: row.dispatch_completed_at || null,
@@ -302,6 +333,22 @@ async function reachEstimate(target) {
   return card.below_floor ? null : card.reach;
 }
 
+/**
+ * One campaign, for its page and for opening the composer on it again. `order_target` is the chosen checkout as it
+ * stands now (its name, its link and whether it can take a coupon); null for a campaign with no online coupon.
+ */
+async function getCampaign(business, campaignId) {
+  const row = await loadCampaign(business.id, campaignId);
+  const offer = row.creative_payload?.offer;
+  let orderTarget = null;
+  if (offer && offer.redemption_mode !== 'instore') {
+    const found = await orderTargets.resolve(business, offer.order_target);
+    orderTarget = found || { type: offer.order_target.type, id: offer.order_target.id || null, label: null, detail: null,
+      price_cents: null, available: false, url: null, username: null, booking: null };
+  }
+  return { ...view(row), order_target: orderTarget };
+}
+
 async function createDraft(business, actorUserId, input) {
   const { fields, offer, target } = await buildDraft(business.id, actorUserId, input);
   fields.k_anon_reach_estimate = await reachEstimate(target);
@@ -318,6 +365,48 @@ async function createDraft(business, actorUserId, input) {
     throw new Error(error.message);
   }
   return view(data);
+}
+
+/** The composer's answers for a saved campaign, every key present (null where nothing was chosen). */
+function composerOf(row) {
+  const creative = row.creative_payload || {};
+  const offer = creative.offer || null;
+  return {
+    name: row.name || null,
+    format: row.format,
+    audience_mode: row.audience_mode,
+    audience_segment: row.audience_segment || 'all',
+    business_location_id: row.business_location_id || null,
+    radius_miles: creative.radius_miles ?? null,
+    zipcodes: row.target_zipcodes || [],
+    budget_total_cents: Number(row.budget_total_cents) || 0,
+    // The morning chosen ('YYYY-MM-DD' in the location's time zone); null for "the next round".
+    deliver_on: creative.deliver_on || null,
+    // One of the two: a number of days after delivery (7, 14 or 30), or a custom last day.
+    expires_in_days: creative.expires_on ? null : (creative.expires_in_days || 14),
+    expires_on: creative.expires_on || null,
+    time_zone: creative.time_zone || null,
+    creative: {
+      headline: creative.headline || null,
+      subline: creative.subline || null,
+      body: creative.body || null,
+      hero_image_url: creative.hero_image_url || null,
+      // A postcard's call to action: { label, url }.
+      cta: creative.cta || null,
+      // The business's own fine print; null while the server writes it (creative.fine_print holds what residents read).
+      fine_print: creative.fine_print_custom ? creative.fine_print : null,
+    },
+    offer: offer ? {
+      discount_type: offer.discount_type,
+      discount_value: offer.discount_value ?? null,
+      item_label: offer.item_label || null,
+      min_purchase_cents: offer.min_purchase_cents || 0,
+      max_discount_cents: offer.max_discount_cents ?? null,
+      redemption_mode: offer.redemption_mode || 'both',
+      code_prefix: offer.code_prefix || null,
+      order_target: offer.order_target || null,
+    } : null,
+  };
 }
 
 /** The composer's fields as a saved draft holds them, for laying a PATCH over. */
@@ -425,5 +514,5 @@ async function targetFor(businessUserId, input) {
     radius_meters: Math.round(input.radius_miles * C.METERS_PER_MILE), ...shared };
 }
 
-module.exports = { CampaignError, CAMPAIGN_COLUMNS, createDraft, updateDraft, listCampaigns, loadCampaign, loadLocation,
+module.exports = { CampaignError, CAMPAIGN_COLUMNS, getCampaign, createDraft, updateDraft, listCampaigns, loadCampaign, loadLocation,
   targetFor, view, offerPill };

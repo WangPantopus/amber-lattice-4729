@@ -63,8 +63,8 @@ data class CardReplyFace(
     val kind: String? = null,
     val name: String? = null,
 ) {
-    /** What the card it answers is called: "Christmas card", or a thank-you card's name. */
-    val cardName: String get() = name?.takeIf { kind == "thank_you" } ?: "Christmas card"
+    /** What the card it answers is called: "Christmas card", or the name of a card of a kind (thank-you card, photo card). */
+    val cardName: String get() = name?.takeIf { kind != null && it.isNotBlank() } ?: "Christmas card"
 }
 
 /** The writer's own reply while it waits: when it arrives ("YYYY-MM-DD") and until when it can be taken back. */

@@ -628,6 +628,24 @@ export async function uploadBusinessMedia(
 }
 
 /**
+ * A photo for one of the business's mail campaigns (Wave E): POST /api/upload/mail-campaign-media/:businessId, for a
+ * team member who may write campaigns (ads.manage). It is cropped to 16:9 (1600 × 900) and changes nothing on the
+ * business's page; put the answer's `url` in a draft's `creative.hero_image_url`. 404 while `business_mail_campaigns`
+ * is off; 400 CAMPAIGN_PHOTO_INVALID for a file that is not a readable picture.
+ */
+export async function uploadMailCampaignPhoto(
+  businessId: string,
+  file: any
+): Promise<{ url: string; key: string; file_id: string; width: number; height: number }> {
+  const formData = new FormData();
+  await appendMultipartFile(formData, 'file', file, 'campaign-photo', 'image/jpeg');
+  const response = await apiClient.post(`/api/upload/mail-campaign-media/${businessId}`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data;
+}
+
+/**
  * Upload Audience Profile avatar or banner image.
  */
 export async function uploadPersonaMedia(

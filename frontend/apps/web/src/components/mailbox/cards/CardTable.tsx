@@ -16,11 +16,11 @@ import travelStyles from './CardTravel.module.css';
 import { cardMood, cardStampFile, cardTrimmedPicture, daysUntil, firstNameOf, postmarkDay, seededRandom, TABLE_ART, tableEdge, tableTint } from './cardArt';
 import { cardPen } from './cardFont';
 import { playCardSound, preloadCardSounds } from './cardSounds';
-import type { CardPhoto, CardSignature, CardVoice, CardTravel } from '@pantopus/api';
+import type { CardKind, CardPhoto, CardSignature, CardVoice, CardTravel } from '@pantopus/api';
 import CardPrint, { useCardMediaUrl, type PrintSource } from './CardPrint';
 import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import { usePhotoStyles } from './photoStyles';
-import { CardStripContext, cardKindName, cardKindTitle, isThankYouCard } from './cardKind';
+import { CardStripContext, cardKindName, cardKindTitle, cardStrip, isCreamCard } from './cardKind';
 import CardGreeting, { spokenLength } from './CardGreeting';
 import { PaperBack, PaperFront, PaperLeaf, useNoteLeaves } from './CardPaper';
 import { CardTableEngine, type TableState } from './cardTableEngine';
@@ -79,7 +79,7 @@ export type TableCard = {
   /** A photo card (Wave 4.2): its `photo` is its front, in this frame (or decorated `style`). Null while sealed. */
   front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string | null; caption: string | null } | null;
   /** A thank-you card (Wave 5): what to call it, what it prints under its picture, its cream envelope. */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   strip?: string;
   envelope?: 'cream';
@@ -336,7 +336,7 @@ export default function CardTable({
   const leaves = useNoteLeaves(leavesOn ? note : '', card.number, leavesOn);
   // The envelope's pictures: the cream set for a letter, and for a thank-you card (Wave 5, `envelope: 'cream'`), with the
   // letter's red wax and inks.
-  const cream = isLetter || (isThankYouCard(card) && card.envelope === 'cream');
+  const cream = isLetter || isCreamCard(card);
   const kindTitle = cardKindTitle(card);
   const envArt = (name: string) => art(cream ? `cream-${name}` : name);
   const waxWhole = cream ? LETTER_WAX_WHOLE : WAX_WHOLE;
@@ -721,7 +721,7 @@ export default function CardTable({
 
   return createPortal(
     // A thank-you card's strip (Wave 5) under its picture and on its back; a Christmas card's page strip passes through.
-    <CardStripContext.Provider value={isThankYouCard(card) && card.strip ? card.strip : pageStrip}>
+    <CardStripContext.Provider value={cardStrip(card) ?? pageStrip}>
       <div
         ref={stageRef}
         className={styles.stage}

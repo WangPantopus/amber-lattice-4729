@@ -5,7 +5,8 @@
  *
  *   allow_local_offers     the master switch. Off: no new offers, and the ones nobody opened leave at once.
  *   max_offers_per_week    0 to 10 from the app (the column allows 20); 5 until the household chooses.
- *   preferred_categories   when any are chosen, only businesses in one of them.
+ *   preferred_categories   when any are chosen, only businesses of one of those kinds. The kinds are a fixed, listed
+ *                          set of keys (categories.js); anything else is dropped when read or written.
  *   blocked_business_ids   businesses the household stopped. Their unopened offers leave at once.
  *
  * Any proven resident may read them. The owner or an admin of the Home changes them; any proven resident may stop
@@ -15,6 +16,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const C = require('./constants');
+const categories = require('./categories');
 
 const DEFAULTS = Object.freeze({
   allow_local_offers: true,
@@ -28,7 +30,7 @@ function view(homeId, row) {
     home_id: homeId,
     allow_local_offers: row ? row.allow_local_offers !== false : DEFAULTS.allow_local_offers,
     max_offers_per_week: row?.max_offers_per_week ?? DEFAULTS.max_offers_per_week,
-    preferred_categories: row?.preferred_categories || [],
+    preferred_categories: categories.validKeys(row?.preferred_categories),
     blocked_business_ids: row?.blocked_business_ids || [],
     updated_at: row?.updated_at || null,
   };
@@ -98,7 +100,7 @@ async function update(homeId, actorUserId, changes) {
     home_id: homeId,
     allow_local_offers: next.allow_local_offers,
     max_offers_per_week: next.max_offers_per_week,
-    preferred_categories: [...new Set(next.preferred_categories)],
+    preferred_categories: categories.validKeys(next.preferred_categories),
     blocked_business_ids: [...new Set(next.blocked_business_ids)],
     updated_by: actorUserId,
     updated_at: new Date().toISOString(),
@@ -152,4 +154,4 @@ async function homeRefusesBusiness(homeId, businessUserId) {
   }
 }
 
-module.exports = { DEFAULTS, get, forHomes, update, blockBusiness, suppressUnopened, markDirty, homeRefusesBusiness };
+module.exports = { DEFAULTS, CATEGORY_OPTIONS: categories.OPTIONS, get, forHomes, update, blockBusiness, suppressUnopened, markDirty, homeRefusesBusiness };

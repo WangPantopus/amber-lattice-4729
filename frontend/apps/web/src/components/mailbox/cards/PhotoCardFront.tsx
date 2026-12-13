@@ -13,10 +13,11 @@
 // box; a style this build doesn't know, or one whose chunk couldn't load, draws its fallback frame.
 // ============================================================
 
-import { createContext, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, type CSSProperties, type ReactNode } from 'react';
 import type { CardFrame } from '@pantopus/api';
 import { PAPER_SERIF, postmarkDay } from './cardArt';
 import { cardHand } from './cardFont';
+import { CardStripContext } from './cardKind';
 import paper from './CardPaper.module.css';
 import { usePhotoStyles } from './photoStyles';
 import styles from './PhotoCardFront.module.css';
@@ -97,6 +98,8 @@ export default function PhotoCardFront({
   /** What moves over the face on the table (sheen, shade). */
   children?: ReactNode;
 }) {
+  // What the card's read says to print under the photo ("2027" on the year-round photo card); none: as before.
+  const pageStrip = useContext(CardStripContext);
   const { kit, failed } = usePhotoStyles(Boolean(front.style));
   const decorated = front.style && kit ? kit.styleOf(front.style) : null;
   const frame: CardFrame = AREA[front.frame] ? front.frame : 'heirloom';
@@ -161,7 +164,7 @@ export default function PhotoCardFront({
         {text ? (
           <div className={`${styles.caption} ${styles[`caption_${frame}`]} ${hand ? cardHand.className : ''}`} style={{ fontSize: `${captionSize}cqw` }} data-testid="photoCardCaption">{text}</div>
         ) : null}
-        <div className={`${styles.year} ${styles[`year_${frame}`]}`}>CHRISTMAS, {year}</div>
+        <div className={`${styles.year} ${styles[`year_${frame}`]}`} data-testid="photoCardStrip">{pageStrip ?? `CHRISTMAS, ${year}`}</div>
         {frame === 'arch' ? null : (
           <div className={paper.pm}><Postmark day={day} year={year} ink={frame === 'midnight' ? '#d8b76f' : '#b2413a'} /></div>
         )}

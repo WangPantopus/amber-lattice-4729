@@ -5,6 +5,7 @@
 
 import { get, post } from '../client';
 import { patch } from '../client';
+import type { CardKind } from './mailbox';
 import type { LocalOffersShelf } from './mailCampaigns';
 
 // ============ TYPES ============
@@ -98,6 +99,11 @@ export interface MailItemV2 {
   bundle_item_count?: number | null;
   /** "Pantopus read this for you": made once and kept; null means no note. */
   summary?: { text: string; key_facts: { label: string; value: string }[] } | null;
+  /**
+   * A coupon saved to the Vault or the receipt of an order paid with one (Wave E): call the row `label` ("Coupon",
+   * "Receipt") instead of naming it by `kind`; `delivery_id` opens the live offer. Absent on any other piece.
+   */
+  local_offer?: { kind: 'coupon' | 'receipt'; label: string; delivery_id: string };
   /** Bills from business invoices; the status is read live from the invoice. */
   invoice?: {
     id: string;
@@ -163,7 +169,7 @@ export interface MailCard {
    * ("thank-you card"), what prints under its picture ("THANK YOU, 2026", the year it was sent) and its envelope
    * ('cream'). A Christmas card has none of them and is drawn exactly as before.
    */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   strip?: string;
   envelope?: 'cream';
@@ -236,7 +242,7 @@ export interface MailCardReply {
   card_id: string;
   design: string | null;
   /** A reply to a thank-you card (Wave 5). */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   number: number | null;
   caption: string | null;

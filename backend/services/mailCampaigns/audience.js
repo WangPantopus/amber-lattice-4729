@@ -15,6 +15,7 @@
 
 const { MAIL_PROVEN_SOURCES } = require('../../utils/homeMailAccess');
 const { DEFAULT_MAX_OFFERS_PER_WEEK } = require('./constants');
+const categories = require('./categories');
 
 const PROVEN_SOURCES_SQL = MAIL_PROVEN_SOURCES.map((s) => `'${s}'`).join(', ');
 
@@ -79,11 +80,13 @@ function audienceWhere(target, p) {
  * HomeMailPreferences). Checked in this order:
  *   household_off     the household turned local offers off
  *   business_blocked  the household stopped offers from this business
- *   category          the household chose categories and the business has none of them
+ *   category          the household chose kinds of business (categories.js: the fixed, listed keys) and the
+ *                     business's own categories fold into none of them
  *   weekly_cap        the household already has its week's offers (rolling 7 days before this delivery)
  *   cooldown          this business reached the home in the last 14 days
  *   personal_off      every proven resident turned ads off or blocked this business for themselves
- * @param {object} ctx  { business_user_id, categories, campaign_id, cap_window_start, cooldown_window_start }
+ * @param {object} ctx  { business_user_id, categories (the business's own, free text), campaign_id, cap_window_start,
+ *                        cooldown_window_start }
  */
 function suppressionCase(ctx, p) {
   const business = p.add(ctx.business_user_id);
@@ -93,8 +96,8 @@ function suppressionCase(ctx, p) {
   return `CASE
       WHEN p.allow_local_offers = false THEN 'household_off'
       WHEN ${business}::uuid = ANY(COALESCE(p.blocked_business_ids, '{}'::uuid[])) THEN 'business_blocked'
-      WHEN cardinality(COALESCE(p.preferred_categories, '{}'::text[])) > 0
-        AND NOT (p.preferred_categories && ${p.add(ctx.categories || [])}::text[]) THEN 'category'
+      WHEN COALESCE(p.preferred_categories, '{}'::text[]) && ${p.add(categories.KEYS)}::text[]
+        AND NOT (p.preferred_categories && ${p.add(categories.groupsOfBusiness(ctx.categories))}::text[]) THEN 'category'
       WHEN (SELECT count(*) FROM "CampaignDelivery" d WHERE ${otherDelivery}
         AND d.deliver_at >= ${p.add(ctx.cap_window_start)}::timestamptz)
         >= COALESCE(p.max_offers_per_week, ${DEFAULT_MAX_OFFERS_PER_WEEK}) THEN 'weekly_cap'

@@ -271,7 +271,7 @@ private fun CardTakenOut(
                     .clip(cardShape)
                     .background(HolidayCardArt.paper(card.paper)),
         ) {
-            CardFrontThumbnail(card.frontThumb, card.paper, card.year, card.mailedOn) {
+            CardFrontThumbnail(card.frontThumb, card.paper, card.year, card.mailedOn, strip = card.strip) {
                 AsyncImage(
                     model = HolidayCardArt.picture(card.design, thumb = true),
                     contentDescription = null,

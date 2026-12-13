@@ -20,10 +20,66 @@ export type CampaignStatus =
   | 'draft' | 'funding_pending' | 'funded' | 'scheduled' | 'dispatching' | 'active' | 'paused'
   | 'budget_exhausted' | 'settling' | 'completed' | 'cancelled' | 'disputed';
 
-/** What "Order on Pantopus" opens. */
+/**
+ * What "Order on Pantopus" opens, as a draft stores it: the counter page ('business_page', no id), a catalog service
+ * booked and paid online ('catalog_item', its id) or a booking type that is not a catalog service ('event_type').
+ * Choose from GET …/mail-campaigns/order-targets: anything else is refused (400 CAMPAIGN_INVALID, field
+ * 'offer.order_target').
+ */
+export type CampaignOrderTargetType = 'business_page' | 'catalog_item' | 'event_type';
 export interface CampaignOrderTarget {
-  type: 'business_page' | 'pay_link' | 'catalog_item' | 'event_type' | 'listing';
+  type: CampaignOrderTargetType;
   id?: string | null;
+}
+
+/** A booking a coupon opens: POST /api/public/book/:page_slug/:event_type_slug with `offer_redemption_id`. */
+export interface OrderTargetBooking {
+  event_type_id: string;
+  page_slug: string;
+  event_type_slug: string;
+  price_cents: number;
+  /** What is charged when it is booked (a deposit, or the whole price). */
+  pay_now_cents: number | null;
+  duration_min: number | null;
+}
+
+/** One checkout the composer can choose (GET …/mail-campaigns/order-targets), the counter first. */
+export interface CampaignOrderTargetOption {
+  type: CampaignOrderTargetType;
+  /** Null for the counter; the catalog item's or the event type's id otherwise. Send `{ type, id }` back. */
+  id: string | null;
+  /** "Counter checkout", or the service's name. */
+  label: string | null;
+  detail: string | null;
+  price_cents: number | null;
+  /** False for a counter that can't take payments yet (payouts not set up); it can still be chosen. */
+  available: boolean;
+  /** The web address of the checkout: pantopus.com/pay/b/<username> or pantopus.com/book/<page>/<service>. */
+  url: string | null;
+  /** The business's username, for the counter. */
+  username: string | null;
+  booking: OrderTargetBooking | null;
+}
+
+/** GET /api/businesses/:businessId/mail-campaigns/order-targets (ads.view) */
+export async function listOrderTargets(businessId: string): Promise<{ targets: CampaignOrderTargetOption[] }> {
+  return get(`/api/businesses/${businessId}/mail-campaigns/order-targets`);
+}
+
+/**
+ * What a resident's ticket reads to open the checkout (`order_target` on a shelf item and on an offer's creative).
+ * `kind` is the option's `type`. A target that stopped taking coupons comes back as the counter.
+ */
+export interface OfferOrderTarget {
+  kind: CampaignOrderTargetType | string | null;
+  id: string | null;
+  label?: string | null;
+  url?: string | null;
+  /** The counter's business username: GET /api/pay-links/b/:username, then counter-pay with `offer_redemption_id`. */
+  username?: string | null;
+  available?: boolean;
+  price_cents?: number | null;
+  booking?: OrderTargetBooking | null;
 }
 
 /** A coupon's offer as the composer sends it. */
@@ -203,11 +259,73 @@ export interface MailCampaign {
     expires_in_days: number | null;
     expires_on: string | null;
   };
+  /** The composer's answers, to open it on this campaign again: the body a POST or PATCH would send, every key present. */
+  composer: MailCampaignComposer;
   offer_id: string | null;
   delivered_count: number;
   dispatch_completed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** `composer` on a campaign: what the composer was told, null where nothing was chosen. */
+export interface MailCampaignComposer {
+  name: string | null;
+  format: CampaignFormat;
+  audience_mode: CampaignAudienceMode;
+  audience_segment: CampaignAudienceSegment;
+  business_location_id: string | null;
+  radius_miles: CampaignRadiusMiles | null;
+  zipcodes: string[];
+  budget_total_cents: number;
+  /** The chosen delivery morning (YYYY-MM-DD in `time_zone`); null for the next round. */
+  deliver_on: string | null;
+  /** One of the two is set: days after delivery, or a custom last day (YYYY-MM-DD). */
+  expires_in_days: 7 | 14 | 30 | null;
+  expires_on: string | null;
+  /** The location's time zone, which the two dates are in. */
+  time_zone: string | null;
+  creative: {
+    headline: string | null;
+    subline: string | null;
+    body: string | null;
+    hero_image_url: string | null;
+    /** A postcard's call to action. */
+    cta: { label: string; url: string } | null;
+    /** The business's own fine print; null while the server writes it (`creative.fine_print` is what residents read). */
+    fine_print: string | null;
+  };
+  /** Null unless the format is 'coupon'. */
+  offer: {
+    discount_type: CampaignDiscountType;
+    /** A percentage (1 to 100), or cents for 'fixed'; null for 'free_item' and 'bogo'. */
+    discount_value: number | null;
+    item_label: string | null;
+    min_purchase_cents: number;
+    max_discount_cents: number | null;
+    redemption_mode: CampaignRedemptionMode;
+    code_prefix: string | null;
+    order_target: CampaignOrderTarget | null;
+  } | null;
+}
+
+/** One campaign, with its order target as it stands now (null without an online coupon). */
+export interface MailCampaignDetail extends MailCampaign {
+  order_target: CampaignOrderTargetOption | null;
+}
+
+/** GET /api/businesses/:businessId/mail-campaigns/:campaignId (ads.view). 404 CAMPAIGN_NOT_FOUND. */
+export async function getMailCampaign(businessId: string, campaignId: string): Promise<{ campaign: MailCampaignDetail }> {
+  return get(`/api/businesses/${businessId}/mail-campaigns/${campaignId}`);
+}
+
+/** The answer of uploadMailCampaignPhoto (endpoints/upload): put `url` in a draft's creative.hero_image_url. */
+export interface MailCampaignPhoto {
+  url: string;
+  key: string;
+  file_id: string;
+  width: number;
+  height: number;
 }
 
 /** GET /api/businesses/:businessId/mail-campaigns (ads.view), newest first */
@@ -238,6 +356,40 @@ Promise<{ campaign: MailCampaign; recipients: number; sends_left: number }> {
 
 // ---- the resident's shelf ----
 
+/** What a business's verification is; null for a business Pantopus has not verified. */
+export interface OfferVerification {
+  status: 'document_verified' | 'government_verified';
+  /** "Verified business" */
+  label: string;
+  /** "State license on file" and the like, from an official line in good standing; null when there is none to show. */
+  detail: string | null;
+  /** The ticket's one line: "Verified business · State license on file", or the label alone. */
+  text: string;
+  /** The official lines of the business's public page (empty while that page's switch is off for the viewer). */
+  lines: Array<{ kind: string; text: string; state: 'good' | 'warn' | 'bad' }>;
+}
+
+/** Where the campaign's business location is, as its public page shows it. */
+export interface OfferPlace {
+  location_id: string;
+  label: string | null;
+  /** Street address; null for a home-based business that keeps its address private. */
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  /** True when the point is only near the business (a private home-based one): open Directions by name, not by point. */
+  approximate: boolean;
+}
+
+/** From the location's weekly hours: "Open · closes 6 PM". */
+export interface OfferHours {
+  open_now: boolean | null;
+  open_line: string | null;
+}
+
 /** One row of the Home drawer's "Local Offers" shelf. */
 export interface LocalOfferItem {
   delivery_id: string;
@@ -258,7 +410,15 @@ export interface LocalOfferItem {
     logo_url: string | null;
     initials: string | null;
     verified: boolean;
+    verification: OfferVerification | null;
+    /** The page's average stars; null until it has a review. */
+    rating: number | null;
+    review_count: number;
   };
+  /** Null for a note from a business with no published location. */
+  place: OfferPlace | null;
+  /** Null when the location lists no hours. */
+  hours: OfferHours | null;
   headline: string | null;
   subline: string | null;
   hero_image_url: string | null;
@@ -269,6 +429,10 @@ export interface LocalOfferItem {
   /** From the person's own Home to the business; null for a note. */
   distance_miles: number | null;
   clipped: boolean;
+  /** What "Order on Pantopus" opens; null for a piece with no coupon or one for the store only. */
+  order_target: OfferOrderTarget | null;
+  /** Whether a verified read of this piece can still pay this reader (the row's "+10¢" tag), and how much. */
+  earn: { eligible: boolean; reward_cents: number };
 }
 
 /**
@@ -306,7 +470,10 @@ export interface HomeMailPreferences {
   allow_local_offers: boolean;
   /** 0 to 10 from the app; 5 until the household chooses. */
   max_offers_per_week: number;
-  /** When any are chosen, only businesses in one of them. */
+  /**
+   * Keys from `category_options` (HomeOfferCategoryKey). When any are chosen, only businesses of one of those kinds.
+   * Typed as strings so a screen can pass the keys it was given; the server refuses anything that is not a listed key.
+   */
   preferred_categories: string[];
   blocked_business_ids: string[];
   /** The blocked businesses with their names, in the same order. */
@@ -314,19 +481,32 @@ export interface HomeMailPreferences {
   updated_at: string | null;
 }
 
+export type HomeOfferCategoryKey =
+  | 'food_drink' | 'coffee' | 'shops' | 'groceries' | 'home_services' | 'health' | 'beauty' | 'auto' | 'fitness'
+  | 'pets' | 'kids' | 'professional' | 'other';
+
+/** The fixed list `preferred_categories` is chosen from, in the order to show it. */
+export interface HomeOfferCategoryOption {
+  key: HomeOfferCategoryKey;
+  /** "Food & drink", …, "Other local businesses" */
+  label: string;
+}
+
 export type HomeMailPreferencesPatch = Partial<Pick<HomeMailPreferences,
   'allow_local_offers' | 'max_offers_per_week' | 'preferred_categories' | 'blocked_business_ids'>>;
 
 /** GET /api/homes/:homeId/mail-preferences: any resident who may read the Home's mail. 403 MAIL_HOME_NOT_YOURS. */
-export async function getHomeMailPreferences(homeId: string): Promise<{ preferences: HomeMailPreferences; can_edit: boolean }> {
+export async function getHomeMailPreferences(homeId: string):
+Promise<{ preferences: HomeMailPreferences; category_options: HomeOfferCategoryOption[]; can_edit: boolean }> {
   return get(`/api/homes/${homeId}/mail-preferences`);
 }
 
 /**
  * PATCH /api/homes/:homeId/mail-preferences: the Home's owner or an admin (403 MAIL_PREFERENCES_FORBIDDEN otherwise).
+ * A `preferred_categories` value that is not a listed key is refused (400).
  * `removed_unopened` is how many unopened pieces left the shelf because of the change.
  */
 export async function updateHomeMailPreferences(homeId: string, changes: HomeMailPreferencesPatch):
-Promise<{ preferences: HomeMailPreferences; removed_unopened: number; can_edit: true }> {
+Promise<{ preferences: HomeMailPreferences; category_options: HomeOfferCategoryOption[]; removed_unopened: number; can_edit: true }> {
   return patch(`/api/homes/${homeId}/mail-preferences`, changes);
 }

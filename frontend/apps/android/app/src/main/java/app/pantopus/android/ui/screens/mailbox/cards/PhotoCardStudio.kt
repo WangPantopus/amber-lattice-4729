@@ -98,6 +98,8 @@ import kotlin.math.min
 internal fun PhotoCardPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** What the card is called (`photo_card_everyday.name`, the year-round photo card); "photo card" without one. */
+    name: String? = null,
 ) {
     val shape = RoundedCornerShape(Radii.pill)
     Row(
@@ -114,7 +116,12 @@ internal fun PhotoCardPill(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         PantopusIconImage(icon = PantopusIcon.Image, contentDescription = null, size = 18.dp, tint = PantopusColors.cardWax)
-        Text("Make a photo card", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.cardTextStrong)
+        Text(
+            "Make a ${name?.takeIf { it.isNotBlank() } ?: "photo card"}",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.cardTextStrong,
+        )
     }
 }
 
@@ -299,7 +306,7 @@ internal fun PhotoCardStudio(
                                 }
                             }
                         }
-                        StudioPrinting(frame, caption, year, u)
+                        StudioPrinting(frame, caption, rules.strip?.takeIf { it.isNotBlank() } ?: "CHRISTMAS, $year", u)
                     }
                 }
             }
@@ -353,7 +360,13 @@ internal fun PhotoCardStudio(
             DeskField(
                 value = caption,
                 onValueChange = { caption = it.replace('\n', ' ').takeLetters(rules.captionLimit) },
-                placeholder = if (style != null) "The Huber Family" else "Merry Christmas from the Riveras",
+                placeholder =
+                    when {
+                        style != null -> "The Huber Family"
+                        // The year-round photo card names no season.
+                        rules.name != null -> "The two of us"
+                        else -> "Merry Christmas from the Riveras"
+                    },
                 label = if (style != null) "Family line" else "Front caption",
                 tag = "photoCardCaption",
                 autoFocus = false,
@@ -423,12 +436,13 @@ private fun StudioChip(
     }
 }
 
-/** The caption and year where the card prints them for each frame (as the face painter and the web set them). */
+/** The caption and the strip where the card prints them for each frame (as the face painter and the web set them). */
 @Composable
 private fun BoxScope.StudioPrinting(
     frame: String,
     caption: String,
-    year: Int,
+    /** The line under the caption as the card will print it: the server's strip, or CHRISTMAS and the year. */
+    strip: String,
     u: Float,
 ) {
     val density = LocalDensity.current
@@ -474,7 +488,7 @@ private fun BoxScope.StudioPrinting(
             )
         }
         Text(
-            "CHRISTMAS, $year",
+            strip,
             fontFamily = FontFamily.Serif,
             fontSize = (2.2f * u).toSp(),
             lineHeight = (2.2f * u).toSp(),

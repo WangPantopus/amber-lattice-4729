@@ -138,7 +138,10 @@ data class MailCard(
      */
     val front: MailCardFront? = null,
     @Json(name = "front_thumb") val frontThumb: MailCardFrontThumb? = null,
-    /** A thank-you card (cards-next Wave 5): `thank_you`, what to call it, its strip and its envelope (`cream`). */
+    /**
+     * A thank-you card (`thank_you`, cards-next Wave 5) or a year-round photo card (`photo`): what to call it, its strip
+     * and its envelope (`cream`). [strip] may come on any card and is printed as sent.
+     */
     val kind: String? = null,
     val name: String? = null,
     val strip: String? = null,
@@ -147,6 +150,18 @@ data class MailCard(
     @Json(name = "send_thank_you") val sendThankYou: MailCardSendThankYou? = null,
 ) {
     val isThankYou: Boolean get() = kind == "thank_you"
+
+    /**
+     * What a card of a kind the server names is called ("thank-you card", "photo card", and any later kind's; year-round
+     * photo card, 2026-12-13); null for a Christmas card, which carries no `kind`.
+     */
+    val ownName: String? get() = name?.takeIf { kind != null && it.isNotBlank() }
+
+    /** The line printed under its picture, exactly as the server sent it, on any card; null: CHRISTMAS and the year. */
+    val ownStrip: String? get() = strip?.takeIf { it.isNotBlank() }
+
+    /** It comes in the cream envelope (`envelope: "cream"`). */
+    val cream: Boolean get() = envelope == "cream"
 }
 
 /** `send_thank_you`: its label and the card's sender, who the thank-you card goes to. */

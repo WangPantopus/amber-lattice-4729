@@ -16,7 +16,7 @@ import type { MailItemV2 } from '@/types/mailbox';
 import { PantopusMark } from '@/components/brand/PantopusMark';
 import { cardPicture, cardStampFile, TABLE_ART } from './cards/cardArt';
 import { cardPen } from './cards/cardFont';
-import { cardKindName, cardKindTitle, isThankYouCard } from './cards/cardKind';
+import { cardKindName, cardKindTitle, cardStrip, isCreamCard } from './cards/cardKind';
 import { CardThumbFace, cardOwnCaption, shownThumb } from './cards/CardFrontThumb';
 import { launchFeatures } from '@/lib/featureFlags';
 
@@ -314,7 +314,7 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
     const pen = `${cardPen.style.fontFamily}, ui-serif, Georgia, serif`;
     const [month = '', date = ''] = postDate.split(' ');
     const who = ((sentTo ?? from).trim().split(/\s+/)[0]) || (sentTo ? 'them' : 'Someone');
-    const cream = isThankYouCard(item.card) && item.card.envelope === 'cream';
+    const cream = isCreamCard(item.card);
     // A photo card's own photo in its frame, where the read gives it (the card round): covered or absent, the stock picture.
     const thumb = shownThumb(item.card);
     body = (
@@ -328,7 +328,7 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
         >
           {thumb ? (
             <div className="absolute inset-0 overflow-hidden rounded-[2px]" data-testid="mailPieceCardPhoto">
-              <CardThumbFace design={item.card.design} year={item.card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} />
+              <CardThumbFace design={item.card.design} year={item.card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} strip={cardStrip(item.card)} />
             </div>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
@@ -350,7 +350,7 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
     const pen = `${cardPen.style.fontFamily}, ui-serif, Georgia, serif`;
     const [month = '', date = ''] = postDate.split(' ');
     const year = postDate.split(' ')[2] ?? '';
-    const cream = isThankYouCard(item.card) && item.card.envelope === 'cream';
+    const cream = isCreamCard(item.card);
     const ink = cream ? '#2c3a64' : '#f4e2bf';
     body = (
       <div
