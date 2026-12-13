@@ -110,7 +110,7 @@ async function clip({ deliveryId, user, saveToVault = false }) {
     vaultMailId = await fileCoupon(loaded, user.id, redemption);
     if (vaultMailId) delivery.vault_mail_id = vaultMailId;
   }
-  return { offer: await deliveries.offerView(loaded, redemption), redemption: deliveries.redemptionView(redemption), vault_mail_id: vaultMailId };
+  return { offer: await deliveries.offerView(loaded, redemption, user), redemption: deliveries.redemptionView(redemption), vault_mail_id: vaultMailId };
 }
 
 /** The "Local Offers" folder of a Home's cabinet (or of the person's own, for a customer note), made on first use. */

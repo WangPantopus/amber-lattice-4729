@@ -7,6 +7,9 @@
  *   GET   /:homeId/mail-preferences   any resident who may read the Home's mail (the address is proven)
  *   PATCH /:homeId/mail-preferences   the Home's owner or an admin; any subset of the four settings
  *
+ * Both answer `category_options`, the fixed list of kinds of business ([{ key, label }]) that `preferred_categories`
+ * is chosen from; a PATCH with any other value is refused.
+ *
  * The two-segment path never collides with home.js's /:id.
  */
 
@@ -21,6 +24,8 @@ const { checkHomePermission } = require('../utils/homePermissions');
 const homePreferences = require('../services/mailCampaigns/homePreferences');
 const C = require('../services/mailCampaigns/constants');
 
+const CATEGORY_KEYS = homePreferences.CATEGORY_OPTIONS.map((option) => option.key);
+
 const router = express.Router();
 const flagged = requireFeatureFlag(C.FLAG);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const updateSchema = Joi.object({
   allow_local_offers: Joi.boolean(),
   max_offers_per_week: Joi.number().integer().min(0).max(10),
-  preferred_categories: Joi.array().items(Joi.string().trim().max(60)).max(20),
+  preferred_categories: Joi.array().items(Joi.string().valid(...CATEGORY_KEYS)).max(CATEGORY_KEYS.length),
   blocked_business_ids: Joi.array().items(Joi.string().uuid()).max(200),
 }).min(1);
 
@@ -51,6 +56,7 @@ router.get('/:homeId/mail-preferences', verifyToken, flagged, async (req, res) =
     const access = await checkHomePermission(homeId, req.user.id);
     return res.json({
       preferences: await homePreferences.get(homeId),
+      category_options: homePreferences.CATEGORY_OPTIONS,
       can_edit: access.hasAccess && ['owner', 'admin'].includes(access.effective_role_base),
     });
   } catch (err) {
@@ -68,7 +74,7 @@ router.patch('/:homeId/mail-preferences', verifyToken, flagged, validate(updateS
       return res.status(403).json({ error: 'Only the home’s owner or an admin can change these settings.', code: 'MAIL_PREFERENCES_FORBIDDEN' });
     }
     const result = await homePreferences.update(homeId, req.user.id, req.body);
-    return res.json({ ...result, can_edit: true });
+    return res.json({ ...result, category_options: homePreferences.CATEGORY_OPTIONS, can_edit: true });
   } catch (err) {
     logger.error('homeMailPreferences.update_failed', { error: err.message });
     return res.status(500).json({ error: "Couldn't save the mail settings. Try again in a moment.", code: 'INTERNAL_ERROR' });

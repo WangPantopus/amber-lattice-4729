@@ -22,6 +22,7 @@ const { isFeatureEnabled } = require('../featureFlagService');
 const { getAccessibleHomeIds } = require('../../utils/homeMailAccess');
 const creativeCache = require('./creativeCache');
 const homePreferences = require('./homePreferences');
+const ticket = require('./ticket');
 const C = require('./constants');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,13 +50,16 @@ async function homePoints(homeIds) {
   return out;
 }
 
-function miles(a, b) {
-  if (!a || !b) return null;
-  const rad = (deg) => (deg * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return Math.round(3958.8 * 2 * Math.asin(Math.sqrt(h)) * 10) / 10;
+/** Whether paid reads are open to this reader (the Earn work's gate); false when nothing on the shelf could pay. */
+async function earnOpenFor(userId, anyEarn) {
+  if (!anyEarn) return false;
+  try {
+    // eslint-disable-next-line global-require
+    return (await require('../campaignMoney/earnGate').earnOpenForUser(userId)) === true;
+  } catch (err) {
+    logger.warn('mailCampaigns.earn_gate_unreadable', { error: err.message });
+    return false;
+  }
 }
 
 /** What a resident sees of a delivery's state: a 'scheduled' row whose morning has come is delivered. */
@@ -63,7 +67,14 @@ function shownStatus(row) {
   return row.status === 'scheduled' ? 'delivered' : row.status;
 }
 
-function item(row, creative, homePoint, now) {
+/** Whether a verified read of this piece can still pay this reader: { eligible, reward_cents }. */
+function earnHint(row, creative, earnOpen) {
+  const eligible = earnOpen && Boolean(row.home_id) && creative.earn?.enabled === true && creative.earn.reward_cents > 0
+    && !row.verified_read_at;
+  return { eligible, reward_cents: eligible ? creative.earn.reward_cents : 0 };
+}
+
+function item(row, creative, homePoint, now, { verification = null, earnOpen = false } = {}) {
   const offer = creative.offer;
   return {
     delivery_id: row.id,
@@ -84,7 +95,14 @@ function item(row, creative, homePoint, now) {
       logo_url: creative.business.logo_url,
       initials: creative.business.initials,
       verified: creative.business.verified,
+      // What the verification is ("Verified business · State license on file"); null for an unverified business.
+      verification,
+      rating: creative.business.rating,
+      review_count: creative.business.review_count,
     },
+    // Where the business is, as its public page shows it (for Directions), and whether it is open now.
+    place: ticket.placeOf(creative),
+    hours: ticket.hoursOf(creative, now),
     headline: creative.headline,
     subline: creative.subline,
     hero_image_url: creative.hero_image_url,
@@ -92,8 +110,11 @@ function item(row, creative, homePoint, now) {
     offer_pill: offer?.pill || null,
     discount_type: offer?.discount_type || null,
     redemption_mode: offer?.redemption_mode || null,
-    distance_miles: row.home_id ? miles(homePoint, creative.location) : null,
+    distance_miles: row.home_id ? ticket.distanceOf(creative, homePoint) : null,
     clipped: Boolean(row.clipped_at),
+    // What "Order on Pantopus" opens; null for a piece with no coupon or one for the store only.
+    order_target: creative.order_target || null,
+    earn: earnHint(row, creative, earnOpen),
   };
 }
 
@@ -128,8 +149,15 @@ async function shelfFor(user, homeIds, { now = new Date() } = {}) {
       creativeCache.getCreatives(rows.map((row) => row.campaign_id)),
       homePoints([...new Set(rows.map((row) => row.home_id).filter(Boolean))]),
     ]);
-    const items = rows.filter((row) => creatives.has(row.campaign_id)).slice(0, C.SHELF_MAX_ITEMS)
-      .map((row) => item(row, creatives.get(row.campaign_id), points.get(row.home_id), now));
+    const shown = rows.filter((row) => creatives.has(row.campaign_id)).slice(0, C.SHELF_MAX_ITEMS);
+    const [verifications, earnOpen] = await Promise.all([
+      ticket.verificationsOf(shown.map((row) => creatives.get(row.campaign_id).business), user),
+      earnOpenFor(user.id, shown.some((row) => creatives.get(row.campaign_id).earn?.enabled)),
+    ]);
+    const items = shown.map((row) => {
+      const creative = creatives.get(row.campaign_id);
+      return item(row, creative, points.get(row.home_id), now, { verification: verifications.get(creative.business.id) || null, earnOpen });
+    });
     return {
       count: items.length,
       unread_count: items.filter((it) => it.unread).length,
@@ -209,4 +237,4 @@ async function dismiss(deliveryId, userId, { stopBusiness = false } = {}) {
   return { dismissed: true, delivery_id: delivery.id, stopped_business: stopped };
 }
 
-module.exports = { shelfFor, dismiss, readableDelivery, shownStatus, OfferError };
+module.exports = { shelfFor, dismiss, readableDelivery, shownStatus, homePoints, OfferError };

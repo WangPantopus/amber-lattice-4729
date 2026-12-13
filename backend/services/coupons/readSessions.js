@@ -122,7 +122,7 @@ async function start({ deliveryId, user, req }) {
     verified_after_ms: VERIFIED_READ_MS,
     earn_eligible: await earnEligible(loaded, user),
     earn_reward_cents: campaign.earn_enabled ? campaign.resident_reward_cents || 0 : 0,
-    offer: await deliveries.offerView(loaded, redemption),
+    offer: await deliveries.offerView(loaded, redemption, user),
   };
 }
 

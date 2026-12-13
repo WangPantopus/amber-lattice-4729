@@ -12,6 +12,9 @@
 // ============================================================
 
 import { get, post } from '../client';
+import type { OfferHours, OfferOrderTarget, OfferPlace, OfferVerification } from './mailCampaigns';
+
+export type { OfferOrderTarget } from './mailCampaigns';
 
 export interface OfferBusiness {
   id: string;
@@ -19,12 +22,11 @@ export interface OfferBusiness {
   username: string | null;
   logo_url: string | null;
   verified: boolean;
-}
-
-export interface OfferOrderTarget {
-  /** What "Order on Pantopus" opens, as the composer set it: business_page, pay_link, catalog_item, event_type or listing. */
-  kind: string | null;
-  id: string | null;
+  /** What the verification is ("Verified business · State license on file"); null for an unverified business. */
+  verification: OfferVerification | null;
+  /** The page's average stars; null until it has a review. */
+  rating: number | null;
+  review_count: number;
 }
 
 /** The campaign's creative, locked once the campaign is funded. */
@@ -70,6 +72,8 @@ export interface OfferRedemptionView {
 export interface LocalOffer {
   delivery_id: string;
   campaign_id: string;
+  /** The Home it came to; null for a note addressed to the person. */
+  home_id: string | null;
   status: 'delivered' | 'opened' | 'verified_read' | 'clipped' | 'redeemed' | 'expired';
   deliver_at: string;
   expires_at: string;
@@ -80,6 +84,12 @@ export interface LocalOffer {
   /** The coupon's letter in the Vault, once saved there. */
   vault_mail_id: string | null;
   business: OfferBusiness;
+  /** Where the business is, as its public page shows it (for Directions); null when it has no published location. */
+  place: OfferPlace | null;
+  /** From that Home to the business; null for a note. */
+  distance_miles: number | null;
+  /** "Open · closes 6 PM"; null when the location lists no hours. */
+  hours: OfferHours | null;
   creative: OfferCreative;
   /** Null until someone in the home clips it. */
   redemption: OfferRedemptionView | null;

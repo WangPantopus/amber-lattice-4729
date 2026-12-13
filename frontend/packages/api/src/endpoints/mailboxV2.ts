@@ -99,6 +99,11 @@ export interface MailItemV2 {
   bundle_item_count?: number | null;
   /** "Pantopus read this for you": made once and kept; null means no note. */
   summary?: { text: string; key_facts: { label: string; value: string }[] } | null;
+  /**
+   * A coupon saved to the Vault or the receipt of an order paid with one (Wave E): call the row `label` ("Coupon",
+   * "Receipt") instead of naming it by `kind`; `delivery_id` opens the live offer. Absent on any other piece.
+   */
+  local_offer?: { kind: 'coupon' | 'receipt'; label: string; delivery_id: string };
   /** Bills from business invoices; the status is read live from the invoice. */
   invoice?: {
     id: string;

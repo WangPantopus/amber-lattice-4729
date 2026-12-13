@@ -6,6 +6,9 @@
  *
  *   POST  /:businessId/mail-campaigns/estimate-reach   ads.view    the k-anonymous reach card for an audience
  *   GET   /:businessId/mail-campaigns                  ads.view    the business's campaigns, newest first
+ *   GET   /:businessId/mail-campaigns/order-targets    ads.view    what a coupon's "Order on Pantopus" can open
+ *   GET   /:businessId/mail-campaigns/:campaignId      ads.view    one campaign, with `composer` (the composer's
+ *                                                                  answers) and its order target as it stands now
  *   POST  /:businessId/mail-campaigns                  ads.manage  a draft (and, for a coupon, its offer)
  *   PATCH /:businessId/mail-campaigns/:campaignId      ads.manage  change a draft; 409 CAMPAIGN_LOCKED once funded
  *   POST  /:businessId/mail-campaigns/:campaignId/send-note
@@ -25,6 +28,7 @@ const { actingForBusiness, audit } = require('../services/businessActing');
 const campaigns = require('../services/mailCampaigns/campaigns');
 const reach = require('../services/mailCampaigns/reach');
 const notes = require('../services/mailCampaigns/notes');
+const orderTargets = require('../services/mailCampaigns/orderTargets');
 const C = require('../services/mailCampaigns/constants');
 
 const router = express.Router();
@@ -71,8 +75,8 @@ const offerSchema = Joi.object({
   code_prefix: Joi.string().uppercase().pattern(/^[A-Z0-9]{2,8}$/).allow(null),
   // What "Order on Pantopus" opens; the coupon work reads it.
   order_target: Joi.object({
-    type: Joi.string().valid('business_page', 'pay_link', 'catalog_item', 'event_type', 'listing').required(),
-    id: Joi.string().max(100).allow(null),
+    type: Joi.string().valid(...orderTargets.TYPES).required(),
+    id: Joi.string().uuid().allow(null),
   }).allow(null),
 });
 
@@ -143,6 +147,27 @@ router.get('/:businessId/mail-campaigns', verifyToken, flagged, async (req, res)
     return res.json(await campaigns.listCampaigns(acting.business.id, { limit, offset }));
   } catch (err) {
     return sendError(res, err, 'mailCampaigns.list_failed');
+  }
+});
+
+router.get('/:businessId/mail-campaigns/order-targets', verifyToken, flagged, async (req, res) => {
+  try {
+    const acting = await actingFor(req, res, 'ads.view');
+    if (!acting) return undefined;
+    return res.json({ targets: await orderTargets.listTargets(acting.business) });
+  } catch (err) {
+    return sendError(res, err, 'mailCampaigns.order_targets_failed');
+  }
+});
+
+router.get('/:businessId/mail-campaigns/:campaignId', verifyToken, flagged, async (req, res) => {
+  try {
+    if (!UUID.test(req.params.campaignId)) return res.status(404).json({ error: "That campaign isn't one of this business's.", code: 'CAMPAIGN_NOT_FOUND' });
+    const acting = await actingFor(req, res, 'ads.view');
+    if (!acting) return undefined;
+    return res.json({ campaign: await campaigns.getCampaign(acting.business, req.params.campaignId) });
+  } catch (err) {
+    return sendError(res, err, 'mailCampaigns.get_failed');
   }
 });
 
