@@ -3749,6 +3749,8 @@ async function checkReply(userId, cardId, body, now, { look = false } = {}) {
   const data = {
     card_id: original.id, design: original.mail_extracted.card.design,
     year: original.mail_extracted.card.year || holidayCards.SEASON.year,
+    // A strip of the card's own (none today), so the reply is drawn on the card as it was.
+    ...(original.mail_extracted.card.strip ? { strip: original.mail_extracted.card.strip } : {}),
     request: { id: requestId, digest },
     to_name: people.get(String(toUserId))?.displayName || original.sender_display || null,
     arrives_on: mailDelivery.localDate(new Date(timing.delivered_at), zone),

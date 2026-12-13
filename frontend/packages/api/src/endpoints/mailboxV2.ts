@@ -244,6 +244,8 @@ export interface MailCardReply {
   /** A reply to a thank-you card (Wave 5). */
   kind?: CardKind;
   name?: string;
+  /** What that card prints under its picture, verbatim; absent on a Christmas card and from older servers. */
+  strip?: string;
   number: number | null;
   caption: string | null;
   paper: string;
