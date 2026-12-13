@@ -99,6 +99,10 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
     const userId = req.user.id;
     const { amount, idempotencyKey } = req.body;
 
+    // Wave E Earn: past $600 of mail rewards in a year, a withdrawal waits for a tax ID on the payout account.
+    const taxHold = await require('../services/campaignMoney/earn').withdrawalHold(userId);
+    if (taxHold) return res.status(400).json(taxHold);
+
     const tx = await walletService.withdraw(userId, amount, { idempotencyKey });
 
     res.json({
