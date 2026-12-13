@@ -18,6 +18,7 @@ const shared = require('./shared');
 const { slotsOf } = require('./funding');
 
 const { must, money, K_ANON_MIN } = shared;
+const PAGE = 1000;
 
 async function count(query, what) {
   const { count: n, error } = await query;
@@ -28,30 +29,48 @@ async function count(query, what) {
 const deliveries = (campaignId) => supabaseAdmin.from('CampaignDelivery')
   .select('id', { count: 'exact', head: true }).eq('campaign_id', campaignId);
 
+/**
+ * A campaign's used coupons, added up a page at a time: one read answers at most 1,000 rows (the API's own cap), so a
+ * bigger campaign would otherwise lose the sales past the first page.
+ */
+async function redemptionTotals(campaignId) {
+  const totals = { online: 0, inStore: 0, salesCents: 0 };
+  let after = null;
+  for (;;) {
+    let query = supabaseAdmin.from('OfferRedemption').select('id, verified_by_user_id, order_total_cents')
+      .eq('campaign_id', campaignId).eq('status', 'redeemed').order('id', { ascending: true }).limit(PAGE);
+    if (after) query = query.gt('id', after);
+    const rows = must(await query, 'rollup.redemptions') || [];
+    for (const row of rows) {
+      if (row.verified_by_user_id) totals.inStore += 1; else totals.online += 1;
+      totals.salesCents += Number(row.order_total_cents) || 0;
+    }
+    if (rows.length < PAGE) return totals;
+    after = rows[rows.length - 1].id;
+  }
+}
+
 /** Adds one campaign's deliveries and redemptions up into its count columns. */
 async function rollupCampaign(campaignId) {
   const nowIso = new Date().toISOString();
   // The mark comes off first: a read that lands while this is counting marks the campaign again for the next run.
   must(await supabaseAdmin.from('AdCampaign').update({ metrics_dirty: false }).eq('id', campaignId), 'rollup.unmark');
-  const [delivered, opened, read, clipped, optOut, redemptions] = await Promise.all([
+  const [delivered, opened, read, clipped, optOut, redeemed] = await Promise.all([
     count(deliveries(campaignId).lte('deliver_at', nowIso).neq('status', 'suppressed'), 'delivered'),
     count(deliveries(campaignId).not('opened_at', 'is', null), 'opened'),
     count(deliveries(campaignId).not('verified_read_at', 'is', null), 'read'),
     count(deliveries(campaignId).not('clipped_at', 'is', null), 'clipped'),
     count(deliveries(campaignId).in('status', ['dismissed', 'suppressed']), 'opt_out'),
-    supabaseAdmin.from('OfferRedemption').select('verified_by_user_id, order_total_cents')
-      .eq('campaign_id', campaignId).eq('status', 'redeemed').limit(10000),
+    redemptionTotals(campaignId),
   ]);
-  const redeemed = must(redemptions, 'rollup.redemptions') || [];
-  const inStore = redeemed.filter((row) => row.verified_by_user_id).length;
   const fields = {
     delivered_count: delivered,
     viewed_count: opened, // "Opened": the table had this column before Wave E; the spec adds no opened_count.
     verified_read_count: read,
     clipped_count: clipped,
-    redeemed_online_count: redeemed.length - inStore,
-    redeemed_instore_count: inStore,
-    attributed_sales_cents: redeemed.reduce((sum, row) => sum + (Number(row.order_total_cents) || 0), 0),
+    redeemed_online_count: redeemed.online,
+    redeemed_instore_count: redeemed.inStore,
+    attributed_sales_cents: redeemed.salesCents,
     opt_out_count: optOut,
   };
   must(await supabaseAdmin.from('AdCampaign').update(fields).eq('id', campaignId), 'rollup.write');
@@ -79,6 +98,17 @@ async function rollupDirty() {
 function cell(n) {
   const value = Number(n) || 0;
   return value >= K_ANON_MIN ? { count: value, suppressed: false } : { count: null, suppressed: true };
+}
+
+/**
+ * Where the coupons were used, next to their total. The total is shown, so one withheld side could be worked out from
+ * the other: both show or neither does. A side nobody used says nothing about anyone and is shown as 0.
+ */
+function splitCells(online, inStore) {
+  const hidden = { count: null, suppressed: true };
+  const small = (n) => n > 0 && n < K_ANON_MIN;
+  if (online + inStore < K_ANON_MIN || small(online) || small(inStore)) return { online: hidden, in_store: { ...hidden } };
+  return { online: { count: online, suppressed: false }, in_store: { count: inStore, suppressed: false } };
 }
 
 function rate(part, whole) {
@@ -171,9 +201,7 @@ async function metricsFor(campaign) {
       step('clipped', 'Clipped', clipped),
       step('redeemed', 'Redeemed', redeemed),
     ],
-    redeemed: salesShown
-      ? { online: cell(online), in_store: cell(inStore) }
-      : { online: { count: null, suppressed: true }, in_store: { count: null, suppressed: true } },
+    redeemed: splitCells(online, inStore),
     sales: {
       attributed_cents: sales,
       attributed_text: sales != null ? money(sales) : null,
