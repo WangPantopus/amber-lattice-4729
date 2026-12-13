@@ -255,6 +255,8 @@ async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'c
   if (closed) {
     logger.info('campaignMoney.settled', { campaignId: campaign.id, refundCents: cents - fee, feeCents: fee, refundId: refund?.id || null, finalStatus, reasons });
     notifyClosed(closed, cents - fee, finalStatus, fee).catch(() => {});
+    // eslint-disable-next-line global-require
+    await require('./statement').fileStatement(closed);
   }
   return closed || (await shared.loadCampaign(campaign.id)) || campaign;
 }

@@ -3,7 +3,7 @@
 //
 //   campaign-metrics-rollup   every minute    opens, reads, clips and redemptions added up per campaign
 //   campaign-lifecycle        every 5 minutes funding confirmed or abandoned, the content gate retried, end dates,
-//                                             budgets that ran out
+//                                             budgets that ran out, saved coupons three days from their end
 //   campaign-settlement       every 15 min    campaigns 48 hours past their end: reads settled, unspent refunded
 //   campaign-reconciliation   hourly          funded = shards + pending + settled + refunded, to the cent
 //   earn-reward-settlement    hourly          rewards past their 48 hours paid to the Wallet, or their slot returned
@@ -35,6 +35,7 @@ const JOBS = {
   campaignLifecycle: job('lifecycle', async () => ({
     ...(await require('../services/campaignMoney/funding').sweepFunding()),
     ...(await require('../services/campaignMoney/settlement').sweepLifecycle()),
+    ...(await require('../services/coupons/couponReminders').sendExpiryReminders()),
   })),
   settleCampaigns: job('settlement', () => require('../services/campaignMoney/settlement').sweepSettlements()),
   reconcileCampaignBudgets: job('reconciliation', async () => {

@@ -218,6 +218,6 @@ async function campaignsOn(userOrId) {
 }
 
 module.exports = {
-  FLAG, EARN_FLAG, UUID, fail, loadDelivery, readableDelivery, isExpired, offerView, redemptionView, termsOf, creativeOf,
+  FLAG, EARN_FLAG, LIVE_CAMPAIGN, UUID, fail, loadDelivery, readableDelivery, isExpired, offerView, redemptionView, termsOf, creativeOf,
   redemptionModeOf, businessCard, campaignsOn,
 };

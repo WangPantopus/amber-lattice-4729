@@ -23,11 +23,13 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { getAccessibleHomeIds } = require('../../utils/homeMailAccess');
+const { validTimezone } = require('../../utils/timezone');
 const qr = require('./couponQr');
 const math = require('./couponMath');
 const deliveries = require('./offerDeliveries');
 
 const { fail, UUID } = deliveries;
+const FALLBACK_TIME_ZONE = 'America/Los_Angeles';
 const HOLD_MINUTES = 10;
 const USABLE = new Set(['clipped', 'pending']);
 
@@ -113,6 +115,11 @@ async function clip({ deliveryId, user, saveToVault = false }) {
   return { offer: await deliveries.offerView(loaded, redemption, user), redemption: deliveries.redemptionView(redemption), vault_mail_id: vaultMailId };
 }
 
+/** "Dec 28, 2026": a date as the offer's own fine print says it, in the campaign's time zone. */
+function dayOf(at, { creative }, format = { month: 'short', day: 'numeric', year: 'numeric' }) {
+  return new Date(at).toLocaleDateString('en-US', { ...format, timeZone: validTimezone(creative?.time_zone) || FALLBACK_TIME_ZONE });
+}
+
 /** The "Local Offers" folder of a Home's cabinet (or of the person's own, for a customer note), made on first use. */
 async function localOffersFolder(userId, homeId) {
   let query = supabaseAdmin.from('VaultFolder').select('id').ilike('label', 'Local Offers');
@@ -128,6 +135,46 @@ async function localOffersFolder(userId, homeId) {
 }
 
 /**
+ * The "Mail" row both Vault pieces of an offer share (the saved coupon, the receipt of its use in store): filed in
+ * Local Offers, shared with the household for a Home's offer, the person's own for a customer note's.
+ */
+async function filedPiece(loaded, userId, redemption, { id, title, content, facts }) {
+  const { delivery, campaign } = loaded;
+  const business = deliveries.businessCard(loaded);
+  const now = new Date().toISOString();
+  return {
+    id,
+    recipient_user_id: delivery.home_id ? null : userId,
+    recipient_home_id: delivery.home_id || null,
+    sender_user_id: campaign.business_user_id,
+    sender_business_name: business.name,
+    sender_display: business.name,
+    sender_logo_url: business.logo_url,
+    sender_trust: business.verified ? 'verified_business' : 'unknown',
+    drawer: delivery.home_id ? 'home' : 'personal',
+    privacy: delivery.home_id ? 'shared_household' : 'private_to_person',
+    delivery_visibility: delivery.home_id ? 'home_members' : null,
+    mail_object_type: 'postcard',
+    subject: title.slice(0, 500),
+    display_title: title.slice(0, 500),
+    content,
+    preview_text: content.slice(0, 140),
+    key_facts: facts,
+    lifecycle: 'filed',
+    vault_folder_id: await localOffersFolder(userId, delivery.home_id || null),
+    delivered_at: now,
+    // Filed by an act of the household's, not delivered: it makes no round and no notice.
+    special_delivery: true,
+    viewed: true,
+    viewed_at: now,
+    campaign_id: campaign.id,
+    campaign_delivery_id: delivery.id,
+    tags: ['local-offer'],
+    mail_extracted: { local_offer: { delivery_id: delivery.id, redemption_id: redemption.id }, summary: title, summary_source: 'sender', summary_at: now },
+  };
+}
+
+/**
  * Files the clipped coupon in the Vault: one "Mail" row of type 'coupon', made once per delivery (its id comes from the
  * delivery's), shared with the household for a Home's offer. Answers its id, or null when it couldn't be filed (the
  * clip stands either way).
@@ -138,9 +185,8 @@ async function fileCoupon(loaded, userId, redemption) {
     const creative = deliveries.creativeOf(loaded);
     const business = deliveries.businessCard(loaded);
     const id = uuidFrom(`pantopus:coupon-vault:v1:${delivery.id}`);
-    const now = new Date().toISOString();
     const title = [creative.discount_label, creative.headline].filter(Boolean).join(' · ') || `An offer from ${business.name}`;
-    const until = new Date(delivery.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    const until = dayOf(delivery.expires_at, loaded);
     const facts = [
       ...(creative.discount_label ? [{ label: 'Offer', value: creative.discount_label }] : []),
       ...(creative.min_purchase_cents ? [{ label: 'Minimum purchase', value: money(creative.min_purchase_cents) }] : []),
@@ -153,45 +199,56 @@ async function fileCoupon(loaded, userId, redemption) {
       ...(creative.fine_print ? ['', creative.fine_print] : []),
     ].join('\n');
     const row = {
-      id,
-      recipient_user_id: delivery.home_id ? null : userId,
-      recipient_home_id: delivery.home_id || null,
-      sender_user_id: campaign.business_user_id,
-      sender_business_name: business.name,
-      sender_display: business.name,
-      sender_logo_url: business.logo_url,
-      sender_trust: business.verified ? 'verified_business' : 'unknown',
-      drawer: delivery.home_id ? 'home' : 'personal',
-      privacy: delivery.home_id ? 'shared_household' : 'private_to_person',
-      delivery_visibility: delivery.home_id ? 'home_members' : null,
+      ...(await filedPiece(loaded, userId, redemption, { id, title, content, facts })),
       type: 'coupon',
       mail_type: 'promotion',
-      mail_object_type: 'postcard',
-      subject: title.slice(0, 500),
-      display_title: title.slice(0, 500),
-      content,
-      preview_text: content.slice(0, 140),
-      key_facts: facts,
       category: 'coupon',
-      lifecycle: 'filed',
-      vault_folder_id: await localOffersFolder(userId, delivery.home_id || null),
       expires_at: delivery.expires_at,
-      delivered_at: now,
-      // Saved by the person, not delivered: it makes no round and no notice.
-      special_delivery: true,
-      viewed: true,
-      viewed_at: now,
-      campaign_id: campaign.id,
-      campaign_delivery_id: delivery.id,
-      tags: ['local-offer'],
-      mail_extracted: { local_offer: { delivery_id: delivery.id, redemption_id: redemption.id }, summary: title, summary_source: 'sender', summary_at: now },
     };
+    // Who saved it: the reminder before it ends goes to them (couponReminders).
+    row.mail_extracted.local_offer.saved_by = userId;
     const { error } = await supabaseAdmin.from('Mail').upsert(row, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw new Error(error.message);
     await supabaseAdmin.from('CampaignDelivery').update({ vault_mail_id: id }).eq('id', delivery.id).is('vault_mail_id', null);
     return id;
   } catch (err) {
     logger.warn('coupons.vault_coupon_not_filed', { deliveryId: delivery.id, error: err.message });
+    return null;
+  }
+}
+
+/**
+ * Files the receipt of a coupon a cashier used up: one "Mail" row of type 'receipt' per coupon, beside the saved one.
+ * It says what the coupon took off, never what the rest of the purchase came to: the whole household reads it. An
+ * order paid on Pantopus files its own full receipt with the payer (businessMoney/invoicePayments). Never throws.
+ */
+async function fileInStoreReceipt(loaded, redemption) {
+  const { delivery } = loaded;
+  try {
+    const creative = deliveries.creativeOf(loaded);
+    const business = deliveries.businessCard(loaded);
+    const saved = Number(redemption.discount_applied_cents) > 0 ? money(Number(redemption.discount_applied_cents)) : null;
+    const offer = [creative.discount_label, creative.headline].filter(Boolean).join(' · ') || 'Coupon';
+    const day = dayOf(redemption.redeemed_at || Date.now(), loaded);
+    const title = saved ? `${business.name} · Saved ${saved} with a Pantopus coupon` : `${business.name} · Pantopus coupon used in store`;
+    const content = [
+      title, '', `Your household's coupon from ${business.name} was used in store on ${day}.`, offer, '',
+      'Each coupon works once, so this one is used up.',
+    ].join('\n');
+    const row = {
+      ...(await filedPiece(loaded, redemption.user_id, redemption, {
+        id: uuidFrom(`pantopus:coupon-receipt:v1:${redemption.id}`), title, content,
+        facts: [{ label: 'Offer', value: offer }, ...(saved ? [{ label: 'Coupon savings', value: saved }] : []), { label: 'Date', value: day }],
+      })),
+      type: 'receipt',
+      mail_type: 'other',
+      category: 'receipt',
+    };
+    const { error } = await supabaseAdmin.from('Mail').upsert(row, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+    return row.id;
+  } catch (err) {
+    logger.warn('coupons.in_store_receipt_not_filed', { deliveryId: delivery?.id, error: err.message });
     return null;
   }
 }
@@ -326,8 +383,8 @@ async function redeemForStaff({ businessId, actorId, qrPayload = null, code = nu
     if (burned.error === 'unavailable') throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't redeem this coupon. Please try again.");
     throw fail(409, 'COUPON_NOT_VALID', 'This coupon can no longer be redeemed.');
   }
-  await afterBurn({ redemption: { ...redemption, status: 'redeemed', redeemed_at: burned.redeemed_at }, loaded, where: 'in_store',
-    discountCents: discount, orderTotalCents: view.discount?.ok ? view.discount.net_cents : null, payerId: null });
+  const used = { ...redemption, status: 'redeemed', redeemed_at: burned.redeemed_at, discount_applied_cents: discount };
+  await Promise.all([afterBurn({ redemption: used, loaded, where: 'in_store' }), fileInStoreReceipt(loaded, used)]);
   const business = deliveries.businessCard(loaded);
   return {
     redeemed: true,
@@ -566,4 +623,5 @@ async function afterBurn({ redemption, loaded = null, where, payerId = null, at 
 module.exports = {
   HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
   reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, uuidFrom,
+  dayOf,
 };
