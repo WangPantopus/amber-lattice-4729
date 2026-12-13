@@ -705,7 +705,7 @@ private fun LocalPotentialCard(
             val words = demand.display?.takeIf { it.isNotBlank() } ?: "No local requests in your categories yet"
             StatLine("Requests in your categories · last 30 days", words)
         }
-        potential.mailCta?.let { cta -> MailCtaBox(cta.headline, cta.subcopy, onOpenMailCampaigns.takeIf { cta.available }) }
+        potential.mailCta?.let { cta -> MailCtaBox(cta.headline, cta.subcopy, cta.available, onOpenMailCampaigns) }
     }
 }
 
@@ -713,6 +713,7 @@ private fun LocalPotentialCard(
 private fun MailCtaBox(
     headline: String?,
     subcopy: String?,
+    available: Boolean,
     onOpen: (() -> Unit)?,
 ) {
     val palette = insightsPalette
@@ -735,10 +736,14 @@ private fun MailCtaBox(
             fontWeight = FontWeight.SemiBold,
         )
         subcopy?.takeIf { it.isNotBlank() }?.let { Text(it, color = palette.textStrong, fontSize = 13.sp) }
-        InsightsNote("Mailers and coupons go only to households that agreed to get them. This never changes your Pulse or map ranking.")
-        if (onOpen != null) {
+        InsightsNote(
+            "Mailers and coupons reach verified homes that haven't turned local offers off. " +
+                "This never changes your Pulse or map ranking.",
+        )
+        // The button only for a member who may open Mail & Offers.
+        if (available && onOpen != null) {
             InsightsButton("Send a Digital Mailer", onOpen, tag = "businessInsights.mailCta.open", filled = true, icon = PantopusIcon.Mail)
-        } else {
+        } else if (!available) {
             Text(
                 text = "Coming soon",
                 color = palette.textSecondary,

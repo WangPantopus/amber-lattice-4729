@@ -168,6 +168,11 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     if (!qrOpen && qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
   }, [qrOpen]);
   useEffect(() => () => { if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
+  // The code opens under the ticket, below the fold when the offer has a photo: bring all of it into view.
+  const qrPanel = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (qrOpen) qrPanel.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [qrOpen]);
 
   // Opened from its saved copy and the offer can't be read any more (it ended, or offers are off): the copy opens.
   const gone = !read.loading && !offer && read.problem !== 'failed';
@@ -432,7 +437,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
       ) : null}
 
       {live && qrOpen ? (
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-app-border bg-app-surface p-4 sm:flex-row" data-testid="offer-qr">
+        <div ref={qrPanel} className="flex flex-col items-center gap-4 rounded-2xl border border-app-border bg-app-surface p-4 sm:flex-row" data-testid="offer-qr">
           {qr ? (
             <>
               <div className={styles.shimmer}>

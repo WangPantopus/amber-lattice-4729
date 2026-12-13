@@ -24,6 +24,7 @@ public struct BusinessInsightsView: View {
     private let onShareMoment: (@MainActor () -> Void)?
     private let onOpenAsks: (@MainActor () -> Void)?
     private let onOpenCustomers: (@MainActor () -> Void)?
+    private let onSendMailer: (@MainActor () -> Void)?
 
     /// - Parameters:
     ///   - seed: an answer already read for `period` (the Owner Home's 7-day read), shown at once.
@@ -36,7 +37,8 @@ public struct BusinessInsightsView: View {
         onBack: @escaping @MainActor () -> Void,
         onShareMoment: (@MainActor () -> Void)? = nil,
         onOpenAsks: (@MainActor () -> Void)? = nil,
-        onOpenCustomers: (@MainActor () -> Void)? = nil
+        onOpenCustomers: (@MainActor () -> Void)? = nil,
+        onSendMailer: (@MainActor () -> Void)? = nil
     ) {
         _viewModel = State(initialValue: BusinessInsightsViewModel(businessId: businessId, period: period, seed: seed))
         self.shareText = shareText
@@ -44,6 +46,7 @@ public struct BusinessInsightsView: View {
         self.onShareMoment = onShareMoment
         self.onOpenAsks = onOpenAsks
         self.onOpenCustomers = onOpenCustomers
+        self.onSendMailer = onSendMailer
     }
 
     /// Test / preview seam.
@@ -54,6 +57,7 @@ public struct BusinessInsightsView: View {
         onShareMoment = nil
         onOpenAsks = nil
         onOpenCustomers = nil
+        onSendMailer = nil
     }
 
     public var body: some View {
@@ -180,7 +184,11 @@ public struct BusinessInsightsView: View {
             cards(response, period: period)
         }
         if response.isWaveF {
-            BizInsightsLocalPotentialCard(potential: viewModel.localPotential, radiusMiles: $viewModel.radiusMiles)
+            BizInsightsLocalPotentialCard(
+                potential: viewModel.localPotential,
+                radiusMiles: $viewModel.radiusMiles,
+                onSendMailer: onSendMailer
+            )
         }
     }
 

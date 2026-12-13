@@ -29,7 +29,7 @@ function headerLine(shelf: Shelf): string {
   const notes = shelf.items.length - offers;
   if (offers && notes) return `${shelf.items.length} from businesses you know or near you`;
   if (notes) return `${notes} from ${notes === 1 ? 'a business' : 'businesses'} you know`;
-  return `${offers} from verified ${offers === 1 ? 'business' : 'businesses'} nearby`;
+  return `${offers} from ${offers === 1 ? 'a verified business' : 'verified businesses'} nearby`;
 }
 
 /**
@@ -121,7 +121,7 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
           <ul id="local-offers-rows" className="border-t border-app-border-subtle">
             {shelf.items.map((item) => {
               const distance = milesText(item.distance_miles);
-              const line = [item.headline || item.subline, distance].filter(Boolean).join(' · ');
+              const line = item.headline || item.subline;
               const selected = selectedId === item.delivery_id;
               return (
                 <li key={item.delivery_id} className={`relative flex items-stretch border-b border-app-border-subtle last:border-b-0 ${selected ? 'bg-app-hover' : ''}`}>
@@ -159,7 +159,8 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
                             +{item.earn.reward_cents}¢
                           </span>
                         ) : null}
-                        <span>{item.clipped ? 'Clipped · ' : ''}{daysLeftText(item.days_left)}</span>
+                        {/* Beside the days left, where a long headline can't push it off the row. */}
+                        <span>{[item.clipped ? 'Clipped' : distance, daysLeftText(item.days_left)].filter(Boolean).join(' · ')}</span>
                       </span>
                     </span>
                   </button>

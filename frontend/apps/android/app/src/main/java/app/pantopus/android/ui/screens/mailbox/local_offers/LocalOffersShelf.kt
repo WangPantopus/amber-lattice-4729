@@ -111,7 +111,7 @@ fun LocalOffersShelf(
                     }
                 }
                 Text(
-                    text = "$count from verified ${if (count == 1) "business" else "businesses"} nearby",
+                    text = "$count from ${if (count == 1) "a verified business" else "verified businesses"} nearby",
                     color = PantopusColors.appTextSecondary,
                     fontSize = 12.sp,
                 )
@@ -255,7 +255,7 @@ private fun offerMeta(item: LocalOfferItemDto): String =
             item.daysLeft <= 0 -> "Ends today"
             else -> "${item.daysLeft}d left"
         },
-        "Saved".takeIf { item.clipped },
+        "Clipped".takeIf { item.clipped },
     ).joinToString(" · ")
 
 /** The business's logo, or its initials on the business tint. */

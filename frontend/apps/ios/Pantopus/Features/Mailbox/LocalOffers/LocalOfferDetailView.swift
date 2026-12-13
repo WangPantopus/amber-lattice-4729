@@ -136,6 +136,8 @@ struct LocalOfferDetailView: View {
         .topBarSpansWindow()
     }
 
+    private static let qrAnchor = "localOfferDetail.qrPanel"
+
     private var kindLabel: String {
         switch viewModel.offer?.creative.format {
         case "postcard": "Postcard"
@@ -179,10 +181,17 @@ struct LocalOfferDetailView: View {
             .padding(.top, Spacing.s8)
             .padding(.horizontal, Spacing.s4)
         case let .loaded(offer):
-            ScrollView {
-                loaded(offer)
-                    .padding(Spacing.s4)
-                    .mailPadFormWidth()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    loaded(offer)
+                        .padding(Spacing.s4)
+                        .mailPadFormWidth()
+                }
+                // The code opens under the ticket, below the fold when the offer has a photo: bring it into view.
+                .onChange(of: viewModel.showsQR) { _, shows in
+                    guard shows else { return }
+                    withAnimation { proxy.scrollTo(Self.qrAnchor, anchor: .center) }
+                }
             }
         }
     }
@@ -213,6 +222,7 @@ private extension LocalOfferDetailView {
                 actionBar(offer)
                 if viewModel.showsQR, let qr = viewModel.qr {
                     LocalOfferQRPanel(qr: qr, businessName: offer.business.name)
+                        .id(Self.qrAnchor)
                 }
             }
             if let label = offer.creative.ctaLabel, let link = offer.creative.ctaUrl.flatMap(URL.init(string:)) {

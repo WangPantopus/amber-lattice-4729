@@ -190,9 +190,9 @@ private struct LocalOfferRow: View {
         .accessibilityIdentifier("localOffer.\(item.deliveryId)")
     }
 
-    /// "25% off your next visit · 0.4 mi".
+    /// "25% off your next visit · ★ 4.8".
     private var detail: String {
-        let facts = LocalOfferTicketModel.metaLine(rating: item.business.rating, distanceMiles: item.distanceMiles)
+        let facts = LocalOfferTicketModel.metaLine(rating: item.business.rating, distanceMiles: nil)
         return [item.headline ?? item.subline, facts]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -205,11 +205,16 @@ private struct LocalOfferRow: View {
         return earn.rewardCents
     }
 
-    /// Saved, the reward where one is still to be had, or the days left.
+    /// The reward where one is still to be had; else how far it is (or that the home has clipped it) and the days
+    /// left, beside each other where a long headline can't push them off the row.
     private var trailingNote: String {
-        if item.clipped { return "Saved" }
-        if let reward { return "+\(reward)\u{00A2} read" }
-        return LocalOfferTicketModel.daysLeftText(item.daysLeft) ?? ""
+        if !item.clipped, let reward { return "+\(reward)\u{00A2} read" }
+        return [
+            item.clipped ? "Clipped" : LocalOfferTicketModel.distanceText(item.distanceMiles),
+            LocalOfferTicketModel.daysLeftText(item.daysLeft)
+        ]
+        .compactMap { $0 }
+        .joined(separator: " \u{00B7} ")
     }
 
     private var trailingInk: Color {
@@ -222,6 +227,7 @@ private struct LocalOfferRow: View {
         if item.business.verified { parts.append("verified business") }
         if let pill = item.offerPill { parts.append(pill) }
         if !detail.isEmpty { parts.append(detail) }
+        if let distance = LocalOfferTicketModel.distanceText(item.distanceMiles) { parts.append(distance) }
         if let days = LocalOfferTicketModel.daysLeftText(item.daysLeft) { parts.append(days) }
         if item.unread { parts.append("new") }
         return parts.joined(separator: ", ")

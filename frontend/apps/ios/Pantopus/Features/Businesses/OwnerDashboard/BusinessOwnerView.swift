@@ -255,7 +255,8 @@ public struct BusinessOwnerView: View {
             },
             onShareMoment: shareMoment,
             onOpenAsks: openAsks,
-            onOpenCustomers: customers
+            onOpenCustomers: customers,
+            onSendMailer: openMailOffers(payload)
         )
     }
 

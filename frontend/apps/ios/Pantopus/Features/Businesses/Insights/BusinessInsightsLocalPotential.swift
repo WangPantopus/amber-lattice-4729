@@ -122,12 +122,21 @@ struct BizInsightsLocalPotentialCard: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Mailers and coupons go only to households that agreed to get them. This never changes your Pulse or map ranking.")
+            Text("Mailers and coupons reach verified homes that haven't turned local offers off. "
+                + "This never changes your Pulse or map ranking.")
                 .scaledFont(12)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if mail.available, let onSendMailer {
-                BizInsightsCardButton(title: "Send a Digital Mailer", icon: .send, identifier: "insights.sendMailer", action: onSendMailer)
+            if mail.available {
+                // Only for a member who may open Mail & Offers.
+                if let onSendMailer {
+                    BizInsightsCardButton(
+                        title: "Send a Digital Mailer",
+                        icon: .send,
+                        identifier: "insights.sendMailer",
+                        action: onSendMailer
+                    )
+                }
             } else {
                 Text("Coming soon")
                     .scaledFont(12.5, weight: .semibold)
