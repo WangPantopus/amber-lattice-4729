@@ -6,7 +6,7 @@ import { parseDisplayDate } from '@pantopus/ui-utils';
 import type { MailItemV2 } from '@/types/mailbox';
 import { useDrawerTab } from '@/lib/mailbox-queries';
 import { DRAWER_LABELS, isMailboxDrawer, type MailboxDrawer } from '@/components/mailbox/MailboxHeader';
-import MailPiece, { pieceKind } from '@/components/mailbox/MailPiece';
+import MailPiece, { mailItemHref, pieceKind } from '@/components/mailbox/MailPiece';
 import { calendarDay } from '@/components/mailbox/MailRow';
 import { mailLoadMessage } from '@/components/mailbox/mailLoadMessage';
 import useMailAddressee from '@/components/mailbox/useMailAddressee';
@@ -79,7 +79,7 @@ export default function CounterPage() {
   const items = pieces.data?.pages.flatMap((page) => page.items) ?? [];
   const total = pieces.data?.pages[0]?.total ?? items.length;
 
-  const open = (item: MailItemV2) => router.push(`/app/mailbox/${item.drawer}/${item.id}`);
+  const open = (item: MailItemV2) => router.push(mailItemHref(item));
 
   return (
     <div className="mx-auto w-full max-w-2xl pb-8 md:h-full md:overflow-y-auto">

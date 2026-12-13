@@ -1,5 +1,6 @@
 'use client';
 
+import { mailItemHref } from '@/components/mailbox/MailPiece';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
@@ -41,7 +42,7 @@ export default function MailSearchPage() {
   const results = search.data?.pages.flatMap((page) => page.items) ?? [];
   const tooShort = query.length > 0 && query.length < MIN_LENGTH;
 
-  const open = (item: MailItemV2) => router.push(`/app/mailbox/${item.drawer}/${item.id}`);
+  const open = (item: MailItemV2) => router.push(mailItemHref(item));
 
   return (
     <div className="mx-auto w-full max-w-2xl md:h-full md:overflow-y-auto">

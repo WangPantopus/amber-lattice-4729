@@ -53,7 +53,26 @@ export default function MailOffersTab({ businessId, business, profile, locations
   }, [businessId]);
   // Read again whenever the list comes back into view (a campaign was just made, paid for or ended).
   useEffect(() => { if (!composing && !campaignId) void load(); }, [load, composing, campaignId]);
-  useEffect(() => { if (draftId && !campaigns) void load(); }, [draftId, campaigns, load]);
+
+  // A draft, or a campaign whose card step was left before paying, opens the composer from the server's own copy of
+  // it (its `composer` answers every step), read fresh each time.
+  const [draft, setDraft] = useState<MailCampaign | null>(null);
+  const [draftError, setDraftError] = useState('');
+  const loadDraft = useCallback(async (id: string) => {
+    setDraftError('');
+    try {
+      const { campaign } = await mailCampaigns.getMailCampaign(businessId, id);
+      if (campaign.status === 'draft' || campaign.status === 'funding_pending') setDraft(campaign);
+      // Paid for or ended meanwhile: its results page.
+      else router.replace(`${window.location.pathname}?tab=mail&campaign=${id}`);
+    } catch (e) {
+      setDraftError(apiError(e).message);
+    }
+  }, [businessId, router]);
+  useEffect(() => {
+    setDraft(null);
+    if (draftId) void loadDraft(draftId);
+  }, [draftId, loadDraft]);
 
   const verified = VERIFIED.has(String(profile?.verification_status || ''));
   const ready = verified && Boolean(profile?.is_published);
@@ -63,11 +82,9 @@ export default function MailOffersTab({ businessId, business, profile, locations
   }
 
   if (composing && canManage) {
-    // A draft, or a campaign whose card step was left before paying (it is locked; only the payment is left).
-    const draft = draftId ? campaigns?.find((c) => c.id === draftId && (c.status === 'draft' || c.status === 'funding_pending')) : null;
-    if (draftId && !campaigns) {
-      return error
-        ? <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
+    if (draftId && draft?.id !== draftId) {
+      return draftError
+        ? <p role="alert" className="text-sm text-app-text-secondary">{draftError} <button type="button" onClick={() => void loadDraft(draftId)} className="font-semibold text-violet-600 hover:underline">Try again</button> · <button type="button" onClick={() => go({})} className="font-semibold text-violet-600 hover:underline">Back to Mail &amp; Offers</button></p>
         : <div className="h-64 animate-pulse rounded-2xl bg-app-surface-sunken" role="status" aria-label="Opening your draft" />;
     }
     return (

@@ -9,7 +9,7 @@ import { VaultFolderCard } from '@/components/mailbox';
 import { DRAWER_LABELS, isMailboxDrawer, type MailboxDrawer } from '@/components/mailbox/MailboxHeader';
 import { isMailRead } from '@/components/mailbox/MailItemCard';
 import MailRow from '@/components/mailbox/MailRow';
-import { pieceKind } from '@/components/mailbox/MailPiece';
+import { mailItemHref, pieceKind } from '@/components/mailbox/MailPiece';
 import { cardPicture } from '@/components/mailbox/cards/cardArt';
 import { mailLoadMessage } from '@/components/mailbox/mailLoadMessage';
 import useMailAddressee from '@/components/mailbox/useMailAddressee';
@@ -76,7 +76,7 @@ export default function VaultPage() {
   const folderName = (id: string | null | undefined) => (folders.data ?? []).find((f: VaultFolder) => f.id === id)?.label;
 
   const openFolder = (folder: VaultFolder) => router.push(drawer === 'personal' ? `/app/mailbox/vault/${folder.id}` : `/app/mailbox/vault/${folder.id}?drawer=${drawer}`);
-  const openPiece = (item: MailItemV2) => router.push(`/app/mailbox/${item.drawer}/${item.id}`);
+  const openPiece = (item: MailItemV2) => router.push(mailItemHref(item));
   const filedItems = filed.data?.pages.flatMap((page) => page.items) ?? [];
 
   // ── A new folder ──────────────────────────────────────────
@@ -254,11 +254,18 @@ export default function VaultPage() {
                     {filedItems.map((item) => (
                       <li key={item.id} className="border-b border-app-border-subtle last:border-b-0">
                         <button type="button" onClick={() => openPiece(item)} className="flex min-h-[56px] w-full items-center gap-3 px-3.5 py-2 text-left hover:bg-app-hover">
-                          <span aria-hidden="true" className="h-6 w-[34px] flex-shrink-0 rounded-[3px] border border-[#e2dccd] shadow-sm" style={swatchStyle(item)} />
+                          {item.local_offer ? (
+                            // A coupon or its receipt (Wave E) is drawn as the amber ticket, with its perforation.
+                            <span aria-hidden="true" className="relative h-6 w-[34px] flex-shrink-0 overflow-hidden rounded-[4px] border border-[#f59e0b] shadow-sm" style={{ background: 'linear-gradient(135deg, #fffbeb 0%, #fde68a 100%)' }}>
+                              <span className="absolute inset-y-0 right-[9px] border-l border-dashed border-[#d97706]" />
+                            </span>
+                          ) : (
+                            <span aria-hidden="true" className="h-6 w-[34px] flex-shrink-0 rounded-[3px] border border-[#e2dccd] shadow-sm" style={swatchStyle(item)} />
+                          )}
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-semibold text-app-text">{item.display_title || item.subject || 'Mail'}</span>
                             <span className="block truncate text-xs text-app-text-secondary">
-                              {[item.sender_display, folderName(item.vault_folder_id), shortDate(item.delivered_at || item.created_at)].filter(Boolean).join(' · ')}
+                              {[item.local_offer?.label, item.sender_display, folderName(item.vault_folder_id), shortDate(item.delivered_at || item.created_at)].filter(Boolean).join(' · ')}
                             </span>
                           </span>
                         </button>

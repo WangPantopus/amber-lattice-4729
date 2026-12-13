@@ -3,16 +3,17 @@
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Bookmark, BookmarkCheck, Check, ChevronDown, ChevronRight, MapPin, QrCode, Share2, ShoppingBag } from 'lucide-react';
-import { businesses, mailCampaigns, mailCoupons } from '@pantopus/api';
+import { BadgeCheck, Bookmark, BookmarkCheck, CalendarCheck, Check, ChevronDown, ChevronRight, Clock, MapPin, QrCode, Share2, ShoppingBag } from 'lucide-react';
+import { mailCampaigns, mailCoupons } from '@pantopus/api';
 import QRCode from '@/components/ui/QRCode';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents } from '@/components/money/money';
 import { mailboxKeys } from '@/lib/mailbox-queries';
 import useMailAddressee from '@/components/mailbox/useMailAddressee';
-import CouponTicket, { BusinessMark } from './CouponTicket';
+import CouponTicket, { BusinessMark, RatingText } from './CouponTicket';
+import { milesText } from './LocalOffersShelf';
 import OfferSettingsSheet from './OfferSettingsSheet';
 import useOfferRead from './useOfferRead';
 import styles from './offers.module.css';
@@ -33,6 +34,25 @@ function clock(iso: string): string {
 
 function dayText(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** Where the business is, on one line; a home-based business that keeps its address private gives its town only. */
+function placeLine(place: NonNullable<Offer['place']>): string {
+  const town = [place.city, [place.state, place.address ? place.zipcode : null].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return [place.address, town].filter(Boolean).join(', ');
+}
+
+/**
+ * Directions to the business. By its street address (or its exact point) when the page shows one; a home-based
+ * business with a private address is looked up by name and town, never by its approximate point.
+ */
+function directionsUrl(place: NonNullable<Offer['place']>, businessName: string): string | null {
+  if (!place.approximate) {
+    if (place.address) return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(placeLine(place))}`;
+    if (place.latitude != null && place.longitude != null) return `https://www.google.com/maps/dir/?api=1&destination=${place.latitude},${place.longitude}`;
+  }
+  const town = [place.city, place.state].filter(Boolean).join(', ');
+  return town ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${businessName}, ${town}`)}` : null;
 }
 
 function termsLine(offer: Offer): string {
@@ -81,8 +101,8 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const [qrProblem, setQrProblem] = useState('');
   const [finePrintOpen, setFinePrintOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [place, setPlace] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [homeId, setHomeId] = useState<string | null>(null);
+  // Opened from its saved copy in the Vault: the way back to that copy if the offer is gone.
+  const savedCopyId = useSearchParams().get('saved');
 
   const refreshLists = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: [...mailboxKeys.all, 'drawer', 'home'] });
@@ -96,32 +116,8 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const earned = Boolean(read.result?.earn);
   useEffect(() => { if (earned) void queryClient.invalidateQueries({ queryKey: ['mailbox', 'earn-summary'] }); }, [earned, queryClient]);
 
-  // Which Home this offer came to (for its settings), from the shelf the list already loaded.
-  useEffect(() => {
-    const lists = queryClient.getQueriesData<{ pages?: Array<{ local_offers_shelf?: { items: Array<{ delivery_id: string; home_id: string | null }> } }> }>({
-      queryKey: [...mailboxKeys.all, 'drawer', 'home'],
-    });
-    for (const [, data] of lists) {
-      const found = data?.pages?.[0]?.local_offers_shelf?.items.find((item) => item.delivery_id === deliveryId);
-      if (found) { setHomeId(found.home_id); return; }
-    }
-  }, [queryClient, deliveryId, opened]);
-
-  // Where the business is, for Directions (its public page's own point; a home-based business gives none).
-  const username = offer?.business.username ?? null;
-  useEffect(() => {
-    if (!username) return;
-    let cancelled = false;
-    businesses.getPublicBusinessProfile(username, { countView: false })
-      .then((page) => {
-        if (cancelled) return;
-        const spot = (page.locations.find((l) => l.is_primary) || page.locations[0]) as
-          { location?: { latitude: number; longitude: number } | null; is_home_based?: boolean } | undefined;
-        setPlace(spot?.location && !spot.is_home_based ? spot.location : null);
-      })
-      .catch(() => { /* no Directions */ });
-    return () => { cancelled = true; };
-  }, [username]);
+  // Which Home this offer came to, for its settings.
+  const homeId = offer?.home_id ?? null;
 
   const redemption = offer?.redemption ?? null;
   const redeemed = offer?.status === 'redeemed' || redemption?.status === 'redeemed';
@@ -173,7 +169,13 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   }, [qrOpen]);
   useEffect(() => () => { if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
 
-  if (read.loading) {
+  // Opened from its saved copy and the offer can't be read any more (it ended, or offers are off): the copy opens.
+  const gone = !read.loading && !offer && read.problem !== 'failed';
+  useEffect(() => {
+    if (gone && savedCopyId) router.replace(`/app/mailbox/home/${encodeURIComponent(savedCopyId)}?offer=gone`);
+  }, [gone, savedCopyId, router]);
+
+  if (read.loading || (gone && savedCopyId)) {
     return (
       <Frame drawer={drawer}>
         <div className="space-y-3" role="status" aria-label="Opening the offer">
@@ -207,6 +209,16 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const live = !redeemed && !expired;
   const saved = Boolean(offer.vault_mail_id);
   const businessName = offer.business.name;
+  const verification = offer.business.verification;
+  const rating = offer.business.rating != null ? { value: offer.business.rating, count: offer.business.review_count } : null;
+  const place = offer.place;
+  const directions = place ? directionsUrl(place, businessName) : null;
+  const distance = milesText(offer.distance_miles);
+  // What "Order" opens: a service booked and paid online, or the business's counter checkout.
+  const target = c.order_target;
+  const booking = target && target.kind !== 'business_page' ? target.booking ?? null : null;
+  const counterUsername = target?.username || offer.business.username;
+  const orderClosed = canOrder && (target?.available === false || (!booking && !counterUsername));
 
   const clip = async (saveToVault: boolean) => {
     const answer = await mailCoupons.clipOffer(deliveryId, saveToVault ? { save_to_vault: true } : {});
@@ -220,9 +232,9 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     try {
       const held = redemption ?? (await clip(false)).redemption;
       const query = `coupon=${encodeURIComponent(held.id)}&offer=${encodeURIComponent(deliveryId)}`;
-      // A single-use pay-link when the business chose one; otherwise its counter checkout (pay what you owe).
-      if (c.order_target?.kind === 'pay_link' && c.order_target.id) router.push(`/pay/${encodeURIComponent(c.order_target.id)}?${query}`);
-      else if (offer.business.username) router.push(`/pay/b/${encodeURIComponent(offer.business.username)}?${query}`);
+      // The service the business chose (booked and paid with the coupon taken off); otherwise its counter checkout.
+      if (booking) router.push(`/book/${encodeURIComponent(booking.page_slug)}/${encodeURIComponent(booking.event_type_slug)}?${query}`);
+      else if (counterUsername) router.push(`/pay/b/${encodeURIComponent(counterUsername)}?${query}`);
       else toast.error("This business isn't taking orders on Pantopus right now.");
     } catch (error) {
       toast.error(apiError(error).message);
@@ -339,10 +351,12 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           business={offer.business}
           discountLabel={c.discount_label as string}
           subline={c.headline || c.subline}
-          meta={c.headline && c.subline ? c.subline : 'Local offer'}
+          meta={[distance, c.headline && c.subline ? c.subline : 'Local offer'].filter(Boolean).join(' · ')}
+          heroUrl={c.hero_image_url}
+          rating={rating}
           daysLeft={live ? offer.days_left : null}
           terms={termsLine(offer)}
-          trustText={offer.business.verified ? 'Verified business' : undefined}
+          trustText={verification?.text || (offer.business.verified ? 'Verified business' : undefined)}
           ribbon={redeemed ? { text: 'Redeemed', tone: 'success' } : expired ? { text: 'Ended', tone: 'muted' } : saved ? { text: 'Saved', tone: 'success' } : null}
           stub={qr && live ? (
             <>
@@ -360,9 +374,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
               <div className="min-w-0">
                 <p className="flex items-center gap-1 text-sm font-bold text-app-text">
                   <span className="truncate">{businessName}</span>
-                  {offer.business.verified ? <BadgeCheck className="h-3.5 w-3.5 flex-shrink-0 text-emerald-600" aria-label="Verified business" /> : null}
+                  {offer.business.verified ? <BadgeCheck className="h-3.5 w-3.5 flex-shrink-0 text-emerald-600" aria-label={verification?.text || 'Verified business'} /> : null}
+                  {rating ? <RatingText rating={rating} className="text-xs font-semibold text-amber-600" /> : null}
                 </p>
-                <p className="text-xs text-app-text-secondary">{c.format === 'customer_note' ? 'To its customers and followers' : 'To verified homes nearby'}</p>
+                <p className="text-xs text-app-text-secondary">{[c.format === 'customer_note' ? 'To its customers and followers' : 'To verified homes nearby', distance].filter(Boolean).join(' · ')}</p>
               </div>
             </div>
             {c.headline ? <h2 className="text-xl font-bold leading-snug text-app-text">{c.headline}</h2> : null}
@@ -376,9 +391,9 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
       {live && isCoupon ? (
         <div className={`grid grid-cols-1 gap-2.5 ${canOrder && canQr ? 'sm:grid-cols-[1fr_auto]' : ''}`}>
           {canOrder ? (
-            <button type="button" onClick={() => void order()} disabled={busy !== null || held}
+            <button type="button" onClick={() => void order()} disabled={busy !== null || held || orderClosed}
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50">
-              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+              {booking ? <CalendarCheck className="h-4 w-4" aria-hidden="true" /> : <ShoppingBag className="h-4 w-4" aria-hidden="true" />}
               {busy === 'order' ? 'Opening checkout…' : `Order with ${offWords(c.discount_label)}`}
             </button>
           ) : null}
@@ -392,6 +407,13 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
             </button>
           ) : null}
         </div>
+      ) : null}
+      {live && canOrder && (booking || orderClosed) ? (
+        <p className="-mt-1.5 text-xs text-app-text-secondary" data-testid="offer-order-target">
+          {orderClosed
+            ? `${businessName} isn't taking orders on Pantopus right now.${canQr ? ' You can still show the QR in store.' : ''}`
+            : `Opens ${target?.label || 'the booking'}${booking?.price_cents ? ` · ${formatCents(booking.price_cents)} before your coupon` : ''}. You pick a time, then pay.`}
+        </p>
       ) : null}
       {live && !isCoupon && c.cta_url && c.cta_label ? (
         <a href={c.cta_url} target="_blank" rel="noopener noreferrer"
@@ -451,11 +473,43 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           <BusinessMark name={businessName} logoUrl={offer.business.logo_url} size={40} />
           <span className="min-w-0 flex-1">
             <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-app-text-secondary">From</span>
-            <span className="block truncate text-sm font-semibold text-app-text">{businessName}</span>
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-app-text">
+              <span className="truncate">{businessName}</span>
+              {rating ? <RatingText rating={rating} className="text-xs font-semibold text-amber-600" /> : null}
+            </span>
+            {verification ? (
+              <span className="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                <BadgeCheck className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" /><span className="truncate">{verification.text}</span>
+              </span>
+            ) : offer.business.verified ? (
+              <span className="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                <BadgeCheck className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />Verified business
+              </span>
+            ) : null}
           </span>
-          {offer.business.verified ? <span className="flex-shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">Verified business</span> : null}
           <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
         </Link>
+      ) : null}
+
+      {/* Where and when: the business page's own address and hours */}
+      {place && (placeLine(place) || offer.hours?.open_line) ? (
+        <div className="space-y-1.5 rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm" data-testid="offer-place">
+          {placeLine(place) ? (
+            <p className="flex items-start gap-2 text-app-text">
+              <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+              <span className="min-w-0">
+                {placeLine(place)}
+                {distance ? <span className="text-app-text-secondary"> · {distance}{place.approximate ? ' or so' : ''} from your home</span> : null}
+              </span>
+            </p>
+          ) : null}
+          {offer.hours?.open_line ? (
+            <p className="flex items-start gap-2">
+              <Clock className="mt-0.5 h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+              <span className={offer.hours.open_now ? 'font-medium text-emerald-700 dark:text-emerald-300' : 'text-app-text-secondary'}>{offer.hours.open_line}</span>
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {/* The calm controls */}
@@ -471,8 +525,8 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
             </button>
           )
         ) : null}
-        {place ? (
-          <a href={`https://maps.google.com/?q=${place.latitude},${place.longitude}`} target="_blank" rel="noopener noreferrer" className={chip}>
+        {directions ? (
+          <a href={directions} target="_blank" rel="noopener noreferrer" className={chip}>
             <MapPin className="h-4 w-4" aria-hidden="true" /> Directions
           </a>
         ) : null}

@@ -1,5 +1,6 @@
 'use client';
 
+import { mailItemHref } from '@/components/mailbox/MailPiece';
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -211,7 +212,7 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
   const selectedItemId = pathname.match(/\/mailbox\/[^/]+\/([^/]+)/)?.[1];
 
   const handleItemClick = useCallback((item: MailItemV2) => {
-    const href = `/app/mailbox/${drawer}/${item.id}`;
+    const href = mailItemHref(item, drawer);
 
     // Mark as opened if unread
     if (!item.opened_at) {

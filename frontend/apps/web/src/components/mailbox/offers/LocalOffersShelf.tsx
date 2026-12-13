@@ -136,7 +136,11 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1">
                         <span className={`truncate text-sm text-app-text ${item.unread ? 'font-bold' : 'font-semibold'}`}>{item.business.name}</span>
-                        {item.business.verified ? <BadgeCheck className="h-3.5 w-3.5 flex-shrink-0 text-emerald-600" aria-label="Verified business" /> : null}
+                        {item.business.verified ? (
+                          <span className="inline-flex flex-shrink-0" title={item.business.verification?.text || 'Verified business'}>
+                            <BadgeCheck className="h-3.5 w-3.5 text-emerald-600" aria-label={item.business.verification?.text || 'Verified business'} />
+                          </span>
+                        ) : null}
                         {item.unread ? <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-amber-500" aria-label="New" /> : null}
                       </span>
                       <span className="block truncate text-xs text-app-text-secondary">{line || (item.kind === 'customer_note' ? 'A note for you' : 'Local offer')}</span>
@@ -147,7 +151,16 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
                       ) : (
                         <span className="rounded-md bg-app-surface-sunken px-2 py-0.5 text-xs font-semibold text-app-text-secondary">{item.kind === 'customer_note' ? 'Note' : 'Postcard'}</span>
                       )}
-                      <span className="text-[11px] tabular-nums text-app-text-secondary">{item.clipped ? 'Clipped · ' : ''}{daysLeftText(item.days_left)}</span>
+                      <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-app-text-secondary">
+                        {/* Tier E3 only: the server says when a read of this piece can still pay this reader. */}
+                        {item.earn?.eligible && item.earn.reward_cents > 0 ? (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 text-[10.5px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            aria-label={`Earn ${item.earn.reward_cents} cents for reading it`} data-testid="offer-earn-tag">
+                            +{item.earn.reward_cents}¢
+                          </span>
+                        ) : null}
+                        <span>{item.clipped ? 'Clipped · ' : ''}{daysLeftText(item.days_left)}</span>
+                      </span>
                     </span>
                   </button>
                   <button

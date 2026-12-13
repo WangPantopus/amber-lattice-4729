@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { ArrowLeft, BadgeCheck, Check, Lock, MailCheck, ShieldCheck } from 'lucide-react';
-import { mailCampaignMoney, mailCampaigns } from '@pantopus/api';
+import { ArrowLeft, BadgeCheck, Check, ImagePlus, Lock, MailCheck, ShieldCheck, Trash2 } from 'lucide-react';
+import { mailCampaignMoney, mailCampaigns, upload } from '@pantopus/api';
 import type { BusinessLocation, BusinessUser, MailCampaign, MailCampaignInput, ReachEstimate, businessMoney } from '@pantopus/api';
 import PayWithStripe from '@/components/money/PayWithStripe';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
@@ -15,6 +15,11 @@ type Format = mailCampaigns.CampaignFormat;
 type DiscountType = mailCampaigns.CampaignDiscountType;
 type Mode = mailCampaigns.CampaignRedemptionMode;
 type Segment = mailCampaigns.CampaignAudienceSegment;
+type TargetOption = mailCampaigns.CampaignOrderTargetOption;
+type Target = mailCampaigns.CampaignOrderTarget;
+
+const COUNTER: Target = { type: 'business_page', id: null };
+const targetKey = (t: { type: string; id?: string | null }) => `${t.type}:${t.id ?? ''}`;
 
 const RADII: mailCampaigns.CampaignRadiusMiles[] = [0.5, 1, 2, 3, 5];
 const RADIUS_WORDS: Record<number, string> = { 0.5: 'walkable', 1: 'around the corner', 2: 'the neighborhood', 3: 'this side of town', 5: 'town-wide' };
@@ -60,6 +65,12 @@ interface Form {
   budgetCents: number;
   customBudget: string;
   deliverOn: string;
+  /** The campaign's photo, as the upload answered it. */
+  heroUrl: string;
+  /** What "Order on Pantopus" opens: the counter, or a service booked and paid online. */
+  orderTarget: Target;
+  /** A postcard's button, kept as the draft has it. */
+  cta: { label: string; url: string } | null;
 }
 
 function initialsOf(name: string): string {
@@ -73,41 +84,57 @@ function blankForm(business: BusinessUser, locations: BusinessLocation[]): Form 
     format: 'coupon', name: '', discountType: 'percentage', percent: '25', amount: '5', itemLabel: '', minPurchase: '', mode: 'both',
     codePrefix: initialsOf(business.name || '').slice(0, 4), headline: '', subline: '', body: '', finePrint: '', ownFinePrint: false,
     expiry: '14', expiresOn: '', audienceMode: 'radius', locationId: primary?.id ?? null, radius: 2, zipcodes: '', segment: 'all',
-    budgetCents: 10000, customBudget: '', deliverOn: '',
+    budgetCents: 10000, customBudget: '', deliverOn: '', heroUrl: '', orderTarget: COUNTER, cta: null,
   };
 }
 
+const dollars = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, '');
+
+/** The form as the campaign's own `composer` answers it: every step opens as it was left. */
 function formFromDraft(draft: MailCampaign, base: Form): Form {
-  const offer = draft.creative.offer;
-  const days = draft.creative.expires_in_days;
+  const c = draft.composer;
+  const offer = c.offer;
+  const days = c.expires_in_days;
   return {
     ...base,
-    format: draft.format,
-    name: draft.name || '',
+    format: c.format,
+    name: c.name || '',
     discountType: offer?.discount_type ?? base.discountType,
     percent: offer?.discount_type === 'percentage' && offer.discount_value ? String(offer.discount_value) : base.percent,
-    amount: offer?.discount_type === 'fixed' && offer.discount_value ? (offer.discount_value / 100).toFixed(2).replace(/\.00$/, '') : base.amount,
+    amount: offer?.discount_type === 'fixed' && offer.discount_value ? dollars(offer.discount_value) : base.amount,
     itemLabel: offer?.item_label || '',
-    minPurchase: offer?.min_purchase_cents ? (offer.min_purchase_cents / 100).toFixed(2).replace(/\.00$/, '') : '',
+    minPurchase: offer?.min_purchase_cents ? dollars(offer.min_purchase_cents) : '',
     mode: offer?.redemption_mode ?? base.mode,
-    codePrefix: offer?.code_prefix || base.codePrefix,
-    headline: draft.creative.headline || '',
-    subline: draft.creative.subline || '',
-    body: draft.creative.body || '',
-    finePrint: draft.creative.fine_print || '',
-    // The draft doesn't say who wrote its fine print: it is kept word for word until the owner asks for a new one.
-    ownFinePrint: Boolean(draft.creative.fine_print),
-    expiry: draft.creative.expires_on ? 'date' : days === 7 || days === 30 ? (String(days) as '7' | '30') : '14',
-    expiresOn: draft.creative.expires_on || '',
-    audienceMode: draft.audience_mode === 'zipcodes' ? 'zipcodes' : 'radius',
-    locationId: draft.business_location_id ?? base.locationId,
-    radius: draft.radius_miles ?? base.radius,
-    zipcodes: draft.zipcodes.join(', '),
-    segment: draft.audience_segment,
-    budgetCents: draft.budget_total_cents || base.budgetCents,
-    customBudget: draft.budget_total_cents && !BUDGET_PRESETS.includes(draft.budget_total_cents) ? String(draft.budget_total_cents / 100) : '',
-    deliverOn: draft.creative.deliver_on || '',
+    codePrefix: offer ? offer.code_prefix || '' : base.codePrefix,
+    headline: c.creative.headline || '',
+    subline: c.creative.subline || '',
+    body: c.creative.body || '',
+    // The composer's fine print is the business's own; null means the server writes it.
+    finePrint: c.creative.fine_print || '',
+    ownFinePrint: Boolean(c.creative.fine_print),
+    expiry: c.expires_on ? 'date' : days === 7 || days === 30 ? (String(days) as '7' | '30') : '14',
+    expiresOn: c.expires_on || '',
+    audienceMode: c.audience_mode === 'zipcodes' ? 'zipcodes' : 'radius',
+    locationId: c.business_location_id ?? base.locationId,
+    radius: c.radius_miles ?? base.radius,
+    zipcodes: c.zipcodes.join(', '),
+    segment: c.audience_segment,
+    budgetCents: c.budget_total_cents || base.budgetCents,
+    customBudget: c.budget_total_cents && !BUDGET_PRESETS.includes(c.budget_total_cents) ? dollars(c.budget_total_cents) : '',
+    deliverOn: c.deliver_on || '',
+    heroUrl: c.creative.hero_image_url || '',
+    orderTarget: offer?.order_target ? { type: offer.order_target.type, id: offer.order_target.id ?? null } : COUNTER,
+    cta: c.creative.cta,
   };
+}
+
+/** How far a draft got: the first step that still wants an answer. */
+function draftStep(draft: MailCampaign): number {
+  if (draft.status === 'funding_pending') return 3;
+  const c = draft.composer;
+  if (!c.creative.headline) return 1;
+  if (c.format === 'customer_note') return 2;
+  return c.budget_total_cents > 0 ? 3 : 2;
 }
 
 const zipList = (text: string) => [...new Set(text.split(/[\s,]+/).map((z) => z.trim()).filter((z) => /^\d{5}$/.test(z)))];
@@ -125,6 +152,8 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
       headline,
       subline: form.subline.trim() || null,
       body: form.format === 'coupon' ? null : form.body.trim() || null,
+      hero_image_url: form.heroUrl || null,
+      ...(form.format === 'postcard' ? { cta: form.cta } : {}),
       ...(form.format === 'coupon' ? { fine_print: form.ownFinePrint && form.finePrint.trim() ? form.finePrint.trim() : null } : {}),
     },
     deliver_on: form.deliverOn || null,
@@ -150,7 +179,9 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
   }
   if (form.format === 'coupon') {
     const offer: mailCampaigns.CampaignOfferInput = {
-      discount_type: form.discountType, redemption_mode: form.mode, order_target: { type: 'business_page' },
+      discount_type: form.discountType, redemption_mode: form.mode,
+      // An in-store coupon opens no checkout; the server keeps the counter for it.
+      order_target: form.mode === 'instore' || form.orderTarget.type === 'business_page' ? { type: 'business_page' } : { type: form.orderTarget.type, id: form.orderTarget.id },
       code_prefix: /^[A-Za-z0-9]{2,8}$/.test(form.codePrefix) ? form.codePrefix.toUpperCase() : null,
     };
     if (form.discountType === 'percentage') {
@@ -212,7 +243,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
   const [form, setForm] = useState<Form>(() => (draft ? formFromDraft(draft, base) : base));
   // A campaign whose card step was opened is locked by the server (waiting for payment): only paying is left.
   const [locked, setLocked] = useState(draft?.status === 'funding_pending');
-  const [step, setStep] = useState(draft ? (draft.status === 'funding_pending' ? 3 : 1) : 0);
+  const [step, setStep] = useState(draft ? draftStep(draft) : 0);
   const [saved, setSaved] = useState<MailCampaign | null>(draft ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -225,6 +256,38 @@ export default function CampaignComposer({ businessId, business, verified, locat
 
   const note = form.format === 'customer_note';
   const steps = note ? NOTE_STEPS : STEPS;
+
+  // ---- what "Order on Pantopus" can open: the counter, then the services booked and paid online ----
+  const [targets, setTargets] = useState<TargetOption[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    mailCampaigns.listOrderTargets(businessId)
+      .then((answer) => { if (!cancelled) setTargets(answer.targets); })
+      .catch(() => { if (!cancelled) setTargets([]); });
+    return () => { cancelled = true; };
+  }, [businessId]);
+  const chosenTarget = targets?.find((t) => targetKey(t) === targetKey(form.orderTarget)) ?? null;
+
+  // ---- the photo: uploaded for this business's campaigns, cropped to 16:9 by the server ----
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const photoInput = useRef<HTMLInputElement>(null);
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setPhotoError('');
+    if (!file.type.startsWith('image/')) { setPhotoError('Choose a picture (JPEG, PNG or WebP).'); return; }
+    if (file.size > 10 * 1024 * 1024) { setPhotoError('That picture is over 10 MB. Choose a smaller one.'); return; }
+    setPhotoBusy(true);
+    try {
+      const photo = await upload.uploadMailCampaignPhoto(businessId, file);
+      set('heroUrl', photo.url);
+    } catch (e) {
+      setPhotoError(apiError(e).message);
+    } finally {
+      setPhotoBusy(false);
+      if (photoInput.current) photoInput.current.value = '';
+    }
+  };
   const location = locations.find((l) => l.id === form.locationId) || null;
   const zips = useMemo(() => zipList(form.zipcodes), [form.zipcodes]);
   const zipKey = zips.join(',');
@@ -294,7 +357,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
   // While the offer is being written, the draft is saved a moment after typing stops, so the fine print and the
   // pill shown are the server's own.
   const offerKey = [form.format, form.discountType, form.percent, form.amount, form.itemLabel, form.minPurchase, form.mode, form.headline,
-    form.subline, form.body, form.expiry, form.expiresOn, form.ownFinePrint, form.ownFinePrint ? form.finePrint : ''].join('|');
+    form.subline, form.body, form.expiry, form.expiresOn, form.ownFinePrint, form.ownFinePrint ? form.finePrint : '', form.heroUrl,
+    targetKey(form.orderTarget)].join('|');
   useEffect(() => {
     if (step !== 1 || sheet || done || locked) return;
     if (!toInput(form, 1).input) return;
@@ -502,6 +566,30 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 </label>
               ) : null}
 
+              <div>
+                <span className={label}>Photo <span className="font-normal">(optional)</span></span>
+                <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label="Campaign photo"
+                  onChange={(e) => void pickPhoto(e.target.files?.[0])} data-testid="campaign-photo-input" />
+                <div className="flex items-center gap-3">
+                  {form.heroUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={form.heroUrl} alt="" className="h-[54px] w-24 flex-shrink-0 rounded-lg border border-app-border object-cover" />
+                  ) : null}
+                  <button type="button" onClick={() => photoInput.current?.click()} disabled={photoBusy} className={`${quietButton} min-h-[40px]`}>
+                    <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                    {photoBusy ? 'Uploading…' : form.heroUrl ? 'Change photo' : 'Add a photo'}
+                  </button>
+                  {form.heroUrl && !photoBusy ? (
+                    <button type="button" onClick={() => set('heroUrl', '')} aria-label="Remove the photo" className="rounded-lg p-2 text-app-text-secondary hover:bg-app-hover hover:text-app-text">
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+                <span className="mt-1 block text-[11px] text-app-text-secondary">
+                  {photoError ? <span role="alert" className="text-red-600">{photoError}</span> : 'Shown across the top, cropped wide (16:9). Your business page is not changed.'}
+                </span>
+              </div>
+
               {form.format === 'coupon' ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block"><span className={label}>Where it can be used</span>
@@ -516,6 +604,29 @@ export default function CampaignComposer({ businessId, business, verified, locat
                     <span className="mt-1 block text-[11px] text-app-text-secondary">Each household gets its own single-use ending.</span>
                   </label>
                 </div>
+              ) : null}
+
+              {form.format === 'coupon' && form.mode !== 'instore' ? (
+                <label className="block" data-testid="order-target">
+                  <span className={label}>&ldquo;Order on Pantopus&rdquo; opens</span>
+                  <select value={targetKey(form.orderTarget)} disabled={!targets} className={field}
+                    onChange={(e) => { const next = targets?.find((t) => targetKey(t) === e.target.value); if (next) set('orderTarget', { type: next.type, id: next.id }); }}>
+                    {!targets ? <option value={targetKey(form.orderTarget)}>Loading your checkouts…</option> : null}
+                    {targets && !chosenTarget ? <option value={targetKey(form.orderTarget)}>{form.orderTarget.type === 'business_page' ? 'Counter checkout' : 'A service that is no longer offered'}</option> : null}
+                    {(targets ?? []).map((t) => (
+                      <option key={targetKey(t)} value={targetKey(t)}>
+                        {t.label || (t.type === 'business_page' ? 'Counter checkout' : 'Service')}{t.price_cents ? ` · ${formatCents(t.price_cents)}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-[11px] text-app-text-secondary">
+                    {chosenTarget && !chosenTarget.available
+                      ? "Your counter can't take payments yet. Set up payouts before the campaign goes out, or residents can only use it in store."
+                      : chosenTarget?.detail || (chosenTarget?.type === 'business_page'
+                        ? 'They enter what they owe and pay with the coupon taken off.'
+                        : chosenTarget ? 'They pick a time and pay when they book, with the coupon taken off.' : 'The counter, or a service people book and pay for online.')}
+                  </span>
+                </label>
               ) : null}
 
               <div>
@@ -743,6 +854,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 meta={form.subline || 'Local offer'}
                 daysLeft={days ?? undefined}
                 terms={terms}
+                heroUrl={form.heroUrl || null}
                 stub={form.mode === 'online' ? undefined : (
                   <>
                     <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#92400e]">Single use</div>
@@ -759,9 +871,15 @@ export default function CampaignComposer({ businessId, business, verified, locat
                   </div>
                 ) : null}
               </div>
+              {form.mode !== 'instore' && chosenTarget && chosenTarget.type !== 'business_page' ? (
+                <p className="-mt-2 text-[11px] text-app-text-secondary">Order opens {chosenTarget.label}{chosenTarget.price_cents ? ` · ${formatCents(chosenTarget.price_cents)}` : ''}</p>
+              ) : null}
             </>
           ) : (
-            <div className="rounded-[18px] border border-app-border bg-app p-4">
+            <div className="overflow-hidden rounded-[18px] border border-app-border bg-app">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {form.heroUrl ? <img src={form.heroUrl} alt="" className="aspect-video w-full object-cover" /> : null}
+              <div className="p-4">
               <div className="flex items-center gap-2.5">
                 <BusinessMark name={business.name || 'Your business'} logoUrl={business.profile_picture_url ?? null} size={34} />
                 <div className="min-w-0">
@@ -772,6 +890,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               <p className="mt-3 text-lg font-bold leading-snug text-app-text">{form.headline || 'Your headline'}</p>
               {form.subline ? <p className="mt-1 text-sm font-medium text-app-text-strong">{form.subline}</p> : null}
               {form.body ? <p className="mt-2 whitespace-pre-line text-sm leading-6 text-app-text">{form.body}</p> : null}
+              </div>
             </div>
           )}
 

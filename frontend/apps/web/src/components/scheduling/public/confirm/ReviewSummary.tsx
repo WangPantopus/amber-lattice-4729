@@ -24,7 +24,10 @@ export default function ReviewSummary({
   eventType,
   lineLabel,
   pillar,
+  coupon,
 }: {
+  /** A mail coupon taken off the service (Wave E): `eventType` is already priced less it. */
+  coupon?: { label: string; discountCents: number; listCents: number } | null;
   eventType: PublicEventType;
   /** e.g. "Intro call · 30 min". */
   lineLabel: string;
@@ -58,8 +61,14 @@ export default function ReviewSummary({
         <div className="bg-app-surface-muted px-3.5 py-2.5">
           <div className="flex justify-between py-1 text-[12.5px] font-semibold text-app-text">
             <span>{lineLabel}</span>
-            <span className="tabular-nums">{formatCents(eventType.price_cents, eventType.currency)}</span>
+            <span className="tabular-nums">{formatCents(coupon ? coupon.listCents : eventType.price_cents, eventType.currency)}</span>
           </div>
+          {coupon ? (
+            <div className="flex justify-between gap-3 py-1 text-[12.5px] font-semibold text-app-success" data-testid="booking-coupon-line">
+              <span className="min-w-0 break-words">Coupon · {coupon.label}</span>
+              <span className="shrink-0 tabular-nums">−{formatCents(coupon.discountCents, eventType.currency)}</span>
+            </div>
+          ) : null}
 
           <div className="my-2 h-px bg-app-border" />
 
