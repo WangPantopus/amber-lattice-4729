@@ -8,7 +8,7 @@ import type { SentPiece, SentTrailStep } from '@pantopus/api';
 import type { MailItemV2 } from '@/types/mailbox';
 import { calendarDay } from '../MailRow';
 import { emailGoesAt, shortDay } from '../cards/cardArt';
-import { cardKindTitle, isThankYouCard } from '../cards/cardKind';
+import { cardKindTitle, kindFields } from '../cards/cardKind';
 
 /** The first word of their name ("Maya" of "Maya O."). */
 export function firstName(name: string | null | undefined): string {
@@ -124,7 +124,7 @@ export function sentEnvelope(piece: SentPiece): MailItemV2 {
       sealed_until: null,
       sealed: piece.sealed,
       // A thank-you card (Wave 5): its name and cream envelope, as the other person's Mailbox draws it.
-      ...(isThankYouCard(piece.card) ? { kind: piece.card.kind, name: piece.card.name, strip: piece.card.strip, envelope: piece.card.envelope } : {}),
+      ...kindFields(piece.card),
       // A photo card's own photo (the card round): the sender's, never covered.
       ...(piece.card.front_thumb ? { front_thumb: piece.card.front_thumb } : {}),
     },

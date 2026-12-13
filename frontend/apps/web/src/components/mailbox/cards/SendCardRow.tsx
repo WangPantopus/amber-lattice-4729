@@ -20,7 +20,8 @@ const FAN = ['christmas-2026-01', 'christmas-2026-08', 'christmas-2026-15'];
 /** The row's fan: three Christmas pictures, or once only thank-you cards are open (Wave 5) the thank-you collections' own. */
 function fanOf(data: HolidayCards): string[] {
   const thanks = data.improved && data.thank_you?.only ? data.thank_you : null;
-  if (!thanks) return FAN;
+  // The year-round photo card alone to send: its stock picture.
+  if (!thanks) return data.improved && !data.open && data.photo_card_everyday ? [data.photo_card_everyday.design] : FAN;
   const picks = thanks.collections.map((c) => c.pick).filter((id): id is string => Boolean(id));
   return [...picks, ...thanks.designs.map((d) => d.id)].filter((id, i, all) => all.indexOf(id) === i).slice(0, 3);
 }
