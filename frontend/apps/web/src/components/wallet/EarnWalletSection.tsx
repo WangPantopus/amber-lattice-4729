@@ -1,9 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, FileText, MailOpen } from 'lucide-react';
 import { getAuthToken, mailCampaignMoney } from '@pantopus/api';
+import { toast } from '@/components/ui/toast-store';
+import { apiError } from '@/components/money/money';
 
 type Earn = mailCampaignMoney.EarnSummary;
 
@@ -42,8 +45,24 @@ const overline = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-app
  */
 export default function EarnWalletSection({ onCashOut }: { onCashOut: () => void }) {
   const earn = useEarnSummary();
+  const queryClient = useQueryClient();
+  const [switching, setSwitching] = useState(false);
   if (!earn) return null;
   const { wallet, clearing, tax } = earn;
+  // Older servers send no switch: Earn is on, and there is nothing to switch.
+  const optedIn = earn.opted_in !== false;
+  const setOptedIn = async (next: boolean) => {
+    setSwitching(true);
+    try {
+      await mailCampaignMoney.setEarnOptIn(next);
+      await queryClient.invalidateQueries({ queryKey: ['mailbox', 'earn-summary'] });
+      toast.success(next ? 'Your home earns from local mail again.' : "You won't earn from local mail. Offers still arrive.");
+    } catch (error) {
+      toast.error(apiError(error).message);
+    } finally {
+      setSwitching(false);
+    }
+  };
   const [dollars, cents] = wallet.available_text.replace(/^\$/, '').split('.');
   const toThreshold = Math.max(0, Math.min(100, Math.round((tax.ytd_cents / Math.max(1, tax.threshold_cents)) * 100)));
 
@@ -87,10 +106,29 @@ export default function EarnWalletSection({ onCashOut }: { onCashOut: () => void
         </p>
       </div>
 
-      <p className="flex items-center gap-2 text-xs text-app-text-secondary">
-        <MailOpen className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-        Earn is open in {whereText(earn.area)}: your home earns {earn.reward_cents}¢ when it reads a local mailer, once for each mailer.
-      </p>
+      {/* The person's own switch: off, offers still arrive (and their coupons still work); nothing is earned. */}
+      <div className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3" data-testid="earn-switch">
+        <MailOpen className="h-5 w-5 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p id="earn-switch-label" className="text-sm font-semibold text-app-text">Earn from verified local mailers</p>
+          <p className="text-xs text-app-text-secondary">
+            Open in {whereText(earn.area)}: your home earns {earn.reward_cents}¢ when it reads a local mailer, once for each mailer. Off, the offers still arrive.
+          </p>
+        </div>
+        {typeof earn.opted_in === 'boolean' ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={optedIn}
+            aria-labelledby="earn-switch-label"
+            disabled={switching}
+            onClick={() => void setOptedIn(!optedIn)}
+            className={`relative h-6 w-10 flex-shrink-0 rounded-full transition disabled:opacity-50 ${optedIn ? 'bg-primary-600' : 'bg-gray-300 dark:bg-gray-600'}`}
+          >
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${optedIn ? 'left-[18px]' : 'left-0.5'}`} />
+          </button>
+        ) : null}
+      </div>
 
       {/* What is clearing, then what was paid */}
       {clearing.items.length > 0 ? (

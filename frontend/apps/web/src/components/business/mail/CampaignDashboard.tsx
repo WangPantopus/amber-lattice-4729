@@ -105,7 +105,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
       const call = what === 'pause' ? mailCampaignMoney.pauseMailCampaign : what === 'resume' ? mailCampaignMoney.resumeMailCampaign : mailCampaignMoney.endMailCampaign;
       const answer = await call(businessId, campaignId);
       toast.success(what === 'pause' ? 'Paused. No new reads are billed.' : what === 'resume' ? 'Running again.'
-        : answer.refund ? `Ended. About ${answer.refund.estimated_text} goes back to your card after ${day(answer.refund.after)}.` : 'Ended.');
+        : answer.refund ? `Ended. About ${answer.refund.estimated_text} goes back to your card after ${day(answer.refund.after)}${answer.refund.fee_cents > 0 ? ` (a ${formatCents(answer.refund.fee_cents)} fee is kept on a campaign ended unused)` : ''}.` : 'Ended.');
       await load();
     } catch (e) {
       toast.error(apiError(e).message);
@@ -169,6 +169,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
             <span>
               {budget.refunded_cents > 0 ? `${formatCents(budget.refunded_cents)} refunded to your card`
                 : budget.refund_pending_cents > 0 ? `${formatCents(budget.refund_pending_cents)} on its way back to your card`
+                  : budget.cancellation_fee_cents > 0 ? `${formatCents(budget.refunded_cents || budget.refundable_cents)} back to your card · ${formatCents(budget.cancellation_fee_cents)} fee kept (ended unused)`
                   : campaign.status === 'settling' ? `${formatCents(budget.refundable_cents)} goes back to your card, 48 hours after it ended`
                     : `${formatCents(budget.refundable_cents)} goes back to your card if unspent`}
             </span>
