@@ -342,7 +342,7 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
                 <h3 className="mt-3 text-lg font-semibold text-app-text">Your mailbox is empty</h3>
                 <p className="mt-1 max-w-xs text-sm text-app-text-secondary">{EMPTY_LINES[drawer]}</p>
               </section>
-              {offers ? <div className="pb-6">{offers}</div> : null}
+              {offers ? <div className="pb-6 empty:hidden">{offers}</div> : null}
             </>
           ) : (
             <div className="pb-6">

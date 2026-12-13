@@ -45,7 +45,7 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
   const [result, setResult] = useState<Result | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
-  const reset = () => { setEntry(''); setCoupon(null); setSubtotal(''); setMessage(''); setResult(null); setBusy(null); };
+  const reset = () => { redeeming.current = false; setEntry(''); setCoupon(null); setSubtotal(''); setMessage(''); setResult(null); setBusy(null); };
   useEffect(() => { if (open) { reset(); setTimeout(() => input.current?.focus(), 50); } }, [open]);
 
   const subtotalCents = subtotal.trim() ? parseDollars(subtotal) : null;
@@ -94,12 +94,19 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
   };
 
   // With a subtotal typed, ask the server what comes off, so the cashier sees it before redeeming.
+  const redeeming = useRef(false);
   useEffect(() => {
-    if (!coupon || subtotalCents == null || subtotalCents <= 0) return;
+    if (!coupon) return;
+    // No subtotal (cleared, or not an amount): what the last one worked out no longer applies.
+    if (subtotalCents == null || subtotalCents <= 0) {
+      setCoupon((was) => (was && was.discount ? { ...was, discount: null } : was));
+      return;
+    }
     let cancelled = false;
     const timer = setTimeout(() => {
       mailCoupons.verifyCoupon(businessId, scanBody(entry, subtotalCents))
-        .then(({ coupon: fresh }) => { if (!cancelled && !showState(fresh)) setCoupon(fresh); })
+        // A lookup that lands after Redeem was pressed says nothing new: the redeem's own answer stands.
+        .then(({ coupon: fresh }) => { if (!cancelled && !redeeming.current && !showState(fresh)) setCoupon(fresh); })
         .catch(() => { /* the redeem says so */ });
     }, 350);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -109,12 +116,13 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
   const redeem = async () => {
     if (!coupon || busy || subtotalBad) return;
     setBusy('redeem');
+    redeeming.current = true;
     setMessage('');
     try {
       const done = await mailCoupons.redeemCoupon(businessId, scanBody(entry, subtotalCents));
       setResult({ kind: 'redeemed', headline: done.headline, sub: `${done.offer.name} · single use, now used up.` });
     } catch (error) {
-      if (!refusal(error)) setMessage(apiError(error).message);
+      if (!refusal(error)) { redeeming.current = false; setMessage(apiError(error).message); }
     } finally {
       setBusy(null);
     }

@@ -63,8 +63,13 @@ export default function MailOffersTab({ businessId, business, profile, locations
   }
 
   if (composing && canManage) {
-    const draft = draftId ? campaigns?.find((c) => c.id === draftId && c.status === 'draft') : null;
-    if (draftId && !campaigns) return <div className="h-64 animate-pulse rounded-2xl bg-app-surface-sunken" role="status" aria-label="Opening your draft" />;
+    // A draft, or a campaign whose card step was left before paying (it is locked; only the payment is left).
+    const draft = draftId ? campaigns?.find((c) => c.id === draftId && (c.status === 'draft' || c.status === 'funding_pending')) : null;
+    if (draftId && !campaigns) {
+      return error
+        ? <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
+        : <div className="h-64 animate-pulse rounded-2xl bg-app-surface-sunken" role="status" aria-label="Opening your draft" />;
+    }
     return (
       <CampaignComposer key={draft?.id || 'new'} businessId={businessId} business={business} verified={verified} locations={locations}
         draft={draft} onClose={() => go({})} onDone={(id) => go({ campaign: id })} />
@@ -110,12 +115,13 @@ export default function MailOffersTab({ businessId, business, profile, locations
         <ul className="divide-y divide-app-border-subtle overflow-hidden rounded-2xl border border-app-border bg-app-surface" data-testid="campaign-list">
           {campaigns.map((campaign) => {
             const draft = campaign.status === 'draft';
+            const unpaid = campaign.status === 'funding_pending';
             const Icon = campaign.format === 'customer_note' ? MessageSquareHeart : campaign.format === 'coupon' ? Ticket : Mailbox;
             const pill = campaign.creative.offer?.pill;
             return (
               <li key={campaign.id}>
-                <button type="button" disabled={draft && !canManage}
-                  onClick={() => (draft ? go({ draft: campaign.id }) : go({ campaign: campaign.id }))}
+                <button type="button" disabled={(draft || unpaid) && !canManage}
+                  onClick={() => (draft || unpaid ? go({ draft: campaign.id }) : go({ campaign: campaign.id }))}
                   className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-app-hover disabled:hover:bg-transparent">
                   <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-app-surface-sunken text-app-text-secondary"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1">
@@ -129,7 +135,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
                       {draft ? ` · edited ${day(campaign.updated_at)}` : ` · ${campaign.dispatch_completed_at ? `delivered to ${campaign.delivered_count.toLocaleString()}` : `arrives ${day(campaign.deliver_at)}`}`}
                     </span>
                   </span>
-                  <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${campaignStatusTone(campaign.status)}`}>{draft ? 'Draft · continue' : campaignStatusWords(campaign.status)}</span>
+                  <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${campaignStatusTone(campaign.status)}`}>{draft ? 'Draft · continue' : unpaid ? 'Waiting for payment · continue' : campaignStatusWords(campaign.status)}</span>
                   <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
                 </button>
               </li>

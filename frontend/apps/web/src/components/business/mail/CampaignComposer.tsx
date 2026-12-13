@@ -95,6 +95,8 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
     subline: draft.creative.subline || '',
     body: draft.creative.body || '',
     finePrint: draft.creative.fine_print || '',
+    // The draft doesn't say who wrote its fine print: it is kept word for word until the owner asks for a new one.
+    ownFinePrint: Boolean(draft.creative.fine_print),
     expiry: draft.creative.expires_on ? 'date' : days === 7 || days === 30 ? (String(days) as '7' | '30') : '14',
     expiresOn: draft.creative.expires_on || '',
     audienceMode: draft.audience_mode === 'zipcodes' ? 'zipcodes' : 'radius',
@@ -144,7 +146,7 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
       if (zips.length === 0 && step >= 2) return { input: null, missing: 'Enter 1 to 5 five-digit ZIP codes.' };
       if (zips.length) input.zipcodes = zips.slice(0, 5); else { input.audience_mode = 'radius'; input.radius_miles = form.radius; }
     }
-    input.budget_total_cents = step >= 3 ? form.budgetCents : 0;
+    if (step >= 3) input.budget_total_cents = form.budgetCents;
   }
   if (form.format === 'coupon') {
     const offer: mailCampaigns.CampaignOfferInput = {
@@ -208,7 +210,9 @@ export default function CampaignComposer({ businessId, business, verified, locat
 }) {
   const base = useMemo(() => blankForm(business, locations), [business, locations]);
   const [form, setForm] = useState<Form>(() => (draft ? formFromDraft(draft, base) : base));
-  const [step, setStep] = useState(draft ? 1 : 0);
+  // A campaign whose card step was opened is locked by the server (waiting for payment): only paying is left.
+  const [locked, setLocked] = useState(draft?.status === 'funding_pending');
+  const [step, setStep] = useState(draft ? (draft.status === 'funding_pending' ? 3 : 1) : 0);
   const [saved, setSaved] = useState<MailCampaign | null>(draft ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -249,9 +253,24 @@ export default function CampaignComposer({ businessId, business, verified, locat
   const savedRef = useRef(saved);
   useEffect(() => { savedRef.current = saved; }, [saved]);
   const lastSent = useRef('');
+  const inFlight = useRef<Promise<unknown>>(Promise.resolve());
   const save = useCallback(async (atStep: number): Promise<MailCampaign | null> => {
+    if (locked) return savedRef.current;
     const { input, missing } = toInput(form, atStep);
     if (!input) { setError(missing); return null; }
+    // One save at a time: a second one waits, so a draft is never created twice.
+    const before = inFlight.current;
+    let done: () => void = () => {};
+    inFlight.current = new Promise<void>((resolve) => { done = resolve; });
+    await before.catch(() => {});
+    try {
+      return await saveNow(input);
+    } finally {
+      done();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businessId, form, locked]);
+  const saveNow = async (input: MailCampaignInput): Promise<MailCampaign | null> => {
     const body = JSON.stringify(input);
     if (savedRef.current && body === lastSent.current) return savedRef.current;
     setSaving(true);
@@ -270,14 +289,14 @@ export default function CampaignComposer({ businessId, business, verified, locat
     } finally {
       setSaving(false);
     }
-  }, [businessId, form]);
+  };
 
   // While the offer is being written, the draft is saved a moment after typing stops, so the fine print and the
   // pill shown are the server's own.
   const offerKey = [form.format, form.discountType, form.percent, form.amount, form.itemLabel, form.minPurchase, form.mode, form.headline,
     form.subline, form.body, form.expiry, form.expiresOn, form.ownFinePrint, form.ownFinePrint ? form.finePrint : ''].join('|');
   useEffect(() => {
-    if (step !== 1 || sheet || done) return;
+    if (step !== 1 || sheet || done || locked) return;
     if (!toInput(form, 1).input) return;
     const timer = setTimeout(() => { void save(1); }, 700);
     return () => clearTimeout(timer);
@@ -299,6 +318,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
     setSaving(true);
     try {
       setSheet(await mailCampaignMoney.fundMailCampaign(businessId, campaign.id, fundKey.current));
+      setLocked(true);
     } catch (e) {
       setError(apiError(e).message);
     } finally {
@@ -394,7 +414,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 <li key={title} className="flex min-w-0 flex-1 items-center gap-1.5" aria-current={state === 'now' ? 'step' : undefined}>
                   <button
                     type="button"
-                    disabled={index > step || Boolean(sheet)}
+                    disabled={index > step || Boolean(sheet) || locked}
                     onClick={() => setStep(index)}
                     className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${state === 'done' ? 'bg-violet-600 text-white' : state === 'now' ? 'border-2 border-violet-600 text-violet-700' : 'border border-app-border text-app-text-secondary'}`}
                     aria-label={`Step ${index + 1}: ${title}`}
@@ -415,7 +435,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               {FORMATS.map((f) => {
                 const on = form.format === f.key;
                 return (
-                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { set('format', f.key); setSaved(null); lastSent.current = ''; setReach(null); }}
+                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; set('format', f.key); setSaved(null); savedRef.current = null; lastSent.current = ''; setReach(null); }}
                     disabled={Boolean(saved) && saved?.format !== f.key && Boolean(draft)}
                     className={`rounded-xl border p-3 text-left transition disabled:opacity-40 ${on ? 'border-2 border-violet-600 bg-violet-50/60 dark:bg-violet-950/25' : 'border-app-border bg-app-surface hover:bg-app-hover'}`}>
                     <span className="flex items-center justify-between gap-2">
@@ -521,7 +541,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                     </label>
                   </div>
                   {form.ownFinePrint ? (
-                    <textarea value={form.finePrint} rows={3} maxLength={600} onChange={(e) => set('finePrint', e.target.value)} className={`${field} mt-2`} aria-label="Fine print" />
+                    <textarea value={form.finePrint} rows={3} maxLength={400} onChange={(e) => set('finePrint', e.target.value)} className={`${field} mt-2`} aria-label="Fine print" />
                   ) : (
                     <p className="mt-1.5 text-xs leading-5 text-app-text-secondary" data-testid="fine-print">
                       {saved?.creative.fine_print && !saving ? saved.creative.fine_print : form.headline.trim() ? 'Writing plain, fair terms from your offer…' : 'Written for you in plain words from the offer and its dates, once there is a headline.'}
@@ -605,7 +625,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
 
           {/* Step 4: budget, delivery, checkout */}
           {step === 3 && !sheet ? (
-            <div className="space-y-4">
+            <fieldset disabled={locked} className="min-w-0 space-y-4 disabled:opacity-70">
               {!note ? (
                 <div>
                   <span className={label}>Budget cap · {formatCents(neighborhood && !neighborhood.below_floor ? neighborhood.pantopus.price_per_read_cents : 20)} for each verified read</span>
@@ -664,7 +684,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                   <span>The campaign locks once it is paid for, so residents get exactly what you approved. Pause or stop it anytime. Every unspent dollar goes back to your card by itself when the campaign closes.</span>
                 </p>
               ) : null}
-            </div>
+            </fieldset>
           ) : null}
 
           {sheet ? (
@@ -683,7 +703,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 onCancel={() => setSheet(null)}
               />
               <p className="text-[11px] text-app-text-secondary">A payment to Pantopus for advertising. Unused budget is refunded to this card when the campaign closes.</p>
-              <button type="button" onClick={() => setSheet(null)} className="text-sm font-semibold text-app-text-secondary hover:text-app-text">Back to the budget</button>
+              <button type="button" onClick={() => setSheet(null)} className="text-sm font-semibold text-app-text-secondary hover:text-app-text">Not now</button>
             </div>
           ) : null}
 
@@ -691,8 +711,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
 
           {!sheet ? (
             <div className="flex items-center justify-between gap-3 border-t border-app-border pt-4">
-              <button type="button" onClick={() => (step === 0 ? onClose() : setStep((s) => s - 1))} className={quietButton}>{step === 0 ? 'Cancel' : 'Back'}</button>
-              <span className="min-w-0 flex-1 truncate text-right text-xs text-app-text-secondary">{saving ? 'Saving…' : saved && step > 0 ? 'Saved as a draft' : ''}</span>
+              <button type="button" onClick={() => (step === 0 || locked ? onClose() : setStep((s) => s - 1))} className={quietButton}>{step === 0 ? 'Cancel' : locked ? 'Close' : 'Back'}</button>
+              <span className="min-w-0 flex-1 truncate text-right text-xs text-app-text-secondary">{saving ? 'Saving…' : locked ? 'Waiting for payment. It can no longer be changed.' : saved && step > 0 ? 'Saved as a draft' : ''}</span>
               {step < 3 ? (
                 <button type="button" onClick={() => void next()} disabled={saving || (step === 2 && !canLaunch)} className={primaryButton}>Next</button>
               ) : note ? (

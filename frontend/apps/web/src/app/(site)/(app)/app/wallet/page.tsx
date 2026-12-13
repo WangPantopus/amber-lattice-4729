@@ -11,6 +11,7 @@ import {
   FileText,
 } from "lucide-react";
 import { getAuthToken } from "@pantopus/api";
+import { useQueryClient } from "@tanstack/react-query";
 import WalletBalanceCard from "@/components/wallet/WalletBalanceCard";
 import WalletTransactionList from "@/components/wallet/WalletTransactionList";
 import WithdrawModal from "@/components/wallet/WithdrawModal";
@@ -22,6 +23,7 @@ function WalletContent() {
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!getAuthToken()) router.push("/login");
@@ -117,6 +119,8 @@ function WalletContent() {
           onSuccess={() => {
             setShowWithdraw(false);
             setRefreshKey((k) => k + 1);
+            // The Earn section shows the same Wallet: read it again.
+            void queryClient.invalidateQueries({ queryKey: ["mailbox", "earn-summary"] });
           }}
           onUnsettled={() => setRefreshKey((k) => k + 1)}
         />

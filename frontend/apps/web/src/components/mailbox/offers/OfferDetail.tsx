@@ -166,10 +166,12 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
       return false;
     }
   }, [deliveryId]);
+  // Closing the panel stops the renewals; leaving the screen does too. (Opening it must not: the first code's
+  // timer is armed just before the panel shows.)
   useEffect(() => {
     if (!qrOpen && qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
-    return () => { if (qrTimer.current) clearTimeout(qrTimer.current); };
   }, [qrOpen]);
+  useEffect(() => () => { if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
 
   if (read.loading) {
     return (
