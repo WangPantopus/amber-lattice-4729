@@ -45,6 +45,7 @@ import app.pantopus.android.data.api.models.mailbox.v2.TranslateMailRequest
 import app.pantopus.android.data.api.models.mailbox.v2.TranslationResult
 import app.pantopus.android.data.api.models.mailbox.v2.VacationStatusResponse
 import app.pantopus.android.data.api.models.mailbox.v2.unopenedTotal
+import app.pantopus.android.data.api.models.mailoffers.LocalOffersShelfDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.MailboxApi
@@ -135,7 +136,25 @@ class MailboxRepository
             tab: String,
             limit: Int,
             offset: Int,
-        ): NetworkResult<DrawerItemsResponse> = safeApiCall { v2Api.drawer(drawer = drawer, tab = tab, limit = limit, offset = offset) }
+        ): NetworkResult<DrawerItemsResponse> =
+            safeApiCall { v2Api.drawer(drawer = drawer, tab = tab, limit = limit, offset = offset) }.also {
+                // Wave E: the Home drawer's first Incoming page carries the "Local Offers" shelf (absent while its switch is off).
+                val homeIncomingStart = drawer == HOME_DRAWER && tab == INCOMING_TAB && offset == 0
+                if (homeIncomingStart && it is NetworkResult.Success) _localOffersShelf.value = it.data.localOffersShelf
+            }
+
+        private val _localOffersShelf = MutableStateFlow<LocalOffersShelfDto?>(null)
+
+        /**
+         * The Home drawer's "Local Offers" shelf as last read (Wave E); null while `business_mail_campaigns` is off, the
+         * household turned offers off, or there is nothing on it. Never counted in the Mail badge.
+         */
+        val localOffersShelf: StateFlow<LocalOffersShelfDto?> = _localOffersShelf.asStateFlow()
+
+        /** Reads the shelf again by itself (a piece was opened, clipped or taken off): one row of the Home drawer. */
+        suspend fun refreshLocalOffersShelf() {
+            drawer(HOME_DRAWER, INCOMING_TAB, limit = 1, offset = 0)
+        }
 
         /** [drawer]'s Vault tab narrowed to one folder ([folderId]; null lists everything filed in the drawer). */
         suspend fun drawer(
@@ -265,6 +284,9 @@ class MailboxRepository
         suspend fun deleteMapPin(id: String): NetworkResult<DeleteMapPinResponse> = safeApiCall { v2Api.deleteMapPin(id) }
 
         companion object {
+            private const val HOME_DRAWER = "home"
+            private const val INCOMING_TAB = "incoming"
+
             private val mailLeftListFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
             /**

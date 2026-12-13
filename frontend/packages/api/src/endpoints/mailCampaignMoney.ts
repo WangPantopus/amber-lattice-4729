@@ -1,0 +1,220 @@
+// ============================================================
+// MAIL CAMPAIGN MONEY + EARN SUMMARY (Wave E, E-PR4 and E-PR5)
+// backend/routes/mailCampaignMoney.js, backend/routes/mailboxEarn.js.
+// Every amount is the server's, in cents with its text; clients never compute budgets, refunds or rewards.
+//
+// The business routes answer 404 MAIL_CAMPAIGNS_UNAVAILABLE while `business_mail_campaigns` is off for the caller;
+// the Earn summary answers 404 EARN_UNAVAILABLE unless `mailbox_earn_rewards` is open where the person lives.
+// (Drafts, the reach estimate and the campaign list are endpoints/mailCampaigns.ts.)
+// ============================================================
+
+import { get, patch, post } from '../client';
+
+export type MailCampaignStatus =
+  | 'draft' | 'funding_pending' | 'funded' | 'scheduled' | 'dispatching' | 'active' | 'paused'
+  | 'budget_exhausted' | 'settling' | 'completed' | 'cancelled' | 'disputed';
+
+/** A campaign as the money routes answer it. */
+export interface MailCampaignMoneyView {
+  id: string;
+  status: MailCampaignStatus;
+  budget_total_cents: number;
+  price_per_read_cents: number;
+  /** How many verified reads the budget buys. */
+  reads: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  funded_at: string | null;
+}
+
+/** The Stripe payment sheet for a campaign's prepaid budget. */
+export interface MailCampaignFundingSheet {
+  campaign: { id: string; status: MailCampaignStatus };
+  client_secret: string;
+  payment_intent_id: string;
+  amount_cents: number;
+  amount_text: string;
+  price_per_read_cents: number;
+  reads: number;
+  customer_id: string | null;
+  ephemeral_key: string | null;
+  publishable_key: string | null;
+}
+
+export interface MailCampaignFundingResult {
+  campaign: MailCampaignMoneyView;
+  /** `processing`: a bank debit that hasn't cleared yet (HTTP 202); ask again later. */
+  funding: 'funded' | 'processing' | 'unpaid';
+  /** The content check on the creative: `pending` waits (campaign stays `funded`); `rejected` was refunded in full. */
+  review: 'passed' | 'pending' | 'rejected' | null;
+  refunded: boolean;
+}
+
+export interface MailCampaignLifecycleResult {
+  campaign: MailCampaignMoneyView;
+  /** After `end`: what goes back to the card, and when (48 hours after the end). Null for pause and resume. */
+  refund: {
+    /** Net of `fee_cents`. */
+    estimated_cents: number;
+    estimated_text: string;
+    /** 100 when an untouched campaign is ended within an hour of funding and the business's free refund in full (one per 30 days) is used; else 0. */
+    fee_cents: number;
+    after: string;
+  } | null;
+}
+
+/** One aggregate count. `count` is null and `suppressed` true when fewer than `k_anonymity_min` homes are behind it. */
+export interface MailCampaignCell {
+  count: number | null;
+  suppressed: boolean;
+}
+
+export interface MailCampaignFunnelStep extends MailCampaignCell {
+  key: 'delivered' | 'opened' | 'verified_read' | 'clipped' | 'redeemed';
+  label: string;
+  /** Percent of delivered, one decimal; null for `delivered` itself and whenever either count is withheld. */
+  rate_of_delivered: number | null;
+}
+
+export interface MailCampaignBudget {
+  funded_cents: number;
+  funded_text: string;
+  price_per_read_cents: number;
+  total_reads: number;
+  billed_reads: number;
+  /** Reads that failed review; their cost went back into the budget. */
+  released_reads: number;
+  spent_cents: number;
+  spent_text: string;
+  remaining_cents: number;
+  remaining_text: string;
+  remaining_reads: number;
+  /** Reads still inside their 48-hour review. */
+  reserved_pending_cents: number;
+  settled_cents: number;
+  refunded_cents: number;
+  refund_pending_cents: number;
+  /** Kept under the refund floor; 0 for nearly every campaign. */
+  cancellation_fee_cents: number;
+  /** What would go back to the card if the campaign ended now. */
+  refundable_cents: number;
+  /** funded − (remaining + pending + settled + refunded). Always 0. */
+  drift_cents: number;
+}
+
+export interface MailCampaignMetrics {
+  campaign: {
+    id: string;
+    name: string;
+    status: MailCampaignStatus;
+    format: 'coupon' | 'postcard' | 'customer_note' | null;
+    starts_at: string | null;
+    ends_at: string | null;
+    funded_at: string | null;
+    settled_at: string | null;
+    can_pause: boolean;
+    can_resume: boolean;
+    can_end: boolean;
+  };
+  k_anonymity_min: number;
+  funnel: MailCampaignFunnelStep[];
+  redeemed: { online: MailCampaignCell; in_store: MailCampaignCell };
+  sales: {
+    attributed_cents: number | null;
+    attributed_text: string | null;
+    /** Attributed sales divided by spend, one decimal ("18.5"). */
+    roas: number | null;
+    cost_per_customer_cents: number | null;
+    suppressed: boolean;
+  };
+  /** Null until the campaign is funded. */
+  budget: MailCampaignBudget | null;
+  /** The same homes reached by paper postcard (print and postage per home). */
+  paper_comparison: {
+    per_home_cents: number;
+    paper_cost_cents: number | null;
+    paper_cost_text: string | null;
+    saved_cents: number | null;
+    saved_text: string | null;
+    suppressed: boolean;
+  };
+  updated_at: string | null;
+}
+
+const base = (businessId: string, campaignId: string) => `/api/businesses/${businessId}/mail-campaigns/${campaignId}`;
+
+/** Starts (or resumes) the prepaid checkout. `clientRequestId`: 8-64 of [A-Za-z0-9_-]; the same id returns the same sheet. */
+export const fundMailCampaign = (businessId: string, campaignId: string, clientRequestId: string) =>
+  post<MailCampaignFundingSheet>(`${base(businessId, campaignId)}/fund`, { client_request_id: clientRequestId });
+
+/** The sheet closed: funded once Stripe says so. Safe to call again. */
+export const confirmMailCampaignFunding = (businessId: string, campaignId: string) =>
+  post<MailCampaignFundingResult>(`${base(businessId, campaignId)}/confirm-funding`, {});
+
+export const pauseMailCampaign = (businessId: string, campaignId: string) =>
+  post<MailCampaignLifecycleResult>(`${base(businessId, campaignId)}/pause`, {});
+
+export const resumeMailCampaign = (businessId: string, campaignId: string) =>
+  post<MailCampaignLifecycleResult>(`${base(businessId, campaignId)}/resume`, {});
+
+/** Ends the campaign now; the unspent budget goes back to the card 48 hours later. */
+export const endMailCampaign = (businessId: string, campaignId: string) =>
+  post<MailCampaignLifecycleResult>(`${base(businessId, campaignId)}/end`, {});
+
+export const getMailCampaignMetrics = (businessId: string, campaignId: string) =>
+  get<MailCampaignMetrics>(`${base(businessId, campaignId)}/metrics`);
+
+// ─── Earn (tier E3) ────────────────────────────────────────────────────────
+
+export interface EarnSummaryItem {
+  id: string;
+  business_name: string;
+  amount_cents: number;
+  amount_text: string;
+}
+
+export interface EarnSummary {
+  area: { zipcode: string | null; city: string | null; state: string | null };
+  /** What one verified read pays here, in cents. */
+  reward_cents: number;
+  /** The person's own switch ("Earn from verified local mailers"), on by default. Off: offers still work, reads earn nothing. */
+  opted_in: boolean;
+  wallet: {
+    /** The person's real Wallet balance that can be withdrawn to their bank (POST /api/wallet/withdraw). */
+    available_cents: number;
+    available_text: string;
+    currency: string;
+    frozen: boolean;
+    cash_out_min_cents: number;
+    can_cash_out: boolean;
+  };
+  clearing: {
+    total_cents: number;
+    total_text: string;
+    count: number;
+    hours: number;
+    items: Array<EarnSummaryItem & { read_at: string; clears_at: string }>;
+  };
+  recent: Array<EarnSummaryItem & { paid_at: string }>;
+  this_month_cents: number;
+  this_month_text: string;
+  lifetime_cents: number;
+  lifetime_text: string;
+  tax: {
+    year: number;
+    ytd_cents: number;
+    ytd_text: string;
+    threshold_cents: number;
+    remaining_to_threshold_cents: number;
+    threshold_reached: boolean;
+    /** True past the threshold with no tax ID on the payout account: withdrawals answer 400 `tax_info_required`. */
+    tax_info_required: boolean;
+  };
+}
+
+/** 404 (EARN_UNAVAILABLE) unless Earn is open where the person lives: show no Earn surface at all then. */
+export const getEarnSummary = () => get<{ earn: EarnSummary }>('/api/mailbox/v2/earn/summary');
+
+/** Turns the person's Earn switch on or off. 404 (EARN_UNAVAILABLE) unless Earn is open where they live. */
+export const setEarnOptIn = (optedIn: boolean) =>
+  patch<{ opted_in: boolean }>('/api/mailbox/v2/earn/preference', { opted_in: optedIn });

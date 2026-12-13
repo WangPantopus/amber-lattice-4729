@@ -17,7 +17,7 @@ import type {
   FoundingOfferStatus,
 } from '@pantopus/api';
 import type { LucideIcon } from 'lucide-react';
-import { MapPin, Package, Users, FileText, Sparkles, BarChart3, Contact, Receipt } from 'lucide-react';
+import { MapPin, Package, Users, FileText, Sparkles, BarChart3, Contact, Receipt, Mailbox } from 'lucide-react';
 import { toast } from '@/components/ui/toast-store';
 
 const MomentComposer = dynamic(() => import('./BusinessMomentComposer'), { ssr: false });
@@ -39,6 +39,8 @@ interface OverviewTabProps {
   liveHome?: boolean;
   /** Whether Wave F is on isn't known yet: the live week's placeholders hold its place. */
   liveHomePending?: boolean;
+  /** Wave E: Mail & Offers is open for this person (business_mail_campaigns and ads.view). */
+  mailOffers?: boolean;
 }
 
 export default function OverviewTab({
@@ -55,6 +57,7 @@ export default function OverviewTab({
   can = () => false,
   liveHome = false,
   liveHomePending = false,
+  mailOffers = false,
 }: OverviewTabProps) {
   const router = useRouter();
   const [momentOpen, setMomentOpen] = useState(false);
@@ -287,6 +290,7 @@ export default function OverviewTab({
           canShareMoment={canShareMoment}
           onShareMoment={() => setMomentOpen(true)}
           go={(href) => router.push(href)}
+          mailOffers={mailOffers}
         />
       ) : (
         <>
@@ -322,6 +326,27 @@ export default function OverviewTab({
                 className="rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-700 transition"
               >
                 Share a Moment
+              </button>
+            </div>
+          )}
+
+          {mailOffers && (
+            <div className="rounded-xl border border-app bg-surface p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-app flex items-center gap-1.5">
+                  <Mailbox className="w-4 h-4 text-violet-600" />
+                  Mail &amp; Offers
+                </div>
+                <p className="text-xs text-app-secondary mt-0.5">
+                  Send a coupon or a postcard to verified homes nearby, and pay only when a home reads it.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => router.push(`${dashPath}?tab=mail`)}
+                className="rounded-lg border border-app-strong px-3.5 py-2 text-xs font-semibold text-app-strong hover:bg-surface-raised transition"
+              >
+                Open Mail &amp; Offers
               </button>
             </div>
           )}
@@ -403,7 +428,8 @@ export default function OverviewTab({
  * days, and the quick actions. Revenue only for a member with finance.view (the server sends it to no one else);
  * otherwise the business's rating.
  */
-function LiveWeek({ businessId, data, loading, can, business, canShareMoment, onShareMoment, go }: {
+function LiveWeek({ businessId, data, loading, can, business, canShareMoment, onShareMoment, go, mailOffers = false }: {
+  mailOffers?: boolean;
   businessId: string;
   data: api.BusinessInsights | null;
   loading: boolean;
@@ -500,6 +526,11 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
         {can('insights.view') && (
           <button type="button" onClick={() => go(tab('customers'))} className={actionButton}>
             <Contact className="h-4 w-4 text-app-text-secondary" aria-hidden /> Customers
+          </button>
+        )}
+        {mailOffers && (
+          <button type="button" onClick={() => go(tab('mail'))} className={actionButton}>
+            <Mailbox className="h-4 w-4 text-app-text-secondary" aria-hidden /> Mail &amp; Offers
           </button>
         )}
       </div>

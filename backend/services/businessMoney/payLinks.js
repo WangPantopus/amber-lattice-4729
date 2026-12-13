@@ -136,6 +136,52 @@ async function preview(invoice, viewer = null) {
   return out;
 }
 
+/**
+ * What the payer of a paid invoice can do about a review of the business (Growth G2.3): `eligible` with the `post` to
+ * send back to POST /api/reviews, or `already_reviewed`. Null when there is nothing to say, or it couldn't be read.
+ * The paid screen and the payer's own invoice read (the apps) carry it.
+ */
+async function reviewFor(invoice, businessName = null) {
+  let review = null;
+  if (!invoice?.recipient_user_id || !invoice.id) return review;
+  try {
+    const businessReviews = require('../businessReviews');
+    const elig = await businessReviews.eligible({
+      userId: invoice.recipient_user_id,
+      businessUserId: invoice.business_user_id,
+    });
+    if (elig?.status === 200 && elig.body) {
+      const openings = elig.body.eligible || [];
+      const opening = openings.find((item) => item?.post?.invoice_id === String(invoice.id))
+        || (invoice.quote_id ? openings.find((item) => item?.post?.quote_id === String(invoice.quote_id)) : null);
+      if (opening && opening.post) {
+        review = {
+          eligible: true,
+          post: opening.post,
+          invoice_id: String(invoice.id),
+          prompt: opening.prompt || `How was ${businessName || 'this business'}?`,
+          detail_text: opening.detail_text || null,
+          paid_customer: Boolean(opening.paid_customer),
+          already_reviewed: false,
+        };
+      } else if (elig.body.my_review) {
+        review = {
+          eligible: false,
+          post: null,
+          invoice_id: String(invoice.id),
+          prompt: null,
+          detail_text: null,
+          paid_customer: true,
+          already_reviewed: true,
+        };
+      }
+    }
+  } catch (err) {
+    logger.warn('payLinks.review_check_failed', { invoiceId: invoice.id, error: err.message });
+  }
+  return review;
+}
+
 /** C2, the green paid screen: what was paid, by whom (first name and initial), when, and the receipt. */
 async function paidScreen(invoice, business = null) {
   const biz = business || await publicBusiness(invoice.business_user_id);
@@ -157,44 +203,7 @@ async function paidScreen(invoice, business = null) {
   const priced = invoicePayments.quote(invoice, biz?.name);
   const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
   const receiptId = payment?.metadata?.receipt_mail_id || null;
-  let review = null;
-  if (state === 'paid' && invoice.recipient_user_id && invoice.id) {
-    try {
-      const businessReviews = require('../businessReviews');
-      const elig = await businessReviews.eligible({
-        userId: invoice.recipient_user_id,
-        businessUserId: invoice.business_user_id,
-      });
-      if (elig?.status === 200 && elig.body) {
-        const openings = elig.body.eligible || [];
-        const opening = openings.find((item) => item?.post?.invoice_id === String(invoice.id))
-          || (invoice.quote_id ? openings.find((item) => item?.post?.quote_id === String(invoice.quote_id)) : null);
-        if (opening && opening.post) {
-          review = {
-            eligible: true,
-            post: opening.post,
-            invoice_id: String(invoice.id),
-            prompt: opening.prompt || `How was ${biz?.name || 'this business'}?`,
-            detail_text: opening.detail_text || null,
-            paid_customer: Boolean(opening.paid_customer),
-            already_reviewed: false,
-          };
-        } else if (elig.body.my_review) {
-          review = {
-            eligible: false,
-            post: null,
-            invoice_id: String(invoice.id),
-            prompt: null,
-            detail_text: null,
-            paid_customer: true,
-            already_reviewed: true,
-          };
-        }
-      }
-    } catch (err) {
-      logger.warn('payLinks.paidScreen_review_check_failed', { invoiceId: invoice.id, error: err.message });
-    }
-  }
+  const review = state === 'paid' ? await reviewFor(invoice, biz?.name) : null;
   return {
     state,
     amount_cents: invoice.total_cents,
@@ -476,20 +485,24 @@ async function counterPage(username, viewer = null) {
 }
 
 /** The counter's quote for an amount the customer typed (nothing saved): the server's lines and tip choices. */
-async function counterQuote(businessId, { amountCents, tipCents = 0 }) {
+async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemptionId = null, viewerId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
   const draft = { subtotal_cents: amount, tax_cents: 0, discount_cents: 0, tips_on: await counterTipsOn(businessId, business), status: 'sent' };
-  const tip = invoicePayments.checkedTip(draft, tipCents);
-  return invoicePayments.quote(draft, business.name, { tipCents: tip });
+  // A mail coupon the customer brought (Wave E): priced as the payment will be, nothing held yet.
+  const coupon = offerRedemptionId && viewerId ? await invoicePayments.couponFor({
+    ...draft, business_user_id: businessId, way_in: 'counter_qr', line_items: [{ description: 'Payment', amount_cents: amount, quantity: 1 }],
+  }, viewerId, offerRedemptionId) : null;
+  const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(draft, coupon), tipCents);
+  return invoicePayments.quote(draft, business.name, { tipCents: tip, coupon });
 }
 
 /**
  * A signed-in customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the
  * payment sheet. A retry with the same client_request_id answers the same invoice.
  */
-async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId }) {
+async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   if (await shared.isBusinessInsider(businessId, viewer.id)) throw fail(400, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
@@ -527,12 +540,12 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
     invoice = data || (await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle()).data;
   }
   if (invoice.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This payment already went through.', { invoice_id: invoice.id });
-  const sheet = await invoicePayments.startPayment(invoice, viewer, { tipCents, expectedTotalCents });
+  const sheet = await invoicePayments.startPayment(invoice, viewer, { tipCents, expectedTotalCents, offerRedemptionId });
   return { ...sheet, invoice_id: invoice.id };
 }
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
-  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, byToken, claim, createPayLink, stopEmails,
+  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, reviewFor, byToken, claim, createPayLink, stopEmails,
   counterPage, counterQuote, startCounter, businessByUsername, emailHeld,
 };

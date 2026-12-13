@@ -169,6 +169,7 @@ import app.pantopus.android.ui.screens.connections.ConnectionsScreen
 import app.pantopus.android.ui.screens.contentdetail.GigDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailScreen
+import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
 import app.pantopus.android.ui.screens.contentdetail.ListingDetailScreen
 import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
 import app.pantopus.android.ui.screens.creator_inbox.CreatorInboxScreen
@@ -367,6 +368,9 @@ import app.pantopus.android.ui.screens.mailbox.disambiguate.DisambiguateMailForm
 import app.pantopus.android.ui.screens.mailbox.earn.EarnScreen
 import app.pantopus.android.ui.screens.mailbox.home_records.HomeRecordsScreen
 import app.pantopus.android.ui.screens.mailbox.item_detail.MAILBOX_ITEM_DETAIL_MAIL_ID_KEY
+import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOfferRoutes
+import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOfferScreen
+import app.pantopus.android.ui.screens.mailbox.local_offers.MailOffersRoutes
 import app.pantopus.android.ui.screens.mailbox.mail_day.MAIL_DAY_VARIANT_KEY
 import app.pantopus.android.ui.screens.mailbox.mail_day.MailDayScreen
 import app.pantopus.android.ui.screens.mailbox.mail_detail.MailDetailScreen
@@ -1598,7 +1602,9 @@ private object ChildRoutes {
 
     /** Invoice detail (T2.6 ContentDetailShell · invoice variant). */
     const val INVOICE_DETAIL_ID_KEY = "invoiceId"
-    const val INVOICE_DETAIL = "invoices/{$INVOICE_DETAIL_ID_KEY}"
+    const val INVOICE_DETAIL =
+        "invoices/{$INVOICE_DETAIL_ID_KEY}?${InvoiceDetailViewModel.COUPON_KEY}={${InvoiceDetailViewModel.COUPON_KEY}}" +
+            "&${InvoiceDetailViewModel.COUPON_OFFER_KEY}={${InvoiceDetailViewModel.COUPON_OFFER_KEY}}"
 
     /** Chat conversation (T2.2). Reached from Inbox → row tap. */
     const val CHAT_KIND_KEY = "kind"
@@ -1940,6 +1946,15 @@ private object ChildRoutes {
 
     /** Build the invoice-detail path. */
     fun invoiceDetail(invoiceId: String): String = "invoices/$invoiceId"
+
+    /** Wave E: the invoice checkout with a clipped mail coupon ([redemptionId], from the offer [deliveryId]) attached. */
+    fun invoiceDetailWithCoupon(
+        invoiceId: String,
+        redemptionId: String,
+        deliveryId: String,
+    ): String =
+        "invoices/$invoiceId?${InvoiceDetailViewModel.COUPON_KEY}=${Uri.encode(redemptionId)}" +
+            "&${InvoiceDetailViewModel.COUPON_OFFER_KEY}=${Uri.encode(deliveryId)}"
 
     /** Build the chat-conversation path with all header context encoded.
      *  Navigation decodes URI escapes, not form encoding: spaces must be
@@ -4181,8 +4196,28 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onOpenVerificationStatus = { homeId -> navController.navigate(ChildRoutes.waitingRoom(homeId)) },
                             onOpenCards = { navController.navigate(ChildRoutes.mailboxCards(null)) },
                             onOpenSentCard = { id -> navController.navigate(ChildRoutes.mailboxSentCard(id)) },
+                            onOpenOffer = { deliveryId, homeId -> navController.navigate(MailOffersRoutes.offer(deliveryId, homeId)) },
+                            onOpenWallet = { navController.navigate(ChildRoutes.WALLET) },
                         )
                     }
+                }
+                // Wave E: a Local Offer from the Home drawer's shelf (nothing leads here while its switch is off).
+                mailComposable(
+                    navController = navController,
+                    route = MailOffersRoutes.OFFER,
+                    arguments = MailOffersRoutes.offerArguments,
+                ) {
+                    LocalOfferScreen(
+                        routes =
+                            LocalOfferRoutes(
+                                onBack = { navController.popBackStack() },
+                                onOpenInvoice = { invoiceId, redemptionId, deliveryId ->
+                                    navController.navigate(ChildRoutes.invoiceDetailWithCoupon(invoiceId, redemptionId, deliveryId))
+                                },
+                                onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
+                                onOpenVaultMail = { mailId -> navController.navigate(ChildRoutes.mailboxItemDetail(mailId)) },
+                            ),
+                    )
                 }
                 composable(
                     PantopusRoute.Pulse.path,
@@ -7077,7 +7112,21 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = ChildRoutes.INVOICE_DETAIL,
-                    arguments = listOf(navArgument(ChildRoutes.INVOICE_DETAIL_ID_KEY) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(ChildRoutes.INVOICE_DETAIL_ID_KEY) { type = NavType.StringType },
+                            // Wave E: a mail coupon to take off the payment; absent everywhere else.
+                            navArgument(InvoiceDetailViewModel.COUPON_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                            navArgument(InvoiceDetailViewModel.COUPON_OFFER_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
                 ) {
                     InvoiceDetailScreen(onBack = { navController.popBackStack() })
                 }

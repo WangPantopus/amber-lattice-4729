@@ -68,7 +68,7 @@ function bookingWayIn(booking) {
  * Requires a signed-in invitee (a Stripe customer cannot be created for an anonymous email).
  * @returns {Promise<{ success, clientSecret?, paymentId?, error? }>}
  */
-async function createPaymentForBooking({ booking, eventType }) {
+async function createPaymentForBooking({ booking, eventType, coupon = null }) {
   if (!isPriced(eventType)) return { success: true, clientSecret: null, paymentId: null };
   // Wallets, payouts and refunds are in US dollars: a booking priced in another currency is never charged.
   if (String(eventType.currency || 'USD').toUpperCase() !== 'USD') {
@@ -110,7 +110,9 @@ async function createPaymentForBooking({ booking, eventType }) {
     homeId: null,
     feeRateSubjectId: businessId || payeeId,
     metadata: { kind: 'booking', booking_id: booking.id, event_type_id: booking.event_type_id,
-      ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}) },
+      ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}),
+      // Booked with a mail coupon (Wave E): `eventType` already carries the price less the coupon.
+      ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}) },
     description: `Pantopus booking${chargeNowCents(eventType) < eventType.price_cents ? ' deposit' : ''} — ${eventType.name || 'Appointment'}`,
     sale,
     paymentType: 'booking_payment',
@@ -143,7 +145,80 @@ async function createPaymentForBooking({ booking, eventType }) {
     }
   }
 
+  // The coupon is held for this checkout for as long as the booking waits to be paid. Another checkout has it: this
+  // payment is let go and the booking isn't made.
+  if (coupon) {
+    const kept = await coupons().reserve({
+      redemptionId: coupon.redemption.id, paymentIntentId: res.paymentIntentId, attach: { booking_id: booking.id }, holdMinutes: COUPON_HOLD_MINUTES,
+    });
+    if (!kept.ok) {
+      await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
+        logger.error('[schedulingPaymentsService] payment without its coupon not let go', { paymentId: res.paymentId, error: err.message });
+      });
+      if (kept.error === 'redeemed') return { success: false, status: 409, error: 'ALREADY_REDEEMED', message: 'This coupon has already been used.' };
+      if (kept.error === 'unavailable') return { success: false, status: 503, error: 'COUPON_UNAVAILABLE', message: "We couldn't check your coupon. Please try again." };
+      return { success: false, status: 409, error: 'COUPON_IN_USE', message: 'This coupon is being used in another checkout right now.' };
+    }
+  }
+
   return { success: true, clientSecret: res.clientSecret, paymentId: res.paymentId };
+}
+
+const coupons = () => require('../coupons/offerRedemptions');
+// A booking waits half an hour to be paid for (bookingMoney.CHECKOUT_HOLD_MS): its coupon is held as long.
+const COUPON_HOLD_MINUTES = 30;
+
+/** The mail coupon a booking's payment was made with: { redemptionId, discountCents, paymentIntentId, payerId } or null. */
+async function couponOfPayment(paymentId) {
+  const { data, error } = await supabaseAdmin.from('Payment')
+    .select('id, payer_id, amount_total, stripe_payment_intent_id, metadata').eq('id', paymentId).maybeSingle();
+  if (error) throw error;
+  const redemptionId = data?.metadata?.offer_redemption_id;
+  if (!redemptionId) return null;
+  return { redemptionId, discountCents: Number(data.metadata.coupon_discount_cents) || 0, paymentIntentId: data.stripe_payment_intent_id,
+    payerId: data.payer_id, paymentId: data.id };
+}
+
+/**
+ * Before a booking paid with a coupon is charged: the coupon must still be this checkout's (its hold is taken again).
+ * Used elsewhere meanwhile: the charge is refused (`captureRefused`, code COUPON_NO_LONGER_AVAILABLE), so the card is
+ * never charged a discounted price for a coupon spent on another sale. A booking without a coupon passes untouched.
+ */
+async function checkCouponCapture(booking) {
+  if (!booking.policy_snapshot?.coupon) return;
+  const used = await couponOfPayment(booking.payment_id);
+  if (!used) return;
+  const kept = await coupons().reserve({ redemptionId: used.redemptionId, paymentIntentId: used.paymentIntentId, holdMinutes: COUPON_HOLD_MINUTES });
+  if (kept.ok) return;
+  if (kept.error === 'unavailable') throw new Error('Coupon check unavailable');
+  throw Object.assign(new Error('The coupon was used on another purchase.'), { captureRefused: true, code: 'COUPON_NO_LONGER_AVAILABLE' });
+}
+
+/**
+ * A booking's payment was captured: its coupon is used up (once; a repeat finds it done). False when it should be
+ * tried again, so the booking isn't confirmed with its coupon still usable.
+ */
+async function burnCouponOfBooking(booking) {
+  if (!booking.policy_snapshot?.coupon) return true;
+  const used = await couponOfPayment(booking.payment_id);
+  if (!used) return true;
+  const outcome = await coupons().burnCaptured({
+    redemptionId: used.redemptionId, paymentId: used.paymentId, payerId: used.payerId,
+    // The sale is the whole service at its price less the coupon, whether or not a deposit was all that was taken now.
+    orderTotalCents: booking.policy_snapshot.total_cents ?? booking.policy_snapshot.price_cents ?? null, discountCents: used.discountCents,
+  });
+  return outcome !== 'retry';
+}
+
+/** A booking that won't be paid for no longer holds its coupon (a used one stays used). Never throws. */
+async function releaseCouponOfBooking(booking) {
+  try {
+    if (!booking?.policy_snapshot?.coupon || !booking.payment_id) return;
+    const used = await couponOfPayment(booking.payment_id);
+    if (used) await coupons().release({ redemptionId: used.redemptionId, paymentIntentId: used.paymentIntentId });
+  } catch (err) {
+    logger.warn('[schedulingPaymentsService] coupon not released', { bookingId: booking?.id, error: err.message });
+  }
 }
 
 /**
@@ -499,6 +574,7 @@ async function cancellationPayment(booking, retry = false) {
 }
 
 module.exports = {
+  checkCouponCapture, burnCouponOfBooking, releaseCouponOfBooking,
   MIN_CARD_CENTS,
   isPriced,
   chargeNowCents,

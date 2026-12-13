@@ -1,0 +1,148 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ChevronRight, Mailbox, MessageSquareHeart, Plus, Ticket } from 'lucide-react';
+import { mailCampaigns } from '@pantopus/api';
+import type { BusinessLocation, BusinessProfile, BusinessUser, MailCampaign } from '@pantopus/api';
+import { apiError, formatCents } from '@/components/money/money';
+import CampaignComposer from './CampaignComposer';
+import CampaignDashboard, { campaignStatusTone, campaignStatusWords } from './CampaignDashboard';
+
+const VERIFIED = new Set(['document_verified', 'government_verified']);
+
+const FORMAT_WORDS: Record<string, string> = { coupon: 'Coupon', postcard: 'Postcard', customer_note: 'Customer note' };
+
+function day(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/**
+ * Mail & Offers (Wave E): the business's mail campaigns to verified homes nearby and its free notes to its own
+ * customers. The list, the four-step composer (`view=new`, or `draft=<id>` to go on with one) and one campaign's
+ * results (`campaign=<id>`) share the tab. Shown only while `business_mail_campaigns` is on for the person.
+ */
+export default function MailOffersTab({ businessId, business, profile, locations, canManage }: {
+  businessId: string;
+  business: BusinessUser;
+  profile: BusinessProfile | null;
+  locations: BusinessLocation[];
+  canManage: boolean;
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const campaignId = searchParams.get('campaign');
+  const draftId = searchParams.get('draft');
+  const composing = searchParams.get('view') === 'new' || Boolean(draftId);
+
+  const [campaigns, setCampaigns] = useState<MailCampaign[] | null>(null);
+  const [error, setError] = useState('');
+
+  const go = useCallback((params: Record<string, string>) => {
+    const next = new URLSearchParams({ tab: 'mail', ...params });
+    router.push(`${window.location.pathname}?${next.toString()}`);
+  }, [router]);
+
+  const load = useCallback(async () => {
+    try {
+      setCampaigns((await mailCampaigns.listMailCampaigns(businessId, { limit: 50 })).campaigns);
+      setError('');
+    } catch (e) {
+      setError(apiError(e).message);
+    }
+  }, [businessId]);
+  // Read again whenever the list comes back into view (a campaign was just made, paid for or ended).
+  useEffect(() => { if (!composing && !campaignId) void load(); }, [load, composing, campaignId]);
+  useEffect(() => { if (draftId && !campaigns) void load(); }, [draftId, campaigns, load]);
+
+  const verified = VERIFIED.has(String(profile?.verification_status || ''));
+  const ready = verified && Boolean(profile?.is_published);
+
+  if (campaignId) {
+    return <CampaignDashboard businessId={businessId} campaignId={campaignId} canManage={canManage} onBack={() => go({})} />;
+  }
+
+  if (composing && canManage) {
+    // A draft, or a campaign whose card step was left before paying (it is locked; only the payment is left).
+    const draft = draftId ? campaigns?.find((c) => c.id === draftId && (c.status === 'draft' || c.status === 'funding_pending')) : null;
+    if (draftId && !campaigns) {
+      return error
+        ? <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
+        : <div className="h-64 animate-pulse rounded-2xl bg-app-surface-sunken" role="status" aria-label="Opening your draft" />;
+    }
+    return (
+      <CampaignComposer key={draft?.id || 'new'} businessId={businessId} business={business} verified={verified} locations={locations}
+        draft={draft} onClose={() => go({})} onDone={(id) => go({ campaign: id })} />
+    );
+  }
+
+  return (
+    <div className="space-y-5" data-testid="mail-offers">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-app-text">Mail &amp; Offers</h2>
+          <p className="text-sm text-app-text-secondary">Coupons and postcards to verified homes nearby, in their morning mail. You pay only for mail that is read.</p>
+        </div>
+        {canManage ? (
+          <button type="button" onClick={() => go({ view: 'new' })} disabled={!ready}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">
+            <Plus className="h-4 w-4" aria-hidden="true" /> Send local mail
+          </button>
+        ) : null}
+      </div>
+
+      {!ready ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+          {!verified ? 'Mail goes out only from businesses Pantopus has verified. Verify your business to send local mail.' : 'Publish your business page to send local mail.'}
+        </p>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
+      ) : !campaigns ? (
+        <div className="space-y-2" role="status" aria-label="Loading your campaigns">
+          {[1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-app-surface-sunken" />)}
+        </div>
+      ) : campaigns.length === 0 ? (
+        <div className="flex flex-col items-center rounded-2xl border border-dashed border-app-border px-6 py-12 text-center">
+          <Mailbox className="h-10 w-10 text-app-text-muted" aria-hidden="true" />
+          <h3 className="mt-3 text-base font-semibold text-app-text">No mail sent yet</h3>
+          <p className="mt-1 max-w-sm text-sm text-app-text-secondary">
+            Send a coupon to verified homes around your storefront, or a free note to the customers you already have. No addresses are ever shown to you.
+          </p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-app-border-subtle overflow-hidden rounded-2xl border border-app-border bg-app-surface" data-testid="campaign-list">
+          {campaigns.map((campaign) => {
+            const draft = campaign.status === 'draft';
+            const unpaid = campaign.status === 'funding_pending';
+            const Icon = campaign.format === 'customer_note' ? MessageSquareHeart : campaign.format === 'coupon' ? Ticket : Mailbox;
+            const pill = campaign.creative.offer?.pill;
+            return (
+              <li key={campaign.id}>
+                <button type="button" disabled={(draft || unpaid) && !canManage}
+                  onClick={() => (draft || unpaid ? go({ draft: campaign.id }) : go({ campaign: campaign.id }))}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-app-hover disabled:hover:bg-transparent">
+                  <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-app-surface-sunken text-app-text-secondary"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-app-text">{campaign.name || campaign.creative.headline || 'Untitled'}</span>
+                      {pill ? <span className="flex-shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ background: '#fef3c7', color: '#b45309' }}>{pill}</span> : null}
+                    </span>
+                    <span className="block truncate text-xs text-app-text-secondary">
+                      {FORMAT_WORDS[campaign.format] || campaign.format}
+                      {campaign.format !== 'customer_note' && campaign.budget_total_cents > 0 ? ` · ${formatCents(campaign.budget_total_cents)} budget` : ''}
+                      {draft ? ` · edited ${day(campaign.updated_at)}` : ` · ${campaign.dispatch_completed_at ? `delivered to ${campaign.delivered_count.toLocaleString()}` : `arrives ${day(campaign.deliver_at)}`}`}
+                    </span>
+                  </span>
+                  <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${campaignStatusTone(campaign.status)}`}>{draft ? 'Draft · continue' : unpaid ? 'Waiting for payment · continue' : campaignStatusWords(campaign.status)}</span>
+                  <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

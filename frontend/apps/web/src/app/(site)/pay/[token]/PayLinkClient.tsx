@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { businessMoney } from '@pantopus/api';
+import { businessMoney, mailCoupons } from '@pantopus/api';
 import QuoteLines from '@/components/money/QuoteLines';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import PayWithStripe from '@/components/money/PayWithStripe';
@@ -29,6 +29,10 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState('');
   const resumed = useRef(false);
+  // A mail coupon brought from a Local Offer (Wave E): the server takes it off the sale in its own lines.
+  const [couponId, setCouponId] = useState<string | null>(() => searchParams.get('coupon'));
+  const offerId = searchParams.get('offer');
+  const couponQuery = couponId ? `?coupon=${encodeURIComponent(couponId)}${offerId ? `&offer=${encodeURIComponent(offerId)}` : ''}` : '';
 
   // Signed in as the server sees it (a stale browser flag never hides the sign-in button).
   const signedIn = Boolean(preview) && !preview?.sign_in_required;
@@ -39,6 +43,15 @@ export default function PayLinkClient({ token }: { token: string }) {
       setPreview(view);
       setQuote(view.pay || null);
       if (view.paid_screen) setPaid(view.paid_screen);
+      // Price it again with the coupon; a coupon that can't be used here is said so, and the full price stays.
+      if (couponId && view.pay && view.status === 'open' && view.checkout?.state === 'available') {
+        try {
+          setQuote((await businessMoney.quotePayLink(token, 0, couponId)).pay);
+        } catch (error) {
+          setMessage(apiError(error).message);
+          setCouponId(null);
+        }
+      }
     } catch (error) {
       setLoadError(apiError(error).message);
     }
@@ -77,7 +90,7 @@ export default function PayLinkClient({ token }: { token: string }) {
     setBusy(true);
     setMessage('');
     try {
-      setSheet(await businessMoney.payPayLink(token, choice?.tipCents && choice.tipCents > 0 ? choice.tipCents : 0, totalCents));
+      setSheet(await businessMoney.payPayLink(token, choice?.tipCents && choice.tipCents > 0 ? choice.tipCents : 0, totalCents, couponId));
     } catch (error) {
       const problem = apiError(error);
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
@@ -109,7 +122,7 @@ export default function PayLinkClient({ token }: { token: string }) {
               <QuoteLines lines={[{ key: 'subtotal', label: 'Subtotal', cents: preview.subtotal_cents, text: preview.subtotal_text },
                 ...(preview.tax_text ? [{ key: 'tax', label: 'Sales tax', cents: preview.tax_cents, text: preview.tax_text }] : [])]} />
               {preview.tips_on && <p className="text-sm text-app-text-secondary">You can add a tip when you pay; all of it goes to {preview.business.name}.</p>}
-              <SignInToPay returnPath={`/pay/${token}`} totalText={preview.total_text} />
+              <SignInToPay returnPath={`/pay/${token}${couponQuery}`} totalText={preview.total_text} />
             </>
           )}
           {preview.status === 'open' && signedIn && preview.checkout?.state === 'own_business' && <Notice tone="warn">{preview.checkout.text}</Notice>}
@@ -124,11 +137,16 @@ export default function PayLinkClient({ token }: { token: string }) {
               <TipPicker quote={quote} choice={choice} onChoose={(c) => { setChoice(c); setMessage(''); }}
                 onCustom={async (cents) => {
                   try {
-                    const { pay } = await businessMoney.quotePayLink(token, cents);
+                    const { pay } = await businessMoney.quotePayLink(token, cents, couponId);
                     setQuote(pay);
                     setChoice({ key: 'custom', tipCents: cents });
                   } catch (error) { setMessage(apiError(error).message); }
                 }} />
+              {quote.coupon && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="coupon-attached">
+                  <strong>{quote.coupon.label}</strong> coupon applied · −{quote.coupon.discount_text.replace(/^[−-]/, '')}
+                </p>
+              )}
               <QuoteLines lines={quote.lines.filter((l) => l.key !== 'total')} />
               {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
               <button type="button" disabled={busy || needsChoice} onClick={() => void startPay()}
@@ -140,7 +158,11 @@ export default function PayLinkClient({ token }: { token: string }) {
           {sheet && (
             <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/${token}?paid=1`}
               confirm={() => businessMoney.confirmPayLink(token)} onPaid={(r) => { setPaid(r.paid_screen); setSheet(null); }}
-              onCancel={() => setSheet(null)} />
+              onCancel={() => {
+                setSheet(null);
+                // Backing out lets the coupon go, so it can be used in store or on another try.
+                if (couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+              }} />
           )}
           {message && sheet && <p role="alert" className="text-sm text-red-600">{message}</p>}
         </section>

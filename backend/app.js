@@ -482,6 +482,9 @@ app.use('/api/mailbox/compose', require('./routes/mailCompose'));   // Mail Comp
 app.use('/api/mailbox/stamp-books', require('./routes/mailStamps'));
 app.use('/api/mailbox', mailboxRoutes);
 app.use('/api/mailbox/v2/mailday', require('./routes/mailDay'));   // My Mail Day physical-mail triage (before v2 so /mailday/* matches)
+app.use('/api/mailbox/v2/offers', require('./routes/mailOfferCoupons')); // Local Offers: timed reads, coupons, the in-store QR (Wave E; before v2)
+app.use('/api/mailbox/v2', require('./routes/mailOffers')); // Local offers: dismiss / stop a business (Wave E; switch business_mail_campaigns)
+app.use('/api/mailbox/v2', require('./routes/mailboxEarn')); // Wave E Earn summary (404 unless mailbox_earn_rewards is open for the person's area)
 app.use('/api/mailbox/v2', require('./routes/mailboxV2'));
 app.use('/api/mailbox/v2/p2', require('./routes/mailboxV2Phase2'));
 app.use('/api/mailbox/v2/p3', require('./routes/mailboxV2Phase3'));
@@ -498,6 +501,7 @@ app.use('/api/admin/address-review', require('./routes/adminAddressReview')); //
 app.use('/api/floor-plan-sheets', require('./routes/floorPlanSheets')); // A building's floor-plan sheet, sent for review
 app.use('/api/homes', require('./routes/residencyClaims')); // Scoped live residency claims (/:id/residency-claims)
 app.use('/api/homes', require('./routes/fridgeCards'));   // 911-ready household cards (/:id/fridge-cards)
+app.use('/api/homes', require('./routes/homeMailPreferences')); // Household local-offer settings (/:homeId/mail-preferences; Wave E)
 app.use('/api/homes', require('./routes/mailboxCheck'));  // Mailbox reality check (/:id/mailbox-check)
 app.use('/api/homes', require('./routes/homeRecordWatch')); // Rate watch (/:id/record-watch)
 app.use('/api/homes', require('./routes/homeRecordPage')); // Home record page (/:id/record)
@@ -542,6 +546,9 @@ app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
 app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
+app.use('/api/businesses', require('./routes/businessCoupons')); // The staff coupon scanner (Wave E; param: /:businessId/coupons/*)
+app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign drafts and reach (Wave E; switch business_mail_campaigns)
+app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)

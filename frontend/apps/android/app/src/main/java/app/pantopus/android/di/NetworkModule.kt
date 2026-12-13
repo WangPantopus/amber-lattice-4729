@@ -112,6 +112,7 @@ import app.pantopus.android.data.api.services.ListingsReadApi
 import app.pantopus.android.data.api.services.LocalProfilesApi
 import app.pantopus.android.data.api.services.MailComposeApi
 import app.pantopus.android.data.api.services.MailDayApi
+import app.pantopus.android.data.api.services.MailOffersApi
 import app.pantopus.android.data.api.services.MailboxApi
 import app.pantopus.android.data.api.services.MailboxCheckApi
 import app.pantopus.android.data.api.services.MailboxCommunityApi
@@ -563,6 +564,10 @@ object NetworkModule {
     /** Wave A business money: the Money hub, pay-links, refunds, statement, people you know, businesses that know me. */
     @Provides @Singleton
     fun provideBusinessMoneyApi(retrofit: Retrofit): BusinessMoneyApi = retrofit.create(BusinessMoneyApi::class.java)
+
+    /** Wave E: a business's mail campaigns and coupon scanner, and a resident's Local Offers. */
+    @Provides @Singleton
+    fun provideMailOffersApi(retrofit: Retrofit): MailOffersApi = retrofit.create(MailOffersApi::class.java)
 
     @Provides @Singleton
     fun provideMoneyApi(retrofit: Retrofit): MoneyApi = retrofit.create(MoneyApi::class.java)

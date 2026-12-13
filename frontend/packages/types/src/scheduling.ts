@@ -672,6 +672,14 @@ export interface PublicBookingInput {
   answers?: Record<string, unknown>;
   /** Where a business should come to, when its event type says `address_needed`. */
   address?: string;
+  /**
+   * A clipped mail coupon to take off a business's service (Wave E; `mailCoupons.clipOffer` answers its id, and
+   * `mailCoupons.previewOffer` what it takes off). Only for a service paid for when it is booked and confirmed at once,
+   * by a signed-in customer. The booking then costs its price less the coupon. Refusals (`error` is the code):
+   * 404 COUPON_NOT_FOUND, 409 COUPON_NOT_APPLICABLE | COUPON_IN_USE | ALREADY_REDEEMED | COUPON_OTHER_BUSINESS |
+   * COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE | COUPON_COVERS_SALE.
+   */
+  offer_redemption_id?: string | null;
 }
 
 /**

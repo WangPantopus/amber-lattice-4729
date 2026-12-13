@@ -5357,6 +5357,15 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
         return res.status(400).json({ error: 'This person has opted out of receiving ads.', code: 'MAIL_ADS_OPTED_OUT' });
       }
     }
+    // A household's own say (Wave E, HomeMailPreferences): local offers turned off, or this sender stopped. A Home
+    // with no preferences row (every Home until its household sets one) refuses nothing.
+    if (type === 'ad' && recipientHomeId) {
+      // eslint-disable-next-line global-require
+      const { homeRefusesBusiness } = require('../services/mailCampaigns/homePreferences');
+      if (await homeRefusesBusiness(recipientHomeId, senderBusiness?.id || senderId)) {
+        return res.status(400).json({ error: 'This household has opted out of receiving ads.', code: 'MAIL_ADS_OPTED_OUT' });
+      }
+    }
 
     let objectResult = null;
     try {

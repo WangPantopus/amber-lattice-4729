@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { businessMoney } from '@pantopus/api';
+import { businessMoney, mailCoupons } from '@pantopus/api';
 import QuoteLines from '@/components/money/QuoteLines';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import PayWithStripe from '@/components/money/PayWithStripe';
@@ -27,8 +27,13 @@ export default function CounterClient({ username }: { username: string }) {
   const [paid, setPaid] = useState<businessMoney.PaidScreen | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const attempt = useRef<{ key: string; amount: number; memo: string } | null>(null);
+  const attempt = useRef<{ key: string; amount: number; memo: string; coupon: string | null } | null>(null);
   const resumed = useRef(false);
+  // A mail coupon brought from a Local Offer ("Order with 25% off", Wave E): the server takes it off the sale in
+  // its own lines. `offer` is the offer it came from, so backing out of the card form lets the coupon go.
+  const [couponId, setCouponId] = useState<string | null>(() => searchParams.get('coupon'));
+  const offerId = searchParams.get('offer');
+  const couponQuery = couponId ? `?coupon=${encodeURIComponent(couponId)}${offerId ? `&offer=${encodeURIComponent(offerId)}` : ''}` : '';
 
   useEffect(() => {
     businessMoney.getCounterPage(username).then(setPage).catch((e) => setLoadError(apiError(e).message));
@@ -60,7 +65,7 @@ export default function CounterClient({ username }: { username: string }) {
     setBusy(true);
     setMessage('');
     try {
-      const { pay } = await businessMoney.quoteCounter(page.business.id, amount, 0);
+      const { pay } = await businessMoney.quoteCounter(page.business.id, amount, 0, couponId);
       setQuote(pay);
       setChoice(pay.tips_on ? null : { key: 'none', tipCents: 0 });
     } catch (error) { setMessage(apiError(error).message); } finally { setBusy(false); }
@@ -69,12 +74,14 @@ export default function CounterClient({ username }: { username: string }) {
   const pay = async () => {
     if (!quote || needsChoice || amount === null || totalCents == null) return;
     // One key per amount and note: a retry of the same payment answers the same invoice.
-    if (!attempt.current || attempt.current.amount !== amount || attempt.current.memo !== memo) attempt.current = { key: requestId(), amount, memo };
+    if (!attempt.current || attempt.current.amount !== amount || attempt.current.memo !== memo || attempt.current.coupon !== couponId) {
+      attempt.current = { key: requestId(), amount, memo, coupon: couponId };
+    }
     setBusy(true);
     setMessage('');
     try {
       setSheet(await businessMoney.startCounterPay(page.business.id, { amount_cents: amount, tip_cents: tipCents, memo: memo || null,
-        expected_total_cents: totalCents, client_request_id: attempt.current.key }));
+        expected_total_cents: totalCents, client_request_id: attempt.current.key, ...(couponId ? { offer_redemption_id: couponId } : {}) }));
     } catch (error) {
       const problem = apiError(error);
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
@@ -88,10 +95,17 @@ export default function CounterClient({ username }: { username: string }) {
         <section className="space-y-5 rounded-2xl border border-app-border bg-app-surface p-5">
           <h2 className="text-base font-semibold text-app-text">Pay {page.business.name}</h2>
           {!page.open && <Notice tone="warn">This business isn&apos;t taking payments here right now.</Notice>}
-          {page.open && !signedIn && <SignInToPay returnPath={`/pay/b/${username}`} totalText={page.business.name} />}
+          {page.open && !signedIn && <SignInToPay returnPath={`/pay/b/${username}${couponQuery}`} totalText={page.business.name} />}
           {page.open && signedIn && page.checkout?.state === 'own_business' && <Notice tone="warn">{page.checkout.text}</Notice>}
           {page.open && signedIn && !page.checkout && !sheet && (
             <div className="space-y-4">
+              {couponId && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="coupon-attached">
+                  <span>{quote?.coupon ? <><strong>{quote.coupon.label}</strong> coupon applied · −{quote.coupon.discount_text.replace(/^[−-]/, '')}</> : 'Your mail coupon comes off when you continue.'}</span>
+                  <button type="button" disabled={busy} onClick={() => { setCouponId(null); setQuote(null); setChoice(null); setMessage(''); }}
+                    className="flex-shrink-0 text-xs font-semibold underline disabled:opacity-50">Remove</button>
+                </div>
+              )}
               <div>
                 <label htmlFor="counter-amount" className="mb-1 block text-sm font-medium text-app-text">Amount</label>
                 <input id="counter-amount" inputMode="decimal" placeholder="$0.00" value={amountText} disabled={busy}
@@ -114,7 +128,7 @@ export default function CounterClient({ username }: { username: string }) {
                   <TipPicker quote={quote} choice={choice} onChoose={(c) => { setChoice(c); setMessage(''); }}
                     onCustom={async (cents) => {
                       try {
-                        const { pay: q } = await businessMoney.quoteCounter(page.business.id, amount as number, cents);
+                        const { pay: q } = await businessMoney.quoteCounter(page.business.id, amount as number, cents, couponId);
                         setQuote(q);
                         setChoice({ key: 'custom', tipCents: cents });
                       } catch (error) { setMessage(apiError(error).message); }
@@ -132,7 +146,12 @@ export default function CounterClient({ username }: { username: string }) {
           {sheet && sheet.invoice_id && (
             <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/b/${username}?invoice=${sheet.invoice_id}`}
               confirm={() => businessMoney.confirmInvoice(sheet.invoice_id as string)}
-              onPaid={(r) => { if (r.paid_screen) setPaid(r.paid_screen); setSheet(null); }} onCancel={() => setSheet(null)} />
+              onPaid={(r) => { if (r.paid_screen) setPaid(r.paid_screen); setSheet(null); }}
+              onCancel={() => {
+                setSheet(null);
+                // Backing out lets the coupon go, so it can be used in store or on another try.
+                if (couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+              }} />
           )}
         </section>
       )}
