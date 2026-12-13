@@ -21,6 +21,7 @@ import { PaperFront } from './CardPaper';
 import { openingPicks, Row, scrollToStart, useNearPicture } from './CardShelves';
 import CardTable, { type TableCard } from './CardTable';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
+import { stampEntryIntent } from '@/lib/entryIntent';
 import styles from './PublicCards.module.css';
 
 const art = (name: string) => `${TABLE_ART}${name}`;
@@ -194,6 +195,7 @@ export function PublicCardPage({
 
   useEffect(() => {
     setSignedIn(api.hasActiveSession());
+    stampEntryIntent('card');
     if (!canCompose) return;
     const saved = readPublicCardDraft(design.id);
     if (saved) {
