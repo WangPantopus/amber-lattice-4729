@@ -40,6 +40,8 @@ const { loadChatPeople } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
 // A letter sent as a business names the business to everyone it reaches, never the person who sent it.
 const { presentMailSender, nameMailSender, nameMailSenders } = require('../utils/mailSenderView');
+// The Home drawer's "Local Offers" shelf (Wave E; behind the FeatureFlag row business_mail_campaigns).
+const localOffers = require('../services/mailCampaigns/shelf');
 
 // ============ VALIDATION SCHEMAS ============
 
@@ -420,6 +422,16 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
       homeIds = [homeId];
     }
 
+    // Local offers ride along with the Home drawer's first Incoming page, on their own shelf: never in `mail`,
+    // never in `total`, never in the Mail badge. The key is absent unless the switch is on for this person and
+    // there is a shelf to show (services/mailCampaigns/shelf); its read runs alongside the mail list's.
+    const shelfRead = drawer === 'home' && (tab === 'incoming' || tab === undefined) && offset === 0 && !filter
+      ? localOffers.shelfFor(req.user, homeIds) : Promise.resolve(null);
+    const withShelf = async (body) => {
+      const shelf = await shelfRead;
+      return shelf ? { ...body, local_offers_shelf: shelf } : body;
+    };
+
     // The Vault tab can narrow to one folder: the caller's own, or one of a readable Home's (shared by its readers).
     let folderIds = null;
     if (tab === 'vault' && req.query.folder_id) {
@@ -449,7 +461,7 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
         // Only Home letters the Home mail rule shows this member (M01).
         query = query.or(homesMailFilter(homeIds, userId));
       } else {
-        return res.json({ mail: [], total: 0, drawer });
+        return res.json(await withShelf({ mail: [], total: 0, drawer }));
       }
     } else if (drawer === 'business') {
       // The caller's own letters, or Home letters the Home mail rule shows them
@@ -532,7 +544,7 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
     }, userId), { timeZone }));
 
     // A bundle's pieces (on the Counter, in the Vault, Archived) say which bundle they came in.
-    return res.json({ mail: await attachInvoices(await mailPiece.withBundleLabels(enrichedMail)), total: count || 0, drawer });
+    return res.json(await withShelf({ mail: await attachInvoices(await mailPiece.withBundleLabels(enrichedMail)), total: count || 0, drawer }));
   } catch (err) {
     logger.error('Drawer fetch error', { error: err.message });
     return res.status(500).json({ error: "Couldn't load your mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
