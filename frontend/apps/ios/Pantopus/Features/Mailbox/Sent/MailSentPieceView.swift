@@ -275,8 +275,10 @@ struct MailSentPieceView: View {
                 ? envelope.postmarkDate
                 : MailDates.parse(piece.sentAt).map { MailDates.postmarkDay($0, calendar: .current) },
             // A photo card (cards-next 4.2): your photo in its frame.
-            photoFront: CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo) { .sent(cardId: piece.id, fileId: $0.fileId) },
-            strip: piece.card.thankYou?.strip
+            photoFront: CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo, strip: piece.card.strip) {
+                .sent(cardId: piece.id, fileId: $0.fileId)
+            },
+            strip: piece.card.strip
         )
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
@@ -287,7 +289,7 @@ struct MailSentPieceView: View {
                 year: piece.card.year,
                 noteText: note,
                 leaf: leaf,
-                strip: piece.card.thankYou?.strip
+                strip: piece.card.strip
             ) { width in
                 HolidayCardReadNote(text: note, number: piece.card.number, cardWidth: width, leaf: leaf)
             }

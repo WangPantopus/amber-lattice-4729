@@ -14,10 +14,48 @@ import ImageIO
 import UIKit
 
 extension HolidayCardFlowViewModel {
-    /// The server offers the photo card now.
+    /// The year-round photo card (G5.3), while it is the photo card to make: the server offers it (never this
+    /// phone's clock) and Christmas cards are closed.
+    var everydayPhotoSpec: HolidayCardEverydayPhotoSpec? {
+        improved ? cards?.everydayPhoto : nil
+    }
+
+    /// The server offers the photo card now: the year-round one, else the Christmas one.
     var photoCardSpec: HolidayCardPhotoCardSpec? {
+        if let everydayPhotoSpec { return everydayPhotoSpec.photo }
         // Its frames print "CHRISTMAS": none once only thank-you cards are open (Wave 5).
-        improved && cards?.onlyThankYou == nil ? cards?.photoCard : nil
+        return improved && cards?.christmasClosed == false ? cards?.photoCard : nil
+    }
+
+    /// This card is the year-round photo card.
+    var isEverydayPhotoCard: Bool {
+        guard let spec = everydayPhotoSpec, let designId else { return false }
+        return designId == spec.photo.design
+    }
+
+    /// The photo card being offered as a design the flow can hold: the year-round one's stock fields from the server,
+    /// else the Christmas one's.
+    func photoCardDesign(id: String) -> HolidayCardDesign {
+        if let spec = everydayPhotoSpec, spec.photo.design == id { return spec.design }
+        return HolidayCardDesign.photoCard(id: id)
+    }
+
+    /// The postmark a year-round photo card shows before it is sent: today's, by this phone (the day it would be
+    /// mailed, as the web draws it). Nil for the Christmas photo card: its own mark, as before.
+    var everydayPostmark: CardPhotoMailed? {
+        guard everydayPhotoSpec != nil else { return nil }
+        let now = Date()
+        return CardPhotoMailed(day: MailDates.postmarkDay(now, calendar: .current), year: Calendar.current.component(.year, from: now))
+    }
+
+    /// The year on the studio's postmark.
+    var photoCardYear: Int {
+        everydayPostmark?.year ?? cards?.year ?? 2026
+    }
+
+    /// What the studio and the pill call it: "photo card", by the server's `name` for the year-round one.
+    var photoCardName: String {
+        everydayPhotoSpec?.name ?? "photo card"
     }
 
     /// This card is a photo card.
@@ -40,7 +78,9 @@ extension HolidayCardFlowViewModel {
             caption: front.caption ?? "",
             source: stored.map { .own(fileId: $0.fileId) },
             aspect: aspect,
-            style: front.style
+            style: front.style,
+            strip: cardStrip,
+            mailed: isEverydayPhotoCard ? everydayPostmark : nil
         )
     }
 

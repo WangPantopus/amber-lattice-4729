@@ -136,6 +136,8 @@ final class HolidayCardDoors {
         defaults.set(cards.improved, forKey: Self.improvedKey(account))
         // Only thank-you cards open: their words, kept for the first frame after a relaunch.
         let thanks = cards.onlyThankYou.map { ($0.entry, $0.closesOn.map { "Until \(HolidayCardWords.monthDay($0))" }) }
+            // Only the year-round photo card open (G5.3): its entry, and no last day.
+            ?? cards.onlyEverydayPhoto.map { ($0.entry, nil) }
         showEntry(thanks)
         defaults.set(thanks?.0, forKey: Self.entryKey(account))
         defaults.set(thanks?.1, forKey: Self.untilKey(account))

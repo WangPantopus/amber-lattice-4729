@@ -144,7 +144,7 @@ struct HolidayCardRow: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack(alignment: .center, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(cards.onlyThankYou?.plural.uppercased() ?? "CHRISTMAS CARDS")
+                    Text(cards.onlyPlural?.uppercased() ?? "CHRISTMAS CARDS")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(1.4)
                         .foregroundStyle(MailPaper.wax)
@@ -201,12 +201,12 @@ struct HolidayCardRow: View {
     /// The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and
     /// there is a free card or a stamp to send it with.
     private var leadsWithCreate: Bool {
-        cards.improved && (cards.open || cards.thankYou != nil)
+        cards.improved && cards.open
             && (stamps.balance?.available ?? cards.stamps?.available ?? 0) > 0
     }
 
     private var createTitle: String {
-        cards.onlyThankYou?.entry ?? "Create a Christmas card"
+        cards.onlyThankYou?.entry ?? cards.onlyEverydayPhoto?.entry ?? "Create a Christmas card"
     }
 
     private var booksTitle: String {

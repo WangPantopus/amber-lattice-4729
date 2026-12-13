@@ -404,7 +404,7 @@ final class HolidayCardFlowViewModel {
     }
 
     var design: HolidayCardDesign? {
-        if isPhotoCard, let designId { return HolidayCardDesign.photoCard(id: designId) }
+        if isPhotoCard, let designId { return photoCardDesign(id: designId) }
         return cards?.designs.first { $0.id == designId }
     }
 
@@ -505,7 +505,11 @@ final class HolidayCardFlowViewModel {
             // this card to someone else" from Sent) opens the studio empty, its photo went with that card (4.2).
             if let designId, !response.sendsNow(designId) {
                 self.designId = nil
-                if response.improved, designId == response.photoCard?.design { makesPhotoCard = true }
+                let photoCards = [response.photoCard?.design, response.photoCardEveryday?.photo.design]
+                if response.improved, photoCards.contains(designId) { makesPhotoCard = true }
+            } else if designId == nil, response.improved, response.onlyEverydayPhoto != nil {
+                // Only the year-round photo card can be sent: the way in leads straight to its studio.
+                makesPhotoCard = true
             }
             state = .loaded(response)
             savedSignature = response.signature?.saved

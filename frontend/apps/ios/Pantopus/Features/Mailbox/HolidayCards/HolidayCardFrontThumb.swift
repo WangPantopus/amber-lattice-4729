@@ -21,6 +21,8 @@ struct CardFrontThumbFace: View {
     let thumb: CardFrontThumb
     let year: Int
     var mailedOn: String?
+    /// What the card's read says to print under the photo, verbatim; nil prints "CHRISTMAS, {year}".
+    var strip: String?
     @State private var photo: UIImage?
 
     var body: some View {
@@ -35,7 +37,8 @@ struct CardFrontThumbFace: View {
             grainOpacity: 0.25,
             // A decorated style this build knows (photo styles), else its fallback frame.
             style: CardPhotoStyles.named(thumb.style),
-            small: true
+            small: true,
+            strip: strip
         )
         .equatable()
         .aspectRatio(CardTableShape.aspect, contentMode: .fit)

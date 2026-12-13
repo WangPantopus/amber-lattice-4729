@@ -150,6 +150,8 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         public let front: CardFront?
         /// A thank-you card's own words and envelope (Wave 5); nil for a Christmas card.
         public let thankYou: CardThankYou?
+        /// What the read says to print under the picture, verbatim, whatever the card's kind; nil: as before.
+        public let strip: String?
         /// A photo card's own front for its row (`front_thumb`, the card round's switch on), never covered; nil otherwise.
         public let frontThumb: CardFrontThumb?
         /// Its public link's id while you made it public (`PUT /cards/:id/public`); nil while private.
@@ -171,6 +173,7 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
             mood = try? c.decodeIfPresent(String.self, forKey: .mood)
             front = try? c.decodeIfPresent(CardFront.self, forKey: .front)
             thankYou = CardThankYou.read(decoder)
+            strip = CardThankYou.strip(decoder)
             frontThumb = try? c.decodeIfPresent(CardFrontThumb.self, forKey: .frontThumb)
             publicId = try? c.decodeIfPresent(String.self, forKey: .publicId)
         }
