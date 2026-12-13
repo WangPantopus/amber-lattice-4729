@@ -1428,12 +1428,14 @@ router.post('/coupon/browse', validate(couponBrowseSchema), async (req, res, nex
 // business's checkout (`offer_redemption_id` on its quote and pay routes; services/coupons). Nothing is written here:
 // the coupon is held when that checkout starts and used up when its payment is captured, once, and no Earn row is
 // ever touched. While mail campaigns are off for the caller this answers 410 as before.
-router.post('/coupon/order', validate(couponBrowseSchema), async (req, res, next) => {
+router.post('/coupon/order', async (req, res, next) => {
   try {
     const { isFeatureEnabled } = require('../services/featureFlagService');
+    // Off: 410 whatever was sent, as before.
     if (!(await isFeatureEnabled('business_mail_campaigns', { id: req.user.id, role: req.user.role }))) {
       return res.status(410).json({ error: "Coupon orders aren't available yet." });
     }
+    if (!MAIL_ID.test(String(req.body?.offerId || ''))) return res.status(400).json({ error: 'offerId is required' });
     const coupons = require('../services/coupons/offerRedemptions');
     const deliveries = require('../services/coupons/offerDeliveries');
     const homeIds = await getAccessibleHomeIds(req.user.id);
