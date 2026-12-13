@@ -182,6 +182,24 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         }
     }
 
+    // MARK: - Local Offers (Wave E)
+
+    /// The Home drawer's "Local Offers" shelf, while the server sends one with the first Incoming page
+    /// (`business_mail_campaigns` on for the person, and the household allows offers). Never part of the mail above it.
+    private(set) var localOffers: LocalOffersShelfDTO?
+    /// Tier E3: the Earn summary, only where the server answers it. Nil draws nothing and says nothing.
+    private(set) var earnSummary: MailEarnSummaryDTO?
+    /// The offer open over the Mailbox.
+    var openOffer: LocalOfferOpen?
+    /// The Home whose offer settings sheet is up.
+    var offerSettingsHome: LocalOfferHome?
+    var showsEarnWallet = false
+
+    /// The shelf shows under the Home drawer's Incoming mail only.
+    var showsLocalOffers: Bool {
+        isLive && selectedDrawer == .home && currentTab == .incoming && !showsSent && localOffers?.items.isEmpty == false
+    }
+
     // MARK: - The Mailbox as mail (Mail tab drawings)
 
     /// Your mailbox, your address and the morning round.
@@ -526,8 +544,64 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// A piece tapped in the list. A Christmas card takes the list's other waiting cards with it, for "Open the next
     /// card" (experience plan Part 4).
     public func openMail(_ mailId: String) {
+        // A coupon saved from a local offer opens the offer itself (its QR, its live state), not its filed copy.
+        if let saved = loadedMail.first(where: { $0.id == mailId }), let deliveryId = saved.campaignDeliveryId {
+            openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: saved.item.recipientHomeId, savedMailId: mailId)
+            return
+        }
         HolidayCardWaiting.hand(from: mailId, waiting: waitingCardIds)
         onOpenMail(mailId)
+    }
+
+    // MARK: Local Offers
+
+    func openLocalOffer(_ item: LocalOfferItemDTO) {
+        openOffer = LocalOfferOpen(deliveryId: item.deliveryId, homeId: item.homeId, savedMailId: nil)
+    }
+
+    /// "Manage" on the shelf: the settings of the Home its offers came to.
+    func openOfferSettings() {
+        guard let homeId = localOffers?.homes.first?.homeId ?? localOffers?.items.compactMap(\.homeId).first else { return }
+        offerSettingsHome = LocalOfferHome(id: homeId)
+    }
+
+    /// The offer is gone but its filed copy isn't: back to the Mailbox, then the copy.
+    func openSavedCopy(_ mailId: String) {
+        openOffer = nil
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            self?.onOpenMail(mailId)
+        }
+    }
+
+    /// Reads the shelf again, quietly (an offer was opened, saved or stopped, or the household's settings changed).
+    func reloadLocalOffers() async {
+        guard isLive, selectedDrawer == .home, currentTab == .incoming else { return }
+        guard let response: DrawerItemsResponse = try? await api.request(
+            MailboxV2Endpoints.drawer(MailboxDrawer.home.backendKey, tab: MailboxTab.incoming.rawValue, limit: 1)
+        ) else { return }
+        guard selectedDrawer == .home, currentTab == .incoming else { return }
+        applyShelf(response.localOffersShelf)
+    }
+
+    private func applyShelf(_ shelf: LocalOffersShelfDTO?) {
+        localOffers = shelf
+        // Earn is asked about only where local offers exist; anywhere else nothing is requested or shown.
+        if shelf == nil {
+            earnSummary = nil
+        } else {
+            Task { @MainActor [weak self] in await self?.loadEarnSummary() }
+        }
+    }
+
+    /// 404 unless Earn is open where the person lives: then there is no Earn surface at all.
+    private func loadEarnSummary() async {
+        do {
+            let answer: MailEarnSummaryResponse = try await api.request(MailOffersEndpoints.earnSummary())
+            earnSummary = answer.earn
+        } catch {
+            if case .notFound = error as? APIError { earnSummary = nil }
+        }
     }
 
     /// The cards in the list that can be opened now: delivered, not opened, and not sealed (a seal that has lifted
@@ -787,6 +861,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         archivedPieces = []
         vaultFailure = nil
         clearVaultSearch()
+        localOffers = nil
         if sampleProvider != nil {
             rebuildFromSample()
         } else {
@@ -833,6 +908,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
             loadedMail.append(contentsOf: response.mail)
             offset = loadedMail.count
             hasMore = response.mail.count >= pageSize
+            if replacing, drawer == .home, tab == .incoming { applyShelf(response.localOffersShelf) }
             applyLiveState(drawer: drawer, tab: tab)
             if replacing { presentWelcomeIfNeeded() }
         } catch {

@@ -178,6 +178,23 @@ public struct DrawerItemsResponse: Decodable, Sendable, Hashable {
     public let mail: [DrawerMail]
     public let total: Int
     public let drawer: String
+    /// Wave E: the Home drawer's "Local Offers" shelf, on the first Incoming page while `business_mail_campaigns`
+    /// is on for the person and the household allows offers; absent otherwise. Never part of `mail` or `total`.
+    public let localOffersShelf: LocalOffersShelfDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case mail, total, drawer
+        case localOffersShelf = "local_offers_shelf"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mail = try c.decode([DrawerMail].self, forKey: .mail)
+        total = try c.decode(Int.self, forKey: .total)
+        drawer = try c.decode(String.self, forKey: .drawer)
+        // A shelf this build can't read never costs the person their mail.
+        localOffersShelf = try? c.decodeIfPresent(LocalOffersShelfDTO.self, forKey: .localOffersShelf)
+    }
 
     public struct DrawerMail: Decodable, Sendable, Hashable, Identifiable {
         public let item: MailItem
@@ -187,6 +204,8 @@ public struct DrawerItemsResponse: Decodable, Sendable, Hashable {
         public let package: JSONValue?
         /// `Mail.due_date`: the calendar day a bill or notice is due ("2026-10-20").
         public let dueDate: String?
+        /// Wave E: the local offer a saved coupon came from (`Mail.campaign_delivery_id`); nil for every other piece.
+        public let campaignDeliveryId: String?
 
         public var id: String {
             item.id
@@ -195,6 +214,7 @@ public struct DrawerItemsResponse: Decodable, Sendable, Hashable {
         public init(from decoder: any Decoder) throws {
             item = try MailItem(from: decoder)
             let c = try decoder.container(keyedBy: Keys.self)
+            campaignDeliveryId = try? c.decodeIfPresent(String.self, forKey: .campaignDeliveryId)
             sender = try c.decodeIfPresent(SenderRef.self, forKey: .sender)
             senderDisplay = try c.decode(String.self, forKey: .senderDisplay)
             senderTrust = try c.decode(String.self, forKey: .senderTrust)
@@ -208,6 +228,7 @@ public struct DrawerItemsResponse: Decodable, Sendable, Hashable {
             case senderTrust = "sender_trust"
             case package
             case dueDate = "due_date"
+            case campaignDeliveryId = "campaign_delivery_id"
         }
 
         public struct SenderRef: Decodable, Sendable, Hashable {

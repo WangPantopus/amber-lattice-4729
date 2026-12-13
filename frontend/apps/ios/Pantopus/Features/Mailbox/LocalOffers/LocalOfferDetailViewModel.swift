@@ -1,0 +1,388 @@
+//
+//  LocalOfferDetailViewModel.swift
+//  Pantopus
+//
+//  One local offer, opened (Wave E, Surface 2). Opening it starts a read the
+//  server times: `read/start`, a heartbeat once four seconds of real
+//  foreground time have passed, and `read/close` with the foreground time
+//  once eight have (or when the person leaves sooner). Only time with this
+//  screen on top and the app active counts here, and the server clamps it to
+//  its own clock; the app never decides that a read "counted".
+//
+//  Clip / Save to Vault, the in-store QR (asked for again before it runs out,
+//  and re-read while it shows so the screen flips when staff redeem it), and
+//  stopping a business are each one call; every state shown is the server's.
+//
+
+import Foundation
+import Observation
+import UIKit
+
+public extension Notification.Name {
+    /// Posted when the Local Offers shelf should be read again (an offer was opened, saved, stopped or settings changed).
+    static let localOffersChanged = Notification.Name("localOffersChanged")
+}
+
+@Observable
+@MainActor
+final class LocalOfferDetailViewModel {
+    enum State: Equatable {
+        case loading
+        case loaded(LocalOfferDTO)
+        /// The offer was withdrawn, stopped, or the switch is off: nothing to show but a way back.
+        case gone
+        case error(message: String)
+    }
+
+    /// The timed read as the Earn ring shows it (tier E3 only; nothing of it is drawn anywhere else).
+    enum ReadOutcome: Equatable {
+        case reading
+        /// The server verified the read and reserved the home's reward.
+        case earned(cents: Int, underReview: Bool)
+        /// Read, but nothing to pay (the home already had it, the budget ran out, too short).
+        case none
+    }
+
+    private(set) var state: State = .loading
+    /// Paid reads are on for this reader and this home hasn't had this campaign's read: the ring shows.
+    private(set) var earnEligible = false
+    private(set) var earnRewardCents = 0
+    /// 0 to 1 of the foreground time a read needs.
+    private(set) var readProgress: Double = 0
+    private(set) var readOutcome: ReadOutcome = .reading
+
+    private(set) var qr: OfferQRResponse?
+    private(set) var isLoadingQR = false
+    var showsQR = false
+    private(set) var isClipping = false
+    private(set) var isStopping = false
+    /// Set once the business is stopped or the piece dismissed: the screen closes.
+    private(set) var closed = false
+    var toast: ToastMessage?
+    /// The checkout to present ("Order with 25% off").
+    var checkout: OfferCheckoutRequest?
+
+    let deliveryId: String
+    /// The Home the offer came to, for "Household offer settings"; nil for a note to the person.
+    let homeId: String?
+    private let api: APIClient
+
+    // The read session; the nonce is kept in memory only.
+    private var sessionId: String?
+    private var sessionNonce: String?
+    private var heartbeatAfterMs = 4000
+    private var verifiedAfterMs = 8000
+    private var activeMs: Double = 0
+    private var heartbeatCounted = false
+    private var nextHeartbeatAtMs: Double = 4000
+    private var readClosed = false
+    private var isForeground = false
+    private var ticker: Task<Void, Never>?
+    private var qrLoop: Task<Void, Never>?
+
+    init(deliveryId: String, homeId: String?, api: APIClient = .shared) {
+        self.deliveryId = deliveryId
+        self.homeId = homeId
+        self.api = api
+    }
+
+    var offer: LocalOfferDTO? {
+        if case let .loaded(offer) = state { return offer }
+        return nil
+    }
+
+    // MARK: - Opening
+
+    func load() async {
+        guard sessionId == nil else {
+            await reread()
+            return
+        }
+        if offer == nil { state = .loading }
+        do {
+            let start: OfferReadStartResponse = try await api.request(
+                MailOffersEndpoints.readStart(deliveryId: deliveryId, deviceId: UIDevice.current.identifierForVendor?.uuidString)
+            )
+            sessionId = start.sessionId
+            sessionNonce = start.sessionNonce
+            heartbeatAfterMs = start.heartbeatAfterMs
+            verifiedAfterMs = start.verifiedAfterMs
+            nextHeartbeatAtMs = Double(start.heartbeatAfterMs)
+            earnEligible = start.earnEligible && start.earnRewardCents > 0
+            earnRewardCents = start.earnRewardCents
+            state = .loaded(start.offer)
+            // Opening it marks it opened: the shelf's pill follows.
+            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+            startTicker()
+        } catch {
+            await openWithoutRead(after: error)
+        }
+    }
+
+    /// An offer that can't be read any more (expired, or already used) still shows what it was.
+    private func openWithoutRead(after error: any Error) async {
+        if case .notFound = error as? APIError {
+            state = .gone
+            return
+        }
+        do {
+            let response: LocalOfferResponse = try await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
+            readClosed = true
+            state = .loaded(response.offer)
+        } catch let second {
+            if case .notFound = second as? APIError {
+                state = .gone
+            } else {
+                state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load this offer.")
+            }
+        }
+    }
+
+    /// The offer as it is now (after a checkout, a scan at the counter, coming back to the app).
+    func reread() async {
+        guard let response: LocalOfferResponse = try? await api.request(MailOffersEndpoints.offer(deliveryId: deliveryId))
+        else { return }
+        let before = offer
+        state = .loaded(response.offer)
+        if response.offer.isRedeemed, before?.isRedeemed == false {
+            showsQR = false
+            stopQRLoop()
+            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+        }
+    }
+
+    // MARK: - The timed read
+
+    /// The screen is on top and the app is active (or not): only then does reading time count.
+    func setForeground(_ foreground: Bool) {
+        isForeground = foreground
+    }
+
+    private func startTicker() {
+        ticker?.cancel()
+        ticker = Task { [weak self] in
+            var last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { return }
+                let now = Date()
+                let elapsed = now.timeIntervalSince(last) * 1000
+                last = now
+                // A long gap means the app slept: none of it was reading.
+                if isForeground, elapsed < 1500 { await tick(elapsed) }
+                if readClosed { return }
+            }
+        }
+    }
+
+    private func tick(_ elapsedMs: Double) async {
+        activeMs += elapsedMs
+        readProgress = min(1, activeMs / Double(max(verifiedAfterMs, 1)))
+        if activeMs >= nextHeartbeatAtMs { await heartbeat() }
+        // A little past the mark, so the server's own clock has passed it too.
+        if heartbeatCounted, activeMs >= Double(verifiedAfterMs) + 400 { await closeRead() }
+    }
+
+    private func heartbeat() async {
+        guard let sessionId, let sessionNonce else { return }
+        nextHeartbeatAtMs = activeMs + 4000
+        guard let beat: OfferReadHeartbeatResponse = try? await api.request(
+            MailOffersEndpoints.readHeartbeat(deliveryId: deliveryId, sessionId: sessionId, nonce: sessionNonce)
+        ) else {
+            nextHeartbeatAtMs = activeMs + 1500
+            return
+        }
+        if beat.counted {
+            heartbeatCounted = true
+        } else {
+            nextHeartbeatAtMs = activeMs + Double(beat.retryAfterMs ?? 1000)
+        }
+    }
+
+    /// Ends the read with the foreground time so far. Called once: at the mark, or when the person leaves sooner.
+    func closeRead() async {
+        guard !readClosed, let sessionId, let sessionNonce else { return }
+        readClosed = true
+        let endpoint = MailOffersEndpoints.readClose(
+            deliveryId: deliveryId,
+            sessionId: sessionId,
+            nonce: sessionNonce,
+            activeTimeMs: Int(activeMs.rounded())
+        )
+        // In a task of its own: this is usually called from the ticker, and stopping the ticker must not cancel
+        // the call that ends the read.
+        let api = api
+        let result = await Task { try? await api.request(endpoint, as: OfferReadCloseResponse.self) }.value
+        ticker?.cancel()
+        if let earn = result?.earn, result?.verified == true, earn.amountCents > 0 {
+            readOutcome = .earned(cents: earn.amountCents, underReview: earn.status == "under_review")
+        } else {
+            readOutcome = .none
+        }
+    }
+
+    /// The screen went away: the read ends with what it had, and the QR stops refreshing.
+    func leave() {
+        isForeground = false
+        stopQRLoop()
+        Task { await closeRead() }
+    }
+
+    // MARK: - Clip and Save to Vault
+
+    var isClipped: Bool {
+        offer?.redemption != nil
+    }
+
+    var isInVault: Bool {
+        offer?.vaultMailId != nil
+    }
+
+    /// Clips the coupon for the home; `saveToVault` also files it in the Vault's "Local Offers" folder.
+    @discardableResult
+    func clip(saveToVault: Bool, announce: String? = nil) async -> LocalOfferRedemptionDTO? {
+        guard !isClipping else { return offer?.redemption }
+        isClipping = true
+        defer { isClipping = false }
+        do {
+            let clipped: OfferClipResponse = try await api.request(
+                MailOffersEndpoints.clip(deliveryId: deliveryId, saveToVault: saveToVault)
+            )
+            state = .loaded(clipped.offer)
+            if saveToVault {
+                if clipped.vaultMailId ?? clipped.offer.vaultMailId != nil {
+                    toast = ToastMessage(text: announce ?? "Saved to your Vault, in Local Offers.", kind: .success)
+                    NotificationCenter.default.post(name: .mailboxMailChanged, object: nil)
+                } else {
+                    toast = ToastMessage(text: "Clipped, but it couldn't be filed in the Vault. Try again.", kind: .error)
+                }
+            }
+            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+            return clipped.redemption
+        } catch {
+            toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't save this coupon."), kind: .error)
+            await reread()
+            return nil
+        }
+    }
+
+    /// "Share with household": a Home's saved coupon is in the Home's shared Vault, where everyone at home finds it.
+    func shareWithHousehold() async {
+        await clip(saveToVault: true, announce: "Shared: everyone at home can find it in the Home Vault, in Local Offers.")
+    }
+
+    // MARK: - Order on Pantopus
+
+    /// "Order with 25% off": the coupon is clipped if it wasn't, then the checkout opens with it attached.
+    func order() async {
+        guard let offer else { return }
+        var redemption = offer.redemption
+        if redemption == nil { redemption = await clip(saveToVault: false) }
+        guard let redemption else { return }
+        checkout = OfferCheckoutRequest(
+            deliveryId: deliveryId,
+            redemptionId: redemption.id,
+            business: offer.business,
+            discountLabel: offer.creative.discountLabel,
+            minPurchaseCents: offer.creative.minPurchaseCents
+        )
+    }
+
+}
+
+// MARK: - The in-store QR
+
+extension LocalOfferDetailViewModel {
+    func toggleQR() async {
+        if showsQR {
+            showsQR = false
+            stopQRLoop()
+            return
+        }
+        guard await loadQR() else { return }
+        showsQR = true
+        startQRLoop()
+    }
+
+    private func loadQR() async -> Bool {
+        isLoadingQR = true
+        defer { isLoadingQR = false }
+        do {
+            let answer: OfferQRResponse = try await api.request(MailOffersEndpoints.qr(deliveryId: deliveryId))
+            qr = answer
+            // Asking for the QR clips the coupon when nobody had.
+            if offer?.redemption == nil { await reread() }
+            return true
+        } catch {
+            toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't load the QR. Try again."), kind: .error)
+            await reread()
+            return false
+        }
+    }
+
+    /// While the QR shows: a fresh one before it runs out, and the offer re-read so the screen flips to
+    /// "Redeemed" when staff scan it.
+    private func startQRLoop() {
+        stopQRLoop()
+        qrLoop = Task { [weak self] in
+            var sinceRefresh: Double = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled, showsQR else { return }
+                guard isForeground else { continue }
+                sinceRefresh += 3
+                await reread()
+                if offer?.isRedeemed == true { return }
+                if sinceRefresh >= Double(qr?.refreshAfterSeconds ?? 240) {
+                    sinceRefresh = 0
+                    _ = await loadQR()
+                }
+            }
+        }
+    }
+
+    private func stopQRLoop() {
+        qrLoop?.cancel()
+        qrLoop = nil
+    }
+
+    // MARK: - Stop offers from this business
+
+    /// One tap: no more offers from this business for the household, and its unopened pieces leave at once.
+    func stopBusiness() async {
+        guard !isStopping else { return }
+        isStopping = true
+        defer { isStopping = false }
+        do {
+            _ = try await api.request(
+                MailOffersEndpoints.dismiss(deliveryId: deliveryId, stopBusiness: true),
+                as: OfferDismissResponse.self
+            )
+            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+            closed = true
+        } catch {
+            toast = ToastMessage(text: Self.sentence(for: error, fallback: "Couldn't stop these offers. Try again."), kind: .error)
+        }
+    }
+
+    /// The server's sentence for a refusal, when it gave one a person can read.
+    static func sentence(for error: any Error, fallback: String) -> String {
+        if let text = CouponErrorBody.from(error)?.error, !text.isEmpty, !APIError.isMachineCode(text) {
+            return text
+        }
+        return (error as? APIError)?.errorDescription ?? fallback
+    }
+}
+
+/// What "Order with 25% off" hands the checkout.
+struct OfferCheckoutRequest: Identifiable, Hashable {
+    let deliveryId: String
+    let redemptionId: String
+    let business: LocalOfferBusinessDTO
+    let discountLabel: String?
+    let minPurchaseCents: Int
+
+    var id: String {
+        redemptionId
+    }
+}
