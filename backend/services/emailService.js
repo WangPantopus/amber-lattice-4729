@@ -349,7 +349,9 @@ function cardWaitingEmailContent({
   // The card's own front is in the picture: "this" card.
   const front = Boolean(shown?.caption);
   // What to call it: a thank-you card says so (its design is one of the thank-you pictures; services/holidayCards).
-  const noun = /^thank-you-\d{2}$/.test(String(design || '')) ? 'thank-you card' : 'Christmas card';
+  // The year-round photo card (holidayCards.EVERYDAY_PHOTO_CARD) is a "photo card".
+  const noun = /^thank-you-\d{2}$/.test(String(design || '')) ? 'thank-you card'
+    : String(design || '') === 'photo-card' ? 'photo card' : 'Christmas card';
   const card = front ? `this ${noun}` : `a ${noun}`;
   const first = unsealedReminder
     ? `${senderName}’s ${noun} is ready to open!`
