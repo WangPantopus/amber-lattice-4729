@@ -134,6 +134,8 @@ import app.pantopus.android.ui.screens.businesses.invoices.BusinessInvoicesScree
 import app.pantopus.android.ui.screens.businesses.legal.BusinessLegalScreen
 import app.pantopus.android.ui.screens.businesses.locations.BUSINESS_LOCATIONS_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.locations.BusinessLocationsScreen
+import app.pantopus.android.ui.screens.businesses.mail_offers.CampaignDashboardScreen
+import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
 import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
@@ -8635,7 +8637,39 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onShareMoment = { id -> navController.navigate(MomentsRoutes.composeAsBusiness(id)) },
                         onOpenCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId)) },
                         onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
+                        onOpenMailOffers = { name -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name)) },
                     )
+                }
+                // Wave E: a business's mail campaigns (nothing leads here while `business_mail_campaigns` is off).
+                composable(route = MailOffersRoutes.BUSINESS_MAIL_OFFERS, arguments = MailOffersRoutes.businessMailOffersArguments) {
+                    val businessId = it.arguments?.getString(MailOffersRoutes.BUSINESS_ID_KEY).orEmpty()
+                    val businessName = it.arguments?.getString(MailOffersRoutes.BUSINESS_NAME_KEY).orEmpty()
+                    BusinessAccessGate(
+                        title = "Mail & Offers",
+                        refusal = "You don't have permission to see this business's mail campaigns.",
+                        allows = { access -> access.allows("ads.view") },
+                        onBack = { navController.popBackStack() },
+                    ) { access ->
+                        MailOffersScreen(
+                            businessName = businessName,
+                            canManage = access.allows("ads.manage"),
+                            onBack = { navController.popBackStack() },
+                            onOpenCampaign = {
+                                    campaignId ->
+                                navController.navigate(MailOffersRoutes.businessCampaign(businessId, campaignId))
+                            },
+                        )
+                    }
+                }
+                composable(route = MailOffersRoutes.BUSINESS_CAMPAIGN, arguments = MailOffersRoutes.businessCampaignArguments) {
+                    BusinessAccessGate(
+                        title = "Campaign",
+                        refusal = "You don't have permission to see this business's mail campaigns.",
+                        allows = { access -> access.allows("ads.view") },
+                        onBack = { navController.popBackStack() },
+                    ) { access ->
+                        CampaignDashboardScreen(canManage = access.allows("ads.manage"), onBack = { navController.popBackStack() })
+                    }
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_TEAM,
