@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
 import app.pantopus.android.data.businesses.confirmRefusal
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.data.reviews.REVIEW_ALREADY_REVIEWED
@@ -63,9 +64,17 @@ class InvoiceDetailViewModel
         private val money: MoneyRepository? = null,
         /** Growth G2.3: what the payer can review at the business once the invoice is paid. */
         private val reviews: ReviewsRepository? = null,
+        /** Wave E: lets go of a mail coupon when the payer backs out of the card sheet. */
+        private val offers: MailOffersRepository? = null,
     ) : ViewModel() {
         companion object {
             const val INVOICE_ID_KEY = "invoiceId"
+
+            /** Wave E: a clipped mail coupon's redemption id, when "Order with N% off" opened this invoice. */
+            const val COUPON_KEY = "coupon"
+
+            /** The offer ([COUPON_KEY]'s delivery) the coupon came from. */
+            const val COUPON_OFFER_KEY = "couponOffer"
             private const val HTTP_BAD_REQUEST = 400
             private const val HTTP_CONFLICT = 409
             private const val MAX_STARS = 5
@@ -73,6 +82,10 @@ class InvoiceDetailViewModel
         }
 
         private val invoiceId: String = savedStateHandle.get<String>(INVOICE_ID_KEY).orEmpty()
+
+        /** The mail coupon to take off this payment; null (always, outside Wave E) leaves every request as it was. */
+        private var couponId: String? = savedStateHandle.get<String>(COUPON_KEY)?.takeIf { it.isNotBlank() }
+        private val couponOfferId: String? = savedStateHandle.get<String>(COUPON_OFFER_KEY)?.takeIf { it.isNotBlank() }
 
         private val _state = MutableStateFlow<ContentDetailUiState>(ContentDetailUiState.Loading)
         val state: StateFlow<ContentDetailUiState> = _state.asStateFlow()
@@ -186,7 +199,7 @@ class InvoiceDetailViewModel
             _tip.value = current.copy(quoting = true, error = null)
             customQuote =
                 viewModelScope.launch {
-                    val result = invoicesRepository.quoteInvoice(invoiceId, cents)
+                    val result = invoicesRepository.quoteInvoice(invoiceId, cents, couponId)
                     val latest = _tip.value ?: return@launch
                     _tip.value =
                         when (result) {
@@ -216,7 +229,7 @@ class InvoiceDetailViewModel
             val expectedTotal = chosen?.second ?: quote?.totalCents
             _paymentStatus.value = InvoicePaymentStatus.Paying
             viewModelScope.launch {
-                when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal)) {
+                when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal, couponId)) {
                     is NetworkResult.Success ->
                         _events.emit(
                             InvoiceDetailEvent.PresentCheckout(
@@ -295,7 +308,12 @@ class InvoiceDetailViewModel
                         money?.refreshToPayCount()
                     }
                 }
-                CheckoutOutcome.Canceled -> _paymentStatus.value = InvoicePaymentStatus.Canceled
+                CheckoutOutcome.Canceled -> {
+                    _paymentStatus.value = InvoicePaymentStatus.Canceled
+                    // The payer backed out: the coupon the payment held is free again at once, not in ten minutes.
+                    val offer = couponOfferId
+                    if (couponId != null && offer != null) viewModelScope.launch { offers?.release(offer) }
+                }
                 is CheckoutOutcome.Declined ->
                     _paymentStatus.value =
                         InvoicePaymentStatus.Declined(outcome.message ?: "Your card was declined.")
@@ -404,8 +422,8 @@ class InvoiceDetailViewModel
                 when (val result = invoicesRepository.invoice(invoiceId)) {
                     is NetworkResult.Success -> {
                         invoice = result.data.invoice
-                        quote = result.data.pay
-                        val pay = result.data.pay
+                        val pay = couponQuote(result.data.invoice) ?: result.data.pay
+                        quote = pay
                         _tip.value =
                             if (pay != null && pay.tipsOn && Projection.isPayable(result.data.invoice.status)) {
                                 // A re-read keeps the payer's choice while the server's choices are the same.
@@ -421,6 +439,24 @@ class InvoiceDetailViewModel
                             ContentDetailUiState.Error(
                                 result.error.displayMessage("Couldn't load this invoice."),
                             )
+                }
+            }
+        }
+
+        /**
+         * Wave E: the server's quote with the mail coupon taken off (a `coupon` line, the net total and tip choices
+         * worked out from it), for an invoice that can still be paid. A coupon the server won't take here (a minimum
+         * not met, another business's) is said once and dropped, and the invoice is as it would be without one.
+         */
+        private suspend fun couponQuote(current: BusinessInvoiceDto): InvoicePayQuoteDto? {
+            val coupon = couponId ?: return null
+            if (!Projection.isPayable(current.status)) return null
+            return when (val priced = invoicesRepository.quoteInvoice(invoiceId, 0, coupon)) {
+                is NetworkResult.Success -> priced.data.pay
+                is NetworkResult.Failure -> {
+                    couponId = null
+                    _notice.tryEmit(priced.error.moneyMessage("That coupon can't be used on this invoice."))
+                    null
                 }
             }
         }
@@ -708,7 +744,7 @@ class InvoiceDetailViewModel
             }
 
             /** A quote with a tax line, a tip offered or a tip paid draws its own lines; otherwise the table is as before. */
-            private fun InvoicePayQuoteDto.hasQuotedLines(): Boolean = tipsOn || taxCents > 0 || tipCents > 0
+            private fun InvoicePayQuoteDto.hasQuotedLines(): Boolean = tipsOn || taxCents > 0 || tipCents > 0 || coupon != null
 
             /** The line table with the server's quote lines (subtotal, tax, the chosen tip) and its total. */
             private fun quotedLineItems(

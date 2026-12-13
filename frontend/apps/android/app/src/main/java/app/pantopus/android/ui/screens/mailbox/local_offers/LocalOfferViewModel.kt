@@ -1,0 +1,442 @@
+@file:Suppress("PackageNaming", "MagicNumber")
+
+package app.pantopus.android.ui.screens.mailbox.local_offers
+
+import android.os.SystemClock
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
+import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
+import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.mailoffers.MailOffersRepository
+import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** The corner mark of a paid read (tier E3). Null everywhere else: nothing about reading is ever shown. */
+sealed interface OfferReadMark {
+    /** [progress] 0 to 1 of the foreground time a read takes. */
+    data class Reading(
+        val progress: Float,
+    ) : OfferReadMark
+
+    /** "+10¢ earned" */
+    data class Earned(
+        val text: String,
+    ) : OfferReadMark
+}
+
+/** Which button is working. */
+enum class OfferAction { Save, Order, Qr, Stop }
+
+data class LocalOfferContent(
+    val offer: LocalOfferDto,
+    /** The Home the offer came to (from the shelf); null for a note addressed to the person. */
+    val homeId: String?,
+    val readMark: OfferReadMark? = null,
+    /** The in-store QR, while it is showing. */
+    val qr: OfferQrDto? = null,
+    val working: OfferAction? = null,
+    /** A calm line under the buttons: "Saved to your Vault, in Local Offers." */
+    val note: String? = null,
+)
+
+sealed interface LocalOfferUiState {
+    data object Loading : LocalOfferUiState
+
+    data class Loaded(
+        val content: LocalOfferContent,
+    ) : LocalOfferUiState
+
+    /** [gone]: the piece is no longer the person's to open (taken off, stopped, or the switch went off). */
+    data class Error(
+        val message: String,
+        val gone: Boolean,
+    ) : LocalOfferUiState
+}
+
+sealed interface LocalOfferEvent {
+    /** The invoice checkout, with the home's coupon attached. */
+    data class OpenInvoice(
+        val invoiceId: String,
+        val redemptionId: String,
+        val deliveryId: String,
+    ) : LocalOfferEvent
+
+    data class OpenBusiness(
+        val businessId: String,
+    ) : LocalOfferEvent
+
+    data class Toast(
+        val text: String,
+        val isError: Boolean = false,
+    ) : LocalOfferEvent
+
+    /** Offers from the business were stopped: the page closes. */
+    data class Stopped(
+        val text: String,
+    ) : LocalOfferEvent
+}
+
+/**
+ * Wave E: one Local Offer, opened from the Home drawer's shelf (`/api/mailbox/v2/offers/:deliveryId`).
+ *
+ * Opening starts a server-timed read. Only time the page is really in the foreground counts ([onForeground] /
+ * [onBackground], from the screen's lifecycle): a heartbeat once four seconds of it have passed, and the close once
+ * eight have. The server decides whether the read counts; the page says nothing about it unless paid reads are on for
+ * the reader (`earn_eligible`), where a small ring fills and then reads "+10¢ earned".
+ */
+@HiltViewModel
+@Suppress("TooManyFunctions")
+class LocalOfferViewModel
+    @Inject
+    constructor(
+        savedStateHandle: SavedStateHandle,
+        private val offers: MailOffersRepository,
+        private val invoices: BusinessInvoicesRepository,
+    ) : ViewModel() {
+        private val deliveryId: String = savedStateHandle.get<String>(DELIVERY_ID_KEY).orEmpty()
+        private val homeId: String? = savedStateHandle.get<String>(HOME_ID_KEY)?.takeIf { it.isNotBlank() }
+
+        private val _state = MutableStateFlow<LocalOfferUiState>(LocalOfferUiState.Loading)
+        val state: StateFlow<LocalOfferUiState> = _state.asStateFlow()
+
+        private val _events = MutableSharedFlow<LocalOfferEvent>(extraBufferCapacity = 4)
+        val events: SharedFlow<LocalOfferEvent> = _events.asSharedFlow()
+
+        // The timed read. The nonce lives here only, never on disk.
+        private var session: OfferReadStartDto? = null
+        private var readSettled = false
+        private var heartbeatCounted = false
+        private var activeMs = 0L
+        private var foregroundSince: Long? = null
+        private var inForeground = false
+        private var readJob: Job? = null
+        private var qrJob: Job? = null
+        private var loaded = false
+
+        fun load() {
+            if (loaded) return
+            loaded = true
+            start()
+        }
+
+        fun retry() = start()
+
+        private fun start() {
+            _state.value = LocalOfferUiState.Loading
+            viewModelScope.launch {
+                when (val result = offers.startRead(deliveryId)) {
+                    is NetworkResult.Success -> {
+                        session = result.data
+                        readSettled = false
+                        heartbeatCounted = false
+                        activeMs = 0
+                        foregroundSince = if (inForeground) SystemClock.elapsedRealtime() else null
+                        val mark = if (result.data.earnEligible) OfferReadMark.Reading(0f) else null
+                        _state.value = LocalOfferUiState.Loaded(LocalOfferContent(result.data.offer, homeId, readMark = mark))
+                        runRead()
+                    }
+                    // An offer that ended can still be looked at (its ticket reads Expired); it just can't be read for credit.
+                    is NetworkResult.Failure -> if (result.error.code == HTTP_GONE) showWithoutRead() else showFailure(result.error)
+                }
+            }
+        }
+
+        private suspend fun showWithoutRead() {
+            when (val result = offers.offer(deliveryId)) {
+                is NetworkResult.Success -> _state.value = LocalOfferUiState.Loaded(LocalOfferContent(result.data, homeId))
+                is NetworkResult.Failure -> showFailure(result.error)
+            }
+        }
+
+        private fun showFailure(error: NetworkError) {
+            val gone = error is NetworkError.NotFound
+            _state.value =
+                LocalOfferUiState.Error(
+                    message = if (gone) "This offer isn't in your mailbox any more." else error.moneyMessage("Couldn't open this offer."),
+                    gone = gone,
+                )
+        }
+
+        // ---- foreground time ----
+
+        /** The page is on screen with the app in front. */
+        fun onForeground() {
+            if (inForeground) return
+            inForeground = true
+            if (session != null && !readSettled) {
+                foregroundSince = SystemClock.elapsedRealtime()
+                runRead()
+            }
+            // Back from the checkout or from another app: the coupon may have been used meanwhile.
+            if (_state.value is LocalOfferUiState.Loaded) viewModelScope.launch { refreshOffer() }
+            if (content()?.qr != null) watchQr()
+        }
+
+        /** The page left the screen, or the app went behind another: the time stops counting. */
+        fun onBackground() {
+            if (!inForeground) return
+            inForeground = false
+            bankForegroundTime()
+            readJob?.cancel()
+            qrJob?.cancel()
+        }
+
+        private fun bankForegroundTime() {
+            foregroundSince?.let { activeMs += SystemClock.elapsedRealtime() - it }
+            foregroundSince = null
+        }
+
+        private fun activeNow(): Long = activeMs + (foregroundSince?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+
+        private fun runRead() {
+            val open = session ?: return
+            if (readSettled || !inForeground) return
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    while (isActive && !readSettled) {
+                        val active = activeNow()
+                        updateMark(active, open)
+                        when {
+                            !heartbeatCounted && active >= open.heartbeatAfterMs -> beat(open)
+                            heartbeatCounted && active >= open.verifiedAfterMs + CLOSE_MARGIN_MS -> closeRead(open, active)
+                            else -> delay(TICK_MS)
+                        }
+                    }
+                }
+        }
+
+        private fun updateMark(
+            active: Long,
+            open: OfferReadStartDto,
+        ) {
+            if (!open.earnEligible) return
+            updateContent {
+                if (it.readMark is OfferReadMark.Reading) {
+                    it.copy(readMark = OfferReadMark.Reading((active.toFloat() / open.verifiedAfterMs).coerceIn(0f, 1f)))
+                } else {
+                    it
+                }
+            }
+        }
+
+        private suspend fun beat(open: OfferReadStartDto) {
+            when (val result = offers.heartbeatRead(deliveryId, open.sessionId, open.sessionNonce)) {
+                is NetworkResult.Success ->
+                    if (result.data.counted) heartbeatCounted = true else delay(result.data.retryAfterMs ?: RETRY_MS)
+                // A session the server no longer knows can't be verified: stop quietly.
+                is NetworkResult.Failure -> if (result.error.code in SESSION_OVER) settleQuietly() else delay(RETRY_MS)
+            }
+        }
+
+        private suspend fun closeRead(
+            open: OfferReadStartDto,
+            active: Long,
+        ) {
+            readSettled = true
+            val closed = (offers.closeRead(deliveryId, open.sessionId, open.sessionNonce, active) as? NetworkResult.Success)?.data
+            val earned = closed?.earn?.takeIf { closed.verified && it.amountCents > 0 }
+            updateContent {
+                // The reward shows only where the server says one was reserved for this home; otherwise the ring just goes.
+                it.copy(readMark = earned?.let { reward -> OfferReadMark.Earned("+${centsText(reward.amountCents)} earned") })
+            }
+        }
+
+        private fun settleQuietly() {
+            readSettled = true
+            updateContent { it.copy(readMark = null) }
+        }
+
+        // ---- the coupon ----
+
+        /** "Save to Vault": clips the home's coupon and files it in the Vault's Local Offers folder. */
+        fun saveToVault() {
+            act(OfferAction.Save) {
+                when (val result = offers.clip(deliveryId, saveToVault = true)) {
+                    is NetworkResult.Success ->
+                        updateContent { it.copy(offer = result.data.offer, note = "Saved to your Vault, in Local Offers.") }
+                    is NetworkResult.Failure -> refuse(result.error, "Couldn't save this coupon. Please try again.")
+                }
+            }
+        }
+
+        /**
+         * "Order with N% off": the home's coupon (clipped now if nobody has) goes with the person's open invoice from
+         * this business, where the checkout shows the discount line. With no invoice to pay, the coupon stays clipped
+         * and the business's page opens.
+         */
+        fun order() {
+            val offer = content()?.offer ?: return
+            act(OfferAction.Order) {
+                val redemptionId =
+                    offer.redemption?.id
+                        ?: when (val clipped = offers.clip(deliveryId, saveToVault = false)) {
+                            is NetworkResult.Success -> {
+                                updateContent { it.copy(offer = clipped.data.offer) }
+                                clipped.data.redemption.id
+                            }
+                            is NetworkResult.Failure ->
+                                return@act refuse(clipped.error, "Couldn't get this coupon ready. Please try again.")
+                        }
+                val owed = (invoices.receivedInvoices(pageSize = INVOICE_PAGE, state = "owed") as? NetworkResult.Success)?.data?.invoices
+                val invoice = owed.orEmpty().firstOrNull { it.businessUserId == offer.business.id && it.status in PAYABLE }
+                if (invoice != null) {
+                    _events.emit(LocalOfferEvent.OpenInvoice(invoice.id, redemptionId, deliveryId))
+                } else {
+                    updateContent {
+                        it.copy(note = "Your coupon is ready. It comes off when you pay ${offer.business.name} on Pantopus.")
+                    }
+                    _events.emit(LocalOfferEvent.OpenBusiness(offer.business.id))
+                }
+            }
+        }
+
+        /** "Show QR": the five-minute code, asked again before it runs out, while the page watches for the scan. */
+        fun showQr() {
+            act(OfferAction.Qr) {
+                when (val result = offers.qr(deliveryId)) {
+                    is NetworkResult.Success -> {
+                        updateContent { it.copy(qr = result.data) }
+                        refreshOffer()
+                        watchQr()
+                    }
+                    is NetworkResult.Failure -> {
+                        if (result.error.serverCode == "ALREADY_REDEEMED") refreshOffer()
+                        refuse(result.error, "Couldn't show the code. Please try again.")
+                    }
+                }
+            }
+        }
+
+        fun hideQr() {
+            qrJob?.cancel()
+            updateContent { it.copy(qr = null) }
+        }
+
+        /** While the QR shows: the page flips to Redeemed when staff scan it, and the code is renewed before it expires. */
+        private fun watchQr() {
+            qrJob?.cancel()
+            if (!inForeground) return
+            qrJob =
+                viewModelScope.launch {
+                    var sinceRenewal = 0L
+                    while (isActive) {
+                        delay(QR_POLL_MS)
+                        sinceRenewal += QR_POLL_MS
+                        val showing = content()?.qr ?: return@launch
+                        refreshOffer()
+                        if (content()?.offer?.isRedeemed == true) {
+                            updateContent { it.copy(qr = null) }
+                            offers.noteShelfChanged()
+                            return@launch
+                        }
+                        if (sinceRenewal >= showing.refreshAfterSeconds * MILLIS) {
+                            sinceRenewal = 0
+                            (offers.qr(deliveryId) as? NetworkResult.Success)?.let { fresh -> updateContent { it.copy(qr = fresh.data) } }
+                        }
+                    }
+                }
+        }
+
+        private suspend fun refreshOffer() {
+            val fresh = (offers.offer(deliveryId) as? NetworkResult.Success)?.data ?: return
+            updateContent { it.copy(offer = fresh) }
+        }
+
+        /** "Stop offers from <business>": one tap. Its other unopened pieces leave the shelf at once. */
+        fun stopBusiness() {
+            val offer = content()?.offer ?: return
+            act(OfferAction.Stop) {
+                when (val result = offers.dismiss(deliveryId, stopBusiness = true)) {
+                    is NetworkResult.Success -> {
+                        readSettled = true
+                        val what = if (offer.creative.format == "customer_note") "notes" else "offers"
+                        _events.emit(LocalOfferEvent.Stopped("You won't get $what from ${offer.business.name} any more."))
+                    }
+                    is NetworkResult.Failure -> refuse(result.error, "Couldn't stop these offers. Please try again.")
+                }
+            }
+        }
+
+        /** What "Share with household" sends: the offer in words, never the coupon's code. */
+        fun shareText(): String? {
+            val offer = content()?.offer ?: return null
+            val what = offer.creative.discountLabel ?: offer.creative.headline ?: "an offer"
+            return "${offer.business.name} sent our home $what. It's in Pantopus, under Mail, Home, Local Offers."
+        }
+
+        private fun act(
+            action: OfferAction,
+            block: suspend () -> Unit,
+        ) {
+            val shown = content() ?: return
+            if (shown.working != null) return
+            updateContent { it.copy(working = action, note = null) }
+            viewModelScope.launch {
+                try {
+                    block()
+                } finally {
+                    updateContent { it.copy(working = null) }
+                }
+            }
+        }
+
+        private suspend fun refuse(
+            error: NetworkError,
+            fallback: String,
+        ) {
+            _events.emit(LocalOfferEvent.Toast(error.moneyMessage(fallback), isError = true))
+        }
+
+        private fun content(): LocalOfferContent? = (_state.value as? LocalOfferUiState.Loaded)?.content
+
+        private fun updateContent(change: (LocalOfferContent) -> LocalOfferContent) {
+            _state.update { now -> if (now is LocalOfferUiState.Loaded) LocalOfferUiState.Loaded(change(now.content)) else now }
+        }
+
+        override fun onCleared() {
+            // Leaving before the read was settled still closes it, with the foreground time there was.
+            val open = session
+            if (open != null && !readSettled) {
+                bankForegroundTime()
+                offers.closeReadDetached(deliveryId, open.sessionId, open.sessionNonce, activeMs)
+            }
+            super.onCleared()
+        }
+
+        companion object {
+            const val DELIVERY_ID_KEY = "deliveryId"
+            const val HOME_ID_KEY = "homeId"
+            private const val HTTP_GONE = 410
+            private const val TICK_MS = 250L
+            private const val RETRY_MS = 1000L
+            private const val CLOSE_MARGIN_MS = 300L
+            private const val QR_POLL_MS = 3000L
+            private const val MILLIS = 1000L
+            private const val INVOICE_PAGE = 50
+            private val SESSION_OVER = setOf(403, 404, 410)
+            private val PAYABLE = setOf("sent", "viewed", "overdue")
+
+            /** "10¢" under a dollar, "$1.20" from there. */
+            fun centsText(cents: Int): String = if (cents < 100) "$cents¢" else MoneyText.money(cents)
+        }
+    }
