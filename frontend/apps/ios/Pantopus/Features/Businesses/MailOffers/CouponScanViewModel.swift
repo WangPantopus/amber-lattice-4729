@@ -13,19 +13,19 @@ import Observation
 @Observable
 @MainActor
 final class CouponScanViewModel {
-    enum Tone: Sendable, Equatable {
+    enum Tone: Equatable {
         case warning
         case error
     }
 
     /// A coupon that can't be used, or a code that isn't one.
-    struct Refusal: Sendable, Equatable {
+    struct Refusal: Equatable {
         let title: String
         var detail: String?
         let tone: Tone
     }
 
-    enum Phase: Sendable, Equatable {
+    enum Phase: Equatable {
         case entry
         /// Looked up and valid: the last check before it is used.
         case confirming(ScannedCouponDTO)
@@ -33,7 +33,7 @@ final class CouponScanViewModel {
         case refused(Refusal)
     }
 
-    private enum Source: Sendable {
+    private enum Source {
         case qr(String)
         case code(String)
     }

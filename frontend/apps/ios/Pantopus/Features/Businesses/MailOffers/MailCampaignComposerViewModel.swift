@@ -12,7 +12,7 @@
 import Foundation
 import Observation
 
-enum MailComposerStep: Int, CaseIterable, Sendable {
+enum MailComposerStep: Int, CaseIterable {
     case format = 1
     case offer
     case audience
@@ -32,7 +32,7 @@ enum MailComposerStep: Int, CaseIterable, Sendable {
 @MainActor
 final class MailCampaignComposerViewModel {
     /// How the composer ended.
-    enum Outcome: Sendable, Equatable {
+    enum Outcome: Equatable {
         case funded
         /// A bank payment that hasn't cleared yet.
         case processing
@@ -189,7 +189,8 @@ final class MailCampaignComposerViewModel {
     /// Up to five five-digit ZIP codes from what was typed.
     var zipcodes: [String] {
         var seen: [String] = []
-        for piece in zipText.split { $0 == "," || $0.isWhitespace } {
+        let pieces = zipText.split { $0 == "," || $0.isWhitespace }
+        for piece in pieces {
             let zip = String(piece)
             if Self.isZip(zip), !seen.contains(zip) { seen.append(zip) }
         }

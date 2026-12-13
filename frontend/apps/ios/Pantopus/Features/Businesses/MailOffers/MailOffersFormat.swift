@@ -132,7 +132,7 @@ enum MailOffersFormat {
 }
 
 /// A refused call, as these screens read it.
-struct MailOffersFailure: Sendable, Equatable {
+struct MailOffersFailure: Equatable {
     /// A sentence a person can read: the server's where it gave one.
     let message: String
     /// The server's `code` (`CAMPAIGN_INVALID`, `NOTE_LIMIT_REACHED`, ...), when a body survived.

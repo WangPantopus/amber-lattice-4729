@@ -12,7 +12,7 @@ import Observation
 @Observable
 @MainActor
 final class MailCampaignDashboardViewModel {
-    enum State: Sendable, Equatable {
+    enum State: Equatable {
         case loading
         case loaded(MailCampaignMetricsDTO)
         case error(message: String)
