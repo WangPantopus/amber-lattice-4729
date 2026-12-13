@@ -309,6 +309,8 @@ data class DrawerItemsResponse(
     val mail: List<DrawerMail>,
     val total: Int,
     val drawer: String,
+    /** Wave E: the Home drawer's "Local Offers" shelf (first Incoming page); absent while the switch is off. */
+    @Json(name = "local_offers_shelf") val localOffersShelf: app.pantopus.android.data.api.models.mailoffers.LocalOffersShelfDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

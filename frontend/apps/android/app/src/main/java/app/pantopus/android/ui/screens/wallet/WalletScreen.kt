@@ -76,6 +76,7 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.mailbox.local_offers.MailRewardsWalletSection
 import app.pantopus.android.ui.screens.wallet.components.ActivityRow
 import app.pantopus.android.ui.screens.wallet.components.HoldBanner
 import app.pantopus.android.ui.screens.wallet.components.InvoicesRow
@@ -214,6 +215,7 @@ fun WalletScreen(
                     onSeeAllActivity = onSeeAllActivity,
                     onOpenInvoices = onOpenInvoices,
                     onRetry = { viewModel.refresh() },
+                    mailRewards = { MailRewardsWalletSection(modifier = Modifier.padding(top = Spacing.s3)) },
                 )
             }
             PayoutResultMarker(action)
@@ -519,6 +521,8 @@ internal fun WalletScreenContent(
     onSeeAllActivity: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
     onRetry: () -> Unit = {},
+    /** Wave E, tier E3: the "Mail rewards" section under the balance; nothing unless the rewards summary answers. */
+    mailRewards: @Composable () -> Unit = {},
 ) {
     Column(
         modifier =
@@ -541,6 +545,7 @@ internal fun WalletScreenContent(
                     onOpenTaxDocs = onOpenTaxDocs,
                     onSeeAllActivity = onSeeAllActivity,
                     onOpenInvoices = onOpenInvoices,
+                    mailRewards = mailRewards,
                 )
             is WalletUiState.Hold ->
                 WalletBody(
@@ -552,6 +557,7 @@ internal fun WalletScreenContent(
                     onOpenTaxDocs = onOpenTaxDocs,
                     onSeeAllActivity = onSeeAllActivity,
                     onOpenInvoices = onOpenInvoices,
+                    mailRewards = mailRewards,
                 )
             is WalletUiState.Error ->
                 EmptyState(
@@ -652,6 +658,7 @@ private fun WalletBody(
     onOpenTaxDocs: () -> Unit,
     onSeeAllActivity: () -> Unit,
     onOpenInvoices: () -> Unit,
+    mailRewards: @Composable () -> Unit = {},
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -670,6 +677,7 @@ private fun WalletBody(
                 Spacer(Modifier.height(Spacing.s3))
             }
             Hero(content)
+            mailRewards()
             // Invoices businesses sent you: the way back to one once its notification is gone.
             SectionOverline(title = "Invoices")
             InvoicesRow(onClick = onOpenInvoices)

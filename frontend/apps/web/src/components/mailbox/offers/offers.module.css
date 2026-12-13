@@ -1,0 +1,27 @@
+/* The in-store QR's slowly turning border (Wave E): a still screenshot of it looks unlike the live screen. */
+.shimmer {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 4px;
+  isolation: isolate;
+}
+
+.shimmer::before {
+  content: '';
+  position: absolute;
+  inset: -50%;
+  z-index: -1;
+  background: conic-gradient(from 0deg, #0284c7, #059669, #d97706, #0284c7);
+  animation: offer-qr-turn 4s linear infinite;
+}
+
+@keyframes offer-qr-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer::before { animation: none; }
+}

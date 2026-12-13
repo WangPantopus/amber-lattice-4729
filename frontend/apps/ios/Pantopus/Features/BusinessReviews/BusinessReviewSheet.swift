@@ -147,11 +147,13 @@ private extension BusinessReviewSheet {
 
 /// The green mark on a review from someone who paid the business through Pantopus.
 struct PaidCustomerPill: View {
+    var text = "Paid customer"
+
     var body: some View {
         HStack(spacing: Spacing.s1) {
             Icon(.check, size: 11, strokeWidth: 2.6, color: Theme.Color.success)
                 .accessibilityHidden(true)
-            Text("Paid customer")
+            Text(text)
                 .scaledFont(11.5, weight: .semibold)
                 .foregroundStyle(Theme.Color.success)
         }

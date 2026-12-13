@@ -123,6 +123,7 @@ public struct MailboxRootView: View {
             // Beside the open piece the list stays on screen: it reads again now, not when it's next shown.
             if openPieceId != nil { Task { await viewModel.load() } }
         }
+        .modifier(MailLocalOffersNavigation(viewModel: viewModel))
         // "See it in Sent" after sending: Sent, then that card.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxOpenSent)) { note in
             viewModel.showSentAfterSending(note.object as? String)
@@ -300,6 +301,7 @@ private struct MailboxPieceList: View {
                         .padding(.top, Spacing.s4)
                 }
                 content
+                MailLocalOffersSection(viewModel: viewModel)
             }
         }
     }

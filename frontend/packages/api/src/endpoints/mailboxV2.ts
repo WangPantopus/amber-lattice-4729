@@ -6,6 +6,7 @@
 import { get, post } from '../client';
 import { patch } from '../client';
 import type { CardKind } from './mailbox';
+import type { LocalOffersShelf } from './mailCampaigns';
 
 // ============ TYPES ============
 
@@ -345,7 +346,13 @@ export async function getDrawerMail(drawer: Drawer, params?: {
   tab?: Tab;
   limit?: number;
   offset?: number;
-}): Promise<{ mail: MailItemV2[]; total: number; drawer: Drawer }> {
+}): Promise<{
+  mail: MailItemV2[];
+  total: number;
+  drawer: Drawer;
+  /** The Home drawer's first Incoming page only, and only while `business_mail_campaigns` is on (Wave E). */
+  local_offers_shelf?: LocalOffersShelf;
+}> {
   return get(`/api/mailbox/v2/drawer/${drawer}`, params);
 }
 

@@ -10,6 +10,8 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.data.reviews.REVIEW_ALREADY_REVIEWED
+import app.pantopus.android.data.reviews.REVIEW_CLOSED_CODES
 import app.pantopus.android.data.reviews.ReviewPhoto
 import app.pantopus.android.data.reviews.ReviewPhotos
 import app.pantopus.android.data.reviews.ReviewsRepository
@@ -224,11 +226,11 @@ class BusinessReviewViewModel
             val said = error.moneyMessage("Couldn't post your review. Try again.")
             val code = error.serverCode
             // Saved by a post whose answer was lost, then sent again with other words: the photos still go on it.
-            val savedId = error.savedReviewId()?.takeIf { code == ALREADY_REVIEWED && draft.photos.isNotEmpty() }
+            val savedId = error.savedReviewId()?.takeIf { code == REVIEW_ALREADY_REVIEWED && draft.photos.isNotEmpty() }
             when {
                 savedId != null -> sendPhotos(draft, savedId, notice = said)
                 // It is in already, or can't be any more: the sheet has nothing left to do.
-                code in CLOSED_CODES -> finish(draft.businessId, said)
+                code in REVIEW_CLOSED_CODES -> finish(draft.businessId, said)
                 else -> _draft.update { it?.copy(posting = false, error = said) }
             }
         }
@@ -272,24 +274,10 @@ class BusinessReviewViewModel
             const val TRY_AGAIN = "Try again, or leave them out."
             const val POSTED = "Thanks! Your review is posted."
             const val UNREADABLE = "This picture couldn't be read. Try another."
-            const val ALREADY_REVIEWED = "ALREADY_REVIEWED"
             const val KEY_BUSINESS = "businessReview.business"
             const val KEY_ABOUT = "businessReview.about"
             const val KEY_RATING = "businessReview.rating"
             const val KEY_COMMENT = "businessReview.comment"
             val KEYS = listOf(KEY_BUSINESS, KEY_ABOUT, KEY_RATING, KEY_COMMENT)
-            val CLOSED_CODES =
-                setOf(
-                    ALREADY_REVIEWED,
-                    "REVIEWED_RECENTLY",
-                    "OWN_BUSINESS",
-                    "REVIEW_NOT_ALLOWED",
-                    "REVIEW_NOT_FOUND",
-                    "NOT_PAID",
-                    "NOT_COMPLETED",
-                    "REFUNDED",
-                    "DISPUTED",
-                    "REVIEW_CLOSED",
-                )
         }
     }

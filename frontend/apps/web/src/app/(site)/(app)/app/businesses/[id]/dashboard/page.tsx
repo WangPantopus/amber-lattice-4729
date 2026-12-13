@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import { Building2 } from 'lucide-react';
+import { Building2, ScanLine } from 'lucide-react';
 import { useBusinessData } from '@/components/business/useBusinessData';
 import {
   OverviewTab,
@@ -26,6 +26,8 @@ import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/Cu
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
 import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
+import MailOffersTab from '@/components/business/mail/MailOffersTab';
+import ScanCouponPanel from '@/components/business/mail/ScanCouponPanel';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
@@ -69,7 +71,13 @@ export default function BusinessDashboardPage() {
   const money = moneyHubOn(moneyHub.data);
   // Wave F: Customers straight from the workspace, and the live Overview, while business_insights_v2 is on.
   const insightsV2 = useInsightsV2(businessId, access, features?.insights_v2);
-  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on });
+  // Wave E: Mail & Offers and the staff's "Scan coupon", while business_mail_campaigns is on for the person.
+  const mailCampaigns = useFeatureFlag('business_mail_campaigns', { enabled: access.hasAccess });
+  const canScanCoupons = mailCampaigns && (can('ads.view') || can('finance.view') || can('inbox.reply'));
+  const [scanOpen, setScanOpen] = useState(false);
+  const tabs = businessTabsFor(access, {
+    business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
+  });
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
@@ -165,6 +173,16 @@ export default function BusinessDashboardPage() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              {canScanCoupons && (
+                <button
+                  type="button"
+                  onClick={() => setScanOpen(true)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg border border-app-strong text-sm font-medium text-app-strong hover:bg-surface-raised transition"
+                >
+                  <ScanLine className="h-4 w-4" aria-hidden="true" />
+                  Scan coupon
+                </button>
+              )}
               {profile?.is_published && (
                 <Link
                   href={`/b/${business?.username}`}
@@ -226,6 +244,7 @@ export default function BusinessDashboardPage() {
             can={can}
             liveHome={insightsV2.on}
             liveHomePending={insightsV2.pending}
+            mailOffers={tabs.some((t) => t.key === 'mail')}
           />
         )}
         {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
@@ -259,6 +278,9 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
         {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessUsername={business?.username} can={can} />}
+        {tabAllowed && tab === 'mail' && business && (
+          <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')} />
+        )}
         {tabAllowed && tab === 'customers' && <CustomersTab businessId={businessId} access={customerAccess} />}
         {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('finance.manage')} chatInvoice={chatInvoice} />}
         {tabAllowed && tab === 'money' && moneyHub.data && (
@@ -278,6 +300,7 @@ export default function BusinessDashboardPage() {
           />
         )}
       </div>
+      {canScanCoupons && <ScanCouponPanel open={scanOpen} onClose={() => setScanOpen(false)} businessId={businessId} businessName={business?.name || 'your business'} />}
     </div>
   );
 }

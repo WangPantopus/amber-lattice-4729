@@ -652,6 +652,11 @@ export interface MailboxPaginatedResponse<T> {
   page: number;
   has_more: boolean;
   next_offset?: number;
+  /**
+   * The Home drawer's "Local Offers" shelf (Wave E), on the first Incoming page only and only while the server's
+   * `business_mail_campaigns` switch is on for the person. Never part of `items`, `total` or the Mail badge.
+   */
+  local_offers_shelf?: import('@pantopus/api').LocalOffersShelf;
 }
 
 export interface MailboxApiResponse<T> {
