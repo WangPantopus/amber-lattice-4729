@@ -55,7 +55,10 @@ function ownHosts() {
 async function pictureBytes(ref) {
   let url;
   try { url = new URL(ref); } catch (_) { return null; }
-  if (!/^https?:$/.test(url.protocol) || !ownHosts().has(url.host)) return null;
+  // Our own uploads: the public file storage itself (where a campaign's photo is kept) or a host the environment names.
+  // eslint-disable-next-line global-require
+  const ownUpload = require('../s3Service').isPublicStorageUrl(ref);
+  if (!/^https?:$/.test(url.protocol) || !(ownUpload || ownHosts().has(url.host))) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_MS);
   try {

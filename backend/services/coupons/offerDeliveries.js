@@ -82,8 +82,10 @@ function creativeOf(loaded) {
     min_purchase_cents: terms?.min_purchase_cents || 0,
     max_discount_cents: terms?.max_discount_cents ?? null,
     redemption_mode: redemptionModeOf(loaded),
-    // What "Order on Pantopus" opens: 'business_page' | 'pay_link' | 'catalog_item' | 'event_type' | 'listing'.
-    order_target: target?.type ? { kind: text(target.type, 40), id: target.id ? text(String(target.id), 100) : null } : null,
+    // What "Order on Pantopus" opens, with what a screen needs to open it (services/mailCampaigns/orderTargets):
+    // { kind: 'business_page' | 'catalog_item' | 'event_type', id, label, url, username, available, price_cents, booking }.
+    order_target: c.order_target
+      || (target?.type ? { kind: text(target.type, 40), id: target.id ? text(String(target.id), 100) : null } : null),
   };
 }
 
@@ -96,6 +98,28 @@ function businessCard({ creative, campaign }) {
     username: b.username || null,
     logo_url: b.logo_url || null,
     verified: b.verified === true,
+    rating: b.rating ?? null,
+    review_count: b.review_count || 0,
+  };
+}
+
+/**
+ * What the ticket says of the business beyond its name, all of it from its public page (services/mailCampaigns/ticket):
+ * what its verification is, where it is, how far from the offer's Home and whether it is open. Never throws.
+ */
+async function ticketFacts({ creative, delivery }, viewer) {
+  const ticket = require('../mailCampaigns/ticket');
+  let homePoint = null;
+  if (delivery.home_id && creative?.location) {
+    try {
+      homePoint = (await require('../mailCampaigns/shelf').homePoints([delivery.home_id])).get(delivery.home_id) || null;
+    } catch (_) { /* the distance is a nicety */ }
+  }
+  return {
+    verification: await ticket.verificationOf(creative?.business, viewer),
+    place: ticket.placeOf(creative),
+    distance_miles: delivery.home_id ? ticket.distanceOf(creative, homePoint) : null,
+    hours: ticket.hoursOf(creative),
   };
 }
 
@@ -148,12 +172,15 @@ function isExpired(delivery) {
 }
 
 /** The offer as the resident's screen draws it. Never who else opened it, never the campaign's money. */
-async function offerView(loaded, redemption = null) {
+async function offerView(loaded, redemption = null, viewer = null) {
   const { delivery, campaign } = loaded;
   const left = Date.parse(delivery.expires_at) - Date.now();
+  const facts = await ticketFacts(loaded, viewer);
   return {
     delivery_id: delivery.id,
     campaign_id: campaign.id,
+    // The Home it came to; null for a note addressed to the person.
+    home_id: delivery.home_id || null,
     status: isExpired(delivery) && !delivery.redeemed_at ? 'expired' : delivery.status === 'scheduled' ? 'delivered' : delivery.status,
     deliver_at: delivery.deliver_at,
     expires_at: delivery.expires_at,
@@ -162,7 +189,10 @@ async function offerView(loaded, redemption = null) {
     clipped_at: delivery.clipped_at || null,
     redeemed_at: delivery.redeemed_at || null,
     vault_mail_id: delivery.vault_mail_id || null,
-    business: businessCard(loaded),
+    business: { ...businessCard(loaded), verification: facts.verification },
+    place: facts.place,
+    distance_miles: facts.distance_miles,
+    hours: facts.hours,
     creative: creativeOf(loaded),
     redemption: redemption ? redemptionView(redemption) : null,
   };

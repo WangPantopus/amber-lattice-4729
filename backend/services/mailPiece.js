@@ -54,6 +54,18 @@ function postmarkTown(mail) {
   return match ? match[1].trim().slice(0, 80) : null;
 }
 
+/**
+ * A piece that came from a Local Offer (Wave E), so a list can call it what it is instead of by the object it is drawn
+ * as: a coupon saved to the Vault, or the receipt of an order paid with one. { kind: 'coupon' | 'receipt', label,
+ * delivery_id }; null on anything else. `delivery_id` opens the live offer (GET /api/mailbox/v2/offers/:deliveryId).
+ */
+function localOfferOf(mail) {
+  if (!mail?.campaign_delivery_id) return null;
+  if (mail.type === 'coupon') return { kind: 'coupon', label: 'Coupon', delivery_id: mail.campaign_delivery_id };
+  if (mail.type === 'receipt') return { kind: 'receipt', label: 'Receipt', delivery_id: mail.campaign_delivery_id };
+  return null;
+}
+
 /** On the Counter: waiting in the box (delivered or opened, not archived) and due, or put there by someone. */
 function onCounter(mail) {
   if (!['delivered', 'opened'].includes(mail?.lifecycle || 'delivered')) return false;
@@ -115,6 +127,9 @@ function present(mail, { timeZone = FALLBACK_TIME_ZONE } = {}) {
     postmark: { town: postmarkTown(mail), date: posted ? localDate(new Date(posted), timeZone) : null },
     on_counter: onCounter(mail),
     summary: summaryOf(mail),
+    // A saved coupon or a coupon order's receipt (Wave E): what to call it and the offer it came from. The key is
+    // there only on such a piece, so every other piece reads exactly as before.
+    ...(localOfferOf(mail) ? { local_offer: localOfferOf(mail) } : {}),
     // A Christmas card: its picture, caption and year, and whether it's still sealed (services/holidayCards).
     card: holidayCards.cardView(mail),
     // A reply to one (card_replies): the card it answers, drawn on the same picture; null on anything else.

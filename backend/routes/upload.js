@@ -2078,6 +2078,81 @@ router.post('/business-media/:businessId', uploadLimiter, verifyToken, authorize
   }
 });
 
+// ============ MAIL CAMPAIGN PHOTO (Wave E) ============
+
+/**
+ * POST /api/upload/mail-campaign-media/:businessId
+ * A photo for one of the business's mail campaigns (the coupon's or postcard's 16:9 picture). Unlike a logo or a
+ * banner it changes nothing on the business's page: the answer's `url` goes in a draft's creative.hero_image_url.
+ * For a member of the team who may write campaigns (ads.manage) of a verified business; 404 while
+ * `business_mail_campaigns` is off. The picture is looked at with the rest of the creative when the campaign is funded
+ * (services/campaignMoney/moderation).
+ */
+async function authorizeMailCampaignMediaUpload(req, res, next) {
+  try {
+    const { isFeatureEnabled } = require('../services/featureFlagService');
+    const { actingForBusiness } = require('../services/businessActing');
+    const { FLAG } = require('../services/mailCampaigns/constants');
+    if (!(await isFeatureEnabled(FLAG, req.user))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const acting = await actingForBusiness({
+      businessUserId: req.params.businessId, actorUserId: req.user.id, permission: 'ads.manage', needsVerified: true,
+    });
+    if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
+    req.campaignBusinessId = acting.business.id;
+    return next();
+  } catch (err) {
+    logger.error('Mail campaign media authz error', { error: err.message });
+    return res.status(503).json({ error: 'Business access could not be checked. Please retry.' });
+  }
+}
+
+router.post('/mail-campaign-media/:businessId', uploadLimiter, verifyToken, authorizeMailCampaignMediaUpload, upload.single('file'), enforceFileSizeLimits, validateAndStripUploads, async (req, res) => {
+  try {
+    const C = require('../services/mailCampaigns/constants');
+    const businessId = req.campaignBusinessId;
+    const file = req.file;
+    if (!file) return res.status(400).json({ error: 'No file provided', code: 'CAMPAIGN_PHOTO_MISSING' });
+    if (!file.mimetype.startsWith('image/')) return res.status(400).json({ error: 'A campaign photo must be an image', code: 'CAMPAIGN_PHOTO_INVALID' });
+    if (!sharp) return res.status(503).json({ error: "Photos can't be prepared right now. Try again in a moment.", code: 'CAMPAIGN_PHOTO_UNAVAILABLE' });
+
+    // Always re-encoded: 16:9, turned upright, with nothing of the original file (its EXIF, its name) kept.
+    let processed;
+    try {
+      processed = await sharp(await readFileBuffer(file)).rotate()
+        .resize(C.CAMPAIGN_PHOTO_WIDTH, C.CAMPAIGN_PHOTO_HEIGHT, { fit: 'cover' }).webp({ quality: 85 }).toBuffer();
+    } catch {
+      return res.status(400).json({ error: "That picture couldn't be read. Try another one.", code: 'CAMPAIGN_PHOTO_INVALID' });
+    }
+
+    const name = `${C.CAMPAIGN_MEDIA_PREFIX}${Date.now()}-${require('crypto').randomBytes(8).toString('hex')}.webp`;
+    const key = `${C.CAMPAIGN_MEDIA_FOLDER}/${businessId}/${name}`;
+    const { url } = await s3.uploadToS3(processed, key, 'image/webp');
+    const { data: fileRecord, error: fileErr } = await supabaseAdmin.from('File').insert({
+      user_id: req.user.id,
+      filename: name,
+      original_filename: name,
+      file_path: key,
+      file_url: url,
+      file_size: processed.length,
+      mime_type: 'image/webp',
+      file_extension: 'webp',
+      file_type: 'other',
+      visibility: 'public',
+      processing_status: 'completed',
+    }).select('id').single();
+    if (fileErr) {
+      await s3.deleteFromS3(key);
+      logger.error('Failed to create File record for mail campaign photo', { error: fileErr.message });
+      return res.status(500).json({ error: 'Failed to upload the photo', code: 'INTERNAL_ERROR' });
+    }
+    logger.info('Mail campaign photo uploaded', { businessId, key });
+    return res.json({ url, key, file_id: fileRecord.id, width: C.CAMPAIGN_PHOTO_WIDTH, height: C.CAMPAIGN_PHOTO_HEIGHT });
+  } catch (err) {
+    logger.error('Mail campaign photo upload error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to upload the photo', code: 'INTERNAL_ERROR' });
+  }
+});
+
 // ============ AI CHAT MEDIA ============
 
 /**

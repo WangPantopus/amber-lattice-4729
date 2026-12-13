@@ -9,7 +9,7 @@
  *                                         409 ALREADY_REDEEMED with `redeemed_at`.
  *
  * For a member of the business's team with ads.view, finance.view or inbox.reply (its owners always). 404 while
- * `business_mail_campaigns` is off for the business. The answers never say who the customer is or where they live.
+ * `business_mail_campaigns` is off for both the business and the person scanning. The answers never say who the customer is or where they live.
  */
 
 const express = require('express');
@@ -48,7 +48,11 @@ function sendError(res, err, fallback, logLine) {
 /** The caller is on this business's team and may scan coupons; answers the refusal otherwise. */
 async function scanner(req, res) {
   const { businessId } = req.params;
-  if (!deliveries.UUID.test(String(businessId)) || !(await deliveries.campaignsOn(String(businessId)))) {
+  // On for the business or for the person scanning, as the business's other mail routes read it: a beta that lists a
+  // team member alone must not show them a scanner whose every lookup answers "Not found".
+  const on = deliveries.UUID.test(String(businessId))
+    && (await deliveries.campaignsOn(String(businessId)) || await deliveries.campaignsOn({ id: req.user.id, role: req.user.role }));
+  if (!on) {
     res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     return null;
   }
