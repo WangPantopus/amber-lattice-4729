@@ -35,6 +35,12 @@ enum CardPhotoFrame: String, CaseIterable, Identifiable {
     }
 }
 
+/// The postmark of a photo card not sent yet: the day and year it would be mailed.
+struct CardPhotoMailed: Equatable {
+    let day: String
+    let year: Int
+}
+
 /// What a photo card's front draws: its frame and line, where its photo comes from, and whether it is covered for this
 /// reader (a sender who isn't their connection: veiled until a tap).
 struct CardPhotoFrontSpec: Equatable {
@@ -60,6 +66,8 @@ struct CardPhotoFrontSpec: Equatable {
     var style: String?
     /// What the card's read says to print under the photo, verbatim; nil prints "CHRISTMAS, {year}".
     var strip: String?
+    /// The year-round photo card before it is sent: its postmark. Nil: the card's own year and mailed day.
+    var mailed: CardPhotoMailed?
 
     /// The decorated style, when this build knows it; nil draws the frame.
     var look: CardPhotoStyle? {
@@ -422,8 +430,8 @@ struct CardPhotoFrontPage: View {
             photo: photo ?? preview,
             aspect: spec.aspect,
             caption: spec.caption,
-            year: year,
-            mailedOn: mailedOn,
+            year: spec.mailed?.year ?? year,
+            mailedOn: mailedOn ?? spec.mailed?.day,
             paperGrain: CardTableSmallArt.shared.paperGrain,
             grainOpacity: 0.25,
             style: spec.look,

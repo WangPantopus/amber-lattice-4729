@@ -109,7 +109,7 @@ struct CardTablePassOnPage: View {
 
     private func card(width: CGFloat) -> some View {
         let content = model.content
-        return CardTableFrontPage(design: content.design, caption: content.caption, paper: content.paper, year: content.year, mailedOn: nil)
+        return content.frontPage(mailedOn: nil)
             .frame(width: width, height: width * 1.2)
             .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
             .rotationEffect(.degrees(-1))
@@ -212,7 +212,8 @@ private struct CardPassOnSheet: View {
             fromName: model.content.toName,
             year: model.content.year,
             signature: model.signature,
-            noteText: model.message
+            noteText: model.message,
+            strip: model.content.strip
         ) { width in
             HolidayCardNoteText(
                 text: $model.message,

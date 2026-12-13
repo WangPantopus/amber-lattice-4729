@@ -194,3 +194,11 @@ extension CardTableContent {
         }
     }
 }
+
+extension CardTableContent {
+    /// The card's picture side off the table (the pass-on sheet), with the line its read says to print under it.
+    @MainActor
+    func frontPage(mailedOn: String?) -> CardTableFrontPage {
+        CardTableFrontPage(design: design, caption: caption, paper: paper, year: year, mailedOn: mailedOn, strip: strip)
+    }
+}

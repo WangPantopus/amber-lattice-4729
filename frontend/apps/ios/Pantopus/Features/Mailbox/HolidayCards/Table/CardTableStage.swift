@@ -423,8 +423,8 @@ private struct CardTableCardView: View {
                 photo: model.photoFrontImage,
                 aspect: front.aspect,
                 caption: front.caption,
-                year: content.year,
-                mailedOn: content.mailedOn,
+                year: front.mailed?.year ?? content.year,
+                mailedOn: content.mailedOn ?? front.mailed?.day,
                 paperGrain: art.paper,
                 veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil,
                 strip: content.strip

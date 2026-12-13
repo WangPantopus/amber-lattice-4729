@@ -20,11 +20,6 @@ struct HolidayCardPhotoStudio: View {
     @Bindable var viewModel: HolidayCardFlowViewModel
     let spec: HolidayCardPhotoCardSpec
     let year: Int
-    /// What the card will print under the photo, as the server says (the year-round photo card's `strip`), verbatim;
-    /// nil for the Christmas photo card: "CHRISTMAS, {year}".
-    var strip: String?
-    /// What the card is called: "photo card", or the server's name for the year-round one.
-    var name = "photo card"
 
     @State private var image: UIImage?
     @State private var picked: PhotosPickerItem?
@@ -49,12 +44,10 @@ struct HolidayCardPhotoStudio: View {
 
     private static let maxZoom: CGFloat = 4
 
-    init(viewModel: HolidayCardFlowViewModel, spec: HolidayCardPhotoCardSpec, year: Int, strip: String? = nil, name: String = "photo card") {
+    init(viewModel: HolidayCardFlowViewModel, spec: HolidayCardPhotoCardSpec, year: Int) {
         self.viewModel = viewModel
         self.spec = spec
         self.year = year
-        self.strip = strip
-        self.name = name
         _image = State(initialValue: viewModel.photoCardSource)
         _frame = State(initialValue: CardPhotoFrame(viewModel.photoFront?.frame ?? spec.defaultFrame))
         let kept = viewModel.photoFront?.style
@@ -80,7 +73,8 @@ struct HolidayCardPhotoStudio: View {
                         .foregroundStyle(HolidayCardDesk.muted(.dark))
                         .accessibilityIdentifier("photoStudioFailed")
                 }
-                HolidayCardWaxButton(title: "Use this \(name)", isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
+                let useTitle = "Use this \(viewModel.photoCardName)"
+                HolidayCardWaxButton(title: useTitle, isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
                     .accessibilityIdentifier("photoStudioUse")
             }
             .frame(maxWidth: 560)
@@ -108,7 +102,7 @@ struct HolidayCardPhotoStudio: View {
 
     private var top: some View {
         ZStack {
-            Text("Make \(HolidayCardWords.withArticle(name).lowercased())")
+            Text("Make \(HolidayCardWords.withArticle(viewModel.photoCardName).lowercased())")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(HolidayCardDesk.text(.dark))
                 .accessibilityAddTraits(.isHeader)
@@ -174,13 +168,14 @@ struct HolidayCardPhotoStudio: View {
             aspect: aspect,
             caption: line,
             year: year,
-            mailedOn: nil,
+            mailedOn: viewModel.everydayPostmark?.day,
             paperGrain: CardTableSmallArt.shared.paperGrain,
             grainOpacity: 0.25,
             leavesPhotoPlace: image != nil,
             style: style,
             part: style != nil && image != nil ? .under : .whole,
-            strip: strip
+            // The year-round photo card's line, as the server says it will print; nil: "CHRISTMAS, {year}".
+            strip: viewModel.everydayPhotoSpec?.strip
         )
         .frame(width: width, height: width / CardTableShape.aspect)
         .overlay(alignment: .topLeading) {
@@ -482,15 +477,7 @@ struct HolidayCardPhotoStudioCover: ViewModifier {
             set: { if !$0 { viewModel.makesPhotoCard = false } }
         )) {
             if let spec = viewModel.photoCardSpec {
-                // The year-round photo card's strip and name are the server's; the Christmas one's are as before.
-                let everyday = viewModel.everydayPhotoSpec
-                HolidayCardPhotoStudio(
-                    viewModel: viewModel,
-                    spec: spec,
-                    year: viewModel.cards?.year ?? 2026,
-                    strip: everyday?.strip,
-                    name: viewModel.photoCardName
-                )
+                HolidayCardPhotoStudio(viewModel: viewModel, spec: spec, year: viewModel.photoCardYear)
             }
         }
     }

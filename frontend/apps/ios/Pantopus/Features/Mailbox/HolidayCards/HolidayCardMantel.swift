@@ -24,6 +24,8 @@ struct HolidayCardMantel: View {
         let fromFirstName: String
         /// A photo card's own front (the round on), drawn in place of the stock picture when shown.
         var thumb: CardFrontThumb?
+        /// What the card's read says to print under its picture, verbatim; nil prints "CHRISTMAS, {year}".
+        var strip: String?
     }
 
     let cards: [Card]
@@ -163,7 +165,14 @@ struct HolidayCardMantel: View {
         if let thumb = CardFrontThumb.shown(card.thumb) {
             CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: card.mailedOn, strip: card.strip)
         } else {
-            CardTableFrontPage(design: card.design, caption: card.caption, paper: card.paper, year: card.year, mailedOn: card.mailedOn)
+            CardTableFrontPage(
+                design: card.design,
+                caption: card.caption,
+                paper: card.paper,
+                year: card.year,
+                mailedOn: card.mailedOn,
+                strip: card.strip
+            )
         }
     }
 
@@ -212,7 +221,8 @@ extension HolidayCardMantel {
                 year: card.year,
                 mailedOn: mailedOn,
                 fromFirstName: HolidayCardWords.firstName(item.senderDisplay),
-                thumb: card.frontThumb
+                thumb: card.frontThumb,
+                strip: card.strip
             )
         }
     }
