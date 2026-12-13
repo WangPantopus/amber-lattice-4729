@@ -27,6 +27,8 @@ const mailInterruptNotification = require('./mailInterruptNotification');
 const communityModeration = require('./communityModeration');
 const deliverHomeTaskAssignments = require('./deliverHomeTaskAssignments');
 const generateHomeTaskRecurrences = require('./generateHomeTaskRecurrences');
+// Mail campaigns (Wave E): the planning sweep. It also starts this process's chunk worker (jobs/campaignDispatch.js).
+const campaignPlanBatches = require('./campaignDispatch');
 
 const householdClaimJobsDryRun = householdClaimConfig.jobs.dryRun;
 
@@ -64,6 +66,7 @@ const JOBS = [
   { name: 'validate-home-coordinates',    cron: '12,42 * * * *',fn: validateHomeCoordinates },
   { name: 'mail-interrupt-notification',  cron: '*/5 * * * *',  fn: mailInterruptNotification },
   { name: 'community-moderation',         cron: '*/30 * * * *', fn: communityModeration },
+  { name: 'campaign-plan-batches',        cron: '*/5 * * * *',  fn: campaignPlanBatches },
 ];
 
 async function registerPgBossJobs(boss) {
