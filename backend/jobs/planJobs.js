@@ -49,10 +49,13 @@ const PLAN_NOTICE_TYPES = [
   'plan_deal_close', 'plan_deal_unlocked', 'plan_deal_short', 'plan_deal_removed', 'plan_refunded', 'plan_check',
   // The extras: find a date's pick, the gift exchange's draw.
   'plan_date_picked', 'plan_gift_drawn', 'plan_gift_short', 'plan_gift_left', 'plan_photos',
-  'plan_date_pick', 'plan_date_lapsed',
+  'plan_date_pick', 'plan_date_lapsed', 'plan_after_followup',
 ];
 const CHAT_OPEN_AFTER_END_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+// Morning-after follow-up: 12 to 18 hours after a personal plan ends (deduped once per person via idempotencyKey).
+const MORNING_AFTER_MIN_MS = 12 * HOUR_MS;
+const MORNING_AFTER_MAX_MS = 18 * HOUR_MS;
 // "Still coming?" again: 6 hours after it was asked, or 2 hours before the start if
 // sooner, never within an hour of the first ask.
 const STILL_COMING_AGAIN_MS = 6 * HOUR_MS;
@@ -464,6 +467,84 @@ async function cancelGoneBusinessPlans() {
   return cancelled;
 }
 
+/**
+ * Morning-after follow-up (Growth G3.3): 12–18 hours after a personal plan ends with at least one attendee, send one
+ * quiet-hours-safe in-app notice nudging attendees to drop photos / send the host a thank-you card, and nudging the
+ * host to save photos or invite the same people again. Idempotent via Notification idempotencyKey (zero new tables).
+ */
+async function sendMorningAfterFollowUps(now = Date.now()) {
+  const { data, error } = await supabaseAdmin
+    .from('Plan')
+    .select(planService.PLAN_SELECT)
+    .eq('status', 'ended')
+    .is('business_user_id', null)
+    .lte('ended_at', new Date(now - MORNING_AFTER_MIN_MS).toISOString())
+    .gt('ended_at', new Date(now - MORNING_AFTER_MAX_MS).toISOString())
+    .limit(200);
+  if (error) throw new Error(`Failed to read plans for morning-after follow-up: ${error.message}`);
+  const candidates = (data || []).filter((p) => !(p.date_options && !p.date_options.picked));
+  if (!candidates.length) return 0;
+
+  const hostFirst = await hostFirstNames(candidates);
+  const planPhotos = require('../services/plans/planPhotos');
+  const planSamePeople = require('../services/plans/planSamePeople');
+  let sent = 0;
+
+  for (const plan of candidates) {
+    try {
+      const requests = await activeRequests(plan.post_id);
+      const acceptedGuests = requests.filter((r) => r.status === 'accepted' && String(r.user_id) !== String(plan.host_user_id));
+      const guestSeats = await planGuests.guestSeatsOf(plan.post_id).catch(() => 0);
+      if (acceptedGuests.length === 0 && guestSeats === 0) continue;
+
+      const [photosOn, samePeopleOn] = await Promise.all([
+        planPhotos.enabledFor(plan.host_user_id).catch(() => false),
+        planSamePeople.enabledFor(plan.host_user_id).catch(() => false),
+      ]);
+      const titleText = plan.post?.title || 'your plan';
+      const hostName = hostFirst(plan);
+
+      for (const req of acceptedGuests) {
+        const row = await planNotify.notify({
+          userId: req.user_id,
+          type: 'plan_after_followup',
+          title: `How was ${titleText}?`,
+          body: photosOn
+            ? `Drop your photos from last night, or send ${hostName} a quick thank-you card.`
+            : `Share how it went, or send ${hostName} a quick thank-you card.`,
+          link: `/plans/${plan.post_id}`,
+          plan,
+          metadata: { opens: 'plan', role: 'guest' },
+          idempotencyKey: `plan_after_followup:${plan.post_id}:${req.user_id}`,
+        });
+        if (row) sent += 1;
+      }
+
+      if ((photosOn || samePeopleOn) && !plan.repeat) {
+        const hostBody = photosOn && samePeopleOn
+          ? 'Save photos from last night or plan the next one with the same people in one tap.'
+          : samePeopleOn
+            ? 'Plan the next one with the same people in one tap.'
+            : 'Add your photos from last night and keep them together.';
+        const row = await planNotify.notify({
+          userId: plan.host_user_id,
+          type: 'plan_after_followup',
+          title: `Wrap up ${titleText}`,
+          body: hostBody,
+          link: `/plans/${plan.post_id}`,
+          plan,
+          metadata: { opens: 'plan', role: 'host' },
+          idempotencyKey: `plan_after_followup:${plan.post_id}:${plan.host_user_id}`,
+        });
+        if (row) sent += 1;
+      }
+    } catch (err) {
+      logger.warn('plans.tick.morning_after_failed', { planId: plan?.post_id, error: err.message });
+    }
+  }
+  return sent;
+}
+
 async function runPlansTick() {
   const released = await releaseHeldPushes();
   // Before the reminders: nobody is reminded of a plan whose business has left.
@@ -539,6 +620,13 @@ async function runPlansTick() {
   } catch (err) {
     logger.warn('plans.tick.photos_failed', { error: err.message });
   }
+  // Morning-after follow-up: once per attendee/host, 12–18 hours after a personal plan ends.
+  let morningAfter = 0;
+  try {
+    morningAfter = await sendMorningAfterFollowUps();
+  } catch (err) {
+    logger.warn('plans.tick.morning_after_step_failed', { error: err.message });
+  }
   const summaries = await sendHostSummaries();
   // The assistant's nudges come last, and a failure there never stops the notices above.
   let nudges = null;
@@ -564,11 +652,11 @@ async function runPlansTick() {
   const result = {
     released, ...lifecycle, askedAgain, reminders, summaries, ...(nudges ? { nudges } : {}), ...(alerts ? { alerts } : {}), ...(repeats ? { repeats } : {}),
     ...(goneCancelled ? { goneCancelled } : {}), ...(series ? { series } : {}), ...(bringOpen ? { bringOpen } : {}),
-    ...(deals && (deals.settled || deals.closeSent) ? { deals } : {}), ...(holds ? { holds } : {}), ...(owedRefunds ? { owedRefunds } : {}), ...(spotsSettled ? { spotsSettled } : {}), ...(gifts ? { gifts } : {}), ...(photos ? { photos } : {}),
+    ...(deals && (deals.settled || deals.closeSent) ? { deals } : {}), ...(holds ? { holds } : {}), ...(owedRefunds ? { owedRefunds } : {}), ...(spotsSettled ? { spotsSettled } : {}), ...(gifts ? { gifts } : {}), ...(photos ? { photos } : {}), ...(morningAfter ? { morningAfter } : {}),
     ...(dateTimes && (dateTimes.moved || dateTimes.reminded || dateTimes.lapsed) ? { dateTimes } : {}),
   };
   if (released || askedAgain || reminders || summaries || goneCancelled || lifecycle.expiredCount || lifecycle.endedCount || lifecycle.closedCount
-    || (nudges && nudges.sent) || alerts || repeats || series) {
+    || (nudges && nudges.sent) || alerts || repeats || series || morningAfter) {
     logger.info('plans.tick', result);
   }
   return result;
@@ -582,4 +670,5 @@ module.exports = {
   stillComingAgainAt,
   sendReminders,
   sendHostSummaries,
+  sendMorningAfterFollowUps,
 };

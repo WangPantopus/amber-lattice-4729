@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import Link from 'next/link';
 import { plans } from '@pantopus/api';
 import { useRouter } from 'next/navigation';
 import type { PublicPlan, PublicPlanBring, PublicPlanChipIn, PublicPlanDates, PublicPlanGift, PublicPlanGuestState } from '@/lib/publicShare';
@@ -995,6 +996,22 @@ function GuestAnswerPage(props: GuestAnswerProps) {
           {plan.state === 'cancelled' ? `${hostFirst} cancelled this plan.` : 'This plan is over.'}
         </p>
         {plan.state !== 'cancelled' && answer.photos ? <PhotosCard planId={planId} intro={answer.photos} storeHref={storeHref} /> : null}
+        {plan.state !== 'cancelled' ? (
+          <section className={`${CARD} flex flex-col gap-3 px-4 py-4`}>
+            <p className="text-base font-semibold leading-[22px] text-app-text">Keep the good energy going</p>
+            <p className="text-sm leading-5 text-app-text-secondary">
+              Send {hostFirst} a quick thank-you card, or draft your own gathering in 30 seconds — free, with no app needed for guests.
+            </p>
+            <div className="flex flex-col gap-2">
+              <Link href="/cards" className={PRIMARY}>
+                Send {hostFirst} a thank-you card
+              </Link>
+              <Link href="/plans" className={SECONDARY}>
+                Host a plan of your own
+              </Link>
+            </div>
+          </section>
+        ) : null}
       </div>
     );
   }
@@ -1117,6 +1134,9 @@ function GuestAnswerPage(props: GuestAnswerProps) {
               Get Pantopus
             </a>
           ) : null}
+          <Link href="/plans" className="pt-1 text-center text-sm font-semibold text-app-link hover:underline">
+            Planning something next? Draft a free plan →
+          </Link>
         </section>
       </div>
     );

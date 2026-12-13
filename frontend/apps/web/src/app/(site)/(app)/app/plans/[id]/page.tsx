@@ -291,7 +291,12 @@ export default function PlanPage() {
         <PlanPhotoAlbum key={'photos-' + id} id={id} summary={plan.photos} />
       )}
       {isIn && plan.state === 'ended' && (
-        <PlanAfterActions card={plan} samePeople={!!past.data?.plans.some((p) => p.post_id === id)} />
+        <PlanAfterActions
+          card={plan}
+          samePeople={!!past.data?.plans.some((p) => p.post_id === id)}
+          hasPhotos={Boolean(plan.photos)}
+          onDetailPage
+        />
       )}
       {isIn && (
         <section className="space-y-2">
