@@ -1,0 +1,280 @@
+//
+//  MailCampaignsView.swift
+//  Pantopus
+//
+//  "Mail & Offers" (Wave E), a frame of the owner dashboard (A10.7) like its Insights: the business's mail
+//  campaigns, newest first, and "Send local mail". A draft opens in the composer again; anything sent opens its
+//  numbers. Only shown while `business_mail_campaigns` is on for the person.
+//
+
+import SwiftUI
+
+@MainActor
+struct MailCampaignsView: View {
+    @State private var viewModel: MailCampaignsViewModel
+    @State private var composer: MailCampaignComposerViewModel?
+    @State private var opened: MailCampaignDTO?
+
+    private let businessName: String
+    private let canManage: Bool
+    private let isVerified: Bool
+    private let onBack: @MainActor () -> Void
+
+    init(
+        businessId: String,
+        businessName: String,
+        canManage: Bool,
+        isVerified: Bool,
+        onBack: @escaping @MainActor () -> Void
+    ) {
+        _viewModel = State(initialValue: MailCampaignsViewModel(businessId: businessId))
+        self.businessName = businessName
+        self.canManage = canManage
+        self.isVerified = isVerified
+        self.onBack = onBack
+    }
+
+    var body: some View {
+        Group {
+            if let opened {
+                MailCampaignDashboardView(
+                    businessId: viewModel.businessId,
+                    campaignId: opened.id,
+                    campaignName: opened.name,
+                    canManage: canManage,
+                    onBack: {
+                        self.opened = nil
+                        Task { await viewModel.refresh() }
+                    }
+                )
+                .transition(.opacity)
+            } else {
+                list
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: opened?.id)
+        // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
+        .background(Theme.Color.appBg)
+        .sheet(isPresented: Binding(
+            get: { composer != nil },
+            set: { if !$0 { closeComposer() } }
+        )) {
+            if let composer {
+                MailCampaignComposerSheet(viewModel: composer) { closeComposer() }
+                    .presentationDetents([.large])
+            }
+        }
+        .onChange(of: viewModel.isUnavailable) { _, gone in
+            if gone { onBack() }
+        }
+    }
+
+    private var list: some View {
+        VStack(spacing: Spacing.s0) {
+            ContentDetailTopBar(title: "Mail & Offers", onBack: onBack, action: nil)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    sendCard
+                    stateBody
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s10)
+            }
+            // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
+            .refreshable { await Task { await viewModel.refresh() }.value }
+        }
+        .refreshFailureToast($viewModel.refreshError)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("mailOffers.screen")
+        .task { await viewModel.load() }
+    }
+
+    // MARK: - Send
+
+    @ViewBuilder private var sendCard: some View {
+        if canManage {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    Icon(.mailbox, size: 20, color: Theme.Color.business)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reach verified homes nearby")
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        Text("Send a coupon or a postcard on the next 7:00 AM round. You pay only when a verified home reads it.")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                PrimaryButton(title: "Send local mail", isEnabled: isVerified) {
+                    openComposer(draft: nil)
+                }
+                .accessibilityIdentifier("mailOffers.send")
+                if !isVerified {
+                    MailOffersNoteLine(
+                        icon: .shieldCheck,
+                        text: "Verified businesses with a published page can send mail. Finish verifying your business to start."
+                    )
+                    .accessibilityIdentifier("mailOffers.needsVerified")
+                }
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.businessBg)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        }
+    }
+
+    /// Closing the composer reads the list again when something was saved, paid for or sent.
+    private func closeComposer() {
+        guard let closing = composer else { return }
+        composer = nil
+        if closing.didChange { Task { await viewModel.refresh() } }
+        if closing.isUnavailable { onBack() }
+    }
+
+    private func openComposer(draft: MailCampaignDTO?) {
+        composer = MailCampaignComposerViewModel(
+            businessId: viewModel.businessId,
+            businessName: businessName,
+            isVerified: isVerified,
+            draft: draft
+        )
+    }
+
+    // MARK: - States
+
+    @ViewBuilder private var stateBody: some View {
+        switch viewModel.state {
+        case .loading:
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Shimmer(height: 118, cornerRadius: Radii.lg)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading your mail")
+            .accessibilityIdentifier("mailOffers.loading")
+        case .empty:
+            EmptyState(
+                icon: .mail,
+                headline: "No mail sent yet",
+                subcopy: canManage
+                    ? "Your coupons, postcards and customer notes show here with their numbers."
+                    : "Coupons, postcards and customer notes this business sends show here.",
+                cta: emptyCTA,
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            )
+            .padding(.top, Spacing.s6)
+            .accessibilityIdentifier("mailOffers.empty")
+        case let .error(message):
+            ErrorState(headline: "Couldn\u{2019}t load your mail", message: message) {
+                await viewModel.refresh()
+            }
+            .padding(.top, Spacing.s6)
+            .accessibilityIdentifier("mailOffers.error")
+        case let .loaded(campaigns):
+            ForEach(campaigns) { campaign in
+                MailCampaignCard(campaign: campaign) { open(campaign) }
+            }
+        }
+    }
+
+    private var emptyCTA: EmptyState.CTA? {
+        guard canManage, isVerified else { return nil }
+        return EmptyState.CTA(title: "Send local mail") { openComposer(draft: nil) }
+    }
+
+    private func open(_ campaign: MailCampaignDTO) {
+        // A draft opens in the composer again; so does one whose payment was started and never finished.
+        if campaign.status == "draft" || campaign.status == "funding_pending", canManage {
+            openComposer(draft: campaign)
+        } else {
+            opened = campaign
+        }
+    }
+}
+
+// MARK: - One campaign
+
+@MainActor
+private struct MailCampaignCard: View {
+    let campaign: MailCampaignDTO
+    let onOpen: @MainActor () -> Void
+
+    var body: some View {
+        Button { onOpen() } label: {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                HStack(alignment: .top, spacing: Spacing.s2) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(campaign.name)
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                        Text(MailOffersFormat.formatLabel(campaign.format))
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    Spacer(minLength: Spacing.s2)
+                    StatusChip(
+                        MailOffersFormat.statusLabel(campaign.status),
+                        variant: MailOffersFormat.statusVariant(campaign.status)
+                    )
+                }
+                if let pill = campaign.creative.offer?.pill, !pill.isEmpty {
+                    MailOffersPill(text: pill)
+                }
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    if let morning = MailOffersFormat.morningText(campaign.deliverAt) {
+                        fact(.clock, morning)
+                    }
+                    fact(.wallet, budgetText)
+                    if let reach = campaign.reachEstimate {
+                        fact(.home, "~\(MailOffersFormat.count(reach)) verified homes")
+                    }
+                }
+                if campaign.status == "draft" || campaign.status == "funding_pending" {
+                    Text(campaign.status == "draft" ? "Tap to keep editing" : "Tap to finish paying")
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.business)
+                }
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("mailOffers.campaign.\(campaign.id)")
+    }
+
+    /// "$100.00 · 500 reads"; a customer note is free.
+    private var budgetText: String {
+        if campaign.format == "customer_note" { return "Free" }
+        guard campaign.budgetTotalCents > 0 else { return "No budget set yet" }
+        return "\(MailOffersFormat.dollars(cents: campaign.budgetTotalCents)) \u{00B7} \(MailOffersFormat.count(campaign.maxReads)) reads"
+    }
+
+    private func fact(_ icon: PantopusIcon, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Icon(icon, size: 13, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(12.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .lineLimit(1)
+        }
+    }
+}

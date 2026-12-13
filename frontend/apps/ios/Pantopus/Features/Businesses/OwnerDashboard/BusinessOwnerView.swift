@@ -32,6 +32,9 @@ public struct BusinessOwnerView: View {
     @State private var isVisible = false
     @State private var wasInBackground = false
     @State private var claimFlags = BusinessClaimFlags.shared
+    /// Wave E — "Mail & Offers" and "Scan coupon" show only while `business_mail_campaigns` is on for the person.
+    @State private var mailFlags = MailCampaignFlags.shared
+    @State private var scansCoupon = false
     @State private var momentComposer: MomentsComposerModel?
     /// The inbox frame's first section: Mentions when it opens from a Pulse ask.
     @State private var inboxSection: BusinessInboxSection = .messages
@@ -124,6 +127,7 @@ public struct BusinessOwnerView: View {
             // Preview, catalog and inbox draw over the dashboard, and their Back
             // returns to it; a swipe from the edge would close the dashboard too.
             .swipeBackDisabled(mode != .owner)
+            .sheet(isPresented: $scansCoupon) { couponScanner }
             .task { await viewModel.load() }
             .task { await claimFlags.refreshCurrent() }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
@@ -173,6 +177,8 @@ public struct BusinessOwnerView: View {
                         onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
                             ? onOpenClaim : nil,
                         onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
+                        onOpenMailOffers: openMailOffers(payload),
+                        onScanCoupon: scanCoupon(payload),
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
                         onOpenInbox: { openInbox(.messages) },
@@ -207,6 +213,9 @@ public struct BusinessOwnerView: View {
                     .transition(.opacity)
                 case .insights:
                     insightsFrame(payload)
+                        .transition(.opacity)
+                case .mailOffers:
+                    mailOffersFrame(payload)
                         .transition(.opacity)
                 }
             }
@@ -310,6 +319,40 @@ public struct BusinessOwnerView: View {
     }
 }
 
+// MARK: - Mail & Offers (Wave E)
+
+private extension BusinessOwnerView {
+    /// Opens the Mail & Offers frame, for a member with `ads.view` while the switch is on; nil hides its row.
+    func openMailOffers(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard mailFlags.isOn, payload.allows("ads.view") else { return nil }
+        return { mode = .mailOffers }
+    }
+
+    /// Opens the staff scanner, for anyone on the team who serves customers while the switch is on; nil hides it.
+    func scanCoupon(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard mailFlags.isOn,
+              payload.allows("ads.view") || payload.allows("finance.view") || payload.allows("inbox.reply")
+        else { return nil }
+        return { scansCoupon = true }
+    }
+
+    func mailOffersFrame(_ payload: BusinessOwnerContent) -> MailCampaignsView {
+        MailCampaignsView(
+            businessId: payload.businessId,
+            businessName: payload.publicProfile.header.displayName,
+            canManage: payload.allows("ads.manage"),
+            isVerified: payload.isVerified,
+            onBack: { mode = .owner }
+        )
+    }
+
+    @ViewBuilder var couponScanner: some View {
+        if case let .loaded(payload) = viewModel.state {
+            CouponScanSheet(businessId: payload.businessId, businessName: payload.publicProfile.header.displayName)
+        }
+    }
+}
+
 /// Which frame the owner dashboard is showing.
 enum OwnerViewMode: Hashable {
     case owner
@@ -321,6 +364,8 @@ enum OwnerViewMode: Hashable {
     case inbox
     /// Wave F — Business Insights.
     case insights
+    /// Wave E — Mail & Offers (the campaign list, its composer and each campaign's numbers).
+    case mailOffers
 }
 
 // MARK: - Owner / edit frame
@@ -349,6 +394,10 @@ struct OwnerEditFrame: View {
     var onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" while `business_file` is on; nil hides its row.
     var onOpenFile: (@MainActor () -> Void)?
+    /// Wave E — "Mail & Offers" while `business_mail_campaigns` is on, for a member with `ads.view`; nil hides it.
+    var onOpenMailOffers: (@MainActor () -> Void)?
+    /// Wave E — "Scan coupon" in the top bar; nil hides it.
+    var onScanCoupon: (@MainActor () -> Void)?
     let onPreview: @MainActor () -> Void
     /// C2 — opens the catalog manager frame ("Manage" / "Add a service").
     var onManageCatalog: @MainActor () -> Void = {}
@@ -372,6 +421,7 @@ struct OwnerEditFrame: View {
             OwnerTopBar(
                 onBack: onBack,
                 onOpenInsights: openInsights,
+                onScanCoupon: onScanCoupon,
                 onOpenSettings: onOpenSettings,
                 canEdit: content.allows("profile.edit"),
                 roleLabel: "\(BusinessRole.parse(content.access.roleBase).label.uppercased()) VIEW"
@@ -496,6 +546,8 @@ struct OwnerEditFrame: View {
                     onOpen: onOpenInbox
                 )
             }
+
+            mailOffersSection
 
             insightsAndCustomersSection
 
@@ -627,6 +679,20 @@ private extension OwnerEditFrame {
             title: content.hasInsightsV2 ? "Last 7 days" : "This week"
         )
         .padding(.top, 14)
+    }
+
+    /// Wave E: mail to verified homes nearby, coupons and their numbers. Nothing is drawn while the switch is off.
+    @ViewBuilder var mailOffersSection: some View {
+        if let onOpenMailOffers {
+            OwnerSectionHeader(title: "Mail & Offers")
+            OwnerNavRow(
+                icon: .mail,
+                title: "Mail & Offers",
+                subtitle: "Send a coupon or a note to verified homes nearby",
+                identifier: "businessOwner.mailOffersRow",
+                onOpen: onOpenMailOffers
+            )
+        }
     }
 
     /// Wave F: Insights and "People you know" a tap from the dashboard, not through Money.
