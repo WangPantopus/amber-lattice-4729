@@ -1,0 +1,381 @@
+'use strict';
+
+/**
+ * A funded campaign's life after funding (Wave E, E-PR4): pause, resume, end, running out of budget, closing 48
+ * hours after the end with the unspent budget sent back to the card, chargebacks, and the hourly check that every
+ * cent is accounted for.
+ *
+ *   scheduled → dispatching → active ⇄ paused            (dispatching and active are e-delivery's moves)
+ *   active → budget_exhausted                             (no read slots left; back to active if one is released)
+ *   any of those → settling                               (ends_at reached, or the business ended it)
+ *   settling → completed                                  (48 hours later: reads settled, the rest refunded)
+ *   any → disputed                                        (the business's bank disputed the funding charge)
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const shared = require('./shared');
+
+const { fail, stripe, must } = shared;
+
+const ENDABLE = ['funded', 'scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'];
+const PAGE = 1000;
+
+// ─── The business's buttons ────────────────────────────────────────────────
+
+async function pause(campaign) {
+  if (campaign.status === 'paused') return campaign;
+  const row = await shared.moveCampaign(campaign.id, 'active', 'paused');
+  if (!row) throw fail(409, 'CAMPAIGN_NOT_ACTIVE', 'Only a campaign that is running can be paused.');
+  return row;
+}
+
+async function resume(campaign) {
+  if (campaign.status === 'active') return campaign;
+  if (campaign.status !== 'paused') throw fail(409, 'CAMPAIGN_NOT_PAUSED', "This campaign isn't paused.");
+  if (campaign.ends_at && new Date(campaign.ends_at).getTime() <= Date.now()) {
+    throw fail(409, 'CAMPAIGN_ENDED', 'This campaign has reached its end date.');
+  }
+  const row = await shared.moveCampaign(campaign.id, 'paused', 'active');
+  if (!row) throw fail(409, 'CAMPAIGN_NOT_PAUSED', "This campaign isn't paused.");
+  return row;
+}
+
+/** Ends a campaign now. Its reads stop being billed at once; what is unspent goes back to the card 48 hours later. */
+async function end(campaign) {
+  if (['settling', 'completed'].includes(campaign.status)) return campaign;
+  const now = new Date();
+  const endsAt = campaign.ends_at && new Date(campaign.ends_at) < now ? campaign.ends_at : now.toISOString();
+  const row = await shared.moveCampaign(campaign.id, ENDABLE, 'settling', { ends_at: endsAt });
+  if (!row) throw fail(409, 'CAMPAIGN_NOT_RUNNING', "This campaign isn't running, so there is nothing to end.");
+  return row;
+}
+
+// ─── The ledger, added up ──────────────────────────────────────────────────
+
+/** Every ledger row of a campaign added up by type: { [type]: { count, cents } }, exact. */
+async function ledgerSums(campaignId) {
+  const sums = {};
+  for (let from = 0; ; from += PAGE) {
+    const rows = must(await supabaseAdmin.from('CampaignLedgerEntry').select('entry_type, amount_cents')
+      .eq('campaign_id', campaignId).order('created_at', { ascending: true }).order('id', { ascending: true })
+      .range(from, from + PAGE - 1), 'ledger.sums') || [];
+    for (const row of rows) {
+      const sum = sums[row.entry_type] || (sums[row.entry_type] = { count: 0, cents: 0 });
+      sum.count += 1;
+      sum.cents += Number(row.amount_cents);
+    }
+    if (rows.length < PAGE) break;
+  }
+  return sums;
+}
+
+/**
+ * The conservation identity for one campaign, to the cent:
+ *   funded = left in the shards + reads waiting (reserved, not yet settled or released) + reads settled + refunded
+ * `drift_cents` is funded minus the right-hand side; anything but 0 is a bug.
+ */
+async function balanceOf(campaignId) {
+  const [sums, shards] = await Promise.all([ledgerSums(campaignId), shared.shardTotals(campaignId)]);
+  const cents = (type) => sums[type]?.cents || 0;
+  const funded = cents('funded');
+  const settled = cents('read_settled');
+  const released = cents('read_released_fraud');
+  const pending = cents('read_reserved') - settled - released;
+  const refunded = cents('unspent_refund_pending');
+  return {
+    funded_cents: funded,
+    shards_remaining_cents: shards.remaining_cents,
+    shards_remaining_slots: shards.remaining_slots,
+    reserved_pending_cents: pending,
+    settled_spent_cents: settled,
+    released_cents: released,
+    unspent_refunded_cents: refunded,
+    refund_confirmed_cents: cents('unspent_refunded'),
+    reads_reserved: sums.read_reserved?.count || 0,
+    reads_settled: sums.read_settled?.count || 0,
+    reads_released: sums.read_released_fraud?.count || 0,
+    drift_cents: funded - (shards.remaining_cents + pending + settled + refunded),
+  };
+}
+
+// ─── Closing a campaign ────────────────────────────────────────────────────
+
+async function ledgerPages(campaignId, types) {
+  const out = [];
+  for (let from = 0; ; from += PAGE) {
+    const rows = must(await supabaseAdmin.from('CampaignLedgerEntry')
+      .select('id, entry_type, amount_cents, delivery_id, earn_transaction_id')
+      .eq('campaign_id', campaignId).in('entry_type', types)
+      .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + PAGE - 1), 'ledger.pages') || [];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+/** Reads that were reserved and never settled or released become settled: Pantopus's ad revenue for the campaign. */
+async function settleReservedReads(campaign) {
+  const rows = await ledgerPages(campaign.id, ['read_reserved', 'read_settled', 'read_released_fraud']);
+  const keyOf = (row) => row.delivery_id || row.earn_transaction_id || row.id;
+  const done = new Set(rows.filter((row) => row.entry_type !== 'read_reserved').map(keyOf));
+  const open = rows.filter((row) => row.entry_type === 'read_reserved' && !done.has(keyOf(row)));
+  for (let i = 0; i < open.length; i += 500) {
+    const batch = open.slice(i, i + 500).map((row) => ({
+      campaign_id: campaign.id,
+      entry_type: 'read_settled',
+      amount_cents: row.amount_cents,
+      direction: 'debit',
+      delivery_id: row.delivery_id,
+      earn_transaction_id: row.earn_transaction_id,
+      idempotency_key: `read_settled:${keyOf(row)}`,
+      metadata: { resident_reward_cents: 0, pantopus_ad_revenue_cents: Number(row.amount_cents) },
+    }));
+    must(await supabaseAdmin.from('CampaignLedgerEntry')
+      .upsert(batch, { onConflict: 'idempotency_key', ignoreDuplicates: true }), 'ledger.settle_reads');
+  }
+  return open.length;
+}
+
+/**
+ * The cents to send back. The RPC zeroes the shards, writes `unspent_refund_pending` and stamps `settled_at`; it
+ * refuses while a resident reward is still pending, and answers the same cents when it already ran.
+ */
+async function unspentCents(campaign) {
+  const [pending] = await shared.ledgerRows(campaign.id, ['unspent_refund_pending']);
+  if (pending) return Number(pending.amount_cents);
+  const data = await shared.rpc('settle_campaign_unspent_budget', { p_campaign_id: campaign.id });
+  const cents = shared.rpcNumber(data, ['refund_cents']);
+  if (cents == null || cents < 0) throw fail(503, 'CAMPAIGN_MONEY_UNAVAILABLE', "The unspent budget couldn't be read.");
+  return cents;
+}
+
+/** The Stripe refund of the unspent budget (deterministic idempotency key), or null when there is nothing to send. */
+async function refundUnspent(campaign, cents, reason) {
+  if (cents <= 0) return { refund: null, done: true };
+  let refund = null;
+  if (campaign.stripe_unspent_refund_id) {
+    refund = await stripe().refunds.retrieve(campaign.stripe_unspent_refund_id);
+  } else {
+    refund = await stripe().refunds.create({
+      payment_intent: campaign.stripe_payment_intent_id,
+      amount: cents,
+      reason: 'requested_by_customer',
+      metadata: { type: 'mail_campaign_unspent', campaign_id: campaign.id, why: reason },
+    }, { idempotencyKey: `campaign_unspent_refund:${campaign.id}` });
+    must(await supabaseAdmin.from('AdCampaign').update({ stripe_unspent_refund_id: refund.id })
+      .eq('id', campaign.id), 'campaign.refund_id');
+  }
+  if (refund.status === 'failed' || refund.status === 'canceled') {
+    logger.error('campaignMoney.unspent_refund_failed', { campaignId: campaign.id, refundId: refund.id, status: refund.status });
+    return { refund, done: false };
+  }
+  // A card refund is `succeeded` at once; a bank debit's can be `pending` for days. Either way it is on its way.
+  if (refund.status !== 'succeeded') return { refund, done: false };
+  await shared.writeLedger({
+    campaign_id: campaign.id, entry_type: 'unspent_refunded', amount_cents: cents, direction: 'debit',
+    stripe_ref: refund.id, idempotency_key: `unspent_refunded:${campaign.id}`, metadata: { reason },
+  });
+  return { refund, done: true };
+}
+
+/**
+ * Closes a `settling` campaign: resident rewards cleared, the remaining reads settled, the unspent budget refunded,
+ * then `completed` (or `cancelled` after a content-gate refund). Safe to repeat; a step that can't finish leaves the
+ * campaign `settling` for the next run.
+ */
+async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'campaign_closed', reasons = [] } = {}) {
+  if (campaign.status !== 'settling') return campaign;
+  // eslint-disable-next-line global-require
+  const earn = require('./earn');
+  const rewards = await earn.settleCampaignRewards(campaign.id);
+  if (rewards.pending > 0) {
+    logger.info('campaignMoney.settle_waits_for_rewards', { campaignId: campaign.id, pending: rewards.pending });
+    return campaign;
+  }
+  await settleReservedReads(campaign);
+  const cents = await unspentCents(campaign);
+  const { refund, done } = await refundUnspent(campaign, cents, reason);
+  if (!done) return (await shared.loadCampaign(campaign.id)) || campaign;
+  // A content-gate refund that was still pending when it was first tried closes as `cancelled` here too.
+  if (refund?.metadata?.why === 'moderation_rejected') finalStatus = 'cancelled';
+  // eslint-disable-next-line global-require
+  await require('./metrics').rollupCampaign(campaign.id).catch(() => {});
+  const closed = await shared.moveCampaign(campaign.id, 'settling', finalStatus, { settled_at: new Date().toISOString() });
+  if (closed) {
+    logger.info('campaignMoney.settled', { campaignId: campaign.id, refundCents: cents, refundId: refund?.id || null, finalStatus, reasons });
+    notifyClosed(closed, cents, finalStatus).catch(() => {});
+  }
+  return closed || (await shared.loadCampaign(campaign.id)) || campaign;
+}
+
+/** Tells the business's primary owner the campaign closed and what went back to the card. Best effort. */
+async function notifyClosed(campaign, refundCents, finalStatus) {
+  // eslint-disable-next-line global-require
+  const ownerId = await require('../../utils/businessPermissions').getBusinessPrimaryOwnerId(campaign.business_user_id);
+  if (!ownerId) return;
+  // eslint-disable-next-line global-require
+  const { createNotification } = require('../notificationService');
+  const rejected = finalStatus === 'cancelled';
+  await createNotification({
+    userId: ownerId,
+    type: 'business_mail_campaign',
+    title: rejected ? "Your mail campaign wasn't sent" : 'Your mail campaign is closed',
+    body: rejected
+      ? `"${campaign.name}" didn't pass our content check, so nothing was sent. ${shared.money(refundCents)} is on its way back to your card.`
+      : (refundCents > 0
+        ? `"${campaign.name}" has closed. ${shared.money(refundCents)} of unspent budget is on its way back to your card.`
+        : `"${campaign.name}" has closed. Its whole budget was used.`),
+    icon: '✉️',
+    link: `/app/businesses/${campaign.business_user_id}/dashboard?tab=mail`,
+    metadata: { campaign_id: campaign.id, business_id: campaign.business_user_id, refund_cents: refundCents },
+    idempotencyKey: `mail_campaign_closed:${campaign.id}`,
+  });
+}
+
+// ─── Jobs ──────────────────────────────────────────────────────────────────
+
+/** Campaigns that reached their end date, ran out of slots, or got a slot back. */
+async function sweepLifecycle() {
+  const out = { ended: 0, exhausted: 0, reopened: 0 };
+  const nowIso = new Date().toISOString();
+  const due = must(await supabaseAdmin.from('AdCampaign').select('id')
+    .in('status', ['scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'])
+    .not('funded_at', 'is', null).lte('ends_at', nowIso).limit(100), 'lifecycle.due') || [];
+  for (const row of due) {
+    if (await shared.moveCampaign(row.id, ['scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'], 'settling')) out.ended += 1;
+  }
+  const running = must(await supabaseAdmin.from('AdCampaign').select('id, status')
+    .in('status', ['active', 'budget_exhausted']).not('funded_at', 'is', null).limit(200), 'lifecycle.running') || [];
+  for (const row of running) {
+    const { shards, remaining_slots: slots } = await shared.shardTotals(row.id);
+    if (shards === 0) continue;
+    if (row.status === 'active' && slots === 0) {
+      if (await shared.moveCampaign(row.id, 'active', 'budget_exhausted')) out.exhausted += 1;
+    } else if (row.status === 'budget_exhausted' && slots > 0) {
+      if (await shared.moveCampaign(row.id, 'budget_exhausted', 'active')) out.reopened += 1;
+    }
+  }
+  return out;
+}
+
+/** Campaigns whose 48 hours after the end have passed (or that never had a read): close them. */
+async function sweepSettlements() {
+  const out = { settled: 0, waiting: 0, failed: 0 };
+  const rows = must(await supabaseAdmin.from('AdCampaign').select('*')
+    .eq('status', 'settling').order('ends_at', { ascending: true }).limit(50), 'settlement.due') || [];
+  const cutoff = Date.now() - shared.CLEARING_MS;
+  for (const campaign of rows) {
+    try {
+      const due = new Date(campaign.ends_at || campaign.updated_at).getTime() <= cutoff
+        || (await shared.ledgerCount(campaign.id, 'read_reserved')) === 0;
+      if (!due) { out.waiting += 1; continue; }
+      const after = await settleCampaign(campaign);
+      if (after.status === 'completed' || after.status === 'cancelled') out.settled += 1; else out.waiting += 1;
+    } catch (err) {
+      out.failed += 1;
+      logger.error('campaignMoney.settlement_failed', { campaignId: campaign.id, error: err.message });
+    }
+  }
+  return out;
+}
+
+/** The hourly conservation check over every campaign that holds money or closed in the last week. */
+async function reconcile() {
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const [holding, closed] = await Promise.all([
+    supabaseAdmin.from('AdCampaign').select('id, status').in('status', shared.HOLDING).not('funded_at', 'is', null).limit(500),
+    supabaseAdmin.from('AdCampaign').select('id, status').in('status', ['completed', 'cancelled'])
+      .not('funded_at', 'is', null).gte('settled_at', weekAgo).limit(500),
+  ]);
+  const rows = [...(must(holding, 'reconcile.holding') || []), ...(must(closed, 'reconcile.closed') || [])];
+  const drifted = [];
+  for (const row of rows) {
+    try {
+      const balance = await balanceOf(row.id);
+      // `funded` and still waiting for its slots: nothing to add up yet.
+      if (balance.funded_cents === 0 && row.status === 'funded') continue;
+      const closedShort = ['completed', 'cancelled'].includes(row.status)
+        && (balance.shards_remaining_cents !== 0 || balance.reserved_pending_cents !== 0
+          || balance.refund_confirmed_cents !== balance.unspent_refunded_cents);
+      if (balance.drift_cents !== 0 || closedShort) {
+        drifted.push({ campaign_id: row.id, status: row.status, ...balance });
+        logger.error('campaignMoney.conservation_drift', { campaignId: row.id, status: row.status, ...balance });
+      }
+    } catch (err) {
+      logger.warn('campaignMoney.reconcile_failed', { campaignId: row.id, error: err.message });
+    }
+  }
+  return { checked: rows.length, drifted };
+}
+
+// ─── Stripe webhook hooks (stripe/stripeWebhooks.js) ───────────────────────
+
+/** The campaign a Stripe charge or PaymentIntent funded, or null. Never throws (and null before the columns exist). */
+async function campaignForCharge({ chargeId, paymentIntentId }) {
+  try {
+    for (const [column, value] of [['stripe_charge_id', chargeId], ['stripe_payment_intent_id', paymentIntentId]]) {
+      if (!value) continue;
+      const { data, error } = await supabaseAdmin.from('AdCampaign').select('*').eq(column, value).limit(1).maybeSingle();
+      if (error) return null;
+      if (data) return data;
+    }
+  } catch (_) { /* not a campaign's */ }
+  return null;
+}
+
+const idOf = (value) => (typeof value === 'string' ? value : value?.id || null);
+
+/** charge.dispute.created: the campaign freezes; pending resident rewards stay pending until the bank decides. */
+async function stripeDisputeCreated(dispute, connectedAccount) {
+  if (connectedAccount) return false;
+  const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
+  if (!campaign) return false;
+  await shared.writeLedger({
+    campaign_id: campaign.id, entry_type: 'dispute_hold', amount_cents: Math.max(1, Number(dispute.amount) || 1),
+    direction: 'debit', stripe_ref: dispute.id, idempotency_key: `dispute_hold:${dispute.id}`,
+    metadata: { previous_status: campaign.status, reason: dispute.reason || null },
+  });
+  await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
+  logger.warn('campaignMoney.disputed', { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount });
+  return true;
+}
+
+/** charge.dispute.closed: won puts the campaign back where it was; lost ends it and rejects what was pending. */
+async function stripeDisputeClosed(dispute, connectedAccount) {
+  if (connectedAccount) return false;
+  const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
+  if (!campaign) return false;
+  if (dispute.status === 'won') {
+    const holds = await shared.ledgerRows(campaign.id, ['dispute_hold']);
+    const hold = holds.find((row) => row.stripe_ref === dispute.id) || holds[0];
+    await shared.writeLedger({
+      campaign_id: campaign.id, entry_type: 'dispute_reversed', amount_cents: Math.max(1, Number(dispute.amount) || 1),
+      direction: 'credit', stripe_ref: dispute.id, idempotency_key: `dispute_reversed:${dispute.id}`, metadata: {},
+    });
+    const before = hold?.metadata?.previous_status;
+    const ended = campaign.ends_at && new Date(campaign.ends_at).getTime() <= Date.now();
+    const back = !before || ended || !shared.HOLDING.includes(before) ? 'settling' : before;
+    await shared.moveCampaign(campaign.id, 'disputed', back);
+  } else if (dispute.status === 'lost') {
+    // eslint-disable-next-line global-require
+    await require('./earn').rejectPendingForCampaign(campaign.id, 'campaign_disputed');
+  }
+  return true;
+}
+
+/** refund.updated and friends: a pending unspent-budget refund that has now gone through closes its campaign. */
+async function stripeRefundChanged(refund) {
+  if (refund?.metadata?.type !== 'mail_campaign_unspent' || !refund.metadata.campaign_id) return false;
+  const campaign = await shared.loadCampaign(refund.metadata.campaign_id);
+  if (campaign?.status === 'settling') {
+    const rejected = refund.metadata.why === 'moderation_rejected';
+    await settleCampaign(campaign, rejected ? { finalStatus: 'cancelled', reason: 'moderation_rejected' } : {});
+  }
+  return true;
+}
+
+module.exports = {
+  pause, resume, end, ledgerSums, balanceOf, settleCampaign, sweepLifecycle, sweepSettlements, reconcile,
+  stripeDisputeCreated, stripeDisputeClosed, stripeRefundChanged,
+};
