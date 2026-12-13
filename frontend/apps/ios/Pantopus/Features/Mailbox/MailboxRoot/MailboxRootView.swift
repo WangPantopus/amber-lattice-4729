@@ -123,23 +123,7 @@ public struct MailboxRootView: View {
             // Beside the open piece the list stays on screen: it reads again now, not when it's next shown.
             if openPieceId != nil { Task { await viewModel.load() } }
         }
-        // Local Offers (Wave E): an offer opens over the Mailbox; the shelf reads again when one changes.
-        .navigationDestination(item: $viewModel.openOffer) { open in
-            LocalOfferDetailView(
-                deliveryId: open.deliveryId,
-                homeId: open.homeId,
-                onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
-            )
-        }
-        .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
-            MailEarnWalletView(seed: viewModel.earnSummary)
-        }
-        .sheet(item: $viewModel.offerSettingsHome) { home in
-            HomeOfferSettingsSheet(homeId: home.id)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .localOffersChanged)) { _ in
-            Task { await viewModel.reloadLocalOffers() }
-        }
+        .modifier(MailLocalOffersNavigation(viewModel: viewModel))
         // "See it in Sent" after sending: Sent, then that card.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxOpenSent)) { note in
             viewModel.showSentAfterSending(note.object as? String)
@@ -317,6 +301,7 @@ private struct MailboxPieceList: View {
                         .padding(.top, Spacing.s4)
                 }
                 content
+                MailLocalOffersSection(viewModel: viewModel)
             }
         }
     }
@@ -350,9 +335,6 @@ private struct MailboxPieceList: View {
             .padding(.top, Spacing.s8)
             .padding(.horizontal, Spacing.s4)
             .accessibilityIdentifier("mailboxRootEmpty")
-            // No household mail today, but the morning's offers are still on their shelf.
-            MailLocalOffersSection(viewModel: viewModel)
-                .padding(.top, Spacing.s6)
         case let .error(message):
             ErrorState(headline: "Couldn't load your mail", message: message) {
                 await viewModel.refresh()
@@ -375,11 +357,6 @@ private struct MailboxPieceList: View {
                 MailVaultShelf(viewModel: viewModel, filedEmpty: false, hasMore: hasMore)
             } else {
                 pieces(hasMore: hasMore)
-                // Under the household's own mail, never among it.
-                if !hasMore {
-                    MailLocalOffersSection(viewModel: viewModel)
-                        .padding(.top, Spacing.s5)
-                }
             }
         }
     }
