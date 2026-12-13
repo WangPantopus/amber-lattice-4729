@@ -78,6 +78,8 @@ data class BusinessInvoiceDto(
     /** Whether the payer is offered a tip. */
     @Json(name = "tips_on") val tipsOn: Boolean = false,
     @Json(name = "payment_id") val paymentId: String? = null,
+    /** The quote this invoice bills, when there is one: its review may be listed under the quote. */
+    @Json(name = "quote_id") val quoteId: String? = null,
     /** The staff's own note of who a pay-link is for (business side only). */
     @Json(name = "customer_label") val customerLabel: String? = null,
     /** The address a pay-link was emailed to (business side only). */
