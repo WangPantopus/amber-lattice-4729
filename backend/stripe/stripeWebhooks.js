@@ -161,6 +161,8 @@ router.post('/', async (req, res) => {
       // ============ PAYMENT INTENT EVENTS ============
 
       case 'payment_intent.succeeded':
+        // A mail campaign's prepaid budget (Wave E): a platform charge with no Payment row.
+        if (await require('../services/campaignMoney/funding').stripePaymentIntentSucceeded(event.data.object)) break;
         await handlePaymentIntentSucceeded(event.data.object);
         break;
 
@@ -205,6 +207,7 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.created':
         if (await require('../services/mailStamps').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
+        if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
         await handleDisputeCreated(event.data.object);
         await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
@@ -214,6 +217,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'charge.dispute.closed':
+        if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
         await handleDisputeClosed(event.data.object);
         break;
 
@@ -255,6 +259,7 @@ router.post('/', async (req, res) => {
       case 'refund.updated':
       case 'refund.failed':
       case 'charge.refund.updated':
+        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object)) break;
         await handleRefundUpdated(event.data.object);
         break;
 
