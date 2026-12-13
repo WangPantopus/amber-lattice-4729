@@ -43,6 +43,7 @@ fun InvoiceDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val paymentStatus by viewModel.paymentStatus.collectAsStateWithLifecycle()
     val tip by viewModel.tip.collectAsStateWithLifecycle()
+    val review by viewModel.review.collectAsStateWithLifecycle()
     val toastController = remember { ToastController() }
     val context = LocalContext.current
 
@@ -105,6 +106,15 @@ fun InvoiceDetailScreen(
                         onSelect = viewModel::selectTip,
                         onCustomText = viewModel::setCustomTip,
                         onQuoteCustom = viewModel::quoteCustomTip,
+                    )
+                }
+                // Growth G2.3: a paid invoice asks its payer for a verified review, in place.
+                review?.let { state ->
+                    InvoiceReviewCard(
+                        state = state,
+                        onRate = viewModel::setReviewRating,
+                        onComment = viewModel::setReviewComment,
+                        onPost = viewModel::postReview,
                     )
                 }
             },

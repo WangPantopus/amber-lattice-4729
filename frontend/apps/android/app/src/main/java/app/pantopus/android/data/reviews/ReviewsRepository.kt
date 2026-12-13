@@ -57,6 +57,24 @@ class ReviewsRepository
         ): NetworkResult<ReportReviewResponse> = safeApiCall { api.report(reviewId, ReportReviewRequest(reason, details)) }
     }
 
+/** `POST /api/reviews` refused because this person's review is in already. */
+const val REVIEW_ALREADY_REVIEWED = "ALREADY_REVIEWED"
+
+/** Refusals of `POST /api/reviews` that no second try changes: it is in already, or can't be any more. */
+val REVIEW_CLOSED_CODES =
+    setOf(
+        REVIEW_ALREADY_REVIEWED,
+        "REVIEWED_RECENTLY",
+        "OWN_BUSINESS",
+        "REVIEW_NOT_ALLOWED",
+        "REVIEW_NOT_FOUND",
+        "NOT_PAID",
+        "NOT_COMPLETED",
+        "REFUNDED",
+        "DISPUTED",
+        "REVIEW_CLOSED",
+    )
+
 /** The review a refusal carries (409 `ALREADY_REVIEWED`: the one already saved), by its id; null without one. */
 fun NetworkError.savedReviewId(): String? =
     bodyObject("review")
