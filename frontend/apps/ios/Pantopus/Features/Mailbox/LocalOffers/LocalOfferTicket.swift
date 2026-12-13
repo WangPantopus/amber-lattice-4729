@@ -204,24 +204,31 @@ struct LocalOfferTicket: View {
     }
 }
 
-/// The campaign's photo, 16:9, as the server cropped it.
+/// The campaign's photo, 16:9, as the server cropped it. A photo that can't be loaded takes no room.
 @MainActor
 struct LocalOfferHeroPhoto: View {
     let url: URL
 
     var body: some View {
+        AsyncImage(url: url) { phase in
+            switch phase {
+            case let .success(image):
+                frame { image.resizable().scaledToFill() }
+            case .empty:
+                frame { Theme.Color.appSurfaceSunken }
+            default:
+                EmptyView()
+            }
+        }
+        .accessibilityHidden(true)
+        .accessibilityIdentifier("localOffer.hero")
+    }
+
+    private func frame(@ViewBuilder _ content: () -> some View) -> some View {
         Color.clear
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .overlay {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Theme.Color.appSurfaceSunken
-                }
-            }
+            .overlay(content())
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .accessibilityHidden(true)
-            .accessibilityIdentifier("localOffer.hero")
     }
 }
 
