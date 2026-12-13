@@ -195,9 +195,15 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     var offerSettingsHome: LocalOfferHome?
     var showsEarnWallet = false
 
-    /// The shelf shows under the Home drawer's Incoming mail only.
+    /// The shelf shows under the Home drawer's Incoming mail only, once that mail has all loaded (or there is none).
     var showsLocalOffers: Bool {
-        isLive && selectedDrawer == .home && currentTab == .incoming && !showsSent && localOffers?.items.isEmpty == false
+        guard isLive, selectedDrawer == .home, currentTab == .incoming, !showsSent, localOffers?.items.isEmpty == false
+        else { return false }
+        switch state {
+        case .empty: return true
+        case let .loaded(_, hasMore): return !hasMore
+        default: return false
+        }
     }
 
     // MARK: - The Mailbox as mail (Mail tab drawings)

@@ -153,6 +153,7 @@ struct MailEarnWalletView: View {
         .task { await viewModel.load() }
         .navigationDestination(isPresented: $showsWallet) {
             // The canonical Wallet: its own device check and its own withdrawal to the bank.
+            // swiftlint:disable:next trailing_closure
             WalletView(onBack: { showsWallet = false })
                 .toolbar(.hidden, for: .navigationBar)
         }

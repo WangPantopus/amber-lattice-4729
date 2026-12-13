@@ -264,6 +264,34 @@ struct MailLocalOffersSection: View {
                 }
             }
             .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s5)
         }
+    }
+}
+
+/// What the shelf opens, over the Mailbox: an offer, the household's settings, the Earn wallet. The shelf is read
+/// again whenever an offer or the settings change.
+@MainActor
+struct MailLocalOffersNavigation: ViewModifier {
+    @Bindable var viewModel: MailboxRootViewModel
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(item: $viewModel.openOffer) { open in
+                LocalOfferDetailView(
+                    deliveryId: open.deliveryId,
+                    homeId: open.homeId,
+                    onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
+                )
+            }
+            .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
+                MailEarnWalletView(seed: viewModel.earnSummary)
+            }
+            .sheet(item: $viewModel.offerSettingsHome) { home in
+                HomeOfferSettingsSheet(homeId: home.id)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .localOffersChanged)) { _ in
+                Task { await viewModel.reloadLocalOffers() }
+            }
     }
 }
