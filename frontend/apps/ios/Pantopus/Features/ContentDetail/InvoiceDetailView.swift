@@ -45,7 +45,9 @@ public struct InvoiceDetailView: View {
                 }
             },
             onRetry: { Task { await viewModel.refresh() } },
-            onMessageCounterparty: nil
+            onMessageCounterparty: nil,
+            // A paid invoice from a business: the payer's verified review, asked for where the payment shows.
+            scrollFooter: { PaidInvoiceReviewSection(offer: viewModel.reviewOffer) { await viewModel.postReview() } }
         )
         .task { await viewModel.load() }
         // Marks the surface as checkout-enabled (the Stripe sheet itself is

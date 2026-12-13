@@ -20,21 +20,27 @@ import Foundation
 public struct BusinessInvoiceResponse: Decodable, Sendable, Hashable {
     public let invoice: BusinessInvoiceDTO
     public let pay: InvoicePayQuoteDTO?
+    /// On the payer's read of a paid invoice from a business: whether they can review it (Growth G2.3). Nil from an
+    /// older server.
+    public let review: PaidInvoiceReviewDTO?
 
     private enum CodingKeys: String, CodingKey {
         case invoice
         case pay
+        case review
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         invoice = try container.decode(BusinessInvoiceDTO.self, forKey: .invoice)
         pay = try container.decodeIfPresent(InvoicePayQuoteDTO.self, forKey: .pay)
+        review = try? container.decodeIfPresent(PaidInvoiceReviewDTO.self, forKey: .review)
     }
 
-    public init(invoice: BusinessInvoiceDTO, pay: InvoicePayQuoteDTO? = nil) {
+    public init(invoice: BusinessInvoiceDTO, pay: InvoicePayQuoteDTO? = nil, review: PaidInvoiceReviewDTO? = nil) {
         self.invoice = invoice
         self.pay = pay
+        self.review = review
     }
 }
 

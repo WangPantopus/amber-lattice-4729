@@ -199,7 +199,11 @@ router.get('/invoices/:invoiceId', verifyToken, async (req, res) => {
     }
     const [row] = await payerRows([invoice]);
     const name = row.business?.name || row.business?.username || 'the business';
-    res.json({ invoice: row, pay: invoice.plan_post_id ? null : invoicePayments.quote(invoice, name) });
+    // A paid invoice from a business says whether its payer can review it (Growth G2.3), as the paid screen does.
+    const review = invoice.status === 'paid' && !invoice.plan_post_id && !moneyCards.isPersonRow(invoice)
+      ? await payLinks.reviewFor(invoice, row.business?.name || null)
+      : null;
+    res.json({ invoice: row, pay: invoice.plan_post_id ? null : invoicePayments.quote(invoice, name), ...(review ? { review } : {}) });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoice', 'Get received invoice error');
   }
