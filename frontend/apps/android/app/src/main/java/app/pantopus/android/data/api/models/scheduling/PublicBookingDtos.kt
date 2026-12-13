@@ -233,6 +233,8 @@ data class PublicCreateBookingRequest(
     val answers: Map<String, Any?>? = null,
     /** Where the customer is, for a service done there. */
     val address: String? = null,
+    /** Wave E: a clipped mail coupon to take off this booking; left out when none is used. */
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String? = null,
 )
 
 /** Body for `POST /api/public/booking/:token/reschedule`. */

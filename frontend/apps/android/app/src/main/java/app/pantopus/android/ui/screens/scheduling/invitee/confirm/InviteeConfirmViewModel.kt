@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
@@ -48,6 +49,8 @@ class InviteeConfirmViewModel
         private val errors: SchedulingErrorDecoder,
         private val auth: AuthRepository? = null,
         private val homes: HomesRepository? = null,
+        /** Wave E: the mail coupon "Order with N% off" brought to this booking, if any. */
+        private val offers: MailOffersRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ConfirmFlowState())
         val state: StateFlow<ConfirmFlowState> = _state.asStateFlow()
@@ -240,10 +243,14 @@ class InviteeConfirmViewModel
                         addressNeeded = addressNeeded,
                     )
                 val oneOff = a.oneOffToken
+                // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
+                val coupon = offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())?.takeIf { signedIn && oneOff == null }
                 val result =
                     when {
                         oneOff != null && signedIn -> repo.createOneOffBookingSignedIn(oneOff, body)
                         oneOff != null -> repo.publicCreateOneOffBooking(oneOff, body)
+                        coupon != null ->
+                            repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body.copy(offerRedemptionId = coupon))
                         signedIn -> repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
                         else -> repo.publicCreateBooking(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
                     }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -267,6 +268,26 @@ fun MailVaultLinkRow(
     }
 }
 
+/** A saved coupon opens live (its code, or that it was used); everything else opens as the letter it is. */
+@Composable
+private fun filedOpen(
+    row: DrawerMail,
+    onOpen: () -> Unit,
+): () -> Unit {
+    val openOffer = LocalOpenLocalOffer.current
+    val delivery = row.localOffer?.takeIf { it.kind == "coupon" }?.deliveryId
+    return if (delivery != null && openOffer != null) ({ openOffer(delivery, row.recipientHomeId) }) else onOpen
+}
+
+/** The scrap of paper a filed piece shows: amber for a coupon or its receipt, else its kind's own paper. */
+private fun filedPaper(
+    row: DrawerMail,
+    kind: MailKind,
+) = if (row.localOffer != null) PantopusColors.warmAmberBg else paperOf(kind)
+
+/** Wave E: opens a saved coupon's live offer (its delivery, and the Home it came to); null where nothing provides it. */
+val LocalOpenLocalOffer = staticCompositionLocalOf<((deliveryId: String, homeId: String?) -> Unit)?> { null }
+
 /**
  * A filed (or archived) piece in the Vault: a scrap of its paper, what it is, and who sent it, which folder it's in and
  * when it came ("Riverbend Power · Utilities · Oct 26"). Read as one sentence; a tap opens it.
@@ -280,14 +301,18 @@ fun MailFiledRow(
 ) {
     val kind = MailKind.fromWire(row.kind)
     val card = row.card
-    val title = row.displayTitle?.takeIf { it.isNotBlank() } ?: row.subject?.takeIf { it.isNotBlank() } ?: kind.word
+    // Wave E: a saved coupon, or a coupon order's receipt, is called what it is ("Coupon", "Receipt"), not by its paper.
+    val offer = row.localOffer
+    val word = offer?.label?.takeIf { it.isNotBlank() } ?: kind.word
+    val open = filedOpen(row, onOpen)
+    val title = row.displayTitle?.takeIf { it.isNotBlank() } ?: row.subject?.takeIf { it.isNotBlank() } ?: word
     val from = row.senderDisplay.ifBlank { row.senderBusinessName ?: "Unknown sender" }
     val where = folder ?: if (row.archived && row.lifecycle != "filed") "Archived" else null
     val came = MailPieceMapper.deliveredAt(row)?.let { filedDay(it, zone) }
     val meta = listOfNotNull(from, where, came).joinToString(" · ")
     val spoken =
         buildString {
-            append(if (card != null) "Christmas card from $from" else "${kind.word} from $from, $title")
+            append(if (card != null) "Christmas card from $from" else "$word from $from, $title")
             when {
                 folder != null -> append(", filed in $folder")
                 where != null -> append(", archived")
@@ -304,7 +329,7 @@ fun MailFiledRow(
                 .clip(RoundedCornerShape(12.dp))
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(12.dp))
-                .clickable(onClick = onOpen)
+                .clickable(onClick = open)
                 .padding(horizontal = 14.dp, vertical = Spacing.s2)
                 .clearAndSetSemantics {
                     contentDescription = spoken
@@ -318,7 +343,7 @@ fun MailFiledRow(
                 Modifier
                     .size(width = 34.dp, height = 24.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(if (card != null) PantopusColors.cardEnvelope else paperOf(kind))
+                    .background(if (card != null) PantopusColors.cardEnvelope else filedPaper(row, kind))
                     .border(1.dp, PantopusColors.mailPostcardRule, RoundedCornerShape(3.dp)),
         ) {
             // A Christmas card shows its picture once it's been opened; its red envelope before that or while sealed.

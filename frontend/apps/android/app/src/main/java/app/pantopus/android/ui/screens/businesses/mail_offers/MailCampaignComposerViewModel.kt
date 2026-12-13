@@ -5,13 +5,11 @@ package app.pantopus.android.ui.screens.businesses.mail_offers
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.mailoffers.CampaignCreativeDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
-import app.pantopus.android.data.api.models.mailoffers.CampaignOfferDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetOptionDto
 import app.pantopus.android.data.api.models.mailoffers.EstimateReachRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
-import app.pantopus.android.data.api.models.mailoffers.MailCampaignRequest
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.moneyMessage
@@ -29,6 +27,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -98,6 +98,17 @@ data class ComposerForm(
     val customBudget: String = "",
     /** Null: the next morning round. */
     val deliverOn: LocalDate? = null,
+    /** A custom last day instead of [expiresInDays]; null uses the days. */
+    val expiresOn: LocalDate? = null,
+    /** The photo's address, once uploaded (16:9). */
+    val heroImageUrl: String? = null,
+    /** A postcard's call to action: both or neither. */
+    val ctaLabel: String = "",
+    val ctaUrl: String = "",
+    /** 2 to 8 letters or digits the code starts with; empty leaves it to the server. */
+    val codePrefix: String = "",
+    /** What "Order on Pantopus" opens, from the server's list; null until chosen (the counter is the default). */
+    val orderTarget: CampaignOrderTargetDto? = null,
 ) {
     val isNote: Boolean get() = format == CampaignFormat.Note
 
@@ -138,6 +149,13 @@ data class ComposerUiState(
     val draft: MailCampaignDto? = null,
     /** Set when the campaign is on its way: the sheet shows this and closes on Done. */
     val done: ComposerDone? = null,
+    /** The checkouts "Order on Pantopus" can open, the counter first. */
+    val orderTargets: List<CampaignOrderTargetOptionDto> = emptyList(),
+    val photoUploading: Boolean = false,
+    /** Why the last photo wasn't added, said beside the photo control. */
+    val photoError: String? = null,
+    /** The campaign is waiting for its payment: it is shown as it was saved and can only be paid. */
+    val locked: Boolean = false,
 )
 
 data class ComposerDone(
@@ -184,19 +202,77 @@ class MailCampaignComposerViewModel
          * accident, or closed to check something) is still there as it was left.
          */
         fun open() {
-            if (_state.value.done != null) startOver()
+            if (_state.value.done != null || _state.value.draft != null) startOver()
+            loadOrderTargets()
         }
 
         fun startOver() {
             reachJob?.cancel()
             fundRequestId = newRequestId()
-            _state.value = ComposerUiState()
+            _state.value = ComposerUiState(orderTargets = _state.value.orderTargets)
+        }
+
+        /**
+         * The sheet opens on a campaign that was saved before: every answer comes back from the server's `composer`.
+         * A draft can be changed; one waiting for its payment is shown as it is and can only be paid.
+         */
+        fun openOn(campaignId: String) {
+            reachJob?.cancel()
+            fundRequestId = newRequestId()
+            _state.value = ComposerUiState(working = true, orderTargets = _state.value.orderTargets)
+            loadOrderTargets()
+            viewModelScope.launch {
+                when (val result = offers.campaign(businessId, campaignId)) {
+                    is NetworkResult.Success -> {
+                        val campaign = result.data
+                        _state.update {
+                            it.copy(
+                                form = formOf(campaign, it.orderTargets),
+                                draft = campaign,
+                                locked = !campaign.editable,
+                                working = false,
+                            )
+                        }
+                    }
+                    is NetworkResult.Failure -> fail(result.error.moneyMessage("Couldn't open this mailer. Please try again."))
+                }
+            }
+        }
+
+        private fun loadOrderTargets() {
+            viewModelScope.launch {
+                val targets = (offers.orderTargets(businessId) as? NetworkResult.Success)?.data ?: return@launch
+                _state.update { it.copy(orderTargets = targets) }
+            }
+        }
+
+        /** A photo the business picked: uploaded (the server crops it to 16:9), then shown on the ticket. */
+        fun addPhoto(
+            bytes: ByteArray,
+            mimeType: String,
+        ) {
+            if (_state.value.locked || _state.value.photoUploading) return
+            _state.update { it.copy(photoUploading = true, photoError = null) }
+            viewModelScope.launch {
+                when (val result = offers.uploadCampaignPhoto(businessId, bytes, mimeType)) {
+                    is NetworkResult.Success ->
+                        _state.update { it.copy(photoUploading = false, form = it.form.copy(heroImageUrl = result.data)) }
+                    is NetworkResult.Failure ->
+                        _state.update {
+                            it.copy(
+                                photoUploading = false,
+                                photoError = result.error.moneyMessage("Couldn't add that photo. Try another one."),
+                            )
+                        }
+                }
+            }
         }
 
         /** Something has been written: the first step offers Start over. */
         val hasDraft: Boolean get() = _state.value.form != ComposerForm() || _state.value.draft != null
 
         fun edit(change: (ComposerForm) -> ComposerForm) {
+            if (_state.value.locked) return
             val before = _state.value.form
             val after = change(before)
             _state.update { it.copy(form = after, error = null) }
@@ -231,7 +307,7 @@ class MailCampaignComposerViewModel
 
         private fun problemWith(form: ComposerForm): String? =
             when (form.step) {
-                OFFER_STEP -> if (form.headline.isBlank()) "Give it a headline." else problemWithOffer(form)
+                OFFER_STEP -> if (form.headline.isBlank()) "Give it a headline." else problemWithOffer(form) ?: problemWithExtras(form)
                 AUDIENCE_STEP -> problemWithAudience(form)
                 else -> null
             }
@@ -247,6 +323,20 @@ class MailCampaignComposerViewModel
                 needsItem && form.itemLabel.isBlank() -> "Say which item the offer is for."
                 form.minPurchase.isNotBlank() && MoneyText.centsFromDollars(form.minPurchase) == null ->
                     "Enter the minimum purchase in dollars, like 8 or 15.50."
+                form.codePrefix.isNotBlank() && !CODE_PREFIX.matches(form.codePrefix) -> "A code prefix is 2 to 8 letters or digits."
+                else -> null
+            }
+        }
+
+        /** A postcard's or a note's own fields, and the last day when one was picked. */
+        private fun problemWithExtras(form: ComposerForm): String? {
+            val delivery = form.deliverOn ?: LocalDate.now().plusDays(1)
+            val hasCta = form.ctaLabel.isNotBlank() || form.ctaUrl.isNotBlank()
+            return when {
+                form.expiresOn != null && !form.expiresOn.isAfter(delivery) -> "The last day has to be after the delivery morning."
+                form.format != CampaignFormat.Postcard || !hasCta -> null
+                form.ctaLabel.isBlank() || form.ctaUrl.isBlank() -> "A button needs both its words and its link."
+                !form.ctaUrl.trim().startsWith("https://") -> "The button's link starts with https://."
                 else -> null
             }
         }
@@ -319,17 +409,10 @@ class MailCampaignComposerViewModel
         }
 
         private suspend fun saveDraft(): MailCampaignDto? {
-            val request = request(_state.value.form)
             val existing = _state.value.draft
-            val result =
-                if (existing == null) {
-                    offers.createCampaign(
-                        businessId,
-                        request,
-                    )
-                } else {
-                    offers.updateCampaign(businessId, existing.id, request)
-                }
+            // A campaign waiting for its payment can't be changed: it is paid as it was saved.
+            if (existing != null && _state.value.locked) return existing
+            val result = offers.saveCampaign(businessId, existing?.id, body(_state.value.form))
             return when (result) {
                 is NetworkResult.Success -> result.data.also { saved -> _state.update { it.copy(draft = saved) } }
                 is NetworkResult.Failure -> {
@@ -437,55 +520,72 @@ class MailCampaignComposerViewModel
             _state.update { it.copy(working = false, error = message) }
         }
 
-        private fun request(form: ComposerForm): MailCampaignRequest {
+        /**
+         * The draft as the server takes it. Written by hand so a field the business cleared goes as an explicit null
+         * (and the draft drops it); a field the server refuses as null is left out instead.
+         */
+        @Suppress("CyclomaticComplexMethod")
+        private fun body(form: ComposerForm): JSONObject {
             val coupon = form.format == CampaignFormat.Coupon
-            val offer =
-                if (coupon) {
-                    CampaignOfferDto(
-                        discountType = form.discountType.key,
-                        discountValue =
-                            when (form.discountType) {
-                                DiscountType.Percent -> form.percent.toIntOrNull()
-                                DiscountType.Amount -> MoneyText.centsFromDollars(form.amount)
-                                else -> null
-                            },
-                        itemLabel =
-                            form.itemLabel.trim().takeIf {
-                                it.isNotEmpty() && form.discountType in setOf(DiscountType.FreeItem, DiscountType.Bogo)
-                            },
-                        minPurchaseCents = MoneyText.centsFromDollars(form.minPurchase) ?: 0,
-                        redemptionMode = form.redemption.key,
-                        orderTarget = CampaignOrderTargetDto(type = "business_page").takeIf { form.redemption != RedemptionMode.InStore },
-                    )
+            val json = JSONObject()
+            json.put("name", form.headline.trim().take(NAME_MAX))
+            json.put("format", form.format.key)
+            json.put(
+                "audience_mode",
+                if (form.isNote) {
+                    "own_customers"
+                } else if (form.byZip) {
+                    "zipcodes"
                 } else {
-                    null
-                }
-            return MailCampaignRequest(
-                name = form.headline.trim().take(NAME_MAX),
-                format = form.format.key,
-                audienceMode =
-                    if (form.isNote) {
-                        "own_customers"
-                    } else if (form.byZip) {
-                        "zipcodes"
-                    } else {
-                        "radius"
-                    },
-                radiusMiles = form.radiusMiles.takeIf { !form.isNote && !form.byZip },
-                zipcodes = form.zipList.takeIf { !form.isNote && form.byZip },
-                audienceSegment = form.segment.key.takeIf { !form.isNote },
-                budgetTotalCents = if (form.isNote) 0 else form.budgetCents,
-                deliverOn = form.deliverOn?.format(DateTimeFormatter.ISO_LOCAL_DATE),
-                expiresInDays = form.expiresInDays,
-                creative =
-                    CampaignCreativeDto(
-                        headline = form.headline.trim(),
-                        subline = form.subline.trim().takeIf { it.isNotEmpty() },
-                        body = form.body.trim().takeIf { it.isNotEmpty() && !coupon },
-                        finePrint = form.finePrint?.trim()?.takeIf { it.isNotEmpty() },
-                    ),
-                offer = offer,
+                    "radius"
+                },
             )
+            if (!form.isNote) {
+                if (form.byZip) json.put("zipcodes", JSONArray(form.zipList)) else json.put("radius_miles", form.radiusMiles)
+                json.put("audience_segment", form.segment.key)
+            }
+            json.put("budget_total_cents", if (form.isNote) 0 else form.budgetCents)
+            json.put("deliver_on", form.deliverOn?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: JSONObject.NULL)
+            json.put("expires_on", form.expiresOn?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: JSONObject.NULL)
+            if (form.expiresOn == null) json.put("expires_in_days", form.expiresInDays)
+            val cta = form.format == CampaignFormat.Postcard && form.ctaLabel.isNotBlank() && form.ctaUrl.isNotBlank()
+            json.put(
+                "creative",
+                JSONObject()
+                    .put("headline", form.headline.trim())
+                    .put("subline", form.subline.trim().ifEmpty { null } ?: JSONObject.NULL)
+                    .put("body", form.body.trim().takeIf { it.isNotEmpty() && !coupon } ?: JSONObject.NULL)
+                    .put("hero_image_url", form.heroImageUrl ?: JSONObject.NULL)
+                    .put("fine_print", form.finePrint?.trim()?.ifEmpty { null } ?: JSONObject.NULL)
+                    .put(
+                        "cta",
+                        if (cta) JSONObject().put("label", form.ctaLabel.trim()).put("url", form.ctaUrl.trim()) else JSONObject.NULL,
+                    ),
+            )
+            if (coupon) json.put("offer", offerBody(form))
+            return json
+        }
+
+        private fun offerBody(form: ComposerForm): JSONObject {
+            val offer = JSONObject().put("discount_type", form.discountType.key)
+            when (form.discountType) {
+                DiscountType.Percent -> form.percent.toIntOrNull()?.let { offer.put("discount_value", it) }
+                DiscountType.Amount -> MoneyText.centsFromDollars(form.amount)?.let { offer.put("discount_value", it) }
+                else -> offer.put("item_label", form.itemLabel.trim())
+            }
+            offer.put("min_purchase_cents", MoneyText.centsFromDollars(form.minPurchase) ?: 0)
+            offer.put("redemption_mode", form.redemption.key)
+            offer.put("code_prefix", form.codePrefix.trim().uppercase(Locale.US).ifEmpty { null } ?: JSONObject.NULL)
+            val target = form.orderTarget ?: CampaignOrderTargetDto(type = "business_page")
+            offer.put(
+                "order_target",
+                if (form.redemption == RedemptionMode.InStore) {
+                    JSONObject.NULL
+                } else {
+                    JSONObject().put("type", target.type).put("id", target.id ?: JSONObject.NULL)
+                },
+            )
+            return offer
         }
 
         companion object {
@@ -504,14 +604,69 @@ class MailCampaignComposerViewModel
             private const val MIN_AMOUNT_OFF = 50
             private const val DEBOUNCE_MS = 350L
             private val ZIP = Regex("^\\d{5}$")
+            private val CODE_PREFIX = Regex("^[A-Za-z0-9]{2,8}$")
             val RADII = listOf(0.5, 1.0, 2.0, 3.0, 5.0)
             val BUDGET_PRESETS = listOf(5_000, 10_000, 20_000)
+
+            private const val ISO_DAY = 10
+
+            private fun day(text: String?): LocalDate? = text?.let { runCatching { LocalDate.parse(it.take(ISO_DAY)) }.getOrNull() }
+
+            private fun dollars(cents: Int?): String =
+                cents?.takeIf { it > 0 }?.let {
+                    MoneyText.dollarsField(
+                        it,
+                    ).removeSuffix(".00")
+                }.orEmpty()
+
+            /** The form a saved campaign opens with, from the server's `composer` (its own creative when that is absent). */
+            @Suppress("CyclomaticComplexMethod")
+            fun formOf(
+                campaign: MailCampaignDto,
+                targets: List<CampaignOrderTargetOptionDto>,
+            ): ComposerForm {
+                val saved = campaign.composer
+                val creative = saved?.creative ?: campaign.creative
+                val offer = saved?.offer ?: campaign.creative.offer
+                val format = CampaignFormat.entries.firstOrNull { it.key == (saved?.format ?: campaign.format) } ?: CampaignFormat.Coupon
+                val type = DiscountType.entries.firstOrNull { it.key == offer?.discountType } ?: DiscountType.Percent
+                val budget = saved?.budgetTotalCents ?: campaign.budgetTotalCents
+                val segment = saved?.audienceSegment ?: campaign.audienceSegment
+                return ComposerForm(
+                    format = format,
+                    discountType = type,
+                    percent = offer?.discountValue?.takeIf { type == DiscountType.Percent }?.toString() ?: "25",
+                    amount = offer?.discountValue?.takeIf { type == DiscountType.Amount }?.let { dollars(it) } ?: "5",
+                    itemLabel = offer?.itemLabel.orEmpty(),
+                    headline = creative.headline.orEmpty(),
+                    subline = creative.subline.orEmpty(),
+                    body = creative.body.orEmpty(),
+                    minPurchase = dollars(offer?.minPurchaseCents),
+                    expiresInDays = saved?.expiresInDays ?: 14,
+                    redemption = RedemptionMode.entries.firstOrNull { it.key == offer?.redemptionMode } ?: RedemptionMode.Both,
+                    // `composer` carries the business's own fine print only; null means the server writes it.
+                    finePrint = saved?.creative?.finePrint,
+                    byZip = (saved?.audienceMode ?: campaign.audienceMode) == "zipcodes",
+                    radiusMiles = saved?.radiusMiles ?: campaign.radiusMiles ?: 2.0,
+                    zipcodes = (saved?.zipcodes ?: campaign.zipcodes).joinToString(", "),
+                    segment = AudienceSegment.entries.firstOrNull { it.key == segment } ?: AudienceSegment.All,
+                    budgetCents = budget.takeIf { it >= BUDGET_MIN } ?: 10_000,
+                    customBudget = budget.takeIf { it >= BUDGET_MIN && it !in BUDGET_PRESETS }?.let { dollars(it) }.orEmpty(),
+                    deliverOn = day(saved?.deliverOn)?.takeIf { it.isAfter(LocalDate.now()) },
+                    expiresOn = day(saved?.expiresOn),
+                    heroImageUrl = creative.heroImageUrl,
+                    ctaLabel = creative.cta?.label.orEmpty(),
+                    ctaUrl = creative.cta?.url.orEmpty(),
+                    codePrefix = offer?.codePrefix.orEmpty(),
+                    orderTarget = offer?.orderTarget ?: targets.firstOrNull()?.let { CampaignOrderTargetDto(it.type, it.id) },
+                )
+            }
 
             private fun newRequestId(): String = UUID.randomUUID().toString().replace("-", "")
 
             /** The plain fine print the server writes when the business leaves it out, for the preview. */
             fun writtenFinePrint(form: ComposerForm): String {
-                val ends = (form.deliverOn ?: LocalDate.now().plusDays(1)).plusDays(form.expiresInDays.toLong())
+                val ends = form.expiresOn ?: (form.deliverOn ?: LocalDate.now().plusDays(1)).plusDays(form.expiresInDays.toLong())
                 val coupon = form.format == CampaignFormat.Coupon
                 val minimum = MoneyText.centsFromDollars(form.minPurchase)?.takeIf { coupon && it > 0 }
                 return listOfNotNull(

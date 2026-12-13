@@ -7,8 +7,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +44,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import coil.compose.SubcomposeAsyncImage
 
 /** What a mail coupon's ticket says. Every word is the server's or the composer's own. */
 data class MailOfferTicketModel(
@@ -63,6 +68,9 @@ data class MailOfferTicketModel(
     val spent: Boolean = false,
     /** The single-use stub past the tear line: a coupon has one, a postcard or a note doesn't. */
     val stub: Boolean = true,
+    /** "Verified business · State license on file", as the server words it. */
+    val verificationText: String? = null,
+    val heroImageUrl: String? = null,
 )
 
 /**
@@ -87,7 +95,7 @@ fun MailOfferTicket(
         } else {
             Brush.linearGradient(listOf(PantopusColors.warmAmberSoft, PantopusColors.warmAmberBg))
         }
-    Row(
+    Column(
         modifier =
             modifier
                 .fillMaxWidth()
@@ -99,17 +107,39 @@ fun MailOfferTicket(
                 )
                 .clip(shape)
                 .background(paper)
-                .height(IntrinsicSize.Min)
                 .testTag("mailOfferTicket"),
     ) {
+        // The business's photo, 16:9 as the server cropped it.
+        model.heroImageUrl?.takeIf { it.isNotBlank() }?.let { photo ->
+            SubcomposeAsyncImage(
+                model = photo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("mailOfferTicket.photo"),
+            )
+        }
+        TicketBody(model, punchColor, ink, body, quiet)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TicketBody(
+    model: MailOfferTicketModel,
+    punchColor: Color,
+    ink: Color,
+    body: Color,
+    quiet: Color,
+) {
+    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         Column(
             modifier = Modifier.weight(1f).padding(Spacing.s4),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 if (model.verified) {
                     TicketPill(
-                        text = "Verified business",
+                        text = model.verificationText?.takeIf { it.isNotBlank() } ?: "Verified business",
                         color = PantopusColors.success,
                         border = PantopusColors.successLight,
                         icon = PantopusIcon.ShieldCheck,
@@ -178,7 +208,8 @@ fun MailOfferTicket(
                                 strokeWidth = 2.dp.toPx(),
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
                             )
-                            drawCircle(punchColor, radius = 10.dp.toPx(), center = Offset(0f, 0f))
+                            // Under a photo the tear starts at the photo's edge: no punch is cut into the picture.
+                            if (model.heroImageUrl.isNullOrBlank()) drawCircle(punchColor, radius = 10.dp.toPx(), center = Offset(0f, 0f))
                             drawCircle(punchColor, radius = 10.dp.toPx(), center = Offset(0f, size.height))
                         },
             )

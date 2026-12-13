@@ -358,6 +358,8 @@ data class DrawerMail(
     @Json(name = "bundle_item_count") val bundleItemCount: Int? = null,
     /** A booklet's pages. */
     @Json(name = "page_count") val pageCount: Int? = null,
+    /** Wave E: a coupon saved to the Vault or a coupon order's receipt; absent on any other piece. */
+    @Json(name = "local_offer") val localOffer: app.pantopus.android.data.api.models.mailoffers.MailLocalOfferRef? = null,
     /** The business invoice a bill was made from (SRV-7); null for everything else. */
     val invoice: MailInvoice? = null,
     /** `delivered`, `opened`, `filed` (in the Vault) … */

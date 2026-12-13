@@ -19,6 +19,55 @@ data class OfferBusinessDto(
     @Json(name = "logo_url") val logoUrl: String? = null,
     val initials: String? = null,
     val verified: Boolean = false,
+    /** What the verification is; null for a business Pantopus has not verified. */
+    val verification: OfferVerificationDto? = null,
+    /** The page's average stars; null until it has a review. */
+    val rating: Double? = null,
+    @Json(name = "review_count") val reviewCount: Int = 0,
+)
+
+/** "Verified business · State license on file" ([text]), or the label alone. */
+@JsonClass(generateAdapter = true)
+data class OfferVerificationDto(
+    val label: String = "",
+    val detail: String? = null,
+    val text: String = "",
+)
+
+/** Where the campaign's business location is, as its public page shows it. */
+@JsonClass(generateAdapter = true)
+data class OfferPlaceDto(
+    val label: String? = null,
+    /** Street address; null for a home-based business that keeps its address private. */
+    val address: String? = null,
+    val city: String? = null,
+    val state: String? = null,
+    val zipcode: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    /** The point is only near the business: Directions go by name, never by the point. */
+    val approximate: Boolean = false,
+)
+
+/** From the location's weekly hours: "Open · closes 6 PM". */
+@JsonClass(generateAdapter = true)
+data class OfferHoursDto(
+    @Json(name = "open_now") val openNow: Boolean? = null,
+    @Json(name = "open_line") val openLine: String? = null,
+)
+
+/** Whether a verified read of a piece can still pay this reader, and how much. */
+@JsonClass(generateAdapter = true)
+data class OfferEarnDto(
+    val eligible: Boolean = false,
+    @Json(name = "reward_cents") val rewardCents: Int = 0,
+)
+
+/** A booking a coupon opens: `POST /api/public/book/:page_slug/:event_type_slug` with `offer_redemption_id`. */
+@JsonClass(generateAdapter = true)
+data class OrderTargetBookingDto(
+    @Json(name = "page_slug") val pageSlug: String = "",
+    @Json(name = "event_type_slug") val eventTypeSlug: String = "",
 )
 
 /** One row of the shelf (`local_offers_shelf.items[]`). */
@@ -41,6 +90,9 @@ data class LocalOfferItemDto(
     @Json(name = "offer_pill") val offerPill: String? = null,
     @Json(name = "distance_miles") val distanceMiles: Double? = null,
     val clipped: Boolean = false,
+    val hours: OfferHoursDto? = null,
+    /** The row's "+10¢" tag, only where a read can still pay this reader. */
+    val earn: OfferEarnDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -63,8 +115,14 @@ data class LocalOffersShelfDto(
 
 @JsonClass(generateAdapter = true)
 data class OfferOrderTargetDto(
+    /** `business_page` (the counter), `catalog_item` or `event_type` (a service booked and paid online). */
     val kind: String? = null,
     val id: String? = null,
+    val label: String? = null,
+    /** The web address of the checkout. */
+    val url: String? = null,
+    val available: Boolean = true,
+    val booking: OrderTargetBookingDto? = null,
 )
 
 /** The campaign's creative, locked once the campaign is funded. */
@@ -124,6 +182,12 @@ data class LocalOfferDto(
     val business: OfferBusinessDto,
     val creative: OfferCreativeDto = OfferCreativeDto(),
     val redemption: OfferRedemptionDto? = null,
+    /** The Home it came to; null for a note addressed to the person. */
+    @Json(name = "home_id") val homeId: String? = null,
+    /** Where the business is, for Directions; null when it has no published location. */
+    val place: OfferPlaceDto? = null,
+    @Json(name = "distance_miles") val distanceMiles: Double? = null,
+    val hours: OfferHoursDto? = null,
 ) {
     val isRedeemed: Boolean get() = status == "redeemed" || redemption?.status == "redeemed"
     val isExpired: Boolean get() = status == "expired" || redemption?.status == "expired"
@@ -225,6 +289,13 @@ data class BlockedBusinessDto(
     val name: String = "",
 )
 
+/** One kind of business a household can keep offers to ("Food & drink"); [key] is what is saved. */
+@JsonClass(generateAdapter = true)
+data class OfferCategoryOptionDto(
+    val key: String,
+    val label: String = "",
+)
+
 @JsonClass(generateAdapter = true)
 data class HomeMailPreferencesDto(
     @Json(name = "home_id") val homeId: String,
@@ -241,6 +312,19 @@ data class HomeMailPreferencesResponse(
     /** The Home's owner or an admin; everyone else reads. */
     @Json(name = "can_edit") val canEdit: Boolean = false,
     @Json(name = "removed_unopened") val removedUnopened: Int? = null,
+    /** The fixed list `preferred_categories` is chosen from, in the order to show it. */
+    @Json(name = "category_options") val categoryOptions: List<OfferCategoryOptionDto> = emptyList(),
+)
+
+/**
+ * `local_offer` on a mailbox row or letter: a coupon saved to the Vault, or the receipt of an order paid with one.
+ * The row is called [label] ("Coupon", "Receipt"), and [deliveryId] opens the live offer.
+ */
+@JsonClass(generateAdapter = true)
+data class MailLocalOfferRef(
+    val kind: String = "coupon",
+    val label: String = "",
+    @Json(name = "delivery_id") val deliveryId: String? = null,
 )
 
 /** A change to the settings: only what is set is sent. */

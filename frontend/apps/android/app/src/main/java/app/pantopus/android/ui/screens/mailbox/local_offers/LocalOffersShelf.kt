@@ -213,22 +213,37 @@ private fun LocalOfferRow(
                 if (meta.isNotBlank()) Text(meta, color = PantopusColors.appTextMuted, fontSize = 11.sp, maxLines = 1)
             }
             val pill = item.offerPill?.takeIf { it.isNotBlank() }
-            if (pill != null) {
-                Text(
-                    text = pill,
-                    color = PantopusColors.warningDeep,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(Radii.sm))
-                            .background(PantopusColors.warmAmberBg)
-                            .padding(horizontal = Spacing.s2, vertical = 3.dp),
-                )
+            val reward = item.earn?.takeIf { it.eligible && it.rewardCents > 0 }?.rewardCents
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (reward != null) {
+                    Text(
+                        text = "+${LocalOfferViewModel.centsText(reward)} read",
+                        color = PantopusColors.success,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("localOffersShelf.reward.${item.deliveryId}"),
+                    )
+                }
+                if (pill != null) ShelfPill(pill)
             }
         }
     }
+}
+
+@Composable
+private fun ShelfPill(pill: String) {
+    Text(
+        text = pill,
+        color = PantopusColors.warningDeep,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.ExtraBold,
+        maxLines = 1,
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(Radii.sm))
+                .background(PantopusColors.warmAmberBg)
+                .padding(horizontal = Spacing.s2, vertical = 3.dp),
+    )
 }
 
 /** "0.4 mi · 14d left · Saved": only what the server gave. */

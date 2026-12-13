@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesDto
 import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesPatch
+import app.pantopus.android.data.api.models.mailoffers.OfferCategoryOptionDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
@@ -71,6 +72,8 @@ sealed interface HouseholdOfferSettingsUiState {
         val preferences: HomeMailPreferencesDto,
         /** The Home's owner or an admin changes them; everyone else at the home reads. */
         val canEdit: Boolean,
+        /** The kinds of business the server lets a household choose from, in its order. */
+        val categories: List<OfferCategoryOptionDto> = emptyList(),
         val saving: Boolean = false,
         val error: String? = null,
     ) : HouseholdOfferSettingsUiState
@@ -97,7 +100,8 @@ class HouseholdOfferSettingsViewModel
             viewModelScope.launch {
                 _state.value =
                     when (val result = repository.homePreferences(home)) {
-                        is NetworkResult.Success -> HouseholdOfferSettingsUiState.Loaded(result.data.preferences, result.data.canEdit)
+                        is NetworkResult.Success ->
+                            HouseholdOfferSettingsUiState.Loaded(result.data.preferences, result.data.canEdit, result.data.categoryOptions)
                         is NetworkResult.Failure ->
                             HouseholdOfferSettingsUiState.Error(result.error.moneyMessage("Couldn't load your household's offer settings."))
                     }
@@ -129,7 +133,12 @@ class HouseholdOfferSettingsViewModel
                 _state.update { now ->
                     val shown = now as? HouseholdOfferSettingsUiState.Loaded ?: return@update now
                     when (result) {
-                        is NetworkResult.Success -> shown.copy(preferences = result.data.preferences, saving = false)
+                        is NetworkResult.Success ->
+                            shown.copy(
+                                preferences = result.data.preferences,
+                                categories = result.data.categoryOptions.ifEmpty { shown.categories },
+                                saving = false,
+                            )
                         is NetworkResult.Failure ->
                             shown.copy(saving = false, error = result.error.moneyMessage("Couldn't save that. Please try again."))
                     }
@@ -141,13 +150,6 @@ class HouseholdOfferSettingsViewModel
             const val MAX_PER_WEEK = 10
         }
     }
-
-/** The categories a household can keep offers to, as on the web; a category already saved shows too. */
-private val OFFER_CATEGORIES =
-    listOf(
-        "Restaurant", "Cafe", "Bakery", "Grocery", "Retail", "Salon",
-        "Fitness", "Home services", "Auto", "Health", "Pets", "Entertainment",
-    )
 
 /**
  * Wave E: "Household offer settings", the sheet behind the shelf's Manage and the coupon's footer. Allow local
@@ -281,42 +283,45 @@ private fun SettingsBody(
                 modifier = Modifier.testTag("offerSettings.max"),
             )
         }
-        SettingsCard {
-            Text("Kinds of offers", color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                if (prefs.preferredCategories.isEmpty()) {
-                    "Any kind. Choose some to hear only from those."
-                } else {
-                    "Only from the kinds you chose."
-                },
-                color = PantopusColors.appTextSecondary,
-                fontSize = 12.sp,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-                modifier = Modifier.padding(top = Spacing.s2),
-            ) {
-                (OFFER_CATEGORIES + prefs.preferredCategories.filter { it !in OFFER_CATEGORIES }).forEach { category ->
-                    val on = category in prefs.preferredCategories
-                    Text(
-                        text = category,
-                        color = if (on) PantopusColors.primary700 else PantopusColors.appTextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(Radii.pill))
-                                .background(if (on) PantopusColors.primary50 else PantopusColors.appSurface)
-                                .border(
-                                    1.dp,
-                                    if (on) PantopusColors.primary300 else PantopusColors.appBorder,
-                                    RoundedCornerShape(Radii.pill),
-                                )
-                                .clickable(enabled = editable, role = Role.Checkbox) { viewModel.toggleCategory(category) }
-                                .padding(horizontal = Spacing.s3, vertical = 6.dp)
-                                .testTag("offerSettings.category.$category"),
-                    )
+        if (state.categories.isNotEmpty()) {
+            SettingsCard {
+                Text("Kinds of offers", color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (prefs.preferredCategories.isEmpty()) {
+                        "Any kind. Choose some to hear only from those."
+                    } else {
+                        "Only from the kinds you chose."
+                    },
+                    color = PantopusColors.appTextSecondary,
+                    fontSize = 12.sp,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    modifier = Modifier.padding(top = Spacing.s2),
+                ) {
+                    state.categories.forEach { option ->
+                        val category = option.key
+                        val on = category in prefs.preferredCategories
+                        Text(
+                            text = option.label.ifBlank { category },
+                            color = if (on) PantopusColors.primary700 else PantopusColors.appTextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(Radii.pill))
+                                    .background(if (on) PantopusColors.primary50 else PantopusColors.appSurface)
+                                    .border(
+                                        1.dp,
+                                        if (on) PantopusColors.primary300 else PantopusColors.appBorder,
+                                        RoundedCornerShape(Radii.pill),
+                                    )
+                                    .clickable(enabled = editable, role = Role.Checkbox) { viewModel.toggleCategory(category) }
+                                    .padding(horizontal = Spacing.s3, vertical = 6.dp)
+                                    .testTag("offerSettings.category.$category"),
+                        )
+                    }
                 }
             }
         }

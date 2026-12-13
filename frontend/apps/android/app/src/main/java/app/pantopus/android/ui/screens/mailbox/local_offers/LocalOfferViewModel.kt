@@ -6,6 +6,8 @@ import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
@@ -84,6 +86,17 @@ sealed interface LocalOfferEvent {
         val businessId: String,
     ) : LocalOfferEvent
 
+    /** The app's booking flow for a service, the coupon already held for it. */
+    data class OpenBooking(
+        val pageSlug: String,
+        val eventTypeSlug: String,
+    ) : LocalOfferEvent
+
+    /** The business's web checkout (its counter page, or a booking page while booking is not in this build). */
+    data class OpenWeb(
+        val url: String,
+    ) : LocalOfferEvent
+
     data class Toast(
         val text: String,
         val isError: Boolean = false,
@@ -153,7 +166,8 @@ class LocalOfferViewModel
                         activeMs = 0
                         foregroundSince = if (inForeground) SystemClock.elapsedRealtime() else null
                         val mark = if (result.data.earnEligible) OfferReadMark.Reading(0f) else null
-                        _state.value = LocalOfferUiState.Loaded(LocalOfferContent(result.data.offer, homeId, readMark = mark))
+                        val offer = result.data.offer
+                        _state.value = LocalOfferUiState.Loaded(LocalOfferContent(offer, homeId ?: offer.homeId, readMark = mark))
                         runRead()
                     }
                     // An offer that ended can still be looked at (its ticket reads Expired); it just can't be read for credit.
@@ -164,7 +178,8 @@ class LocalOfferViewModel
 
         private suspend fun showWithoutRead() {
             when (val result = offers.offer(deliveryId)) {
-                is NetworkResult.Success -> _state.value = LocalOfferUiState.Loaded(LocalOfferContent(result.data, homeId))
+                is NetworkResult.Success ->
+                    _state.value = LocalOfferUiState.Loaded(LocalOfferContent(result.data, homeId ?: result.data.homeId))
                 is NetworkResult.Failure -> showFailure(result.error)
             }
         }
@@ -302,17 +317,34 @@ class LocalOfferViewModel
                             is NetworkResult.Failure ->
                                 return@act refuse(clipped.error, "Couldn't get this coupon ready. Please try again.")
                         }
+                openCheckout(offer, redemptionId)
+            }
+        }
+
+        /**
+         * Where the coupon is spent, as the business chose it (`order_target`). A service booked and paid online opens
+         * the app's booking flow with the coupon attached (the web checkout while that flow is not in this build).
+         * The counter has no checkout in the app: an invoice the person owes this business takes the coupon here,
+         * otherwise the counter's web page opens.
+         */
+        private suspend fun openCheckout(
+            offer: LocalOfferDto,
+            redemptionId: String,
+        ) {
+            val target = offer.creative.orderTarget
+            val booking = target?.booking?.takeIf { it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
+            if (booking != null && LaunchFeatures.publicScheduling) {
+                offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, redemptionId)
+                return _events.emit(LocalOfferEvent.OpenBooking(booking.pageSlug, booking.eventTypeSlug))
+            }
+            if (booking == null) {
                 val owed = (invoices.receivedInvoices(pageSize = INVOICE_PAGE, state = "owed") as? NetworkResult.Success)?.data?.invoices
                 val invoice = owed.orEmpty().firstOrNull { it.businessUserId == offer.business.id && it.status in PAYABLE }
-                if (invoice != null) {
-                    _events.emit(LocalOfferEvent.OpenInvoice(invoice.id, redemptionId, deliveryId))
-                } else {
-                    updateContent {
-                        it.copy(note = "Your coupon is ready. It comes off when you pay ${offer.business.name} on Pantopus.")
-                    }
-                    _events.emit(LocalOfferEvent.OpenBusiness(offer.business.id))
-                }
+                if (invoice != null) return _events.emit(LocalOfferEvent.OpenInvoice(invoice.id, redemptionId, deliveryId))
             }
+            updateContent { it.copy(note = "Your coupon is ready. It comes off when you pay ${offer.business.name} on Pantopus.") }
+            val web = target?.url?.takeIf { ExternalLinks.webUri(it) != null }
+            _events.emit(if (web != null) LocalOfferEvent.OpenWeb(web) else LocalOfferEvent.OpenBusiness(offer.business.id))
         }
 
         /** "Show QR": the five-minute code, asked again before it runs out, while the page watches for the scan. */
