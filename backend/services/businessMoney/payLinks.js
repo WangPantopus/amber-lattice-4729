@@ -136,6 +136,52 @@ async function preview(invoice, viewer = null) {
   return out;
 }
 
+/**
+ * What the payer of a paid invoice can do about a review of the business (Growth G2.3): `eligible` with the `post` to
+ * send back to POST /api/reviews, or `already_reviewed`. Null when there is nothing to say, or it couldn't be read.
+ * The paid screen and the payer's own invoice read (the apps) carry it.
+ */
+async function reviewFor(invoice, businessName = null) {
+  let review = null;
+  if (!invoice?.recipient_user_id || !invoice.id) return review;
+  try {
+    const businessReviews = require('../businessReviews');
+    const elig = await businessReviews.eligible({
+      userId: invoice.recipient_user_id,
+      businessUserId: invoice.business_user_id,
+    });
+    if (elig?.status === 200 && elig.body) {
+      const openings = elig.body.eligible || [];
+      const opening = openings.find((item) => item?.post?.invoice_id === String(invoice.id))
+        || (invoice.quote_id ? openings.find((item) => item?.post?.quote_id === String(invoice.quote_id)) : null);
+      if (opening && opening.post) {
+        review = {
+          eligible: true,
+          post: opening.post,
+          invoice_id: String(invoice.id),
+          prompt: opening.prompt || `How was ${businessName || 'this business'}?`,
+          detail_text: opening.detail_text || null,
+          paid_customer: Boolean(opening.paid_customer),
+          already_reviewed: false,
+        };
+      } else if (elig.body.my_review) {
+        review = {
+          eligible: false,
+          post: null,
+          invoice_id: String(invoice.id),
+          prompt: null,
+          detail_text: null,
+          paid_customer: true,
+          already_reviewed: true,
+        };
+      }
+    }
+  } catch (err) {
+    logger.warn('payLinks.review_check_failed', { invoiceId: invoice.id, error: err.message });
+  }
+  return review;
+}
+
 /** C2, the green paid screen: what was paid, by whom (first name and initial), when, and the receipt. */
 async function paidScreen(invoice, business = null) {
   const biz = business || await publicBusiness(invoice.business_user_id);
@@ -157,44 +203,7 @@ async function paidScreen(invoice, business = null) {
   const priced = invoicePayments.quote(invoice, biz?.name);
   const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
   const receiptId = payment?.metadata?.receipt_mail_id || null;
-  let review = null;
-  if (state === 'paid' && invoice.recipient_user_id && invoice.id) {
-    try {
-      const businessReviews = require('../businessReviews');
-      const elig = await businessReviews.eligible({
-        userId: invoice.recipient_user_id,
-        businessUserId: invoice.business_user_id,
-      });
-      if (elig?.status === 200 && elig.body) {
-        const openings = elig.body.eligible || [];
-        const opening = openings.find((item) => item?.post?.invoice_id === String(invoice.id))
-          || (invoice.quote_id ? openings.find((item) => item?.post?.quote_id === String(invoice.quote_id)) : null);
-        if (opening && opening.post) {
-          review = {
-            eligible: true,
-            post: opening.post,
-            invoice_id: String(invoice.id),
-            prompt: opening.prompt || `How was ${biz?.name || 'this business'}?`,
-            detail_text: opening.detail_text || null,
-            paid_customer: Boolean(opening.paid_customer),
-            already_reviewed: false,
-          };
-        } else if (elig.body.my_review) {
-          review = {
-            eligible: false,
-            post: null,
-            invoice_id: String(invoice.id),
-            prompt: null,
-            detail_text: null,
-            paid_customer: true,
-            already_reviewed: true,
-          };
-        }
-      }
-    } catch (err) {
-      logger.warn('payLinks.paidScreen_review_check_failed', { invoiceId: invoice.id, error: err.message });
-    }
-  }
+  const review = state === 'paid' ? await reviewFor(invoice, biz?.name) : null;
   return {
     state,
     amount_cents: invoice.total_cents,
@@ -537,6 +546,6 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
-  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, byToken, claim, createPayLink, stopEmails,
+  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, reviewFor, byToken, claim, createPayLink, stopEmails,
   counterPage, counterQuote, startCounter, businessByUsername, emailHeld,
 };
