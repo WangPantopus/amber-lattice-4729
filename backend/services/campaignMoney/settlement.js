@@ -76,7 +76,9 @@ async function ledgerSums(campaignId) {
  * `drift_cents` is funded minus the right-hand side; anything but 0 is a bug.
  */
 async function balanceOf(campaignId) {
-  const [sums, shards] = await Promise.all([ledgerSums(campaignId), shared.shardTotals(campaignId)]);
+  const [sums, shards, sent] = await Promise.all([ledgerSums(campaignId), shared.shardTotals(campaignId),
+    shared.ledgerRows(campaignId, ['unspent_refunded'])]);
+  const fee = sent.reduce((sum, row) => sum + (Number(row.metadata?.cancellation_fee_cents) || 0), 0);
   const cents = (type) => sums[type]?.cents || 0;
   const funded = cents('funded');
   const settled = cents('read_settled');
@@ -92,6 +94,8 @@ async function balanceOf(campaignId) {
     released_cents: released,
     unspent_refunded_cents: refunded,
     refund_confirmed_cents: cents('unspent_refunded'),
+    /** Kept under the refund floor (an untouched campaign ended within the hour); the rest of `unspent` went back. */
+    cancellation_fee_cents: fee,
     reads_reserved: sums.read_reserved?.count || 0,
     reads_settled: sums.read_settled?.count || 0,
     reads_released: sums.read_released_fraud?.count || 0,
@@ -150,16 +154,63 @@ async function unspentCents(campaign) {
   return cents;
 }
 
-/** The Stripe refund of the unspent budget (deterministic idempotency key), or null when there is nothing to send. */
+/** A campaign ended this soon after funding, with nothing spent, is "untouched" (spec 4A, refund-fee note). */
+const UNTOUCHED_WINDOW_MS = 60 * 60 * 1000;
+const UNTOUCHED_FEE_CENTS = 100;
+const FREE_REFUND_EVERY_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The refund floor (spec 4A): Stripe keeps its card fee on a refund, so a business that funds a campaign and ends
+ * it within an hour with nothing spent gets one such refund in full per 30 days; after that Pantopus keeps $1.00 of
+ * each. Never applies to a campaign that had a billed read, ran longer, or was refunded by the content gate.
+ *
+ * `at` is the moment the decision is anchored to (the campaign's settled_at once its budget is closed), so a retry
+ * always decides the same way.
+ * @returns {Promise<{ fee_cents: number, free_untouched_refund: boolean }>}
+ */
+async function untouchedRefundTerms(campaign, cents, reason, at) {
+  const none = { fee_cents: 0, free_untouched_refund: false };
+  if (reason !== 'campaign_closed' || cents <= 0 || !campaign.funded_at || !campaign.ends_at) return none;
+  if (cents !== Number(campaign.budget_total_cents) || cents <= UNTOUCHED_FEE_CENTS) return none;
+  if (new Date(campaign.ends_at).getTime() - new Date(campaign.funded_at).getTime() > UNTOUCHED_WINDOW_MS) return none;
+  const others = must(await supabaseAdmin.from('AdCampaign').select('id')
+    .eq('business_user_id', campaign.business_user_id).not('funded_at', 'is', null).neq('id', campaign.id)
+    .order('funded_at', { ascending: false }).limit(500), 'refund_floor.campaigns') || [];
+  let usedFree = false;
+  if (others.length > 0) {
+    const atMs = new Date(at || Date.now()).getTime();
+    const prior = must(await supabaseAdmin.from('CampaignLedgerEntry').select('id')
+      .in('campaign_id', others.map((row) => row.id)).eq('entry_type', 'unspent_refunded')
+      .contains('metadata', { free_untouched_refund: true })
+      .gte('created_at', new Date(atMs - FREE_REFUND_EVERY_MS).toISOString()).lt('created_at', new Date(atMs).toISOString())
+      .limit(1), 'refund_floor.prior') || [];
+    usedFree = prior.length > 0;
+  }
+  return usedFree
+    ? { fee_cents: UNTOUCHED_FEE_CENTS, free_untouched_refund: false }
+    : { fee_cents: 0, free_untouched_refund: true };
+}
+
+/**
+ * The Stripe refund of the unspent budget (deterministic idempotency key), less the refund-floor fee if one applies.
+ * Nothing to send answers done.
+ */
 async function refundUnspent(campaign, cents, reason) {
-  if (cents <= 0) return { refund: null, done: true };
+  if (cents <= 0) return { refund: null, done: true, fee: 0 };
+  const terms = await untouchedRefundTerms(campaign, cents, reason, campaign.settled_at);
+  const amount = cents - terms.fee_cents;
+  const entry = (refundId) => shared.writeLedger({
+    campaign_id: campaign.id, entry_type: 'unspent_refunded', amount_cents: Math.max(1, amount), direction: 'debit',
+    stripe_ref: refundId, idempotency_key: `unspent_refunded:${campaign.id}`,
+    metadata: { reason, cancellation_fee_cents: terms.fee_cents, free_untouched_refund: terms.free_untouched_refund },
+  });
   let refund = null;
   if (campaign.stripe_unspent_refund_id) {
     refund = await stripe().refunds.retrieve(campaign.stripe_unspent_refund_id);
   } else {
     refund = await stripe().refunds.create({
       payment_intent: campaign.stripe_payment_intent_id,
-      amount: cents,
+      amount,
       reason: 'requested_by_customer',
       metadata: { type: 'mail_campaign_unspent', campaign_id: campaign.id, why: reason },
     }, { idempotencyKey: `campaign_unspent_refund:${campaign.id}` });
@@ -168,15 +219,12 @@ async function refundUnspent(campaign, cents, reason) {
   }
   if (refund.status === 'failed' || refund.status === 'canceled') {
     logger.error('campaignMoney.unspent_refund_failed', { campaignId: campaign.id, refundId: refund.id, status: refund.status });
-    return { refund, done: false };
+    return { refund, done: false, fee: terms.fee_cents };
   }
   // A card refund is `succeeded` at once; a bank debit's can be `pending` for days. Either way it is on its way.
-  if (refund.status !== 'succeeded') return { refund, done: false };
-  await shared.writeLedger({
-    campaign_id: campaign.id, entry_type: 'unspent_refunded', amount_cents: cents, direction: 'debit',
-    stripe_ref: refund.id, idempotency_key: `unspent_refunded:${campaign.id}`, metadata: { reason },
-  });
-  return { refund, done: true };
+  if (refund.status !== 'succeeded') return { refund, done: false, fee: terms.fee_cents };
+  await entry(refund.id);
+  return { refund, done: true, fee: terms.fee_cents };
 }
 
 /**
@@ -195,7 +243,9 @@ async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'c
   }
   await settleReservedReads(campaign);
   const cents = await unspentCents(campaign);
-  const { refund, done } = await refundUnspent(campaign, cents, reason);
+  // Reloaded: the RPC stamped settled_at, which anchors the refund-floor decision.
+  const closing = (await shared.loadCampaign(campaign.id)) || campaign;
+  const { refund, done, fee } = await refundUnspent(closing, cents, reason);
   if (!done) return (await shared.loadCampaign(campaign.id)) || campaign;
   // A content-gate refund that was still pending when it was first tried closes as `cancelled` here too.
   if (refund?.metadata?.why === 'moderation_rejected') finalStatus = 'cancelled';
@@ -203,14 +253,14 @@ async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'c
   await require('./metrics').rollupCampaign(campaign.id).catch(() => {});
   const closed = await shared.moveCampaign(campaign.id, 'settling', finalStatus, { settled_at: new Date().toISOString() });
   if (closed) {
-    logger.info('campaignMoney.settled', { campaignId: campaign.id, refundCents: cents, refundId: refund?.id || null, finalStatus, reasons });
-    notifyClosed(closed, cents, finalStatus).catch(() => {});
+    logger.info('campaignMoney.settled', { campaignId: campaign.id, refundCents: cents - fee, feeCents: fee, refundId: refund?.id || null, finalStatus, reasons });
+    notifyClosed(closed, cents - fee, finalStatus, fee).catch(() => {});
   }
   return closed || (await shared.loadCampaign(campaign.id)) || campaign;
 }
 
 /** Tells the business's primary owner the campaign closed and what went back to the card. Best effort. */
-async function notifyClosed(campaign, refundCents, finalStatus) {
+async function notifyClosed(campaign, refundCents, finalStatus, feeCents = 0) {
   // eslint-disable-next-line global-require
   const ownerId = await require('../../utils/businessPermissions').getBusinessPrimaryOwnerId(campaign.business_user_id);
   if (!ownerId) return;
@@ -225,6 +275,7 @@ async function notifyClosed(campaign, refundCents, finalStatus) {
       ? `"${campaign.name}" didn't pass our content check, so nothing was sent. ${shared.money(refundCents)} is on its way back to your card.`
       : (refundCents > 0
         ? `"${campaign.name}" has closed. ${shared.money(refundCents)} of unspent budget is on its way back to your card.`
+          + (feeCents > 0 ? ` ${shared.money(feeCents)} was kept: it was ended within an hour of funding with nothing spent, and one such refund in full is free every 30 days.` : '')
         : `"${campaign.name}" has closed. Its whole budget was used.`),
     icon: '✉️',
     link: `/app/businesses/${campaign.business_user_id}/dashboard?tab=mail`,
@@ -297,7 +348,7 @@ async function reconcile() {
       if (balance.funded_cents === 0 && row.status === 'funded') continue;
       const closedShort = ['completed', 'cancelled'].includes(row.status)
         && (balance.shards_remaining_cents !== 0 || balance.reserved_pending_cents !== 0
-          || balance.refund_confirmed_cents !== balance.unspent_refunded_cents);
+          || balance.refund_confirmed_cents + balance.cancellation_fee_cents !== balance.unspent_refunded_cents);
       if (balance.drift_cents !== 0 || closedShort) {
         drifted.push({ campaign_id: row.id, status: row.status, ...balance });
         logger.error('campaignMoney.conservation_drift', { campaignId: row.id, status: row.status, ...balance });
@@ -376,6 +427,6 @@ async function stripeRefundChanged(refund) {
 }
 
 module.exports = {
-  pause, resume, end, ledgerSums, balanceOf, settleCampaign, sweepLifecycle, sweepSettlements, reconcile,
+  pause, resume, end, ledgerSums, balanceOf, untouchedRefundTerms, settleCampaign, sweepLifecycle, sweepSettlements, reconcile,
   stripeDisputeCreated, stripeDisputeClosed, stripeRefundChanged,
 };

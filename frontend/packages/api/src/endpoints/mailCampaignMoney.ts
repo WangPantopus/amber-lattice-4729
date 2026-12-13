@@ -8,7 +8,7 @@
 // (Drafts, the reach estimate and the campaign list are endpoints/mailCampaigns.ts.)
 // ============================================================
 
-import { get, post } from '../client';
+import { get, patch, post } from '../client';
 
 export type MailCampaignStatus =
   | 'draft' | 'funding_pending' | 'funded' | 'scheduled' | 'dispatching' | 'active' | 'paused'
@@ -53,7 +53,14 @@ export interface MailCampaignFundingResult {
 export interface MailCampaignLifecycleResult {
   campaign: MailCampaignMoneyView;
   /** After `end`: what goes back to the card, and when (48 hours after the end). Null for pause and resume. */
-  refund: { estimated_cents: number; estimated_text: string; after: string } | null;
+  refund: {
+    /** Net of `fee_cents`. */
+    estimated_cents: number;
+    estimated_text: string;
+    /** 100 when an untouched campaign is ended within an hour of funding and the business's free refund in full (one per 30 days) is used; else 0. */
+    fee_cents: number;
+    after: string;
+  } | null;
 }
 
 /** One aggregate count. `count` is null and `suppressed` true when fewer than `k_anonymity_min` homes are behind it. */
@@ -87,6 +94,8 @@ export interface MailCampaignBudget {
   settled_cents: number;
   refunded_cents: number;
   refund_pending_cents: number;
+  /** Kept under the refund floor; 0 for nearly every campaign. */
+  cancellation_fee_cents: number;
   /** What would go back to the card if the campaign ended now. */
   refundable_cents: number;
   /** funded − (remaining + pending + settled + refunded). Always 0. */
@@ -168,6 +177,8 @@ export interface EarnSummary {
   area: { zipcode: string | null; city: string | null; state: string | null };
   /** What one verified read pays here, in cents. */
   reward_cents: number;
+  /** The person's own switch ("Earn from verified local mailers"), on by default. Off: offers still work, reads earn nothing. */
+  opted_in: boolean;
   wallet: {
     /** The person's real Wallet balance that can be withdrawn to their bank (POST /api/wallet/withdraw). */
     available_cents: number;
@@ -203,3 +214,7 @@ export interface EarnSummary {
 
 /** 404 (EARN_UNAVAILABLE) unless Earn is open where the person lives: show no Earn surface at all then. */
 export const getEarnSummary = () => get<{ earn: EarnSummary }>('/api/mailbox/v2/earn/summary');
+
+/** Turns the person's Earn switch on or off. 404 (EARN_UNAVAILABLE) unless Earn is open where they live. */
+export const setEarnOptIn = (optedIn: boolean) =>
+  patch<{ opted_in: boolean }>('/api/mailbox/v2/earn/preference', { opted_in: optedIn });

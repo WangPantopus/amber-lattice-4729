@@ -140,8 +140,28 @@ async function openAreaForUser(userId) {
   return null;
 }
 
+/**
+ * The person's own switch, "Earn from verified local mailers" (MailPreferences.earn_from_local_mail): on unless they
+ * turned it off. On when it can't be read: the area gate is the safeguard, this is a preference.
+ */
+async function earnOptedIn(userId) {
+  try {
+    const { data, error } = await supabaseAdmin.from('MailPreferences')
+      .select('earn_from_local_mail').eq('user_id', userId).maybeSingle();
+    if (error) return true;
+    return data?.earn_from_local_mail !== false;
+  } catch (_) {
+    return true;
+  }
+}
+
+/**
+ * True when a verified read by this person may create a reward: Earn is open where they live AND they have not
+ * switched it off. This is what the read routes pass to the read RPC as p_earn_eligible.
+ */
 async function earnOpenForUser(userId) {
-  return Boolean(await openAreaForUser(userId));
+  if (!(await openAreaForUser(userId))) return false;
+  return earnOptedIn(userId);
 }
 
 /**
@@ -168,4 +188,4 @@ function clearCache() {
   cache.clear();
 }
 
-module.exports = { gateConfig, earnAnywhere, areaOpen, openAreaForUser, earnOpenForUser, earnTermsForCampaign, clearCache };
+module.exports = { gateConfig, earnAnywhere, areaOpen, openAreaForUser, earnOptedIn, earnOpenForUser, earnTermsForCampaign, clearCache };
