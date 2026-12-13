@@ -425,8 +425,11 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
+  // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon.
+  const coupon = offerRedemptionId ? await couponForBooking(eventType, invitee, offerRedemptionId) : null;
+  if (coupon) eventType = { ...eventType, price_cents: coupon.netSaleCents };
   const duration = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(duration)) {
     throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
@@ -513,7 +516,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     // Done at the customer's: their address, and never the place its owner wrote for the event type, which would read as theirs.
     location_detail: (whereOf(eventType) === 'customer' ? address : address || eventType.location_detail) || null,
     intake_answers: intakeAnswers || {},
-    policy_snapshot: buildPolicySnapshot(eventType),
+    policy_snapshot: { ...buildPolicySnapshot(eventType),
+      // What the coupon took off: the prices above are already less it, so what is left to bill after a deposit is too.
+      ...(coupon ? { coupon: { redemption_id: coupon.redemption.id, discount_cents: coupon.discountCents, label: coupon.label, list_price_cents: coupon.netSaleCents + coupon.discountCents } } : {}) },
     buffer_before_min: eventType.buffer_before_min || 0,
     buffer_after_min: eventType.buffer_after_min || 0,
     enforce_exclusive: enforceExclusive,
@@ -587,7 +592,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   if (priced) {
     let pay;
     try {
-      pay = await payments.createPaymentForBooking({ booking, eventType });
+      pay = await payments.createPaymentForBooking({ booking, eventType, coupon });
     } catch (payErr) {
       await supabaseAdmin.from('Booking').delete().eq('id', booking.id);
       logger.error('[bookingService] payment setup threw; booking rolled back', { bookingId: booking.id, error: payErr.message });
@@ -595,7 +600,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     }
     if (!pay.success) {
       await supabaseAdmin.from('Booking').delete().eq('id', booking.id);
-      throw new BookingError(pay.message || 'Payment could not be started.', 400, pay.error || 'PAYMENT_FAILED');
+      throw new BookingError(pay.message || 'Payment could not be started.', pay.status || 400, pay.error || 'PAYMENT_FAILED');
     }
     clientSecret = pay.clientSecret;
     booking.payment_id = pay.paymentId;
@@ -914,6 +919,41 @@ async function recordBookingContact(booking) {
   }
 }
 
+/**
+ * What the customer's mail coupon takes off this service, or the refusal they are shown. For a business's service that
+ * is paid for when it is booked and confirmed at once, by a signed-in customer: a service the business approves itself
+ * can keep a card held for days, longer than a coupon can be held, and one paid after the visit takes its coupon on
+ * its bill.
+ */
+async function couponForBooking(eventType, invitee, offerRedemptionId) {
+  const refuse = (message) => new BookingError(message, 409, 'COUPON_NOT_APPLICABLE');
+  if (eventType.owner_type !== 'business' || !schedulingOn()) throw refuse("A coupon can't be used on this booking.");
+  if (!invitee?.user_id) throw new BookingError('Sign in to use your coupon.', 403, 'PAYMENT_REQUIRES_SIGNIN');
+  if (!payments.isPriced(eventType)) throw refuse('This is paid for after the visit. Use your coupon on the bill.');
+  if (eventType.requires_approval) throw refuse('This business confirms each booking itself. Use your coupon on the bill, or in store.');
+  if (String(eventType.currency || 'USD').toUpperCase() !== 'USD') throw refuse("A coupon can't be used on this booking.");
+  try {
+    return await require('../coupons/offerRedemptions').couponForSale({
+      redemptionId: offerRedemptionId, buyerId: invitee.user_id, businessUserId: eventType.owner_id,
+      subtotalCents: eventType.price_cents, lineItems: [{ amount_cents: eventType.price_cents, quantity: 1 }],
+    });
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    throw new BookingError(err.message, err.statusCode, err.code);
+  }
+}
+
+/**
+ * The customer calls off the checkout of a booking they made with a coupon and haven't paid for: it gives its time
+ * back and the coupon is theirs again. One whose card is already held or charged is left as it is.
+ */
+async function letGoCouponCheckout(bookingId) {
+  const ctx = await getBookingContext(bookingId);
+  if (!ctx || ctx.booking.status !== 'pending' || !ctx.booking.payment_id) return;
+  if (await payments.isHeldOrPaid(ctx.booking.payment_id, { ask: true })) return;
+  await cancelBooking(bookingId, null, 'Checkout cancelled.', 'system', { quiet: true });
+}
+
 async function approveBooking(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
@@ -965,12 +1005,21 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
     status = await money.captureNow(booking.payment_id, { beforeCapture: async () => {
       // Cancelled since: nothing is taken, and the cancel lets the hold go.
       if (!['pending', 'confirmed'].includes((await readNow()).status)) throw Object.assign(new Error('Booking closed'), { captureRefused: true });
+      // Booked with a coupon: it must still be this checkout's.
+      await payments.checkCouponCapture(booking);
     } });
   } catch (err) {
     if (!err.captureRefused) throw err;
+    // Its coupon went to another purchase: the card isn't charged, and the booking gives its time back.
+    if (err.code === 'COUPON_NO_LONGER_AVAILABLE') {
+      await cancelBooking(booking.id, null, 'The coupon was used on another purchase.', 'system', { quiet: true })
+        .catch((cancelErr) => logger.warn('[bookingService] booking without its coupon not let go', { bookingId: booking.id, error: cancelErr.message }));
+    }
     return { paid: false, booking: await readNow() };
   }
   if (!money.PAID_STATES.has(status)) return { paid: false, booking: await readNow() };
+  // The coupon is used up before the booking is confirmed; one that couldn't be is tried again by the next caller.
+  if (!(await payments.burnCouponOfBooking(booking))) return { paid: false, booking: await readNow() };
 
   const updated = await transitionBooking(booking.id, ['pending'], { status: 'confirmed' });
   if (!updated) {
@@ -1151,6 +1200,8 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   const updated = result.booking;
   if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
   if (result.transitioned) {
+    // A booking that was never charged gives its coupon back at once: it can't be charged any more.
+    await payments.releaseCouponOfBooking(ctx.booking);
     wakeQuoteCard(updated);
     await syncCohostSiblings(bookingId, { status: 'cancelled' });
     if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
@@ -1474,6 +1525,7 @@ async function declineProposedReschedule(bookingId) {
 }
 
 module.exports = {
+  letGoCouponCheckout,
   BookingError,
   createBooking,
   createRecurringBookings,
