@@ -230,6 +230,6 @@ const { registerPgBossJobs } = moduleStub.exports;
       await admin.query('ALTER DATABASE postgres ALLOW_CONNECTIONS true');
       await admin.end();
     }
-    console.log('Production queue contract passed: all 22 consumers, schedules, retries, retention, restart, SQL cancellation, shared exponential backoff and idempotent dispatch recovery');
+    console.log('Production queue contract passed: all 23 consumers, schedules, retries, retention, restart, SQL cancellation, shared exponential backoff and idempotent dispatch recovery');
   } finally { await stopPgBoss(); }
 })().catch(error => { console.error(error); process.exit(1); });
