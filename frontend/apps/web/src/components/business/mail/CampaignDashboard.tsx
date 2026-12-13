@@ -169,9 +169,10 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
             <span>
               {budget.refunded_cents > 0 ? `${formatCents(budget.refunded_cents)} refunded to your card`
                 : budget.refund_pending_cents > 0 ? `${formatCents(budget.refund_pending_cents)} on its way back to your card`
-                  : budget.cancellation_fee_cents > 0 ? `${formatCents(budget.refunded_cents || budget.refundable_cents)} back to your card · ${formatCents(budget.cancellation_fee_cents)} fee kept (ended unused)`
                   : campaign.status === 'settling' ? `${formatCents(budget.refundable_cents)} goes back to your card, 48 hours after it ended`
                     : `${formatCents(budget.refundable_cents)} goes back to your card if unspent`}
+              {/* A campaign ended unused within the hour, after the month's one refund in full: the server's fee. */}
+              {budget.cancellation_fee_cents > 0 ? ` · ${formatCents(budget.cancellation_fee_cents)} fee kept (ended unused)` : ''}
             </span>
           </div>
         </section>
