@@ -180,7 +180,6 @@ struct LocalOfferDetailView: View {
             }
         }
     }
-
 }
 
 // MARK: - The offer

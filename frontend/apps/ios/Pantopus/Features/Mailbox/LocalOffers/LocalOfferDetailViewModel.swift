@@ -287,7 +287,6 @@ final class LocalOfferDetailViewModel {
             minPurchaseCents: offer.creative.minPurchaseCents
         )
     }
-
 }
 
 // MARK: - The in-store QR
