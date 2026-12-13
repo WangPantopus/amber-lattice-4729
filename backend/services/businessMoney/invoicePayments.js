@@ -18,6 +18,9 @@
  *    twice. A captured payment that turns out to belong to a voided invoice is refunded in full.
  *  - A quote's deposit and final bill (Wave C, services/quotes) are invoices here too. A deposit is taken only while its
  *    quote is open; what follows a paid one (the quote accepted, or done) is part of the follow-ups below.
+ *  - A mail coupon (Wave E, services/coupons) comes off the sale: the payer pays the net sale, the tax on it and the
+ *    tip, and Pantopus's fee is taken on the net sale only. The coupon is held for the checkout's PaymentIntent when
+ *    the payment starts, let go when that payment is let go, and used up when it is captured.
  *  - Nobody pays their own business (the business's team and seats are refused), and a business is paid only into its
  *    own Stripe payout account (W4); an invoice sent before Wave A keeps paying its owner's wallet until then.
  */
@@ -67,6 +70,7 @@ function isDeposit(invoice) {
   return invoice.quote_part === 'deposit';
 }
 const quotes = () => require('../quotes/quotes');
+const coupons = () => require('../coupons/offerRedemptions');
 
 /** A person asked a person, or a person paid a person (money loop): business_user_id is the person who is paid. */
 function isPersonWay(invoice) {
@@ -119,14 +123,26 @@ function tipLabel(invoice, tip) {
 /**
  * What the payer pays: { lines, total_cents, total_text, ... }. The subtotal is the line items (less any discount),
  * then the pass-through tax, then the tip. A paid invoice answers what was paid.
+ * `coupon` (couponFor's answer) takes a mail coupon off an unpaid one: the subtotal as billed, the coupon's line, and
+ * from there on the net sale (`subtotal_cents`), the tax on it and the tip choices worked out from it.
  */
-function quote(invoice, businessName, { tipCents = 0 } = {}) {
+function quote(invoice, businessName, { tipCents = 0, coupon = null } = {}) {
   const paid = invoice.status === 'paid';
-  const subtotal = tipBase(invoice);
-  const tax = invoice.tax_cents || 0;
+  const applied = paid ? null : coupon;
+  const billed = tipBase(invoice);
+  const tax = applied ? applied.taxCents : invoice.tax_cents || 0;
   const tip = paid ? (invoice.tip_cents || 0) : tipCents;
+  // One paid with a mail coupon was charged less than it billed: what was paid, less its tax and tip, is the net sale.
+  // (An invoice keeps no coupon column; the coupon's amount is on its payment and its "OfferRedemption".)
+  const paidNet = paid && Number.isSafeInteger(invoice.total_cents) ? Math.max(0, invoice.total_cents - tax - tip) : billed;
+  const subtotal = applied ? applied.netSaleCents : Math.min(billed, paidNet);
   const total = subtotal + tax + tip;
-  const lines = [{ key: 'subtotal', label: 'Subtotal', cents: subtotal, text: shared.money(subtotal) }];
+  const lines = [{ key: 'subtotal', label: 'Subtotal', cents: billed, text: shared.money(billed) }];
+  if (applied) {
+    lines.push({ key: 'coupon', label: `Pantopus coupon, ${applied.label}`, cents: -applied.discountCents, text: shared.money(-applied.discountCents) });
+  } else if (subtotal < billed) {
+    lines.push({ key: 'coupon', label: 'Pantopus coupon', cents: subtotal - billed, text: shared.money(subtotal - billed) });
+  }
   if (tax > 0) lines.push({ key: 'tax', label: 'Sales tax', cents: tax, text: shared.money(tax) });
   if (tip > 0) {
     const label = tipLabel(invoice, tip);
@@ -139,6 +155,10 @@ function quote(invoice, businessName, { tipCents = 0 } = {}) {
     // Said under the total (money loop): the payer never pays a fee on top.
     no_fee_text: `No fee is added. You ${paid ? 'paid' : 'pay'} ${shared.money(total)}${tip > 0 ? ' with your tip' : ''}.`,
   };
+  if (applied) {
+    out.coupon = { redemption_id: applied.redemption.id, label: applied.label, discount_cents: applied.discountCents,
+      discount_text: shared.money(applied.discountCents), billed_subtotal_cents: billed };
+  }
   if (invoice.tips_on && !paid) {
     out.tip_choices = tipChoices(subtotal).map((c) => ({
       key: c.key, label: `${c.pct}%`, tip_cents: c.tip_cents, tip_text: shared.money(c.tip_cents),
@@ -149,6 +169,41 @@ function quote(invoice, businessName, { tipCents = 0 } = {}) {
     out.tip_note = `100% of your tip goes to ${businessName || 'the business'}; Pantopus takes no cut.`;
   }
   return out;
+}
+
+/**
+ * The payer's mail coupon on this invoice: what it takes off (services/coupons couponForSale; nothing is written), or
+ * the refusal the payer is shown. A coupon comes off a business's invoice, pay-link or counter payment; never a person's
+ * request, a plan's check or a quote's deposit or bill.
+ * @returns {Promise<null | { redemption: object, discountCents: number, netSaleCents: number, taxCents: number, label: string }>}
+ */
+async function couponFor(invoice, payerId, offerRedemptionId) {
+  if (!offerRedemptionId) return null;
+  if (isPersonWay(invoice) || invoice.plan_post_id || invoice.quote_id) {
+    throw fail(409, 'COUPON_NOT_APPLICABLE', "A coupon can't be used on this payment.");
+  }
+  return coupons().couponForSale({
+    redemptionId: offerRedemptionId, buyerId: payerId, businessUserId: invoice.business_user_id,
+    subtotalCents: tipBase(invoice), taxCents: invoice.tax_cents || 0, lineItems: invoice.line_items,
+    paymentIntentId: invoice.stripe_payment_intent_id || null,
+  });
+}
+
+/** The invoice as its tip is checked once a coupon is off it: the tip is a share of the net sale. */
+function withCoupon(invoice, coupon) {
+  return coupon ? { ...invoice, discount_cents: (invoice.discount_cents || 0) + coupon.discountCents } : invoice;
+}
+
+/** The coupon a payment was made with (its id), or null. */
+function couponOf(payment) {
+  return payment?.metadata?.offer_redemption_id || null;
+}
+
+/** A payment that was let go no longer holds its coupon. Never throws. */
+async function releaseCouponOf(payment) {
+  if (!couponOf(payment)) return;
+  await coupons().release({ redemptionId: couponOf(payment), paymentIntentId: payment.stripe_payment_intent_id })
+    .catch((err) => logger.warn('invoicePayments.coupon_not_released', { paymentId: payment.id, error: err.message }));
 }
 
 async function businessNameOf(businessUserId) {
@@ -202,7 +257,7 @@ async function readInvoice(invoiceId) {
  * is for the same total; otherwise cancels it at Stripe first (refusing to go on when Stripe can't confirm that), and
  * makes a new one. `expectedTotalCents`, when the client sends it, must match the server's total.
  */
-async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null } = {}) {
+async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null, offerRedemptionId = null } = {}) {
   if (invoice.plan_post_id) throw fail(409, 'PLAN_CHECK', 'Pay this check from its plan.');
   if (invoice.status === 'void') {
     if (!isDeposit(invoice)) throw fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
@@ -230,10 +285,12 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const depositOf = isDeposit(invoice) ? await quotes().checkDepositPayable(invoice) : null;
   // A person's request: the payer may still pay it (no block since, an adult, the person can take payments).
   if (person && wayOf(invoice) === 'person_request') await require('../moneyRequests').checkPayable(invoice, viewer.id);
-  const tip = checkedTip(invoice, tipCents);
+  // The payer's mail coupon, when they pay with one (Wave E): refused here if it can't come off this sale.
+  const coupon = await couponFor(invoice, viewer.id, offerRedemptionId);
+  const tip = checkedTip(withCoupon(invoice, coupon), tipCents);
   // A person goes by their chat name, never the private account's.
   const businessName = person ? await require('../moneyRequests').nameOf(invoice.business_user_id) : await businessNameOf(invoice.business_user_id);
-  const priced = quote(invoice, businessName, { tipCents: tip });
+  const priced = quote(invoice, businessName, { tipCents: tip, coupon });
   if (expectedTotalCents !== null && expectedTotalCents !== undefined && Number(expectedTotalCents) !== priced.total_cents) {
     throw fail(409, 'QUOTE_CHANGED', 'The total changed. Check it and pay again.', { quote: priced });
   }
@@ -273,7 +330,10 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
         if (!intent) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
       }
       if (intent && RESUMABLE_INTENT_STATUSES.has(intent.status)) {
-        if (intent.amount === priced.total_cents && (existing.tip_cents || 0) === tip && intent.client_secret) {
+        if (intent.amount === priced.total_cents && (existing.tip_cents || 0) === tip && intent.client_secret
+          && couponOf(existing) === (coupon?.redemption.id || null)) {
+          // The same sheet again: its hold on the coupon starts over.
+          await holdCoupon(coupon, { paymentId: existing.id, paymentIntentId: existing.stripe_payment_intent_id }, invoice, viewer, { letGo: false });
           return sheetFor(existing, intent.client_secret, priced, invoice);
         }
         // Another total: this intent is let go at Stripe before another is made, or nothing is made.
@@ -283,6 +343,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
           logger.warn('invoicePayments.stale_intent_not_released', { invoiceId: invoice.id, paymentId: existing.id, error: err.message });
           throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
         }
+        await releaseCouponOf(existing);
       } else if (intent && intent.status !== 'canceled') {
         // Authorized, processing or taken: never start a second payment beside it.
         throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
@@ -332,10 +393,11 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
       type: 'invoice_payment', invoice_id: invoice.id, business_user_id: invoice.business_user_id, way_in: way,
       ...(priced.tax_cents ? { tax_cents: priced.tax_cents } : {}),
       ...(invoice.gig_id ? { lead_gig_id: invoice.gig_id } : {}),
+      ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
     },
     description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
-    idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}`,
+    idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}${coupon ? `:${coupon.redemption.id}` : ''}`,
     sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents,
       payoutAfter: depositOf ? quotes().depositPayoutAfter(depositOf) : booked?.payoutAfter || billHeldUntil || null },
   });
@@ -355,6 +417,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     // The same tap twice at once gets the same intent (one idempotency key): the one that claimed it is this one too.
     const now = claimError ? null : await readInvoice(invoice.id);
     if (now && now.payment_id === made.paymentId && now.stripe_payment_intent_id === made.paymentIntentId) {
+      await holdCoupon(coupon, made, invoice, viewer);
       return sheetFor(made.payment || { id: made.paymentId, stripe_customer_id: null }, made.clientSecret, priced, now);
     }
     await svc.cancelAuthorization(made.paymentId).catch((err) => logger.warn('invoicePayments.raced_intent_not_released', {
@@ -362,7 +425,30 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     }));
     throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment changed while it was starting. Try again.');
   }
+  await holdCoupon(coupon, made, invoice, viewer);
   return sheetFor(made.payment || { id: made.paymentId, stripe_customer_id: null }, made.clientSecret, priced, invoice);
+}
+
+/**
+ * Holds the coupon for this checkout's PaymentIntent (ten minutes; the same intent asking again starts its hold over).
+ * Another checkout got it first: this payment is let go at Stripe (unless `letGo` is false: a sheet already open
+ * keeps its payment) and the payer is told. One coupon, one checkout.
+ */
+async function holdCoupon(coupon, made, invoice, _viewer, { letGo = true } = {}) {
+  if (!coupon) return;
+  const kept = await coupons().reserve({
+    redemptionId: coupon.redemption.id, paymentIntentId: made.paymentIntentId, attach: { business_invoice_id: invoice.id },
+  });
+  if (kept.ok) return;
+  if (letGo) {
+    await stripeService().cancelAuthorization(made.paymentId).catch((err) => logger.warn('invoicePayments.couponless_intent_not_released', {
+      invoiceId: invoice.id, paymentId: made.paymentId, error: err.message,
+    }));
+  }
+  if (kept.error === 'unavailable') throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check your coupon. Please try again.");
+  if (kept.error === 'redeemed') throw fail(409, 'ALREADY_REDEEMED', 'This coupon has already been used.', { redeemed_at: kept.redeemed_at });
+  if (kept.error === 'expired') throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.');
+  throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in another checkout right now.', { reserved_until: kept.reserved_until || null });
 }
 
 async function sheetFor(payment, clientSecret, priced, invoice) {
@@ -438,7 +524,25 @@ async function captureNow(paymentId, { beforeCapture = null } = {}) {
  */
 function captureGate(invoice) {
   if (isDeposit(invoice)) return () => quotes().checkDepositCapture(invoice);
-  return isPersonWay(invoice) ? () => require('../moneyRequests').reserveForCapture(invoice) : null;
+  if (isPersonWay(invoice)) return () => require('../moneyRequests').reserveForCapture(invoice);
+  // A business's invoice, pay-link or counter payment may carry a mail coupon.
+  return invoice.plan_post_id || invoice.quote_id ? null : () => checkCouponCapture(invoice);
+}
+
+/**
+ * Before a payment made with a mail coupon is captured, the coupon must still be this checkout's: its hold is taken
+ * again (a hold that ran out is taken back if nobody else took the coupon). Used elsewhere meanwhile: the capture is
+ * refused, so the card is never charged a discounted total for a coupon that was spent on another sale. A payment
+ * without a coupon passes untouched.
+ */
+async function checkCouponCapture(invoice) {
+  const payment = invoice.payment_id ? await readPayment(invoice.payment_id) : null;
+  if (!couponOf(payment)) return;
+  const kept = await coupons().reserve({ redemptionId: couponOf(payment), paymentIntentId: payment.stripe_payment_intent_id });
+  if (kept.ok) return;
+  if (kept.error === 'unavailable') throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check your coupon. Please try again.");
+  throw Object.assign(fail(409, 'COUPON_NO_LONGER_AVAILABLE', "Your coupon was used on another purchase, so this payment wasn't taken. Start again without it."),
+    { captureRefused: true });
 }
 
 /**
@@ -457,9 +561,13 @@ async function undoPayment(paymentId, why) {
   }
   if (!payment) return;
   if (PRE_CAPTURE_STATES.has(payment.payment_status)) {
+    let letGo = true;
     await stripeService().cancelAuthorization(paymentId).catch((err) => {
+      letGo = false;
       logger.warn('invoicePayments.undo_release_failed', { paymentId, why, error: err.message });
     });
+    // Its hold on a mail coupon goes with it.
+    if (letGo) await releaseCouponOf(payment);
     return;
   }
   if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD && why === 'void') {
@@ -587,6 +695,9 @@ async function markPaid(invoice, paymentId, source) {
     fee_cents: payment.amount_platform_fee ?? invoice.fee_cents,
     fee_basis: payment.fee_basis || invoice.fee_basis || null,
     checkout_hold_until: null,
+    // Paid with a mail coupon: the tax is the tax that was charged (the tax on the net sale). What the coupon took off
+    // stays on the payment and its "OfferRedemption": an invoice outside a plan keeps no discount of its own.
+    ...(couponOf(payment) ? { tax_cents: Number(payment.metadata.tax_cents) || 0 } : {}),
   }).eq('id', invoice.id).eq('payment_id', paymentId).in('status', ['sent', 'viewed', 'overdue']).select();
   if (error) throw error;
   const paid = rows?.[0];
@@ -620,6 +731,9 @@ async function afterPaid(invoice, payment, source) {
     // A Pay's card in the chat is its only record anywhere, so it must be there.
     done = (await require('../moneyRequests').afterPersonPaid(invoice, payment)) !== false;
   } else {
+    // A mail coupon it was paid with is used up now, before the receipt (which names it) and the customer record
+    // (a customer the coupon brought is one Pantopus brought).
+    if (couponOf(payment) && !(await burnCoupon(invoice, payment))) done = false;
     const invoiceBills = require('../invoiceBills');
     // A named invoice's bill in Mail shows Paid and moves to Receipts; a pay-link, a counter payment or a quote's deposit
     // has no bill, so its receipt is filed in the payer's Receipts instead.
@@ -646,6 +760,36 @@ async function afterPaid(invoice, payment, source) {
     if (error) logger.warn('invoicePayments.after_paid_not_marked', { invoiceId: invoice.id, error: error.message });
   }
   logger.info('invoicePayments.paid', { invoiceId: invoice.id, paymentId: payment.id, source, way: wayOf(invoice), done });
+}
+
+/**
+ * Uses up the mail coupon a captured payment was made with (once: a repeat finds it already used by this payment),
+ * then what follows a burn. Answers false when it should be tried again. A coupon that turns out to have been used by
+ * something else is left for a person: the sale stands, and nothing here can undo either use.
+ */
+async function burnCoupon(invoice, payment) {
+  const redemptionId = couponOf(payment);
+  const discountCents = Number(payment.metadata.coupon_discount_cents) || 0;
+  const netSaleCents = payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata.tax_cents) || 0);
+  try {
+    const burned = await coupons().burn({ redemptionId, paymentId: payment.id, orderTotalCents: netSaleCents, discountCents });
+    const row = await coupons().readRedemption(redemptionId);
+    if (!burned.ok && burned.error === 'unavailable') return false;
+    if (!row || row.status !== 'redeemed' || row.payment_id !== payment.id) {
+      logger.error('invoicePayments.coupon_not_burned', { invoiceId: invoice.id, paymentId: payment.id, redemptionId, error: burned.error });
+      const { sendAlert, SEVERITY } = require('../alertingService');
+      await sendAlert({
+        severity: SEVERITY.WARNING, title: 'Mail coupon not used up by its payment',
+        message: `Payment ${payment.id} was captured with coupon ${redemptionId} (${shared.money(discountCents)} off), but the coupon could not be marked used (${burned.error || row?.status}).`,
+        metadata: { paymentId: payment.id, redemptionId }, dedup_key: `coupon-not-burned:${payment.id}`,
+      }).catch(() => null);
+      return true;
+    }
+    return await coupons().afterBurn({ redemption: row, where: 'online', payerId: payment.payer_id, at: invoice.paid_at });
+  } catch (err) {
+    logger.warn('invoicePayments.coupon_burn_later', { invoiceId: invoice.id, paymentId: payment.id, error: err.message });
+    return false;
+  }
 }
 
 /**
@@ -708,6 +852,7 @@ async function fileReceipt(invoice, payment) {
     const zone = (await mailDelivery.personTimeZone(userId)) || mailDelivery.FALLBACK_TIME_ZONE;
     const day = new Date(invoice.paid_at || Date.now()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: zone });
     const priced = quote(invoice, seller);
+    const couponCents = couponOf(payment) ? Number(payment.metadata.coupon_discount_cents) || 0 : 0;
     const items = (Array.isArray(invoice.line_items) ? invoice.line_items : []).slice(0, 30).map((item) => {
       const qty = Number(item?.quantity || 1);
       return `${String(item?.description || 'Item').slice(0, 200)}${qty > 1 ? ` × ${qty}` : ''}: ${shared.money(Number(item?.amount_cents || 0) * qty)}`;
@@ -719,18 +864,28 @@ async function fileReceipt(invoice, payment) {
         `You paid ${shared.money(payment.amount_total)} to ${seller} on ${day}.`, '',
         ...items, ...(items.length ? [''] : []),
         ...priced.lines.map((line) => `${line.label}: ${line.text}`), '',
+        ...(couponCents ? [`You saved ${shared.money(couponCents)} with a Pantopus coupon.`, ''] : []),
         ...(invoice.memo ? [String(invoice.memo).slice(0, 500), ''] : []),
         `${seller} is the seller. Pantopus took the payment for ${seller}${invoice.tip_cents ? `; the tip goes to ${seller}` : ''}.`, '',
         'This is your receipt. Pantopus keeps it in your Vault, under Receipts.', '', 'Your Pantopus carrier',
       ].join('\n'),
       summary: `You paid ${shared.money(payment.amount_total)} to ${seller} on ${day}.`,
       key_facts: [{ label: 'Amount', value: shared.money(payment.amount_total) }, { label: 'Date', value: day }, { label: 'Seller', value: seller },
-        ...(invoice.tip_cents ? [{ label: 'Tip', value: shared.money(invoice.tip_cents) }] : [])],
+        ...(invoice.tip_cents ? [{ label: 'Tip', value: shared.money(invoice.tip_cents) }] : []),
+        ...(couponCents ? [{ label: 'Coupon savings', value: shared.money(couponCents) }] : [])],
       category: 'receipt',
       filed_folder_id: receipts?.[0]?.id || null,
       immediate: true,
     });
     if (!made?.id) return null;
+    // A coupon order's receipt is a receipt by type too, and says which Local Offer it came from (Wave E).
+    if (couponCents) {
+      const { data: used } = await supabaseAdmin.from('OfferRedemption').select('delivery_id').eq('id', couponOf(payment)).maybeSingle();
+      const { error: stampError } = await supabaseAdmin.from('Mail')
+        .update({ type: 'receipt', campaign_id: payment.metadata.coupon_campaign_id || null, campaign_delivery_id: used?.delivery_id || null })
+        .eq('id', made.id);
+      if (stampError) logger.warn('invoicePayments.coupon_receipt_not_stamped', { invoiceId: invoice.id, error: stampError.message });
+    }
     const { data: fresh } = await supabaseAdmin.from('Payment').select('metadata').eq('id', payment.id).maybeSingle();
     if (fresh?.metadata?.receipt_mail_id !== made.id) {
       await supabaseAdmin.from('Payment').update({ metadata: { ...(fresh?.metadata || {}), receipt_mail_id: made.id } }).eq('id', payment.id);
@@ -863,7 +1018,7 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
-  wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
+  wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
   startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
   readInvoice, readPayment, uuidFrom,
 };

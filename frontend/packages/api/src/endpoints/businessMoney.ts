@@ -38,6 +38,11 @@ export interface Quote {
   tip_note?: string;
   /** "No fee is added. You pay $160.00." (money loop; absent from older servers). */
   no_fee_text?: string;
+  /**
+   * A mail coupon taken off this payment (Wave E): `lines` then carry the billed subtotal and a `coupon` line, and
+   * `subtotal_cents` is the net sale the tax and tip choices are worked out from.
+   */
+  coupon?: { redemption_id: string; label: string; discount_cents: number; discount_text: string; billed_subtotal_cents: number };
 }
 
 /** The payment sheet for a quote: Stripe's client secret and the server's total. */
@@ -368,12 +373,22 @@ export const getCustomerHistory = (businessId: string, userId: string) =>
 
 // ---- Paying (the customer) ----
 
+/** The coupon field of a quote or pay body: left out entirely when no coupon is used. */
+const coupon = (offerRedemptionId?: string | null) => (offerRedemptionId ? { offer_redemption_id: offerRedemptionId } : {});
+
 export const getInvoiceToPay = (invoiceId: string) =>
   get<{ invoice: Record<string, unknown>; pay: Quote | null }>(`/api/businesses/invoices/${invoiceId}`);
-export const quoteInvoice = (invoiceId: string, tipCents: number) =>
-  post<{ pay: Quote }>(`/api/businesses/invoices/${invoiceId}/quote`, { tip_cents: tipCents });
-export const payInvoice = (invoiceId: string, tipCents: number, expectedTotalCents: number) =>
-  post<PaymentSheet>(`/api/businesses/invoices/${invoiceId}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents });
+/**
+ * `offerRedemptionId` (here and on the pay-link and counter calls below): a clipped mail coupon to take off the payment
+ * (Wave E; `mailCoupons.clipOffer` answers its id). Refusals: 404 COUPON_NOT_FOUND, 409 COUPON_OTHER_BUSINESS |
+ * ALREADY_REDEEMED | COUPON_IN_USE | COUPON_IN_STORE_ONLY | COUPON_NOT_APPLICABLE, 410 COUPON_EXPIRED,
+ * 422 COUPON_MIN_PURCHASE | COUPON_NOT_APPLICABLE | COUPON_COVERS_SALE. A quote holds nothing; paying holds the coupon
+ * for ten minutes, and `mailCoupons.releaseOffer` lets it go when the payer backs out.
+ */
+export const quoteInvoice = (invoiceId: string, tipCents: number, offerRedemptionId?: string | null) =>
+  post<{ pay: Quote }>(`/api/businesses/invoices/${invoiceId}/quote`, { tip_cents: tipCents, ...coupon(offerRedemptionId) });
+export const payInvoice = (invoiceId: string, tipCents: number, expectedTotalCents: number, offerRedemptionId?: string | null) =>
+  post<PaymentSheet>(`/api/businesses/invoices/${invoiceId}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents, ...coupon(offerRedemptionId) });
 export const confirmInvoice = (invoiceId: string) =>
   post<{ invoice: Record<string, unknown>; paid_screen?: PaidScreen }>(`/api/businesses/invoices/${invoiceId}/confirm`, {});
 
@@ -400,10 +415,10 @@ export interface PayLinkPreview {
 export const getPayLink = (token: string) => get<PayLinkPreview>(`/api/pay-links/${encodeURIComponent(token)}`);
 export const claimPayLink = (token: string) =>
   post<{ hold_until: string; preview: PayLinkPreview }>(`/api/pay-links/${encodeURIComponent(token)}/claim`, {});
-export const quotePayLink = (token: string, tipCents: number) =>
-  post<{ pay: Quote }>(`/api/pay-links/${encodeURIComponent(token)}/quote`, { tip_cents: tipCents });
-export const payPayLink = (token: string, tipCents: number, expectedTotalCents: number) =>
-  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents });
+export const quotePayLink = (token: string, tipCents: number, offerRedemptionId?: string | null) =>
+  post<{ pay: Quote }>(`/api/pay-links/${encodeURIComponent(token)}/quote`, { tip_cents: tipCents, ...coupon(offerRedemptionId) });
+export const payPayLink = (token: string, tipCents: number, expectedTotalCents: number, offerRedemptionId?: string | null) =>
+  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents, ...coupon(offerRedemptionId) });
 export const confirmPayLink = (token: string) =>
   post<{ paid_screen: PaidScreen }>(`/api/pay-links/${encodeURIComponent(token)}/confirm`, {});
 export const stopPayLinkEmails = (token: string) =>
@@ -420,14 +435,16 @@ export interface CounterPage {
 }
 
 export const getCounterPage = (username: string) => get<CounterPage>(`/api/pay-links/b/${encodeURIComponent(username)}`);
-export const quoteCounter = (businessId: string, amountCents: number, tipCents: number) =>
-  post<{ pay: Quote }>(`/api/businesses/${businessId}/counter-pay/quote`, { amount_cents: amountCents, tip_cents: tipCents });
+export const quoteCounter = (businessId: string, amountCents: number, tipCents: number, offerRedemptionId?: string | null) =>
+  post<{ pay: Quote }>(`/api/businesses/${businessId}/counter-pay/quote`, { amount_cents: amountCents, tip_cents: tipCents, ...coupon(offerRedemptionId) });
 export const startCounterPay = (businessId: string, data: {
   amount_cents: number;
   tip_cents: number;
   memo?: string | null;
   expected_total_cents: number;
   client_request_id: string;
+  /** A clipped mail coupon to take off this payment (Wave E). */
+  offer_redemption_id?: string | null;
 }) => post<PaymentSheet>(`/api/businesses/${businessId}/counter-pay`, data);
 
 // ---- Businesses that know me (U1) ----

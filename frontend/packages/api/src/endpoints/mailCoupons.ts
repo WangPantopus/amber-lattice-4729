@@ -1,0 +1,239 @@
+// ============================================================
+// MAIL COUPONS (Wave E, E-PR3): a resident's Local Offers (timed reads, clipping, the in-store QR)
+// and the business's staff scanner.
+// backend/routes/mailOfferCoupons.js, backend/routes/businessCoupons.js.
+//
+// Every route answers 404 while `business_mail_campaigns` is off (for the resident, or for the business).
+// A delivery the caller may not open (not their Home's, or their occupancy is not proven) answers
+// 404 OFFER_NOT_FOUND, the same as one that does not exist. Amounts are the server's, in cents.
+//
+// Using a coupon online: pass `redemption.id` as `offer_redemption_id` to the business payment's
+// quote and pay calls in `businessMoney` (invoice, pay-link, counter).
+// ============================================================
+
+import { get, post } from '../client';
+
+export interface OfferBusiness {
+  id: string;
+  name: string;
+  username: string | null;
+  logo_url: string | null;
+  verified: boolean;
+}
+
+export interface OfferOrderTarget {
+  /** What the composer linked the coupon to, e.g. 'pay_link', 'counter', 'booking', 'listing'. */
+  kind: string | null;
+  id: string | null;
+  url: string | null;
+}
+
+/** The campaign's creative, locked once the campaign is funded. */
+export interface OfferCreative {
+  version: number;
+  format: 'coupon' | 'postcard' | 'customer_note';
+  headline: string | null;
+  subline: string | null;
+  hero_image_url: string | null;
+  fine_print: string | null;
+  cta_label: string | null;
+  cta_url: string | null;
+  /** "25% OFF", "$5 OFF", "FREE ITEM", "BUY 1 GET 1"; null for a piece with no coupon. */
+  discount_label: string | null;
+  discount_type: 'percentage' | 'fixed' | 'free_item' | 'bogo' | null;
+  discount_value: number | null;
+  discount_value_cents: number | null;
+  min_purchase_cents: number;
+  max_discount_cents: number | null;
+  /** Where the coupon can be used; null for a piece with no coupon. */
+  redemption_mode: 'order' | 'qr' | 'both' | null;
+  order_target: OfferOrderTarget | null;
+}
+
+/** The home's coupon for an offer (one per home per campaign). */
+export interface OfferRedemptionView {
+  /** Pass this as `offer_redemption_id` to a business checkout. */
+  id: string;
+  status: 'clipped' | 'reserved' | 'redeemed' | 'expired' | 'cancelled';
+  /** While a checkout holds it (ten minutes); null otherwise. */
+  reserved_until: string | null;
+  redeemed_at: string | null;
+  discount_applied_cents: number | null;
+  order_total_cents: number | null;
+  where: 'online' | 'in_store' | null;
+}
+
+export interface LocalOffer {
+  delivery_id: string;
+  campaign_id: string;
+  status: 'delivered' | 'opened' | 'verified_read' | 'clipped' | 'redeemed' | 'expired';
+  deliver_at: string;
+  expires_at: string;
+  days_left: number;
+  opened_at: string | null;
+  clipped_at: string | null;
+  redeemed_at: string | null;
+  /** The coupon's letter in the Vault, once saved there. */
+  vault_mail_id: string | null;
+  business: OfferBusiness;
+  creative: OfferCreative;
+  /** Null until someone in the home clips it. */
+  redemption: OfferRedemptionView | null;
+}
+
+/** An error body from these routes. */
+export interface CouponError {
+  error: string;
+  code: string;
+  /** With 409 ALREADY_REDEEMED: when it was used. */
+  redeemed_at?: string;
+  /** With 409 COUPON_IN_USE: when the other checkout's hold ends. */
+  reserved_until?: string;
+  field?: string;
+}
+
+// ---- The resident ----
+
+/** 410 OFFER_EXPIRED is not raised here: an expired offer is answered with status 'expired'. */
+export const getOffer = (deliveryId: string) => get<{ offer: LocalOffer }>(`/api/mailbox/v2/offers/${deliveryId}`);
+
+export interface OfferReadStart {
+  session_id: string;
+  /** Send back with every heartbeat and the close. Keep it in memory only. */
+  session_nonce: string;
+  started_at: string;
+  /** Send the first heartbeat no sooner than this (4000). */
+  heartbeat_after_ms: number;
+  /** A read counts from this much foreground time (8000). */
+  verified_after_ms: number;
+  /** True only where paid reads are on for the reader and this home has not had this campaign's read verified. */
+  earn_eligible: boolean;
+  earn_reward_cents: number;
+  offer: LocalOffer;
+}
+
+/** Opens a timed read and marks the delivery opened. 404 OFFER_NOT_FOUND, 410 OFFER_EXPIRED. */
+export const startOfferRead = (deliveryId: string, body: { device_id?: string | null; platform?: 'web' | 'ios' | 'android' | null } = {}) =>
+  post<OfferReadStart>(`/api/mailbox/v2/offers/${deliveryId}/read/start`, body);
+
+export interface OfferReadHeartbeat {
+  /** False for a heartbeat sent in the session's first four seconds; `retry_after_ms` says when to send it. */
+  counted: boolean;
+  heartbeat_count: number;
+  retry_after_ms?: number;
+}
+
+/** "Still on screen, in the foreground." 403 READ_SESSION_INVALID, 404 READ_SESSION_NOT_FOUND. */
+export const heartbeatOfferRead = (deliveryId: string, body: { session_id: string; session_nonce: string }) =>
+  post<OfferReadHeartbeat>(`/api/mailbox/v2/offers/${deliveryId}/read/heartbeat`, body);
+
+export interface OfferReadClose {
+  /** The server's verdict: at least 8 seconds by its own clock and by `active_time_ms`, with a heartbeat. */
+  verified: boolean;
+  verified_dwell_ms: number;
+  /** Why it was not verified: 'too_short', 'no_heartbeat', 'already_closed', or the database's own reason. */
+  reason: string | null;
+  /** True when this read took one read slot of the campaign's budget (once per home). */
+  slot_reserved: boolean;
+  /** The home's pending reward, where paid reads are on: 'verified' clears in 48 hours, 'under_review' waits for review. */
+  earn: { status: string; amount_cents: number } | null;
+}
+
+export const closeOfferRead = (deliveryId: string, body: { session_id: string; session_nonce: string; active_time_ms: number }) =>
+  post<OfferReadClose>(`/api/mailbox/v2/offers/${deliveryId}/read/close`, body);
+
+export interface OfferClip {
+  offer: LocalOffer;
+  redemption: OfferRedemptionView;
+  vault_mail_id: string | null;
+}
+
+/**
+ * Clips the coupon for the reader's home (a second clip answers the same coupon). `save_to_vault` also files it in the
+ * Vault's "Local Offers" folder. 409 NOT_A_COUPON, 409 COUPON_ALREADY_HELD, 410 OFFER_EXPIRED.
+ */
+export const clipOffer = (deliveryId: string, body: { save_to_vault?: boolean } = {}) =>
+  post<OfferClip>(`/api/mailbox/v2/offers/${deliveryId}/clip`, body);
+
+export interface OfferQr {
+  /** `ptp:cpn:v1:<redemption id>:<expiry>:<signature>`: draw this as the QR. */
+  qr_payload: string;
+  expires_at: string;
+  /** Ask again after this many seconds while the screen stays open (240). */
+  refresh_after_seconds: number;
+  /** "BO-7K9M-2P4X": what the cashier can type instead. */
+  manual_code: string;
+  redemption_id: string;
+  single_use: true;
+  business: { id: string; name: string };
+}
+
+/**
+ * The in-store QR (clips the coupon if nobody has). 409 COUPON_ONLINE_ONLY, 409 ALREADY_REDEEMED (with `redeemed_at`),
+ * 409 COUPON_IN_USE (a checkout holds it), 410 OFFER_EXPIRED.
+ */
+export const getOfferQr = (deliveryId: string) => get<OfferQr>(`/api/mailbox/v2/offers/${deliveryId}/qr`);
+
+/**
+ * Calls off the checkout holding the coupon (the payer backed out): its unfinished payment is let go and the coupon is
+ * usable again. `released` is false when nothing held it. 409 COUPON_IN_USE (another household member's checkout),
+ * 409 PAYMENT_IN_PROGRESS (the payment is already being taken).
+ */
+export const releaseOffer = (deliveryId: string) =>
+  post<{ released: boolean; redemption: OfferRedemptionView }>(`/api/mailbox/v2/offers/${deliveryId}/release`, {});
+
+// ---- The staff scanner (ads.view, finance.view or inbox.reply) ----
+
+/** Exactly one of `qr_payload` (the scanned QR) and `code` (typed; dashes, spaces and case do not matter). */
+export type CouponScanBody = ({ qr_payload: string; code?: never } | { code: string; qr_payload?: never }) & {
+  /** The sale it is used on, when the cashier enters it: the discount is worked out from it. */
+  receipt_subtotal_cents?: number | null;
+};
+
+export interface ScannedCoupon {
+  redemption_id: string;
+  state: 'valid' | 'redeemed' | 'expired' | 'cancelled' | 'in_checkout' | 'online_only';
+  /** "Valid · Single-use", "Already redeemed", "Expired", ... */
+  state_text: string;
+  offer: {
+    name: string;
+    discount_label: string | null;
+    discount_type: OfferCreative['discount_type'];
+    min_purchase_cents: number;
+    min_purchase_text: string | null;
+    expires_at: string;
+  };
+  redeemed_at: string | null;
+  /** Present when `receipt_subtotal_cents` was sent. */
+  discount:
+    | { ok: true; subtotal_cents: number; discount_cents: number; discount_text: string; net_cents: number; net_text: string }
+    | { ok: false; code: string; text: string }
+    | null;
+}
+
+/**
+ * What a scanned or typed coupon is; nothing is written. 400 COUPON_CODE_INVALID (not a Pantopus code, or forged),
+ * 410 QR_EXPIRED (the customer shows it again), 404 COUPON_NOT_FOUND (none, or another business's).
+ */
+export const verifyCoupon = (businessId: string, body: CouponScanBody) =>
+  post<{ coupon: ScannedCoupon }>(`/api/businesses/${businessId}/coupons/verify-qr`, body);
+
+export interface CouponRedeemed {
+  redeemed: true;
+  redemption_id: string;
+  redeemed_at: string;
+  /** Null when no receipt subtotal was entered. */
+  discount_cents: number | null;
+  discount_text: string | null;
+  /** "Redeemed · $6.12 off" */
+  headline: string;
+  offer: ScannedCoupon['offer'];
+  business: { id: string; name: string };
+}
+
+/**
+ * Uses the coupon up, once. The verify refusals, and: 409 ALREADY_REDEEMED with `redeemed_at`, 409 COUPON_IN_USE,
+ * 409 COUPON_NOT_VALID, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE | COUPON_NOT_APPLICABLE (field receipt_subtotal_cents).
+ */
+export const redeemCoupon = (businessId: string, body: CouponScanBody) =>
+  post<CouponRedeemed>(`/api/businesses/${businessId}/coupons/redeem`, body);

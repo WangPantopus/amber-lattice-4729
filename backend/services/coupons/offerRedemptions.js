@@ -1,0 +1,513 @@
+'use strict';
+
+/**
+ * One coupon engine (Wave E, spec section 4B): a mail coupon is one "OfferRedemption" row per home per campaign (per
+ * person for a customer note), and it is used once, online or at the counter.
+ *
+ *   clipped ──► reserved   a checkout started with it: held for ten minutes for that checkout's PaymentIntent
+ *   reserved ─► clipped    the checkout was cancelled, or its hold ran out
+ *   reserved ─► redeemed   that checkout's payment was captured
+ *   clipped ──► redeemed   the business's staff scanned its QR (or typed its code)
+ *
+ * Every move is one database function that locks the row (reserve_offer_redemption, release_offer_redemption,
+ * burn_offer_redemption), so two checkouts, or two cashiers, can never both use it.
+ *
+ * A checkout attaches a coupon in three calls, whatever it sells (an invoice, pay-link or counter payment today;
+ * a booking or an order the same way):
+ *   couponForSale()  what it takes off this sale (nothing is written): the discount, the net sale, the tax on it
+ *   reserve()        once the checkout has its PaymentIntent
+ *   burn()           when that payment is captured; release() when the checkout is let go
+ */
+
+const crypto = require('crypto');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { getAccessibleHomeIds } = require('../../utils/homeMailAccess');
+const qr = require('./couponQr');
+const math = require('./couponMath');
+const deliveries = require('./offerDeliveries');
+
+const { fail, UUID } = deliveries;
+const HOLD_MINUTES = 10;
+const USABLE = new Set(['clipped', 'pending']);
+
+const money = (cents) => require('../businessMoney/shared').money(cents);
+
+function uuidFrom(key) {
+  const h = crypto.createHash('sha256').update(key).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const COUPON_GONE = () => fail(404, 'COUPON_NOT_FOUND', "This coupon isn't available.");
+
+async function readRedemption(id) {
+  if (!UUID.test(String(id || ''))) return null;
+  const { data, error } = await supabaseAdmin.from('OfferRedemption').select('*').eq('id', id).maybeSingle();
+  if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
+  return data || null;
+}
+
+/** The home's (or, for a customer note, the person's) coupon for this delivery; null until someone clips it. */
+async function redemptionForDelivery({ delivery, campaign }, userId) {
+  let query = supabaseAdmin.from('OfferRedemption').select('*').eq('campaign_id', campaign.id);
+  query = delivery.home_id ? query.eq('home_id', delivery.home_id) : query.is('home_id', null).eq('user_id', userId);
+  const { data, error } = await query.order('created_at').limit(1);
+  if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
+  return data?.[0] || null;
+}
+
+/** True when the hold on a reserved coupon is still running. */
+function held(row) {
+  return row.status === 'reserved' && Date.parse(row.reserved_until) > Date.now();
+}
+
+// ── Clipping, and the Vault ──────────────────────────────────
+
+/**
+ * Clips the delivery's coupon for the reader's home: one per home per campaign, whoever in the household clips first.
+ * With `saveToVault` the coupon is also filed in the Vault (the Home's "Local Offers" folder).
+ * Answers { offer, redemption, vault_mail_id }.
+ */
+async function clip({ deliveryId, user, saveToVault = false }) {
+  const loaded = await deliveries.readableDelivery(deliveryId, user.id);
+  const { delivery, campaign, offer } = loaded;
+  const terms = deliveries.termsOf(campaign, offer);
+  if (!terms || !campaign.offer_id) throw fail(409, 'NOT_A_COUPON', 'There is no coupon to clip on this one.');
+
+  let redemption = await redemptionForDelivery(loaded, user.id);
+  if (!redemption) {
+    const { data, error } = await supabaseAdmin.from('OfferRedemption').insert({
+      offer_id: campaign.offer_id,
+      user_id: user.id,
+      merchant_id: campaign.business_user_id,
+      campaign_id: campaign.id,
+      delivery_id: delivery.id,
+      home_id: delivery.home_id || null,
+      redemption_type: 'save',
+      status: 'clipped',
+    }).select().maybeSingle();
+    // Someone in the household clipped it this moment (one per home), or this person already holds this offer.
+    if (error && error.code !== '23505') throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't clip this coupon. Please try again.");
+    redemption = data || await redemptionForDelivery(loaded, user.id);
+    if (!redemption) throw fail(409, 'COUPON_ALREADY_HELD', 'You already have this coupon from another home.');
+  }
+  if (!redemption.code_hash) {
+    const codeHash = qr.manualCodeHash(campaign.business_user_id, qr.manualCodeBody(redemption.id));
+    await supabaseAdmin.from('OfferRedemption').update({ code_hash: codeHash }).eq('id', redemption.id).is('code_hash', null);
+    redemption.code_hash = codeHash;
+  }
+  if (!delivery.clipped_at) {
+    const { data: rows } = await supabaseAdmin.from('CampaignDelivery')
+      .update({ clipped_at: new Date().toISOString(), ...(delivery.redeemed_at ? {} : { status: 'clipped' }) })
+      .eq('id', delivery.id).is('clipped_at', null).select('status, clipped_at');
+    if (rows?.length) {
+      Object.assign(delivery, rows[0]);
+      await require('./readSessions').markDirty(campaign.id);
+    }
+  }
+  let vaultMailId = delivery.vault_mail_id || null;
+  if (saveToVault && !vaultMailId) {
+    vaultMailId = await fileCoupon(loaded, user.id, redemption);
+    if (vaultMailId) delivery.vault_mail_id = vaultMailId;
+  }
+  return { offer: await deliveries.offerView(loaded, redemption), redemption: deliveries.redemptionView(redemption), vault_mail_id: vaultMailId };
+}
+
+/** The "Local Offers" folder of a Home's cabinet (or of the person's own, for a customer note), made on first use. */
+async function localOffersFolder(userId, homeId) {
+  let query = supabaseAdmin.from('VaultFolder').select('id').ilike('label', 'Local Offers');
+  query = homeId ? query.eq('drawer', 'home').eq('home_id', homeId) : query.eq('drawer', 'personal').eq('user_id', userId);
+  const { data: existing } = await query.order('created_at').limit(1);
+  if (existing?.length) return existing[0].id;
+  const { data: made, error } = await supabaseAdmin.from('VaultFolder').insert({
+    user_id: userId, home_id: homeId || null, drawer: homeId ? 'home' : 'personal', label: 'Local Offers', icon: '🎟', color: '#B45309',
+    system: false, sort_order: 20, auto_file_rules: [],
+  }).select('id').maybeSingle();
+  if (error) logger.warn('coupons.vault_folder_not_made', { homeId, error: error.message });
+  return made?.id || null;
+}
+
+/**
+ * Files the clipped coupon in the Vault: one "Mail" row of type 'coupon', made once per delivery (its id comes from the
+ * delivery's), shared with the household for a Home's offer. Answers its id, or null when it couldn't be filed (the
+ * clip stands either way).
+ */
+async function fileCoupon({ delivery, campaign, offer }, userId, redemption) {
+  try {
+    const creative = deliveries.creativeOf(campaign, offer);
+    const business = await deliveries.businessCard(campaign.business_user_id);
+    const id = uuidFrom(`pantopus:coupon-vault:v1:${delivery.id}`);
+    const now = new Date().toISOString();
+    const title = [creative.discount_label, creative.headline].filter(Boolean).join(' · ') || `An offer from ${business.name}`;
+    const until = new Date(delivery.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    const facts = [
+      ...(creative.discount_label ? [{ label: 'Offer', value: creative.discount_label }] : []),
+      ...(creative.min_purchase_cents ? [{ label: 'Minimum purchase', value: money(creative.min_purchase_cents) }] : []),
+      { label: 'Valid through', value: until },
+      { label: 'Code', value: qr.manualCode(redemption.id, business.name) },
+    ];
+    const content = [
+      title, ...(creative.subline ? [creative.subline] : []), '',
+      `From ${business.name}. One per home, valid through ${until}.`,
+      ...(creative.fine_print ? ['', creative.fine_print] : []),
+    ].join('\n');
+    const row = {
+      id,
+      recipient_user_id: delivery.home_id ? null : userId,
+      recipient_home_id: delivery.home_id || null,
+      sender_user_id: campaign.business_user_id,
+      sender_business_name: business.name,
+      sender_display: business.name,
+      sender_logo_url: business.logo_url,
+      sender_trust: business.verified ? 'verified_business' : 'unknown',
+      drawer: delivery.home_id ? 'home' : 'personal',
+      privacy: delivery.home_id ? 'shared_household' : 'private_to_person',
+      delivery_visibility: delivery.home_id ? 'home_members' : null,
+      type: 'coupon',
+      mail_type: 'promotion',
+      mail_object_type: 'postcard',
+      subject: title.slice(0, 500),
+      display_title: title.slice(0, 500),
+      content,
+      preview_text: content.slice(0, 140),
+      key_facts: facts,
+      category: 'coupon',
+      lifecycle: 'filed',
+      vault_folder_id: await localOffersFolder(userId, delivery.home_id || null),
+      expires_at: delivery.expires_at,
+      delivered_at: now,
+      // Saved by the person, not delivered: it makes no round and no notice.
+      special_delivery: true,
+      viewed: true,
+      viewed_at: now,
+      campaign_id: campaign.id,
+      campaign_delivery_id: delivery.id,
+      tags: ['local-offer'],
+      mail_extracted: { local_offer: { delivery_id: delivery.id, redemption_id: redemption.id }, summary: title, summary_source: 'sender', summary_at: now },
+    };
+    const { error } = await supabaseAdmin.from('Mail').upsert(row, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+    await supabaseAdmin.from('CampaignDelivery').update({ vault_mail_id: id }).eq('id', delivery.id).is('vault_mail_id', null);
+    return id;
+  } catch (err) {
+    logger.warn('coupons.vault_coupon_not_filed', { deliveryId: delivery.id, error: err.message });
+    return null;
+  }
+}
+
+// ── The in-store QR ──────────────────────────────────────────
+
+/**
+ * The QR and typed code for the reader's clipped coupon (clipping it now if nobody has). Refused for a coupon that
+ * is used, expired or only for ordering on Pantopus.
+ */
+async function qrFor({ deliveryId, user }) {
+  const loaded = await deliveries.readableDelivery(deliveryId, user.id);
+  const mode = deliveries.redemptionModeOf(loaded.campaign);
+  if (mode === 'order') throw fail(409, 'COUPON_ONLINE_ONLY', 'This coupon is for ordering on Pantopus.');
+  const { redemption: view } = await clip({ deliveryId, user });
+  const redemption = await readRedemption(view.id);
+  if (redemption.status === 'redeemed') {
+    throw fail(409, 'ALREADY_REDEEMED', 'This coupon has already been used.', { redeemed_at: redemption.redeemed_at });
+  }
+  if (held(redemption)) throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in a checkout right now.', { reserved_until: redemption.reserved_until });
+  if (!USABLE.has(redemption.status) && redemption.status !== 'reserved') throw fail(410, 'OFFER_EXPIRED', 'This coupon has expired.');
+  const business = await deliveries.businessCard(loaded.campaign.business_user_id);
+  return {
+    ...qr.qrPayload(redemption.id),
+    manual_code: qr.manualCode(redemption.id, business.name),
+    redemption_id: redemption.id,
+    single_use: true,
+    business: { id: business.id, name: business.name },
+  };
+}
+
+// ── The staff scanner ────────────────────────────────────────
+
+const SCAN_REFUSALS = {
+  malformed: [400, 'COUPON_CODE_INVALID', "That isn't a Pantopus coupon code."],
+  forged: [400, 'COUPON_CODE_INVALID', "That isn't a Pantopus coupon code."],
+  expired: [410, 'QR_EXPIRED', 'This code has expired. Ask the customer to show the coupon again.'],
+};
+
+/** The coupon a cashier scanned or typed, if it is this business's; a refusal otherwise. Nothing is written. */
+async function scanned({ businessId, qrPayload, code }) {
+  let redemption = null;
+  if (qrPayload) {
+    const read = qr.readQrPayload(qrPayload);
+    if (!read.ok) throw fail(...SCAN_REFUSALS[read.reason]);
+    redemption = await readRedemption(read.redemptionId);
+  } else {
+    const body = qr.normalizeManualCode(code);
+    if (!body) throw fail(...SCAN_REFUSALS.malformed);
+    const { data, error } = await supabaseAdmin.from('OfferRedemption').select('*')
+      .eq('merchant_id', businessId).eq('code_hash', qr.manualCodeHash(businessId, body)).limit(1);
+    if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
+    redemption = data?.[0] || null;
+  }
+  // Another business's coupon is answered as no coupon at all.
+  if (!redemption || redemption.merchant_id !== businessId || !redemption.campaign_id) throw fail(404, 'COUPON_NOT_FOUND', "We couldn't find that coupon.");
+  const loaded = redemption.delivery_id ? await deliveries.loadDelivery(redemption.delivery_id) : null;
+  if (!loaded) throw fail(404, 'COUPON_NOT_FOUND', "We couldn't find that coupon.");
+  return { redemption, loaded };
+}
+
+/** What the cashier's sheet shows before the burn. Never who the customer is or where they live. */
+function scanView({ redemption, loaded }, { subtotalCents = null } = {}) {
+  const creative = deliveries.creativeOf(loaded.campaign, loaded.offer);
+  const terms = deliveries.termsOf(loaded.campaign, loaded.offer);
+  const expired = deliveries.isExpired(loaded.delivery);
+  const state = redemption.status === 'redeemed' ? 'redeemed'
+    : redemption.status === 'cancelled' ? 'cancelled'
+      : expired || redemption.status === 'expired' ? 'expired'
+        : held(redemption) ? 'in_checkout'
+          : deliveries.redemptionModeOf(loaded.campaign) === 'order' ? 'online_only' : 'valid';
+  const out = {
+    redemption_id: redemption.id,
+    state,
+    state_text: {
+      valid: 'Valid · Single-use', redeemed: 'Already redeemed', expired: 'Expired', cancelled: 'Cancelled',
+      in_checkout: 'Being used in an online checkout right now', online_only: 'For ordering on Pantopus only',
+    }[state],
+    offer: {
+      name: [creative.discount_label, creative.headline].filter(Boolean).join(' · ') || 'Coupon',
+      discount_label: creative.discount_label,
+      discount_type: creative.discount_type,
+      min_purchase_cents: creative.min_purchase_cents,
+      min_purchase_text: creative.min_purchase_cents ? money(creative.min_purchase_cents) : null,
+      expires_at: loaded.delivery.expires_at,
+    },
+    redeemed_at: redemption.redeemed_at || null,
+    discount: null,
+  };
+  if (subtotalCents !== null && terms) {
+    const applied = math.applyCoupon(terms, { subtotalCents, lineItems: [{ amount_cents: subtotalCents, quantity: 1 }] });
+    out.discount = applied.ok
+      ? { ok: true, subtotal_cents: subtotalCents, discount_cents: applied.discountCents, discount_text: money(applied.discountCents),
+        net_cents: applied.netSaleCents, net_text: money(applied.netSaleCents) }
+      : { ok: false, code: applied.code, text: applied.code === 'COUPON_MIN_PURCHASE'
+        ? `This coupon needs a purchase of ${money(applied.minPurchaseCents)} or more.` : "This coupon doesn't apply to that amount." };
+  }
+  return out;
+}
+
+async function verifyForStaff({ businessId, qrPayload = null, code = null, receiptSubtotalCents = null }) {
+  return scanView(await scanned({ businessId, qrPayload, code }), { subtotalCents: receiptSubtotalCents });
+}
+
+/**
+ * The burn at the counter: once, whoever scans first. The second scan is answered 409 ALREADY_REDEEMED with when.
+ * `receiptSubtotalCents` (optional) is the sale it was used on: the discount is worked out from it and both are kept,
+ * so the business sees what its coupons brought in.
+ */
+async function redeemForStaff({ businessId, actorId, qrPayload = null, code = null, receiptSubtotalCents = null }) {
+  const found = await scanned({ businessId, qrPayload, code });
+  const { redemption, loaded } = found;
+  const view = scanView(found, { subtotalCents: receiptSubtotalCents });
+  if (view.state === 'redeemed') throw fail(409, 'ALREADY_REDEEMED', 'This coupon has already been redeemed.', { redeemed_at: redemption.redeemed_at });
+  if (view.state === 'expired') throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.');
+  if (view.state === 'in_checkout') throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in an online checkout right now.');
+  if (view.state !== 'valid') throw fail(409, 'COUPON_NOT_VALID', view.state_text);
+  if (view.discount && !view.discount.ok) throw fail(422, view.discount.code, view.discount.text, { field: 'receipt_subtotal_cents' });
+
+  const discount = view.discount?.ok ? view.discount.discount_cents : null;
+  const burned = await burn({
+    redemptionId: redemption.id, paymentId: null, verifiedByUserId: actorId,
+    orderTotalCents: view.discount?.ok ? view.discount.net_cents : null, discountCents: discount,
+  });
+  if (!burned.ok) {
+    if (burned.error === 'already_redeemed') {
+      throw fail(409, 'ALREADY_REDEEMED', 'This coupon has already been redeemed.', { redeemed_at: burned.redeemed_at });
+    }
+    if (burned.error === 'in_use') throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in an online checkout right now.');
+    if (burned.error === 'expired') throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.');
+    if (burned.error === 'unavailable') throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't redeem this coupon. Please try again.");
+    throw fail(409, 'COUPON_NOT_VALID', 'This coupon can no longer be redeemed.');
+  }
+  await afterBurn({ redemption: { ...redemption, status: 'redeemed', redeemed_at: burned.redeemed_at }, loaded, where: 'in_store',
+    discountCents: discount, orderTotalCents: view.discount?.ok ? view.discount.net_cents : null, payerId: null });
+  const business = await deliveries.businessCard(businessId);
+  return {
+    redeemed: true,
+    redemption_id: redemption.id,
+    redeemed_at: burned.redeemed_at,
+    discount_cents: discount,
+    discount_text: discount === null ? null : money(discount),
+    headline: discount === null ? 'Redeemed' : `Redeemed · ${money(discount)} off`,
+    offer: view.offer,
+    business: { id: business.id, name: business.name },
+  };
+}
+
+// ── The database's moves ─────────────────────────────────────
+
+const first = (data) => (Array.isArray(data) ? data[0] : data) || {};
+
+/**
+ * Holds the coupon for a checkout's PaymentIntent (ten minutes). The same intent asking again keeps its hold.
+ * Answers { ok, error?, reserved_until }: error 'in_use' (another checkout holds it), 'redeemed', 'expired',
+ * 'not_valid', or 'unavailable' (the database couldn't be asked).
+ */
+async function reserve({ redemptionId, paymentIntentId, attach = {} }) {
+  // The database holds a coupon for the person it was clipped by. Who may spend it (that person, or their household)
+  // is decided before this (couponForSale), so the hold is always asked for in the clipper's name.
+  const owner = await readRedemption(redemptionId).catch(() => null);
+  if (!owner) return { ok: false, error: 'unavailable' };
+  const { data, error } = await supabaseAdmin.rpc('reserve_offer_redemption', {
+    p_redemption_id: redemptionId, p_user_id: owner.user_id, p_payment_intent_id: paymentIntentId, p_hold_minutes: HOLD_MINUTES,
+  });
+  if (error) {
+    logger.warn('coupons.reserve_failed', { redemptionId, error: error.message });
+    return { ok: false, error: 'unavailable' };
+  }
+  const row = first(data);
+  if (row.success !== true) {
+    const code = { ALREADY_REDEEMED: 'redeemed', ALREADY_RESERVED: 'in_use', EXPIRED: 'expired' }[row.error] || 'not_valid';
+    return { ok: false, error: code, reserved_until: row.reserved_until || null, redeemed_at: row.redeemed_at || null };
+  }
+  // What it is held for (an invoice today; a booking or an order the same way).
+  const links = Object.fromEntries(['business_invoice_id', 'booking_id', 'listing_order_id'].filter((k) => attach[k]).map((k) => [k, attach[k]]));
+  if (Object.keys(links).length) {
+    await supabaseAdmin.from('OfferRedemption').update(links).eq('id', redemptionId).eq('reserved_payment_intent_id', paymentIntentId);
+  }
+  return { ok: true, reserved_until: row.redemption?.reserved_until || null };
+}
+
+/** Lets a checkout's hold go (only that checkout's: another intent's hold is untouched). Never throws. */
+async function release({ redemptionId, paymentIntentId }) {
+  if (!redemptionId || !paymentIntentId) return false;
+  const { data, error } = await supabaseAdmin.rpc('release_offer_redemption', {
+    p_redemption_id: redemptionId, p_payment_intent_id: paymentIntentId,
+  });
+  if (error) {
+    logger.warn('coupons.release_failed', { redemptionId, error: error.message });
+    return false;
+  }
+  return first(data).success === true;
+}
+
+/** Uses the coupon up. Answers { ok, error?, redeemed_at }. */
+async function burn({ redemptionId, paymentId = null, orderTotalCents = null, discountCents = null, verifiedByUserId = null }) {
+  const { data, error } = await supabaseAdmin.rpc('burn_offer_redemption', {
+    p_redemption_id: redemptionId, p_payment_id: paymentId, p_order_total_cents: orderTotalCents,
+    p_discount_cents: discountCents, p_verified_by_user_id: verifiedByUserId,
+  });
+  if (error) {
+    logger.error('coupons.burn_failed', { redemptionId, paymentId, error: error.message });
+    return { ok: false, error: 'unavailable' };
+  }
+  const row = first(data);
+  if (row.success !== true) {
+    const code = { ALREADY_REDEEMED: 'already_redeemed', EXPIRED: 'expired', RESERVED_FOR_CHECKOUT: 'in_use' }[row.error] || 'not_valid';
+    return { ok: false, error: code, redeemed_at: row.redeemed_at || null };
+  }
+  return { ok: true, redeemed_at: row.redemption?.redeemed_at || new Date().toISOString() };
+}
+
+// ── A checkout's coupon ──────────────────────────────────────
+
+const SALE_REFUSALS = {
+  COUPON_MIN_PURCHASE: (r) => [422, 'COUPON_MIN_PURCHASE', `This coupon needs a purchase of ${money(r.minPurchaseCents)} or more.`],
+  COUPON_NOT_APPLICABLE: () => [422, 'COUPON_NOT_APPLICABLE', "This coupon doesn't apply to this purchase."],
+  COUPON_COVERS_SALE: () => [422, 'COUPON_COVERS_SALE', 'This coupon covers the whole purchase. Show it in store instead.'],
+};
+
+/**
+ * What the buyer's coupon takes off this sale. Nothing is written. Throws the refusal the buyer is shown: not theirs
+ * (404), another business's, used, held by another checkout (409), expired (410), under its minimum (422).
+ *
+ * @param {{ redemptionId: string, buyerId: string, businessUserId: string, subtotalCents: number, taxCents?: number,
+ *   lineItems?: object[], paymentIntentId?: string|null }} sale  `paymentIntentId`: the checkout's own intent, whose hold
+ *   on the coupon is not "another checkout"
+ * @returns {Promise<{ redemption: object, discountCents: number, netSaleCents: number, taxCents: number, label: string,
+ *   campaignId: string, deliveryId: string|null }>}
+ */
+async function couponForSale({ redemptionId, buyerId, businessUserId, subtotalCents, taxCents = 0, lineItems = [], paymentIntentId = null }) {
+  if (!(await deliveries.campaignsOn(String(businessUserId)))) throw COUPON_GONE();
+  const redemption = await readRedemption(redemptionId);
+  if (!redemption || !redemption.campaign_id) throw COUPON_GONE();
+  // The buyer's own coupon, or their household's: one per home, so whoever of them pays may use it.
+  if (redemption.user_id !== buyerId) {
+    const homes = redemption.home_id ? await getAccessibleHomeIds(buyerId) : [];
+    if (!redemption.home_id || !homes.includes(redemption.home_id)) throw COUPON_GONE();
+  }
+  if (redemption.merchant_id !== businessUserId) throw fail(409, 'COUPON_OTHER_BUSINESS', 'This coupon is for another business.');
+  if (redemption.status === 'redeemed') throw fail(409, 'ALREADY_REDEEMED', 'This coupon has already been used.', { redeemed_at: redemption.redeemed_at });
+  if (held(redemption) && redemption.reserved_payment_intent_id !== paymentIntentId) {
+    throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in another checkout right now.', { reserved_until: redemption.reserved_until });
+  }
+  if (!USABLE.has(redemption.status) && redemption.status !== 'reserved') throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.');
+  const loaded = redemption.delivery_id ? await deliveries.loadDelivery(redemption.delivery_id) : null;
+  if (!loaded) throw COUPON_GONE();
+  if (deliveries.isExpired(loaded.delivery)) throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.');
+  if (deliveries.redemptionModeOf(loaded.campaign) === 'qr') throw fail(409, 'COUPON_IN_STORE_ONLY', 'This coupon is for use in store. Show its QR at checkout.');
+  const terms = deliveries.termsOf(loaded.campaign, loaded.offer);
+  const applied = math.applyCoupon(terms, { subtotalCents, taxCents, lineItems });
+  if (!applied.ok) throw fail(...SALE_REFUSALS[applied.code](applied));
+  return {
+    redemption,
+    discountCents: applied.discountCents,
+    netSaleCents: applied.netSaleCents,
+    taxCents: applied.taxCents,
+    label: math.discountLabel(terms) || 'Coupon',
+    campaignId: loaded.campaign.id,
+    deliveryId: loaded.delivery.id,
+  };
+}
+
+/**
+ * The resident calls off the checkout that holds their coupon (they backed out, or took the coupon off): that
+ * checkout's unfinished payment is let go at Stripe and the coupon is theirs to use again. A payment already being
+ * taken is not undone here. Answers { released, redemption }.
+ */
+async function releaseForResident({ deliveryId, user }) {
+  const loaded = await deliveries.readableDelivery(deliveryId, user.id, { allowExpired: true });
+  let redemption = await redemptionForDelivery(loaded, user.id);
+  if (!redemption) throw COUPON_GONE();
+  if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption) };
+  const intentId = redemption.reserved_payment_intent_id;
+  const { data: payment, error } = intentId
+    ? await supabaseAdmin.from('Payment').select('id, payer_id, payment_status, metadata').eq('stripe_payment_intent_id', intentId).maybeSingle()
+    : { data: null, error: null };
+  if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
+  // Someone else in the household is paying with it: only they call their checkout off.
+  if (payment && payment.payer_id !== user.id) {
+    throw fail(409, 'COUPON_IN_USE', 'Someone in your household is using this coupon in a checkout right now.', { reserved_until: redemption.reserved_until });
+  }
+  if (payment) {
+    // Lets the card hold go and, with it, the coupon's hold (invoicePayments.undoPayment). A captured payment stays.
+    await require('../businessMoney/invoicePayments').undoPayment(payment.id, 'coupon_released');
+  } else {
+    await release({ redemptionId: redemption.id, paymentIntentId: intentId });
+  }
+  redemption = await readRedemption(redemption.id);
+  if (held(redemption)) throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
+  return { released: true, redemption: deliveries.redemptionView(redemption) };
+}
+
+/**
+ * What follows a burn, each step safe to repeat: the campaign's numbers are due a recount, and a customer the coupon
+ * brought is recorded as one Pantopus brought (their first dealing only: record_business_contact never rewrites it).
+ * Answers false when the customer record wasn't written, so the caller's sweep tries again.
+ */
+async function afterBurn({ redemption, loaded = null, where, payerId = null, at = null }) {
+  const found = loaded || (redemption.delivery_id ? await deliveries.loadDelivery(redemption.delivery_id).catch(() => null) : null);
+  if (found?.campaign?.id) await require('./readSessions').markDirty(found.campaign.id);
+  if (redemption.redemption_type !== (where === 'in_store' ? 'in_store_qr' : 'in_app_order')) {
+    await supabaseAdmin.from('OfferRedemption').update({ redemption_type: where === 'in_store' ? 'in_store_qr' : 'in_app_order' })
+      .eq('id', redemption.id).eq('status', 'redeemed');
+  }
+  // In store the customer is whoever clipped it; online, whoever paid.
+  const customerId = payerId || redemption.user_id;
+  if (!customerId || !redemption.merchant_id) return true;
+  const customer = await require('../businessCustomers').recordBusinessContact({
+    businessUserId: redemption.merchant_id, userId: customerId, feature: 'mail_coupon', wayIn: 'mail_coupon', basis: 'pantopus',
+    at: at || redemption.redeemed_at || null,
+  });
+  return Boolean(customer);
+}
+
+module.exports = {
+  HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
+  reserve, release, releaseForResident, burn, couponForSale, afterBurn, uuidFrom,
+};

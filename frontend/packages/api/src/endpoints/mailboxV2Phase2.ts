@@ -129,13 +129,23 @@ export interface RiskStatus {
   underReviewCount: number;
 }
 
+/**
+ * Where to order with a clipped mail coupon (Wave E): pass `offer_redemption_id` to the business's checkout
+ * (businessMoney.quoteCounter / startCounterPay, quotePayLink / payPayLink, quoteInvoice / payInvoice). Nothing is
+ * charged or held by this call.
+ */
 export interface CouponOrderResult {
-  orderId: string;
-  subtotal: number;
-  discount: number;
-  total: number;
-  receiptMailId?: string;
-  earnPayoutReleased: boolean;
+  offer_redemption_id: string;
+  delivery_id: string;
+  redemption: import('./mailCoupons').OfferRedemptionView;
+  /** True while another checkout holds the coupon. */
+  held: boolean;
+  business: import('./mailCoupons').OfferBusiness;
+  discount_label: string | null;
+  min_purchase_cents: number;
+  order_target: import('./mailCoupons').OfferOrderTarget | null;
+  /** The business's counter page (`/api/pay-links/b/:username`) when the coupon names no other place to order. */
+  counter_username: string | null;
 }
 
 // ============ BOOKLET ENDPOINTS ============
@@ -325,11 +335,12 @@ export async function initiateBrowse(offerId: string): Promise<{
   return post('/api/mailbox/v2/p2/coupon/browse', { offerId });
 }
 
-export async function placeCouponOrder(data: {
-  offerId: string;
-  items: Array<{ name: string; price: number; quantity?: number }>;
-}): Promise<CouponOrderResult> {
-  return post('/api/mailbox/v2/p2/coupon/order', data);
+/**
+ * 410 while mail campaigns are off for the caller; 404 COUPON_NOT_CLIPPED, 409 ALREADY_REDEEMED | COUPON_IN_STORE_ONLY,
+ * 410 COUPON_EXPIRED otherwise.
+ */
+export async function placeCouponOrder(data: { offerId: string }): Promise<CouponOrderResult> {
+  return post('/api/mailbox/v2/p2/coupon/order', { offerId: data.offerId });
 }
 
 export async function saveCouponForLater(offerId: string): Promise<{ message: string }> {
