@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.mailbox.local_offers
 
 import android.content.Intent
 import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -56,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.ui.components.EmptyState
@@ -74,7 +74,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
-import coil.compose.SubcomposeAsyncImage
+import java.util.Locale
 
 /** Where the coupon page sends the person next. */
 data class LocalOfferRoutes(
@@ -84,6 +84,8 @@ data class LocalOfferRoutes(
     val onOpenBusiness: (businessId: String) -> Unit,
     /** The coupon's letter in the Vault, once it is saved there. */
     val onOpenVaultMail: (mailId: String) -> Unit,
+    /** The app's booking flow for one service of a booking page. */
+    val onOpenBooking: (pageSlug: String, eventTypeSlug: String) -> Unit = { _, _ -> },
 )
 
 /**
@@ -112,6 +114,11 @@ fun LocalOfferScreen(
             when (event) {
                 is LocalOfferEvent.OpenInvoice -> routes.onOpenInvoice(event.invoiceId, event.redemptionId, event.deliveryId)
                 is LocalOfferEvent.OpenBusiness -> routes.onOpenBusiness(event.businessId)
+                is LocalOfferEvent.OpenBooking -> routes.onOpenBooking(event.pageSlug, event.eventTypeSlug)
+                is LocalOfferEvent.OpenWeb ->
+                    ExternalLinks.webUri(event.url)?.let { uri ->
+                        runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) }
+                    }
                 is LocalOfferEvent.Toast -> if (event.isError) toast.error(event.text) else toast.success(event.text)
                 is LocalOfferEvent.Stopped -> {
                     android.widget.Toast.makeText(context, event.text, android.widget.Toast.LENGTH_LONG).show()
@@ -144,7 +151,7 @@ fun LocalOfferScreen(
                         viewModel = viewModel,
                         onOpenVaultMail = routes.onOpenVaultMail,
                         onOpenBusiness = routes.onOpenBusiness,
-                        onDirections = { context.openDirections(shown.content.offer.business.name) },
+                        onDirections = { context.openDirections(shown.content.offer) },
                         onShare = { viewModel.shareText()?.let { context.shareText(it, "Share with household") } },
                         onOpenSettings = { showSettings = shown.content.homeId },
                     )
@@ -190,14 +197,6 @@ private fun OfferBody(
         verticalArrangement = Arrangement.spacedBy(Spacing.s4),
     ) {
         content.readMark?.let { ReadMark(it) }
-        if (creative.format != "coupon" && !creative.heroImageUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-                model = creative.heroImageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(Radii.xl)),
-            )
-        }
         MailOfferTicket(ticketModel(offer, content.qr))
         if (offer.isRedeemed) RedeemedCard(offer)
         creative.body?.takeIf { it.isNotBlank() }?.let { Text(it, color = PantopusColors.appText, fontSize = 15.sp, lineHeight = 22.sp) }
@@ -348,12 +347,21 @@ private fun ticketModel(
         initials = offer.business.initials,
         logoUrl = offer.business.logoUrl,
         verified = offer.business.verified,
+        // "★ 4.8 · 0.4 mi · Open · closes 6 PM", from what the business's public page shows; else what the piece is.
         businessLine =
-            when {
-                creative.isCoupon -> "Local offer"
-                creative.format == "customer_note" -> "A note to you"
-                else -> "Local mail"
+            listOfNotNull(
+                offer.business.rating?.let { String.format(Locale.US, "★ %.1f", it) },
+                offer.distanceMiles?.let { String.format(Locale.US, "%.1f mi", it) },
+                offer.hours?.openLine?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ").ifBlank {
+                when {
+                    creative.isCoupon -> "Local offer"
+                    creative.format == "customer_note" -> "A note to you"
+                    else -> "Local mail"
+                }
             },
+        verificationText = offer.business.verification?.text,
+        heroImageUrl = creative.heroImageUrl,
         discountLabel = creative.discountLabel,
         headline = creative.headline,
         subline = creative.subline,
@@ -589,7 +597,20 @@ private fun FooterRow(
     }
 }
 
-/** Opens the phone's maps app on the business by name (the offer carries no address to hand it). */
-private fun android.content.Context.openDirections(businessName: String) {
-    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(businessName)))) }
+/**
+ * Directions in the phone's maps app. A storefront opens at its address (or its point); a business that keeps its
+ * address private sends only an approximate point, so it is looked up by name and town, never by that point.
+ */
+private fun android.content.Context.openDirections(offer: LocalOfferDto) {
+    val place = offer.place
+    val address = listOfNotNull(place?.address, place?.city, place?.state, place?.zipcode).filter { it.isNotBlank() }.joinToString(", ")
+    val exact = place != null && !place.approximate
+    val uri =
+        when {
+            exact && !place?.address.isNullOrBlank() -> "geo:0,0?q=" + Uri.encode(address)
+            exact && place?.latitude != null && place.longitude != null ->
+                "geo:0,0?q=${place.latitude},${place.longitude}(${Uri.encode(offer.business.name)})"
+            else -> "geo:0,0?q=" + Uri.encode(listOfNotNull(offer.business.name, place?.city, place?.state).joinToString(", "))
+        }
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }
 }

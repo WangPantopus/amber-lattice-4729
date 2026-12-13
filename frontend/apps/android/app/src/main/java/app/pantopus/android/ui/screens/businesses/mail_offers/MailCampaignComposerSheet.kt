@@ -2,12 +2,14 @@
 
 package app.pantopus.android.ui.screens.businesses.mail_offers
 
-import androidx.compose.foundation.Canvas
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,18 +23,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -45,8 +53,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetDto
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
 import app.pantopus.android.ui.components.GhostButton
+import app.pantopus.android.ui.components.MapPreview
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.SegmentedProgressBar
@@ -62,7 +72,12 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -140,6 +155,20 @@ fun MailCampaignComposerSheet(
                 )
                 SegmentedProgressBar(currentStep = form.step + 1, totalSteps = form.steps.size, fillColor = PantopusColors.business)
             }
+            if (state.locked) {
+                Text(
+                    "This mailer is waiting for its payment, so it is shown as it was saved. Pay for it on the last step.",
+                    color = PantopusColors.warningStrong,
+                    fontSize = 13.sp,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.warmAmberBg)
+                            .padding(Spacing.s3)
+                            .testTag("mailComposer.locked"),
+                )
+            }
             when (form.step) {
                 0 -> {
                     FormatStep(form, viewModel)
@@ -158,7 +187,7 @@ fun MailCampaignComposerSheet(
                         )
                     }
                 }
-                MailCampaignComposerViewModel.OFFER_STEP -> OfferStep(form, businessName, viewModel)
+                MailCampaignComposerViewModel.OFFER_STEP -> OfferStep(state, businessName, viewModel)
                 MailCampaignComposerViewModel.AUDIENCE_STEP ->
                     if (form.isNote) {
                         NoteAudienceStep(
@@ -199,6 +228,7 @@ private fun primaryTitle(state: ComposerUiState): String {
     return when {
         !form.isLastStep -> "Continue"
         form.isNote -> "Send free note"
+        state.locked -> "Pay ${MoneyText.money(form.budgetCents)} and schedule"
         else -> "Fund ${MoneyText.money(form.budgetCents)} and schedule"
     }
 }
@@ -299,10 +329,11 @@ private fun FormatStep(
 
 @Composable
 private fun OfferStep(
-    form: ComposerForm,
+    state: ComposerUiState,
     businessName: String,
     viewModel: MailCampaignComposerViewModel,
 ) {
+    val form = state.form
     val coupon = form.format == CampaignFormat.Coupon
     Overline("How it will look")
     MailOfferTicket(
@@ -323,10 +354,16 @@ private fun OfferStep(
                     } else {
                         null
                     },
-                daysLeftLabel = "${form.expiresInDays} days left",
+                daysLeftLabel =
+                    form.expiresOn?.let { "Through ${it.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))}" }
+                        ?: "${form.expiresInDays} days left",
+                code = form.codePrefix.trim().uppercase(Locale.US).takeIf { it.isNotEmpty() }?.let { "$it-····" },
+                stub = coupon,
+                heroImageUrl = form.heroImageUrl,
             ),
         modifier = Modifier.testTag("mailComposer.preview"),
     )
+    PhotoRow(state, viewModel)
     if (coupon) {
         Overline("Discount")
         ChipRow(DiscountType.entries, form.discountType, { it.label }, { "mailComposer.discount.${it.key}" }) { picked ->
@@ -395,12 +432,25 @@ private fun OfferStep(
             fieldTestTag = "mailComposer.minPurchase",
         )
     }
-    if (!form.isNote) {
-        Overline("Good for")
-        ChipRow(listOf(7, 14, 30), form.expiresInDays, { "$it days" }, { "mailComposer.expires.$it" }) { days ->
-            viewModel.edit { it.copy(expiresInDays = days) }
-        }
+    if (form.format == CampaignFormat.Postcard) {
+        Overline("Button (optional)")
+        PantopusTextField(
+            label = "Button words",
+            value = form.ctaLabel,
+            onValueChange = { text -> viewModel.edit { it.copy(ctaLabel = text.take(32)) } },
+            placeholder = "See the menu",
+            fieldTestTag = "mailComposer.cta.label",
+        )
+        PantopusTextField(
+            label = "Button link",
+            value = form.ctaUrl,
+            onValueChange = { text -> viewModel.edit { it.copy(ctaUrl = text.trim().take(1000)) } },
+            placeholder = "https://",
+            keyboardType = KeyboardType.Uri,
+            fieldTestTag = "mailComposer.cta.url",
+        )
     }
+    if (!form.isNote) ExpiryPicker(form, viewModel)
     if (coupon) {
         Overline("How customers use it")
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -412,8 +462,157 @@ private fun OfferStep(
                 ) { viewModel.edit { it.copy(redemption = mode) } }
             }
         }
+        if (form.redemption != RedemptionMode.InStore && state.orderTargets.isNotEmpty()) OrderTargetPicker(state, viewModel)
+        PantopusTextField(
+            label = "Code prefix (optional)",
+            value = form.codePrefix,
+            onValueChange = {
+                    text ->
+                viewModel.edit { it.copy(codePrefix = text.filter(Char::isLetterOrDigit).uppercase(Locale.US).take(8)) }
+            },
+            placeholder = "BRASS",
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii),
+            fieldTestTag = "mailComposer.codePrefix",
+        )
+        Text(
+            "Each home's code starts with it and ends with letters of its own, so no code works twice.",
+            color = PantopusColors.appTextMuted,
+            fontSize = 12.sp,
+        )
     }
     if (!form.isNote) FinePrintBox(form, viewModel)
+}
+
+/** The mailer's photo: pick one (the server crops it to 16:9), change it or take it off. */
+@Composable
+private fun PhotoRow(
+    state: ComposerUiState,
+    viewModel: MailCampaignComposerViewModel,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+            scope.launch {
+                val bytes =
+                    withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                    } ?: return@launch
+                viewModel.addPhoto(bytes, mimeType)
+            }
+        }
+    val has = state.form.heroImageUrl != null
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3), verticalAlignment = Alignment.CenterVertically) {
+        TextAction(
+            label =
+                when {
+                    state.photoUploading -> "Adding photo…"
+                    has -> "Change photo"
+                    else -> "Add a photo (optional)"
+                },
+            testTag = "mailComposer.photo.add",
+            enabled = !state.photoUploading && !state.locked,
+        ) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        if (has && !state.locked) {
+            TextAction("Remove photo", "mailComposer.photo.remove") { viewModel.edit { it.copy(heroImageUrl = null) } }
+        }
+    }
+    state.photoError?.let {
+        Text(it, color = PantopusColors.error, fontSize = 13.sp, modifier = Modifier.testTag("mailComposer.photo.error"))
+    }
+}
+
+@Composable
+private fun TextAction(
+    label: String,
+    testTag: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Text(
+        label,
+        color = if (enabled) PantopusColors.primary600 else PantopusColors.appTextMuted,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(Radii.pill))
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = Spacing.s2, vertical = Spacing.s1)
+                .testTag(testTag),
+    )
+}
+
+/** How long it is good for: 7, 14 or 30 days after delivery, or a last day picked on the calendar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExpiryPicker(
+    form: ComposerForm,
+    viewModel: MailCampaignComposerViewModel,
+) {
+    var picking by remember { mutableStateOf(false) }
+    Overline("Good for")
+    ChipRow(
+        listOf(7, 14, 30),
+        form.expiresInDays.takeIf { form.expiresOn == null },
+        { "$it days" },
+        { "mailComposer.expires.$it" },
+    ) { days ->
+        viewModel.edit { it.copy(expiresInDays = days, expiresOn = null) }
+    }
+    TextAction(
+        label =
+            form.expiresOn?.let {
+                "Through ${it.format(DateTimeFormatter.ofPattern("EEE MMM d, yyyy", Locale.US))} · change"
+            } ?: "Pick a last day",
+        testTag = "mailComposer.expires.custom",
+    ) { picking = true }
+    if (picking) {
+        val start = (form.expiresOn ?: LocalDate.now().plusDays(15)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val picker = rememberDatePickerState(initialSelectedDateMillis = start)
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        picking = false
+                        val day = picker.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                        if (day != null) viewModel.edit { it.copy(expiresOn = day) }
+                    },
+                    modifier = Modifier.testTag("mailComposer.expires.custom.done"),
+                ) { Text("Done") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+        ) { DatePicker(state = picker) }
+    }
+}
+
+/** What "Order on Pantopus" opens: the counter, or a service booked and paid online, from the server's list. */
+@Composable
+private fun OrderTargetPicker(
+    state: ComposerUiState,
+    viewModel: MailCampaignComposerViewModel,
+) {
+    val picked = state.form.orderTarget
+    Overline("Order on Pantopus opens")
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("mailComposer.orderTargets")) {
+        state.orderTargets.forEachIndexed { index, target ->
+            val on = if (picked == null) index == 0 else picked.type == target.type && picked.id == target.id
+            RadioLine(
+                label =
+                    listOfNotNull(
+                        target.label ?: "Counter checkout",
+                        target.priceCents?.takeIf { it > 0 }?.let { MoneyText.money(it) },
+                        target.detail?.takeIf { it.isNotBlank() },
+                        "not taking payments yet".takeIf { !target.available },
+                    ).joinToString(" · "),
+                picked = on,
+                testTag = "mailComposer.orderTarget.${target.type}.${target.id ?: "counter"}",
+            ) { viewModel.edit { it.copy(orderTarget = CampaignOrderTargetDto(target.type, target.id)) } }
+        }
+    }
 }
 
 /** The fine print, written for the business in plain words unless it writes its own. */
@@ -551,8 +750,15 @@ private fun ReachCard(
                 .testTag("mailComposer.reach"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
+        // The area on the app's map tile: a ring around the storefront that widens with the distance. An area only,
+        // never a home.
+        MapPreview(
+            height = 148.dp,
+            serviceAreaRadius = if (form.byZip) 62.dp else (22 + form.radiusMiles * 9).dp,
+            pinGlyph = PantopusIcon.Store,
+            modifier = Modifier.semantics { contentDescription = "The area your mail covers" }.testTag("mailComposer.ring"),
+        )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s4)) {
-            CoverageRing(radiusMiles = form.radiusMiles.takeIf { !form.byZip })
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 when {
                     state.reachLoading && reach == null -> {
@@ -678,33 +884,6 @@ private fun PaperComparison(reach: ReachEstimateDto) {
 
 private const val BELOW_FLOOR_TEXT =
     "Your area has fewer than 25 verified homes right now. Try a wider area, or send a free note to your own customers."
-
-/** A translucent ring around the storefront, wider with the distance. An area only: no dots, no pins, no homes. */
-@Composable
-private fun CoverageRing(radiusMiles: Double?) {
-    val ring = PantopusColors.primary600
-    val share = radiusMiles?.let { (0.3f + it.toFloat() * 0.13f).coerceIn(0.3f, 0.95f) } ?: 0.8f
-    Box(
-        modifier =
-            Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(Radii.xl))
-                .background(PantopusColors.appSurfaceSunken)
-                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.xl))
-                .semantics { contentDescription = "The area your mail covers" }
-                .testTag("mailComposer.ring"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(84.dp)) {
-            val center = Offset(size.width / 2, size.height / 2)
-            val radius = size.minDimension / 2 * share
-            drawCircle(ring.copy(alpha = 0.16f), radius = radius, center = center)
-            drawCircle(ring, radius = radius, center = center, style = Stroke(width = 2.dp.toPx()))
-            drawCircle(PantopusColors.appSurface, radius = 6.dp.toPx(), center = center)
-            drawCircle(ring, radius = 4.dp.toPx(), center = center)
-        }
-    }
-}
 
 @Composable
 private fun NoteAudienceStep(

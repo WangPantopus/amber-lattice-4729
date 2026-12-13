@@ -4,6 +4,7 @@ import app.pantopus.android.data.api.models.mailoffers.CampaignFundingResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignLifecycleResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetOptionDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
 import app.pantopus.android.data.api.models.mailoffers.EarnPreferenceDto
@@ -14,7 +15,6 @@ import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesPatch
 import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesResponse
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
-import app.pantopus.android.data.api.models.mailoffers.MailCampaignRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignResponse
 import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
@@ -39,6 +39,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -146,16 +150,79 @@ class MailOffersRepository
             request: EstimateReachRequest,
         ): NetworkResult<ReachEstimateDto> = safeApiCall { api.estimateReach(businessId, request).estimate }
 
-        suspend fun createCampaign(
+        /**
+         * Saves a draft: a new one, or a change to [campaignId]. [body] is written by hand so a field the business
+         * cleared goes as an explicit null (a typed body would leave it out, and the draft would keep the old value).
+         */
+        suspend fun saveCampaign(
             businessId: String,
-            request: MailCampaignRequest,
-        ): NetworkResult<MailCampaignDto> = safeApiCall { api.createCampaign(businessId, request).campaign }
+            campaignId: String?,
+            body: JSONObject,
+        ): NetworkResult<MailCampaignDto> =
+            safeApiCall {
+                val json = body.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+                if (campaignId == null) {
+                    api.createCampaign(
+                        businessId,
+                        json,
+                    ).campaign
+                } else {
+                    api.updateCampaign(businessId, campaignId, json).campaign
+                }
+            }
 
-        suspend fun updateCampaign(
+        suspend fun campaign(
             businessId: String,
             campaignId: String,
-            request: MailCampaignRequest,
-        ): NetworkResult<MailCampaignDto> = safeApiCall { api.updateCampaign(businessId, campaignId, request).campaign }
+        ): NetworkResult<MailCampaignDto> = safeApiCall { api.campaign(businessId, campaignId).campaign }
+
+        suspend fun orderTargets(businessId: String): NetworkResult<List<CampaignOrderTargetOptionDto>> =
+            safeApiCall { api.orderTargets(businessId).targets }
+
+        /** A campaign's photo ([bytes], an image); the answer's address goes in the draft's `hero_image_url`. */
+        suspend fun uploadCampaignPhoto(
+            businessId: String,
+            bytes: ByteArray,
+            mimeType: String,
+        ): NetworkResult<String> =
+            safeApiCall {
+                val part = MultipartBody.Part.createFormData("file", "campaign-photo", bytes.toRequestBody(mimeType.toMediaTypeOrNull()))
+                api.uploadCampaignPhoto(businessId, part).url
+            }
+
+        // ---- a coupon on its way into the booking flow ----
+
+        private var bookingCoupon: BookingCoupon? = null
+
+        /** "Order with N% off" is opening [pageSlug]/[eventTypeSlug] in the booking flow with the home's coupon. */
+        fun holdBookingCoupon(
+            pageSlug: String,
+            eventTypeSlug: String,
+            redemptionId: String,
+        ) {
+            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, redemptionId, System.currentTimeMillis())
+        }
+
+        /** The coupon to send with a booking of that service, if one was just brought here for it; else null. */
+        fun bookingCouponFor(
+            pageSlug: String,
+            eventTypeSlug: String,
+        ): String? =
+            bookingCoupon
+                ?.takeIf { it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
+                ?.takeIf { System.currentTimeMillis() - it.at < BOOKING_COUPON_MS }
+                ?.redemptionId
+
+        fun clearBookingCoupon() {
+            bookingCoupon = null
+        }
+
+        private data class BookingCoupon(
+            val pageSlug: String,
+            val eventTypeSlug: String,
+            val redemptionId: String,
+            val at: Long,
+        )
 
         suspend fun sendNote(
             businessId: String,
@@ -197,5 +264,6 @@ class MailOffersRepository
 
         private companion object {
             const val CAMPAIGNS_FLAG = "business_mail_campaigns"
+            const val BOOKING_COUPON_MS = 30 * 60 * 1000L
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -187,87 +188,93 @@ fun MailboxRootScreen(
         GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Mail, ready = state !is MailboxUiState.Loading, sentAny = sent?.any == true))
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("mailboxRoot")) {
-        // The mailbox and the mail scroll under the header, which slides away while they scroll down and comes back
-        // near the top (founder request 2026-11-07, as on iPhone).
-        ScrollAwayHeaderLayout(
-            header = {
-                MailboxTopBar(
-                    onBack = onBack,
-                    onOpenMenu = onOpenMenu,
-                    onOpenSearch = onOpenSearch,
-                    onOpenVacationHold = onOpenVacationHold,
-                    onOpenStamps = onOpenStamps,
-                    onOpenMailParty = onOpenMailParty,
-                    onOpenCommunity = onOpenCommunity,
-                    onOpenRecords = onOpenRecords,
-                    onOpenMailTasks = onOpenMailTasks,
-                    onOpenOfferSettings = offerSettingsEntry(homes, localOffersOn) { offerSettingsHome = it },
-                )
-            },
-            modifier = Modifier.fillMaxSize(),
-        ) { top ->
-            PullToRefreshUnderHeader(
-                isRefreshing = refreshing,
-                onRefresh = {
-                    viewModel.refresh()
-                    when {
-                        selectedDrawer == MailboxDrawer.Sent -> sentList.refresh()
-                        selectedTab == MailboxTab.Vault -> vault.refresh()
-                    }
+    CompositionLocalProvider(LocalOpenLocalOffer provides onOpenOffer) {
+        Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("mailboxRoot")) {
+            // The mailbox and the mail scroll under the header, which slides away while they scroll down and comes back
+            // near the top (founder request 2026-11-07, as on iPhone).
+            ScrollAwayHeaderLayout(
+                header = {
+                    MailboxTopBar(
+                        onBack = onBack,
+                        onOpenMenu = onOpenMenu,
+                        onOpenSearch = onOpenSearch,
+                        onOpenVacationHold = onOpenVacationHold,
+                        onOpenStamps = onOpenStamps,
+                        onOpenMailParty = onOpenMailParty,
+                        onOpenCommunity = onOpenCommunity,
+                        onOpenRecords = onOpenRecords,
+                        onOpenMailTasks = onOpenMailTasks,
+                        onOpenOfferSettings = offerSettingsEntry(homes, localOffersOn) { offerSettingsHome = it },
+                    )
                 },
-                top = top,
                 modifier = Modifier.fillMaxSize(),
-            ) {
-                MailboxList(
-                    state = state,
-                    hero = hero,
-                    hold = hold,
-                    zone = zone,
-                    drawers = drawers,
-                    drawerUnread = { drawerUnread[it.backendKey] ?: 0 },
-                    selectedDrawer = selectedDrawer,
-                    selectedTab = selectedTab,
-                    homes = homes,
-                    pendingRoutingCount = pendingRoutingCount,
-                    vault = vault,
-                    viewModel = viewModel,
-                    onOpenHold = onOpenVacationHold,
-                    onOpenRoutingQueue = onOpenRoutingQueue,
-                    onPay = { invoiceId ->
-                        viewModel.payOpened()
-                        onPay(invoiceId)
+            ) { top ->
+                PullToRefreshUnderHeader(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        viewModel.refresh()
+                        when {
+                            selectedDrawer == MailboxDrawer.Sent -> sentList.refresh()
+                            selectedTab == MailboxTab.Vault -> vault.refresh()
+                        }
                     },
-                    onVerify = { home -> verifyHome = home },
-                    cards = cards,
-                    onOpenCards = onOpenCards,
-                    // The flag counts cards with `holiday_cards` on and letters with `mail_extras` on; Sent itself needs
-                    // only `mailbox`.
-                    sent =
-                        SentContent(
-                            list = sentList,
-                            waiting = if (LaunchFeatures.holidayCards) waitingCardsOf(sent) else 0,
-                            waitingLetters = if (LaunchFeatures.mailExtras) sent?.waitingLetters ?: 0 else 0,
-                            onOpen = onOpenSentCard,
-                            onTakeBack = { confirmTakeBack = it },
-                        ),
-                    offers = localOffersContent(localOffers, mailRewards, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
-                    contentTop = top,
-                )
+                    top = top,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    MailboxList(
+                        state = state,
+                        hero = hero,
+                        hold = hold,
+                        zone = zone,
+                        drawers = drawers,
+                        drawerUnread = { drawerUnread[it.backendKey] ?: 0 },
+                        selectedDrawer = selectedDrawer,
+                        selectedTab = selectedTab,
+                        homes = homes,
+                        pendingRoutingCount = pendingRoutingCount,
+                        vault = vault,
+                        viewModel = viewModel,
+                        onOpenHold = onOpenVacationHold,
+                        onOpenRoutingQueue = onOpenRoutingQueue,
+                        onPay = { invoiceId ->
+                            viewModel.payOpened()
+                            onPay(invoiceId)
+                        },
+                        onVerify = { home -> verifyHome = home },
+                        cards = cards,
+                        onOpenCards = onOpenCards,
+                        // The flag counts cards with `holiday_cards` on and letters with `mail_extras` on; Sent itself needs
+                        // only `mailbox`.
+                        sent =
+                            SentContent(
+                                list = sentList,
+                                waiting = if (LaunchFeatures.holidayCards) waitingCardsOf(sent) else 0,
+                                waitingLetters = if (LaunchFeatures.mailExtras) sent?.waitingLetters ?: 0 else 0,
+                                onOpen = onOpenSentCard,
+                                onTakeBack = { confirmTakeBack = it },
+                            ),
+                        offers = localOffersContent(localOffers, mailRewards, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
+                        contentTop = top,
+                    )
+                }
             }
-        }
-        // Launch cut #8 (Mail extras): writing letters is hidden, so no compose button.
-        if (LaunchFeatures.mailExtras) {
-            FloatingActionButton(
-                onClick = onOpenCompose,
-                containerColor = PantopusColors.primary600,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.s4).testTag("mailboxRootCompose"),
-            ) {
-                PantopusIconImage(icon = PantopusIcon.Pencil, contentDescription = "Write a letter", tint = PantopusColors.appTextInverse)
+            // Launch cut #8 (Mail extras): writing letters is hidden, so no compose button.
+            if (LaunchFeatures.mailExtras) {
+                FloatingActionButton(
+                    onClick = onOpenCompose,
+                    containerColor = PantopusColors.primary600,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.s4).testTag("mailboxRootCompose"),
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.Pencil,
+                        contentDescription = "Write a letter",
+                        tint = PantopusColors.appTextInverse,
+                    )
+                }
             }
-        }
-        deliveryMoment?.let { moment ->
-            DeliveryMoment(count = moment.count, cameWhen = moment.cameWhen, onDone = viewModel::deliveryMomentShown)
+            deliveryMoment?.let { moment ->
+                DeliveryMoment(count = moment.count, cameWhen = moment.cameWhen, onDone = viewModel::deliveryMomentShown)
+            }
         }
     }
     // The first day: once the delivery moment has played, Pantopus's sealed welcome letter waits.

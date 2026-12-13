@@ -5,6 +5,8 @@ import app.pantopus.android.data.api.models.mailoffers.CampaignFundingResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignLifecycleResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetsResponse
+import app.pantopus.android.data.api.models.mailoffers.CampaignPhotoDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
 import app.pantopus.android.data.api.models.mailoffers.EarnPreferenceDto
@@ -15,7 +17,6 @@ import app.pantopus.android.data.api.models.mailoffers.FundCampaignRequest
 import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesPatch
 import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesResponse
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferResponse
-import app.pantopus.android.data.api.models.mailoffers.MailCampaignRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignResponse
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignsResponse
 import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
@@ -30,11 +31,15 @@ import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReleaseDto
 import app.pantopus.android.data.api.models.mailoffers.VerifyCouponResponse
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 
 /**
@@ -152,15 +157,38 @@ interface MailOffersApi {
     @POST("api/businesses/{businessId}/mail-campaigns")
     suspend fun createCampaign(
         @Path("businessId") businessId: String,
-        @Body body: MailCampaignRequest,
+        @Body body: RequestBody,
     ): MailCampaignResponse
+
+    /** `GET …/mail-campaigns/:campaignId` (ads.view): one campaign, with `composer` to open the composer on it again. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/mail-campaigns/{campaignId}")
+    suspend fun campaign(
+        @Path("businessId") businessId: String,
+        @Path("campaignId") campaignId: String,
+    ): MailCampaignResponse
+
+    /** `GET …/mail-campaigns/order-targets` (ads.view): the checkouts "Order on Pantopus" can open. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/mail-campaigns/order-targets")
+    suspend fun orderTargets(
+        @Path("businessId") businessId: String,
+    ): CampaignOrderTargetsResponse
+
+    /** `POST /api/upload/mail-campaign-media/:businessId` (`backend/routes/upload.js`): a campaign's photo, cropped to 16:9. */
+    @Multipart
+    @POST("api/upload/mail-campaign-media/{businessId}")
+    suspend fun uploadCampaignPhoto(
+        @Path("businessId") businessId: String,
+        @Part file: MultipartBody.Part,
+    ): CampaignPhotoDto
 
     /** `PATCH …/mail-campaigns/:campaignId` (ads.manage); 409 `CAMPAIGN_LOCKED` once funded. */
     @PATCH("api/businesses/{businessId}/mail-campaigns/{campaignId}")
     suspend fun updateCampaign(
         @Path("businessId") businessId: String,
         @Path("campaignId") campaignId: String,
-        @Body body: MailCampaignRequest,
+        @Body body: RequestBody,
     ): MailCampaignResponse
 
     /** `POST …/send-note` (ads.manage): a free note on the next morning round. */

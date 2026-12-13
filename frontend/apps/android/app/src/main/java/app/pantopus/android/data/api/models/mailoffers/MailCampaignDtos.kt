@@ -32,24 +32,56 @@ data class CampaignCreativeDto(
     val headline: String? = null,
     val subline: String? = null,
     val body: String? = null,
+    @Json(name = "hero_image_url") val heroImageUrl: String? = null,
+    val cta: CampaignCtaDto? = null,
     @Json(name = "fine_print") val finePrint: String? = null,
     val offer: CampaignOfferDto? = null,
 )
 
-/** `POST /mail-campaigns` and `PATCH /mail-campaigns/:id`: only what is set is sent. */
+/** A postcard's call to action. */
 @JsonClass(generateAdapter = true)
-data class MailCampaignRequest(
-    val name: String? = null,
-    val format: String? = null,
-    @Json(name = "audience_mode") val audienceMode: String? = null,
+data class CampaignCtaDto(
+    val label: String = "",
+    val url: String = "",
+)
+
+/** One checkout the composer can choose (`GET …/mail-campaigns/order-targets`), the counter first. */
+@JsonClass(generateAdapter = true)
+data class CampaignOrderTargetOptionDto(
+    val type: String,
+    /** Null for the counter; the catalog item's or the event type's id otherwise. */
+    val id: String? = null,
+    val label: String? = null,
+    val detail: String? = null,
+    @Json(name = "price_cents") val priceCents: Int? = null,
+    /** False for a counter that can't take payments yet; it can still be chosen. */
+    val available: Boolean = true,
+)
+
+@JsonClass(generateAdapter = true)
+data class CampaignOrderTargetsResponse(
+    val targets: List<CampaignOrderTargetOptionDto> = emptyList(),
+)
+
+/** `POST /api/upload/mail-campaign-media/:businessId`: [url] goes in a draft's `creative.hero_image_url`. */
+@JsonClass(generateAdapter = true)
+data class CampaignPhotoDto(
+    val url: String,
+)
+
+/** `composer` on a campaign: the composer's answers, to open it on that campaign again. */
+@JsonClass(generateAdapter = true)
+data class CampaignComposerDto(
+    val format: String = "coupon",
+    @Json(name = "audience_mode") val audienceMode: String = "radius",
+    @Json(name = "audience_segment") val audienceSegment: String = "all",
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
-    val zipcodes: List<String>? = null,
-    @Json(name = "audience_segment") val audienceSegment: String? = null,
-    @Json(name = "budget_total_cents") val budgetTotalCents: Int? = null,
-    /** YYYY-MM-DD, the delivery morning; left out, the next morning round. */
+    val zipcodes: List<String> = emptyList(),
+    @Json(name = "budget_total_cents") val budgetTotalCents: Int = 0,
     @Json(name = "deliver_on") val deliverOn: String? = null,
     @Json(name = "expires_in_days") val expiresInDays: Int? = null,
-    val creative: CampaignCreativeDto? = null,
+    @Json(name = "expires_on") val expiresOn: String? = null,
+    val creative: CampaignCreativeDto = CampaignCreativeDto(),
     val offer: CampaignOfferDto? = null,
 )
 
@@ -73,6 +105,8 @@ data class MailCampaignDto(
     @Json(name = "can_launch") val canLaunch: Boolean = false,
     val creative: CampaignCreativeDto = CampaignCreativeDto(),
     @Json(name = "delivered_count") val deliveredCount: Int = 0,
+    /** The composer's answers; null from a server that doesn't send them. */
+    val composer: CampaignComposerDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

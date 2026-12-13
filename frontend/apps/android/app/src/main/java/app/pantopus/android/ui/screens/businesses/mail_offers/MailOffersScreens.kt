@@ -148,7 +148,18 @@ fun MailOffersScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("mailOffers.compose"),
                             )
                         }
-                        shown.campaigns.forEach { campaign -> CampaignRow(campaign) { onOpenCampaign(campaign.id) } }
+                        shown.campaigns.forEach { campaign ->
+                            CampaignRow(campaign) {
+                                // A saved or awaiting-payment mailer opens in the composer again, as it was left;
+                                // anything that has been paid for opens on its numbers.
+                                if (canManage && campaign.status in CampaignDashboardViewModel.UNPAID) {
+                                    composer.openOn(campaign.id)
+                                    composing = true
+                                } else {
+                                    onOpenCampaign(campaign.id)
+                                }
+                            }
+                        }
                     }
             }
         }

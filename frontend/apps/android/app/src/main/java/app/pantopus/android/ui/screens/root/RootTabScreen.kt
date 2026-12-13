@@ -4218,6 +4218,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 },
                                 onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
                                 onOpenVaultMail = { mailId -> navController.navigate(ChildRoutes.mailboxItemDetail(mailId)) },
+                                onOpenBooking = { page, service -> navController.navigate(SchedulingRoutes.publicBooking(page, service)) },
                             ),
                     )
                 }
