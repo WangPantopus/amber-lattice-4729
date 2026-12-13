@@ -12,22 +12,23 @@ import SwiftUI
 enum MailOffersFormat {
     // MARK: - Words
 
+    private static let statusLabels: [String: String] = [
+        "draft": "Draft",
+        "funding_pending": "Awaiting payment",
+        "funded": "Funded",
+        "scheduled": "Scheduled",
+        "dispatching": "Delivering",
+        "active": "Active",
+        "paused": "Paused",
+        "budget_exhausted": "Budget used up",
+        "settling": "Closing",
+        "completed": "Completed",
+        "cancelled": "Cancelled",
+        "disputed": "Disputed"
+    ]
+
     static func statusLabel(_ status: String) -> String {
-        switch status {
-        case "draft": "Draft"
-        case "funding_pending": "Awaiting payment"
-        case "funded": "Funded"
-        case "scheduled": "Scheduled"
-        case "dispatching": "Delivering"
-        case "active": "Active"
-        case "paused": "Paused"
-        case "budget_exhausted": "Budget used up"
-        case "settling": "Closing"
-        case "completed": "Completed"
-        case "cancelled": "Cancelled"
-        case "disputed": "Disputed"
-        default: status.replacingOccurrences(of: "_", with: " ").capitalized
-        }
+        statusLabels[status] ?? status.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
     static func statusVariant(_ status: String) -> StatusChipVariant {

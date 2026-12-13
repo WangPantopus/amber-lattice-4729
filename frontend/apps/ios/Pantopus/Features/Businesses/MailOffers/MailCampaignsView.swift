@@ -41,12 +41,11 @@ struct MailCampaignsView: View {
                     businessId: viewModel.businessId,
                     campaignId: opened.id,
                     campaignName: opened.name,
-                    canManage: canManage,
-                    onBack: {
-                        self.opened = nil
-                        Task { await viewModel.refresh() }
-                    }
-                )
+                    canManage: canManage
+                ) {
+                    self.opened = nil
+                    Task { await viewModel.refresh() }
+                }
                 .transition(.opacity)
             } else {
                 list

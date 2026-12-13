@@ -189,7 +189,7 @@ final class MailCampaignComposerViewModel {
     /// Up to five five-digit ZIP codes from what was typed.
     var zipcodes: [String] {
         var seen: [String] = []
-        for piece in zipText.split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+        for piece in zipText.split { $0 == "," || $0.isWhitespace } {
             let zip = String(piece)
             if Self.isZip(zip), !seen.contains(zip) { seen.append(zip) }
         }

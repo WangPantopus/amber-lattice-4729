@@ -341,9 +341,8 @@ private extension BusinessOwnerView {
             businessId: payload.businessId,
             businessName: payload.publicProfile.header.displayName,
             canManage: payload.allows("ads.manage"),
-            isVerified: payload.isVerified,
-            onBack: { mode = .owner }
-        )
+            isVerified: payload.isVerified
+        ) { mode = .owner }
     }
 
     @ViewBuilder var couponScanner: some View {

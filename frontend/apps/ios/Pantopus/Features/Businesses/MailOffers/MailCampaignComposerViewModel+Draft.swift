@@ -58,9 +58,9 @@ extension MailCampaignComposerViewModel {
         let pill = offer.pill ?? ""
         switch discountType {
         case "percentage":
-            valueText = String(pill.prefix(while: { $0.isNumber }))
+            valueText = String(pill.prefix { $0.isNumber })
         case "fixed":
-            valueText = String(pill.drop(while: { $0 == "$" }).prefix(while: { $0.isNumber || $0 == "." }))
+            valueText = String(pill.drop { $0 == "$" }.prefix { $0.isNumber || $0 == "." })
         case "free_item":
             valueText = ""
             if pill.hasPrefix("FREE ") { itemLabel = String(pill.dropFirst(5)).capitalized }
