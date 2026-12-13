@@ -153,12 +153,16 @@ data class PayInvoiceRequest(
     @Json(name = "tip_cents") val tipCents: Int? = null,
     /** The total the payer saw; the server answers 409 `QUOTE_CHANGED` with a fresh quote when it differs. */
     @Json(name = "expected_total_cents") val expectedTotalCents: Int? = null,
+    /** A clipped mail coupon to take off this payment (Wave E); left out when none is used. */
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String? = null,
 )
 
 /** Body for `POST /api/businesses/invoices/{id}/quote`: price a tip, nothing saved. */
 @JsonClass(generateAdapter = true)
 data class InvoiceQuoteRequest(
     @Json(name = "tip_cents") val tipCents: Int,
+    /** A clipped mail coupon to price in (Wave E); left out when none is used. */
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String? = null,
 )
 
 /** `POST /api/businesses/invoices/{id}/quote` → `{ pay }`. */
@@ -186,6 +190,17 @@ data class InvoicePayQuoteDto(
     @Json(name = "tip_note") val tipNote: String? = null,
     /** "No fee is added. You pay $160.00." (money loop, Dec 3): shown under the total; null from an older server. */
     @Json(name = "no_fee_text") val noFeeText: String? = null,
+    /** A mail coupon taken off this payment (Wave E): [lines] then carry the billed subtotal and a `coupon` line. */
+    val coupon: InvoiceCouponDto? = null,
+)
+
+/** The coupon the server took off a quote, in its own words ("25% OFF", "-$7.00"). */
+@JsonClass(generateAdapter = true)
+data class InvoiceCouponDto(
+    @Json(name = "redemption_id") val redemptionId: String? = null,
+    val label: String = "",
+    @Json(name = "discount_cents") val discountCents: Int = 0,
+    @Json(name = "discount_text") val discountText: String = "",
 )
 
 /** One preset tip ("18%") with the total it makes. */

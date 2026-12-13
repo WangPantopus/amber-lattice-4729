@@ -1,0 +1,317 @@
+@file:Suppress("TooManyFunctions")
+
+package app.pantopus.android.data.api.models.mailoffers
+
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+
+// Wave E, the resident's side: the Home drawer's "Local Offers" shelf, an offer and its coupon, the timed read, the
+// in-store QR, the household's offer settings and the rewards summary. Shapes follow
+// `frontend/packages/api/src/endpoints/mailCampaigns.ts`, `mailCoupons.ts` and `mailCampaignMoney.ts`. Every route
+// answers 404 while `business_mail_campaigns` (or, for the summary, `mailbox_earn_rewards`) is off for the person.
+
+/** The business behind an offer. */
+@JsonClass(generateAdapter = true)
+data class OfferBusinessDto(
+    val id: String,
+    val name: String = "",
+    val username: String? = null,
+    @Json(name = "logo_url") val logoUrl: String? = null,
+    val initials: String? = null,
+    val verified: Boolean = false,
+)
+
+/** One row of the shelf (`local_offers_shelf.items[]`). */
+@JsonClass(generateAdapter = true)
+data class LocalOfferItemDto(
+    @Json(name = "delivery_id") val deliveryId: String,
+    @Json(name = "campaign_id") val campaignId: String? = null,
+    /** `offer` (a mailer to the Home) or `customer_note` (a free note to this person). */
+    val kind: String = "offer",
+    @Json(name = "home_id") val homeId: String? = null,
+    val format: String = "coupon",
+    val status: String = "delivered",
+    val unread: Boolean = false,
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    @Json(name = "days_left") val daysLeft: Int = 0,
+    val business: OfferBusinessDto,
+    val headline: String? = null,
+    val subline: String? = null,
+    /** "25% OFF"; null for a postcard or a note. */
+    @Json(name = "offer_pill") val offerPill: String? = null,
+    @Json(name = "distance_miles") val distanceMiles: Double? = null,
+    val clipped: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class LocalOffersShelfHomeDto(
+    @Json(name = "home_id") val homeId: String,
+    @Json(name = "max_offers_per_week") val maxOffersPerWeek: Int = 5,
+)
+
+/**
+ * `local_offers_shelf` on the Home drawer's first Incoming page. The key is absent while the switch is off, the person
+ * turned ads off, or every Home shown turned local offers off. Never part of `mail`, `total` or the Mail badge.
+ */
+@JsonClass(generateAdapter = true)
+data class LocalOffersShelfDto(
+    val count: Int = 0,
+    @Json(name = "unread_count") val unreadCount: Int = 0,
+    val items: List<LocalOfferItemDto> = emptyList(),
+    val homes: List<LocalOffersShelfHomeDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferOrderTargetDto(
+    val kind: String? = null,
+    val id: String? = null,
+)
+
+/** The campaign's creative, locked once the campaign is funded. */
+@JsonClass(generateAdapter = true)
+data class OfferCreativeDto(
+    val format: String = "coupon",
+    val headline: String? = null,
+    val subline: String? = null,
+    val body: String? = null,
+    @Json(name = "hero_image_url") val heroImageUrl: String? = null,
+    @Json(name = "fine_print") val finePrint: String? = null,
+    @Json(name = "cta_label") val ctaLabel: String? = null,
+    @Json(name = "cta_url") val ctaUrl: String? = null,
+    /** "25% OFF", "$5 OFF", "FREE COOKIE", "BOGO"; null for a piece with no coupon. */
+    @Json(name = "discount_label") val discountLabel: String? = null,
+    @Json(name = "discount_type") val discountType: String? = null,
+    @Json(name = "discount_value") val discountValue: Int? = null,
+    @Json(name = "item_label") val itemLabel: String? = null,
+    @Json(name = "min_purchase_cents") val minPurchaseCents: Int = 0,
+    /** Where the coupon can be used; the server has answered both spellings (`order`/`online`, `qr`/`instore`). */
+    @Json(name = "redemption_mode") val redemptionMode: String? = null,
+    @Json(name = "order_target") val orderTarget: OfferOrderTargetDto? = null,
+) {
+    val isCoupon: Boolean get() = !discountLabel.isNullOrBlank()
+
+    /** The coupon may be used in a Pantopus checkout. */
+    val allowsOrder: Boolean get() = isCoupon && redemptionMode in setOf("order", "online", "pantopus", "both")
+
+    /** The coupon may be shown to staff as a QR. */
+    val allowsQr: Boolean get() = isCoupon && redemptionMode in setOf("qr", "instore", "in_store", "both")
+}
+
+/** The home's coupon for an offer (one per home per campaign). */
+@JsonClass(generateAdapter = true)
+data class OfferRedemptionDto(
+    /** Sent as `offer_redemption_id` to a business checkout. */
+    val id: String,
+    val status: String = "clipped",
+    @Json(name = "reserved_until") val reservedUntil: String? = null,
+    @Json(name = "redeemed_at") val redeemedAt: String? = null,
+    @Json(name = "discount_applied_cents") val discountAppliedCents: Int? = null,
+    @Json(name = "order_total_cents") val orderTotalCents: Int? = null,
+    /** `online` or `in_store`, once used. */
+    val where: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class LocalOfferDto(
+    @Json(name = "delivery_id") val deliveryId: String,
+    @Json(name = "campaign_id") val campaignId: String? = null,
+    val status: String = "delivered",
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    @Json(name = "days_left") val daysLeft: Int = 0,
+    @Json(name = "clipped_at") val clippedAt: String? = null,
+    @Json(name = "redeemed_at") val redeemedAt: String? = null,
+    @Json(name = "vault_mail_id") val vaultMailId: String? = null,
+    val business: OfferBusinessDto,
+    val creative: OfferCreativeDto = OfferCreativeDto(),
+    val redemption: OfferRedemptionDto? = null,
+) {
+    val isRedeemed: Boolean get() = status == "redeemed" || redemption?.status == "redeemed"
+    val isExpired: Boolean get() = status == "expired" || redemption?.status == "expired"
+}
+
+@JsonClass(generateAdapter = true)
+data class LocalOfferResponse(
+    val offer: LocalOfferDto,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferReadStartRequest(
+    val platform: String = "android",
+)
+
+/** `POST …/read/start`: the timed read's session. The nonce stays in memory only. */
+@JsonClass(generateAdapter = true)
+data class OfferReadStartDto(
+    @Json(name = "session_id") val sessionId: String,
+    @Json(name = "session_nonce") val sessionNonce: String,
+    @Json(name = "heartbeat_after_ms") val heartbeatAfterMs: Long = 4000,
+    @Json(name = "verified_after_ms") val verifiedAfterMs: Long = 8000,
+    /** True only where paid reads are on for the reader and this home's read of the campaign isn't verified yet. */
+    @Json(name = "earn_eligible") val earnEligible: Boolean = false,
+    @Json(name = "earn_reward_cents") val earnRewardCents: Int = 0,
+    val offer: LocalOfferDto,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferReadBeatRequest(
+    @Json(name = "session_id") val sessionId: String,
+    @Json(name = "session_nonce") val sessionNonce: String,
+    /** Foreground time by this phone's clock; sent with the close only. */
+    @Json(name = "active_time_ms") val activeTimeMs: Long? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferReadHeartbeatDto(
+    val counted: Boolean = false,
+    @Json(name = "retry_after_ms") val retryAfterMs: Long? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferReadEarnDto(
+    val status: String = "",
+    @Json(name = "amount_cents") val amountCents: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferReadCloseDto(
+    val verified: Boolean = false,
+    val reason: String? = null,
+    /** The home's pending reward, where paid reads are on; null everywhere else. */
+    val earn: OfferReadEarnDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferClipRequest(
+    @Json(name = "save_to_vault") val saveToVault: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferClipDto(
+    val offer: LocalOfferDto,
+    val redemption: OfferRedemptionDto,
+    @Json(name = "vault_mail_id") val vaultMailId: String? = null,
+)
+
+/** `GET …/qr`: what to draw, the code a cashier can type, and when to ask again. */
+@JsonClass(generateAdapter = true)
+data class OfferQrDto(
+    @Json(name = "qr_payload") val qrPayload: String,
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    @Json(name = "refresh_after_seconds") val refreshAfterSeconds: Int = 240,
+    @Json(name = "manual_code") val manualCode: String = "",
+    @Json(name = "redemption_id") val redemptionId: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferReleaseDto(
+    val released: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferDismissRequest(
+    @Json(name = "stop_business") val stopBusiness: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferDismissDto(
+    val dismissed: Boolean = false,
+)
+
+// ---- the household's settings ----
+
+@JsonClass(generateAdapter = true)
+data class BlockedBusinessDto(
+    val id: String,
+    val name: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class HomeMailPreferencesDto(
+    @Json(name = "home_id") val homeId: String,
+    @Json(name = "allow_local_offers") val allowLocalOffers: Boolean = true,
+    @Json(name = "max_offers_per_week") val maxOffersPerWeek: Int = 5,
+    @Json(name = "preferred_categories") val preferredCategories: List<String> = emptyList(),
+    @Json(name = "blocked_business_ids") val blockedBusinessIds: List<String> = emptyList(),
+    @Json(name = "blocked_businesses") val blockedBusinesses: List<BlockedBusinessDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class HomeMailPreferencesResponse(
+    val preferences: HomeMailPreferencesDto,
+    /** The Home's owner or an admin; everyone else reads. */
+    @Json(name = "can_edit") val canEdit: Boolean = false,
+    @Json(name = "removed_unopened") val removedUnopened: Int? = null,
+)
+
+/** A change to the settings: only what is set is sent. */
+@JsonClass(generateAdapter = true)
+data class HomeMailPreferencesPatch(
+    @Json(name = "allow_local_offers") val allowLocalOffers: Boolean? = null,
+    @Json(name = "max_offers_per_week") val maxOffersPerWeek: Int? = null,
+    @Json(name = "preferred_categories") val preferredCategories: List<String>? = null,
+    @Json(name = "blocked_business_ids") val blockedBusinessIds: List<String>? = null,
+)
+
+// ---- rewards (tier E3) ----
+
+@JsonClass(generateAdapter = true)
+data class EarnSummaryItemDto(
+    val id: String,
+    @Json(name = "business_name") val businessName: String = "",
+    @Json(name = "amount_text") val amountText: String = "",
+    @Json(name = "clears_at") val clearsAt: String? = null,
+    @Json(name = "paid_at") val paidAt: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class EarnWalletDto(
+    @Json(name = "available_cents") val availableCents: Int = 0,
+    @Json(name = "available_text") val availableText: String = "",
+    val frozen: Boolean = false,
+    @Json(name = "cash_out_min_cents") val cashOutMinCents: Int = 0,
+    @Json(name = "can_cash_out") val canCashOut: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class EarnClearingDto(
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "total_text") val totalText: String = "",
+    val count: Int = 0,
+    val hours: Int = 48,
+    val items: List<EarnSummaryItemDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class EarnTaxDto(
+    val year: Int = 0,
+    @Json(name = "ytd_cents") val ytdCents: Int = 0,
+    @Json(name = "ytd_text") val ytdText: String = "",
+    @Json(name = "threshold_cents") val thresholdCents: Int = 0,
+    @Json(name = "threshold_reached") val thresholdReached: Boolean = false,
+    @Json(name = "tax_info_required") val taxInfoRequired: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class EarnSummaryDto(
+    @Json(name = "reward_cents") val rewardCents: Int = 0,
+    val wallet: EarnWalletDto = EarnWalletDto(),
+    val clearing: EarnClearingDto = EarnClearingDto(),
+    val recent: List<EarnSummaryItemDto> = emptyList(),
+    @Json(name = "this_month_text") val thisMonthText: String = "",
+    @Json(name = "lifetime_text") val lifetimeText: String = "",
+    val tax: EarnTaxDto = EarnTaxDto(),
+    /** "Earn from verified local mailers": on until the person turns it off; offers still come either way. */
+    @Json(name = "opted_in") val optedIn: Boolean = true,
+)
+
+/** `PATCH /api/mailbox/v2/earn/preference`, both ways. */
+@JsonClass(generateAdapter = true)
+data class EarnPreferenceDto(
+    @Json(name = "opted_in") val optedIn: Boolean,
+)
+
+/** `GET /api/mailbox/v2/earn/summary`: 404 unless paid reads are open where the person lives. */
+@JsonClass(generateAdapter = true)
+data class EarnSummaryResponse(
+    val earn: EarnSummaryDto,
+)
