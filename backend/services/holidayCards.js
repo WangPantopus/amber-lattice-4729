@@ -1096,8 +1096,10 @@ function replyView(mail) {
     table: design?.table || null,
     mood: design?.mood || null,
     year: reply.year || SEASON.year,
-    // A reply to a thank-you card says so (a reply to a Christmas card has neither).
+    // A reply to a thank-you card or a photo card says so (a reply to a Christmas card has neither), and what that card
+    // prints under its picture: the reply is drawn on it where the card itself is gone.
     ...kindFields({ design: reply.design }, { short: true }),
+    ...(stripOf(reply) ? { strip: stripOf(reply) } : {}),
     signature: mail.card_signature || signatureOf(mail.object_payload) || null,
     photo: null,
     voice: null,
@@ -1238,7 +1240,10 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
   const notDelivered = notDeliveredOf(mail);
   if (notDelivered) {
     // Couldn't be delivered: its picture and the name it went to, nothing of when or why.
-    const view = cardView({ mail_extracted: { card: { design: notDelivered.design } } }, now) || {};
+    // The record keeps no year: a card of a kind prints the one it was sent in, by the clock its days are told by.
+    const sentYear = kindOf(notDelivered.design) ? Number((dayIn(mail.created_at, zone) || '').slice(0, 4)) : 0;
+    const kept = { design: notDelivered.design, ...(sentYear ? { year: sentYear } : {}) };
+    const view = cardView({ mail_extracted: { card: kept } }, now) || {};
     return {
       id: mail.id, kind: 'card', subject: subjectOf(notDelivered.design), sent_at: instant(mail.created_at), to_name: notDelivered.to_name || toName || null,
       to_household: false, by_email: false, arrival: null, status: 'not_delivered', arrives_at: null, arrives_on: null,
@@ -1247,7 +1252,7 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
       card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null,
         ...(view.credit ? { credit: view.credit } : {}), paper: view.paper || null,
         year: view.year || null, height: view.height ?? null, slug: view.slug || null, table: view.table || null,
-        mood: view.mood || null, verse: null, ...kindFields({ design: notDelivered.design }, { short: true }) },
+        mood: view.mood || null, verse: null, ...kindFields(kept) },
     };
   }
   const isHolidayCard = isCard(mail);

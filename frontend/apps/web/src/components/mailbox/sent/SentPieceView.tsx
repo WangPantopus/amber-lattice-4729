@@ -198,7 +198,8 @@ export default function SentPieceView({ id }: { id: string }) {
           key="joined"
           card={pair.original?.card ?? { design: piece.card_reply?.design ?? card.design ?? '', number: piece.card_reply?.number ?? card.number,
             caption: piece.card_reply?.caption ?? card.caption, paper: piece.card_reply?.paper ?? card.paper ?? '#f7eee0',
-            table: piece.card_reply?.table ?? card.table, year: piece.card_reply?.year ?? card.year ?? new Date(piece.sent_at).getFullYear(), sealed: false }}
+            table: piece.card_reply?.table ?? card.table, year: piece.card_reply?.year ?? card.year ?? new Date(piece.sent_at).getFullYear(), sealed: false,
+            ...kindFields(piece.card_reply) }}
           mediaFrom={pair.original ? (fileId) => (isReply ? { piece: pair.original!.id, fileId } : { sent: piece.id, fileId }) : null}
           note={pair.original?.note ?? ''}
           fromName={pair.original?.from_name ?? piece.envelope.from}

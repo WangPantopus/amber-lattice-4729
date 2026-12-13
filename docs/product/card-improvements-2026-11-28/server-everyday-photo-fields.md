@@ -132,10 +132,11 @@ A whole `piece.card` (checked on a local backend, before its stored copy is read
 | :--- | :--- |
 | `piece.card` everywhere (lists, the piece reads, Look it over, Sent detail, the guest table) | the four fields |
 | the piece's `subject` / `display_title` | "A photo card" (a reply: "A reply to a photo card") |
-| send answers' `card` and Sent rows | `kind` and `name` |
+| send answers' `card` and the sent list on `GET /cards` | `kind` and `name` (nothing is drawn from them) |
 | `GET /claim/:mailId` | `mail.subject` "A photo card"; `mail.card` gains the four fields; `front: null`, as a Christmas photo card (its front is the sender's own photo, never shown before it is opened) |
 | `POST /claim/:mailId/open` | `card` with the four fields |
-| `piece.card_reply` (a reply to one) | `kind` and `name` |
+| `piece.card_reply` (a reply to one) | `kind`, `name` and `strip` (the reply is drawn on that card where the card itself is gone) |
+| a Sent row or detail with status `not_delivered` | the four fields, and `year` the year it was sent |
 
 Rules the apps apply to `kind: "photo"`: no mantel, no share video, no travel switch, no "make public", no decorated
 style. It can carry a voice greeting, go to a list, and be written back to. Draw the photo in its frame exactly as a

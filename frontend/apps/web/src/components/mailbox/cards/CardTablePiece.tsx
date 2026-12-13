@@ -33,7 +33,7 @@ import { sendOneBackPath } from './sendOneBack';
 import { moveToNextCard, nextCards } from './cardRun';
 import { launchFeatures } from '@/lib/featureFlags';
 import type { SentHolidayCard } from '@pantopus/api';
-import { isEverydayPhotoCard } from './cardKind';
+import { isEverydayPhotoCard, kindFields } from './cardKind';
 import PassOnSheet, { type PassOnReady } from './PassOnSheet';
 import { arrivalLine, firstName, sendMessage, takeBackLine } from './SendCardFlow';
 import { holdForCard } from './cardNoticeHold';
@@ -113,7 +113,7 @@ export default function CardTablePiece({
   const card: TableCard = piece.card ?? original?.card ?? {
     design: replyPiece?.design ?? '', number: replyPiece?.number ?? null, caption: replyPiece?.caption ?? null,
     paper: replyPiece?.paper ?? '#f7f0e2', table: replyPiece?.table ?? null, mood: replyPiece?.mood ?? null,
-    year: replyPiece?.year ?? new Date().getFullYear(), sealed: false,
+    year: replyPiece?.year ?? new Date().getFullYear(), sealed: false, ...kindFields(replyPiece),
   };
   const from = piece.sender_display || 'Someone';
   const action = useMailAction(piece.id);
