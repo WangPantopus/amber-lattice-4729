@@ -13,7 +13,8 @@
 // (public/holiday-cards/table/paper.webp over the card's paper colour), with no picture, season or words on it. When
 // the founder's picture arrives, run it again with --picture and commit the four files it rewrites.
 // The link picture is laid out as the other cards' (prepare-card-art.mjs), on the card's cloth, with no line under the
-// picture: the card prints the year it was sent there, and one file serves every year.
+// picture: the card prints the year it was sent there, and one file serves every year. No postmark either: the
+// postmark art here (table/postmark-blank.webp) has CHRISTMAS in its ring.
 // ============================================================
 
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -85,7 +86,6 @@ try {
   .face{position:relative;width:100%;aspect-ratio:5/6;container-type:inline-size;background:${PAPER} url(${art('paper.webp')});background-size:60cqw;background-blend-mode:multiply;border-radius:.7cqw;overflow:hidden}
   .face>img.picture{position:absolute;left:1.7cqw;top:1.7cqw;width:96.6cqw;height:103cqw;object-fit:cover;box-shadow:0 0 0 .5px rgba(70,50,20,.25)}
   .cap{position:absolute;left:4.2cqw;top:108.6cqw;color:#1d2b63;white-space:nowrap;line-height:1;font:4.8cqw/1 'Nothing You Could Do',cursive}
-  .pm{position:absolute;left:77.5cqw;top:106.2cqw;width:20cqw;height:auto;transform:rotate(-3deg);opacity:.9}
   .edges{position:absolute;inset:0;box-shadow:inset 0 0 2.6cqw rgba(110,80,30,.2)}
   .words{position:absolute;left:588px;right:44px;top:110px;color:#f6ecd9}
   .words h1{margin:0;font:400 50px/1.15 'Nothing You Could Do',cursive;text-shadow:0 2px 10px rgba(0,0,0,.35)}
@@ -94,7 +94,7 @@ try {
 </style></head><body><div class="scene"></div><div class="light"></div><div class="vig"></div>
 <div class="lying"><div class="open"><img class="flapIn" src="${env('flap-in')}"><img src="${env('inside')}"><img src="${env('pocket-shadow')}"><img src="${env('pocket')}"></div>
 <div class="card"><div class="face"><img class="picture" src="${pathToFileURL(join(PUB, `card/${ID}.jpg`))}"><div class="cap">${CAPTION}</div>
-<img class="pm" src="${art('postmark-blank.webp')}"><div class="edges"></div></div></div></div>
+<div class="edges"></div></div></div></div>
 <div class="words"><h1>${CAPTION}</h1><div class="post">PANTOPUS POST</div><p>A photo card that feels like real mail.<br>Send one at pantopus.com/cards</p></div>
 </body></html>`, 1200, 630);
   await sharp(link).jpeg({ quality: 86, mozjpeg: true }).toFile(join(PUB, `share/${ID}-link.jpg`));

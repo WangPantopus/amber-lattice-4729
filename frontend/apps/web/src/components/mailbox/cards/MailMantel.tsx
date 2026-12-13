@@ -80,7 +80,7 @@ export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onO
                   onClick={() => onOpen(item)}
                 >
                   {thumb ? (
-                    <CardThumbFace design={card.design} year={card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} className={styles.face} />
+                    <CardThumbFace design={card.design} year={card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} strip={card.strip ?? null} className={styles.face} />
                   ) : (
                     <PaperFront
                       design={card.design}

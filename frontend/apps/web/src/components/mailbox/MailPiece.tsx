@@ -16,7 +16,7 @@ import type { MailItemV2 } from '@/types/mailbox';
 import { PantopusMark } from '@/components/brand/PantopusMark';
 import { cardPicture, cardStampFile, TABLE_ART } from './cards/cardArt';
 import { cardPen } from './cards/cardFont';
-import { cardKindName, cardKindTitle, isCreamCard } from './cards/cardKind';
+import { cardKindName, cardKindTitle, cardStrip, isCreamCard } from './cards/cardKind';
 import { CardThumbFace, cardOwnCaption, shownThumb } from './cards/CardFrontThumb';
 import { launchFeatures } from '@/lib/featureFlags';
 
@@ -328,7 +328,7 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
         >
           {thumb ? (
             <div className="absolute inset-0 overflow-hidden rounded-[2px]" data-testid="mailPieceCardPhoto">
-              <CardThumbFace design={item.card.design} year={item.card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} />
+              <CardThumbFace design={item.card.design} year={item.card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} strip={cardStrip(item.card)} />
             </div>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element

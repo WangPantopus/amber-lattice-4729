@@ -1642,15 +1642,18 @@ function SealStep({
   const needsStamps = Boolean(stamps?.balance) && (stamps?.balance?.available ?? 0) < count;
   const busy = looking || sending;
   const thanks = cards.improved && cards.thank_you?.designs.some((d) => d.id === design.id) ? cards.thank_you : null;
+  // The year-round photo card: its cream envelope and name too, and the year it is being written in (cardYear).
+  const everyday = cards.improved && !cards.open && cards.photo_card_everyday?.design === design.id ? cards.photo_card_everyday : null;
   const preview = {
     id: `preview-${design.id}`,
     sender_display: fromName,
     sender_trust: 'pantopus_user',
     postmark: null,
     card: { design: design.id, number: design.number, caption: design.caption, paper: design.paper, holiday: cards.holiday,
-      year: cards.year, arrival, sealed_until: null, sealed: arrival === 'sealed_christmas',
+      year: everyday ? new Date().getFullYear() : cards.year, arrival, sealed_until: null, sealed: arrival === 'sealed_christmas',
       // A thank-you card (Wave 5): its cream envelope and name on the preview, from the read.
-      ...(thanks ? { kind: 'thank_you', name: thanks.name, strip: thanks.strip, envelope: thanks.envelope } : {}) },
+      ...(thanks ? { kind: 'thank_you', name: thanks.name, strip: thanks.strip, envelope: thanks.envelope }
+        : everyday ? { kind: 'photo', name: everyday.name, strip: everyday.strip, envelope: everyday.envelope } : {}) },
   } as unknown as MailItemV2;
   const envelope = (
       <div className={wide ? `mx-auto max-w-[380px] rotate-1 ${wideStyles.sealPiece}` : 'mx-auto max-w-[380px] rotate-1'}>
@@ -2368,6 +2371,10 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     : isEveryday && everyday
       ? { kind: 'photo' as const, name: everyday.name, strip: everyday.strip, envelope: everyday.envelope, arrivals: everyday.arrivals }
       : null), [isThankYou, thankYou, isEveryday, everyday]);
+  // The year on the postmark while the card is being written (the server's look and the sent card carry their own):
+  // the read's `year` is the Christmas season's, so the year-round photo card takes the year of the postmark's day,
+  // which this flow has always taken from the device. Its strip is never built from this: that is the read's.
+  const cardYear = everyday && data ? new Date().getFullYear() : data?.year ?? new Date().getFullYear();
   // Something can be sent now: a Christmas card, a thank-you card (Wave 5) or the year-round photo card.
   const canSendNow = Boolean(data && (data.open || thankYou || everyday));
   // What each design prints, for the views that show a card other than the chosen one (the rack, the larger view).
@@ -3080,7 +3087,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     const piece = checked !== undefined ? checked : to.kind === 'list' ? listLook?.piece : look?.piece;
     const card: TableCard | null = piece?.card ?? (design ? {
       design: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table ?? null,
-      mood: (isPhotoCard && styleKit?.styleOf(front?.style)?.mood) || (design.mood ?? null), year: data.year, sealed: false, signature,
+      mood: (isPhotoCard && styleKit?.styleOf(front?.style)?.mood) || (design.mood ?? null), year: isEveryday ? cardYear : data.year, sealed: false, signature,
       // A thank-you card (Wave 5): its name, strip and cream envelope, as the server's look gives them.
       ...(ownKind ? { kind: ownKind.kind, name: ownKind.name, strip: ownKind.strip, envelope: ownKind.envelope } : {}),
     } : null);
@@ -3368,7 +3375,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         </div>
       ) : null}
       {studioOpen && photoCard ? (
-        <PhotoCardStudio config={photoCard} year={data.year} strip={everyday ? everyday.strip : null} cardName={everyday ? everyday.name : undefined}
+        <PhotoCardStudio config={photoCard} year={cardYear} strip={everyday ? everyday.strip : null} cardName={everyday ? everyday.name : undefined}
           onClose={() => setStudioOpen(false)} onUse={takePhotoCard} />
       ) : null}
 
@@ -3376,7 +3383,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         // A wide window (big-screens build): the chosen card large where the card lies on the next steps, the search
         // and the ways to send it at the right, all of it left-aligned.
         <div className={wideStyles.who}>
-          <WhoCard design={design} year={data.year} caption={isPhotoCard ? front?.caption || `Your ${everyday ? everyday.name : 'photo card'}` : null} onChange={() => setStep('pick')} />
+          <WhoCard design={design} year={isEveryday ? cardYear : data.year} caption={isPhotoCard ? front?.caption || `Your ${everyday ? everyday.name : 'photo card'}` : null} onChange={() => setStep('pick')} />
           <div className={wideStyles.whoSide}>{toStep}</div>
         </div>
       ) : (
@@ -3408,7 +3415,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       {step === 'write' && design ? (
         <WriteStep
           design={design}
-          year={data.year}
+          year={isEveryday ? cardYear : data.year}
           fromName={fromName}
           toFirstName={to?.kind === 'person' ? firstName(to.name) : ''}
           toList={to?.kind === 'list'}
