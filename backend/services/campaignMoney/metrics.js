@@ -100,6 +100,8 @@ async function budgetOf(campaign) {
   const sumOf = (type) => refundRows.filter((row) => row.entry_type === type).reduce((sum, row) => sum + Number(row.amount_cents), 0);
   const refundOwed = sumOf('unspent_refund_pending');
   const refundSent = sumOf('unspent_refunded');
+  const fee = refundRows.filter((row) => row.entry_type === 'unspent_refunded')
+    .reduce((sum, row) => sum + (Number(row.metadata?.cancellation_fee_cents) || 0), 0);
   const billedReads = reserved - released;
   const spent = billedReads * price;
   const pending = (reserved - settled - released) * price;
@@ -118,7 +120,9 @@ async function budgetOf(campaign) {
     reserved_pending_cents: pending,
     settled_cents: settled * price,
     refunded_cents: refundSent,
-    refund_pending_cents: refundOwed - refundSent,
+    refund_pending_cents: Math.max(0, refundOwed - refundSent - fee),
+    /** Kept from the refund of a campaign ended within an hour of funding with nothing spent ($1.00; one free per 30 days). */
+    cancellation_fee_cents: fee,
     /** What goes back to the card if the campaign ended now. */
     refundable_cents: shards.remaining_cents,
     drift_cents: funded - (shards.remaining_cents + pending + settled * price + refundOwed),

@@ -123,14 +123,16 @@ for (const [verb, run] of [['pause', settlement.pause], ['resume', settlement.re
           targetType: 'AdCampaign', targetId: campaign.id, metadata: { from: ctx.campaign.status, to: campaign.status } });
       }
       const budget = campaign.funded_at ? await metrics.budgetOf(campaign) : null;
-      return res.json({
-        campaign: view(campaign),
-        // After "end": what goes back to the card once the 48-hour review of the last reads has passed.
-        refund: verb === 'end' && budget
-          ? { estimated_cents: budget.remaining_cents, estimated_text: budget.remaining_text,
-            after: new Date(new Date(campaign.ends_at || Date.now()).getTime() + shared.CLEARING_MS).toISOString() }
-          : null,
-      });
+      // After "end": what goes back to the card once the 48-hour review of the last reads has passed, and the $1.00
+      // the refund floor keeps when an untouched campaign is ended within the hour (one such refund is free per 30 days).
+      let refund = null;
+      if (verb === 'end' && budget) {
+        const terms = await settlement.untouchedRefundTerms(campaign, budget.remaining_cents, 'campaign_closed', new Date());
+        const net = budget.remaining_cents - terms.fee_cents;
+        refund = { estimated_cents: net, estimated_text: shared.money(net), fee_cents: terms.fee_cents,
+          after: new Date(new Date(campaign.ends_at || Date.now()).getTime() + shared.CLEARING_MS).toISOString() };
+      }
+      return res.json({ campaign: view(campaign), refund });
     } catch (err) {
       return sendError(res, err, "We couldn't change the campaign. Please try again.", `mailCampaignMoney.${verb}_failed`);
     }

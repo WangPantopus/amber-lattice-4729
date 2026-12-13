@@ -298,7 +298,8 @@ async function summary(userId) {
   // eslint-disable-next-line global-require
   const walletService = require('../walletService');
   const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
-  const [wallet, hold, owed, clearingRows, paidRows, month, lifetime, tax] = await Promise.all([
+  const [optedIn, wallet, hold, owed, clearingRows, paidRows, month, lifetime, tax] = await Promise.all([
+    earnGate.earnOptedIn(userId),
     walletService.getWallet(userId),
     walletService.getDisputeHold(userId),
     walletService.getOpenDebt(userId),
@@ -330,6 +331,8 @@ async function summary(userId) {
   return {
     area: { zipcode: area.zipcode || null, city: area.city || null, state: area.state || null },
     reward_cents: area.reward_cents,
+    // The person's own switch. Off: offers still arrive and work; their reads create no reward.
+    opted_in: optedIn,
     wallet: {
       available_cents: available,
       available_text: money(available),
@@ -354,7 +357,18 @@ async function summary(userId) {
   };
 }
 
+/**
+ * PATCH /api/mailbox/v2/earn/preference: the person's switch. Null when Earn isn't open where they live (404).
+ */
+async function setOptIn(userId, optedIn) {
+  if (!(await earnGate.openAreaForUser(userId))) return null;
+  must(await supabaseAdmin.from('MailPreferences')
+    .upsert({ user_id: userId, earn_from_local_mail: optedIn, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }), 'earn.opt_in');
+  return { opted_in: optedIn };
+}
+
 module.exports = {
+  setOptIn,
   settleCampaignRewards, settleVerifiedEarnRewards, rejectPendingForCampaign, reviewRisk, reviewSignals,
   taxStatus, withdrawalHold, summary, TAX_THRESHOLD_CENTS, CASH_OUT_MIN_CENTS,
 };
