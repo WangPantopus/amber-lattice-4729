@@ -78,6 +78,7 @@ export * as posts from './endpoints/posts';                 // Scoped feeds & po
 export * as plans from './endpoints/plans';
 export * as businesses from './endpoints/businesses';       // Business profiles
 export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
+export * as mailCoupons from './endpoints/mailCoupons'; // Local Offers: timed reads, coupons, the in-store QR, the staff scanner (Wave E)
 export * as mailCampaigns from './endpoints/mailCampaigns'; // Mail campaign drafts and reach, the Local Offers shelf, household offer settings (Wave E)
 export type { MailCampaign, MailCampaignInput, MailCampaignPatch, ReachEstimate, LocalOffersShelf, LocalOfferItem, HomeMailPreferences, HomeMailPreferencesPatch, DismissOfferResult } from './endpoints/mailCampaigns';
 export * as mailCampaignMoney from './endpoints/mailCampaignMoney'; // Wave E: fund, pause, end and metrics of a mail campaign; the Earn summary

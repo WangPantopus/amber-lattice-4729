@@ -482,6 +482,7 @@ app.use('/api/mailbox/compose', require('./routes/mailCompose'));   // Mail Comp
 app.use('/api/mailbox/stamp-books', require('./routes/mailStamps'));
 app.use('/api/mailbox', mailboxRoutes);
 app.use('/api/mailbox/v2/mailday', require('./routes/mailDay'));   // My Mail Day physical-mail triage (before v2 so /mailday/* matches)
+app.use('/api/mailbox/v2/offers', require('./routes/mailOfferCoupons')); // Local Offers: timed reads, coupons, the in-store QR (Wave E; before v2)
 app.use('/api/mailbox/v2', require('./routes/mailOffers')); // Local offers: dismiss / stop a business (Wave E; switch business_mail_campaigns)
 app.use('/api/mailbox/v2', require('./routes/mailboxEarn')); // Wave E Earn summary (404 unless mailbox_earn_rewards is open for the person's area)
 app.use('/api/mailbox/v2', require('./routes/mailboxV2'));
@@ -545,6 +546,7 @@ app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
 app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
+app.use('/api/businesses', require('./routes/businessCoupons')); // The staff coupon scanner (Wave E; param: /:businessId/coupons/*)
 app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign drafts and reach (Wave E; switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)

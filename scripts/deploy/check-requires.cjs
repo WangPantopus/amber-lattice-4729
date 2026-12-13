@@ -21,6 +21,9 @@ const REQUIRE = /\brequire\(\s*(['"])([^'"\n]+)\1\s*\)/g;
 const OPTIONAL = new Set([
   // The Pulse redesign's composer checks: compose fails open while the module isn't there (its contract section 2.5).
   'services/pulse/compose.js ./safety/composerChecks',
+  // Wave E: a read asks the Earn gate whether paid reads are open; until that module is merged it falls back to the
+  // mailbox_earn_rewards switch alone (off).
+  'services/coupons/readSessions.js ../campaignMoney/earnGate',
 ]);
 
 // A require inside a comment isn't one.

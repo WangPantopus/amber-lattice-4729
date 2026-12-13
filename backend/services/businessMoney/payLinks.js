@@ -476,20 +476,24 @@ async function counterPage(username, viewer = null) {
 }
 
 /** The counter's quote for an amount the customer typed (nothing saved): the server's lines and tip choices. */
-async function counterQuote(businessId, { amountCents, tipCents = 0 }) {
+async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemptionId = null, viewerId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
   const draft = { subtotal_cents: amount, tax_cents: 0, discount_cents: 0, tips_on: await counterTipsOn(businessId, business), status: 'sent' };
-  const tip = invoicePayments.checkedTip(draft, tipCents);
-  return invoicePayments.quote(draft, business.name, { tipCents: tip });
+  // A mail coupon the customer brought (Wave E): priced as the payment will be, nothing held yet.
+  const coupon = offerRedemptionId && viewerId ? await invoicePayments.couponFor({
+    ...draft, business_user_id: businessId, way_in: 'counter_qr', line_items: [{ description: 'Payment', amount_cents: amount, quantity: 1 }],
+  }, viewerId, offerRedemptionId) : null;
+  const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(draft, coupon), tipCents);
+  return invoicePayments.quote(draft, business.name, { tipCents: tip, coupon });
 }
 
 /**
  * A signed-in customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the
  * payment sheet. A retry with the same client_request_id answers the same invoice.
  */
-async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId }) {
+async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   if (await shared.isBusinessInsider(businessId, viewer.id)) throw fail(400, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
@@ -527,7 +531,7 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
     invoice = data || (await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle()).data;
   }
   if (invoice.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This payment already went through.', { invoice_id: invoice.id });
-  const sheet = await invoicePayments.startPayment(invoice, viewer, { tipCents, expectedTotalCents });
+  const sheet = await invoicePayments.startPayment(invoice, viewer, { tipCents, expectedTotalCents, offerRedemptionId });
   return { ...sheet, invoice_id: invoice.id };
 }
 

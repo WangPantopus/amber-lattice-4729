@@ -80,7 +80,9 @@ async function actingFor(req, res, permission, { needsVerified = false } = {}) {
 function sendError(res, err, fallback, logLine) {
   if (err?.statusCode && err.statusCode < 500 && !shared.isStripeFault(err)) {
     return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}),
-      ...(err.quote ? { quote: err.quote } : {}) });
+      ...(err.quote ? { quote: err.quote } : {}),
+      // A mail coupon's refusal (Wave E): when it was used, or until when another checkout holds it.
+      ...(err.redeemed_at ? { redeemed_at: err.redeemed_at } : {}), ...(err.reserved_until ? { reserved_until: err.reserved_until } : {}) });
   }
   if (err?.statusCode === 503 && !shared.isStripeFault(err)) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
   logger.error(logLine, { error: err?.message });
@@ -209,15 +211,18 @@ const tipSchema = Joi.object({
   tip_cents: Joi.number().integer().min(0).allow(null).default(0),
   expected_total_cents: Joi.number().integer().min(0).allow(null),
   payment_method_id: Joi.string().max(255).allow(null, ''),
+  // A clipped mail coupon to take off this payment (Wave E; refused unless mail campaigns are on for the business).
+  offer_redemption_id: Joi.string().uuid().allow(null),
 });
 
 router.post('/invoices/:invoiceId/quote', verifyToken, validate(tipSchema), async (req, res) => {
   try {
     const invoice = await recipientInvoice(req.params.invoiceId, req.user.id);
     if (!invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    const tip = invoicePayments.checkedTip(invoice, req.body.tip_cents);
+    const coupon = await invoicePayments.couponFor(invoice, req.user.id, req.body.offer_redemption_id || null);
+    const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(invoice, coupon), req.body.tip_cents);
     const name = invoice.business?.name || invoice.business?.username || 'the business';
-    res.json({ pay: invoicePayments.quote(invoice, name, { tipCents: tip }) });
+    res.json({ pay: invoicePayments.quote(invoice, name, { tipCents: tip, coupon }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Invoice quote error');
   }
@@ -237,7 +242,7 @@ router.post('/invoices/:invoiceId/pay', verifyToken, validate(tipSchema), async 
     }
     const sheet = await invoicePayments.startPayment(invoice, { id: req.user.id }, {
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null,
-      paymentMethodId: req.body.payment_method_id || null,
+      paymentMethodId: req.body.payment_method_id || null, offerRedemptionId: req.body.offer_redemption_id || null,
     });
     res.json(sheet);
   } catch (err) {
@@ -735,13 +740,17 @@ const counterSchema = Joi.object({
   memo: Joi.string().max(60).allow('', null),
   expected_total_cents: Joi.number().integer().min(0).allow(null),
   client_request_id: Joi.string().uuid(),
+  offer_redemption_id: Joi.string().uuid().allow(null),
 });
 
 /** POST /:businessId/counter-pay/quote { amount_cents, tip_cents } — the counter's lines and tip choices; nothing saved. */
 router.post('/:businessId/counter-pay/quote', verifyToken, validate(counterSchema), async (req, res) => {
   try {
     if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-    res.json({ pay: await payLinks.counterQuote(req.params.businessId, { amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0 }) });
+    res.json({ pay: await payLinks.counterQuote(req.params.businessId, {
+      amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0,
+      offerRedemptionId: req.body.offer_redemption_id || null, viewerId: req.user.id,
+    }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Counter quote error');
   }
@@ -759,6 +768,7 @@ router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, vali
     const sheet = await payLinks.startCounter({
       businessId: req.params.businessId, viewer: { id: req.user.id }, amountCents: req.body.amount_cents, memo: req.body.memo || null,
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null, clientRequestId: req.body.client_request_id,
+      offerRedemptionId: req.body.offer_redemption_id || null,
     });
     res.json(sheet);
   } catch (err) {
