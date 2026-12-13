@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  The "Send local mail" composer (Wave E, Surface 1): format, offer, audience, then budget and checkout. This file
-//  holds what the person chose; `+Draft` turns it into the request, the ticket preview and the fine print, and
-//  `+Actions` talks to the server (reach, saving the draft, funding, the free note).
+//  holds what the person chose; `+Checks` says what is still missing, `+Draft` turns it into the request, the ticket
+//  preview and the fine print, `+Prefill` opens a saved campaign again, and `+Actions` and `+Media` talk to the server
+//  (reach, saving the draft, funding, the free note, the photo and the order targets).
 //
 //  Reach, reads, the paper comparison and every refund are the server's. The app only turns typed dollars into cents.
 //
@@ -50,6 +51,18 @@ final class MailCampaignComposerViewModel {
     static let sublineLimit = 72
     static let bodyLimit = 600
     static let finePrintLimit = 400
+    static let ctaLabelLimit = 30
+    /// The server's presets for a coupon's last day, in days after delivery.
+    static let expiryPresets = [7, 14, 30]
+    /// A custom last day is at most this many days after the delivery morning.
+    static let expiryMaxDays = 89
+
+    /// A saved campaign being read again before its fields can be shown.
+    enum Prefill: Equatable {
+        case ready
+        case loading
+        case failed(message: String)
+    }
 
     let businessId: String
     let businessName: String
@@ -71,11 +84,25 @@ final class MailCampaignComposerViewModel {
     var bodyText = ""
     var minPurchaseText = ""
     var expiresInDays = 14
+    /// "Custom date" is chosen: `expiresOnDate` is sent instead of `expiresInDays`.
+    var usesCustomExpiry = false
+    var expiresOnDate: Date
     var codePrefix = ""
     /// `both`, `online` or `instore`.
     var redemptionMode = "both"
     var writesOwnFinePrint = false
     var finePrintText = ""
+    /// The uploaded photo's address; nil for none.
+    var heroImageURL: String?
+    var isUploadingPhoto = false
+    var photoError: String?
+    /// A postcard's button: both empty for none.
+    var ctaLabel = ""
+    var ctaURL = ""
+    /// What "Order on Pantopus" can open, the counter first; empty until read (or when the read failed).
+    var orderTargets: [MailOrderTargetOptionDTO] = []
+    /// The chosen target's `id` ("type:targetId"); nil is the first one.
+    var orderTargetKey: String?
 
     // MARK: Audience
 
@@ -104,6 +131,7 @@ final class MailCampaignComposerViewModel {
 
     /// The saved draft's id, once there is one.
     var campaignId: String?
+    var prefill: Prefill = .ready
     /// The saved draft can be launched (its area is over the privacy floor).
     var savedCanLaunch = true
     /// The payment sheet was opened for this campaign: what was approved is locked.
@@ -122,7 +150,9 @@ final class MailCampaignComposerViewModel {
     @ObservationIgnored var pricePerReadFallback = 20
     /// A draft opened again whose two-for-one or free item the server already holds.
     @ObservationIgnored var savedDiscountType: String?
-    @ObservationIgnored var sentOwnFinePrint = false
+    /// The order target a reopened draft holds, sent as it is while the list can't be read.
+    @ObservationIgnored var savedOrderTarget: MailCampaignInput.Offer.OrderTarget?
+    @ObservationIgnored var orderTargetsRequested = false
     /// One id per composer session: the same id returns the same payment sheet.
     let clientRequestId = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(64))
 
@@ -143,7 +173,8 @@ final class MailCampaignComposerViewModel {
         self.api = api
         self.checkout = checkout
         deliverDate = Self.tomorrow()
-        if let draft { prefill(from: draft) }
+        expiresOnDate = Calendar.current.date(byAdding: .day, value: 15, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        if let draft { startReopening(draft) }
     }
 
     static func tomorrow(from now: Date = Date()) -> Date {
@@ -186,61 +217,6 @@ final class MailCampaignComposerViewModel {
         cents / pricePerReadCents
     }
 
-    /// Up to five five-digit ZIP codes from what was typed.
-    var zipcodes: [String] {
-        var seen: [String] = []
-        let pieces = zipText.split { $0 == "," || $0.isWhitespace }
-        for piece in pieces {
-            let zip = String(piece)
-            if Self.isZip(zip), !seen.contains(zip) { seen.append(zip) }
-        }
-        return Array(seen.prefix(5))
-    }
-
-    static func isZip(_ text: String) -> Bool {
-        text.count == 5 && text.allSatisfy { $0.isASCII && $0.isNumber }
-    }
-
-    /// What is wrong with the ZIP codes as typed; nil when they can be sent.
-    var zipProblem: String? {
-        guard audienceMode == "zipcodes" else { return nil }
-        let pieces = zipText.split { $0 == "," || $0.isWhitespace }.map(String.init)
-        if pieces.isEmpty { return "Type one to five ZIP codes, separated by commas." }
-        if pieces.contains(where: { !Self.isZip($0) }) { return "A ZIP code is five digits." }
-        if pieces.count > 5 { return "Choose up to five ZIP codes." }
-        return nil
-    }
-
-    /// What is missing on the words step; nil when it can go on.
-    var offerProblem: String? {
-        if headline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a headline." }
-        guard isCoupon else { return nil }
-        switch discountType {
-        case "percentage":
-            guard let percent = Int(valueText.trimmingCharacters(in: .whitespaces)), (1...100).contains(percent) else {
-                return "A percentage is a whole number from 1 to 100."
-            }
-        case "fixed":
-            guard let cents = MailOffersFormat.cents(fromDollars: valueText), cents >= 50 else {
-                return "An amount off is $0.50 or more."
-            }
-        default:
-            let keepsSaved = isEditingDraft && savedDiscountType == discountType
-            if itemLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !keepsSaved {
-                return "Say which item the offer is for."
-            }
-        }
-        let prefix = codePrefix.trimmingCharacters(in: .whitespaces)
-        if !prefix.isEmpty, prefix.count < 2 { return "A code prefix is 2 to 8 letters or numbers." }
-        if !minPurchaseText.trimmingCharacters(in: .whitespaces).isEmpty, MailOffersFormat.cents(fromDollars: minPurchaseText) == nil {
-            return "A minimum purchase is a dollar amount."
-        }
-        if writesOwnFinePrint, finePrintText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Write your fine print, or let Pantopus write it."
-        }
-        return nil
-    }
-
     /// A quiet line under the button saying why it is off.
     var hint: String? {
         switch step {
@@ -252,7 +228,7 @@ final class MailCampaignComposerViewModel {
     }
 
     var canContinue: Bool {
-        guard !isWorking else { return false }
+        guard !isWorking, prefill == .ready else { return false }
         switch step {
         case .format:
             return true
@@ -299,6 +275,7 @@ final class MailCampaignComposerViewModel {
         clamp(\.bodyText, to: Self.bodyLimit)
         clamp(\.finePrintText, to: Self.finePrintLimit)
         clamp(\.itemLabel, to: 48)
+        clamp(\.ctaLabel, to: Self.ctaLabelLimit)
         let prefix = String(codePrefix.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(8))
         if prefix != codePrefix { codePrefix = prefix }
     }

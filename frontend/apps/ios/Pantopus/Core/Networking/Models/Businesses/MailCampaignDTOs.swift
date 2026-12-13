@@ -165,6 +165,8 @@ public struct MailCampaignInput: Encodable, Sendable {
     /// YYYY-MM-DD, the delivery morning; left out, the next morning round.
     public var deliverOn: String?
     public var expiresInDays: Int?
+    /// YYYY-MM-DD, instead of `expiresInDays`: a custom last day, at most 90 days after delivery.
+    public var expiresOn: String?
     public var creative: Creative
     public var offer: Offer?
 
@@ -172,19 +174,55 @@ public struct MailCampaignInput: Encodable, Sendable {
         public var headline: String
         public var subline: String?
         public var body: String?
-        /// Left out, the server writes plain fine print from the offer and its dates.
+        /// Nil, the server writes plain fine print from the offer and its dates.
         public var finePrint: String?
+        /// A photo uploaded with `MultipartUploader.uploadMailCampaignPhoto` for this business; nil for none.
+        public var heroImageUrl: String?
+        /// A postcard's call to action; nil for none.
+        public var cta: CallToAction?
 
-        private enum CodingKeys: String, CodingKey {
-            case headline, subline, body
-            case finePrint = "fine_print"
+        public struct CallToAction: Codable, Sendable, Hashable {
+            public var label: String
+            public var url: String
+
+            public init(label: String, url: String) {
+                self.label = label
+                self.url = url
+            }
         }
 
-        public init(headline: String, subline: String? = nil, body: String? = nil, finePrint: String? = nil) {
+        private enum CodingKeys: String, CodingKey {
+            case headline, subline, body, cta
+            case finePrint = "fine_print"
+            case heroImageUrl = "hero_image_url"
+        }
+
+        public init(
+            headline: String,
+            subline: String? = nil,
+            body: String? = nil,
+            finePrint: String? = nil,
+            heroImageUrl: String? = nil,
+            cta: CallToAction? = nil
+        ) {
             self.headline = headline
             self.subline = subline
             self.body = body
             self.finePrint = finePrint
+            self.heroImageUrl = heroImageUrl
+            self.cta = cta
+        }
+
+        /// Every key is sent, so a change that clears a field (the photo taken off, the fine print handed back to
+        /// the server) reaches the draft.
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(headline, forKey: .headline)
+            try c.encode(subline, forKey: .subline)
+            try c.encode(body, forKey: .body)
+            try c.encode(finePrint, forKey: .finePrint)
+            try c.encode(heroImageUrl, forKey: .heroImageUrl)
+            try c.encode(cta, forKey: .cta)
         }
     }
 
@@ -248,6 +286,26 @@ public struct MailCampaignInput: Encodable, Sendable {
         case budgetTotalCents = "budget_total_cents"
         case deliverOn = "deliver_on"
         case expiresInDays = "expires_in_days"
+        case expiresOn = "expires_on"
+    }
+
+    /// The delivery morning is always sent, null included, so "next round" can be chosen again on a saved draft.
+    /// Of the two expiry fields only the chosen one is sent: the server drops the other when it gets one.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encode(format, forKey: .format)
+        try c.encode(audienceMode, forKey: .audienceMode)
+        try c.encodeIfPresent(businessLocationId, forKey: .businessLocationId)
+        try c.encodeIfPresent(radiusMiles, forKey: .radiusMiles)
+        try c.encodeIfPresent(zipcodes, forKey: .zipcodes)
+        try c.encodeIfPresent(audienceSegment, forKey: .audienceSegment)
+        try c.encodeIfPresent(budgetTotalCents, forKey: .budgetTotalCents)
+        try c.encode(deliverOn, forKey: .deliverOn)
+        try c.encodeIfPresent(expiresInDays, forKey: .expiresInDays)
+        try c.encodeIfPresent(expiresOn, forKey: .expiresOn)
+        try c.encode(creative, forKey: .creative)
+        try c.encodeIfPresent(offer, forKey: .offer)
     }
 
     public init(
@@ -261,6 +319,7 @@ public struct MailCampaignInput: Encodable, Sendable {
         budgetTotalCents: Int? = nil,
         deliverOn: String? = nil,
         expiresInDays: Int? = nil,
+        expiresOn: String? = nil,
         creative: Creative,
         offer: Offer? = nil
     ) {
@@ -274,6 +333,7 @@ public struct MailCampaignInput: Encodable, Sendable {
         self.budgetTotalCents = budgetTotalCents
         self.deliverOn = deliverOn
         self.expiresInDays = expiresInDays
+        self.expiresOn = expiresOn
         self.creative = creative
         self.offer = offer
     }
@@ -301,12 +361,17 @@ public struct MailCampaignDTO: Decodable, Sendable, Hashable, Identifiable {
     public let canLaunch: Bool
     public let creative: Creative
     public let deliveredCount: Int
+    /// The composer's answers, to open it on this campaign again; nil from an older server.
+    public let composer: MailCampaignComposerDTO?
+    /// The order target as it stands now (`GET …/mail-campaigns/:id` only).
+    public let orderTarget: MailOrderTargetOptionDTO?
 
     public struct Creative: Decodable, Sendable, Hashable {
         public let headline: String?
         public let subline: String?
         public let body: String?
         public let finePrint: String?
+        public let heroImageUrl: String?
         public let offer: Offer?
 
         public struct Offer: Decodable, Sendable, Hashable {
@@ -327,6 +392,7 @@ public struct MailCampaignDTO: Decodable, Sendable, Hashable, Identifiable {
         private enum CodingKeys: String, CodingKey {
             case headline, subline, body, offer
             case finePrint = "fine_print"
+            case heroImageUrl = "hero_image_url"
         }
     }
 
@@ -342,6 +408,8 @@ public struct MailCampaignDTO: Decodable, Sendable, Hashable, Identifiable {
         case reachEstimate = "reach_estimate"
         case canLaunch = "can_launch"
         case deliveredCount = "delivered_count"
+        case composer
+        case orderTarget = "order_target"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -363,6 +431,8 @@ public struct MailCampaignDTO: Decodable, Sendable, Hashable, Identifiable {
         canLaunch = try (c.decodeIfPresent(Bool.self, forKey: .canLaunch)) ?? false
         creative = try c.decode(Creative.self, forKey: .creative)
         deliveredCount = try (c.decodeIfPresent(Int.self, forKey: .deliveredCount)) ?? 0
+        composer = try? c.decodeIfPresent(MailCampaignComposerDTO.self, forKey: .composer)
+        orderTarget = try? c.decodeIfPresent(MailOrderTargetOptionDTO.self, forKey: .orderTarget)
     }
 }
 
@@ -380,76 +450,5 @@ public struct MailCampaignResponse: Decodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case campaign, recipients
         case sendsLeft = "sends_left"
-    }
-}
-
-// MARK: - Funding and lifecycle
-
-/// `POST …/fund` body. The same id returns the same sheet.
-public struct MailCampaignFundRequest: Encodable, Sendable {
-    public let clientRequestId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case clientRequestId = "client_request_id"
-    }
-
-    public init(clientRequestId: String) {
-        self.clientRequestId = clientRequestId
-    }
-}
-
-/// `POST …/fund` answer: the Stripe payment sheet for the prepaid budget.
-public struct MailCampaignFundingSheetDTO: Decodable, Sendable, Hashable {
-    public let clientSecret: String?
-    public let paymentIntentId: String?
-    public let amountText: String?
-    public let reads: Int?
-    public let customerId: String?
-    public let ephemeralKey: String?
-    public let publishableKey: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case reads
-        case clientSecret = "client_secret"
-        case paymentIntentId = "payment_intent_id"
-        case amountText = "amount_text"
-        case customerId = "customer_id"
-        case ephemeralKey = "ephemeral_key"
-        case publishableKey = "publishable_key"
-    }
-
-    public var sheetParams: PaymentIntentSheetParams {
-        PaymentIntentSheetParams(
-            clientSecret: clientSecret,
-            paymentIntentId: paymentIntentId,
-            customer: customerId,
-            ephemeralKey: ephemeralKey,
-            publishableKey: publishableKey
-        )
-    }
-}
-
-/// `POST …/confirm-funding` answer.
-public struct MailCampaignFundingResultDTO: Decodable, Sendable, Hashable {
-    /// `funded`, `processing` (a bank debit that hasn't cleared) or `unpaid`.
-    public let funding: String
-    /// The content check: `passed`, `pending`, `rejected` (refunded in full) or nil.
-    public let review: String?
-    public let refunded: Bool?
-}
-
-/// `POST …/pause | resume | end` answer.
-public struct MailCampaignLifecycleDTO: Decodable, Sendable, Hashable {
-    /// After `end`: what goes back to the card, and when.
-    public let refund: Refund?
-
-    public struct Refund: Decodable, Sendable, Hashable {
-        public let estimatedText: String
-        public let after: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case after
-            case estimatedText = "estimated_text"
-        }
     }
 }

@@ -25,6 +25,18 @@ public enum MailCampaignsEndpoints {
         Endpoint(method: .get, path: base(businessId), query: ["limit": "50"])
     }
 
+    /// `GET …/mail-campaigns/:campaignId` → `{ campaign }` with `composer` and its order target — route
+    /// `backend/routes/mailCampaigns.js`.
+    public static func campaign(businessId: String, campaignId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base(businessId))/\(campaignId)", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `GET …/mail-campaigns/order-targets` → `{ targets }` — route `backend/routes/mailCampaigns.js`. The counter,
+    /// then the services booked and paid online.
+    public static func orderTargets(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base(businessId))/order-targets")
+    }
+
     /// `POST …/mail-campaigns` → `{ campaign }` — route `backend/routes/mailCampaigns.js`. A draft.
     public static func create(businessId: String, body: MailCampaignInput) -> Endpoint {
         Endpoint(method: .post, path: base(businessId), body: body)

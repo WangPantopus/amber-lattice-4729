@@ -14,8 +14,6 @@ import SwiftUI
 @MainActor
 struct LocalOffersShelf: View {
     let shelf: LocalOffersShelfDTO
-    /// What one verified read pays where Earn is open (tier E3); nil everywhere else, and then nothing says "earn".
-    var earnRewardCents: Int?
     let onOpen: @MainActor (LocalOfferItemDTO) -> Void
     let onManage: @MainActor () -> Void
 
@@ -28,7 +26,7 @@ struct LocalOffersShelf: View {
             if !collapsed {
                 VStack(spacing: Spacing.s2) {
                     ForEach(shelf.items) { item in
-                        LocalOfferRow(item: item, earnRewardCents: earnRewardCents) { onOpen(item) }
+                        LocalOfferRow(item: item) { onOpen(item) }
                     }
                 }
                 .padding(.top, Spacing.s3)
@@ -122,7 +120,6 @@ struct LocalOffersShelf: View {
 @MainActor
 private struct LocalOfferRow: View {
     let item: LocalOfferItemDTO
-    let earnRewardCents: Int?
     let onOpen: @MainActor () -> Void
 
     var body: some View {
@@ -195,24 +192,28 @@ private struct LocalOfferRow: View {
 
     /// "25% off your next visit · 0.4 mi".
     private var detail: String {
-        [item.headline ?? item.subline, LocalOfferTicketModel.distanceText(item.distanceMiles)]
+        let facts = LocalOfferTicketModel.metaLine(rating: item.business.rating, distanceMiles: item.distanceMiles)
+        return [item.headline ?? item.subline, facts]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " \u{00B7} ")
     }
 
-    /// Where Earn is open and nobody at home has opened it: what a read pays. Otherwise saved, or the days left.
+    /// What a verified read of this piece can still pay this reader (tier E3), only when the server says so.
+    private var reward: Int? {
+        guard let earn = item.earn, earn.eligible, earn.rewardCents > 0 else { return nil }
+        return earn.rewardCents
+    }
+
+    /// Saved, the reward where one is still to be had, or the days left.
     private var trailingNote: String {
         if item.clipped { return "Saved" }
-        if let cents = earnRewardCents, cents > 0, item.kind == "offer", item.status == "delivered" {
-            return "+\(cents)\u{00A2} read"
-        }
+        if let reward { return "+\(reward)\u{00A2} read" }
         return LocalOfferTicketModel.daysLeftText(item.daysLeft) ?? ""
     }
 
     private var trailingInk: Color {
-        if item.clipped { return Theme.Color.success }
-        if let cents = earnRewardCents, cents > 0, item.kind == "offer", item.status == "delivered" { return Theme.Color.success }
+        if item.clipped || reward != nil { return Theme.Color.success }
         return item.daysLeft <= 3 ? Theme.Color.error : Theme.Color.appTextMuted
     }
 
@@ -255,7 +256,6 @@ struct MailLocalOffersSection: View {
             VStack(spacing: Spacing.s3) {
                 LocalOffersShelf(
                     shelf: shelf,
-                    earnRewardCents: viewModel.earnSummary?.rewardCents,
                     onOpen: { viewModel.openLocalOffer($0) },
                     onManage: { viewModel.openOfferSettings() }
                 )

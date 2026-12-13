@@ -134,6 +134,11 @@ struct InviteeReviewConfirmView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ConfirmOverline("Price")
             totalsBox
+            BookingCouponNote(
+                pageSlug: viewModel.slug,
+                eventTypeSlug: viewModel.eventTypeSlug,
+                priceCents: viewModel.eventType?.priceCents
+            )
             if viewModel.isDeposit { depositNote }
         }
     }

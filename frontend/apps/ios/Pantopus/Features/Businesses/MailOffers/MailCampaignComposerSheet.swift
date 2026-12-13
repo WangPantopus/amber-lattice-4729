@@ -22,20 +22,23 @@ struct MailCampaignComposerSheet: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
-                        stepBody
+                        loadedBody
                     }
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
                     .padding(.bottom, Spacing.s6)
                 }
-                footer
+                if viewModel.prefill == .ready { footer }
             }
         }
         .background(Theme.Color.appBg)
         .interactiveDismissDisabled(viewModel.isWorking)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.composer")
-        .task { await viewModel.loadLocations() }
+        .task {
+            await viewModel.loadSavedCampaign()
+            await viewModel.loadLocations()
+        }
         .onChange(of: typedWords) { _, _ in viewModel.tidyFields() }
         .onChange(of: audienceKey) { _, _ in
             if viewModel.step.rawValue >= MailComposerStep.audience.rawValue { viewModel.scheduleEstimate() }
@@ -47,7 +50,15 @@ struct MailCampaignComposerSheet: View {
 
     /// Everything typed that has a limit.
     private var typedWords: [String] {
-        [viewModel.headline, viewModel.subline, viewModel.bodyText, viewModel.finePrintText, viewModel.itemLabel, viewModel.codePrefix]
+        [
+            viewModel.headline,
+            viewModel.subline,
+            viewModel.bodyText,
+            viewModel.finePrintText,
+            viewModel.itemLabel,
+            viewModel.codePrefix,
+            viewModel.ctaLabel
+        ]
     }
 
     /// Everything the reach answer depends on.
@@ -133,6 +144,30 @@ struct MailCampaignComposerSheet: View {
     }
 
     // MARK: - Body and footer
+
+    /// A saved campaign is read before its fields show: a shimmer of the step, or the refusal with a retry.
+    @ViewBuilder private var loadedBody: some View {
+        switch viewModel.prefill {
+        case .ready:
+            stepBody
+        case .loading:
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 150, cornerRadius: Radii.lg)
+                Shimmer(height: 132, cornerRadius: Radii.lg)
+                Shimmer(height: 180, cornerRadius: Radii.lg)
+                Shimmer(height: 132, cornerRadius: Radii.lg)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Opening your mailer")
+            .accessibilityIdentifier("mailOffers.composer.loading")
+        case let .failed(message):
+            ErrorState(headline: "Couldn\u{2019}t open this mailer", message: message) {
+                await viewModel.loadSavedCampaign()
+            }
+            .padding(.top, Spacing.s6)
+            .accessibilityIdentifier("mailOffers.composer.loadError")
+        }
+    }
 
     @ViewBuilder private var stepBody: some View {
         switch viewModel.step {

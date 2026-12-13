@@ -33,6 +33,13 @@ public struct BusinessServiceBooking: Sendable, Hashable, Identifiable {
         eventTypeSlug = event
         payText = item.booking?.payText
     }
+
+    /// A service named by its slugs (a local offer's order target, Wave E).
+    init(pageSlug: String, eventTypeSlug: String, payText: String?) {
+        self.pageSlug = pageSlug
+        self.eventTypeSlug = eventTypeSlug
+        self.payText = payText
+    }
 }
 
 /// Where picking a time starts on a business's page: one service's times, or the business's booking page (the dock's

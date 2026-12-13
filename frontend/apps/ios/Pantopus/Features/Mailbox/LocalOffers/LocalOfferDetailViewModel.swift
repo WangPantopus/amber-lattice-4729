@@ -59,12 +59,19 @@ final class LocalOfferDetailViewModel {
     /// Set once the business is stopped or the piece dismissed: the screen closes.
     private(set) var closed = false
     var toast: ToastMessage?
-    /// The checkout to present ("Order with 25% off").
+    /// The checkout to present ("Order with 25% off") when the order target is the business's counter.
     var checkout: OfferCheckoutRequest?
+    /// The business's booking flow to present, when the order target is a service booked and paid online.
+    var booking: ServiceBookingStart?
 
     let deliveryId: String
-    /// The Home the offer came to, for "Household offer settings"; nil for a note to the person.
-    let homeId: String?
+    /// The Home the offer came to, for "Household offer settings"; nil for a note to the person. Opened from the
+    /// Vault, the offer itself says which Home.
+    var homeId: String? {
+        openedHomeId ?? offer?.homeId
+    }
+
+    private let openedHomeId: String?
     private let api: APIClient
 
     // The read session; the nonce is kept in memory only.
@@ -82,7 +89,7 @@ final class LocalOfferDetailViewModel {
 
     init(deliveryId: String, homeId: String?, api: APIClient = .shared) {
         self.deliveryId = deliveryId
-        self.homeId = homeId
+        openedHomeId = homeId
         self.api = api
     }
 
@@ -270,22 +277,73 @@ final class LocalOfferDetailViewModel {
     func shareWithHousehold() async {
         await clip(saveToVault: true, announce: "Shared: everyone at home can find it in the Home Vault, in Local Offers.")
     }
+}
 
-    // MARK: - Order on Pantopus
+// MARK: - Order on Pantopus
 
-    /// "Order with 25% off": the coupon is clipped if it wasn't, then the checkout opens with it attached.
+extension LocalOfferDetailViewModel {
+    /// "Order with 25% off": the coupon is clipped if it wasn't, then the order target the business chose opens with
+    /// it attached: its counter payment, its booking flow, or (for a checkout the app doesn't have) its web page.
     func order() async {
         guard let offer else { return }
         var redemption = offer.redemption
         if redemption == nil { redemption = await clip(saveToVault: false) }
         guard let redemption else { return }
+        let target = offer.creative.orderTarget
+        if let service = target?.booking, target?.kind != "business_page" {
+            openBooking(service, target: target, redemption: redemption, offer: offer)
+            return
+        }
         checkout = OfferCheckoutRequest(
             deliveryId: deliveryId,
             redemptionId: redemption.id,
             business: offer.business,
+            counterUsername: target?.username ?? offer.business.username,
             discountLabel: offer.creative.discountLabel,
             minPurchaseCents: offer.creative.minPurchaseCents
         )
+    }
+
+    /// A service booked and paid online. The app's own booking flow takes it while paid booking is on in this build;
+    /// otherwise the business's web checkout opens.
+    private func openBooking(
+        _ service: LocalOfferOrderTargetDTO.Booking,
+        target: LocalOfferOrderTargetDTO?,
+        redemption: LocalOfferRedemptionDTO,
+        offer: LocalOfferDTO
+    ) {
+        if LaunchFeatures.publicScheduling, SchedulingFeatureFlags.paidEnabled {
+            BookingCoupon.shared.attach(BookingCoupon.Attached(
+                pageSlug: service.pageSlug,
+                eventTypeSlug: service.eventTypeSlug,
+                redemptionId: redemption.id,
+                deliveryId: deliveryId,
+                label: offer.creative.discountLabel ?? "Coupon"
+            ))
+            booking = .service(BusinessServiceBooking(
+                pageSlug: service.pageSlug,
+                eventTypeSlug: service.eventTypeSlug,
+                payText: nil
+            ))
+        } else if let link = target?.url.flatMap(URL.init(string:)) {
+            UIApplication.shared.open(link)
+        } else {
+            toast = ToastMessage(text: "This can't be ordered in the app yet. Show the QR in store instead.", kind: .neutral)
+        }
+    }
+
+    /// The booking flow closed: the coupon stops riding along; one that wasn't used is let go, then the offer is
+    /// read again (a paid booking used it up).
+    func bookingClosed() {
+        booking = nil
+        BookingCoupon.shared.clear()
+        Task {
+            await reread()
+            if offer?.redemption?.status == "reserved" {
+                _ = try? await api.request(MailOffersEndpoints.release(deliveryId: deliveryId), as: OfferReleaseResponse.self)
+                await reread()
+            }
+        }
     }
 }
 
@@ -378,6 +436,8 @@ struct OfferCheckoutRequest: Identifiable, Hashable {
     let deliveryId: String
     let redemptionId: String
     let business: LocalOfferBusinessDTO
+    /// The counter's business username, from the order target.
+    let counterUsername: String?
     let discountLabel: String?
     let minPurchaseCents: Int
 

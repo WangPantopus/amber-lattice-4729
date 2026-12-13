@@ -24,6 +24,9 @@ final class HomeOfferSettingsViewModel {
     private(set) var state: State = .loading
     private(set) var canEdit = false
     private(set) var blocked: [HomeMailPreferencesDTO.Blocked] = []
+    /// The kinds of business the household can choose from, and the ones it chose (none chosen means every kind).
+    private(set) var categoryOptions: [HomeMailPreferencesResponse.CategoryOption] = []
+    private(set) var categories: Set<String> = []
     private(set) var isSaving = false
     private(set) var message: String?
     var allowOffers = true
@@ -54,6 +57,16 @@ final class HomeOfferSettingsViewModel {
         allowOffers = answer.preferences.allowLocalOffers
         maxPerWeek = Double(min(max(answer.preferences.maxOffersPerWeek, 0), 10))
         blocked = answer.preferences.blockedBusinesses
+        categoryOptions = answer.categoryOptions
+        categories = Set(answer.preferences.preferredCategories)
+    }
+
+    /// Adds or takes away one kind of business; with none chosen, offers of every kind come.
+    func toggleCategory(_ key: String) async {
+        var next = categories
+        if !next.insert(key).inserted { next.remove(key) }
+        categories = next
+        await save(HomeMailPreferencesPatch(preferredCategories: categoryOptions.map(\.key).filter(next.contains)))
     }
 
     func setAllowOffers(_ allow: Bool) async {
@@ -181,6 +194,23 @@ struct HomeOfferSettingsSheet: View {
                 .accessibilityIdentifier("homeOfferSettings.max")
             }
         }
+        if !viewModel.categoryOptions.isEmpty {
+            card {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Text("Kinds of business")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(viewModel.categories.isEmpty ? "Every kind. Choose some to get only those." : "Only the kinds you chose.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    HomeOfferCategoryChips(
+                        options: viewModel.categoryOptions,
+                        chosen: viewModel.categories,
+                        enabled: viewModel.canEdit && viewModel.allowOffers && !viewModel.isSaving
+                    ) { key in Task { await viewModel.toggleCategory(key) } }
+                }
+            }
+        }
         if let message = viewModel.message {
             Text(message)
                 .font(.system(size: 13))
@@ -233,5 +263,39 @@ struct HomeOfferSettingsSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+    }
+}
+
+/// The kinds of business, as chips that wrap; a chosen one is filled.
+@MainActor
+private struct HomeOfferCategoryChips: View {
+    let options: [HomeMailPreferencesResponse.CategoryOption]
+    let chosen: Set<String>
+    let enabled: Bool
+    let onToggle: @MainActor (String) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
+            ForEach(options) { option in
+                let isOn = chosen.contains(option.key)
+                Button { onToggle(option.key) } label: {
+                    Text(option.label)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, Spacing.s3)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(isOn ? Theme.Color.primarySolid : Theme.Color.appBg)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+                .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+                .accessibilityIdentifier("homeOfferSettings.category.\(option.key)")
+            }
+        }
     }
 }

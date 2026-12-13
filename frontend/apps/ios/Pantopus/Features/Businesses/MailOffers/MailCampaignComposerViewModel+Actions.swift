@@ -114,7 +114,6 @@ extension MailCampaignComposerViewModel {
             campaignId = response.campaign.id
             savedCanLaunch = response.campaign.canLaunch
             if response.campaign.pricePerReadCents > 0 { pricePerReadFallback = response.campaign.pricePerReadCents }
-            if input.creative.finePrint?.isEmpty == false { sentOwnFinePrint = true }
             didChange = true
             return true
         } catch {
@@ -191,7 +190,7 @@ extension MailCampaignComposerViewModel {
 
     // MARK: - Refusals
 
-    private func fail(_ error: any Error, fallback: String) async {
+    func fail(_ error: any Error, fallback: String) async {
         let failure = MailOffersFailure(error, fallback: fallback)
         if failure.isNotFound {
             await switchedOff()
@@ -204,7 +203,7 @@ extension MailCampaignComposerViewModel {
     }
 
     /// A 404: read the switch again; off, the sheet closes.
-    private func switchedOff() async {
+    func switchedOff() async {
         await MailCampaignFlags.shared.recheck()
         if !MailCampaignFlags.shared.isOn { isUnavailable = true }
     }

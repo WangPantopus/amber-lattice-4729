@@ -147,9 +147,12 @@ public struct PublicBookingCreateRequest: Encodable, Sendable {
     public var answers: JSONValue?
     /// Where they should come, when `address_needed`.
     public var address: String?
+    /// Wave E: a clipped mail coupon to take off this booking's price; left out when there is none.
+    public var offerRedemptionId: String?
 
     enum CodingKeys: String, CodingKey {
         case address
+        case offerRedemptionId = "offer_redemption_id"
         case startAt = "start_at"
         case durationMin = "duration_min"
         case name

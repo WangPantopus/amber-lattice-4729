@@ -3,85 +3,14 @@
 //  Pantopus
 //
 //  What the composer's answers become: the draft the server saves (`POST` / `PATCH …/mail-campaigns`), the reach
-//  question, the live ticket preview and the plain fine print shown before the server writes the final one. A saved
-//  draft opened again starts from what the list's row carries; what that row doesn't carry (its location, its
-//  segment) is left out of the request, so the server keeps what it has.
+//  question, the live ticket preview and the plain fine print shown before the server writes the final one. The
+//  delivery morning, the last day, the photo, the button and the fine print are always sent, null included, so each
+//  can be taken back on a saved draft.
 //
 
 import Foundation
 
 extension MailCampaignComposerViewModel {
-    // MARK: - A saved draft, opened again
-
-    func prefill(from draft: MailCampaignDTO) {
-        campaignId = draft.id
-        savedCanLaunch = draft.canLaunch
-        format = draft.format
-        audienceMode = draft.format == "customer_note" ? "own_customers" : draft.audienceMode
-        if let radius = draft.radiusMiles, Self.radii.contains(radius) { radiusMiles = radius }
-        zipText = draft.zipcodes.joined(separator: ", ")
-        headline = draft.creative.headline ?? ""
-        subline = draft.creative.subline ?? ""
-        bodyText = draft.creative.body ?? ""
-        if draft.pricePerReadCents > 0 { pricePerReadFallback = draft.pricePerReadCents }
-        prefillBudget(cents: draft.budgetTotalCents)
-        prefillOffer(draft.creative.offer)
-        prefillDates(deliverAt: draft.deliverAt, expiresAt: draft.expiresAt)
-        if draft.status == "funding_pending" {
-            // The payment sheet was opened before: what was approved is locked, and only paying is left.
-            fundingStarted = true
-            step = .budget
-        }
-    }
-
-    private func prefillBudget(cents: Int) {
-        switch cents {
-        case 5000: budgetChoice = "50"
-        case 10000: budgetChoice = "100"
-        case 20000: budgetChoice = "200"
-        case Self.budgetMinCents...Self.budgetMaxCents:
-            budgetChoice = "custom"
-            customBudgetText = cents % 100 == 0 ? "\(cents / 100)" : String(format: "%.2f", Double(cents) / 100)
-        default: break
-        }
-    }
-
-    private func prefillOffer(_ offer: MailCampaignDTO.Creative.Offer?) {
-        guard let offer else { return }
-        if let type = offer.discountType { discountType = type }
-        savedDiscountType = offer.discountType
-        if let mode = offer.redemptionMode { redemptionMode = mode }
-        if let minimum = offer.minPurchaseCents, minimum > 0 {
-            minPurchaseText = minimum % 100 == 0 ? "\(minimum / 100)" : String(format: "%.2f", Double(minimum) / 100)
-        }
-        // The row carries the offer as its pill ("25% OFF", "$5 OFF", "FREE COOKIE"); the amount is read back from it.
-        let pill = offer.pill ?? ""
-        switch discountType {
-        case "percentage":
-            valueText = String(pill.prefix { $0.isNumber })
-        case "fixed":
-            valueText = String(pill.drop { $0 == "$" }.prefix { $0.isNumber || $0 == "." })
-        case "free_item":
-            valueText = ""
-            if pill.hasPrefix("FREE ") { itemLabel = String(pill.dropFirst(5)).capitalized }
-        default:
-            valueText = ""
-        }
-    }
-
-    private func prefillDates(deliverAt: String?, expiresAt: String?) {
-        guard let start = MailOffersFormat.date(deliverAt) else { return }
-        if let end = MailOffersFormat.date(expiresAt) {
-            let days = Int(end.timeIntervalSince(start) / 86400)
-            if [7, 14, 30].contains(days) { expiresInDays = days }
-        }
-        // A morning further out than the next round was picked by hand.
-        if start.timeIntervalSinceNow > 36 * 3600 {
-            deliversNextRound = false
-            deliverDate = Calendar.current.startOfDay(for: start)
-        }
-    }
-
     // MARK: - The request
 
     var trimmedHeadline: String {
@@ -94,14 +23,17 @@ extension MailCampaignComposerViewModel {
 
     var draftInput: MailCampaignInput {
         let ownFinePrint = finePrintText.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Left out, the server writes the fine print; an empty one takes back a custom one sent earlier.
-        let finePrint: String? = writesOwnFinePrint && !ownFinePrint.isEmpty ? ownFinePrint : (sentOwnFinePrint ? "" : nil)
+        // Null, the server writes the fine print (and takes back a custom one sent earlier).
+        let finePrint: String? = isCoupon && writesOwnFinePrint && !ownFinePrint.isEmpty ? ownFinePrint : nil
         let creative = MailCampaignInput.Creative(
             headline: trimmedHeadline,
             subline: isCoupon ? subline.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
             body: isCoupon ? nil : bodyText.trimmingCharacters(in: .whitespacesAndNewlines),
-            finePrint: isCoupon ? finePrint : nil
+            finePrint: finePrint,
+            heroImageUrl: heroImageURL,
+            cta: draftCTA
         )
+        let customExpiry = isCoupon && usesCustomExpiry
         return MailCampaignInput(
             name: trimmedHeadline,
             format: format,
@@ -111,11 +43,29 @@ extension MailCampaignComposerViewModel {
             zipcodes: audienceMode == "zipcodes" ? zipcodes : nil,
             audienceSegment: isNote ? nil : segment,
             budgetTotalCents: isNote ? nil : budgetCents,
+            // Nil is sent as null: the next 7:00 AM round, whatever morning was picked before.
             deliverOn: deliversNextRound ? nil : MailOffersFormat.dayKey(deliverDate),
-            expiresInDays: isCoupon ? expiresInDays : nil,
+            expiresInDays: isCoupon && !customExpiry ? expiresInDays : nil,
+            expiresOn: customExpiry ? MailOffersFormat.dayKey(customExpiryDate) : nil,
             creative: creative,
             offer: isCoupon ? draftOffer : nil
         )
+    }
+
+    /// A postcard's button, when both its label and its link are there.
+    private var draftCTA: MailCampaignInput.Creative.CallToAction? {
+        guard format == "postcard", !trimmedCTALabel.isEmpty, Self.isHTTPSLink(trimmedCTAURL) else { return nil }
+        return MailCampaignInput.Creative.CallToAction(label: trimmedCTALabel, url: trimmedCTAURL)
+    }
+
+    /// What "Order on Pantopus" opens: the chosen target, the first one (the counter) by default. While the list
+    /// can't be read, a reopened draft keeps its own and a new one opens the business's counter.
+    private var draftOrderTarget: MailCampaignInput.Offer.OrderTarget? {
+        guard redemptionMode != "instore" else { return nil }
+        if let option = selectedOrderTarget {
+            return MailCampaignInput.Offer.OrderTarget(type: option.type, id: option.targetId)
+        }
+        return savedOrderTarget ?? MailCampaignInput.Offer.OrderTarget(type: "business_page")
     }
 
     private var draftOffer: MailCampaignInput.Offer {
@@ -134,7 +84,7 @@ extension MailCampaignComposerViewModel {
             minPurchaseCents: minPurchaseCents,
             redemptionMode: redemptionMode,
             codePrefix: prefix.count >= 2 ? prefix : nil,
-            orderTarget: redemptionMode == "instore" ? nil : MailCampaignInput.Offer.OrderTarget(type: "business_page")
+            orderTarget: draftOrderTarget
         )
     }
 
@@ -182,7 +132,7 @@ extension MailCampaignComposerViewModel {
     }
 
     var previewTicket: LocalOfferTicketModel {
-        let days = isCoupon ? expiresInDays : 14
+        let days = isCoupon ? previewExpiryDays : 14
         var foot: [String] = []
         if isCoupon {
             if minPurchaseCents > 0 { foot.append("\(MailOffersFormat.shortDollars(cents: minPurchaseCents)) minimum") }
@@ -191,7 +141,7 @@ extension MailCampaignComposerViewModel {
         }
         let prefix = codePrefix.trimmingCharacters(in: .whitespaces)
         let words = isCoupon ? subline : bodyText
-        return LocalOfferTicketModel(
+        var ticket = LocalOfferTicketModel(
             businessName: businessName,
             monogram: MailOffersFormat.monogram(businessName),
             verified: isVerified,
@@ -204,6 +154,8 @@ extension MailCampaignComposerViewModel {
             code: isCoupon && prefix.count >= 2 ? "\(prefix)-\u{2026}" : nil,
             stubLabel: isCoupon ? "Single use" : MailOffersFormat.formatLabel(format)
         )
+        ticket.heroURL = heroImageURL.flatMap { URL(string: $0) }
+        return ticket
     }
 
     /// The morning the mail goes out, as near as the app can tell; the server sets the real one.
@@ -217,8 +169,7 @@ extension MailCampaignComposerViewModel {
     /// Plain terms written from the choices, as the server will write them.
     var autoFinePrint: [String] {
         var lines = ["One per household."]
-        let end = Calendar.current.date(byAdding: .day, value: expiresInDays, to: previewDeliveryDay) ?? previewDeliveryDay
-        lines.append("Valid through \(end.formatted(.dateTime.month(.wide).day().year())).")
+        lines.append("Valid through \(previewExpiryDay.formatted(.dateTime.month(.wide).day().year())).")
         if minPurchaseCents > 0 { lines.append("Minimum purchase \(MailOffersFormat.dollars(cents: minPurchaseCents)).") }
         switch redemptionMode {
         case "online": lines.append("Use it when you order on Pantopus.")

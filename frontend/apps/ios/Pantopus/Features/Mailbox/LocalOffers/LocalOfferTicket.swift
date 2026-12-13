@@ -16,6 +16,8 @@ struct LocalOfferTicketModel: Hashable {
     var businessName: String
     var monogram: String
     var logoURL: URL?
+    /// The campaign's photo (16:9), drawn above the ticket; nil for none.
+    var heroURL: URL?
     var verified: Bool
     /// "14d left"; nil hides the pill.
     var daysLeftText: String?
@@ -46,6 +48,18 @@ struct LocalOfferTicket: View {
     private let notch: CGFloat = 10
 
     var body: some View {
+        VStack(spacing: Spacing.s2) {
+            if let heroURL = model.heroURL {
+                LocalOfferHeroPhoto(url: heroURL)
+                    .saturation(model.state == .live ? 1 : 0.35)
+            }
+            ticket
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("localOffer.ticket")
+    }
+
+    private var ticket: some View {
         HStack(spacing: Spacing.s0) {
             brandPanel
             stub
@@ -71,8 +85,6 @@ struct LocalOfferTicket: View {
         .shadow(color: Theme.Color.warningSolid.opacity(0.18), radius: 12, y: 6)
         // The ticket is amber paper in either appearance, so its inks stay the light ones.
         .environment(\.colorScheme, .light)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("localOffer.ticket")
     }
 
     private var brandPanel: some View {
@@ -192,6 +204,34 @@ struct LocalOfferTicket: View {
     }
 }
 
+/// The campaign's photo, 16:9, as the server cropped it. A photo that can't be loaded takes no room.
+@MainActor
+struct LocalOfferHeroPhoto: View {
+    let url: URL
+
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            switch phase {
+            case let .success(image):
+                frame { image.resizable().scaledToFill() }
+            case .empty:
+                frame { Theme.Color.appSurfaceSunken }
+            default:
+                EmptyView()
+            }
+        }
+        .accessibilityHidden(true)
+        .accessibilityIdentifier("localOffer.hero")
+    }
+
+    private func frame(@ViewBuilder _ content: () -> some View) -> some View {
+        Color.clear
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .overlay(content())
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
 /// The business's logo, or its two letters on the bakery-brown tile the design draws.
 @MainActor
 struct LocalOfferMonogram: View {
@@ -258,6 +298,13 @@ extension LocalOfferTicketModel {
         case 1: "Last day"
         default: "\(days)d left"
         }
+    }
+
+    /// "★ 4.8 · 0.4 mi", from what the business's page shows; nil when there is neither.
+    static func metaLine(rating: Double?, distanceMiles: Double?) -> String? {
+        let stars = rating.map { String(format: "\u{2605} %.1f", $0) }
+        let parts = [stars, distanceText(distanceMiles)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
     /// "0.4 mi".

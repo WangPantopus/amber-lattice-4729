@@ -206,6 +206,8 @@ public struct DrawerItemsResponse: Decodable, Sendable, Hashable {
         public let dueDate: String?
         /// Wave E: the local offer a saved coupon came from (`Mail.campaign_delivery_id`); nil for every other piece.
         public let campaignDeliveryId: String?
+        /// Wave E: a coupon saved to the Vault or a coupon order's receipt: its label and the live offer it opens.
+        public let localOffer: MailLocalOfferRef?
 
         public var id: String {
             item.id
@@ -215,6 +217,7 @@ public struct DrawerItemsResponse: Decodable, Sendable, Hashable {
             item = try MailItem(from: decoder)
             let c = try decoder.container(keyedBy: Keys.self)
             campaignDeliveryId = try? c.decodeIfPresent(String.self, forKey: .campaignDeliveryId)
+            localOffer = try? c.decodeIfPresent(MailLocalOfferRef.self, forKey: .localOffer)
             sender = try c.decodeIfPresent(SenderRef.self, forKey: .sender)
             senderDisplay = try c.decode(String.self, forKey: .senderDisplay)
             senderTrust = try c.decode(String.self, forKey: .senderTrust)
@@ -229,6 +232,7 @@ public struct DrawerItemsResponse: Decodable, Sendable, Hashable {
             case package
             case dueDate = "due_date"
             case campaignDeliveryId = "campaign_delivery_id"
+            case localOffer = "local_offer"
         }
 
         public struct SenderRef: Decodable, Sendable, Hashable {

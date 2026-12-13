@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  The composer's first two steps (Wave E, Surface 1): the three formats, then the words and the offer under a live
-//  ticket preview, with fine print written in plain words from the choices.
+//  ticket preview, with fine print written in plain words from the choices. The photo, a postcard's button, the last
+//  day and the order targets are drawn by `MailComposerPhotoCard` and `MailComposerOfferExtras`.
 //
 
 import SwiftUI
@@ -95,6 +96,8 @@ struct MailComposerOfferStep: View {
             .accessibilityIdentifier("mailOffers.composer.preview")
         if viewModel.isCoupon { offerCard }
         wordsCard
+        MailComposerPhotoCard(viewModel: viewModel)
+        if viewModel.format == "postcard" { MailComposerCTACard(viewModel: viewModel) }
         if viewModel.isCoupon {
             rulesCard
             finePrintCard
@@ -204,15 +207,7 @@ struct MailComposerOfferStep: View {
                 leadingText: "$"
             )
             label("Expires after")
-            MailOffersChoice(
-                options: [
-                    .init(id: "7", label: "7 days"),
-                    .init(id: "14", label: "14 days"),
-                    .init(id: "30", label: "30 days")
-                ],
-                selection: "\(viewModel.expiresInDays)",
-                identifier: "mailOffers.composer.expiry"
-            ) { viewModel.expiresInDays = Int($0) ?? 14 }
+            MailComposerExpiryPicker(viewModel: viewModel)
             PantopusTextField(
                 "Code prefix (optional)",
                 text: $viewModel.codePrefix,
@@ -233,7 +228,11 @@ struct MailComposerOfferStep: View {
                 selection: viewModel.redemptionMode,
                 identifier: "mailOffers.composer.redeem"
             ) { viewModel.redemptionMode = $0 }
+            if viewModel.offersOrdering, !viewModel.orderTargets.isEmpty {
+                MailComposerOrderTargetList(viewModel: viewModel)
+            }
         }
+        .task(id: viewModel.offersOrdering) { await viewModel.loadOrderTargets() }
     }
 
     private func label(_ text: String) -> some View {

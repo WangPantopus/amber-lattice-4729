@@ -366,7 +366,12 @@ extension MailPieceMeta {
             return MailPieceMeta(parts: parts, due: nil, dueIsSettled: false)
         }
         if kind.isEnvelope, opened { parts.append("Opened") }
-        if kind == .postcard { parts.append("Postcard") }
+        // A coupon saved from a local offer, or a coupon order's receipt, is called what it is (Wave E).
+        if let offer = mail.localOffer {
+            parts.append(offer.label)
+        } else if kind == .postcard {
+            parts.append("Postcard")
+        }
         if item.onCounter { parts.append("On the Counter") }
         if let invoice = item.invoice, let status = invoice.status {
             switch status {
