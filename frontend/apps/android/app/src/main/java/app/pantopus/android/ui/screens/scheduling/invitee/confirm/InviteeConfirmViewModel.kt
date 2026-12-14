@@ -249,6 +249,7 @@ class InviteeConfirmViewModel
                 val oneOff = a.oneOffToken
                 // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
                 val coupon = offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())?.takeIf { signedIn && oneOff == null }
+                if (coupon != null) offers?.awaitRelease(coupon.deliveryId)
                 appliedCouponDeliveryId = coupon?.deliveryId
                 val result =
                     when {

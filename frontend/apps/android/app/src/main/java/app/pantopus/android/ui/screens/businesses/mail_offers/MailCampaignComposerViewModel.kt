@@ -461,7 +461,7 @@ class MailCampaignComposerViewModel
                     if (result.data.clientSecret.isNullOrBlank()) {
                         fail("Couldn't start the checkout. Please try again.")
                     } else {
-                        // The server moved this campaign to pending_funding: retries must go straight back to fund(), never PATCH.
+                        // The server moved this campaign to funding_pending: retries must go straight back to fund(), never PATCH.
                         _state.update { it.copy(locked = true) }
                         _events.emit(ComposerEvent.PresentCheckout(result.data))
                     }

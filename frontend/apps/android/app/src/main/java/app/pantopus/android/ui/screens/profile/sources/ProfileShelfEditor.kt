@@ -362,10 +362,10 @@ class ProfileShelfEditorViewModel
                 } ?: return null
             var oriented: Bitmap? = null
             return try {
-                val target = rotate(decoded, exifRotation(bytes)).also { oriented = it }
+                val target = orient(decoded, exifOrientation(bytes)).also { oriented = it }
                 val out = ByteArrayOutputStream()
-                target.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-                out.toByteArray()
+                val compressed = target.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                out.toByteArray().takeIf { compressed && it.isNotEmpty() }
             } finally {
                 if (oriented != null && oriented !== decoded) oriented?.recycle()
                 decoded.recycle()
@@ -375,24 +375,37 @@ class ProfileShelfEditorViewModel
         private fun sampleSize(longestEdge: Int): Int {
             var sample = 1
             var edge = longestEdge
-            while (edge / 2 >= MAX_DECODE_DIMENSION) {
+            while (edge > MAX_DECODE_DIMENSION) {
                 sample *= 2
                 edge /= 2
             }
             return sample
         }
 
-        private fun exifRotation(bytes: ByteArray): Int =
-            runCatching {
-                ByteArrayInputStream(bytes).use { ExifInterface(it).rotationDegrees }
-            }.getOrDefault(0)
+        private data class ExifOrientation(
+            val degrees: Int,
+            val flipped: Boolean,
+        )
 
-        private fun rotate(
+        private fun exifOrientation(bytes: ByteArray): ExifOrientation =
+            runCatching {
+                ByteArrayInputStream(bytes).use {
+                    val exif = ExifInterface(it)
+                    ExifOrientation(degrees = exif.rotationDegrees, flipped = exif.isFlipped)
+                }
+            }.getOrDefault(ExifOrientation(degrees = 0, flipped = false))
+
+        private fun orient(
             bitmap: Bitmap,
-            degrees: Int,
+            orientation: ExifOrientation,
         ): Bitmap {
-            if (degrees % DEGREES_FULL_TURN == 0) return bitmap
-            val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
+            val degrees = orientation.degrees % DEGREES_FULL_TURN
+            if (degrees == 0 && !orientation.flipped) return bitmap
+            val matrix =
+                Matrix().apply {
+                    if (orientation.flipped) postScale(-1f, 1f)
+                    if (degrees != 0) postRotate(degrees.toFloat())
+                }
             return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         }
 

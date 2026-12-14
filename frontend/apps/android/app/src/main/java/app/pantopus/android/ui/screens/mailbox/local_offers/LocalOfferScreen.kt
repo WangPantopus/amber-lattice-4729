@@ -244,7 +244,7 @@ private fun OfferBody(
             val context = LocalContext.current
             GhostButton(
                 title = creative.ctaLabel,
-                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, ctaUri)) } },
+                onClick = { ExternalLinks.open(context, creative.ctaUrl) },
                 modifier = Modifier.fillMaxWidth().testTag("localOffer.cta"),
             )
         }

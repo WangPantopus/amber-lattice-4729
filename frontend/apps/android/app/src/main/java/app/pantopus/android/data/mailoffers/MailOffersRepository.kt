@@ -35,7 +35,9 @@ import app.pantopus.android.data.api.services.MailOffersApi
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.DeviceIdentity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -45,6 +47,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -109,6 +112,7 @@ class MailOffersRepository
         }
 
         private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val pendingReleases = ConcurrentHashMap<String, Job>()
 
         suspend fun clip(
             deliveryId: String,
@@ -122,7 +126,25 @@ class MailOffersRepository
 
         /** Releases a held coupon on its own scope so backing out or leaving checkout frees it even after a ViewModel clears. */
         fun releaseDetached(deliveryId: String) {
-            detached.launch { release(deliveryId) }
+            val previous = pendingReleases[deliveryId]
+            var job: Job? = null
+            val created =
+                detached.launch(start = CoroutineStart.LAZY) {
+                    previous?.join()
+                    try {
+                        release(deliveryId)
+                    } finally {
+                        job?.let { pendingReleases.remove(deliveryId, it) }
+                    }
+                }
+            job = created
+            pendingReleases[deliveryId] = created
+            created.start()
+        }
+
+        /** Waits for any in-flight detached release of [deliveryId] before creating a new checkout with the same coupon. */
+        suspend fun awaitRelease(deliveryId: String) {
+            pendingReleases[deliveryId]?.join()
         }
 
         suspend fun dismiss(
