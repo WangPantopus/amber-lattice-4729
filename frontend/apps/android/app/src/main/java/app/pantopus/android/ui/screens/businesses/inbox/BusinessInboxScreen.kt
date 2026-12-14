@@ -96,12 +96,7 @@ fun BusinessInboxScreen(
     initialSection: BusinessInboxSection? = null,
     viewModel: BusinessInboxViewModel = hiltViewModel(),
 ) {
-    // Once for each opening: coming back from a chat keeps the section being read.
-    var openedOn by rememberSaveable { mutableStateOf<BusinessInboxSection?>(null) }
-    LaunchedEffect(initialSection) {
-        if (initialSection != null && initialSection != openedOn) viewModel.selectSection(initialSection)
-        openedOn = initialSection
-    }
+    OpenOnSection(initialSection, viewModel::selectSection)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val section by viewModel.section.collectAsStateWithLifecycle()
     val totalUnread by viewModel.totalUnread.collectAsStateWithLifecycle()
@@ -803,4 +798,17 @@ private fun roomInitials(name: String): String {
             .mapNotNull { it.firstOrNull()?.toString() }
             .joinToString("")
     return letters.ifEmpty { "?" }.uppercase()
+}
+
+/** Opens the inbox on [section] once for each opening: coming back from a chat keeps the section being read. */
+@Composable
+private fun OpenOnSection(
+    section: BusinessInboxSection?,
+    onSelect: (BusinessInboxSection) -> Unit,
+) {
+    var openedOn by rememberSaveable { mutableStateOf<BusinessInboxSection?>(null) }
+    LaunchedEffect(section) {
+        if (section != null && section != openedOn) onSelect(section)
+        openedOn = section
+    }
 }
