@@ -33,8 +33,8 @@ const { revenueSection } = require('./revenue');
 const { localPotentialSection } = require('./localPotential');
 
 const FLAG = 'business_insights_v2';
-// Wave E's switch (the Digital Mailbox card's button); off until Wave E ships it.
-const MAIL_CAMPAIGNS_FLAG = 'mail_campaigns';
+// Wave E's switch: the Digital Mailbox card's button opens Mail & Offers while it is on.
+const MAIL_CAMPAIGNS_FLAG = 'business_mail_campaigns';
 const PERIODS = Object.freeze({ '7d': 7, '30d': 30, '90d': 90 });
 const SECTION_TIMEOUT_MS = 1500;
 const CACHE_TTL_MS = 60_000;

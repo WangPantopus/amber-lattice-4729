@@ -482,7 +482,8 @@ const SALE_REFUSALS = {
  *   campaignId: string, deliveryId: string|null }>}
  */
 async function couponForSale({ redemptionId, buyerId, businessUserId, subtotalCents, taxCents = 0, lineItems = [], paymentIntentId = null }) {
-  if (!(await deliveries.campaignsOn(String(businessUserId)))) throw COUPON_GONE();
+  // On for the business or for the person paying (as the staff scanner): a resident who was shown the coupon can use it.
+  if (!(await deliveries.campaignsOn(String(businessUserId))) && !(await deliveries.campaignsOn(String(buyerId)))) throw COUPON_GONE();
   const redemption = await readRedemption(redemptionId);
   if (!redemption || !redemption.campaign_id) throw COUPON_GONE();
   // The buyer's own coupon, or their household's: one per home, so whoever of them pays may use it.

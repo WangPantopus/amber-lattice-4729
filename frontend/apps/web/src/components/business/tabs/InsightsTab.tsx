@@ -211,7 +211,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
             )}
           </div>
         </section>
-        <LocalPotentialCard businessId={businessId} potential={data.local_potential} mailOn={caps.mail_campaigns_on === true} />
+        <LocalPotentialCard businessId={businessId} potential={data.local_potential} mailOn={caps.mail_campaigns_on === true && can('ads.view')} />
         {composer}
       </div>
     );
@@ -293,7 +293,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
           go={go} onRetry={onRetry} retrying={retrying} />
 
         {/* 6 · Verified homes nearby */}
-        <LocalPotentialCard businessId={businessId} potential={data.local_potential} mailOn={caps.mail_campaigns_on === true}
+        <LocalPotentialCard businessId={businessId} potential={data.local_potential} mailOn={caps.mail_campaigns_on === true && can('ads.view')}
           className="lg:col-span-2" />
       </div>
       {composer}
@@ -675,16 +675,16 @@ function LocalPotentialCard({ businessId, potential: inPayload, mailOn, classNam
               <p className="text-[11px] font-semibold uppercase tracking-wider text-app-business">Digital Mailbox</p>
               <p className="mt-1 text-sm font-semibold text-app-text">{mail.headline}</p>
               <p className="mt-1 text-xs text-app-text-secondary">{mail.subcopy}</p>
-              <p className="mt-1 text-xs text-app-text-muted">Mailers reach only households that chose to get them.</p>
+              <p className="mt-1 text-xs text-app-text-muted">Mailers reach verified homes that haven&apos;t turned local offers off.</p>
               {mailReady ? (
                 <a href={mail.href!} className="mt-3 inline-flex rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">
                   Send a Digital Mailer
                 </a>
-              ) : (
+              ) : !mail.available ? (
                 <span className="mt-3 inline-flex cursor-default rounded-lg bg-app-surface-sunken px-3 py-1.5 text-xs font-semibold text-app-text-secondary" aria-disabled="true">
                   Coming soon
                 </span>
-              )}
+              ) : null}
             </div>
           )}
         </div>

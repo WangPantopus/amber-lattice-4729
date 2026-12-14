@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -453,6 +456,7 @@ private fun RedeemedCard(offer: LocalOfferDto) {
 }
 
 /** The in-store code: a bright QR inside a slowly turning border, the code a cashier can type, and what to do. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QrPanel(
     qr: OfferQrDto,
@@ -467,9 +471,13 @@ private fun QrPanel(
         label = "qrShimmerAngle",
     )
     val shimmer = listOf(PantopusColors.primary600, PantopusColors.success, PantopusColors.warmAmber, PantopusColors.primary600)
+    // The code opens under the ticket, below the fold when the offer has a photo: bring all of it into view.
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) { requester.bringIntoView() }
     Column(
         modifier =
             Modifier
+                .bringIntoViewRequester(requester)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.xl))
                 .background(PantopusColors.appSurface)

@@ -54,9 +54,11 @@ async function computePotential(businessId) {
   return potential;
 }
 
-function mailCta(potential, mailOn) {
+function mailCta(businessId, potential, mailOn) {
   return {
     available: Boolean(mailOn),
+    // The web's Mail & Offers tab; the phone apps open their own screen.
+    href: `/app/businesses/${businessId}/dashboard?tab=mail`,
     headline: potential?.is_home_based ? 'Reach verified homes in your area' : 'Reach verified homes near your storefront',
     subcopy: "Digital Mailbox postcards and coupons arrive directly in verified residents' Mail — no printing or postage waste.",
   };
@@ -67,7 +69,7 @@ async function localPotentialSection(businessId, { mailOn = false, fresh = false
   const { value } = await potentialCache.getOrCompute(businessId, () => computePotential(businessId), {
     fresh, minAgeMs: 60_000, staleOf: () => POTENTIAL_STALE_MS,
   });
-  return { ...value, mail_cta: mailCta(value, mailOn) };
+  return { ...value, mail_cta: mailCta(businessId, value, mailOn) };
 }
 
 module.exports = { localPotentialSection, STOREFRONT_TYPES };

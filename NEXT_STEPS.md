@@ -1925,3 +1925,22 @@ These are yours:
 - [ ] **Production has none of this until you promote `dev`.** Promote soon, or say the word and the dollars-only change goes to production on its own first.
 - [ ] **If the alarm "Wallets hold more than the Stripe balance" arrives**, Stripe is paying the platform's balance out to your bank while people's wallets still hold money, and their withdrawals would be refused. The payout schedule in the Stripe dashboard is yours to change.
 - [ ] **With the next phone builds**, take EUR off the event type editor on the iPhone and Android (the screen is hidden while public scheduling is off; the server answers "Currency is not a valid option. Please choose from: USD.").
+
+## Mail campaigns, coupons and Earn: Wave E (added December 13)
+
+You asked on December 13 for Wave E to be built from your spec and prototype. All of it is in `dev`, on the web, iPhone and Android, behind two database switches that are off everywhere ([what each turns on](docs/launch-scope-flags-2026-10-01.md#database-switches-for-new-rules-not-launch-cuts)): `business_mail_campaigns` and `mailbox_earn_rewards`.
+
+- [x] **Built** (16 pull requests, [5977](https://github.com/WangPantopus/amber-lattice-4729/pull/5977) to [5995](https://github.com/WangPantopus/amber-lattice-4729/pull/5995)): the campaign composer, reach and paper comparison, the 7:00 a.m. delivery, the Local Offers shelf and household settings, the coupon with its timed read and in-store code, coupons at the counter, invoice and booking checkouts, Scan coupon, the results page, prepaid budgets with the unspent part refunded, and the Earn wallet. Four new tables, as you approved.
+- [x] **Checked together** on one local backend, December 13: a campaign made on the web was read on an iPhone simulator and an Android emulator (the home was billed once), redeemed by staff on the web while the Android screen turned to Redeemed, refused the second time, and showed the same numbers on all three; a campaign made on Android opened on the other two; "Stop offers from" on the iPhone cleared the shelf everywhere; with the switches off nothing of it shows. What that found is fixed in [5998](https://github.com/WangPantopus/amber-lattice-4729/pull/5998) and the pull request that adds this section.
+- [ ] Not checked: real Stripe, even in test mode (no test key on this Mac, so payments and refunds ran against a stand-in); hosted staging; scanning a code with a real phone's camera (the typed code works); uploading a campaign photo to real storage and its picture check; more than 1,200 homes in one delivery.
+
+These are yours, in order:
+
+- [ ] **Try it on staging.** Turn on `business_mail_campaigns` there, fund a small campaign with a Stripe test card, read and redeem it on your own phone, then end it and watch the refund arrive in the Stripe test dashboard.
+- [ ] **EG1, before production:** the business ad terms (what a paid read is, the creative locking once funded, the refund, disputes) and the privacy policy line about totals-only results, with counsel.
+- [ ] **EG2, before Earn:** your CPA's word on the wallet paying people for reading, and on 1099-NEC reporting. A withdrawal past $600 of rewards in a year already waits for a tax ID.
+- [ ] **EG4, Earn:** add a city or ZIP code to `mailbox_earn_rewards` only once it has 500 verified homes and 10 funded campaigns.
+- [ ] **New store builds** carry the iPhone and Android screens.
+- [ ] **One thing to decide:** a business always sees its exact bill, so with fewer than ten readers it can tell how many homes read its mail (never which), though the results page withholds that count. Showing "fewer than 10 reads" until the tenth would hide it, at the price of a vaguer bill.
+
+Not built: ordering a marketplace listing with a coupon (the marketplace has no checkout yet), a coupon returning after its order is refunded, splitting the delivery table by month and archiving old offers (the spec sets that for millions of rows), and live socket updates (the resident's screen asks every three seconds while the code shows).

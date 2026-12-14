@@ -241,6 +241,10 @@ fun BusinessOwnerScreen(
                                 ({ openInbox(BusinessInboxSection.Mentions) }).takeIf {
                                     loaded?.allows(BusinessPermission.MAIL_VIEW) == true
                                 },
+                            onOpenMailCampaigns =
+                                ({ onOpenMailOffers(loaded?.publicProfile?.header?.displayName.orEmpty()) }).takeIf {
+                                    mailOffersOn && loaded?.allows(MAIL_ADS_VIEW) == true
+                                },
                         )
                     }
                     else -> Unit

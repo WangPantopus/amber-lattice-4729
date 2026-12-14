@@ -28,7 +28,7 @@ import ClaimBanner from '@/components/business/claim/ClaimBanner';
 import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
 import MailOffersTab from '@/components/business/mail/MailOffersTab';
 import ScanCouponPanel from '@/components/business/mail/ScanCouponPanel';
-import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { safeRedirectPath } from '@/lib/auth-utils';
@@ -72,7 +72,8 @@ export default function BusinessDashboardPage() {
   // Wave F: Customers straight from the workspace, and the live Overview, while business_insights_v2 is on.
   const insightsV2 = useInsightsV2(businessId, access, features?.insights_v2);
   // Wave E: Mail & Offers and the staff's "Scan coupon", while business_mail_campaigns is on for the person.
-  const mailCampaigns = useFeatureFlag('business_mail_campaigns', { enabled: access.hasAccess });
+  const mailCampaignsFlag = useFeatureFlagState('business_mail_campaigns', { enabled: access.hasAccess });
+  const mailCampaigns = mailCampaignsFlag.enabled;
   const canScanCoupons = mailCampaigns && (can('ads.view') || can('finance.view') || can('inbox.reply'));
   const [scanOpen, setScanOpen] = useState(false);
   const tabs = businessTabsFor(access, {
@@ -96,6 +97,12 @@ export default function BusinessDashboardPage() {
       router.replace(`${businessTabHref(businessId, 'invoices')}${kept}`);
     }
   }, [money, moneyHub.isLoading, loading, tab, businessId, router, searchParams]);
+
+  // A Mail & Offers link while the feature is off opens the overview: it isn't the person's role that keeps it shut.
+  const mailOff = tab === 'mail' && mailCampaignsFlag.isFetched && !mailCampaigns;
+  useEffect(() => {
+    if (mailOff) router.replace(businessTabHref(businessId, 'overview'));
+  }, [mailOff, businessId, router]);
 
   // On a phone the tab bar scrolls sideways: keep the open tab in view (an Invoices link opens with Invoices shown).
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -218,7 +225,7 @@ export default function BusinessDashboardPage() {
 
       {/* Tab content */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        {!tabAllowed && tab !== 'settings' && (
+        {!tabAllowed && tab !== 'settings' && (tab !== 'mail' || mailCampaigns) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
         {tabAllowed && tab === 'overview' && business && profile && (

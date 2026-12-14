@@ -325,7 +325,7 @@ class LocalOfferViewModel
          * Where the coupon is spent, as the business chose it (`order_target`). A service booked and paid online opens
          * the app's booking flow with the coupon attached (the web checkout while that flow is not in this build).
          * The counter has no checkout in the app: an invoice the person owes this business takes the coupon here,
-         * otherwise the counter's web page opens.
+         * otherwise the counter's web page opens with the coupon on it.
          */
         private suspend fun openCheckout(
             offer: LocalOfferDto,
@@ -343,7 +343,10 @@ class LocalOfferViewModel
                 if (invoice != null) return _events.emit(LocalOfferEvent.OpenInvoice(invoice.id, redemptionId, deliveryId))
             }
             updateContent { it.copy(note = "Your coupon is ready. It comes off when you pay ${offer.business.name} on Pantopus.") }
-            val web = target?.url?.takeIf { ExternalLinks.webUri(it) != null }
+            // The web checkout takes the coupon from its link, as the web app's own "Order" button hands it over.
+            val web =
+                target?.url?.takeIf { ExternalLinks.webUri(it) != null }
+                    ?.let { "$it${if ('?' in it) '&' else '?'}coupon=$redemptionId&offer=$deliveryId" }
             _events.emit(if (web != null) LocalOfferEvent.OpenWeb(web) else LocalOfferEvent.OpenBusiness(offer.business.id))
         }
 

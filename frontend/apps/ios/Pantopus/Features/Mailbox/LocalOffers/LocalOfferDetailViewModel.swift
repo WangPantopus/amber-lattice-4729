@@ -326,7 +326,11 @@ extension LocalOfferDetailViewModel {
                 payText: nil
             ))
         } else if let link = target?.url.flatMap(URL.init(string:)) {
-            UIApplication.shared.open(link)
+            // The web checkout takes the coupon from its link, as the web app's own "Order" button hands it over.
+            UIApplication.shared.open(link.appending(queryItems: [
+                URLQueryItem(name: "coupon", value: redemption.id),
+                URLQueryItem(name: "offer", value: deliveryId)
+            ]))
         } else {
             toast = ToastMessage(text: "This can't be ordered in the app yet. Show the QR in store instead.", kind: .neutral)
         }
