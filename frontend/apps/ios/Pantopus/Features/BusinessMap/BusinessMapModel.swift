@@ -83,14 +83,25 @@ final class BusinessMapModel {
     /// A town's few streets: listing pins from the first frame.
     static let townSpan = MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
 
-    init(api: APIClient = .shared, defaults: UserDefaults = .standard, accountId: String? = nil) {
-        let resolvedAccount = accountId ?? AuthManager.shared.store.get(SecureStoreKey.userId)
+    init(
+        api: APIClient = .shared,
+        defaults: UserDefaults = .standard,
+        accountId: String? = BusinessMapModel.activeAccountId()
+    ) {
         self.api = api
         self.defaults = defaults
-        self.accountId = resolvedAccount
-        // Clear any legacy unscoped viewport key so another account's last location is never inherited.
-        defaults.removeObject(forKey: Self.legacyKeptKey)
-        position = .region(Self.kept(defaults, accountId: resolvedAccount) ?? Self.country)
+        self.accountId = accountId
+        // Clear any legacy unscoped viewport key once so another account's last location is never inherited.
+        if defaults.object(forKey: Self.legacyKeptKey) != nil {
+            defaults.removeObject(forKey: Self.legacyKeptKey)
+        }
+        position = .region(Self.kept(defaults, accountId: accountId) ?? Self.country)
+    }
+
+    /// Reads the in-memory signed-in account id without blocking @MainActor on Keychain IPC during SwiftUI redraws.
+    private static func activeAccountId() -> String? {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        return user.id
     }
 
     // MARK: - Where it opens
