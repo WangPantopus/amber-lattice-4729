@@ -52,10 +52,10 @@ async function sendNote(business, campaignId, now = new Date()) {
     fields.ends_at = new Date(startsAt.getTime() + Math.max(length, 24 * 60 * 60 * 1000)).toISOString();
   }
   const { data: locked, error } = await supabaseAdmin.from('AdCampaign').update(fields)
-    .eq('id', campaignId).eq('business_user_id', business.id).eq('status', 'draft')
+    .eq('id', campaignId).eq('business_user_id', business.id).eq('status', 'draft').eq('updated_at', saved.updated_at)
     .select(campaigns.CAMPAIGN_COLUMNS).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!locked) throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note was already sent.');
+  if (!locked) throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note changed while it was being checked. Please send it again.');
 
   // Two notes sent at the same moment could both have passed the check above: the later one goes back to a draft.
   if (await reach.noteSendsInWindow(business.id, now) > C.NOTE_SENDS_PER_WINDOW) {

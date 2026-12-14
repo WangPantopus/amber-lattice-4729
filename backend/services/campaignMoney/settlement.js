@@ -216,6 +216,8 @@ async function untouchedRefundTerms(campaign, cents, reason, at) {
 }
 
 const MAX_REFUND_RETRIES = 2;
+const refundExhaustedAlerted = new Map();
+const REFUND_ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 /**
  * The Stripe refund of the unspent budget (deterministic idempotency key), less the refund-floor fee if one applies.
@@ -256,15 +258,20 @@ async function refundUnspent(campaign, cents, reason) {
       if (attempt < MAX_REFUND_RETRIES) {
         refund = await createRefund(attempt + 1, refund.id);
       } else {
-        // eslint-disable-next-line global-require
-        const { sendAlert, SEVERITY } = require('../alertingService');
-        sendAlert({
-          severity: SEVERITY.CRITICAL,
-          title: 'Campaign unspent budget refund failed repeatedly',
-          message: `Campaign ${campaign.id} unspent refund ${refund.id} ended as ${refund.status} after ${attempt + 1} attempts.`,
-          metadata: { campaignId: campaign.id, refundId: refund.id, status: refund.status, cents },
-          dedup_key: `campaign-refund-failed:${campaign.id}`,
-        }).catch(() => {});
+        const lastAlertAt = refundExhaustedAlerted.get(campaign.id) || 0;
+        if (Date.now() - lastAlertAt >= REFUND_ALERT_COOLDOWN_MS) {
+          refundExhaustedAlerted.set(campaign.id, Date.now());
+          if (refundExhaustedAlerted.size > 500) refundExhaustedAlerted.delete(refundExhaustedAlerted.keys().next().value);
+          // eslint-disable-next-line global-require
+          const { sendAlert, SEVERITY } = require('../alertingService');
+          await sendAlert({
+            severity: SEVERITY.CRITICAL,
+            title: 'Campaign unspent budget refund failed repeatedly',
+            message: `Campaign ${campaign.id} unspent refund ${refund.id} ended as ${refund.status} after ${attempt + 1} attempts.`,
+            metadata: { campaignId: campaign.id, refundId: refund.id, status: refund.status, cents },
+            dedup_key: `campaign-refund-failed:${campaign.id}`,
+          }).catch(() => {});
+        }
         return { refund, done: false, fee: terms.fee_cents, reason };
       }
     }
@@ -324,8 +331,10 @@ async function settleCampaign(campaign, { finalStatus = null, reason = null, rea
     logger.info('campaignMoney.settle_waits_for_rewards', { campaignId: campaign.id, pending: stillPending });
     return campaign;
   }
-  await settleReservedReads(campaign);
+  // Run unspentCents (which acquires FOR UPDATE on AdCampaign and stamps settled_at) BEFORE settleReservedReads so no
+  // in-flight read holding FOR KEY SHARE can commit a new read_reserved after settleReservedReads has finished.
   const cents = await unspentCents(campaign);
+  await settleReservedReads(campaign);
   // Reloaded: the RPC stamped settled_at, which anchors the refund-floor decision.
   const closing = (await shared.loadCampaign(campaign.id)) || campaign;
   const { refund, done, fee, reason: refundReason } = await refundUnspent(closing, cents, effectiveReason);
@@ -484,17 +493,20 @@ async function stripeDisputeCreated(dispute, connectedAccount) {
   });
   const moved = await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
   logger.warn('campaignMoney.disputed', { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount, status: campaign.status });
-  if (!moved && !['disputed'].includes(campaign.status)) {
-    // Already completed/cancelled when the bank disputed the charge: flag ops immediately.
-    // eslint-disable-next-line global-require
-    const { sendAlert, SEVERITY } = require('../alertingService');
-    sendAlert({
-      severity: SEVERITY.CRITICAL,
-      title: 'Post-settlement campaign chargeback received',
-      message: `Dispute ${dispute.id} (${shared.money(dispute.amount)}) opened on ${campaign.status} campaign ${campaign.id}.`,
-      metadata: { campaignId: campaign.id, disputeId: dispute.id, previousStatus: campaign.status, cents: dispute.amount },
-      dedup_key: `campaign-post-settlement-dispute:${dispute.id}`,
-    }).catch(() => {});
+  if (!moved) {
+    // Reload to distinguish a concurrent duplicate dispute webhook (already 'disputed') from a genuine post-settlement chargeback.
+    const current = await shared.loadCampaign(campaign.id);
+    if (current && current.status !== 'disputed') {
+      // eslint-disable-next-line global-require
+      const { sendAlert, SEVERITY } = require('../alertingService');
+      await sendAlert({
+        severity: SEVERITY.CRITICAL,
+        title: 'Post-settlement campaign chargeback received',
+        message: `Dispute ${dispute.id} (${shared.money(dispute.amount)}) opened on ${current.status} campaign ${campaign.id}.`,
+        metadata: { campaignId: campaign.id, disputeId: dispute.id, previousStatus: current.status, cents: dispute.amount },
+        dedup_key: `campaign-post-settlement-dispute:${dispute.id}`,
+      }).catch(() => {});
+    }
   }
   return true;
 }
@@ -516,6 +528,8 @@ async function stripeDisputeClosed(dispute, connectedAccount) {
     const back = !before || ended || !shared.HOLDING.includes(before) ? 'settling' : before;
     await shared.moveCampaign(campaign.id, 'disputed', back);
   } else if (dispute.status === 'lost') {
+    // Guard against out-of-order webhooks where dispute.closed arrives before dispute.created moved the campaign out of HOLDING.
+    await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
     // eslint-disable-next-line global-require
     await require('./earn').rejectPendingForCampaign(campaign.id, 'campaign_disputed');
     must(await supabaseAdmin.from('CampaignBudgetShard')
@@ -526,7 +540,7 @@ async function stripeDisputeClosed(dispute, connectedAccount) {
     }));
     // eslint-disable-next-line global-require
     const { sendAlert, SEVERITY } = require('../alertingService');
-    sendAlert({
+    await sendAlert({
       severity: SEVERITY.WARNING,
       title: 'Campaign funding dispute lost',
       message: `Dispute ${dispute.id} (${shared.money(dispute.amount)}) lost for campaign ${campaign.id}; remaining shards zeroed and pending rewards rejected.`,

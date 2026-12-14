@@ -108,28 +108,26 @@ async function ownCustomerIds(businessUserId) {
   const ids = [...new Set([...(customers.data || []), ...(followers.data || [])].map((r) => r.user_id))]
     .filter((id) => id && id !== businessUserId).slice(0, C.NOTE_MAX_RECIPIENTS);
   if (ids.length === 0) return [];
-  // Chunk MailPreferences lookups so >220 UUIDs never exceed PostgREST/Nginx GET URI limits (HTTP 414).
+  // Chunk MailPreferences and bidirectional UserBlock lookups so >220 UUIDs never hit HTTP 414 and blocks never hit the 1,000-row PostgREST cap.
   const out = new Set();
   const PREFS_CHUNK = 100;
   for (let i = 0; i < ids.length; i += PREFS_CHUNK) {
     const chunk = ids.slice(i, i + PREFS_CHUNK);
-    const { data: prefs, error } = await supabaseAdmin.from('MailPreferences')
-      .select('user_id, receive_ads, blocked_senders').in('user_id', chunk);
-    if (error) throw new Error(error.message);
-    for (const row of prefs || []) {
+    const [prefsRes, bizBlockedRes, userBlockedRes] = await Promise.all([
+      supabaseAdmin.from('MailPreferences').select('user_id, receive_ads, blocked_senders').in('user_id', chunk),
+      supabaseAdmin.from('UserBlock').select('blocked_user_id').eq('blocker_user_id', businessUserId).in('blocked_user_id', chunk),
+      supabaseAdmin.from('UserBlock').select('blocker_user_id').eq('blocked_user_id', businessUserId).in('blocker_user_id', chunk),
+    ]);
+    if (prefsRes.error) throw new Error(prefsRes.error.message);
+    if (bizBlockedRes.error) throw new Error(bizBlockedRes.error.message);
+    if (userBlockedRes.error) throw new Error(userBlockedRes.error.message);
+    for (const row of prefsRes.data || []) {
       if (row.receive_ads === false || (row.blocked_senders || []).map(String).includes(String(businessUserId))) {
         out.add(row.user_id);
       }
     }
-  }
-  // Honor UserBlock in both directions (user blocked business or business blocked user).
-  const { data: blocks, error: blockError } = await supabaseAdmin.from('UserBlock')
-    .select('blocker_user_id, blocked_user_id')
-    .or(`blocker_user_id.eq.${businessUserId},blocked_user_id.eq.${businessUserId}`);
-  if (blockError) throw new Error(blockError.message);
-  for (const b of blocks || []) {
-    if (String(b.blocker_user_id) === String(businessUserId)) out.add(b.blocked_user_id);
-    if (String(b.blocked_user_id) === String(businessUserId)) out.add(b.blocker_user_id);
+    for (const b of bizBlockedRes.data || []) out.add(b.blocked_user_id);
+    for (const b of userBlockedRes.data || []) out.add(b.blocker_user_id);
   }
   return ids.filter((id) => !out.has(id));
 }

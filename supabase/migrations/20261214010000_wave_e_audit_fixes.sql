@@ -102,9 +102,17 @@ BEGIN
     OR EXISTS (SELECT FROM public."User" u WHERE u.id = p_user_id AND u.earn_suspended_until > v_now) THEN
     v_reason := 'USER_SUSPENDED';
   ELSE
-    -- Mark the campaign for the metrics rollup before any shard is locked (the lock order above). The row is
-    -- written only when the mark is not already set, so a morning of reads touches it about once a minute.
-    UPDATE public."AdCampaign" SET metrics_dirty = true WHERE id = c.id AND metrics_dirty = false;
+    -- Mark the campaign for the metrics rollup before any shard is locked (the lock order above). SKIP LOCKED avoids
+    -- a 3-way deadlock when two readers hold FOR KEY SHARE while settlement waits for FOR UPDATE on AdCampaign
+    -- (whichever transaction already holds a write lock on AdCampaign also sets metrics_dirty or settles it).
+    IF NOT c.metrics_dirty THEN
+      UPDATE public."AdCampaign" SET metrics_dirty = true
+      WHERE id = (
+        SELECT id FROM public."AdCampaign"
+        WHERE id = c.id AND metrics_dirty = false
+        FOR NO KEY UPDATE SKIP LOCKED
+      );
+    END IF;
 
     -- The home's own shard first.
     UPDATE public."CampaignBudgetShard" b
@@ -287,6 +295,9 @@ CREATE OR REPLACE FUNCTION public.block_home_mail_business(
   p_home_id uuid, p_actor_user_id uuid, p_business_user_id uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 BEGIN
+  IF p_home_id IS NULL OR p_business_user_id IS NULL THEN
+    RETURN;
+  END IF;
   INSERT INTO public."HomeMailPreferences" (home_id, blocked_business_ids, updated_by, updated_at)
   VALUES (p_home_id, ARRAY[p_business_user_id], p_actor_user_id, now())
   ON CONFLICT (home_id) DO UPDATE
@@ -303,6 +314,9 @@ CREATE OR REPLACE FUNCTION public.block_personal_mail_sender(
   p_user_id uuid, p_sender_id text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 BEGIN
+  IF p_user_id IS NULL OR p_sender_id IS NULL OR p_sender_id = '' THEN
+    RETURN;
+  END IF;
   INSERT INTO public."MailPreferences" (user_id, blocked_senders, updated_at)
   VALUES (p_user_id, ARRAY[p_sender_id], now())
   ON CONFLICT (user_id) DO UPDATE
