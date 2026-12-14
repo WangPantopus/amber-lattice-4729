@@ -11,17 +11,30 @@ const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const logger = require('../../utils/logger');
 
-// Past this many, a search isn't queued: it would only run out of time waiting.
+// Past this many live waiting jobs, a search isn't queued: it would only run out of time waiting.
 const MOST_WAITING = 8;
+// Extra grace past a running job's caller timeout before terminating the stuck read-only worker thread so one
+// pathological FTS5 query cannot starve subsequent searches on this pod.
+const WORKER_KILL_GRACE_MS = 1000;
 
 let worker = null;
 let running = null;
+let killTimer = null;
 const queue = [];
+
+function clearKillTimer() {
+  if (killTimer) {
+    clearTimeout(killTimer);
+    killTimer = null;
+  }
+}
 
 function finish(job, ids) {
   if (job.done) return;
   job.done = true;
   clearTimeout(job.timer);
+  const idx = queue.indexOf(job);
+  if (idx !== -1) queue.splice(idx, 1);
   job.resolve(ids);
 }
 
@@ -29,6 +42,7 @@ function finish(job, ids) {
 function lost(thread, error) {
   if (worker !== thread) return;
   worker = null;
+  clearKillTimer();
   logger.warn('business_catalog.word_search_stopped', { error: error?.message || null });
   const job = running;
   running = null;
@@ -40,6 +54,7 @@ function start() {
   const thread = new Worker(path.join(__dirname, 'wordSearchWorker.js'));
   thread.on('message', ({ ids, error }) => {
     if (worker !== thread) return;
+    clearKillTimer();
     if (error) logger.warn('business_catalog.word_search_failed', { error });
     const job = running;
     running = null;
@@ -76,9 +91,24 @@ function rowIds({ file, files, match, limit, until }) {
   return new Promise((resolve) => {
     const job = { ask: { file, files, match, limit }, resolve, done: false };
     job.timer = setTimeout(() => {
-      logger.warn('business_catalog.word_search_slow', { waiting: queue.length });
+      const wasRunning = running === job;
+      logger.warn('business_catalog.word_search_slow', { waiting: queue.length, running: wasRunning });
       finish(job, null);
+      // If this timed-out job is still hogging the single read-only worker thread, schedule a hard termination so it
+      // cannot hold the lane indefinitely and starve healthy searches.
+      if (wasRunning && worker && !killTimer) {
+        const stuckThread = worker;
+        killTimer = setTimeout(() => {
+          killTimer = null;
+          if (worker === stuckThread && running === job) {
+            logger.warn('business_catalog.word_search_terminated', { waiting: queue.length });
+            stuckThread.terminate().catch(() => {});
+          }
+        }, WORKER_KILL_GRACE_MS);
+        if (typeof killTimer.unref === 'function') killTimer.unref();
+      }
     }, left);
+    if (typeof job.timer.unref === 'function') job.timer.unref();
     queue.push(job);
     next();
   });

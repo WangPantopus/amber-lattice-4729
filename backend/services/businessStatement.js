@@ -140,6 +140,16 @@ async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
     p_business_user_id: businessId, p_statuses: CAPTURED, p_from: from, p_to: to, p_prev_from: prevFrom, p_prev_to: prevTo,
   });
   if (error) throw new Error(`Failed to read the sales: ${error.message}`);
+  const summary = data?.summary ? {
+    gross: Number(data.summary.gross_cents) || 0,
+    refunded: Number(data.summary.refunded_cents) || 0,
+    fees: Number(data.summary.fees_cents) || 0,
+    net: Number(data.summary.net_cents) || 0,
+    tips: Number(data.summary.tips_cents) || 0,
+    count: Number(data.summary.paid_transactions) || 0,
+    pantopus: Number(data.summary.pantopus_cents) || 0,
+    own: Number(data.summary.own_cents) || 0,
+  } : null;
   const current = (data?.rows || []).map((row) => {
     const p = { metadata: {} };
     LINE_FIELDS.forEach((field, i) => { p[field] = row[i]; });
@@ -149,7 +159,7 @@ async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
     });
     return p;
   });
-  return { current, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
+  return { current, summary, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
 }
 
 /**

@@ -830,17 +830,34 @@ async function cancelVisit(quote, actorId) {
 /**
  * The payments of a job whose visit was unscheduled wait (payout_after 'infinity') until a new visit is booked (then 48
  * hours after it: schedulingPaymentsService.movePayout), the customer pays the final bill (then 48 hours after that:
- * onInvoicePaid), or the job is called off (then it is refunded). Never throws.
+ * onInvoicePaid), or the job is called off (then it is refunded).
+ * Returns { ok, previous } so unscheduleVisit can fail closed if the hold fails and roll back if cancelBooking throws.
  */
 async function holdPayouts(quoteId) {
   try {
     const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
-    if (!ids.length) return;
-    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).in('id', ids).is('transfer_completed_at', null)
+    if (!ids.length) return { ok: true, previous: [] };
+    const { data: before, error: readErr } = await supabaseAdmin.from('Payment')
+      .select('id, payout_after').in('id', ids).is('transfer_completed_at', null);
+    if (readErr) throw readErr;
+    const toHold = (before || []).filter((p) => p.payout_after !== 'infinity');
+    if (!toHold.length) return { ok: true, previous: [] };
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' })
+      .in('id', toHold.map((p) => p.id)).is('transfer_completed_at', null)
       .or('payout_after.is.null,payout_after.neq.infinity');
     if (error) throw error;
+    return { ok: true, previous: toHold };
   } catch (err) {
     logger.error('quotes.payout_not_held', { quoteId, error: err.message });
+    return { ok: false, previous: [] };
+  }
+}
+
+async function restorePayouts(previous) {
+  for (const row of previous || []) {
+    await supabaseAdmin.from('Payment').update({ payout_after: row.payout_after })
+      .eq('id', row.id).eq('payout_after', 'infinity').is('transfer_completed_at', null)
+      .catch(() => {});
   }
 }
 
@@ -857,15 +874,21 @@ async function unscheduleVisit({ row, booking, actorId, reason }) {
   const held = row.quote.status === 'accepted' ? quoteCards.heldCents(row) : 0;
   const clock = held > 0 ? await startClock(row.quote.id) : null;
   if (held > 0 && !clock) throw fail(503, 'UNAVAILABLE', "We couldn't unschedule this visit. Please try again.");
+  // Hold payouts BEFORE cancelling the visit so a DB failure cannot leave a visit unscheduled with payouts releasing.
+  const payoutHold = await holdPayouts(row.quote.id);
+  if (!payoutHold.ok) {
+    if (clock) await stopClock(row.quote.id);
+    throw fail(503, 'UNAVAILABLE', "We couldn't unschedule this visit. Please try again.");
+  }
   let cancelled;
   try {
     cancelled = await bookings().cancelBooking(booking.id, actorId, reason, 'host', { quiet: true });
   } catch (err) {
     if (clock) await stopClock(row.quote.id);
+    await restorePayouts(payoutHold.previous);
     throw err;
   }
   if (cancelled.status !== 'cancelled' || !same(cancelled.cancelled_by, actorId)) return cancelled; // someone else's cancel, told by them
-  await holdPayouts(row.quote.id);
   const businessName = await invoicePayments.businessNameOf(row.quote.business_user_id);
   await Promise.all([
     require('../scheduling/bookingNotifyService').notifyBookingEvent({
@@ -1310,15 +1333,28 @@ async function onInvoicePaid(invoice) {
 }
 
 /**
- * One of a quote's invoices was refunded in full. A job that was done because it was paid, with no payment left and its
- * visit still ahead, is an accepted job again: its visit can be cancelled, and the job called off or billed again. One
- * whose visit has passed stays done. Never throws.
+ * One of a quote's invoices was refunded in full. A job that was done because it was paid, with no payment left and
+ * either its visit still ahead OR its visit already unscheduled (cancelled), is an accepted job again: its visit can
+ * be cancelled/rebooked, and the job called off or billed again. One whose completed/confirmed visit has passed stays
+ * done. Never throws.
  */
 async function onInvoiceRefunded(quoteId) {
   try {
     const { data: paid, error } = await supabaseAdmin.from('BusinessInvoice').select('id').eq('quote_id', quoteId).eq('status', 'paid').limit(1);
     if (error) throw error;
-    if (paid.length || !(await jobEndsAt(quoteId))) return;
+    if (paid.length) return;
+    let reopen = Boolean(await jobEndsAt(quoteId));
+    if (!reopen) {
+      // A paid-in-full job whose visit was unscheduled first has a cancelled Booking (so jobEndsAt returns null);
+      // once all its payments are refunded, reopen it to 'accepted' so it isn't trapped in 'done'.
+      const quote = await readQuote(quoteId);
+      if (quote?.status === 'done' && quote.booking_id) {
+        const { data: visit, error: visitErr } = await supabaseAdmin.from('Booking').select('status').eq('id', quote.booking_id).maybeSingle();
+        if (visitErr) throw visitErr;
+        if (visit?.status === 'cancelled') reopen = true;
+      }
+    }
+    if (!reopen) return;
     const { error: saveError } = await supabaseAdmin.from('BusinessQuote')
       .update({ status: 'accepted', closed_at: null, updated_at: new Date().toISOString() }).eq('id', quoteId).eq('status', 'done');
     if (saveError) throw saveError;

@@ -21,7 +21,6 @@
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { monitorEventLoopDelay } = require('node:perf_hooks');
 const { rpc, timingStore } = require('./db');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
@@ -278,24 +277,18 @@ async function accessOf(businessId, userId) {
 }
 
 /** GET /:businessId/insights (v2). */
-// How long this process's event loop was held up while a request was answered (the worst wait, in ms): with the
-// process's CPU time, it tells time spent waiting for a core from time spent on queries.
-const loopDelay = monitorEventLoopDelay({ resolution: 5 });
-loopDelay.enable();
-
 async function respond(req, res) {
   const started = performance.now();
-  const cpuStarted = process.cpuUsage();
-  loopDelay.reset();
   const marks = {};
   // One spelling of the id everywhere (the cache key, every read): metadata->>business_user_id compares text.
   const businessId = String(req.params.businessId).toLowerCase();
-  // The time zone is read beside the access check (it reveals nothing and is needed only once access is granted).
-  const zone = UUID.test(businessId) ? withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId) : null;
   const access = await accessOf(businessId, req.user.id);
   marks.access = performance.now() - started;
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
   if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
+  // Only read and cache the business's timezone AFTER authorization succeeds so unauthenticated/403 requests cannot
+  // pollute the timezones LRU cache or probe arbitrary business UUIDs.
+  const zone = UUID.test(businessId) ? withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId) : null;
   const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '30d';
   const fresh = req.query.refresh === '1';
   const key = `${businessId}:${period}:${access.finance ? 'f' : 'o'}`;
@@ -315,13 +308,13 @@ async function respond(req, res) {
   res.set('Cache-Control', 'private, no-store');
   // hit, stale (served past its minute while a fresh one is computed; generated_at says when it was) or miss.
   res.set('X-Insights-Cache', stale ? 'stale' : cached ? 'hit' : 'miss');
-  // This handler's own time (access check, cache or sections), apart from sign-in and the rest of the request; on a
-  // computed answer, each section's too.
-  const cpu = process.cpuUsage(cpuStarted);
-  const parts = [`insights;dur=${(performance.now() - started).toFixed(1)}`, `access;dur=${marks.access.toFixed(1)}`,
-    `cpu;dur=${((cpu.user + cpu.system) / 1000).toFixed(1)}`, `loop;dur=${(loopDelay.max / 1e6).toFixed(1)}`];
-  if (!cached) for (const [name, ms] of Object.entries(value.timings || {})) parts.push(`${name};dur=${ms.toFixed(1)}`);
-  res.set('Server-Timing', parts.join(', '));
+  // Detailed per-section Server-Timing is non-production only so internal RPC/section names and process metrics are
+  // never leaked to clients in production.
+  if (process.env.NODE_ENV !== 'production') {
+    const parts = [`insights;dur=${(performance.now() - started).toFixed(1)}`, `access;dur=${marks.access.toFixed(1)}`];
+    if (!cached) for (const [name, ms] of Object.entries(value.timings || {})) parts.push(`${name};dur=${ms.toFixed(1)}`);
+    res.set('Server-Timing', parts.join(', '));
+  }
   return res.json({
     period,
     days: w.days,

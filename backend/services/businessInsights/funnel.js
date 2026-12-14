@@ -136,4 +136,4 @@ function _resetForTests() {
   countable.clear();
 }
 
-module.exports = { viewsSection, funnelSection, recordPublicEvent, seenRecently, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };
+module.exports = { viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };

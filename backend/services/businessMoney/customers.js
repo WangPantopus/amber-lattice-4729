@@ -269,7 +269,25 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
 
 /** The chips' numbers and the team's tags in use (most used first, up to 20), over every visible customer. */
 async function customerSummary(businessId, blocked) {
-  // Every customer, however many (read in ranges: the database's API answers at most 1,000 rows at a time).
+  const since = monthStart();
+  // Prefer single-round-trip SQL aggregation so paginated customer pages do not stream every BusinessCustomer row.
+  const { data: agg, error: rpcError } = await supabaseAdmin.rpc('business_customer_summary', {
+    p_business_user_id: businessId,
+    p_since: since,
+  });
+  if (!rpcError && agg?.counts) {
+    return {
+      counts: {
+        all: Number(agg.counts.all) || 0,
+        new: Number(agg.counts.new) || 0,
+        pantopus: Number(agg.counts.pantopus) || 0,
+        own: Number(agg.counts.own) || 0,
+        repeat: Number(agg.counts.repeat) || 0,
+      },
+      tagsUsed: Array.isArray(agg.tags_used) ? agg.tags_used.filter(Boolean) : [],
+    };
+  }
+  // Fallback if the RPC is unavailable before migration rollout or in mocked unit tests.
   let data;
   try {
     data = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer')
@@ -279,7 +297,6 @@ async function customerSummary(businessId, blocked) {
     throw new Error(`Failed to count customers: ${err.message}`);
   }
   const rows = data.filter((r) => !blocked.has(String(r.user_id)));
-  const since = monthStart();
   const tagUse = new Map();
   for (const r of rows) {
     for (const t of r.tags || []) {

@@ -60,18 +60,25 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
   const want = pageNo * size;
 
   // Read the box whole when its cells are small enough (an index-only count first); otherwise, or when it holds more
-  // than can be read in time, the nearest part of it, growing from the centre until the page is full.
+  // than can be read in time, the nearest part of it, growing from the centre until the page is full. Yield between
+  // slices and cap total scanned rows so dense searches never block the event loop.
   let read = catalog.roughCount(handle, view) <= ROUGH_MOST
-    ? catalog.listRows(handle, view, { stems, groups, most: READ_MOST, withHours: openNow })
+    ? await catalog.listRowsAsync(handle, view, { stems, groups, most: READ_MOST, withHours: openNow })
     : { rows: [], more: true };
   const complete = !read.more;
   let radius = Infinity;
   if (!complete) {
     let best = null;
+    let totalScanned = read.rows.length;
+    const MAX_TOTAL_SCANNED = 30000;
     for (let half = 400; half < 200000; half *= 2) {
       const box = boxAround(center, half, view);
       if (!box) break;
-      const next = catalog.listRows(handle, box, { stems, groups, most: READ_MOST, withHours: openNow });
+      if (catalog.roughCount(handle, box) > ROUGH_MOST) break;
+      const remaining = Math.min(READ_MOST, MAX_TOTAL_SCANNED - totalScanned);
+      if (remaining <= 0) break;
+      const next = await catalog.listRowsAsync(handle, box, { stems, groups, most: remaining, withHours: openNow });
+      totalScanned += next.rows.length;
       if (next.more) break; // denser than can be read in time: keep the last whole read
       best = { read: next, half };
       const inside = next.rows.filter((r) => metres(center.lat, center.lng, r.row.lat, r.row.lng) <= half);

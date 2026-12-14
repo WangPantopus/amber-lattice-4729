@@ -983,6 +983,111 @@ function countsInView(handle, view, precision, { groups: wanted = null } = {}) {
   return out;
 }
 
+const yieldLoop = () => new Promise((resolve) => setImmediate(resolve));
+const SLICE_MS = 12;
+const SLICE_CHECK_EVERY = 250;
+
+/**
+ * Non-blocking version of rowsInView that yields to the event loop between time slices so large map views never
+ * starve concurrent requests (auth, payments, webhooks).
+ */
+async function rowsInViewAsync(handle, view, { groups: wanted = null, most = Infinity, withHours = false } = {}) {
+  const cells = cellsCovering(view, coveringPrecision(view));
+  const hasGroup = extrasOf(handle).group;
+  const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
+  const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)} FROM places
+    WHERE ${IN_CELL} AND ${pinnable(handle)}
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
+  const args = [view.south, view.north, view.west, view.east, ...(hasGroup && wanted ? wanted : [])];
+  const out = [];
+  let more = false;
+  let sliceStart = performance.now();
+  let seen = 0;
+  for (const cell of cells) {
+    for (const row of statement.iterate(cell, `${cell}~`, ...args)) {
+      seen += 1;
+      const group = groupOfRow(handle, row);
+      if (group && (!wanted || wanted.includes(group))) {
+        if (out.length >= most) { more = true; break; }
+        out.push({ row, group });
+      }
+      if (seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+        await yieldLoop();
+        sliceStart = performance.now();
+      }
+    }
+    if (more) break;
+    if (performance.now() - sliceStart >= SLICE_MS) {
+      await yieldLoop();
+      sliceStart = performance.now();
+    }
+  }
+  return { rows: out, more };
+}
+
+/**
+ * Non-blocking version of listRows that yields to the event loop between time slices.
+ */
+async function listRowsAsync(handle, view, { stems = [], groups: wanted = null, most = Infinity, withHours = false } = {}) {
+  const cells = cellsCovering(view, coveringPrecision(view));
+  const hasGroup = extrasOf(handle).group;
+  const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
+  const stemSql = stems.map(() => ' AND instr(name_fold, ?) > 0').join('');
+  const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
+    WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
+  const args = [view.south, view.north, view.west, view.east, ...stems.map((s) => ` ${s}`), ...(hasGroup && wanted ? wanted : [])];
+  const out = [];
+  let more = false;
+  let sliceStart = performance.now();
+  let seen = 0;
+  for (const cell of cells) {
+    for (const row of statement.iterate(cell, `${cell}~`, ...args)) {
+      seen += 1;
+      const group = groupOfRow(handle, row);
+      if (group && (!wanted || wanted.includes(group))) {
+        if (out.length >= most) { more = true; break; }
+        out.push({ row, group });
+      }
+      if (seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+        await yieldLoop();
+        sliceStart = performance.now();
+      }
+    }
+    if (more) break;
+    if (performance.now() - sliceStart >= SLICE_MS) {
+      await yieldLoop();
+      sliceStart = performance.now();
+    }
+  }
+  return { rows: out, more };
+}
+
+/**
+ * Non-blocking version of countsByRows that yields during both SQLite scanning and per-row keep/hours filtering.
+ */
+async function countsByRowsAsync(handle, view, precision, { groups: wanted = null, most, keep = null, withHours = false } = {}) {
+  const { rows, more } = await rowsInViewAsync(handle, view, { groups: wanted, most, withHours });
+  if (more) return null;
+  const merged = new Map();
+  let sliceStart = performance.now();
+  for (let i = 0; i < rows.length; i += 1) {
+    const { row } = rows[i];
+    if (keep && !keep(row)) continue;
+    const key = row.geohash6.slice(0, precision);
+    const m = merged.get(key) || { cell: key, n: 0, latSum: 0, lngSum: 0 };
+    m.n += 1;
+    m.latSum += row.lat;
+    m.lngSum += row.lng;
+    merged.set(key, m);
+    if ((i + 1) % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+      await yieldLoop();
+      sliceStart = performance.now();
+    }
+  }
+  return [...merged.values()].map((m) => ({ cell: m.cell, lat: m.latSum / m.n, lng: m.lngSum / m.n, count: m.n }));
+}
+
 /**
  * The count bubbles of a view worked out row by row (a file without `cell_counts`), within `most` rows; null when the
  * view holds more than that.
@@ -1060,7 +1165,7 @@ function rawById(id) {
 module.exports = {
   status, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
-  mapHandle, rowsInView, listRows, countsInView, countsByRows, roughCount, resolveIds, rawById, viewOf, groupOfRow,
+  mapHandle, rowsInView, rowsInViewAsync, listRows, listRowsAsync, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds, rawById, viewOf, groupOfRow,
   cellsCovering, coveringPrecision, pinnable,
   // For the watcher (./watcher.js).
   openFile, openSiblingRegistries, swap, close,

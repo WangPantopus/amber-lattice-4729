@@ -427,9 +427,15 @@ async function manageTokenFor(bookingId, user) {
 
 async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
-  // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon.
+  // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
+  // clamped to the discounted net price so policy_snapshot matches what Stripe actually charges.
   const coupon = offerRedemptionId ? await couponForBooking(eventType, invitee, offerRedemptionId) : null;
-  if (coupon) eventType = { ...eventType, price_cents: coupon.netSaleCents };
+  if (coupon) {
+    const clampedDeposit = eventType.deposit_cents != null
+      ? Math.min(eventType.deposit_cents, coupon.netSaleCents)
+      : eventType.deposit_cents;
+    eventType = { ...eventType, price_cents: coupon.netSaleCents, deposit_cents: clampedDeposit };
+  }
   const duration = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(duration)) {
     throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');

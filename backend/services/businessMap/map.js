@@ -122,7 +122,7 @@ async function listingsForMap({ view, zoom, groups = null, openNow = false, onPa
 
   const rough = z >= PINS_ZOOM ? catalog.roughCount(handle, view) : Infinity;
   if (z >= PINS_ZOOM && rough <= PIN_ROUGH_MOST) {
-    const { rows, more } = catalog.rowsInView(handle, view, { groups, most: READ_MOST, withHours: openNow });
+    const { rows, more } = await catalog.rowsInViewAsync(handle, view, { groups, most: READ_MOST, withHours: openNow });
     if (!more) {
       const kept = [];
       for (const entry of rows) {
@@ -162,19 +162,19 @@ async function listingsForMap({ view, zoom, groups = null, openNow = false, onPa
   const countable = () => z >= COUNT_ZOOM
     && (rough !== Infinity ? rough : catalog.roughCount(handle, view)) <= COUNT_ROUGH_MOST;
   if (openNow) {
-    // Open now can't come from stored counts: worked out row by row, within the budget.
-    cells = countable() && catalog.countsByRows(handle, view, precision, {
+    // Open now can't come from stored counts: worked out row by row, within the budget, yielding between slices.
+    cells = countable() ? await catalog.countsByRowsAsync(handle, view, precision, {
       groups, most: COUNT_MOST, withHours: true,
       keep: (row) => !exclusions.hides(ex, row.pantopus_id) && openNowOf(row).open_now === true,
-    });
+    }) : null;
   } else {
     // The file's stored counts; a file without them: row by row, within the budget.
     const counted = catalog.countsInView(handle, view, precision, { groups });
     cells = counted
       ? subtractHidden(counted)
-      : countable() && catalog.countsByRows(handle, view, precision, {
+      : (countable() ? await catalog.countsByRowsAsync(handle, view, precision, {
         groups, most: COUNT_MOST, keep: (row) => !exclusions.hides(ex, row.pantopus_id),
-      });
+      }) : null);
   }
   if (!cells) return empty('zoom_in', release);
   cells.sort((a, b) => b.count - a.count);
