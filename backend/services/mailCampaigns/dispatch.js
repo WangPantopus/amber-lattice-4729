@@ -82,7 +82,7 @@ function queueDeps() {
   if (!boss) return null;
   const db = boss.getDb();
   return {
-    sql: async (text, values) => (await db.executeSql(text, values)).rows,
+    sql: async (text, values) => (await (db.executeWork || db.executeSql).call(db, text, values)).rows,
     send: (name, data, options) => boss.send(name, data, options),
   };
 }
