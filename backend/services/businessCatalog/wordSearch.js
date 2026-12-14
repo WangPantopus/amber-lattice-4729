@@ -13,13 +13,15 @@ const logger = require('../../utils/logger');
 
 // Past this many live waiting jobs, a search isn't queued: it would only run out of time waiting.
 const MOST_WAITING = 8;
-// Extra grace past a running job's caller timeout before terminating the stuck read-only worker thread so one
-// pathological FTS5 query cannot starve subsequent searches on this pod.
+// Extra grace past a running job's caller timeout before detaching and terminating the stuck read-only worker thread
+// so one pathological FTS5 query cannot starve subsequent searches on this pod.
 const WORKER_KILL_GRACE_MS = 1000;
+const MAX_TERMINATING_WORKERS = 2;
 
 let worker = null;
 let running = null;
 let killTimer = null;
+let terminatingCount = 0;
 const queue = [];
 
 function clearKillTimer() {
@@ -40,6 +42,7 @@ function finish(job, ids) {
 
 /** The thread stopped: its search is answered as not done, and the next one starts another thread. */
 function lost(thread, error) {
+  if (thread._terminating) return;
   if (worker !== thread) return;
   worker = null;
   clearKillTimer();
@@ -52,8 +55,9 @@ function lost(thread, error) {
 
 function start() {
   const thread = new Worker(path.join(__dirname, 'wordSearchWorker.js'));
+  thread._terminating = false;
   thread.on('message', ({ ids, error }) => {
-    if (worker !== thread) return;
+    if (thread._terminating || worker !== thread) return;
     clearKillTimer();
     if (error) logger.warn('business_catalog.word_search_failed', { error });
     const job = running;
@@ -70,6 +74,7 @@ function start() {
 
 function next() {
   while (!running && queue.length) {
+    if (!worker && terminatingCount >= MAX_TERMINATING_WORKERS) return;
     const job = queue.shift();
     if (job.done) continue; // ran out of time while it waited
     running = job;
@@ -94,15 +99,25 @@ function rowIds({ file, files, match, limit, until }) {
       const wasRunning = running === job;
       logger.warn('business_catalog.word_search_slow', { waiting: queue.length, running: wasRunning });
       finish(job, null);
-      // If this timed-out job is still hogging the single read-only worker thread, schedule a hard termination so it
-      // cannot hold the lane indefinitely and starve healthy searches.
+      // If this timed-out job is still hogging the single read-only worker thread, detach it synchronously before
+      // terminating so a racing 'message' cannot dispatch the next healthy search onto the dying thread, and spin up
+      // a replacement worker immediately (within MAX_TERMINATING_WORKERS) even if C++ sqlite3_step delays exit.
       if (wasRunning && worker && !killTimer) {
         const stuckThread = worker;
         killTimer = setTimeout(() => {
           killTimer = null;
           if (worker === stuckThread && running === job) {
-            logger.warn('business_catalog.word_search_terminated', { waiting: queue.length });
+            stuckThread._terminating = true;
+            worker = null;
+            running = null;
+            terminatingCount += 1;
+            stuckThread.once('exit', () => {
+              terminatingCount = Math.max(0, terminatingCount - 1);
+              next();
+            });
+            logger.warn('business_catalog.word_search_terminated', { waiting: queue.length, terminating: terminatingCount });
             stuckThread.terminate().catch(() => {});
+            next();
           }
         }, WORKER_KILL_GRACE_MS);
         if (typeof killTimer.unref === 'function') killTimer.unref();

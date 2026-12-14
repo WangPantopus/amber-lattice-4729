@@ -286,14 +286,12 @@ async function respond(req, res) {
   marks.access = performance.now() - started;
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
   if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
-  // Only read and cache the business's timezone AFTER authorization succeeds so unauthenticated/403 requests cannot
-  // pollute the timezones LRU cache or probe arbitrary business UUIDs.
-  const zone = UUID.test(businessId) ? withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId) : null;
   const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '30d';
   const fresh = req.query.refresh === '1';
   const key = `${businessId}:${period}:${access.finance ? 'f' : 'o'}`;
   const [{ value, cached, stale }, capabilities] = await Promise.all([
-    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { zone }), {
+    // Timezone lookup runs inside computePayload on cache misses only (always after authorization succeeds).
+    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance), {
       fresh, minAgeMs: REFRESH_MIN_AGE_MS, ttlOf: (p) => (p.failed.length ? DEGRADED_TTL_MS : CACHE_TTL_MS),
       // A complete payload is served up to 5 minutes past its minute while a fresh one is computed; one with a failed
       // section never is.

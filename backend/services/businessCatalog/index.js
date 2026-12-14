@@ -78,6 +78,8 @@ function openFile(file, { sha256 = null } = {}) {
       sha256,
       schema,
       statements: new Map(),
+      activeReaders: 0,
+      pendingClose: false,
     };
   } catch (err) {
     db.close();
@@ -94,7 +96,21 @@ function openSiblingRegistries(primaryFile) {
 
 function closeHandle(handle) {
   if (!handle) return;
+  if ((handle.activeReaders || 0) > 0) {
+    handle.pendingClose = true;
+    return;
+  }
+  handle.pendingClose = false;
   try { handle.db.close(); } catch (err) { logger.warn('business_catalog.close_failed', { error: err.message }); }
+}
+
+function acquireReader(handle) {
+  handle.activeReaders = (handle.activeReaders || 0) + 1;
+}
+
+function releaseReader(handle) {
+  handle.activeReaders = Math.max(0, (handle.activeReaders || 0) - 1);
+  if (handle.pendingClose && handle.activeReaders === 0) closeHandle(handle);
 }
 
 /**
@@ -995,32 +1011,39 @@ async function rowsInViewAsync(handle, view, { groups: wanted = null, most = Inf
   const cells = cellsCovering(view, coveringPrecision(view));
   const hasGroup = extrasOf(handle).group;
   const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
-  const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)} FROM places
+  const sql = `SELECT ${MAP_COLUMNS(handle)} FROM places
     WHERE ${IN_CELL} AND ${pinnable(handle)}
-      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`;
   const args = [view.south, view.north, view.west, view.east, ...(hasGroup && wanted ? wanted : [])];
   const out = [];
   let more = false;
   let sliceStart = performance.now();
   let seen = 0;
-  for (const cell of cells) {
-    for (const row of statement.iterate(cell, `${cell}~`, ...args)) {
-      seen += 1;
-      const group = groupOfRow(handle, row);
-      if (group && (!wanted || wanted.includes(group))) {
-        if (out.length >= most) { more = true; break; }
-        out.push({ row, group });
+  acquireReader(handle);
+  try {
+    // Per-call StatementSync: sharing a cached StatementSync across async yields invalidates concurrent iterators (ERR_INVALID_STATE).
+    const statement = handle.db.prepare(sql);
+    for (const cell of cells) {
+      for (const row of statement.iterate(cell, `${cell}~`, ...args)) {
+        seen += 1;
+        const group = groupOfRow(handle, row);
+        if (group && (!wanted || wanted.includes(group))) {
+          if (out.length >= most) { more = true; break; }
+          out.push({ row, group });
+        }
+        if (seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+          await yieldLoop();
+          sliceStart = performance.now();
+        }
       }
-      if (seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+      if (more) break;
+      if (performance.now() - sliceStart >= SLICE_MS) {
         await yieldLoop();
         sliceStart = performance.now();
       }
     }
-    if (more) break;
-    if (performance.now() - sliceStart >= SLICE_MS) {
-      await yieldLoop();
-      sliceStart = performance.now();
-    }
+  } finally {
+    releaseReader(handle);
   }
   return { rows: out, more };
 }
@@ -1033,32 +1056,39 @@ async function listRowsAsync(handle, view, { stems = [], groups: wanted = null, 
   const hasGroup = extrasOf(handle).group;
   const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
   const stemSql = stems.map(() => ' AND instr(name_fold, ?) > 0').join('');
-  const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
+  const sql = `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
     WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}
-      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`;
   const args = [view.south, view.north, view.west, view.east, ...stems.map((s) => ` ${s}`), ...(hasGroup && wanted ? wanted : [])];
   const out = [];
   let more = false;
   let sliceStart = performance.now();
   let seen = 0;
-  for (const cell of cells) {
-    for (const row of statement.iterate(cell, `${cell}~`, ...args)) {
-      seen += 1;
-      const group = groupOfRow(handle, row);
-      if (group && (!wanted || wanted.includes(group))) {
-        if (out.length >= most) { more = true; break; }
-        out.push({ row, group });
+  acquireReader(handle);
+  try {
+    // Per-call StatementSync: sharing a cached StatementSync across async yields invalidates concurrent iterators (ERR_INVALID_STATE).
+    const statement = handle.db.prepare(sql);
+    for (const cell of cells) {
+      for (const row of statement.iterate(cell, `${cell}~`, ...args)) {
+        seen += 1;
+        const group = groupOfRow(handle, row);
+        if (group && (!wanted || wanted.includes(group))) {
+          if (out.length >= most) { more = true; break; }
+          out.push({ row, group });
+        }
+        if (seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+          await yieldLoop();
+          sliceStart = performance.now();
+        }
       }
-      if (seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+      if (more) break;
+      if (performance.now() - sliceStart >= SLICE_MS) {
         await yieldLoop();
         sliceStart = performance.now();
       }
     }
-    if (more) break;
-    if (performance.now() - sliceStart >= SLICE_MS) {
-      await yieldLoop();
-      sliceStart = performance.now();
-    }
+  } finally {
+    releaseReader(handle);
   }
   return { rows: out, more };
 }
@@ -1072,6 +1102,10 @@ async function countsByRowsAsync(handle, view, precision, { groups: wanted = nul
   const merged = new Map();
   let sliceStart = performance.now();
   for (let i = 0; i < rows.length; i += 1) {
+    if (i > 0 && i % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+      await yieldLoop();
+      sliceStart = performance.now();
+    }
     const { row } = rows[i];
     if (keep && !keep(row)) continue;
     const key = row.geohash6.slice(0, precision);
@@ -1080,10 +1114,6 @@ async function countsByRowsAsync(handle, view, precision, { groups: wanted = nul
     m.latSum += row.lat;
     m.lngSum += row.lng;
     merged.set(key, m);
-    if ((i + 1) % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
-      await yieldLoop();
-      sliceStart = performance.now();
-    }
   }
   return [...merged.values()].map((m) => ({ cell: m.cell, lat: m.latSum / m.n, lng: m.lngSum / m.n, count: m.n }));
 }

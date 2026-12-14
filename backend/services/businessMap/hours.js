@@ -72,8 +72,8 @@ function weekSpans(hours) {
 
 const WEEK = 7 * 1440;
 
-/** Total distinct minutes covered across the week after splitting wraps and merging overlapping spans. */
-function mergedCoverage(spans) {
+/** Split week-wrapping spans into [0, WEEK] and merge overlapping/touching intervals. */
+function mergeSpans(spans) {
   const pieces = [];
   for (const s of spans) {
     if (s.to > WEEK) {
@@ -83,24 +83,18 @@ function mergedCoverage(spans) {
     }
   }
   pieces.sort((a, b) => a[0] - b[0]);
-  let total = 0;
-  let curFrom = -1;
-  let curTo = -1;
+  const merged = [];
   for (const [from, to] of pieces) {
-    if (from > curTo) {
-      if (curTo > curFrom) total += curTo - curFrom;
-      curFrom = from;
-      curTo = to;
-    } else if (to > curTo) {
-      curTo = to;
+    if (to <= from) continue;
+    const last = merged[merged.length - 1];
+    if (!last || from > last[1]) {
+      merged.push([from, to]);
+    } else if (to > last[1]) {
+      last[1] = to;
     }
   }
-  if (curTo > curFrom) total += curTo - curFrom;
-  return total;
+  return merged;
 }
-
-/** Is `t` (minutes into the week) inside a span, counting a span that runs past Saturday night into Sunday. */
-const inside = (spans, t) => spans.some((s) => (t >= s.from && t < s.to) || (s.to > WEEK && t + WEEK < s.to));
 
 function clockWords(minutes) {
   const m = ((minutes % 1440) + 1440) % 1440;
@@ -120,27 +114,22 @@ function openState(hours, lat, lng, now = new Date()) {
   if (!zone) return { open_now: null, open_line: null };
   const { day, minutes } = localNow(zone, now);
   const t = day * 1440 + minutes;
+  const merged = mergeSpans(spans);
   // Whole days merged without double-counting overlapping entries: is it truly open around the clock?
-  const covered = mergedCoverage(spans);
+  const covered = merged.reduce((sum, [from, to]) => sum + (to - from), 0);
   if (covered >= WEEK) return { open_now: true, open_line: 'Open 24 hours' };
-  if (inside(spans, t)) {
-    // When it closes: the end of the span holding now, followed through spans that start where it ends.
-    let end = null;
-    for (const s of spans) {
-      if (t >= s.from && t < s.to) end = s.to;
-      else if (s.to > WEEK && t + WEEK < s.to) end = s.to - WEEK;
-    }
-    for (let changed = true; changed;) {
-      changed = false;
-      for (const s of spans) if (s.from === end % WEEK && s.to > end) { end = s.to; changed = true; }
-    }
+  const current = merged.find(([from, to]) => t >= from && t < to);
+  if (current) {
+    let end = current[1];
+    // Wrap seamlessly across Saturday midnight into Sunday morning when touching at 0 / WEEK.
+    if (end === WEEK && merged[0]?.[0] === 0) end = WEEK + merged[0][1];
     if (end - t >= 1440) return { open_now: true, open_line: 'Open 24 hours' };
     return { open_now: true, open_line: `Open · closes ${clockWords(end)}` };
   }
   // When it opens next, within the week.
   let next = null;
-  for (const s of spans) {
-    const from = s.from > t ? s.from : s.from + WEEK;
+  for (const [sFrom] of merged) {
+    const from = sFrom > t ? sFrom : sFrom + WEEK;
     if (next == null || from < next) next = from;
   }
   if (next == null) return { open_now: false, open_line: 'Closed' };

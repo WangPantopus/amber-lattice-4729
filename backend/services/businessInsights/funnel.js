@@ -82,15 +82,16 @@ const recentTaps = new TtlLru({ max: 20_000, ttlMs: DUPLICATE_WINDOW_MS });
 const countable = new TtlLru({ max: 20_000, ttlMs: 60_000 });
 
 async function isCountableBusiness(businessId) {
-  const hit = countable.get(businessId);
+  const key = String(businessId || '').toLowerCase();
+  const hit = countable.get(key);
   if (hit) return hit.value;
   const [{ data: user, error: userError }, { data: profile, error: profileError }] = await Promise.all([
-    supabaseAdmin.from('User').select('id, account_type').eq('id', businessId).maybeSingle(),
-    supabaseAdmin.from('BusinessProfile').select('is_published').eq('business_user_id', businessId).maybeSingle(),
+    supabaseAdmin.from('User').select('id, account_type').eq('id', key).maybeSingle(),
+    supabaseAdmin.from('BusinessProfile').select('is_published').eq('business_user_id', key).maybeSingle(),
   ]);
   if (userError || profileError) throw new Error((userError || profileError).message);
   const ok = Boolean(user && user.account_type === 'business' && profile?.is_published === true);
-  countable.set(businessId, ok);
+  countable.set(key, ok);
   return ok;
 }
 

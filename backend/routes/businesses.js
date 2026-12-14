@@ -4455,8 +4455,8 @@ const BUSINESS_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
  */
 router.post('/:businessId/views', optionalAuth, profileViewLimiter, async (req, res) => {
   try {
-    const { businessId } = req.params;
-    if (!BUSINESS_UUID_RE.test(String(businessId || ''))) {
+    const businessId = String(req.params.businessId || '').toLowerCase();
+    if (!BUSINESS_UUID_RE.test(businessId)) {
       return res.json({ logged: false });
     }
     const userId = req.user?.id || null;
@@ -4509,19 +4509,21 @@ router.post('/:businessId/views', optionalAuth, profileViewLimiter, async (req, 
  */
 async function recordQuoteAsk(businessId, userId, itemId, source = null, action = 'quote.asked', { allowSource = true } = {}) {
   try {
-    if (await require('../services/businessMoney/shared').isBusinessInsider(businessId, userId)) return;
+    const normalizedBusinessId = String(businessId || '').toLowerCase();
+    const normalizedItemId = itemId ? String(itemId).toLowerCase() : '';
+    if (await require('../services/businessMoney/shared').isBusinessInsider(normalizedBusinessId, userId)) return;
     let effectiveSource = allowSource ? source : null;
     if (allowSource) {
       const quotes = require('../services/quotes/quotes');
       if (!quotes.DISCOVERED_SOURCES.has(effectiveSource)) {
-        const discoveredView = await quotes.firstDiscoveryViewSource(businessId, userId);
+        const discoveredView = await quotes.firstDiscoveryViewSource(normalizedBusinessId, userId);
         if (discoveredView) effectiveSource = discoveredView;
       }
     }
     if (action === 'inbox.started' && !effectiveSource) return;
     const funnel = require('../services/businessInsights/funnel');
-    if (funnel.seenRecently(`inbox_audit|${userId}|${businessId}|${action}|${itemId || ''}`)) return;
-    await writeAuditLog(businessId, userId, action, itemId ? 'BusinessCatalogItem' : null, itemId || null,
+    if (funnel.seenRecently(`inbox_audit|${userId}|${normalizedBusinessId}|${action}|${normalizedItemId}`)) return;
+    await writeAuditLog(normalizedBusinessId, userId, action, itemId ? 'BusinessCatalogItem' : null, itemId || null,
       { ...(itemId ? { item_id: itemId } : {}), ...(effectiveSource ? { source: effectiveSource } : {}) });
   } catch (err) {
     logger.warn('Quote ask not recorded', { businessId, error: err.message });
@@ -4536,7 +4538,7 @@ async function recordQuoteAsk(businessId, userId, itemId, source = null, action 
  */
 router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (req, res) => {
   try {
-    const { businessId } = req.params;
+    const businessId = String(req.params.businessId || '').toLowerCase();
     const userId = req.user.id;
     const { subject, catalog_item_id: itemId } = req.body || {};
 

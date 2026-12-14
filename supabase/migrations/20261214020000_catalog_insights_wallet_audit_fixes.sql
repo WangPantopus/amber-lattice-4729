@@ -1,11 +1,13 @@
 -- Backwards compatible: yes. Additive and drop-in upgrades only:
---   * Hardens the 11-parameter service-only wallet_debit overload: validates positive p_amount and non-negative
---     p_min_remaining_balance, acquires FOR UPDATE on Wallet BEFORE checking idempotency_key, and scopes idempotency
---     lookup by user_id.
+--   * Hardens BOTH service-only wallet_debit overloads (10-parameter and 11-parameter): validates positive p_amount
+--     and non-negative p_min_remaining_balance, acquires FOR UPDATE on Wallet BEFORE checking idempotency_key, and
+--     scopes idempotency lookup by user_id.
 --   * Adds a partial expression index on BusinessProfile for (attributes->'catalog_ids'->>'pantopus_id') to remove
---     60-second full table scans in businessMap/exclusions.js and businessClaim/find.js.
---   * Replaces the unbounded json_agg in business_insights_payments with O(1) SQL aggregation matching
---     businessStatement.lineOf cent-for-cent.
+--     60-second full table scans in businessMap/exclusions.js and businessClaim/find.js, plus a covering partial index
+--     on BusinessProfileView for viewer-first discovery attribution cross-checks.
+--   * Adds service_role-only business_insights_payments_summary (O(1) SQL aggregation matching businessStatement.lineOf
+--     cent-for-cent without unbounded json_agg), leaving existing business_insights_payments intact for safe
+--     migration-first rollouts and rollbacks.
 --   * Adds service_role-only business_customer_summary so paginated customer list queries compute filter counts and
 --     top-20 tags in SQL instead of streaming all BusinessCustomer rows into Node memory on every page.
 BEGIN;
@@ -106,6 +108,28 @@ BEGIN
 END;
 $$;
 
+-- Hardened 10-parameter wallet_debit overload (delegates to the hardened 11-parameter overload with 0 hold).
+CREATE OR REPLACE FUNCTION public.wallet_debit(
+  p_user_id uuid,
+  p_amount bigint,
+  p_type character varying,
+  p_description text DEFAULT NULL::text,
+  p_payment_id uuid DEFAULT NULL::uuid,
+  p_gig_id uuid DEFAULT NULL::uuid,
+  p_counterparty_id uuid DEFAULT NULL::uuid,
+  p_stripe_transfer character varying DEFAULT NULL::character varying,
+  p_idempotency_key character varying DEFAULT NULL::character varying,
+  p_metadata jsonb DEFAULT '{}'::jsonb
+) RETURNS public."WalletTransaction"
+LANGUAGE sql SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $$
+  SELECT public.wallet_debit(
+    p_user_id, p_amount, p_type, p_description, p_payment_id, p_gig_id,
+    p_counterparty_id, p_stripe_transfer, p_idempotency_key, p_metadata, 0::bigint
+  );
+$$;
+
 -- ── 2. BusinessProfile catalog pantopus_id expression index & viewer-first attribution index ──
 
 CREATE INDEX IF NOT EXISTS idx_business_profile_catalog_pantopus_id
@@ -116,9 +140,11 @@ CREATE INDEX IF NOT EXISTS idx_bpv_business_viewer_viewed
   ON public."BusinessProfileView" (business_user_id, viewer_user_id, viewed_at) INCLUDE (source)
   WHERE viewer_user_id IS NOT NULL;
 
--- ── 3. SQL-aggregated business_insights_payments (no unbounded json_agg) ────
+-- ── 3. Additive SQL-aggregated business_insights_payments_summary ───────────
+-- Leaves existing business_insights_payments intact so migration-first rollouts and backend rollbacks never see a
+-- missing "rows" key.
 
-CREATE OR REPLACE FUNCTION public.business_insights_payments(
+CREATE OR REPLACE FUNCTION public.business_insights_payments_summary(
   p_business_user_id uuid, p_statuses text[], p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
 RETURNS json LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   WITH paid AS (
@@ -226,14 +252,19 @@ $$;
 
 -- ── Privileges: service_role only ───────────────────────────────────────────
 
+REVOKE ALL ON FUNCTION public.wallet_debit(uuid, bigint, character varying, text, uuid, uuid, uuid, character varying, character varying, jsonb)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wallet_debit(uuid, bigint, character varying, text, uuid, uuid, uuid, character varying, character varying, jsonb)
+  TO service_role;
+
 REVOKE ALL ON FUNCTION public.wallet_debit(uuid, bigint, character varying, text, uuid, uuid, uuid, character varying, character varying, jsonb, bigint)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.wallet_debit(uuid, bigint, character varying, text, uuid, uuid, uuid, character varying, character varying, jsonb, bigint)
   TO service_role;
 
-REVOKE ALL ON FUNCTION public.business_insights_payments(uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz)
+REVOKE ALL ON FUNCTION public.business_insights_payments_summary(uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.business_insights_payments(uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz)
+GRANT EXECUTE ON FUNCTION public.business_insights_payments_summary(uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz)
   TO service_role;
 
 REVOKE ALL ON FUNCTION public.business_customer_summary(uuid, timestamptz)

@@ -684,10 +684,10 @@ const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
  * somewhere else. A quote reads it up to when it was sent (`created_at`), so nothing a customer taps afterwards moves
  * its fee or its way in between the preview, the deposit and the bill.
  */
-async function firstInquirySource(businessUserId, customerUserId, until = null) {
+async function firstInquirySourceRow(businessUserId, customerUserId, until = null) {
   if (!businessUserId || !customerUserId) return null;
   const end = Date.parse(until || '') || Date.now();
-  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata')
+  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata, created_at')
     .eq('business_user_id', businessUserId).eq('actor_user_id', customerUserId)
     .in('action', ['quote.asked', 'inbox.started']).not('metadata->>source', 'is', null)
     .gte('created_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', new Date(end).toISOString())
@@ -696,7 +696,8 @@ async function firstInquirySource(businessUserId, customerUserId, until = null) 
     logger.warn('quotes.inquiry_source_unread', { businessUserId, error: error.message });
     return null;
   }
-  return data?.[0]?.metadata?.source || null;
+  const row = data?.[0];
+  return row?.metadata?.source ? { source: row.metadata.source, createdAt: row.created_at || null } : null;
 }
 
 // The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
@@ -728,13 +729,16 @@ async function firstDiscoveryViewSource(businessUserId, customerUserId, until = 
 
 /**
  * Reconciled first-touch attribution source for a customer/business pair: keeps a discovered inquiry source as-is,
- * otherwise checks whether the customer's earliest recent BusinessProfileView was from a Pantopus discovery surface.
+ * otherwise checks whether the customer's earliest recent BusinessProfileView (at or before the first inquiry, or up
+ * to `until` if there was no `inbox/start`) was from a Pantopus discovery surface. Bounding by `inquiry.createdAt`
+ * ensures a later map view never overrides an earlier `mail_coupon` / `direct_link` / `business_page` first contact.
  */
 async function resolveAttributionSource(businessUserId, customerUserId, until = null) {
-  const inquiry = await firstInquirySource(businessUserId, customerUserId, until);
-  if (DISCOVERED_SOURCES.has(inquiry)) return inquiry;
-  const discoveredView = await firstDiscoveryViewSource(businessUserId, customerUserId, until);
-  return discoveredView || inquiry;
+  const inquiry = await firstInquirySourceRow(businessUserId, customerUserId, until);
+  if (inquiry && DISCOVERED_SOURCES.has(inquiry.source)) return inquiry.source;
+  const viewUpperBound = inquiry?.createdAt || until;
+  const discoveredView = await firstDiscoveryViewSource(businessUserId, customerUserId, viewUpperBound);
+  return discoveredView || inquiry?.source || null;
 }
 
 /** The way in an accepted quote's customer came by: the first conversation or discovery view with a source, or null. */
@@ -868,7 +872,10 @@ async function cancelVisit(quote, actorId) {
  */
 async function holdPayouts(quoteId) {
   try {
-    const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
+    const ids = (await Promise.all([
+      depositPaymentOf(quoteId, { strict: true }),
+      billPaymentOf(quoteId, { strict: true }),
+    ])).filter(Boolean);
     if (!ids.length) return { ok: true, previous: [] };
     const { data: before, error: readErr } = await supabaseAdmin.from('Payment')
       .select('id, payout_after').in('id', ids).is('transfer_completed_at', null);
@@ -888,9 +895,13 @@ async function holdPayouts(quoteId) {
 
 async function restorePayouts(previous) {
   for (const row of previous || []) {
-    await supabaseAdmin.from('Payment').update({ payout_after: row.payout_after })
-      .eq('id', row.id).eq('payout_after', 'infinity').is('transfer_completed_at', null)
-      .catch(() => {});
+    try {
+      const { error } = await supabaseAdmin.from('Payment').update({ payout_after: row.payout_after })
+        .eq('id', row.id).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+      if (error) logger.error('quotes.payout_not_restored', { paymentId: row.id, error: error.message });
+    } catch (err) {
+      logger.error('quotes.payout_not_restored', { paymentId: row.id, error: err.message });
+    }
   }
 }
 
@@ -1221,22 +1232,28 @@ function depositPayoutAfter(quote) {
   return new Date(Date.parse(quote.start_at) + (quote.duration_min || 0) * 60 * 1000 + PAYOUT_AFTER_MS).toISOString();
 }
 
-/** The payment of a quote's paid deposit, whose payout moves when its visit does; null without one. Never throws. */
-async function depositPaymentOf(quoteId) {
+/** The payment of a quote's paid deposit, whose payout moves when its visit does; null without one. Never throws unless strict. */
+async function depositPaymentOf(quoteId, { strict = false } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('quote_id', quoteId).eq('quote_part', 'deposit')
     .eq('status', 'paid').maybeSingle();
-  if (error) logger.error('quotes.deposit_unread', { quoteId, error: error.message });
+  if (error) {
+    logger.error('quotes.deposit_unread', { quoteId, error: error.message });
+    if (strict) throw error;
+  }
   return data?.payment_id || null;
 }
 
 /**
  * The payment of a quote's final bill, paid or being paid, whose payout moves with the visit when it was paid before it;
- * null without one. Never throws.
+ * null without one. Never throws unless strict.
  */
-async function billPaymentOf(quoteId) {
+async function billPaymentOf(quoteId, { strict = false } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('quote_id', quoteId).eq('quote_part', 'balance')
     .neq('status', 'void').not('payment_id', 'is', null).maybeSingle();
-  if (error) logger.error('quotes.bill_unread', { quoteId, error: error.message });
+  if (error) {
+    logger.error('quotes.bill_unread', { quoteId, error: error.message });
+    if (strict) throw error;
+  }
   return data?.payment_id || null;
 }
 

@@ -69,15 +69,17 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
   let radius = Infinity;
   if (!complete) {
     let best = null;
-    let totalScanned = read.rows.length;
+    let totalScanned = 0;
     const MAX_TOTAL_SCANNED = 30000;
+    const filtered = stems.length > 0 || Boolean(groups && groups.length) || openNow;
     for (let half = 400; half < 200000; half *= 2) {
       const box = boxAround(center, half, view);
       if (!box) break;
-      if (catalog.roughCount(handle, box) > ROUGH_MOST) break;
-      const remaining = Math.min(READ_MOST, MAX_TOTAL_SCANNED - totalScanned);
-      if (remaining <= 0) break;
-      const next = await catalog.listRowsAsync(handle, box, { stems, groups, most: remaining, withHours: openNow });
+      // Only bail out on roughCount or total scan budget once we already have a usable ring (best !== null), and never
+      // let unfiltered cell density abort a selective filtered query on the innermost ring.
+      if (best && (!filtered && catalog.roughCount(handle, box) > ROUGH_MOST)) break;
+      if (best && totalScanned >= MAX_TOTAL_SCANNED) break;
+      const next = await catalog.listRowsAsync(handle, box, { stems, groups, most: READ_MOST, withHours: openNow });
       totalScanned += next.rows.length;
       if (next.more) break; // denser than can be read in time: keep the last whole read
       best = { read: next, half };
