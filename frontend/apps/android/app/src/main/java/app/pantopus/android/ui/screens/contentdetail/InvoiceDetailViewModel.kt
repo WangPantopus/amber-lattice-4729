@@ -406,7 +406,8 @@ class InvoiceDetailViewModel
                         prompt = opening.prompt?.takeIf { it.isNotBlank() },
                         paidCustomer = opening.paidCustomer,
                     )
-                answer.myReview != null -> InvoiceReviewState(businessName = current.askerName, reviewed = true)
+                // The card says "verified paying-customer review": only for one that is marked so.
+                answer.myReview?.paidCustomer == true -> InvoiceReviewState(businessName = current.askerName, reviewed = true)
                 else -> null
             }
         }

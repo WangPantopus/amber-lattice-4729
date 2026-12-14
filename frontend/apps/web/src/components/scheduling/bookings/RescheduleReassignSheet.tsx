@@ -158,12 +158,30 @@ export default function RescheduleReassignSheet({
     const hostArg = hostChanged ? host! : undefined;
     try {
       if (selected) {
-        await api.scheduling.rescheduleBooking(
+        const moved = await api.scheduling.rescheduleBooking(
           booking.id,
           { start_at: selected.start, host_user_id: hostArg },
           owner,
         );
-        toast.success("Booking rescheduled.");
+        // A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
+        // had it, so the one picked is asked for by name (as on Android). It has moved either way.
+        let handed = true;
+        if (hostArg && moved.booking?.host_user_id !== hostArg) {
+          try {
+            await api.scheduling.reassignBooking(
+              booking.id,
+              { host_user_id: hostArg },
+              owner,
+            );
+          } catch {
+            handed = false;
+          }
+        }
+        if (handed) toast.success("Booking rescheduled.");
+        else {
+          const name = memberList.find((m) => m.id === hostArg)?.name ?? "them";
+          toast.error(`Moved, but it couldn't go to ${name}.`);
+        }
       } else {
         await api.scheduling.reassignBooking(
           booking.id,

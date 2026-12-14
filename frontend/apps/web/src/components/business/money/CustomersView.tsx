@@ -105,8 +105,9 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
   const lastShort = (list.data?.pages[pagesRead - 1]?.customers.length ?? PAGE) < PAGE;
   const filling = list.hasNextPage && lastShort && rows.length < PAGE && pagesRead < AUTO_PAGES;
   useEffect(() => {
-    if (filling && !list.isFetchingNextPage) void list.fetchNextPage();
-  }, [filling, list.isFetchingNextPage]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A page that failed waits for Load more, never a retry on its own.
+    if (filling && !list.isFetchingNextPage && !list.isFetchNextPageError) void list.fetchNextPage();
+  }, [filling, list.isFetchingNextPage, list.isFetchNextPageError]); // eslint-disable-line react-hooks/exhaustive-deps
   // The server's word on what this member may do here (Wave F), else the workspace's role rule.
   const first = list.data?.pages[0];
   const showMoney = moneyByRole && first?.can_view_finance !== false;

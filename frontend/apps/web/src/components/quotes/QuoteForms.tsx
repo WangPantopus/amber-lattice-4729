@@ -561,7 +561,8 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
 /**
  * Book a visit for an accepted job that has none on the calendar (never booked, or unscheduled). The time is the
  * business's, where it is (`card.time_zone`); its opening hours don't apply, only whether someone who does the service is
- * free then. One request id for as long as this is open, so a second press is the same visit.
+ * free then. One request id for each time picked, so a second press is the same visit and another time is never answered
+ * with the first one.
  */
 function BookVisit({ card, onClose }: FormProps & { card: businessQuotes.BusinessQuoteCard }) {
   const queryClient = useQueryClient();
@@ -569,17 +570,19 @@ function BookVisit({ card, onClose }: FormProps & { card: businessQuotes.Busines
   const [when, setWhen] = useState({ date: '', time: '09:00', minutes: card.duration_min ? String(card.duration_min) : '' });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const clientRequestId = useRef(requestId());
+  const asked = useRef({ visit: '', id: '' });
   const minutes = card.duration_min || 0;
 
   const send = async () => {
     const startAt = zonedIso(when.date, when.time, zone);
     if (!startAt) { setProblem('Pick a day and a time.'); return; }
+    const visit = `${startAt}|${when.minutes}`;
+    if (asked.current.visit !== visit) asked.current = { visit, id: requestId() };
     setBusy(true);
     setProblem(null);
     try {
       const result = await api.businessQuotes.bookQuoteVisit(card.business.id, card.id, {
-        start_at: startAt, ...(when.minutes ? { duration_min: Number(when.minutes) } : {}), client_request_id: clientRequestId.current,
+        start_at: startAt, ...(when.minutes ? { duration_min: Number(when.minutes) } : {}), client_request_id: asked.current.id,
       });
       setQuoteCard(queryClient, result.card);
       toast.success('Visit booked.');

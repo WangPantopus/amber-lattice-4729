@@ -158,6 +158,8 @@ async function sendingRule(businessId, senderId, recipient, { agreed = false, as
   if (recipient.account_type === 'business' || insider) return { allowed: false, acrossBlock: false };
   if (blockedByCrew || blockedBySender) {
     if (!bookedAt) return { allowed: false, acrossBlock: true };
+    // Someone who hid from the business and didn't agree to this job isn't billed for it, block or no block.
+    if (!agreed && await hidFrom(businessId, recipient.id)) return { allowed: false, acrossBlock: true };
     const since = await firstBlockAt(recipient.id, [businessId, senderId]);
     return { allowed: Boolean(since) && Date.parse(since) > Date.parse(bookedAt), acrossBlock: true };
   }
@@ -172,6 +174,14 @@ async function firstBlockAt(personId, otherIds) {
     .order('created_at', { ascending: true }).limit(1);
   if (error) throw error;
   return data?.[0]?.created_at || null;
+}
+
+/** Whether this person has hidden from the business. Throws when it can't be checked. */
+async function hidFrom(businessId, personId) {
+  const { data, error } = await supabaseAdmin.from('BusinessCustomer').select('hidden_at')
+    .eq('business_user_id', businessId).eq('user_id', personId).maybeSingle();
+  if (error) throw error;
+  return Boolean(data?.hidden_at);
 }
 
 /** Whether someone who hid from the business has written to it since. Throws when it can't be checked. */

@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +96,12 @@ fun BusinessInboxScreen(
     initialSection: BusinessInboxSection? = null,
     viewModel: BusinessInboxViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(initialSection) { initialSection?.let(viewModel::selectSection) }
+    // Once for each opening: coming back from a chat keeps the section being read.
+    var openedOn by rememberSaveable { mutableStateOf<BusinessInboxSection?>(null) }
+    LaunchedEffect(initialSection) {
+        if (initialSection != null && initialSection != openedOn) viewModel.selectSection(initialSection)
+        openedOn = initialSection
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val section by viewModel.section.collectAsStateWithLifecycle()
     val totalUnread by viewModel.totalUnread.collectAsStateWithLifecycle()

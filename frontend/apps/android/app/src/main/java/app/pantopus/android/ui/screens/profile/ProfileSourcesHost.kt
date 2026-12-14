@@ -572,6 +572,7 @@ internal fun ProfileSourcesPage(
                 ProfileHandshakesList(
                     session = session,
                     me = ownFace,
+                    shaking = handshake != null,
                     onShakeHands = { handshake = UUID.randomUUID().toString() },
                     onOpenPerson = host.onOpenProfile,
                     // "Who sees it: Change": your Share your profile, as on the web.

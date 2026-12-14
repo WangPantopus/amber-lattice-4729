@@ -41,7 +41,7 @@ enum class CampaignFormat(
     val blurb: String,
 ) {
     Coupon("coupon", "Coupon ticket", "A perforated coupon: use it on Pantopus or scan it in store."),
-    Postcard("postcard", "Neighborhood postcard", "A headline and a few lines: an opening, a new menu, a reminder."),
+    Postcard("postcard", "Local postcard", "A headline and a few lines: an opening, a new menu, a reminder."),
     Note("customer_note", "Customer note", "Free, to your own customers and followers. Two a month."),
 }
 

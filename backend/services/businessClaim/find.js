@@ -556,7 +556,8 @@ async function find(params) {
   const chainDomains = await chainDomainsOf(groups.flatMap((g) => g.members.map((m) => m.website_domain)));
 
   const recordsOk = recordAnswers.length ? recordAnswers.some((a) => a.ok) : Boolean(sources.records());
-  const catalogOk = catalogAnswers.length ? catalogAnswers.some((a) => a.ok) : await sources.catalogAvailable();
+  // Without its file (still being copied after a release) the catalog answers nothing found: that is unavailable too.
+  const catalogOk = (!catalogAnswers.length || catalogAnswers.some((a) => a.ok)) && await sources.catalogAvailable();
   return {
     results: groups.map((group) => resultOf(group, businessId, chainDomains)),
     sources: {

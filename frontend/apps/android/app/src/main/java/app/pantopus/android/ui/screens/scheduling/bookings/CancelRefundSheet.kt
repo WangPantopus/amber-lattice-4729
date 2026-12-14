@@ -226,7 +226,8 @@ private fun CancelChoices(
                         .clip(RoundedCornerShape(Radii.lg))
                         .background(if (on) PantopusColors.errorBg else PantopusColors.appSurface)
                         .border(1.dp, if (on) PantopusColors.errorLight else PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                        .clickable(enabled = open) { onSelect(choice.key) }
+                        // While the cancel runs, what it says it did stays what was asked for.
+                        .clickable(enabled = open && !state.submitting) { onSelect(choice.key) }
                         .padding(Spacing.s3)
                         .testTag("cancelChoice.${choice.key}"),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s1),

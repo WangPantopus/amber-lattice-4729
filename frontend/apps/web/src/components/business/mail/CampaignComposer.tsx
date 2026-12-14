@@ -29,7 +29,7 @@ const NOTE_STEPS = ['Format', 'Your note', 'Who gets it', 'Delivery'] as const;
 
 const FORMATS: Array<{ key: Format; title: string; line: string; tag?: string }> = [
   { key: 'coupon', title: 'Coupon ticket', line: 'A coupon people use on Pantopus or show in store.', tag: 'Recommended' },
-  { key: 'postcard', title: 'Neighborhood postcard', line: 'A headline and a few lines: an opening, a new menu, a reminder.' },
+  { key: 'postcard', title: 'Local postcard', line: 'A headline and a few lines: an opening, a new menu, a reminder.' },
   { key: 'customer_note', title: 'Customer note', line: 'To your own customers and followers. Two a month.', tag: 'Free' },
 ];
 

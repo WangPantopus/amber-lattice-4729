@@ -11,6 +11,7 @@
 
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
+import { visitorAddress } from '@/lib/server/visitorAddress';
 import { lockup, markDataUri } from '../_mark';
 
 export const runtime = 'edge';
@@ -215,8 +216,16 @@ export async function GET(req: NextRequest) {
     if (open) qs.set('open', open);
     else if (invite) qs.set('invite', invite);
     const query = qs.toString() ? `?${qs.toString()}` : '';
+    // As the profile's picture: for whoever fetched it (a link-preview crawler), with the edge secret, so each keeps its
+    // own limit, and marked as a picture, so it doesn't count as someone opening the plan.
+    const edgeSecret = process.env.EDGE_PROXY_SECRET;
+    const address = visitorAddress(req.headers);
     const res = await fetch(`${API_BASE}/api/public/plans/${encodeURIComponent(id)}${query}`, {
-      headers: { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'x-pantopus-share-card': '1',
+        ...(edgeSecret ? { 'x-pantopus-edge': edgeSecret, ...(address ? { 'x-forwarded-for': address } : {}) } : {}),
+      },
       cache: 'no-store',
     });
     if (res.ok) plan = (await res.json()) as PublicPlanPreview;

@@ -28,6 +28,8 @@ data class MyBusinessReviewDto(
     val id: String? = null,
     val rating: Int? = null,
     @Json(name = "created_at") val createdAt: String? = null,
+    /** It is marked as a paying customer's. */
+    @Json(name = "paid_customer") val paidCustomer: Boolean = false,
 )
 
 /** `GET /api/reviews/eligible?business_id=`. */

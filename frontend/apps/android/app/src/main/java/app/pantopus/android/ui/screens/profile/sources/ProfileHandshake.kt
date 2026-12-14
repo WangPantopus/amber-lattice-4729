@@ -76,6 +76,7 @@ import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.QrCameraPreview
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.screens.scheduling.bookingpage.QrCanvas
 import app.pantopus.android.ui.theme.PantopusColors
@@ -368,7 +369,9 @@ internal fun ProfileHandshakeSheet(
         vm.close()
         onClose()
     }
-    DisposableEffect(Unit) { onDispose { vm.close() } }
+    // Turning the phone takes the sheet away for a moment; only leaving it ends the handshake.
+    val activity = LocalContext.current.activity()
+    DisposableEffect(Unit) { onDispose { if (activity?.isChangingConfigurations != true) vm.close() } }
     BackHandler {
         if (s.scanning) vm.setScanning(false) else close()
     }
@@ -1071,6 +1074,8 @@ class ProfileHandshakesListViewModel
 internal fun ProfileHandshakesList(
     session: String,
     me: HandshakeFace,
+    /** The handshake is open over the list: read again once it closes, so a finished one isn't still to pick up. */
+    shaking: Boolean,
     onShakeHands: () -> Unit,
     onOpenPerson: (String) -> Unit,
     onChangeWho: (() -> Unit)?,
@@ -1078,7 +1083,7 @@ internal fun ProfileHandshakesList(
     onClose: () -> Unit,
 ) {
     val vm: ProfileHandshakesListViewModel = hiltViewModel(key = "handshakes-$session")
-    LaunchedEffect(session) { vm.load() }
+    LaunchedEffect(session, shaking) { if (!shaking) vm.load(quiet = vm.state.value is HandshakesListState.Loaded) }
     val state by vm.state.collectAsStateWithLifecycle()
     var opened by remember { mutableStateOf<HandshakeMet?>(null) }
     var openedSession by remember { mutableStateOf(0) }

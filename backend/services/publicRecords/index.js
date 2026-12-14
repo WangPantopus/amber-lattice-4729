@@ -333,7 +333,8 @@ async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi
     return out;
   } catch (error) {
     unavailable('searchRecords', error);
-    return [];
+    // The caller (businessClaim/sources.call) says the records couldn't be read: an outage is never "no match".
+    throw error;
   }
 }
 

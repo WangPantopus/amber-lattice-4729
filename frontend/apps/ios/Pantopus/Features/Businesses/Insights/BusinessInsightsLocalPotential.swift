@@ -50,6 +50,13 @@ struct BizInsightsLocalPotentialCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let mail = potential.mailCta { mailCard(mail) }
+            } else if potential != nil {
+                // The server measures from the business's place on the map; there isn't one yet (as on Android).
+                Text("Add your business's location to see the verified homes near it.")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("insights.localPotential.noPlace")
             } else {
                 BizInsightsUnavailableLine()
             }

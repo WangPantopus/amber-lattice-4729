@@ -101,7 +101,7 @@ export function PlanAfterActions({
             router.push(thankYouOpen ? `${base}&thanks=1` : base);
           }}
         >
-          Send {hostFirst} a thank-you card
+          Send {hostFirst} {thankYouOpen ? 'a thank-you card' : 'a card'}
         </button>
       )}
       <Link className={secondaryClass} href={plansPath + '/new'}>

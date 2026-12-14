@@ -63,7 +63,9 @@ router.get('/plans/:id', async (req, res) => {
     // A private plan without a live invitation: the page says it is private, and nothing else is read or counted.
     if (plan.private && !plan.kind) return res.json({ private: true });
     const invite = token ? await planInvites.publicInvite(req.params.id, token) : null;
-    recordFunnelEvent('plan_share_opened', { meta: { plan_id: req.params.id, kind: plan.kind, ...(invite ? { invite: invite.channel } : {}) } });
+    // A picture for a link preview (the web's own server, with the edge secret) is not someone opening the plan.
+    const shareCard = req.viaWebEdge === true && req.get('x-pantopus-share-card') === '1';
+    if (!shareCard) recordFunnelEvent('plan_share_opened', { meta: { plan_id: req.params.id, kind: plan.kind, ...(invite ? { invite: invite.channel } : {}) } });
     return res.json(invite ? { ...plan, invite } : plan);
   } catch (err) {
     console.error('[public/plans] failed:', err.message);
@@ -1586,9 +1588,9 @@ router.get('/businesses/find', publicBizFindMinuteLimiter, publicBizFindHourLimi
       individuals: false,
     });
     const raw = (found.results || []).slice(0, 6);
-    // Nothing found while the catalog couldn't answer isn't "no match": the page would tell an owner to list a business
-    // that is already here.
-    if (!raw.length && found.sources?.catalog === 'unavailable') {
+    // Nothing found while the catalog or the public records couldn't answer isn't "no match": the page would tell an
+    // owner to list a business that is already here.
+    if (!raw.length && (found.sources?.catalog === 'unavailable' || found.sources?.records === 'unavailable')) {
       res.set('Cache-Control', 'no-store');
       return res.status(503).json({ error: 'Could not search businesses right now. Try again.', code: 'SEARCH_UNAVAILABLE' });
     }

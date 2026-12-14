@@ -153,7 +153,9 @@ extension BusinessInsightsResponse {
     /// Nothing has happened yet: no views, taps, customers, reviews, followers, quotes, Moments or money. A business
     /// with history that had a quiet week is not empty: its cards show their zeros.
     var hasNoActivity: Bool {
-        (views?.total ?? 0) == 0
+        // Only when the parts that would say otherwise answered: one that failed isn't "nothing" (as on Android).
+        guard views != nil, funnel != nil, customers != nil, followers != nil, reviews != nil else { return false }
+        return (views?.total ?? 0) == 0
             && (funnel?.actionTaps?.total ?? 0) == 0
             && (funnel?.mapCardOpens ?? 0) == 0
             && (customers?.total ?? 0) == 0

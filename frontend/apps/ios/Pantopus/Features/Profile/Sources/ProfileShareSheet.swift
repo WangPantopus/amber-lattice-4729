@@ -74,7 +74,6 @@ final class ProfileShareModel {
     /// A stop picked on a track (board 15): shown at once, saved with any other picks made in the next moment.
     func setReach(_ key: String, to setting: String) {
         guard self.setting(key) != setting else { return }
-        if setting != "anyone" { firstSettings[key] = setting }
         waitingReach[key] = setting
         reachError = nil
         reachSave?.cancel()
@@ -97,6 +96,10 @@ final class ProfileShareModel {
             let share: ProfileShareDTO = try await client.request(ProfilePageEndpoints.saveShare(parts: parts, searchEngines: nil))
             for (key, value) in parts where waitingReach[key] == value {
                 waitingReach[key] = nil
+            }
+            // Only a saved pick becomes what off returns to: one the server refused never widens a part later.
+            for (key, value) in parts where value != "anyone" {
+                firstSettings[key] = value
             }
             // An older save's answer never replaces a newer one's.
             if round == saveRound { state = .loaded(share) }
