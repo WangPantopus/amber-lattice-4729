@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronRight, Mailbox, MessageSquareHeart, Plus, Ticket } from 'lucide-react';
 import { mailCampaigns } from '@pantopus/api';
@@ -43,12 +43,17 @@ export default function MailOffersTab({ businessId, business, profile, locations
     router.push(`${window.location.pathname}?${next.toString()}`);
   }, [router]);
 
+  // Only the newest read counts: a slow earlier one never replaces it.
+  const listRead = useRef(0);
   const load = useCallback(async () => {
+    const turn = ++listRead.current;
     try {
-      setCampaigns((await mailCampaigns.listMailCampaigns(businessId, { limit: 50 })).campaigns);
+      const { campaigns: list } = await mailCampaigns.listMailCampaigns(businessId, { limit: 50 });
+      if (turn !== listRead.current) return;
+      setCampaigns(list);
       setError('');
     } catch (e) {
-      setError(apiError(e).message);
+      if (turn === listRead.current) setError(apiError(e).message);
     }
   }, [businessId]);
   // Read again whenever the list comes back into view (a campaign was just made, paid for or ended).
@@ -58,15 +63,18 @@ export default function MailOffersTab({ businessId, business, profile, locations
   // it (its `composer` answers every step), read fresh each time.
   const [draft, setDraft] = useState<MailCampaign | null>(null);
   const [draftError, setDraftError] = useState('');
+  const draftRead = useRef(0);
   const loadDraft = useCallback(async (id: string) => {
+    const turn = ++draftRead.current;
     setDraftError('');
     try {
       const { campaign } = await mailCampaigns.getMailCampaign(businessId, id);
+      if (turn !== draftRead.current) return;
       if (campaign.status === 'draft' || campaign.status === 'funding_pending') setDraft(campaign);
       // Paid for or ended meanwhile: its results page.
       else router.replace(`${window.location.pathname}?tab=mail&campaign=${id}`);
     } catch (e) {
-      setDraftError(apiError(e).message);
+      if (turn === draftRead.current) setDraftError(apiError(e).message);
     }
   }, [businessId, router]);
   useEffect(() => {
@@ -149,7 +157,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
                     <span className="block truncate text-xs text-app-text-secondary">
                       {FORMAT_WORDS[campaign.format] || campaign.format}
                       {campaign.format !== 'customer_note' && campaign.budget_total_cents > 0 ? ` · ${formatCents(campaign.budget_total_cents)} budget` : ''}
-                      {draft ? ` · edited ${day(campaign.updated_at)}` : ` · ${campaign.dispatch_completed_at ? `delivered to ${campaign.delivered_count.toLocaleString()}` : `arrives ${day(campaign.deliver_at)}`}`}
+                      {draft ? ` · edited ${day(campaign.updated_at)}` : ` · ${campaign.dispatch_completed_at ? `delivered to ${campaign.delivered_count == null ? 'fewer than 10' : campaign.delivered_count.toLocaleString()}` : `arrives ${day(campaign.deliver_at)}`}`}
                     </span>
                   </span>
                   <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${campaignStatusTone(campaign.status)}`}>{draft ? 'Draft · continue' : unpaid ? 'Waiting for payment · continue' : campaignStatusWords(campaign.status)}</span>

@@ -262,7 +262,9 @@ export interface MailCampaign {
   /** The composer's answers, to open it on this campaign again: the body a POST or PATCH would send, every key present. */
   composer: MailCampaignComposer;
   offer_id: string | null;
-  delivered_count: number;
+  /** Left out while it is under 10 (`delivered_count_hidden`), as on the results page. */
+  delivered_count?: number;
+  delivered_count_hidden?: boolean;
   dispatch_completed_at: string | null;
   created_at: string;
   updated_at: string;

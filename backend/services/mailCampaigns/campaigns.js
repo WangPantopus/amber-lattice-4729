@@ -480,6 +480,11 @@ async function updateDraft(business, actorUserId, campaignId, changes) {
   if (changes.deliver_on === undefined && merged.deliver_on
     && new Date(saved.starts_at) <= new Date()) merged.deliver_on = undefined;
   if (merged.format !== 'coupon') merged.offer = undefined;
+  // Made into another kind of piece: what only the old kind had isn't carried over.
+  if (merged.format !== saved.format) {
+    merged.creative.cta = changes.creative?.cta;
+    merged.creative.fine_print = changes.creative?.fine_print;
+  }
 
   const { fields, offer, target } = await buildDraft(business.id, actorUserId, merged);
   delete fields.created_by_user_id;

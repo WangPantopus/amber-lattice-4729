@@ -155,7 +155,11 @@ export default function ConfirmFlow({
     const now = deposit >= MIN_CARD_CENTS && net - deposit >= MIN_CARD_CENTS ? deposit : net;
     // The refund line names the price: it reads the price less the coupon, as the booking will.
     const list = formatCents(eventType.price_cents, eventType.currency);
-    const refund_text = eventType.refund_text ? eventType.refund_text.split(list).join(formatCents(net, eventType.currency)) : eventType.refund_text;
+    // And one that names the deposit, the deposit that is left.
+    const part = deposit > 0 ? formatCents(deposit, eventType.currency) : null;
+    const refund_text = (eventType.refund_text ?? null) && eventType.refund_text!
+      .split(list).map((piece) => (part && now !== deposit ? piece.split(part).join(formatCents(now, eventType.currency)) : piece))
+      .join(formatCents(net, eventType.currency));
     return { ...eventType, price_cents: net, pay_now_cents: now, pay_now_text: undefined, balance_cents: net - now, balance_text: undefined, refund_text };
   }, [eventType, couponOff]);
 
@@ -225,8 +229,12 @@ export default function ConfirmFlow({
     router.push(confirmedPath(manageToken));
   };
 
+  // The coupon goes along, as it came.
+  const couponQuery = coupon
+    ? `?coupon=${encodeURIComponent(coupon.redemptionId)}&offer=${encodeURIComponent(coupon.deliveryId)}`
+    : "";
   const goBackToPicker = () =>
-    router.push(buildBookingEventPath(slug, eventTypeSlug));
+    router.push(`${buildBookingEventPath(slug, eventTypeSlug)}${couponQuery}`);
 
   const answersSummary: SummaryAnswer[] = useMemo(
     () =>

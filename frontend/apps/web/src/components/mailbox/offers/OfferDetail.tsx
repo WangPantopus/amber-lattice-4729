@@ -156,12 +156,23 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     } catch (error) {
       const problem = apiError(error);
       setQrProblem(problem.message);
+      // No new code: asked again shortly, while the one on screen says it has run out once it has.
+      if (qrTimer.current) clearTimeout(qrTimer.current);
+      qrTimer.current = setTimeout(() => { void loadQr(); }, 15_000);
       if (problem.code === 'ALREADY_REDEEMED' || problem.code === 'COUPON_IN_USE') {
         mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => {});
       }
       return false;
     }
   }, [deliveryId]);
+  // The code on screen runs out at `expires_at`: past it, it is never shown as live.
+  const [qrOver, setQrOver] = useState(false);
+  useEffect(() => {
+    if (!qr) return;
+    setQrOver(false);
+    const timer = setTimeout(() => setQrOver(true), Math.max(0, Date.parse(qr.expires_at) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [qr]);
   // Closing the panel stops the renewals; leaving the screen does too. (Opening it must not: the first code's
   // timer is armed just before the panel shows.)
   useEffect(() => {
@@ -438,7 +449,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
       {live && qrOpen ? (
         <div ref={qrPanel} className="flex flex-col items-center gap-4 rounded-2xl border border-app-border bg-app-surface p-4 sm:flex-row" data-testid="offer-qr">
-          {qr ? (
+          {qr && !qrOver ? (
             <>
               <div className={styles.shimmer}>
                 <div className="relative rounded-xl bg-white p-2">
@@ -455,7 +466,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
               </div>
             </>
           ) : (
-            <p role="alert" className="text-sm text-app-text">{qrProblem || 'The code could not be made. Try again.'}</p>
+            <p role="alert" className="text-sm text-app-text">{qrOver ? `This code has run out, and a new one couldn’t be made. ${qrProblem} Trying again…` : qrProblem || 'The code could not be made. Try again.'}</p>
           )}
         </div>
       ) : null}

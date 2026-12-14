@@ -156,7 +156,7 @@ export default function PayLinkClient({ token }: { token: string }) {
             </div>
           )}
           {sheet && (
-            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/${token}?paid=1`}
+            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/${token}${couponQuery ? `${couponQuery}&` : '?'}paid=1`}
               confirm={() => businessMoney.confirmPayLink(token)} onPaid={(r) => { setPaid(r.paid_screen); setSheet(null); }}
               onCancel={() => {
                 setSheet(null);

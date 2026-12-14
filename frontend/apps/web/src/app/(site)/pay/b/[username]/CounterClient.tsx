@@ -144,7 +144,7 @@ export default function CounterClient({ username }: { username: string }) {
             </div>
           )}
           {sheet && sheet.invoice_id && (
-            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/b/${username}?invoice=${sheet.invoice_id}`}
+            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/b/${username}${couponQuery ? `${couponQuery}&` : '?'}invoice=${sheet.invoice_id}`}
               confirm={() => businessMoney.confirmInvoice(sheet.invoice_id as string)}
               onPaid={(r) => { if (r.paid_screen) setPaid(r.paid_screen); setSheet(null); }}
               onCancel={() => {
