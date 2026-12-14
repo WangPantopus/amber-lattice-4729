@@ -75,6 +75,8 @@ data class CampaignComposerDto(
     val format: String = "coupon",
     @Json(name = "audience_mode") val audienceMode: String = "radius",
     @Json(name = "audience_segment") val audienceSegment: String = "all",
+    /** Which of the business's locations the area is around; null leaves it to the server (the main one). */
+    @Json(name = "business_location_id") val businessLocationId: String? = null,
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
     val zipcodes: List<String> = emptyList(),
     @Json(name = "budget_total_cents") val budgetTotalCents: Int = 0,
@@ -94,6 +96,7 @@ data class MailCampaignDto(
     val format: String = "coupon",
     @Json(name = "audience_mode") val audienceMode: String = "radius",
     @Json(name = "audience_segment") val audienceSegment: String = "all",
+    @Json(name = "business_location_id") val businessLocationId: String? = null,
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
     val zipcodes: List<String> = emptyList(),
     @Json(name = "deliver_at") val deliverAt: String? = null,
@@ -128,6 +131,7 @@ data class MailCampaignsResponse(
 @JsonClass(generateAdapter = true)
 data class EstimateReachRequest(
     @Json(name = "audience_mode") val audienceMode: String,
+    @Json(name = "business_location_id") val businessLocationId: String? = null,
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
     val zipcodes: List<String>? = null,
     @Json(name = "audience_segment") val audienceSegment: String? = null,

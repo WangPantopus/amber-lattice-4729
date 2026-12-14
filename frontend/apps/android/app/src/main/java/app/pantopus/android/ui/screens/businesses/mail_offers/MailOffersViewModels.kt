@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.mayPassLater
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.serverCode
@@ -301,6 +302,9 @@ class ScanCouponViewModel
         /** What was scanned or typed, kept to send again with Redeem. */
         private var scanned: CouponScanRequest? = null
 
+        /** The last Redeem got no answer: it may have gone through all the same. */
+        private var redeemUnheard = false
+
         private var lastScan: String? = null
         private var lastScanAt = 0L
 
@@ -342,6 +346,7 @@ class ScanCouponViewModel
                 when (val result = offers.verifyCoupon(businessId, request)) {
                     is NetworkResult.Success -> {
                         scanned = request
+                        redeemUnheard = false
                         _state.value = shown(result.data)
                     }
                     is NetworkResult.Failure ->
@@ -383,7 +388,13 @@ class ScanCouponViewModel
             }
 
         fun setSubtotal(text: String) {
-            _state.update { if (it is ScanCouponUiState.Confirm) it.copy(subtotal = text.take(SUBTOTAL_MAX), error = null) else it }
+            _state.update { now ->
+                if (now !is ScanCouponUiState.Confirm) return@update now
+                val typed = text.take(SUBTOTAL_MAX)
+                // The discount on screen was worked out for the subtotal before this one.
+                val priced = now.coupon.takeIf { typed == now.subtotal } ?: now.coupon.copy(discount = null)
+                now.copy(coupon = priced, subtotal = typed, error = null)
+            }
         }
 
         /** Works the discount out on the server for the subtotal typed; nothing is written. */
@@ -396,6 +407,7 @@ class ScanCouponViewModel
                 val priced = offers.verifyCoupon(businessId, request.copy(receiptSubtotalCents = cents))
                 _state.update { now ->
                     val still = now as? ScanCouponUiState.Confirm ?: return@update now
+                    if (still.subtotal != confirm.subtotal) return@update still.copy(pricing = false)
                     when (priced) {
                         is NetworkResult.Success ->
                             if (priced.data.state == "valid") {
@@ -426,17 +438,25 @@ class ScanCouponViewModel
             viewModelScope.launch {
                 when (val result = offers.redeemCoupon(businessId, request.copy(receiptSubtotalCents = cents))) {
                     is NetworkResult.Success -> _state.value = ScanCouponUiState.Redeemed(result.data)
-                    is NetworkResult.Failure -> _state.value = afterRefusal(confirm, result.error)
+                    is NetworkResult.Failure -> {
+                        // "Already redeemed" after a try nobody answered: it was that try.
+                        val wasOurs = redeemUnheard && result.error.serverCode == ALREADY_REDEEMED
+                        redeemUnheard = result.error.mayPassLater
+                        _state.value = if (wasOurs) redeemedEarlier(confirm) else afterRefusal(confirm, result.error)
+                    }
                 }
             }
         }
+
+        private fun redeemedEarlier(confirm: ScanCouponUiState.Confirm) =
+            ScanCouponUiState.Redeemed(CouponRedeemedDto(redeemed = true, headline = "Redeemed", offer = confirm.coupon.offer))
 
         private fun afterRefusal(
             confirm: ScanCouponUiState.Confirm,
             error: NetworkError,
         ): ScanCouponUiState =
             when (error.serverCode) {
-                "ALREADY_REDEEMED" -> {
+                ALREADY_REDEEMED -> {
                     val at =
                         (error as? NetworkError.ClientError)?.body?.let {
                             runCatching {
@@ -476,6 +496,7 @@ class ScanCouponViewModel
             }
 
         private companion object {
+            const val ALREADY_REDEEMED = "ALREADY_REDEEMED"
             const val CODE_MIN = 6
             const val CODE_MAX = 24
             const val SUBTOTAL_MAX = 9

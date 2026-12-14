@@ -77,16 +77,14 @@ fun MailOffersScreen(
     scanner: ScanCouponViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var composing by remember { mutableStateOf(false) }
+    // With the composer, so it is kept when the phone is turned: the payment sheet's answer comes back to its own sheet.
+    val composing by composer.showing.collectAsStateWithLifecycle()
     var scanning by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         viewModel.load()
         onPauseOrDispose { }
     }
-    val compose = {
-        composer.open()
-        composing = true
-    }
+    val compose = { composer.open() }
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("mailOffers")) {
         Column(Modifier.fillMaxSize()) {
             ContentDetailTopBar(
@@ -154,7 +152,6 @@ fun MailOffersScreen(
                                 // anything that has been paid for opens on its numbers.
                                 if (canManage && campaign.status in CampaignDashboardViewModel.UNPAID) {
                                     composer.openOn(campaign.id)
-                                    composing = true
                                 } else {
                                     onOpenCampaign(campaign.id)
                                 }
@@ -169,12 +166,12 @@ fun MailOffersScreen(
             businessName = businessName,
             viewModel = composer,
             onDismiss = {
-                composing = false
+                composer.close()
                 // A draft may have been saved on the way to checkout.
                 viewModel.load()
             },
             onDone = { campaignId ->
-                composing = false
+                composer.close()
                 viewModel.load()
                 // A funded mailer opens on its numbers; a free note has no budget or funnel to show yet.
                 if (campaignId != null && composer.state.value.form.isNote.not()) onOpenCampaign(campaignId)
