@@ -14,6 +14,8 @@ struct BusinessMapDeck: View {
     let map: BusinessMapModel
     let onOpen: (BusinessMapItem) -> Void
     @State private var centred: String?
+    /// The map's businesses just changed: the deck lands on one of the new cards by itself, which nobody chose.
+    @State private var settlesUntil = Date.distantPast
 
     static let height: CGFloat = 112
 
@@ -35,9 +37,11 @@ struct BusinessMapDeck: View {
             .scrollPosition(id: $centred, anchor: .center)
         }
         .frame(height: Self.height)
+        .onChange(of: items.map(\.id), initial: true) { _, _ in settlesUntil = Date().addingTimeInterval(0.5) }
         .onChange(of: centred) { _, id in
-            // A card swiped to the middle chooses its business; the map glides to it (`BusinessMapView`).
-            guard let id, id != map.chosen?.id, let item = items.first(where: { $0.id == id }) else { return }
+            // A card swiped to the middle chooses its business; the map glides to it (`BusinessMapView`). One the deck
+            // landed on because the map moved doesn't: the map would leave where the person just took it.
+            guard Date() >= settlesUntil, let id, id != map.chosen?.id, let item = items.first(where: { $0.id == id }) else { return }
             map.chosen = item
         }
         .onChange(of: map.chosen?.id, initial: true) { _, id in

@@ -90,6 +90,7 @@ struct BusinessMapListContent: View {
                     listView
                 }
             }
+            .closesKeyboardFirst()
         }
         .scrollDismissesKeyboard(.immediately)
         // A card opens at its top, and back from it the list starts at its own (each its own scroll view).
@@ -154,7 +155,12 @@ struct BusinessMapListContent: View {
                 ForEach(inView) { marker in row(.business(marker)) }
             }
             ForEach(list.listings) { found in row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city) }
-            if list.hasMore {
+            if list.failed {
+                retryRow
+            } else if list.loading, list.listings.isEmpty {
+                // The listings of this area, still being read under the Pantopus businesses the map already holds.
+                BusinessMapRowSkeleton()
+            } else if list.hasMore {
                 // A new row for each page, so reaching it again asks for the next one.
                 BusinessMapRowSkeleton().id("more-\(list.listings.count)-\(list.results.count)").onAppear { list.loadMore() }
             }
@@ -164,6 +170,20 @@ struct BusinessMapListContent: View {
                     .padding(.vertical, Spacing.s4)
             }
         }
+    }
+
+    /// Under the rows the list has: the rest didn't come.
+    private var retryRow: some View {
+        Button { list.retry() } label: {
+            Text("Couldn\u{2019}t load more businesses \u{00B7} Try again")
+                .pulseFont(sized: 13, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryTint)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.s4)
+        .accessibilityIdentifier("businessMap.list.retry")
     }
 
     /// Following the map, its Pantopus businesses are exactly the ones it holds (verified first), as its header counts them.

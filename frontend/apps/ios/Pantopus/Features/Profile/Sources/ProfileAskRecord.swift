@@ -158,8 +158,7 @@ final class ProfileAskModel {
             return .failed(APIError.friendlyClientMessage(message) ?? error.localizedDescription, retry: false)
         case let .server(status, body):
             return .failed(APIError.friendlyClientMessage(body) ?? unavailableWords, retry: status == 503)
-        default:
-            // No answer from the server at all (the connection, a garbled reply).
+        default: // No answer from the server at all (the connection, a garbled reply).
             return .failed(unavailableWords, retry: true)
         }
     }
@@ -185,6 +184,7 @@ struct ProfileAskRecordScreen: View {
                     .padding(Spacing.s4)
                     .readableWidth()
                     .frame(maxWidth: .infinity)
+                    .closesKeyboardFirst(focused)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.turns) { _, _ in

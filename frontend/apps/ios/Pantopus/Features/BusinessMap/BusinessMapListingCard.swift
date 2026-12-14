@@ -137,7 +137,8 @@ struct BusinessMapListingCard: View {
         if let site = BusinessMapWords.webURL(detail?.website) {
             row.append(.init(id: "website", title: "Website", icon: .globe, spoken: "Open \(name)\u{2019}s website") { openURL(site) })
         }
-        if detail?.servesArea != true, let point = listing.coordinate ?? detail.flatMap(Self.point) {
+        // Only to an address the server gives: a home-based business that keeps its own private has none, nor a point.
+        if let detail, !detail.servesArea, detail.street != nil, let point = Self.point(detail) {
             row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)") {
                 BusinessMapOpen.directions(to: point, name: name)
             })

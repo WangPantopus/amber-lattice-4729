@@ -94,25 +94,39 @@ final class BusinessMapModel {
     func start() async {
         guard !started else { return }
         started = true
+        // It was one area for the whole phone before, whoever signed in.
+        defaults.removeObject(forKey: Self.keptKeyStem)
         let kept = Self.kept(defaults) != nil
         if let home = await AddressSuggestions.anyHomePoint() {
             let point = CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
             origin = (point, true)
-            if !kept { fly(MKCoordinateRegion(center: point, span: Self.townSpan), seconds: 0) }
+            if !kept { open(at: point) }
             return
         }
         let location = DeviceLocationProvider.shared
         if location.isAuthorized, let here = location.lastKnown() {
             origin = (here, false)
-            if !kept { fly(MKCoordinateRegion(center: here, span: Self.townSpan), seconds: 0) }
+            if !kept { open(at: here) }
         }
     }
 
-    private static let keptKey = "pantopus.businessMap.region"
+    /// Never once the person has moved the map themselves: their home can take a while to read.
+    private func open(at point: CLLocationCoordinate2D) {
+        guard !position.positionedByUser else { return }
+        fly(MKCoordinateRegion(center: point, span: Self.townSpan), seconds: 0)
+    }
 
-    /// Where the map was left on this phone, so it opens there again.
+    private static let keptKeyStem = "pantopus.businessMap.region"
+
+    /// Kept for each account, so the next person to sign in on this phone never opens on someone else's area.
+    private static var keptKey: String? {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        return "\(keptKeyStem).\(user.id)"
+    }
+
+    /// Where this person left the map on this phone, so it opens there again.
     private static func kept(_ defaults: UserDefaults) -> MKCoordinateRegion? {
-        guard let values = defaults.array(forKey: keptKey) as? [Double], values.count == 4 else { return nil }
+        guard let keptKey, let values = defaults.array(forKey: keptKey) as? [Double], values.count == 4 else { return nil }
         return MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: values[0], longitude: values[1]),
             span: MKCoordinateSpan(latitudeDelta: values[2], longitudeDelta: values[3])
@@ -128,16 +142,18 @@ final class BusinessMapModel {
         self.region = region
         // A glide to a swiped card keeps the pins it had (the deck would change under the finger); a move of the
         // person's own reads again.
-        if let glidingUntil, Date() < glidingUntil {
+        if let glidingUntil, Date() < glidingUntil, !position.positionedByUser {
             regroup()
             return
         }
         rests += 1
         restedBox = ReinventedMapBox(region)
-        defaults.set(
-            [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
-            forKey: Self.keptKey
-        )
+        if let keptKey = Self.keptKey {
+            defaults.set(
+                [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
+                forKey: keptKey
+            )
+        }
         regroup()
         readTask?.cancel()
         readTask = Task { [weak self] in
