@@ -83,11 +83,11 @@ final class BusinessMapModel {
     /// A town's few streets: listing pins from the first frame.
     static let townSpan = MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
 
-    init(
-        api: APIClient = .shared,
-        defaults: UserDefaults = .standard,
-        accountId: String? = BusinessMapModel.activeAccountId()
-    ) {
+    convenience init(api: APIClient = .shared, defaults: UserDefaults = .standard) {
+        self.init(api: api, defaults: defaults, accountId: Self.activeAccountId())
+    }
+
+    init(api: APIClient = .shared, defaults: UserDefaults = .standard, accountId: String?) {
         self.api = api
         self.defaults = defaults
         self.accountId = accountId
