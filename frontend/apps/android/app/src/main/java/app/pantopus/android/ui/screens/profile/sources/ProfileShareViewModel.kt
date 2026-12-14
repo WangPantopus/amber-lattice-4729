@@ -203,8 +203,6 @@ class ProfileShareViewModel
             setting: String,
         ) {
             val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
-            // Switching the part off later goes back to this pick, a distance included.
-            if (setting != SharePart.ANYONE) openedWith = openedWith + (key to setting)
             pendingReach[key] = setting
             _state.value = loaded.copy(share = loaded.share.withWaiting())
             reachSave?.cancel()
@@ -221,6 +219,9 @@ class ProfileShareViewModel
                         is NetworkResult.Success -> {
                             val saved = map(result.data)
                             confirmed = saved
+                            // Switching a part off later goes back to its saved pick, a distance included; one the
+                            // server refused never widens a part later.
+                            openedWith = openedWith + parts.filterValues { it != SharePart.ANYONE }
                             _state.value = current.copy(share = saved.withWaiting(), saving = current.saving - REACH)
                         }
                         is NetworkResult.Failure -> {

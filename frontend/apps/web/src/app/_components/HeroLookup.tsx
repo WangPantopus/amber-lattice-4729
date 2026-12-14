@@ -35,7 +35,6 @@ const PLAN_OCCASIONS = ['Dinner', 'Birthday', 'Potluck', 'Playdate', 'Watch part
 
 const CARD_TILES = [
   { title: 'Christmas cards', sub: 'Wax seal · Live Photo & voice', href: '/cards' },
-  { title: 'Travelling card', sub: 'Collects postmarks across towns', href: '/cards' },
   { title: 'Thank-you cards', sub: 'Handwritten note on cream linen', href: '/cards' },
   { title: 'Open in browser', sub: 'Recipients need no account', href: '/cards' },
 ];

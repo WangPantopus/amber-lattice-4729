@@ -209,6 +209,7 @@ function PlanEditor({
     enabled: effectivePlace === 'home',
     gcTime: 0,
   });
+  const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.access_kind !== 'verification');
   const save = useMutation({
     mutationFn: async (input: { changes: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('create' in input && 'host_as' in input.create) return plans.create(input.create);
@@ -464,6 +465,9 @@ function PlanEditor({
             Find a date together
           </label>
         )}
+        {webDraft?.whenHint && !webDraft.offerDates && (
+          <p className="text-sm text-app-secondary">You wrote “{webDraft.whenHint}”. Choose the date and time below.</p>
+        )}
         <PlanScheduleFields
           initial={initial}
           suggested={
@@ -564,15 +568,19 @@ function PlanEditor({
                   Your home
                   <select className={fieldClass} name="home" defaultValue="" required>
                     <option value="">Choose your home</option>
-                    {myHomes.data?.homes
-                      .filter((h) => h.location && h.access_kind !== 'verification')
-                      .map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name || h.address || h.city}
-                        </option>
-                      ))}
+                    {hostHomes.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name || h.address || h.city}
+                      </option>
+                    ))}
                   </select>
-                  <span className="text-xs text-app-muted">Guests see the address after they’re in.</span>
+                  {myHomes.isSuccess && !hostHomes.length ? (
+                    <span role="status" className="text-sm text-app-secondary">
+                      You don’t have a home on Pantopus yet. Choose “At a public place” above, or add your home first.
+                    </span>
+                  ) : (
+                    <span className="text-xs text-app-muted">Guests see the address after they’re in.</span>
+                  )}
                 </label>
               )}
             </>

@@ -526,19 +526,26 @@ async function refundDeposit(row, { actorId, side }) {
   if (row.deposit?.status !== 'paid') return 0;
   const invoice = await invoicePayments.readInvoice(row.deposit.id);
   if (!invoice?.payment_id || invoice.status !== 'paid') return 0;
-  await takeBackBill(row.quote, side === 'customer' ? 'customer' : 'business');
+  const refunds = require('../businessMoney/refunds');
+  const clientRequestId = `quote-job-cancel:${row.quote.id}`;
+  let billsTaken = 0;
   try {
-    const { refund, payment } = await require('../businessMoney/refunds').refundBusinessPayment({
+    // A refund that would be refused is refused before the final bill is taken back: the job stays on, still billed.
+    await refunds.assertRefundable(invoice.payment_id, clientRequestId);
+    billsTaken = await takeBackBill(row.quote, side === 'customer' ? 'customer' : 'business');
+    const { refund, payment } = await refunds.refundBusinessPayment({
       businessId: row.quote.business_user_id, paymentId: invoice.payment_id, amountCents: null,
       reason: side === 'customer' ? 'requested_by_customer' : 'other',
       note: side === 'system' ? 'No new visit was booked within 14 days' : 'The job was cancelled',
-      clientRequestId: `quote-job-cancel:${row.quote.id}`, actorId: side === 'business' ? actorId : null,
+      clientRequestId, actorId: side === 'business' ? actorId : null,
     });
     // Its invoice is void once all of it is back (the refund does that; done again here, harmlessly, before the close).
     await require('../paymentRefundService').settleInvoiceAfterRefund(payment);
     return refund?.amountCents ?? 0;
   } catch (err) {
     const url = require('../scheduling/schedulingPaymentsService').supportUrl('quote', row.quote.id, err.message);
+    // The business hears that its bill is gone while the job stays on.
+    if (billsTaken && side === 'business') err.message = `${err.message} The final bill was taken back: send it again if the job stays on.`;
     throw Object.assign(err, { quoteId: row.quote.id }, url ? { support_url: url } : {});
   }
 }
@@ -547,6 +554,7 @@ async function refundDeposit(row, { actorId, side }) {
  * Before a job's deposit goes back: its unpaid final bill is taken back first, so nobody pays it while the refund is at
  * Stripe and the job then can't be called off with its deposit gone (a payment that lands on it anyway is refunded in
  * full: letGo). One paid a moment ago stops the refund. If the refund then fails, the job stays on and is billed again.
+ * @returns {Promise<number>} how many bills were taken back
  */
 async function takeBackBill(quote, side) {
   await settlePayments(quote, side);
@@ -558,6 +566,7 @@ async function takeBackBill(quote, side) {
     .eq('quote_id', quote.id).eq('quote_part', 'balance').eq('status', 'paid').limit(1);
   if (unread) throw unavailable();
   if (paid.length) throw fail(409, 'QUOTE_CLOSED', 'The customer just paid the final bill.', { quoteId: quote.id });
+  return (voided || []).length;
 }
 
 /** The quote's visit as it stands ({ id, status }), or null when it has none. Throws when it can't be read. */

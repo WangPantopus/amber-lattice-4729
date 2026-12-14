@@ -164,7 +164,8 @@ async function reviewFor(invoice, businessName = null) {
           paid_customer: Boolean(opening.paid_customer),
           already_reviewed: false,
         };
-      } else if (elig.body.my_review) {
+      } else if (elig.body.my_review?.paid_customer) {
+        // Only a review marked as a paying customer's: the screens say "Your verified paying-customer review is live".
         review = {
           eligible: false,
           post: null,

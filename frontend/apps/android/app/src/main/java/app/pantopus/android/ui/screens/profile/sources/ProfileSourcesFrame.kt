@@ -1036,8 +1036,11 @@ private fun SkyUnderStatusBar(color: Color?) {
         if (controller != null && color != null) SkyBandOwner.paint(controller, color, token)
         onDispose {
             if (controller != null && SkyBandOwner.token === token) {
-                controller.isAppearanceLightStatusBars = true
-                CutoutBand.color = null
+                // A screen that has painted its own band since (the Moments viewer's black) keeps it.
+                if (CutoutBand.color == color) {
+                    controller.isAppearanceLightStatusBars = true
+                    CutoutBand.color = null
+                }
                 SkyBandOwner.token = null
             }
         }

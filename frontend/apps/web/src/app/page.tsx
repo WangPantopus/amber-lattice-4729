@@ -59,7 +59,7 @@ const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variabl
 const TITLE = 'Pantopus: your home, your plans, your cards, and honest local businesses';
 const SHARE_TITLE = 'Real people. Real places. Zero ads.';
 const DESCRIPTION =
-  'Real life, without the noise. Free public records for any U.S. address, effortless plans with no app needed to RSVP, keepsake cards, and 30.9M verified local businesses.';
+  'Real life, without the noise. Free public records for any U.S. address, effortless plans with no app needed to RSVP, keepsake cards, and 30.9M local business listings.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pantopus.com'),

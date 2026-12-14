@@ -512,7 +512,7 @@ async function sendMorningAfterFollowUps(now = Date.now()) {
           type: 'plan_after_followup',
           title: `How was ${titleText}?`,
           body: photosOn
-            ? `Drop your photos from last night, or send ${hostName} a quick thank-you card.`
+            ? `Drop your photos from it, or send ${hostName} a quick thank-you card.`
             : `Share how it went, or send ${hostName} a quick thank-you card.`,
           link: `/plans/${plan.post_id}`,
           plan,
@@ -524,10 +524,10 @@ async function sendMorningAfterFollowUps(now = Date.now()) {
 
       if ((photosOn || samePeopleOn) && !plan.repeat) {
         const hostBody = photosOn && samePeopleOn
-          ? 'Save photos from last night or plan the next one with the same people in one tap.'
+          ? 'Save your photos or plan the next one with the same people in one tap.'
           : samePeopleOn
             ? 'Plan the next one with the same people in one tap.'
-            : 'Add your photos from last night and keep them together.';
+            : 'Add your photos and keep them together.';
         const row = await planNotify.notify({
           userId: plan.host_user_id,
           type: 'plan_after_followup',

@@ -137,7 +137,7 @@ export default async function PricingPage() {
         <div className={r.column}>
           <Blocks
             blocks={[
-              { p: 'Your verified page at [pantopus.com/b/your-name](/businesses), your Business File, and appearing on the map cost $0 forever. Nobody can buy ads or pay to rank above you.' },
+              { p: 'Your verified page at [pantopus.com/b/your-name](/businesses) and your Business File cost $0 forever. Nobody can buy ads or pay to rank above you.' },
               { p: 'You pay only when a customer pays you by card through Pantopus:' },
               {
                 ul: [

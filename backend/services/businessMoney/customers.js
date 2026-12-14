@@ -333,7 +333,7 @@ async function history(businessId, userId) {
     supabaseAdmin.from('Booking').select('id, start_at, status, payment_id, created_at').eq('owner_type', 'business')
       .eq('owner_id', businessId).eq('invitee_user_id', userId).order('start_at', { ascending: false }).limit(100),
     // Its quotes (Wave C), each once: a quote's earlier versions are the same quote.
-    supabaseAdmin.from('BusinessQuote').select('id, status, title, total_cents, created_at, accepted_at, room_id')
+    supabaseAdmin.from('BusinessQuote').select('id, status, title, total_cents, created_at, accepted_at, expires_at, room_id')
       .eq('business_user_id', businessId).eq('customer_user_id', userId).neq('status', 'replaced')
       .order('created_at', { ascending: false }).limit(100),
   ]);
@@ -363,7 +363,9 @@ async function history(businessId, userId) {
   for (const q of quotes || []) {
     // In the timeline at its latest step: when it was accepted, else when it was sent.
     items.push({ at: q.accepted_at || q.created_at, kind: 'quote', what: q.title || 'Quote', amount_cents: q.total_cents,
-      amount_text: shared.money(q.total_cents), status: q.status, quote_id: q.id, accepted_at: q.accepted_at || null,
+      amount_text: shared.money(q.total_cents),
+      // Expiry is read from the clock, never stored (services/quotes).
+      status: q.status === 'sent' && Date.parse(q.expires_at) <= Date.now() ? 'expired' : q.status, quote_id: q.id, accepted_at: q.accepted_at || null,
       chat_room_id: q.room_id || null, payment_id: null });
   }
   items.sort((a, b) => String(b.at).localeCompare(String(a.at)));

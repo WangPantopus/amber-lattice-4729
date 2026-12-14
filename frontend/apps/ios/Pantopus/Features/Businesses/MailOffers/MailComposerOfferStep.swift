@@ -27,7 +27,7 @@ struct MailComposerFormatStep: View {
             card(
                 "postcard",
                 icon: .image,
-                title: "Neighborhood postcard",
+                title: "Local postcard",
                 detail: "A headline and a message: grand opening, seasonal menu",
                 badge: nil
             )

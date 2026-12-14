@@ -160,7 +160,9 @@ export default function JourneyStoryShare({ journey, mapSvg }: { journey: CardJo
           setState('done');
           window.setTimeout(() => setState('idle'), 2400);
           return;
-        } catch {
+        } catch (error) {
+          // Closed by the person: nothing was shared, so nothing is saved or said to be.
+          if ((error as { name?: string } | null)?.name === 'AbortError') { setState('idle'); return; }
           // Fall through to direct download
         }
       }

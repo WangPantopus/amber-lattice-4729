@@ -259,6 +259,8 @@ struct ProfilePieceCover: View {
             }
         }
         .buttonStyle(.plain)
+        // A new cover gets its own try, whatever happened to the one before it.
+        .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([piece.title, tag, source.source].compactMap(\.self).joined(separator: ". "))
         .accessibilityAddTraits(.isButton)

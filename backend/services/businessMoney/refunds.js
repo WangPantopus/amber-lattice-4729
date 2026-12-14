@@ -232,6 +232,12 @@ async function settlePackageHolds(payment) {
 
 // ── Refunding ────────────────────────────────────────────────
 
+/** The refusal for a payment that can't be refunded. */
+function closedRefund(refundable) {
+  const status = refundable.closed_reason === 'refund_window_closed' || refundable.closed_reason === 'disputed' ? 409 : 422;
+  return fail(status, refundable.closed_reason, refundable.closed_text);
+}
+
 /**
  * Refunds a business payment. `amountCents` null (or all that is left) is all of it. Answers { refund, payment,
  * refundable }. Throws errors with statusCode/code/message safe to show.
@@ -258,10 +264,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   }
   const credit = await packageCreditOf(payment);
   const refundable = refundableOf(payment, credit);
-  if (!priorRequest && !refundable.can_refund) {
-    const status = refundable.closed_reason === 'refund_window_closed' || refundable.closed_reason === 'disputed' ? 409 : 422;
-    throw fail(status, refundable.closed_reason, refundable.closed_text);
-  }
+  if (!priorRequest && !refundable.can_refund) throw closedRefund(refundable);
 
   const left = refundable.left_cents;
   // A retry repeats the first attempt exactly (its amount, reason and note), whatever was refunded since.
@@ -395,7 +398,21 @@ async function afterRefund(payment, { businessId, actorId, amount, requestId }) 
   }).catch((err) => logger.warn('businessRefunds.notice_skipped', { paymentId: payment.id, error: err.message }));
 }
 
+/**
+ * Throws the refusal refundBusinessPayment would give this request before any money moves (its window closed, a dispute,
+ * nothing left), for a caller with something of its own to do first. Says nothing for a request already made.
+ */
+async function assertRefundable(paymentId, clientRequestId) {
+  const payment = await readPayment(paymentId);
+  if (!payment) throw fail(404, 'NOT_FOUND', 'Payment not found.');
+  const { data: prior } = await supabaseAdmin.from('PaymentRefundRequest').select('id')
+    .eq('id', requestIdFor(payment.id, clientRequestId)).maybeSingle();
+  if (prior) return;
+  const refundable = refundableOf(payment, await packageCreditOf(payment));
+  if (!refundable.can_refund) throw closedRefund(refundable);
+}
+
 module.exports = {
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
-  packageCreditOf, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, requestIdFor, uuidFrom,
+  packageCreditOf, assertRefundable, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, requestIdFor, uuidFrom,
 };

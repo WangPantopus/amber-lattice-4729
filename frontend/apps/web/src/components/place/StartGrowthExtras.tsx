@@ -7,6 +7,7 @@ import { ArrowRight, Download, Scale, ShieldCheck, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { PlacePreview } from '@pantopus/api';
 import AddressAutocomplete, { type SelectedAddress } from './AddressAutocomplete';
+import { lookupLimitMessage } from './lookupLimit';
 
 function fmtDollars(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return '—';
@@ -226,7 +227,9 @@ async function exportAreaReportCard(preview: PlacePreview): Promise<boolean> {
         await navigator.share({ files: [file], title: `${area} — Pantopus Home Report`, url: 'https://pantopus.com/start' });
         return true;
       }
-    } catch {
+    } catch (error) {
+      // Closed by the person: nothing was shared, so nothing is saved or said to be.
+      if ((error as { name?: string } | null)?.name === 'AbortError') return false;
       // Fallback to direct download below
     }
   }
@@ -416,7 +419,7 @@ export function CompareAddressesPanel({
       </div>
 
       {queryB.isError && (
-        <p role="alert" className="text-[13px] text-red-600">Couldn’t load the second address right now. Try another address.</p>
+        <p role="alert" className="text-[13px] text-red-600">{lookupLimitMessage(queryB.error) ?? 'Couldn’t load the second address right now. Try another address.'}</p>
       )}
       {queryB.data && (queryB.data.status === 'could_not_place' || queryB.data.status === 'unsupported_region') && (
         <p role="status" className="text-[13px] text-app-text-secondary">We couldn’t place that second address. Include city and state.</p>

@@ -17,7 +17,7 @@ interface OccasionPreset {
 const PRESETS: OccasionPreset[] = [
   { label: 'Dinner', kind: 'food_drinks', placeholder: 'Friday taco & game night', defaultBring: ['Sparkling water', 'Chips & guac', 'Dessert'], allowsHome: true },
   { label: 'Birthday', kind: 'something_else', placeholder: 'Maya’s 30th backyard dinner', defaultBring: ['Drinks', 'Cake or dessert', 'Ice'], allowsHome: true },
-  { label: 'Potluck', kind: 'food_drinks', placeholder: 'Sunday neighborhood potluck', defaultBring: ['Main dish', 'Salad or side', 'Drinks'], allowsHome: true },
+  { label: 'Potluck', kind: 'food_drinks', placeholder: 'Sunday backyard potluck', defaultBring: ['Main dish', 'Salad or side', 'Drinks'], allowsHome: true },
   { label: 'Game night', kind: 'game_night', placeholder: 'Board games & pizza', defaultBring: ['Snacks', 'Drinks', 'Favorite game'], allowsHome: true },
   { label: 'Playdate', kind: 'playdate', placeholder: 'Saturday morning park playdate', defaultBring: ['Kid snacks', 'Extra wipes', 'Coffee'], allowsHome: false },
   { label: 'Watch party', kind: 'watch_party', placeholder: 'Sunday game watch party', defaultBring: ['Wings or dip', 'Drinks', 'Chips'], allowsHome: true },

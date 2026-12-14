@@ -7,6 +7,9 @@ import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { stampEntryIntent } from '@/lib/entryIntent';
 
+// The words a record uses for a licence or registration in force (backend/services/publicRecords GOOD_STATUS).
+const GOOD_STATUS = /^(active|open|current|licensed|issued|unconditional exemption|in good standing|good standing)$/i;
+
 function claimDestination(c: api.businesses.PublicBusinessSearchCandidate): string {
   if (c.already_claimed && c.claimed_username) return `/b/${encodeURIComponent(c.claimed_username)}`;
   const target = c.claim_candidate_id
@@ -225,22 +228,26 @@ export default function BusinessLookupHero() {
                   </div>
                   {item.badges.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                      {item.badges.map((b) => (
+                      {item.badges.map((b) => {
+                        // A green check only for a record that says it is in force; any other is named as it is.
+                        const inForce = GOOD_STATUS.test(b.status || '');
+                        return (
                         <span
                           key={`${b.label}-${b.status || ''}`}
                           style={{
                             padding: '3px 9px',
                             borderRadius: 999,
-                            background: 'rgba(16,185,129,0.14)',
-                            border: '1px solid rgba(52,211,153,0.3)',
-                            color: '#6ee7b7',
+                            background: inForce ? 'rgba(16,185,129,0.14)' : 'rgba(255,255,255,0.08)',
+                            border: inForce ? '1px solid rgba(52,211,153,0.3)' : '1px solid rgba(255,255,255,0.18)',
+                            color: inForce ? '#6ee7b7' : '#c9cee2',
                             fontSize: 12,
                             fontWeight: 600,
                           }}
                         >
-                          ✓ {b.label}{b.status ? ` · ${b.status}` : ''}{b.checked_on ? ` (${b.checked_on})` : ''}
+                          {inForce ? '✓ ' : ''}{b.label}{b.status ? ` · ${b.status}` : ''}{b.checked_on ? ` (${b.checked_on})` : ''}
                         </span>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                   {item.proof_methods.length > 0 && !item.already_claimed && (
