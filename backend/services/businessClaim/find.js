@@ -462,7 +462,8 @@ async function findCandidate(candidate, { businessId = null } = {}) {
 }
 
 /**
- * @param {{ q?, lat?, lng?, state?, city?, phone?, licence?, business_id?, candidate? }} params
+ * @param {{ q?, lat?, lng?, state?, city?, phone?, licence?, business_id?, candidate?, individuals? }} params
+ *   `individuals: false` leaves out every individual's record, one found by its number too (the signed-out search)
  * @returns {Promise<{ results: object[], sources: { records, catalog, map } }>}
  */
 async function find(params) {
@@ -529,9 +530,11 @@ async function find(params) {
     entries.push(entry);
   };
   for (const answer of recordAnswers) {
-    for (const c of answer.value || []) add(fromRecord(c, answer.exact || matchesNumber(c, query.number)));
+    for (const c of answer.value || []) if (params.individuals !== false || !c.is_individual) add(fromRecord(c, answer.exact || matchesNumber(c, query.number)));
   }
-  for (const answer of catalogAnswers) for (const p of answer.value || []) if (p && p.pantopus_id) add(fromCatalog(p, answer.exact));
+  for (const answer of catalogAnswers) for (const p of answer.value || []) {
+    if (p && p.pantopus_id && (params.individuals !== false || !p.is_individual)) add(fromCatalog(p, answer.exact));
+  }
   for (const v of (mapAnswer.ok && mapAnswer.value?.places) || []) {
     if (!v || !v.place_id) continue;
     // A prefill by this id alone reads the venues index around where it was seen.

@@ -221,7 +221,6 @@ final class WifiQRScannerController: UIViewController,
                 return
             }
             session.beginConfiguration()
-            defer { self.session.commitConfiguration() }
             guard let device = AVCaptureDevice.default(
                 .builtInWideAngleCamera,
                 for: .video,
@@ -230,11 +229,16 @@ final class WifiQRScannerController: UIViewController,
                 let input = try? AVCaptureDeviceInput(device: device),
                 session.canAddInput(input),
                 session.canAddOutput(metadataOutput)
-            else { return }
+            else {
+                session.commitConfiguration()
+                return
+            }
             session.addInput(input)
             session.addOutput(metadataOutput)
             metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
             metadataOutput.metadataObjectTypes = [.qr]
+            // Committed before the session starts: starting one inside a configuration throws.
+            session.commitConfiguration()
             isConfigured = true
             session.startRunning()
         }

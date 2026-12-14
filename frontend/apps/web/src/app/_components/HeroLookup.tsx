@@ -300,7 +300,7 @@ export default function HeroLookup() {
                 </span>
               ) : (
                 <span>
-                  30.9M businesses &amp; 50 public registries. Zero ads. 0% Year-1 invoicing fee.{' '}
+                  30.9M businesses &amp; 50 public registries. Zero ads. 0% invoicing fee for a year for the first 50 founding businesses.{' '}
                   <Link href="/businesses" className={styles.textBtn}>Full search →</Link>
                 </span>
               )}

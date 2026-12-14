@@ -13,6 +13,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const shared = require('./shared');
 const moderation = require('./moderation');
 const earnGate = require('./earnGate');
@@ -40,6 +41,23 @@ function checkFundable(campaign) {
   }
   if (!Number.isInteger(price) || price <= 0 || price > budget) {
     throw fail(400, 'CAMPAIGN_PRICE_INVALID', "This campaign's price per read isn't set.");
+  }
+}
+
+/**
+ * The 25-home floor, counted again when the campaign is paid for, where it would be delivered (its saved point, not the
+ * business's pin as it is now). The apps hide Pay under it; this is what holds it, since the bill and the counts of a
+ * campaign to one home would say whether that home read it.
+ */
+async function checkFloor(campaign) {
+  const point = campaign.audience_mode === 'radius' ? parsePostGISPoint(campaign.target_location) : null;
+  // eslint-disable-next-line global-require
+  const below = await require('../mailCampaigns/reach').belowFloor({
+    audience_mode: campaign.audience_mode, lat: point?.latitude, lng: point?.longitude, radius_meters: campaign.target_radius_meters,
+    zipcodes: campaign.target_zipcodes || [], audience_segment: campaign.audience_segment, business_user_id: campaign.business_user_id,
+  });
+  if (below) {
+    throw fail(409, 'CAMPAIGN_BELOW_FLOOR', 'Your area has too few verified homes right now. Try a wider area, or send a free note to your own customers.');
   }
 }
 
@@ -75,6 +93,7 @@ async function fund({ campaign, businessId, clientRequestId }) {
   }
   checkFundable(campaign);
   if (!process.env.STRIPE_SECRET_KEY) throw fail(503, 'PAYMENTS_UNAVAILABLE', 'Card payments are not set up here.');
+  await checkFloor(campaign);
 
   // eslint-disable-next-line global-require
   const customerId = await require('../../stripe/stripeService').getOrCreateCustomer(businessId);

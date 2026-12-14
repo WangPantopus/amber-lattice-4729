@@ -23,6 +23,7 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
       await queryClient.invalidateQueries({ queryKey: ['business-counter-qr', businessId] });
     } catch (e) { toast.error(apiError(e).message); }
   };
+  const verified = qr.data?.verified === true;
   const print = () => {
     const svg = document.getElementById('counter-qr-card')?.innerHTML || '';
     const w = window.open('', '_blank', 'width=480,height=640');
@@ -30,7 +31,7 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
     // The business's name is never written as markup: the page is written without it, and the name is set as text.
     w.document.write(`<!doctype html><title>Pay</title><body style="font-family:system-ui;text-align:center;padding:40px">
       <h1 id="pay-name" style="font-size:28px;margin:0 0 8px">Pay</h1><p style="color:#555;margin:0 0 24px">Scan with your phone camera to pay or leave a verified review</p>${svg}
-      <p style="color:#555;margin-top:24px">Apple Pay · Google Pay · Card · Verified on Pantopus</p></body>`);
+      <p style="color:#555;margin-top:24px">Apple Pay · Google Pay · Card · ${verified ? 'Verified on Pantopus' : 'via Pantopus'}</p></body>`);
     w.document.close();
     w.document.title = `Pay ${businessName}`;
     const heading = w.document.getElementById('pay-name');
@@ -40,7 +41,7 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
   };
   const publicPageUrl = qr.data?.url ? qr.data.url.replace(/\/pay\/b\//, '/b/') : null;
   const copyTrustBadge = () => {
-    if (!publicPageUrl) return;
+    if (!publicPageUrl || !verified) return;
     const safeName = businessName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const html = `<a href="${publicPageUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;border:1px solid #d1d5db;background:#ffffff;color:#111827;font-family:system-ui,sans-serif;font-size:13px;font-weight:600;text-decoration:none">&#10003; ${safeName} · Verified on Pantopus</a>`;
     navigator.clipboard?.writeText(html).then(() => toast.success('Website badge HTML copied'));
@@ -70,12 +71,12 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
           {publicPageUrl && (
             <div className="space-y-2 rounded-xl border border-app-border bg-app-surface-raised p-3.5 text-left">
               <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Share &amp; verify kit</p>
-              <p className="text-xs text-app-text-secondary">Put your Pantopus link in your Instagram bio or add the verified badge to your website.</p>
+              <p className="text-xs text-app-text-secondary">{verified ? 'Put your Pantopus link in your Instagram bio or add the verified badge to your website.' : 'Put your Pantopus link in your Instagram bio. The website badge is here once Pantopus has verified your business.'}</p>
               <div className="flex gap-2">
                 <button type="button" onClick={() => navigator.clipboard?.writeText(publicPageUrl).then(() => toast.success('Public page link copied'))}
                   className="h-9 flex-1 rounded-lg border border-app-border bg-app-surface text-xs font-semibold text-app-text hover:bg-app-hover">Copy /b/ page link</button>
-                <button type="button" onClick={copyTrustBadge}
-                  className="h-9 flex-1 rounded-lg border border-app-border bg-app-surface text-xs font-semibold text-app-text hover:bg-app-hover">Copy website badge</button>
+                {verified && <button type="button" onClick={copyTrustBadge}
+                  className="h-9 flex-1 rounded-lg border border-app-border bg-app-surface text-xs font-semibold text-app-text hover:bg-app-hover">Copy website badge</button>}
               </div>
             </div>
           )}

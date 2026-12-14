@@ -28,11 +28,19 @@ const { normalizeUsNumber } = require('../fastCheck/phoneProvider');
 const publicRecordSources = require('../../config/publicRecordSources');
 const { fold, stateWord, SCHEMA_VERSION, MAX_SCHEMA_VERSION } = require('./format');
 const groups = require('./groups');
+const wordSearch = require('./wordSearch');
 
 const SOURCE_LABEL = 'Business listing';
 const MAX_WORDS = 6;
 const NEARBY_ROWS = 400;
 const WIDER_ROWS = 400;
+// All the word searches of one lookup together; then it answers with what it has.
+const WORDS_MS = 1500;
+// Words on millions of rows. Matched whole, not as the start of a longer word: a start is worked out over every row that
+// has it before the first is answered.
+const COMMON_WORDS = new Set(['llc', 'inc', 'ltd', 'corp', 'corporation', 'company', 'the', 'and', 'for', 'service',
+  'services', 'group', 'center', 'store', 'shop', 'association', 'foundation', 'enterprises', 'holdings', 'trucking',
+  'transport', 'construction', 'restaurant', 'church', 'health', 'care', 'medical', 'auto', 'home']);
 
 // Active read-only catalog handle(s): primary (`catalog.sqlite`) plus optional sibling `registries.sqlite`.
 let live = null; // { primary: Handle, registries: Handle | null }
@@ -521,7 +529,7 @@ function rank(entries, query, words, from, want) {
 const quoted = (words) => words.map((w) => `"${w.replace(/"/g, '')}"`);
 
 function ftsQuery(words, { state = null, city = null } = {}) {
-  const name = quoted(words).map((w) => `${w}*`).join(' AND ');
+  const name = quoted(words).map((w, i) => (COMMON_WORDS.has(words[i]) ? w : `${w}*`)).join(' AND ');
   if (!state) return name;
   const place = city ? quoted(fold(city).split(' ').filter(Boolean)) : [`"${stateWord(state)}"`];
   return `{name brand category} : (${name}) AND city : (${place.join(' AND ')})`;
@@ -551,10 +559,12 @@ function townAt(lat, lng) {
   return best;
 }
 
-function widerInHandle(handle, words, { state = null, city = null, placeOnly = false } = {}) {
+async function widerInHandle(handle, words, { state = null, city = null, placeOnly = false, time } = {}) {
   if (placeOnly && handle.part === 'registries') return [];
-  const ids = prepared(handle, `SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT ${WIDER_ROWS}`)
-    .all(ftsQuery(words, { state, city })).map((r) => r.rowid);
+  const ids = await wordSearch.rowIds({ file: handle.file, files: handles().map((h) => h.file),
+    match: ftsQuery(words, { state, city }), limit: WIDER_ROWS, until: time.until });
+  // Not answered in time, or a new file went live meanwhile and this one is closed.
+  if (!ids || !handles().includes(handle)) { time.missed = true; return []; }
   const byRid = prepared(handle, `SELECT ${columns(handle)} FROM places WHERE rid = ?`);
   const wantedCity = city ? city.toLowerCase() : null;
   const entries = [];
@@ -571,17 +581,20 @@ function widerInHandle(handle, words, { state = null, city = null, placeOnly = f
   return entries;
 }
 
-function wider(words, opts) {
-  const entries = widerInHandle(live.primary, words, opts);
-  if (!opts?.placeOnly && live.registries) {
-    entries.push(...widerInHandle(live.registries, words, opts));
+async function wider(words, opts) {
+  const { primary, registries } = live || {};
+  if (!primary) return [];
+  const entries = await widerInHandle(primary, words, opts);
+  if (!opts?.placeOnly && registries) {
+    entries.push(...await widerInHandle(registries, words, opts));
   }
   return entries;
 }
 
 /**
  * Finds businesses by name: near the point first (its nine map cells), then its town, then its state, then the
- * country, until `limit` are found. Never returns individual-name records.
+ * country, until `limit` are found. Never returns individual-name records. Rejects when nothing was found because the
+ * search was too busy or too slow to finish.
  * @returns {Promise<object[]>} CatalogPlace[]
  */
 async function search({ q, lat = null, lng = null, state = null, city = null, limit = 8, placeOnly = false } = {}) {
@@ -596,6 +609,7 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
   const indexed = words.filter((w) => w.length >= 2);
   const out = [];
   const seen = new Set();
+  const time = { until: Date.now() + WORDS_MS, missed: false };
   const add = (rows) => {
     for (const place of rank(rows, words.join(' '), words, from, want + seen.size)) {
       if (out.length >= want) return;
@@ -611,14 +625,16 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
       if (!town) town = townAt(from.lat, from.lng);
     }
     if (indexed.length) {
-      if (out.length < want && town) add(wider(indexed, { ...town, placeOnly }));
+      if (out.length < want && town) add(await wider(indexed, { ...town, placeOnly, time }));
       const inState = wantedState || (town && town.state);
-      if (out.length < want && inState) add(wider(indexed, { state: inState, placeOnly }));
-      if (out.length < want) add(wider(indexed, { placeOnly }));
+      if (out.length < want && inState) add(await wider(indexed, { state: inState, placeOnly, time }));
+      if (out.length < want) add(await wider(indexed, { placeOnly, time }));
     }
   } catch (err) {
     logger.warn('business_catalog.search_failed', { error: err.message });
   }
+  // Nothing found because the search didn't finish is not "no such business".
+  if (!out.length && time.missed) throw new Error('The word search was not answered in time');
   return out;
 }
 

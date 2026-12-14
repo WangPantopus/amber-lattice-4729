@@ -172,8 +172,10 @@ function PlanEditor({
   const [kind, setKind] = useState<plans.Kind>(
     defaults?.kind || occasion?.kind || webDraft?.kind || business?.kinds[0]?.kind || (gameId ? 'watch_party' : 'walk_coffee'),
   );
+  // The draft's own audience never waits for the switch, which is still loading on a first visit: an invite-only draft
+  // must not open as a public one, and who a plan is for can't change once it's posted.
   const [audience, setAudience] = useState(
-    initial?.audience || (privatePlans && (again?.audience || occasion?.fills.audience || webDraft?.audience)) || 'nearby',
+    initial?.audience || (privatePlans && (again?.audience || occasion?.fills.audience)) || webDraft?.audience || 'nearby',
   );
   const [placeMode, setPlaceMode] = useState<PlaceMode>(
     initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),

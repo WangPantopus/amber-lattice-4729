@@ -76,7 +76,7 @@ const questions = (round: Round) => [
   { q: 'Does a Support Train cost anything?', a: 'No. Starting a Support Train and signing up to help are free.' },
   {
     q: 'What does a local business pay on Pantopus?',
-    a: 'Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. When your own customer pays an invoice, pay link or counter QR, Pantopus keeps 0% in your founding year (standard card processing of 2.9% + 30¢ applies) and 2% plus card processing after. When Pantopus brings you a new customer, the fee is 10% for founding businesses or 15% standard, with card processing included. Pantopus takes 0% of tips. Customers never pay an added fee, and payouts run 48 hours after payment.',
+    a: 'Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. When your own customer pays an invoice, pay link or counter QR, Pantopus keeps up to 2% plus card processing (2.9% + 30¢). The first 50 founding businesses pay 0% plus card processing for their first year. When Pantopus brings you a new customer, the fee is 10% for founding businesses or 15% standard, with card processing included. Pantopus takes 0% of tips. Customers never pay an added fee, and payouts run 48 hours after payment.',
   },
   { q: 'Does Pantopus sell my address?', a: 'No. Addresses are never sold and never used for ads.' },
 ];
@@ -141,7 +141,7 @@ export default async function PricingPage() {
               { p: 'You pay only when a customer pays you by card through Pantopus:' },
               {
                 ul: [
-                  'Your own customers (invoices, payment links & counter QR): 0% Pantopus fee in your founding year (standard card processing of 2.9% + 30¢ applies); 2% + card processing after.',
+                  'Your own customers (invoices, payment links & counter QR): up to 2% + card processing (2.9% + 30¢); 0% + card processing for a year for the first 50 founding businesses.',
                   'New customers Pantopus brings you: 10% for founding businesses or 15% standard (card processing included).',
                   'Customer tips: 0% Pantopus fee — every tip goes to your business less card processing.',
                   'What your customer pays: the exact amount on the bill, with $0 added Pantopus fee.',

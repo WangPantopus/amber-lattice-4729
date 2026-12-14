@@ -449,8 +449,9 @@ async function updateDraft(business, actorUserId, campaignId, changes) {
   const merged = { ...before, ...changes,
     creative: { ...before.creative, ...(changes.creative || {}) },
     offer: changes.offer === undefined ? before.offer : { ...(before.offer || {}), ...changes.offer } };
-  // Choosing one way to end the offer replaces the other.
-  if (changes.expires_on !== undefined) merged.expires_in_days = undefined;
+  // Choosing one way to end the offer replaces the other. A null last day is no choice: the composer sends it beside the
+  // number of days.
+  if (changes.expires_on != null) merged.expires_in_days = undefined;
   else if (changes.expires_in_days !== undefined) merged.expires_on = undefined;
   // A delivery morning that has passed since the draft was saved moves to the next one.
   if (changes.deliver_on === undefined && merged.deliver_on

@@ -470,7 +470,8 @@ async function cancelGoneBusinessPlans() {
 /**
  * Morning-after follow-up (Growth G3.3): 12–18 hours after a personal plan ends with at least one attendee, send one
  * quiet-hours-safe in-app notice nudging attendees to drop photos / send the host a thank-you card, and nudging the
- * host to save photos or invite the same people again. Idempotent via Notification idempotencyKey (zero new tables).
+ * host to save photos or invite the same people again. Sent once: the plan keeps when (followup_sent_at), since a
+ * notice's own key goes with the notice when someone deletes it. The key still covers a run that stops half way.
  */
 async function sendMorningAfterFollowUps(now = Date.now()) {
   const { data, error } = await supabaseAdmin
@@ -478,6 +479,7 @@ async function sendMorningAfterFollowUps(now = Date.now()) {
     .select(planService.PLAN_SELECT)
     .eq('status', 'ended')
     .is('business_user_id', null)
+    .is('followup_sent_at', null)
     .lte('ended_at', new Date(now - MORNING_AFTER_MIN_MS).toISOString())
     .gt('ended_at', new Date(now - MORNING_AFTER_MAX_MS).toISOString())
     .limit(200);
@@ -538,6 +540,9 @@ async function sendMorningAfterFollowUps(now = Date.now()) {
         });
         if (row) sent += 1;
       }
+      const { error: markError } = await supabaseAdmin.from('Plan').update({ followup_sent_at: new Date(now).toISOString() })
+        .eq('post_id', plan.post_id).is('followup_sent_at', null);
+      if (markError) throw new Error(markError.message);
     } catch (err) {
       logger.warn('plans.tick.morning_after_failed', { planId: plan?.post_id, error: err.message });
     }

@@ -41,13 +41,31 @@ async function resume(campaign) {
   return row;
 }
 
-/** Ends a campaign now. Its reads stop being billed at once; what is unspent goes back to the card 48 hours later. */
+/**
+ * Takes an ended campaign's mail back: every live piece nobody clipped leaves its shelf, and one whose morning hasn't
+ * come is never delivered (suppressed, so it isn't counted as delivered or toward the household's week). A clipped
+ * coupon stays the household's until it expires. Safe to repeat.
+ */
+async function withdrawUnclipped(campaignId) {
+  const nowIso = new Date().toISOString();
+  const pieces = (fields) => supabaseAdmin.from('CampaignDelivery').update(fields).eq('campaign_id', campaignId)
+    .in('status', ['scheduled', 'delivered', 'opened', 'verified_read']).is('clipped_at', null);
+  must(await pieces({ status: 'suppressed', dismissed_at: nowIso }).gt('deliver_at', nowIso), 'withdraw.waiting');
+  must(await pieces({ status: 'expired' }).lte('deliver_at', nowIso).gt('expires_at', nowIso), 'withdraw.delivered');
+}
+
+/**
+ * Ends a campaign now. Its reads stop being billed at once and its mail leaves the shelves, but for coupons already
+ * clipped; what is unspent goes back to the card 48 hours later.
+ */
 async function end(campaign) {
   if (['settling', 'completed'].includes(campaign.status)) return campaign;
   const now = new Date();
   const endsAt = campaign.ends_at && new Date(campaign.ends_at) < now ? campaign.ends_at : now.toISOString();
   const row = await shared.moveCampaign(campaign.id, ENDABLE, 'settling', { ends_at: endsAt });
   if (!row) throw fail(409, 'CAMPAIGN_NOT_RUNNING', "This campaign isn't running, so there is nothing to end.");
+  // Not now, then at the next settlement run (sweepSettlements), which also catches a delivery chunk still being written.
+  await withdrawUnclipped(row.id).catch((err) => logger.warn('campaignMoney.mail_not_withdrawn', { campaignId: row.id, error: err.message }));
   return row;
 }
 
@@ -234,6 +252,11 @@ async function refundUnspent(campaign, cents, reason) {
  */
 async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'campaign_closed', reasons = [] } = {}) {
   if (campaign.status !== 'settling') return campaign;
+  // A free note was never paid for: there is no budget to settle or refund, so it just closes.
+  if (!campaign.funded_at) {
+    return (await shared.moveCampaign(campaign.id, 'settling', 'completed', { settled_at: new Date().toISOString() }))
+      || (await shared.loadCampaign(campaign.id)) || campaign;
+  }
   // eslint-disable-next-line global-require
   const earn = require('./earn');
   const rewards = await earn.settleCampaignRewards(campaign.id);
@@ -312,22 +335,28 @@ async function sweepLifecycle() {
   return out;
 }
 
-/** Campaigns whose 48 hours after the end have passed (or that never had a read): close them. */
+/**
+ * Campaigns whose 48 hours after the end have passed (or that never had a read): close them. The one looked at longest
+ * ago goes first, and one that isn't closed goes to the back, so campaigns that can't close never keep others waiting.
+ */
 async function sweepSettlements() {
   const out = { settled: 0, waiting: 0, failed: 0 };
   const rows = must(await supabaseAdmin.from('AdCampaign').select('*')
-    .eq('status', 'settling').order('ends_at', { ascending: true }).limit(50), 'settlement.due') || [];
+    .eq('status', 'settling').order('updated_at', { ascending: true }).limit(50), 'settlement.due') || [];
   const cutoff = Date.now() - shared.CLEARING_MS;
+  const toBack = (id) => supabaseAdmin.from('AdCampaign').update({ updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'settling');
   for (const campaign of rows) {
     try {
+      await withdrawUnclipped(campaign.id);
       const due = new Date(campaign.ends_at || campaign.updated_at).getTime() <= cutoff
         || (await shared.ledgerCount(campaign.id, 'read_reserved')) === 0;
-      if (!due) { out.waiting += 1; continue; }
-      const after = await settleCampaign(campaign);
-      if (after.status === 'completed' || after.status === 'cancelled') out.settled += 1; else out.waiting += 1;
+      const after = due ? await settleCampaign(campaign) : campaign;
+      if (after.status === 'completed' || after.status === 'cancelled') out.settled += 1;
+      else { out.waiting += 1; await toBack(campaign.id); }
     } catch (err) {
       out.failed += 1;
       logger.error('campaignMoney.settlement_failed', { campaignId: campaign.id, error: err.message });
+      await toBack(campaign.id);
     }
   }
   return out;

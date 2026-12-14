@@ -246,11 +246,21 @@ async function deliverChunk(job, { deps = queueDeps(), now = new Date() } = {}) 
   const limit = Math.min(Math.max(parseInt(job.batchSize, 10) || C.CHUNK_SIZE, 1), C.CHUNK_SIZE);
   const startsAt = new Date(campaign.starts_at);
   const p = params();
-  const where = audienceWhere({
+  const target = {
     audience_mode: campaign.audience_mode, lat: campaign.lat, lng: campaign.lng,
     radius_meters: campaign.target_radius_meters, zipcodes: campaign.target_zipcodes || [],
     audience_segment: campaign.audience_segment, business_user_id: campaign.business_user_id,
-  }, p);
+  };
+  // The audience may have shrunk under the 25-home floor since it was paid for: then nothing is delivered, and the
+  // campaign ends with its budget refunded.
+  // eslint-disable-next-line global-require
+  if (!job.afterHomeId && await timed(timings, 'floor_ms', () => require('./reach').belowFloor(target, deps.sql))) {
+    logger.warn('mailCampaigns.dispatch.below_floor', { campaignId });
+    // eslint-disable-next-line global-require
+    await require('../campaignMoney/settlement').end(campaign);
+    return { done: true, page: 0, inserted: 0, suppressed: {}, below_floor: true, timings };
+  }
+  const where = audienceWhere(target, p);
   const reason = suppressionCase({
     business_user_id: campaign.business_user_id, categories: campaign.categories, campaign_id: campaign.id,
     cap_window_start: new Date(startsAt.getTime() - C.WEEKLY_CAP_DAYS * DAY_MS).toISOString(),

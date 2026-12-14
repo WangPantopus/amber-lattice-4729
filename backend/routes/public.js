@@ -1561,8 +1561,10 @@ router.get('/businesses/find', publicBizFindMinuteLimiter, publicBizFindHourLimi
       : '';
 
     const parsed = businessClaimFind.readQuery(q);
-    // Block anonymous reverse phone lookup so personal phones can never be probed signed out.
-    if (parsed.phone && !parsed.isName) {
+    // Block anonymous reverse phone lookup so personal phones can never be probed signed out. Read from the digits
+    // alone: the records search ignores how a number is spaced, so this does too.
+    const phoneOnly = !/\p{L}/u.test(q) && Boolean(require('../utils/businessTieRule').normalizePhone(q));
+    if (phoneOnly || (parsed.phone && !parsed.isName)) {
       return res.json({
         results: [],
         phone_requires_signin: true,
@@ -1581,8 +1583,15 @@ router.get('/businesses/find', publicBizFindMinuteLimiter, publicBizFindHourLimi
       q,
       city: city || undefined,
       state: state || undefined,
+      individuals: false,
     });
     const raw = (found.results || []).slice(0, 6);
+    // Nothing found while the catalog couldn't answer isn't "no match": the page would tell an owner to list a business
+    // that is already here.
+    if (!raw.length && found.sources?.catalog === 'unavailable') {
+      res.set('Cache-Control', 'no-store');
+      return res.status(503).json({ error: 'Could not search businesses right now. Try again.', code: 'SEARCH_UNAVAILABLE' });
+    }
     const claimedCatIds = raw
       .filter((r) => r.already_claimed)
       .map((r) => (CAT_ID_RE.test(String(r.candidate_id || ''))
