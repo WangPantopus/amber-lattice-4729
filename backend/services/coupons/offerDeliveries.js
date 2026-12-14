@@ -14,6 +14,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { getAccessibleHomeIds } = require('../../utils/homeMailAccess');
 const { discountLabel } = require('./couponMath');
+const { IN_STORE_TYPES } = require('../mailCampaigns/constants');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FLAG = 'business_mail_campaigns';
@@ -53,6 +54,8 @@ function termsOf({ creative }) {
 /** 'order' | 'qr' | 'both': where the coupon can be used. A postcard or a note with no coupon answers null. */
 function redemptionModeOf({ creative }) {
   if (!creative?.offer) return null;
+  // What these take off depends on what is on the counter: in store only, one made before that rule included.
+  if (IN_STORE_TYPES.includes(creative.offer.discount_type)) return 'qr';
   const mode = String(creative.offer.redemption_mode || '').toLowerCase();
   if (mode === 'online') return 'order';
   if (mode === 'instore') return 'qr';
