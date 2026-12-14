@@ -106,11 +106,15 @@ BEGIN
 END;
 $$;
 
--- ── 2. BusinessProfile catalog pantopus_id expression index ─────────────────
+-- ── 2. BusinessProfile catalog pantopus_id expression index & viewer-first attribution index ──
 
 CREATE INDEX IF NOT EXISTS idx_business_profile_catalog_pantopus_id
   ON public."BusinessProfile" (((attributes->'catalog_ids'->>'pantopus_id')))
   WHERE (attributes->'catalog_ids'->>'pantopus_id') IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_bpv_business_viewer_viewed
+  ON public."BusinessProfileView" (business_user_id, viewer_user_id, viewed_at) INCLUDE (source)
+  WHERE viewer_user_id IS NOT NULL;
 
 -- ── 3. SQL-aggregated business_insights_payments (no unbounded json_agg) ────
 

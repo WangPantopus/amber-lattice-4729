@@ -699,9 +699,47 @@ async function firstInquirySource(businessUserId, customerUserId, until = null) 
   return data?.[0]?.metadata?.source || null;
 }
 
-/** The way in an accepted quote's customer came by: the first conversation they opened with a source, or null. */
+// The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
+// the Business Map, Search, a Business Moment and a Pulse reply. A quote's customer who came from one of them and is
+// new to the business is charged as one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory
+// is). Every other place (the business's own page, a Plan, a direct link, a mail coupon) keeps the business's own rate.
+const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'business_moment', 'pulse_reply']);
+
+/**
+ * Server-side discovery cross-check: reads the customer's earliest BusinessProfileView of this business in the 30-day
+ * lookback window up to `until` and returns its source only if it is one of DISCOVERED_SOURCES. Prevents a direct API
+ * caller from downgrading a Pantopus-discovered business to `direct_link` (or bypassing `inbox/start` via `/api/chat/direct`)
+ * while never overcharging a business whose customer first arrived via `direct_link`, `mail_coupon`, or `plan`.
+ */
+async function firstDiscoveryViewSource(businessUserId, customerUserId, until = null) {
+  if (!businessUserId || !customerUserId) return null;
+  const end = Date.parse(until || '') || Date.now();
+  const { data, error } = await supabaseAdmin.from('BusinessProfileView').select('source')
+    .eq('business_user_id', businessUserId).eq('viewer_user_id', customerUserId)
+    .gte('viewed_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('viewed_at', new Date(end).toISOString())
+    .order('viewed_at', { ascending: true }).limit(1);
+  if (error) {
+    logger.warn('quotes.discovery_view_unread', { businessUserId, error: error.message });
+    return null;
+  }
+  const source = data?.[0]?.source || null;
+  return DISCOVERED_SOURCES.has(source) ? source : null;
+}
+
+/**
+ * Reconciled first-touch attribution source for a customer/business pair: keeps a discovered inquiry source as-is,
+ * otherwise checks whether the customer's earliest recent BusinessProfileView was from a Pantopus discovery surface.
+ */
+async function resolveAttributionSource(businessUserId, customerUserId, until = null) {
+  const inquiry = await firstInquirySource(businessUserId, customerUserId, until);
+  if (DISCOVERED_SOURCES.has(inquiry)) return inquiry;
+  const discoveredView = await firstDiscoveryViewSource(businessUserId, customerUserId, until);
+  return discoveredView || inquiry;
+}
+
+/** The way in an accepted quote's customer came by: the first conversation or discovery view with a source, or null. */
 async function quoteWayIn(quote) {
-  return WAY_IN_OF_SOURCE[await firstInquirySource(quote.business_user_id, quote.customer_user_id, quote.created_at)] || null;
+  return WAY_IN_OF_SOURCE[await resolveAttributionSource(quote.business_user_id, quote.customer_user_id, quote.created_at)] || null;
 }
 
 /** quoteWayIn by the quote's id (for its invoices' customer record); null when there is none to tell. */
@@ -710,21 +748,16 @@ async function wayInOf(quoteId) {
   return quote ? quoteWayIn(quote) : null;
 }
 
-// The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
-// the Business Map, Search, a Business Moment and a Pulse reply. A quote's customer who came from one of them and is
-// new to the business is charged as one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory
-// is). Every other place (the business's own page, a Plan, a direct link, a mail coupon) keeps the business's own rate.
-const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'business_moment', 'pulse_reply']);
-
 /**
  * Who brought a quote's customer, for its price, its deposit, its final bill and its customer record alike:
- * feeBasisFor, with `discovered` when they opened the conversation from one of DISCOVERED_SOURCES. feeBasisFor's own
- * order decides the rest, so this only ever reaches someone the business has no record of: an existing customer keeps
- * their record's basis. A source that can't be read counts as none ('own'): nobody pays a newcomer's rate on a guess.
- * `at` is when the quote was sent (its `created_at`; now for a preview of one about to be).
+ * feeBasisFor, with `discovered` when they opened the conversation (or first viewed the business) from one of
+ * DISCOVERED_SOURCES. feeBasisFor's own order decides the rest, so this only ever reaches someone the business has no
+ * record of: an existing customer keeps their record's basis. A source that can't be read counts as none ('own'):
+ * nobody pays a newcomer's rate on a guess. `at` is when the quote was sent (its `created_at`; now for a preview of
+ * one about to be).
  */
 async function quoteFeeBasis({ businessUserId, customerUserId, at = null }) {
-  const source = customerUserId ? await firstInquirySource(businessUserId, customerUserId, at) : null;
+  const source = customerUserId ? await resolveAttributionSource(businessUserId, customerUserId, at) : null;
   return shared.feeBasisFor({ businessUserId, customerUserId, discovered: DISCOVERED_SOURCES.has(source) });
 }
 
@@ -1521,5 +1554,5 @@ module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
-  quoteFeeBasis, wayInOf, DISCOVERED_SOURCES,
+  quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
 };

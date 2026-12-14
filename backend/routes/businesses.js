@@ -4507,13 +4507,22 @@ router.post('/:businessId/views', optionalAuth, profileViewLimiter, async (req, 
  * for a quote is noted as 'inbox.started' (its way in only, never counted as a request). Not for its own team. Never
  * throws.
  */
-async function recordQuoteAsk(businessId, userId, itemId, source = null, action = 'quote.asked') {
+async function recordQuoteAsk(businessId, userId, itemId, source = null, action = 'quote.asked', { allowSource = true } = {}) {
   try {
     if (await require('../services/businessMoney/shared').isBusinessInsider(businessId, userId)) return;
+    let effectiveSource = allowSource ? source : null;
+    if (allowSource) {
+      const quotes = require('../services/quotes/quotes');
+      if (!quotes.DISCOVERED_SOURCES.has(effectiveSource)) {
+        const discoveredView = await quotes.firstDiscoveryViewSource(businessId, userId);
+        if (discoveredView) effectiveSource = discoveredView;
+      }
+    }
+    if (action === 'inbox.started' && !effectiveSource) return;
     const funnel = require('../services/businessInsights/funnel');
     if (funnel.seenRecently(`inbox_audit|${userId}|${businessId}|${action}|${itemId || ''}`)) return;
     await writeAuditLog(businessId, userId, action, itemId ? 'BusinessCatalogItem' : null, itemId || null,
-      { ...(itemId ? { item_id: itemId } : {}), ...(source ? { source } : {}) });
+      { ...(itemId ? { item_id: itemId } : {}), ...(effectiveSource ? { source: effectiveSource } : {}) });
   } catch (err) {
     logger.warn('Quote ask not recorded', { businessId, error: err.message });
   }
@@ -4580,10 +4589,13 @@ router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (r
     // and where the person opened the conversation from (`source`, allowlisted) becomes their way in if they become a
     // customer (quotes.recordQuoteCustomer).
     const source = insightSources.INQUIRY_SOURCES.includes(req.body?.source) ? req.body.source : null;
-    // Only record an initial attribution source when opening a new conversation (or a genuine quote request);
-    // reopening an existing room cannot retroactively inject a different attribution source for commission pricing.
-    if (req.body?.intent === 'quote' || item) void recordQuoteAsk(businessId, userId, item ? itemId : null, existing ? null : source);
-    else if (source && !existing) void recordQuoteAsk(businessId, userId, null, source, 'inbox.started');
+    // Only record an initial attribution source when opening a new conversation; reopening an existing room
+    // cannot retroactively inject a different attribution source for commission pricing.
+    if (req.body?.intent === 'quote' || item) {
+      void recordQuoteAsk(businessId, userId, item ? itemId : null, source, 'quote.asked', { allowSource: !existing });
+    } else if (!existing) {
+      void recordQuoteAsk(businessId, userId, null, source, 'inbox.started', { allowSource: true });
+    }
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Business inbox start error', { error: err.message });
