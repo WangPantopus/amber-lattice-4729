@@ -221,7 +221,7 @@ private extension LocalOfferDetailView {
             if offer.creative.isCoupon, !offer.isRedeemed, !offer.isExpired {
                 actionBar(offer)
                 if viewModel.showsQR, let qr = viewModel.qr {
-                    LocalOfferQRPanel(qr: qr, businessName: offer.business.name)
+                    LocalOfferQRPanel(qr: qr, isLive: viewModel.qrIsLive, businessName: offer.business.name)
                         .id(Self.qrAnchor)
                 }
             }

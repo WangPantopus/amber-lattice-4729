@@ -104,6 +104,7 @@ extension MailCampaignComposerViewModel {
         // Once the payment sheet was opened the campaign is locked: there is nothing to save.
         if fundingStarted { return true }
         let input = draftInput
+        let sent = answers
         do {
             let endpoint = if let campaignId {
                 MailCampaignsEndpoints.update(businessId: businessId, campaignId: campaignId, body: input)
@@ -115,6 +116,7 @@ extension MailCampaignComposerViewModel {
             savedCanLaunch = response.campaign.canLaunch
             if response.campaign.pricePerReadCents > 0 { pricePerReadFallback = response.campaign.pricePerReadCents }
             didChange = true
+            keptAnswers = sent
             return true
         } catch {
             await fail(error, fallback: "Couldn't save this draft. Please try again.")

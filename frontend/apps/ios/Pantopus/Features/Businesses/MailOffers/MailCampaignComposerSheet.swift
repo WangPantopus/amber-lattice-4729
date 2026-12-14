@@ -13,6 +13,7 @@ import SwiftUI
 struct MailCampaignComposerSheet: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
     let onClose: @MainActor () -> Void
+    @State private var asksToDiscard = false
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -32,7 +33,14 @@ struct MailCampaignComposerSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .interactiveDismissDisabled(viewModel.isWorking)
+        // A swipe never takes what was written with it: Close asks first.
+        .interactiveDismissDisabled(viewModel.isWorking || viewModel.hasUnsavedAnswers)
+        .alert(viewModel.isEditingDraft ? "Discard your changes?" : "Discard this mailer?", isPresented: $asksToDiscard) {
+            Button("Discard", role: .destructive) { onClose() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text(viewModel.isEditingDraft ? "Your draft stays as it was last saved." : "It hasn\u{2019}t been saved yet.")
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.composer")
         .task {
@@ -75,6 +83,14 @@ struct MailCampaignComposerSheet: View {
 
     // MARK: - Header
 
+    private func close() {
+        if viewModel.hasUnsavedAnswers {
+            asksToDiscard = true
+        } else {
+            onClose()
+        }
+    }
+
     private var showsBack: Bool {
         viewModel.outcome == nil && viewModel.step != .format && !viewModel.fundingStarted
     }
@@ -90,7 +106,7 @@ struct MailCampaignComposerSheet: View {
                 if showsBack {
                     headerButton(.chevronLeft, label: "Back", identifier: "mailOffers.composer.back") { viewModel.goBack() }
                 } else {
-                    headerButton(.x, label: "Close", identifier: "mailOffers.composer.close", action: onClose)
+                    headerButton(.x, label: "Close", identifier: "mailOffers.composer.close", action: close)
                 }
                 VStack(spacing: 1) {
                     Text(stepLabel)
@@ -106,7 +122,7 @@ struct MailCampaignComposerSheet: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
                 if showsBack {
-                    headerButton(.x, label: "Close", identifier: "mailOffers.composer.close", action: onClose)
+                    headerButton(.x, label: "Close", identifier: "mailOffers.composer.close", action: close)
                 } else {
                     Color.clear.frame(width: 40, height: 40)
                 }

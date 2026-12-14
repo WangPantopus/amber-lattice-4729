@@ -1004,6 +1004,8 @@ public struct HubTabRoot: View {
         if route == .mailboxSearch {
             path.openMailSearch(sideBySide: mailSideBySide)
         } else {
+            // A local offer lies over this half until it is closed: what was tapped would open under it.
+            if mailSideBySide { mailTabMailboxModel.closeOfferScreens() }
             path.openBesideMailbox(route, sideBySide: mailSideBySide)
         }
     }
@@ -1292,6 +1294,8 @@ public struct HubTabRoot: View {
             path.append(route)
             return
         }
+        // Beside the Mailbox a local offer lies over what a link opens.
+        if mailSideBySide { mailTabMailboxModel.closeOfferScreens() }
         // Already showing it: the link lands where the person is.
         if path.last == route { return }
         path.removeAll { _ in true }
@@ -3701,7 +3705,7 @@ public struct HubTabRoot: View {
                             Task { @MainActor in
                                 // In the Mail tab, beside the search on the open Duo.
                                 if mode == .mailbox {
-                                    path.openBesideMailbox(.mailItemDetail(mailId: mailId), sideBySide: mailSideBySide)
+                                    openFromMailbox(.mailItemDetail(mailId: mailId))
                                 } else {
                                     push(.mailItemDetail(mailId: mailId))
                                 }

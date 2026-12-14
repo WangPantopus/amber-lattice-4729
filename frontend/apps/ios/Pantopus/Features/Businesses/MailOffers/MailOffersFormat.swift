@@ -105,18 +105,13 @@ enum MailOffersFormat {
         cents % 100 == 0 ? "$\(cents / 100)" : dollars(cents: cents)
     }
 
-    /// What was typed as dollars ("24.50", "$1,200") in cents; nil when it isn't an amount.
+    /// What was typed as dollars ("24.50", "$1,200", "12,50") in cents, by the rule the app's money screens share; nil
+    /// when it isn't an amount. Zero is one here ("0" for no minimum purchase).
     static func cents(fromDollars text: String) -> Int? {
-        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "$", with: "")
-            .replacingOccurrences(of: ",", with: "")
-        guard !cleaned.isEmpty, let amount = Decimal(string: cleaned, locale: Locale(identifier: "en_US")), amount >= 0 else {
-            return nil
-        }
-        var scaled = amount * 100
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &scaled, 0, .plain)
-        let value = NSDecimalNumber(decimal: rounded).intValue
+        var typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.contains("0"), typed.allSatisfy({ ["0", ".", ",", "$"].contains($0) }) { return 0 }
+        if typed.hasPrefix(".") { typed = "0" + typed }
+        guard let value = BusinessMoneyFormat.cents(fromDollars: typed) else { return nil }
         return value <= 100_000_000 ? value : nil
     }
 

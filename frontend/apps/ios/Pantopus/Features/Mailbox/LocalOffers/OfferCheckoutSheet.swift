@@ -23,7 +23,8 @@ final class OfferCheckoutViewModel {
         /// The business isn't taking payments on Pantopus right now.
         case unavailable(message: String)
         case ready
-        case paid(message: String)
+        /// The card was accepted; `confirmed` once the server has said the payment went through.
+        case paid(message: String, confirmed: Bool)
     }
 
     private(set) var phase: Phase = .checking
@@ -38,6 +39,8 @@ final class OfferCheckoutViewModel {
     private(set) var message: String?
     /// The tip picked, where the business takes tips; none until the payer picks.
     private(set) var tipKey: String?
+    /// The coupon was used on another purchase while this one was being paid: the amount is priced without it now.
+    private(set) var couponIsGone = false
 
     let request: OfferCheckoutRequest
     private let api: APIClient
@@ -46,8 +49,8 @@ final class OfferCheckoutViewModel {
     private var maxCents = 500_000
     private var tipCents = 0
     private var quoteTask: Task<Void, Never>?
-    /// One payment per sheet: a retried Pay asks for the same one.
-    private let clientRequestId = UUID().uuidString.lowercased()
+    /// One payment for each amount: a retried Pay asks for the same one, a corrected amount starts its own.
+    private var requestIds: [Int: String] = [:]
 
     init(request: OfferCheckoutRequest, api: APIClient = .shared, checkout: CheckoutCoordinator = CheckoutCoordinator()) {
         self.request = request
@@ -55,10 +58,14 @@ final class OfferCheckoutViewModel {
         self.checkout = checkout
     }
 
+    /// The app's one reading of typed dollars: "12,50" is $12.50 where a comma is the decimal point.
     var amountCents: Int? {
-        let cleaned = amountText.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
-        guard let value = Decimal(string: cleaned), value > 0 else { return nil }
-        return NSDecimalNumber(decimal: value * 100).rounding(accordingToBehavior: nil).intValue
+        BusinessMoneyFormat.cents(fromDollars: amountText)
+    }
+
+    /// The coupon the payment carries; none once it was used elsewhere.
+    private var redemptionId: String? {
+        couponIsGone ? nil : request.redemptionId
     }
 
     var canPay: Bool {
@@ -94,7 +101,12 @@ final class OfferCheckoutViewModel {
         tipKey = nil
         tipCents = 0
         isQuoting = false
-        guard let cents = amountCents else { return }
+        guard let cents = amountCents else {
+            // Nothing is said while an amount is still being typed ("0.", "12,").
+            let unfinished = amountText.hasSuffix(",") || amountText.allSatisfy { "0., ".contains($0) }
+            message = unfinished ? nil : "Enter the amount in dollars, like 12.50."
+            return
+        }
         guard cents >= minCents, cents <= maxCents else {
             message = "Enter an amount between \(Self.dollars(minCents)) and \(Self.dollars(maxCents))."
             return
@@ -116,16 +128,17 @@ final class OfferCheckoutViewModel {
         quoteTask = Task { [weak self] in await self?.price(cents) }
     }
 
-    private func price(_ cents: Int) async {
+    /// `saying`: what stays on screen above the new price (why it changed).
+    private func price(_ cents: Int, saying note: String? = nil) async {
         defer { if !Task.isCancelled { isQuoting = false } }
         do {
             let answer: InvoicePayQuoteResponse = try await api.request(MailOffersEndpoints.counterQuote(
                 businessId: request.business.id,
-                body: CounterPayRequest(amountCents: cents, tipCents: tipCents, offerRedemptionId: request.redemptionId)
+                body: CounterPayRequest(amountCents: cents, tipCents: tipCents, offerRedemptionId: redemptionId)
             ))
             guard !Task.isCancelled, amountCents == cents else { return }
             quote = answer.pay
-            message = nil
+            message = note
         } catch {
             guard !Task.isCancelled, amountCents == cents else { return }
             quote = nil
@@ -147,12 +160,12 @@ final class OfferCheckoutViewModel {
                     amountCents: cents,
                     tipCents: tipCents,
                     expectedTotalCents: quote.totalCents,
-                    clientRequestId: clientRequestId,
-                    offerRedemptionId: request.redemptionId
+                    clientRequestId: requestId(for: cents),
+                    offerRedemptionId: redemptionId
                 )
             ))
         } catch {
-            message = MoneyErrorBody.message(for: error, fallback: "Couldn't start this payment. Try again.")
+            await refused(MoneyErrorBody.message(for: error, fallback: "Couldn't start this payment. Try again."), by: error, cents: cents)
             return
         }
         let outcome = await checkout.present(PaymentIntentSheetParams(
@@ -163,15 +176,28 @@ final class OfferCheckoutViewModel {
         ))
         switch outcome {
         case .paid:
+            var confirmed = false
             if let invoiceId = sheet.invoiceId {
-                // The Stripe webhook reconciles too; a failed confirm here is not a failed payment.
-                _ = try? await api.request(
-                    BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
-                    as: BusinessInvoiceResponse.self
-                )
+                do {
+                    _ = try await api.request(
+                        BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
+                        as: BusinessInvoiceResponse.self
+                    )
+                    confirmed = true
+                } catch {
+                    // Refused at this moment (the coupon was used elsewhere): nothing was taken, and the server says why.
+                    // After any other failure the server finishes it from Stripe's word, so nothing is called paid yet.
+                    if case let .refused(text) = MoneyErrorBody.confirmAnswer(for: error) {
+                        await refused(text, by: error, cents: cents)
+                        return
+                    }
+                }
             }
             NotificationCenter.default.post(name: .mailboxMailChanged, object: nil)
-            phase = .paid(message: "Paid \(quote.totalText) to \(request.business.name). Your receipt is in your Vault.")
+            let text = confirmed
+                ? "Paid \(quote.totalText) to \(request.business.name). Your receipt is in your Vault."
+                : "Your receipt comes to your Vault when it goes through. If it can't, your card isn't charged."
+            phase = .paid(message: text, confirmed: confirmed)
         case .canceled:
             await release()
         case let .declined(text), let .failed(text):
@@ -180,8 +206,32 @@ final class OfferCheckoutViewModel {
         }
     }
 
+    private func requestId(for cents: Int) -> String {
+        if let id = requestIds[cents] { return id }
+        let id = UUID().uuidString.lowercased()
+        requestIds[cents] = id
+        return id
+    }
+
+    /// Nothing was taken. A total that changed is priced again; so is one whose coupon had gone, without it and its
+    /// tip, so paying the full price is a new choice.
+    private func refused(_ text: String, by error: any Error, cents: Int) async {
+        message = text
+        let code = MoneyErrorBody.from(error)?.code
+        guard code == MoneyErrorBody.couponGone || code == "QUOTE_CHANGED" else { return }
+        if code == MoneyErrorBody.couponGone {
+            couponIsGone = true
+            tipKey = nil
+            tipCents = 0
+        }
+        quote = nil
+        isQuoting = true
+        await price(cents, saying: text)
+    }
+
     /// The payer backed out: the coupon is theirs to use again.
     func release() async {
+        guard !couponIsGone else { return }
         _ = try? await api.request(MailOffersEndpoints.release(deliveryId: request.deliveryId), as: OfferReleaseResponse.self)
     }
 
@@ -217,8 +267,8 @@ struct OfferCheckoutSheet: View {
                         notice(icon: .store, text: message, ink: Theme.Color.appTextSecondary)
                     case .ready:
                         ready
-                    case let .paid(message):
-                        paid(message)
+                    case let .paid(message, confirmed):
+                        paid(message, confirmed: confirmed)
                     }
                 }
                 .padding(Spacing.s4)
@@ -230,11 +280,14 @@ struct OfferCheckoutSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(isPaid ? "Done" : "Cancel") { close() }
+                        .disabled(viewModel.isPaying)
                         .accessibilityIdentifier("offerCheckout.close")
                 }
             }
         }
         .task { await viewModel.load() }
+        // The server's answer to a payment is read on this sheet.
+        .interactiveDismissDisabled(viewModel.isPaying)
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("offerCheckout")
@@ -246,12 +299,12 @@ struct OfferCheckoutSheet: View {
     }
 
     private func close() {
-        if isPaid { onFinished() }
+        if isPaid || viewModel.couponIsGone { onFinished() }
         dismiss()
     }
 
     @ViewBuilder private var ready: some View {
-        if let label = viewModel.request.discountLabel {
+        if let label = viewModel.request.discountLabel, !viewModel.couponIsGone {
             HStack(spacing: Spacing.s2) {
                 Icon(.ticket, size: 16, color: Theme.Color.warningStrong)
                 Text("Your coupon is attached: \(label)")
@@ -269,7 +322,7 @@ struct OfferCheckoutSheet: View {
             .accessibilityIdentifier("offerCheckout.coupon")
         }
         VStack(alignment: .leading, spacing: 6) {
-            Text("Order total before the coupon")
+            Text(viewModel.couponIsGone ? "Order total" : "Order total before the coupon")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             HStack(spacing: Spacing.s1) {
@@ -293,7 +346,7 @@ struct OfferCheckoutSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(amountFocused ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
-            if viewModel.request.minPurchaseCents > 0 {
+            if viewModel.request.minPurchaseCents > 0, !viewModel.couponIsGone {
                 Text("Minimum purchase \(OfferCheckoutViewModel.dollars(viewModel.request.minPurchaseCents)).")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.Color.appTextMuted)
@@ -325,10 +378,12 @@ struct OfferCheckoutSheet: View {
             await viewModel.pay()
         }
         .accessibilityIdentifier("offerCheckout.pay")
-        Text("Held for this checkout for ten minutes. If you back out, the coupon is yours to use again.")
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.Color.appTextMuted)
-            .fixedSize(horizontal: false, vertical: true)
+        if !viewModel.couponIsGone {
+            Text("Held for this checkout for ten minutes. If you back out, the coupon is yours to use again.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.Color.appTextMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func tips(_ quote: InvoicePayQuoteDTO) -> some View {
@@ -365,10 +420,10 @@ struct OfferCheckoutSheet: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
-    private func paid(_ message: String) -> some View {
+    private func paid(_ message: String, confirmed: Bool) -> some View {
         VStack(spacing: Spacing.s3) {
-            Icon(.circleCheck, size: 44, color: Theme.Color.success)
-            Text("Paid")
+            Icon(confirmed ? .circleCheck : .clock, size: 44, color: confirmed ? Theme.Color.success : Theme.Color.warningStrong)
+            Text(confirmed ? "Paid" : "Confirming your payment")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
             Text(message)

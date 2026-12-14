@@ -44,7 +44,8 @@ final class CouponScanViewModel {
     private(set) var isLooking = false
     private(set) var isPricing = false
     private(set) var isRedeeming = false
-    /// Why this subtotal can't take the coupon (the server's sentence, on a refused redeem).
+    /// In place of a discount: why this subtotal can't take the coupon (the server's sentence, on a refused redeem),
+    /// that it isn't an amount, or that the discount couldn't be worked out.
     private(set) var subtotalNote: String?
 
     let businessId: String
@@ -68,6 +69,11 @@ final class CouponScanViewModel {
 
     private var subtotalCents: Int? {
         subtotalText.trimmingCharacters(in: .whitespaces).isEmpty ? nil : MailOffersFormat.cents(fromDollars: subtotalText)
+    }
+
+    /// Something is typed that isn't an amount: the coupon is never used up as if no subtotal had been given.
+    private var subtotalIsUnreadable: Bool {
+        subtotalCents == nil && !subtotalText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     // MARK: - Looking a coupon up
@@ -129,8 +135,9 @@ final class CouponScanViewModel {
         subtotalNote = nil
         guard case .confirming = phase, let source else { return }
         let subtotal = subtotalCents
-        if !subtotalText.trimmingCharacters(in: .whitespaces).isEmpty, subtotal == nil {
+        if subtotalIsUnreadable {
             isPricing = false
+            subtotalNote = Self.unreadableSubtotal
             return
         }
         isPricing = true
@@ -149,19 +156,27 @@ final class CouponScanViewModel {
             )
             coupon = reply.coupon
         } catch {
-            // A failed check keeps what is on screen; redeeming asks again.
             coupon = nil
         }
         guard !Task.isCancelled else { return }
         isPricing = false
-        guard let coupon, case .confirming = phase else { return }
-        show(coupon)
+        guard case .confirming = phase else { return }
+        if let coupon {
+            show(coupon)
+        } else {
+            // The discount on screen was for another subtotal; redeeming asks again.
+            subtotalNote = "Couldn\u{2019}t work out the discount just now. Redeeming asks again."
+        }
     }
 
     // MARK: - Using it up
 
     func redeem() async {
         guard case .confirming = phase, let source, !isRedeeming else { return }
+        guard !subtotalIsUnreadable else {
+            subtotalNote = Self.unreadableSubtotal
+            return
+        }
         pricingTask?.cancel()
         isPricing = false
         isRedeeming = true
@@ -195,6 +210,8 @@ final class CouponScanViewModel {
     }
 
     // MARK: - Refusals
+
+    private static let unreadableSubtotal = "Enter the subtotal in dollars, like 24.50."
 
     private static func alreadyRedeemed(at redeemedAt: String?) -> Refusal {
         Refusal(

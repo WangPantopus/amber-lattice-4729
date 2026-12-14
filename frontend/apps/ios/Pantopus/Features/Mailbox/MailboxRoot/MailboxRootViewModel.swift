@@ -197,8 +197,19 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
 
     /// The shelf shows under the Home drawer's Incoming mail only, once that mail has all loaded (or there is none).
     var showsLocalOffers: Bool {
-        guard isLive, selectedDrawer == .home, currentTab == .incoming, !showsSent, localOffers?.items.isEmpty == false
-        else { return false }
+        isAtTheShelf && localOffers?.items.isEmpty == false
+    }
+
+    /// Where the shelf would be when nothing is on it: what to say beside the way to the household's settings, so a
+    /// Home that turned local offers off can turn them on again. Nil while mail campaigns are off for this person.
+    var emptyShelfLine: String? {
+        guard isAtTheShelf, localOffers?.items.isEmpty != false, homes.contains(where: \.isOpen) else { return nil }
+        if localOffers != nil { return "No local offers right now." }
+        return MailCampaignFlags.shared.isOn ? "Local offers are off." : nil
+    }
+
+    private var isAtTheShelf: Bool {
+        guard isLive, selectedDrawer == .home, currentTab == .incoming, !showsSent else { return false }
         switch state {
         case .empty: return true
         case let .loaded(_, hasMore): return !hasMore
@@ -550,9 +561,9 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// A piece tapped in the list. A Christmas card takes the list's other waiting cards with it, for "Open the next
     /// card" (experience plan Part 4).
     public func openMail(_ mailId: String) {
-        // A coupon saved from a local offer opens the offer itself (its QR, its live state), not its filed copy.
-        if let saved = loadedMail.first(where: { $0.id == mailId }),
-           let deliveryId = saved.localOffer?.deliveryId ?? saved.campaignDeliveryId {
+        // A coupon saved from a local offer opens the offer itself (its QR, its live state), not its filed copy. A
+        // receipt for an order paid with one is a letter of its own.
+        if let saved = loadedMail.first(where: { $0.id == mailId }), let deliveryId = Self.savedCouponDelivery(saved) {
             openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: saved.item.recipientHomeId, savedMailId: mailId)
             return
         }
@@ -562,14 +573,31 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
 
     // MARK: Local Offers
 
+    private static func savedCouponDelivery(_ mail: DrawerItemsResponse.DrawerMail) -> String? {
+        if let offer = mail.localOffer { return offer.kind == "coupon" ? offer.deliveryId : nil }
+        return mail.item.type == "coupon" ? mail.campaignDeliveryId : nil
+    }
+
     func openLocalOffer(_ item: LocalOfferItemDTO) {
         openOffer = LocalOfferOpen(deliveryId: item.deliveryId, homeId: item.homeId, savedMailId: nil)
     }
 
-    /// "Manage" on the shelf: the settings of the Home its offers came to.
+    /// "Manage" on the shelf: the settings of the Home its offers came to. With several Homes the sheet can switch to
+    /// another, as one whose offers are off isn't on the shelf.
     func openOfferSettings() {
-        guard let homeId = localOffers?.homes.first?.homeId ?? localOffers?.items.compactMap(\.homeId).first else { return }
-        offerSettingsHome = LocalOfferHome(id: homeId)
+        let open = homes.filter(\.isOpen)
+        let onShelf = localOffers?.homes.first?.homeId ?? localOffers?.items.compactMap(\.homeId).first
+        guard let homeId = onShelf ?? open.first?.homeId else { return }
+        let choices = open.map { home in
+            LocalOfferHome.Choice(id: home.homeId, name: MailPieceModel.firstText(home.name, home.addressLine) ?? "Your home")
+        }
+        offerSettingsHome = LocalOfferHome(id: homeId, homes: choices)
+    }
+
+    /// Another screen opens beside the Mailbox (an iPad, the open Duo): the offer or wallet shown there gives way.
+    func closeOfferScreens() {
+        if openOffer != nil { openOffer = nil }
+        if showsEarnWallet { showsEarnWallet = false }
     }
 
     /// The offer is gone but its filed copy isn't: back to the Mailbox, then the copy.
