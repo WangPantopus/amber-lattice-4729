@@ -21,6 +21,8 @@ const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../busine
 const orderTargets = require('./orderTargets');
 
 const TTL_MS = 15 * 60 * 1000;
+// One whose checkout couldn't be read is read again soon, not in 15 minutes.
+const UNREAD_TTL_MS = 30 * 1000;
 const MAX_ENTRIES = 2000;
 const cache = new Map(); // campaign id -> { until, creative }
 
@@ -123,6 +125,8 @@ async function load(ids) {
       }) : null,
       location: point && Number.isFinite(point.latitude) ? Object.freeze({ lat: point.latitude, lng: point.longitude }) : null,
       hours: Object.freeze(hoursByLocation.get(c.business_location_id) || []),
+      // The campaign's own time zone: the days its offer is good for are days there.
+      time_zone: payload.time_zone || null,
       order_target: targets.get(c.id) ? Object.freeze(targets.get(c.id)) : null,
       // Whether a verified read of this campaign can pay a resident, and how much (the Earn work decides who).
       earn: Object.freeze({ enabled: c.earn_enabled === true, reward_cents: Number(c.resident_reward_cents) || 0 }),
@@ -148,7 +152,7 @@ async function getCreatives(campaignIds) {
     const loaded = await load(missing);
     trim();
     for (const creative of loaded) {
-      cache.set(creative.campaign_id, { until: now + TTL_MS, creative });
+      cache.set(creative.campaign_id, { until: now + (orderTargets.wasUnread(creative.order_target) ? UNREAD_TTL_MS : TTL_MS), creative });
       out.set(creative.campaign_id, creative);
     }
   }

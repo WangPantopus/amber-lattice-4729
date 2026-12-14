@@ -15,6 +15,8 @@ const MAX_PAGE_SIZE = 50;
 // the nearest part of the box around the centre is read.
 const ROUGH_MOST = 40000;
 const READ_MOST = 20000;
+// The box around the centre stops growing once its cells hold this many rows, whatever is found in them.
+const GROW_ROUGH_MOST = 300000;
 
 /** A typed word as the start of a word in a listing's folded name, brand and kind ('plumber' finds 'Plumbing'). */
 function stemOf(word) {
@@ -43,11 +45,11 @@ function boxAround(center, halfM, within) {
 
 /**
  * @param {{ q?: string, view, center: {lat, lng}, groups?: string[]|null, page?: number, pageSize?: number,
- *   now?: Date }} params
+ *   now?: Date, ex? }} params  `ex`: the exclusions, when the caller has them (readsWorker)
  * @returns {Promise<{ listings, listings_total, listings_page, listings_has_more }>}
  */
 async function listingsForSearch({ q = '', view, center, groups = null, page = 1, pageSize = 20, openNow = false,
-  onPantopus = false, verified = false, now = new Date() }) {
+  onPantopus = false, verified = false, now = new Date(), ex: given = null }) {
   const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
   const pageNo = Math.max(1, Number(page) || 1);
   const none = { listings: [], listings_total: 0, listings_page: pageNo, listings_has_more: false };
@@ -56,12 +58,12 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
   if (!map || !view || onPantopus || verified) return none;
   const { handle } = map;
   const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
-  const ex = await exclusions.current();
+  const ex = given || await exclusions.current();
   const want = pageNo * size;
 
   // Read the box whole when its cells are small enough (an index-only count first); otherwise, or when it holds more
   // than can be read in time, the nearest part of it, growing from the centre until the page is full.
-  let read = catalog.roughCount(handle, view) <= ROUGH_MOST
+  let read = catalog.roughCount(handle, view, ROUGH_MOST) <= ROUGH_MOST
     ? catalog.listRows(handle, view, { stems, groups, most: READ_MOST, withHours: openNow })
     : { rows: [], more: true };
   const complete = !read.more;
@@ -70,7 +72,7 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
     let best = null;
     for (let half = 400; half < 200000; half *= 2) {
       const box = boxAround(center, half, view);
-      if (!box) break;
+      if (!box || (best && catalog.roughCount(handle, box, GROW_ROUGH_MOST) > GROW_ROUGH_MOST)) break;
       const next = catalog.listRows(handle, box, { stems, groups, most: READ_MOST, withHours: openNow });
       if (next.more) break; // denser than can be read in time: keep the last whole read
       best = { read: next, half };

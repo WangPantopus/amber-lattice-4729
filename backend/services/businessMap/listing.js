@@ -14,6 +14,7 @@ const { osmHoursNear } = require('../businessClaim/osmHours');
 const exclusions = require('./exclusions');
 const { openState } = require('./hours');
 const { ATTRIBUTION } = require('./map');
+const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 
 const LINE_LABELS = {
   licence: 'Licence',
@@ -76,12 +77,24 @@ async function hoursOf(place, servesArea) {
   return osm?.hours?.length ? { hours: osm.hours, source: 'openstreetmap' } : { hours: null, source: null };
 }
 
+/**
+ * The business that claimed a listing: { claimedBy, addressPrivate }. One whose page isn't public is never named, and a
+ * home-based business that keeps its address private keeps it here too. What can't be read counts as private.
+ */
 async function claimedByOf(ex, pantopusId) {
   const businessUserId = ex.claimed.get(pantopusId);
-  if (!businessUserId) return null;
-  const { data, error } = await supabaseAdmin.from('User').select('id, username').eq('id', businessUserId).maybeSingle();
+  if (!businessUserId) return { claimedBy: null, addressPrivate: false };
+  const [user, profile, locations] = await Promise.all([
+    supabaseAdmin.from('User').select('id, username').eq('id', businessUserId).maybeSingle(),
+    supabaseAdmin.from('BusinessProfile').select('is_published').eq('business_user_id', businessUserId).maybeSingle(),
+    supabaseAdmin.from('BusinessLocation').select(PUBLIC_LOCATION_COLUMNS).eq('business_user_id', businessUserId).eq('is_active', true),
+  ]);
+  const error = user.error || profile.error || locations.error;
   if (error) logger.warn('business_map.claimed_by_failed', { error: error.message });
-  return { business_user_id: businessUserId, username: data?.username || null };
+  return {
+    claimedBy: !error && profile.data?.is_published ? { business_user_id: businessUserId, username: user.data?.username || null } : null,
+    addressPrivate: Boolean(error) || (locations.data || []).some((l) => toPublicBusinessLocation(l).is_home_based === true),
+  };
 }
 
 /** @returns {Promise<{ listing, attribution } | null>} null: answer 404 */
@@ -89,11 +102,11 @@ async function listingCard(id) {
   const found = await showableRow(id);
   if (!found) return null;
   const { place, group, ex } = found;
-  const servesArea = Boolean(place.home_like);
-  const [{ hours, source }, lines, claimedBy] = await Promise.all([
+  const { claimedBy, addressPrivate } = await claimedByOf(ex, place.pantopus_id);
+  const servesArea = Boolean(place.home_like) || addressPrivate;
+  const [{ hours, source }, lines] = await Promise.all([
     hoursOf(place, servesArea),
     officialLines(place),
-    claimedByOf(ex, place.pantopus_id),
   ]);
   const open = hours ? openState(hours, place.lat, place.lng) : { open_now: null, open_line: null };
   return {
@@ -120,7 +133,8 @@ async function listingCard(id) {
       official_lines: lines,
       source_label: place.source_label || 'Business listing',
       source_date: place.source_date,
-      claim_candidate_id: `cat:${place.pantopus_id}`,
+      // A listing somebody has claimed is nobody else's to claim.
+      claim_candidate_id: ex.claimed.has(place.pantopus_id) ? null : `cat:${place.pantopus_id}`,
       claimed_by: claimedBy,
     },
     attribution: ATTRIBUTION,

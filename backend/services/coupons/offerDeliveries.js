@@ -161,7 +161,9 @@ async function readableDelivery(deliveryId, userId, { allowExpired = false } = {
   }
   if (!LIVE_CAMPAIGN.has(campaign.status)) throw NOT_FOUND();
   // A piece stays 'scheduled' until someone opens it: it is delivered once its morning has come (as Mail.delivered_at).
-  if (['suppressed', 'dismissed'].includes(delivery.status) || delivery.dismissed_at) throw NOT_FOUND();
+  // A coupon somebody saved stays theirs when it leaves the shelf ("Stop offers"): it lives on in the Vault.
+  const saved = Boolean(delivery.clipped_at) && !['suppressed', 'dismissed'].includes(delivery.status);
+  if (!saved && (['suppressed', 'dismissed'].includes(delivery.status) || delivery.dismissed_at)) throw NOT_FOUND();
   if (Date.parse(delivery.deliver_at) > Date.now()) throw NOT_FOUND();
   if (!allowExpired && isExpired(delivery)) throw fail(410, 'OFFER_EXPIRED', 'This offer has expired.');
   return { ...loaded, homeId: delivery.home_id || null };
@@ -194,11 +196,15 @@ async function offerView(loaded, redemption = null, viewer = null) {
     distance_miles: facts.distance_miles,
     hours: facts.hours,
     creative: creativeOf(loaded),
-    redemption: redemption ? redemptionView(redemption) : null,
+    redemption: redemption ? redemptionView(redemption, viewer) : null,
   };
 }
 
-function redemptionView(row) {
+/**
+ * A coupon's state for someone in its household. What the order came to is for whoever used it alone: the rest of the
+ * home sees that it was used, and what it took off.
+ */
+function redemptionView(row, viewer = null) {
   // A hold that ran out is no hold: the coupon is the resident's to use again.
   const held = row.status === 'reserved' && Date.parse(row.reserved_until) > Date.now();
   return {
@@ -207,7 +213,7 @@ function redemptionView(row) {
     reserved_until: held ? row.reserved_until : null,
     redeemed_at: row.redeemed_at || null,
     discount_applied_cents: row.discount_applied_cents ?? null,
-    order_total_cents: row.order_total_cents ?? null,
+    order_total_cents: viewer?.id && viewer.id === row.user_id ? row.order_total_cents ?? null : null,
     where: row.status === 'redeemed' ? (row.redemption_type === 'in_store_qr' ? 'in_store' : 'online') : null,
   };
 }

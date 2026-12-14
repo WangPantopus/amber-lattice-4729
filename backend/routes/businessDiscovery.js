@@ -397,7 +397,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
     const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
     const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
     const listingsPart = listingsOn ? (() => {
-      const businessMap = require('../services/businessMap/map');
+      const businessMap = require('../services/businessMap/reads');
       const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
       if (!view) return Promise.resolve(null);
       return businessMap.listingsForMap({
@@ -439,21 +439,30 @@ router.get('/map', readCallerForListings, async (req, res) => {
     // that was accepted says nothing about the business, and self_attested is the owner's own word.
     const businessIds = (rows || []).map(r => r.business_user_id);
     let verifiedSet = new Set();
+    let homeBasedSet = new Set();
     if (businessIds.length > 0) {
-      const { data: verifiedRows, error: verifiedErr } = await supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, verification_status')
-        .in('business_user_id', businessIds);
-      // Unread, nobody is said to be unverified: the map fails instead.
-      if (verifiedErr) {
-        logger.error('business map verification read error', { error: verifiedErr.message });
+      const { readByIds } = require('../services/businessMoney/shared');
+      let verifiedRows;
+      try {
+        // And which are home-based and keep their address private: their point is near them, not at them, so the apps
+        // give no directions to it.
+        let homeRows;
+        [verifiedRows, homeRows] = await Promise.all([
+          readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessProfile')
+            .select('business_user_id, verification_status').in('business_user_id', ids)),
+          listingsOn ? readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessLocation')
+            .select('business_user_id').eq('is_active', true).eq('location_type', 'home_based_private')
+            .not('show_exact_location', 'is', true).in('business_user_id', ids)) : [],
+        ]);
+        homeBasedSet = new Set(homeRows.map(r => r.business_user_id));
+      } catch (err) {
+        // Unread, nobody is said to be unverified: the map fails instead.
+        logger.error('business map verification read error', { error: err.message });
         return res.status(500).json({ error: 'Map query failed' });
       }
-      if (verifiedRows) {
-        verifiedSet = new Set(verifiedRows
-          .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
-          .map(r => r.business_user_id));
-      }
+      verifiedSet = new Set(verifiedRows
+        .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
+        .map(r => r.business_user_id));
     }
 
     // Compute pin tier and verified flag for each marker
@@ -491,6 +500,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
         .map(marker => ({
           ...marker,
           listing_id: ex?.byBusiness.get(marker.business_user_id) || null,
+          is_home_based: homeBasedSet.has(marker.business_user_id),
           group: businessGroups.groupOf(marker.categories) || 'other',
         }))
         .filter(marker => (!mapGroups || mapGroups.includes(marker.group))
@@ -873,7 +883,7 @@ router.get('/search', verifyToken, async (req, res) => {
     let listingsPart = {};
     if (listingsOn) {
       try {
-        const { listingsForSearch } = require('../services/businessMap/search');
+        const { listingsForSearch } = require('../services/businessMap/reads');
         const halfLat = radiusMiles / 69;
         const halfLng = radiusMiles / (69 * Math.max(0.1, Math.cos(centerLat * Math.PI / 180)));
         const view = box || require('../services/businessCatalog').viewOf({

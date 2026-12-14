@@ -15,6 +15,7 @@
 const directDb = require('../../config/directDb');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { K_ANON_MIN } = require('../place/densityReader');
+const { readByIds } = require('../businessMoney/shared');
 const { params, audienceWhere } = require('./audience');
 const C = require('./constants');
 
@@ -35,7 +36,8 @@ async function countAudience(target, sql = null) {
     WHERE ${where}
       AND p.allow_local_offers IS DISTINCT FROM false
       AND NOT (${business}::uuid = ANY(COALESCE(p.blocked_business_ids, '{}'::uuid[])))`;
-  const rows = sql ? await sql(query, p.values) : await directDb.read('mail_campaign_reach', query, p.values);
+  // A slow count is this estimate's own trouble: it never sets the other direct reads aside.
+  const rows = sql ? await sql(query, p.values) : await directDb.read('mail_campaign_reach', query, p.values, { alone: true });
   return rows[0]?.homes || 0;
 }
 
@@ -95,8 +97,8 @@ async function estimateNeighborhoodReach(target, { budget_total_cents: budget = 
   };
 }
 
-/** The people a free note goes to: the business's own customers (never one who was hidden) and its followers. */
-async function ownCustomerIds(businessUserId) {
+/** The business's own customers and followers, never one who hid from it. */
+async function knownPeople(businessUserId) {
   const [customers, followers] = await Promise.all([
     supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessUserId)
       .is('hidden_at', null).order('last_activity_at', { ascending: false }).limit(C.NOTE_MAX_RECIPIENTS),
@@ -106,14 +108,27 @@ async function ownCustomerIds(businessUserId) {
   if (customers.error) throw new Error(customers.error.message);
   if (followers.error) throw new Error(followers.error.message);
   const ids = [...new Set([...(customers.data || []), ...(followers.data || [])].map((r) => r.user_id))]
-    .filter((id) => id && id !== businessUserId).slice(0, C.NOTE_MAX_RECIPIENTS);
+    .filter((id) => id && id !== businessUserId);
   if (ids.length === 0) return [];
-  // The person's own opt-outs: ads off, or this business blocked.
-  const { data: prefs, error } = await supabaseAdmin.from('MailPreferences')
-    .select('user_id, receive_ads, blocked_senders').in('user_id', ids);
-  if (error) throw new Error(error.message);
-  const out = new Set((prefs || []).filter((row) => row.receive_ads === false
+  const hid = new Set((await readByIds(ids, (some) => supabaseAdmin.from('BusinessCustomer').select('user_id')
+    .eq('business_user_id', businessUserId).not('hidden_at', 'is', null).in('user_id', some))).map((row) => row.user_id));
+  return ids.filter((id) => !hid.has(id)).slice(0, C.NOTE_MAX_RECIPIENTS);
+}
+
+/** The people a free note goes to: its customers and followers, less the opt-outs the business is never told of. */
+async function ownCustomerIds(businessUserId) {
+  const ids = await knownPeople(businessUserId);
+  if (ids.length === 0) return [];
+  // The person's own opt-outs: ads off, this business stopped, or a block either way.
+  const [prefs, blocks] = await Promise.all([
+    readByIds(ids, (some) => supabaseAdmin.from('MailPreferences').select('user_id, receive_ads, blocked_senders').in('user_id', some)),
+    readByIds(ids, (some) => supabaseAdmin.from('UserBlock').select('blocker_user_id, blocked_user_id')
+      .or(`and(blocker_user_id.eq.${businessUserId},blocked_user_id.in.(${some.join(',')})),`
+        + `and(blocked_user_id.eq.${businessUserId},blocker_user_id.in.(${some.join(',')}))`)),
+  ]);
+  const out = new Set(prefs.filter((row) => row.receive_ads === false
     || (row.blocked_senders || []).map(String).includes(String(businessUserId))).map((row) => row.user_id));
+  for (const row of blocks) out.add(row.blocker_user_id === businessUserId ? row.blocked_user_id : row.blocker_user_id);
   return ids.filter((id) => !out.has(id));
 }
 
@@ -127,16 +142,19 @@ async function noteSendsInWindow(businessUserId, now = new Date()) {
   return count || 0;
 }
 
-/** The reach card for a free note to the business's own customers and followers. */
+/**
+ * The reach card for a free note to the business's own customers and followers. The number is everyone it may write to,
+ * before their own opt-outs: the number after them would say who opted out.
+ */
 async function estimateOwnCustomerReach(businessUserId) {
-  const [ids, sent] = await Promise.all([ownCustomerIds(businessUserId), noteSendsInWindow(businessUserId)]);
+  const [ids, sent] = await Promise.all([knownPeople(businessUserId), noteSendsInWindow(businessUserId)]);
   const left = Math.max(0, C.NOTE_SENDS_PER_WINDOW - sent);
   return {
     audience_mode: 'own_customers',
     below_floor: false,
     can_launch: ids.length > 0 && left > 0,
     recipients: ids.length,
-    recipients_text: `${ids.length.toLocaleString('en-US')} of your customers and followers`,
+    recipients_text: `Up to ${ids.length.toLocaleString('en-US')} of your customers and followers`,
     max_recipients: C.NOTE_MAX_RECIPIENTS,
     sends_left: left,
     sends_per_window: C.NOTE_SENDS_PER_WINDOW,
@@ -148,4 +166,4 @@ async function estimateOwnCustomerReach(businessUserId) {
   };
 }
 
-module.exports = { belowFloor, estimateNeighborhoodReach, estimateOwnCustomerReach, ownCustomerIds, noteSendsInWindow, FLOOR };
+module.exports = { belowFloor, estimateNeighborhoodReach, estimateOwnCustomerReach, knownPeople, ownCustomerIds, noteSendsInWindow, FLOOR };

@@ -882,10 +882,15 @@ function* eachInCells(statement, cells, args) {
  * How many rows a view's covering cells hold (an index-only count; the view's own edges are tighter). Used to decide
  * whether a view can be read row by row in time.
  */
-function roughCount(handle, view) {
+function roughCount(handle, view, most = Number.MAX_SAFE_INTEGER - 1) {
   const cells = cellsCovering(view, coveringPrecision(view));
-  const statement = prepared(handle, `SELECT count(*) AS n FROM places WHERE ${IN_CELL}`);
-  return cells.reduce((sum, cell) => sum + statement.get(cell, `${cell}~`).n, 0);
+  const statement = prepared(handle, `SELECT count(*) AS n FROM (SELECT 1 FROM places WHERE ${IN_CELL} LIMIT ?)`);
+  let sum = 0;
+  for (const cell of cells) {
+    sum += statement.get(cell, `${cell}~`, most + 1 - sum).n;
+    if (sum > most) break;
+  }
+  return sum;
 }
 
 const MAP_COLUMNS = (handle) => `rid, pantopus_id, name, brand, category, categories_json, lat, lng, hours_json,

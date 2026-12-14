@@ -80,7 +80,7 @@ async function rollupCampaign(campaignId) {
 /** The 60-second job: every campaign marked dirty. */
 async function rollupDirty() {
   const rows = must(await supabaseAdmin.from('AdCampaign').select('id').eq('metrics_dirty', true)
-    .not('funded_at', 'is', null).limit(200), 'rollup.dirty') || [];
+    .or(shared.OURS).limit(200), 'rollup.dirty') || [];
   let failed = 0;
   for (const row of rows) {
     try { await rollupCampaign(row.id); } catch (err) {

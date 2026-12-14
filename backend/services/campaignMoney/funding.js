@@ -110,9 +110,11 @@ async function fund({ campaign, businessId, clientRequestId }) {
       return sheetFor(row, existing, customerId);
     }
     if (OPEN_INTENT.has(existing.status)) {
-      await stripe().paymentIntents.cancel(existing.id).catch((err) => logger.warn('campaignMoney.stale_intent_not_cancelled', {
-        campaignId: campaign.id, error: err.message,
-      }));
+      await stripe().paymentIntents.cancel(existing.id).catch((err) => {
+        // It may be paid this very moment: a second one isn't made beside it.
+        logger.warn('campaignMoney.stale_intent_not_cancelled', { campaignId: campaign.id, error: err.message });
+        throw fail(409, 'CAMPAIGN_PAYMENT_STARTED', "This campaign's payment is still going through. Check back in a moment.");
+      });
     }
   }
 
@@ -127,12 +129,23 @@ async function fund({ campaign, businessId, clientRequestId }) {
     metadata: { type: shared.FUNDING_TYPE, campaign_id: campaign.id, business_user_id: businessId },
   }, { idempotencyKey: `campaign_fund:${campaign.id}:${clientRequestId}` });
 
+  // Only over the payment this one replaces: of two people pressing Pay at once, one payment is the campaign's and the
+  // other is never taken.
   const row = await shared.moveCampaign(campaign.id, ['draft', 'funding_pending'], 'funding_pending', {
     stripe_payment_intent_id: intent.id,
-  });
+  }, { stripe_payment_intent_id: campaign.stripe_payment_intent_id || null });
   if (!row) {
-    // Funded or changed while the intent was being made: this intent is not the campaign's.
-    await stripe().paymentIntents.cancel(intent.id).catch(() => {});
+    const now = await shared.loadCampaign(campaign.id);
+    if (now?.status === 'funding_pending' && now.stripe_payment_intent_id) {
+      // The other tap got there first (the same request answers the same payment): this one opens that payment too.
+      const theirs = now.stripe_payment_intent_id === intent.id ? intent
+        : await stripe().paymentIntents.retrieve(now.stripe_payment_intent_id);
+      if (theirs.id !== intent.id) await stripe().paymentIntents.cancel(intent.id).catch(() => {});
+      if (OPEN_INTENT.has(theirs.status)) return sheetFor(now, theirs, customerId);
+    } else {
+      // Funded or changed while the intent was being made: this intent is not the campaign's.
+      await stripe().paymentIntents.cancel(intent.id).catch(() => {});
+    }
     throw fail(409, 'CAMPAIGN_NOT_FUNDABLE', 'This campaign changed while the payment was starting. Try again.');
   }
   return sheetFor(row, intent, customerId);
@@ -156,7 +169,10 @@ async function handOffToDispatch(campaignId) {
 async function refundRejected(campaign, reasons) {
   // eslint-disable-next-line global-require
   const settlement = require('./settlement');
-  const closed = await shared.moveCampaign(campaign.id, 'funded', 'settling', { ends_at: new Date().toISOString() });
+  // Kept on the campaign: a refund that only goes through on a later try is still the whole budget, with no fee kept.
+  const closed = await shared.moveCampaign(campaign.id, 'funded', 'settling', {
+    ends_at: new Date().toISOString(), creative_payload: { ...(campaign.creative_payload || {}), refused_by_check: true },
+  });
   if (!closed) return shared.loadCampaign(campaign.id);
   logger.warn('campaignMoney.creative_rejected', { campaignId: campaign.id, reasons });
   return settlement.settleCampaign(closed, { finalStatus: 'cancelled', reason: 'moderation_rejected', reasons });
@@ -261,8 +277,27 @@ async function sweepFunding() {
 /** payment_intent.succeeded: true when the intent was a campaign's funding (and nothing else should handle it). */
 async function stripePaymentIntentSucceeded(intent) {
   if (intent?.metadata?.type !== shared.FUNDING_TYPE || !intent.metadata.campaign_id) return false;
-  await confirmFunding(intent.metadata.campaign_id);
+  const campaign = await shared.loadCampaign(intent.metadata.campaign_id);
+  if (campaign && campaign.stripe_payment_intent_id !== intent.id) await settleStrayPayment(campaign, intent);
+  else await confirmFunding(intent.metadata.campaign_id);
   return true;
+}
+
+/**
+ * A payment that went through although the campaign had moved on to another: a campaign still waiting to be paid takes
+ * it, and one already paid for gives it back in full. Safe to repeat.
+ */
+async function settleStrayPayment(campaign, intent) {
+  if (!campaign.funded_at) {
+    const taken = await shared.moveCampaign(campaign.id, ['draft', 'funding_pending'], 'funding_pending', {
+      stripe_payment_intent_id: intent.id,
+    }, { stripe_payment_intent_id: campaign.stripe_payment_intent_id || null });
+    if (taken) { await confirmFunding(campaign.id); return; }
+  }
+  const refund = await stripe().refunds.create({
+    payment_intent: intent.id, reason: 'duplicate', metadata: { type: 'mail_campaign_duplicate', campaign_id: campaign.id },
+  }, { idempotencyKey: `campaign_duplicate_refund:${intent.id}` });
+  logger.error('campaignMoney.duplicate_payment_refunded', { campaignId: campaign.id, paymentIntentId: intent.id, refundId: refund.id });
 }
 
 module.exports = { fund, confirmFunding, afterFunded, handOffToDispatch, sweepFunding, stripePaymentIntentSucceeded, slotsOf };

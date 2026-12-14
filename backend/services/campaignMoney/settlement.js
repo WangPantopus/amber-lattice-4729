@@ -16,6 +16,8 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('./shared');
 
+const { readByIds } = require('../businessMoney/shared');
+
 const { fail, stripe, must } = shared;
 
 const ENDABLE = ['funded', 'scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'];
@@ -197,17 +199,22 @@ async function untouchedRefundTerms(campaign, cents, reason, at) {
   let usedFree = false;
   if (others.length > 0) {
     const atMs = new Date(at || Date.now()).getTime();
-    const prior = must(await supabaseAdmin.from('CampaignLedgerEntry').select('id')
-      .in('campaign_id', others.map((row) => row.id)).eq('entry_type', 'unspent_refunded')
+    const prior = await readByIds(others.map((row) => row.id), (ids) => supabaseAdmin.from('CampaignLedgerEntry').select('id')
+      .in('campaign_id', ids).eq('entry_type', 'unspent_refunded')
       .contains('metadata', { free_untouched_refund: true })
       .gte('created_at', new Date(atMs - FREE_REFUND_EVERY_MS).toISOString()).lt('created_at', new Date(atMs).toISOString())
-      .limit(1), 'refund_floor.prior') || [];
+      .limit(1));
     usedFree = prior.length > 0;
   }
   return usedFree
     ? { fee_cents: UNTOUCHED_FEE_CENTS, free_untouched_refund: false }
     : { fee_cents: 0, free_untouched_refund: true };
 }
+
+/** A refund the bank turned down is sent again a day later, this many times in all. */
+const REFUND_TRIES = 3;
+const REFUND_RETRY_MS = 24 * 60 * 60 * 1000;
+const refusedByBank = (refund) => refund.status === 'failed' || refund.status === 'canceled';
 
 /**
  * The Stripe refund of the unspent budget (deterministic idempotency key), less the refund-floor fee if one applies.
@@ -222,20 +229,23 @@ async function refundUnspent(campaign, cents, reason) {
     stripe_ref: refundId, idempotency_key: `unspent_refunded:${campaign.id}`,
     metadata: { reason, cancellation_fee_cents: terms.fee_cents, free_untouched_refund: terms.free_untouched_refund },
   });
-  let refund = null;
-  if (campaign.stripe_unspent_refund_id) {
-    refund = await stripe().refunds.retrieve(campaign.stripe_unspent_refund_id);
-  } else {
-    refund = await stripe().refunds.create({
+  const send = async (attempt) => {
+    const made = await stripe().refunds.create({
       payment_intent: campaign.stripe_payment_intent_id,
       amount,
       reason: 'requested_by_customer',
-      metadata: { type: 'mail_campaign_unspent', campaign_id: campaign.id, why: reason },
-    }, { idempotencyKey: `campaign_unspent_refund:${campaign.id}` });
-    must(await supabaseAdmin.from('AdCampaign').update({ stripe_unspent_refund_id: refund.id })
+      metadata: { type: 'mail_campaign_unspent', campaign_id: campaign.id, why: reason, ...(attempt > 1 ? { attempt: String(attempt) } : {}) },
+    }, { idempotencyKey: `campaign_unspent_refund:${campaign.id}${attempt > 1 ? `:${attempt}` : ''}` });
+    must(await supabaseAdmin.from('AdCampaign').update({ stripe_unspent_refund_id: made.id })
       .eq('id', campaign.id), 'campaign.refund_id');
+    return made;
+  };
+  let refund = campaign.stripe_unspent_refund_id ? await stripe().refunds.retrieve(campaign.stripe_unspent_refund_id) : await send(1);
+  const attempt = Number(refund.metadata?.attempt) || 1;
+  if (refusedByBank(refund) && attempt < REFUND_TRIES && Date.now() - Number(refund.created) * 1000 >= REFUND_RETRY_MS) {
+    refund = await send(attempt + 1);
   }
-  if (refund.status === 'failed' || refund.status === 'canceled') {
+  if (refusedByBank(refund)) {
     logger.error('campaignMoney.unspent_refund_failed', { campaignId: campaign.id, refundId: refund.id, status: refund.status });
     return { refund, done: false, fee: terms.fee_cents };
   }
@@ -252,6 +262,8 @@ async function refundUnspent(campaign, cents, reason) {
  */
 async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'campaign_closed', reasons = [] } = {}) {
   if (campaign.status !== 'settling') return campaign;
+  // Refused by the content check: whichever run closes it, all of it goes back.
+  if (campaign.creative_payload?.refused_by_check) [finalStatus, reason] = ['cancelled', 'moderation_rejected'];
   // A free note was never paid for: there is no budget to settle or refund, so it just closes.
   if (!campaign.funded_at) {
     return (await shared.moveCampaign(campaign.id, 'settling', 'completed', { settled_at: new Date().toISOString() }))
@@ -317,7 +329,7 @@ async function sweepLifecycle() {
   const nowIso = new Date().toISOString();
   const due = must(await supabaseAdmin.from('AdCampaign').select('id')
     .in('status', ['scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'])
-    .not('funded_at', 'is', null).lte('ends_at', nowIso).limit(100), 'lifecycle.due') || [];
+    .or(shared.OURS).lte('ends_at', nowIso).limit(100), 'lifecycle.due') || [];
   for (const row of due) {
     if (await shared.moveCampaign(row.id, ['scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'], 'settling')) out.ended += 1;
   }
@@ -393,16 +405,18 @@ async function reconcile() {
 
 // ─── Stripe webhook hooks (stripe/stripeWebhooks.js) ───────────────────────
 
-/** The campaign a Stripe charge or PaymentIntent funded, or null. Never throws (and null before the columns exist). */
+/**
+ * The campaign a Stripe charge or PaymentIntent funded, or null (and null before the columns exist). Throws when it
+ * can't be read, so Stripe sends the event again: a disputed campaign is never left running.
+ */
 async function campaignForCharge({ chargeId, paymentIntentId }) {
-  try {
-    for (const [column, value] of [['stripe_charge_id', chargeId], ['stripe_payment_intent_id', paymentIntentId]]) {
-      if (!value) continue;
-      const { data, error } = await supabaseAdmin.from('AdCampaign').select('*').eq(column, value).limit(1).maybeSingle();
-      if (error) return null;
-      if (data) return data;
-    }
-  } catch (_) { /* not a campaign's */ }
+  for (const [column, value] of [['stripe_charge_id', chargeId], ['stripe_payment_intent_id', paymentIntentId]]) {
+    if (!value) continue;
+    const result = await supabaseAdmin.from('AdCampaign').select('*').eq(column, value).limit(1).maybeSingle();
+    if (['42703', '42P01', 'PGRST204', 'PGRST205'].includes(result.error?.code)) return null;
+    const data = must(result, 'campaign.for_charge');
+    if (data) return data;
+  }
   return null;
 }
 
@@ -423,12 +437,15 @@ async function stripeDisputeCreated(dispute, connectedAccount) {
   return true;
 }
 
-/** charge.dispute.closed: won puts the campaign back where it was; lost ends it and rejects what was pending. */
+/**
+ * charge.dispute.closed: won puts the campaign back where it was, and so does an inquiry that closed without becoming a
+ * dispute (no money moved); lost ends it and rejects what was pending.
+ */
 async function stripeDisputeClosed(dispute, connectedAccount) {
   if (connectedAccount) return false;
   const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
-  if (dispute.status === 'won') {
+  if (dispute.status === 'won' || dispute.status === 'warning_closed') {
     const holds = await shared.ledgerRows(campaign.id, ['dispute_hold']);
     const hold = holds.find((row) => row.stripe_ref === dispute.id) || holds[0];
     await shared.writeLedger({
@@ -446,10 +463,23 @@ async function stripeDisputeClosed(dispute, connectedAccount) {
   return true;
 }
 
+/** The bank turned a campaign's refund down: a person hears of it, as the business's money is still here. Never throws. */
+async function tellSupport(campaign, refund) {
+  // eslint-disable-next-line global-require
+  const { sendAlert, SEVERITY } = require('../alertingService');
+  await sendAlert({
+    severity: SEVERITY.WARNING, title: 'A mail campaign refund failed',
+    message: `Refund ${refund.id} (${shared.money(refund.amount)}) of campaign ${campaign.id} ${refund.status}: ${refund.failure_reason || 'no reason given'}. `
+      + `It is sent again a day later, up to ${REFUND_TRIES} times in all.`,
+    metadata: { campaignId: campaign.id, refundId: refund.id }, dedup_key: `campaign-refund-failed:${refund.id}`,
+  }).catch(() => null);
+}
+
 /** refund.updated and friends: a pending unspent-budget refund that has now gone through closes its campaign. */
 async function stripeRefundChanged(refund) {
   if (refund?.metadata?.type !== 'mail_campaign_unspent' || !refund.metadata.campaign_id) return false;
   const campaign = await shared.loadCampaign(refund.metadata.campaign_id);
+  if (campaign && refusedByBank(refund)) await tellSupport(campaign, refund);
   if (campaign?.status === 'settling') {
     const rejected = refund.metadata.why === 'moderation_rejected';
     await settleCampaign(campaign, rejected ? { finalStatus: 'cancelled', reason: 'moderation_rejected' } : {});
@@ -457,7 +487,23 @@ async function stripeRefundChanged(refund) {
   return true;
 }
 
+/**
+ * A business account was closed: its campaigns end, its drafts stay. Never throws; one that couldn't be ended is logged
+ * and ends at its own date.
+ */
+async function endAllOf(businessUserId) {
+  try {
+    const rows = must(await supabaseAdmin.from('AdCampaign').select('*').eq('business_user_id', businessUserId)
+      .in('status', ENDABLE).or(shared.OURS), 'end_all.read') || [];
+    for (const row of rows) {
+      await end(row).catch((err) => logger.error('campaignMoney.closed_business_campaign_not_ended', { campaignId: row.id, error: err.message }));
+    }
+  } catch (err) {
+    logger.error('campaignMoney.closed_business_campaigns_unread', { businessUserId, error: err.message });
+  }
+}
+
 module.exports = {
-  pause, resume, end, ledgerSums, balanceOf, untouchedRefundTerms, settleCampaign, sweepLifecycle, sweepSettlements, reconcile,
+  pause, resume, end, endAllOf, ledgerSums, balanceOf, untouchedRefundTerms, settleCampaign, sweepLifecycle, sweepSettlements, reconcile,
   stripeDisputeCreated, stripeDisputeClosed, stripeRefundChanged,
 };

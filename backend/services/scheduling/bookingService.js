@@ -795,6 +795,12 @@ async function alreadyBooked(eventType, startMs, user, details = null) {
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; }); // paid, or let go, this moment
         return null;
       }
+      // Asked again with another coupon, or without the one it was made with: it is booked afresh at that price, and the
+      // coupon it held is theirs again.
+      if (clientSecret && details && (booking.policy_snapshot?.coupon?.redemption_id || null) !== (details().offerRedemptionId || null)) {
+        await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
+        return null;
+      }
       if (clientSecret && details) booking = await withDetails(booking, eventType, details());
     } catch (err) {
       if (err instanceof BookingError || err.statusCode === 422) throw err;

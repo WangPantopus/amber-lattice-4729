@@ -27,9 +27,19 @@ async function sendNote(business, campaignId, now = new Date()) {
   const limitReached = () => new CampaignError(429, 'NOTE_LIMIT_REACHED',
     `You can send ${C.NOTE_SENDS_PER_WINDOW} notes in ${C.NOTE_WINDOW_DAYS} days. You can send another soon.`);
   if (await reach.noteSendsInWindow(business.id, now) >= C.NOTE_SENDS_PER_WINDOW) throw limitReached();
-  const recipients = await reach.ownCustomerIds(business.id);
+  // Counted before their own opt-outs, which the business is never told of (reach.js); delivery leaves those out.
+  const recipients = await reach.knownPeople(business.id);
   if (recipients.length === 0) {
     throw new CampaignError(400, 'NOTE_NO_RECIPIENTS', 'No customers or followers to send to yet.');
+  }
+  // The same check of its words and pictures as a paid campaign's, before anyone gets it.
+  // eslint-disable-next-line global-require
+  const verdict = await require('../campaignMoney/moderation').checkCreative(saved);
+  if (verdict.status === 'rejected') {
+    throw new CampaignError(422, 'NOTE_REFUSED', "This note didn't pass our content check. Change its words or its photo and try again.");
+  }
+  if (verdict.status === 'unchecked') {
+    throw new CampaignError(503, 'NOTE_CHECK_UNAVAILABLE', "We couldn't check this note right now. Please try again in a few minutes.");
   }
 
   // A draft whose morning has passed goes out on the next one, and stays valid for as long as it was going to.

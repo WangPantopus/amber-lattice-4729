@@ -7,10 +7,11 @@
  *
  *   passed     nothing found; the campaign goes on to dispatch
  *   rejected   the words read as an attack or a picture was flagged; the business is refunded in full
- *   unchecked  a picture could not be looked at (no model, an outage, a picture we can't fetch); the campaign waits
- *              as `funded` and the lifecycle job tries again
+ *   unchecked  the word check failed, or a picture could not be looked at (no model, an outage, a picture we can't
+ *              fetch); the campaign waits as `funded` and the lifecycle job tries again
  *
- * A phone number or a street address in an ad is ordinary (it is the shop's own), so those Post findings pass.
+ * A phone number or a street address in an ad is ordinary (it is the shop's own), so those Post findings pass; so do
+ * capitals and exclamation marks.
  */
 
 const logger = require('../../utils/logger');
@@ -83,14 +84,17 @@ async function checkCreative(campaign) {
     const content = parts.words.join('\n');
     if (content || parts.title) {
       // eslint-disable-next-line global-require
-      const { checkPost } = require('../ai/postCheck');
+      const { checkPost, TONE_MESSAGES } = require('../ai/postCheck');
       const findings = await checkPost({
         userId: campaign.created_by_user_id || campaign.business_user_id, title: parts.title, content, postType: 'deal',
+        orThrow: true,
       });
-      if (findings.some((finding) => finding.kind === 'tone')) reasons.push('words');
+      const attacks = [TONE_MESSAGES.insults, TONE_MESSAGES.threat, TONE_MESSAGES.shaming];
+      if (findings.some((finding) => finding.kind === 'tone' && attacks.includes(finding.message))) reasons.push('words');
     }
   } catch (err) {
     logger.warn('campaignMoney.moderation_words_failed', { campaignId: campaign.id, error: err.message });
+    return { status: 'unchecked', reasons: ['word_check_unavailable'] };
   }
 
   if (parts.pictures.length > 0) {

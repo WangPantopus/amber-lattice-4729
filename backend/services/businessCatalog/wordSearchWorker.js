@@ -1,7 +1,7 @@
 'use strict';
 
 // Runs one word search at a time for wordSearch.js, in its own thread and on its own read-only handles.
-// Asked { file, files, match, limit }; answers { ids } or { error }.
+// Asked { file, files, match, limit }; answers { result: row ids } or { error }.
 const { parentPort } = require('node:worker_threads');
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 
@@ -24,7 +24,7 @@ function statementFor(file, files) {
 
 parentPort.on('message', ({ file, files, match, limit }) => {
   try {
-    parentPort.postMessage({ ids: statementFor(file, files).all(match, limit).map((row) => row.rowid) });
+    parentPort.postMessage({ result: statementFor(file, files).all(match, limit).map((row) => row.rowid) });
   } catch (error) {
     parentPort.postMessage({ error: error.message });
   }
