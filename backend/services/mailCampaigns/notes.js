@@ -14,6 +14,7 @@ const { validTimezone } = require('../../utils/timezone');
 const campaigns = require('./campaigns');
 const reach = require('./reach');
 const dispatch = require('./dispatch');
+const moderation = require('../campaignMoney/moderation');
 const C = require('./constants');
 
 const { CampaignError } = campaigns;
@@ -30,6 +31,15 @@ async function sendNote(business, campaignId, now = new Date()) {
   const recipients = await reach.ownCustomerIds(business.id);
   if (recipients.length === 0) {
     throw new CampaignError(400, 'NOTE_NO_RECIPIENTS', 'No customers or followers to send to yet.');
+  }
+
+  // Content gate (EG3): free customer notes pass the same words/picture check as funded campaigns before going out.
+  const verdict = await moderation.checkCreative(saved);
+  if (verdict.status === 'rejected') {
+    throw new CampaignError(422, 'CAMPAIGN_CREATIVE_REJECTED', "This note didn't pass our content check. Please edit it and try again.");
+  }
+  if (verdict.status === 'unchecked') {
+    throw new CampaignError(503, 'MODERATION_UNAVAILABLE', "We couldn't check this note's picture right now. Please try again in a moment.");
   }
 
   // A draft whose morning has passed goes out on the next one, and stays valid for as long as it was going to.

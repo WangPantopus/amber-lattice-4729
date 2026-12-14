@@ -116,6 +116,7 @@ async function fund({ campaign, businessId, clientRequestId }) {
     }
   }
 
+  const prevIntentId = campaign.stripe_payment_intent_id || null;
   const intent = await stripe().paymentIntents.create({
     amount: Number(campaign.budget_total_cents),
     currency: 'usd',
@@ -127,12 +128,40 @@ async function fund({ campaign, businessId, clientRequestId }) {
     metadata: { type: shared.FUNDING_TYPE, campaign_id: campaign.id, business_user_id: businessId },
   }, { idempotencyKey: `campaign_fund:${campaign.id}:${clientRequestId}` });
 
-  const row = await shared.moveCampaign(campaign.id, ['draft', 'funding_pending'], 'funding_pending', {
-    stripe_payment_intent_id: intent.id,
-  });
+  // Atomic compare-and-swap on stripe_payment_intent_id so two concurrent /fund calls with different clientRequestIds
+  // cannot overwrite each other's PaymentIntent and orphan or double-charge the business.
+  let claimQuery = supabaseAdmin.from('AdCampaign')
+    .update({
+      stripe_payment_intent_id: intent.id,
+      status: 'funding_pending',
+      metrics_dirty: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', campaign.id)
+    .in('status', ['draft', 'funding_pending']);
+  claimQuery = prevIntentId
+    ? claimQuery.eq('stripe_payment_intent_id', prevIntentId)
+    : claimQuery.is('stripe_payment_intent_id', null);
+  const claimed = must(await claimQuery.select('*'), 'campaign.fund_claim');
+  const row = claimed?.[0] || null;
   if (!row) {
-    // Funded or changed while the intent was being made: this intent is not the campaign's.
+    const latest = await shared.loadCampaign(campaign.id);
+    // Same clientRequestId raced with itself: Stripe returned the winning intent.
+    if (latest?.stripe_payment_intent_id === intent.id) {
+      return sheetFor(latest, intent, customerId);
+    }
+    // Another request won the slot or changed the campaign: cancel our extra intent immediately.
     await stripe().paymentIntents.cancel(intent.id).catch(() => {});
+    if (latest?.status === 'funding_pending' && latest.stripe_payment_intent_id) {
+      const winner = await stripe().paymentIntents.retrieve(latest.stripe_payment_intent_id);
+      if (winner.status === 'succeeded' || winner.status === 'processing') {
+        const result = await confirmFunding(latest.id);
+        throw fail(409, 'CAMPAIGN_ALREADY_FUNDED', 'This campaign is already paid for.', { campaign: result.campaign });
+      }
+      if (OPEN_INTENT.has(winner.status) && winner.amount === Number(latest.budget_total_cents)) {
+        return sheetFor(latest, winner, customerId);
+      }
+    }
     throw fail(409, 'CAMPAIGN_NOT_FUNDABLE', 'This campaign changed while the payment was starting. Try again.');
   }
   return sheetFor(row, intent, customerId);
@@ -156,7 +185,10 @@ async function handOffToDispatch(campaignId) {
 async function refundRejected(campaign, reasons) {
   // eslint-disable-next-line global-require
   const settlement = require('./settlement');
-  const closed = await shared.moveCampaign(campaign.id, 'funded', 'settling', { ends_at: new Date().toISOString() });
+  const closed = await shared.moveCampaign(campaign.id, 'funded', 'settling', {
+    ends_at: new Date().toISOString(),
+    close_reason: 'moderation_rejected',
+  });
   if (!closed) return shared.loadCampaign(campaign.id);
   logger.warn('campaignMoney.creative_rejected', { campaignId: campaign.id, reasons });
   return settlement.settleCampaign(closed, { finalStatus: 'cancelled', reason: 'moderation_rejected', reasons });
@@ -226,11 +258,18 @@ async function confirmFunding(campaignId) {
  */
 async function sweepFunding() {
   const out = { retried: 0, confirmed: 0, abandoned: 0 };
+  const toBack = (id, status) => supabaseAdmin.from('AdCampaign')
+    .update({ updated_at: new Date().toISOString() }).eq('id', id).eq('status', status);
   const waiting = must(await supabaseAdmin.from('AdCampaign').select('id')
-    .eq('status', 'funded').order('funded_at', { ascending: true }).limit(25), 'funding.sweep.funded') || [];
+    .eq('status', 'funded').order('updated_at', { ascending: true }).limit(25), 'funding.sweep.funded') || [];
   for (const row of waiting) {
-    try { await confirmFunding(row.id); out.retried += 1; } catch (err) {
+    try {
+      const result = await confirmFunding(row.id);
+      out.retried += 1;
+      if (result?.campaign?.status === 'funded') await toBack(row.id, 'funded');
+    } catch (err) {
       logger.warn('campaignMoney.funded_retry_failed', { campaignId: row.id, error: err.message });
+      await toBack(row.id, 'funded');
     }
   }
   const pending = must(await supabaseAdmin.from('AdCampaign').select('id, stripe_payment_intent_id, updated_at')
@@ -239,18 +278,19 @@ async function sweepFunding() {
     try {
       const result = await confirmFunding(row.id);
       if (result.funding === 'funded') { out.confirmed += 1; continue; }
-      if (result.funding === 'processing') continue;
+      if (result.funding === 'processing') { await toBack(row.id, 'funding_pending'); continue; }
       if (Date.now() - new Date(row.updated_at).getTime() < ABANDONED_MS) continue;
       if (row.stripe_payment_intent_id) {
         const cancelled = await stripe().paymentIntents.cancel(row.stripe_payment_intent_id).then(() => true, (err) => {
           logger.warn('campaignMoney.abandoned_intent_not_cancelled', { campaignId: row.id, error: err.message });
           return false;
         });
-        if (!cancelled) continue; // It may have just been paid: look again next run.
+        if (!cancelled) { await toBack(row.id, 'funding_pending'); continue; } // It may have just been paid: look again next run.
       }
       if (await shared.moveCampaign(row.id, 'funding_pending', 'draft', { stripe_payment_intent_id: null })) out.abandoned += 1;
     } catch (err) {
       logger.warn('campaignMoney.pending_sweep_failed', { campaignId: row.id, error: err.message });
+      await toBack(row.id, 'funding_pending');
     }
   }
   return out;

@@ -16,6 +16,7 @@
 const logger = require('../../utils/logger');
 
 const PICTURE_KEY = /(image|photo|picture|hero|logo|media)/i;
+const LINK_CONTAINER_KEY = /^(cta|order_target|link|website)$/i;
 const MAX_PICTURES = 3;
 const MAX_PICTURE_BYTES = 12 * 1024 * 1024;
 const FETCH_MS = 8000;
@@ -24,16 +25,21 @@ const FETCH_MS = 8000;
 function partsOf(campaign) {
   const words = [];
   const pictures = [];
-  const walk = (value, key) => {
+  const walk = (value, key, inLinkContainer = false) => {
     if (typeof value === 'string') {
       const text = value.trim();
       if (!text) return;
-      if (PICTURE_KEY.test(key || '') || /^https?:\/\/\S+\.(jpe?g|png|webp|heic)(\?\S*)?$/i.test(text)) pictures.push(text);
+      // Never treat an external CTA/destination URL (e.g. https://myshop.com/menu.png) as an uploaded campaign picture.
+      const isPicture = !inLinkContainer
+        && (PICTURE_KEY.test(key || '') || /^https?:\/\/\S+\.(jpe?g|png|webp|heic)(\?\S*)?$/i.test(text));
+      if (isPicture) pictures.push(text);
       else if (!/^https?:\/\//i.test(text)) words.push(text);
     } else if (Array.isArray(value)) {
-      value.forEach((item) => walk(item, key));
+      value.forEach((item) => walk(item, key, inLinkContainer));
     } else if (value && typeof value === 'object') {
-      Object.entries(value).forEach(([childKey, child]) => walk(child, childKey));
+      Object.entries(value).forEach(([childKey, child]) => {
+        walk(child, childKey, inLinkContainer || LINK_CONTAINER_KEY.test(childKey));
+      });
     }
   };
   walk(campaign.creative_payload || {}, '');

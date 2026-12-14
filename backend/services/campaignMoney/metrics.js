@@ -77,10 +77,10 @@ async function rollupCampaign(campaignId) {
   return fields;
 }
 
-/** The 60-second job: every campaign marked dirty. */
+/** The 60-second job: every campaign marked dirty (funded campaigns and free customer notes alike). */
 async function rollupDirty() {
   const rows = must(await supabaseAdmin.from('AdCampaign').select('id').eq('metrics_dirty', true)
-    .not('funded_at', 'is', null).limit(200), 'rollup.dirty') || [];
+    .neq('status', 'draft').limit(200), 'rollup.dirty') || [];
   let failed = 0;
   for (const row of rows) {
     try { await rollupCampaign(row.id); } catch (err) {

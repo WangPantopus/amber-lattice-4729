@@ -108,12 +108,29 @@ async function ownCustomerIds(businessUserId) {
   const ids = [...new Set([...(customers.data || []), ...(followers.data || [])].map((r) => r.user_id))]
     .filter((id) => id && id !== businessUserId).slice(0, C.NOTE_MAX_RECIPIENTS);
   if (ids.length === 0) return [];
-  // The person's own opt-outs: ads off, or this business blocked.
-  const { data: prefs, error } = await supabaseAdmin.from('MailPreferences')
-    .select('user_id, receive_ads, blocked_senders').in('user_id', ids);
-  if (error) throw new Error(error.message);
-  const out = new Set((prefs || []).filter((row) => row.receive_ads === false
-    || (row.blocked_senders || []).map(String).includes(String(businessUserId))).map((row) => row.user_id));
+  // Chunk MailPreferences lookups so >220 UUIDs never exceed PostgREST/Nginx GET URI limits (HTTP 414).
+  const out = new Set();
+  const PREFS_CHUNK = 100;
+  for (let i = 0; i < ids.length; i += PREFS_CHUNK) {
+    const chunk = ids.slice(i, i + PREFS_CHUNK);
+    const { data: prefs, error } = await supabaseAdmin.from('MailPreferences')
+      .select('user_id, receive_ads, blocked_senders').in('user_id', chunk);
+    if (error) throw new Error(error.message);
+    for (const row of prefs || []) {
+      if (row.receive_ads === false || (row.blocked_senders || []).map(String).includes(String(businessUserId))) {
+        out.add(row.user_id);
+      }
+    }
+  }
+  // Honor UserBlock in both directions (user blocked business or business blocked user).
+  const { data: blocks, error: blockError } = await supabaseAdmin.from('UserBlock')
+    .select('blocker_user_id, blocked_user_id')
+    .or(`blocker_user_id.eq.${businessUserId},blocked_user_id.eq.${businessUserId}`);
+  if (blockError) throw new Error(blockError.message);
+  for (const b of blocks || []) {
+    if (String(b.blocker_user_id) === String(businessUserId)) out.add(b.blocked_user_id);
+    if (String(b.blocked_user_id) === String(businessUserId)) out.add(b.blocker_user_id);
+  }
   return ids.filter((id) => !out.has(id));
 }
 
