@@ -222,6 +222,19 @@ interface BusinessVisitorApi {
         @Path("businessId") businessId: String,
     ): BusinessFollowResponse
 
+    /** `DELETE /api/businesses/:businessId/follow` — stop following. Route `backend/routes/businesses.js:4280`. */
+    @DELETE("api/businesses/{businessId}/follow")
+    suspend fun unfollow(
+        @Path("businessId") businessId: String,
+    ): BusinessFollowResponse
+
+    /** `GET /api/businesses/:businessId/follow/status`. Route `backend/routes/businesses.js:4301`. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/follow/status")
+    suspend fun followStatus(
+        @Path("businessId") businessId: String,
+    ): BusinessFollowResponse
+
     /**
      * `POST /api/businesses/:businessId/inbox/start` — open (or resume) a
      * direct inquiry chat with a business. Body `{ subject? }`; returns

@@ -88,6 +88,7 @@ import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
@@ -295,7 +296,7 @@ fun BusinessMapScreen(
             BusinessGoogleMap(state, camera, padding, viewModel)
         }
         val body: @Composable (Modifier) -> Unit = { modifier ->
-            BusinessSheetBody(state, viewModel, actions, modifier)
+            BusinessSheetBody(state, viewModel, actions, modifier.firstTapClosesKeyboard())
         }
         val headerEnd: @Composable () -> Unit = { if (state.card != null) CloseCard(viewModel::closeCard) }
         if (wide) {
@@ -380,7 +381,11 @@ private fun BoxScope.PhoneLayout(
             origin = state.origin,
             onFocus = viewModel::focus,
             onOpen = { viewModel.open(it, glide = true) },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = REINVENTED_SHEET_PEEK + SOURCES_LIFT + 4.dp),
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = REINVENTED_SHEET_PEEK + SOURCES_LIFT + 4.dp)
+                    .firstTapClosesKeyboard(),
         )
     }
 }
@@ -528,7 +533,8 @@ private fun rememberCentered(
     // As Pulse's: nothing moves until the map is there to move.
     LaunchedEffect(state.center, state.looked, ready) {
         if (centered || !ready) return@LaunchedEffect
-        if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) {
+        // Moved by hand already, still moving or not: it stays where the person put it.
+        if (camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) {
             centered = true
             return@LaunchedEffect
         }

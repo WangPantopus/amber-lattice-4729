@@ -526,7 +526,7 @@ data class BusinessReviewRespondRequest(
     val response: String,
 )
 
-/** `POST /api/businesses/:businessId/follow` response. */
+/** `POST` and `DELETE /api/businesses/:businessId/follow` and `GET …/follow/status` responses. */
 @JsonClass(generateAdapter = true)
 data class BusinessFollowResponse(
     val following: Boolean = true,
