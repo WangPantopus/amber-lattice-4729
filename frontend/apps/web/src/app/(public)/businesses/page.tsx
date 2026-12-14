@@ -78,7 +78,7 @@ const STEPS = [
   { title: 'Search your business above — no account needed', text: 'Type your business name or state license number right on this page to see what official records are already on file.' },
   { title: 'Claim and verify in minutes', text: 'Prove ownership by phone, domain email, DNS or postcard. Official license, bond, health inspection and registration records link straight to your page.' },
   { title: 'Review your Business File', text: 'Check every public fact Pantopus holds for your business, fix anything outdated, and choose whether to show or hide optional contact lines.' },
-  { title: 'Publish & get paid with 0% Year-1 fee', text: 'Share pantopus.com/b/your-name or your printable Counter QR — customers see verified records, pay by card with zero added fee, and leave verified paying-customer reviews.' },
+  { title: 'Publish & get paid by card', text: 'Share pantopus.com/b/your-name or your printable Counter QR — customers see verified records, pay by card with zero added fee, and leave verified paying-customer reviews. The first 50 founding businesses pay a 0% Pantopus fee on their own customers for a year.' },
 ];
 
 const PRIVACY_ITEMS = [
@@ -91,7 +91,7 @@ const PRIVACY_ITEMS = [
 const QUESTIONS = [
   {
     q: 'Is a Pantopus business page free?',
-    a: 'Yes. Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. When your own customers pay an invoice, payment link or counter QR, Pantopus takes 0% in your founding year (card processing of 2.9% + 30¢ applies) and 2% + card processing after. When Pantopus brings a new customer, the fee is 10% for founding businesses or 15% standard (card processing included). Tips carry 0% Pantopus fee.',
+    a: 'Yes. Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. When your own customers pay an invoice, payment link or counter QR, Pantopus takes up to 2% + card processing (2.9% + 30¢). The first 50 founding businesses pay 0% + card processing for their first year. When Pantopus brings a new customer, the fee is 10% for founding businesses or 15% standard (card processing included). Tips carry 0% Pantopus fee.',
   },
   {
     q: 'How do I verify my business on Pantopus?',
@@ -153,7 +153,8 @@ export default function BusinessesPage() {
             </h1>
             <p className={styles.lede}>
               Check your official license, bond and inspection records from 50 public registries, claim your free page
-              in 60 seconds, and get paid with 0% Pantopus fee on your own customers in Year 1 — zero ads, nobody pays to rank.
+              in 60 seconds, and get paid by card — zero ads, nobody pays to rank. The first 50 founding businesses pay a 0%
+              Pantopus fee on their own customers for a year.
             </p>
             <Suspense fallback={null}>
               <BusinessLookupHero />

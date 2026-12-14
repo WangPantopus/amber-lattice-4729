@@ -152,7 +152,7 @@ export default function BusinessLookupHero() {
       </form>
 
       <p style={{ marginTop: 10, fontSize: 13, color: 'rgba(201,206,226,0.85)' }}>
-        Searches 30.9M U.S. businesses &amp; 50 public registries — no account needed. Zero ads, zero paid ranking, 0% Pantopus fee on your own customers in Year 1.
+        Searches 30.9M U.S. businesses &amp; 50 public registries — no account needed. Zero ads, zero paid ranking. The first 50 founding businesses pay a 0% Pantopus fee on their own customers for a year.
       </p>
 
       {searched && (

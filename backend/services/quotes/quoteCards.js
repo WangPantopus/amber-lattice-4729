@@ -72,9 +72,12 @@ const visitBooked = (row) => ['pending', 'confirmed'].includes(row.visit?.status
 // How long after its visit was unscheduled a job's held deposit comes back by itself (the founder, Dec 9).
 const DEADLINE_DAYS = 14;
 
-/** What of the job's deposit the business holds: what was paid less what came back. 0 when none. */
+/**
+ * What of the job's deposit can still go back to the customer: what was paid less what came back. 0 when none, and once
+ * it was paid out or disputed (`refundable` false): businessMoney/refunds refuses it then, so nobody is promised it.
+ */
 function heldCents(row) {
-  if (row.deposit?.status !== 'paid') return 0;
+  if (row.deposit?.status !== 'paid' || row.deposit.refundable === false) return 0;
   return Math.max(0, Number(row.deposit.total_cents || 0) - Number(row.deposit.refunded_cents || 0));
 }
 

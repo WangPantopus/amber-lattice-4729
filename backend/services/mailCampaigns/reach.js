@@ -23,19 +23,25 @@ const FLOOR = Math.max(C.REACH_FLOOR, K_ANON_MIN);
 
 const dollars = (cents) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** The raw count. Never leaves this file. */
-async function countAudience(target) {
+/** The raw count. Never leaves this file. `sql`: the caller's own database connection (the delivery worker's queue). */
+async function countAudience(target, sql = null) {
   const p = params();
   const where = audienceWhere(target, p);
   const business = p.add(target.business_user_id);
-  const rows = await directDb.read('mail_campaign_reach', `
+  const query = `
     SELECT count(*)::int AS homes
     FROM "Home" h
     LEFT JOIN "HomeMailPreferences" p ON p.home_id = h.id
     WHERE ${where}
       AND p.allow_local_offers IS DISTINCT FROM false
-      AND NOT (${business}::uuid = ANY(COALESCE(p.blocked_business_ids, '{}'::uuid[])))`, p.values);
+      AND NOT (${business}::uuid = ANY(COALESCE(p.blocked_business_ids, '{}'::uuid[])))`;
+  const rows = sql ? await sql(query, p.values) : await directDb.read('mail_campaign_reach', query, p.values);
   return rows[0]?.homes || 0;
+}
+
+/** Whether an audience is under the launch floor right now: a campaign to it is neither paid for nor delivered. */
+async function belowFloor(target, sql = null) {
+  return (await countAudience(target, sql)) < FLOOR;
 }
 
 function rounded(count) {
@@ -142,4 +148,4 @@ async function estimateOwnCustomerReach(businessUserId) {
   };
 }
 
-module.exports = { estimateNeighborhoodReach, estimateOwnCustomerReach, ownCustomerIds, noteSendsInWindow, FLOOR };
+module.exports = { belowFloor, estimateNeighborhoodReach, estimateOwnCustomerReach, ownCustomerIds, noteSendsInWindow, FLOOR };

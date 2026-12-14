@@ -178,6 +178,8 @@ export interface CounterQr {
   tips_on: boolean;
   tips_available: boolean;
   ready: boolean;
+  /** Pantopus verified this business. Absent from an older server: read as not verified. */
+  verified?: boolean;
   not_ready_text: string | null;
 }
 export const getCounterQr = (businessId: string) => get<CounterQr>(`/api/businesses/${businessId}/counter-qr`);

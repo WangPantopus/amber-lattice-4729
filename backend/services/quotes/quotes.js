@@ -827,8 +827,6 @@ async function cancelVisit(quote, actorId) {
 
 // ── Unscheduling a visit, booking a new one ──────────────────
 
-const QUOTE_PAID = () => fail(409, 'QUOTE_PAID', 'This job is paid in full. Move the visit to another time instead.');
-
 /**
  * The payments of a job whose visit was unscheduled wait (payout_after 'infinity') until a new visit is booked (then 48
  * hours after it: schedulingPaymentsService.movePayout), the customer pays the final bill (then 48 hours after that:
@@ -838,7 +836,8 @@ async function holdPayouts(quoteId) {
   try {
     const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
     if (!ids.length) return;
-    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).in('id', ids).is('transfer_completed_at', null);
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).in('id', ids).is('transfer_completed_at', null)
+      .or('payout_after.is.null,payout_after.neq.infinity');
     if (error) throw error;
   } catch (err) {
     logger.error('quotes.payout_not_held', { quoteId, error: err.message });
@@ -846,16 +845,16 @@ async function holdPayouts(quoteId) {
 }
 
 /**
- * Unschedules an accepted job's visit: the visit is cancelled and nothing else is. The job stays on, its payments wait
- * (holdPayouts), whoever was going hears the visit is off, and the customer that the job is still on.
+ * Unschedules a job's visit: the visit is cancelled and nothing else is. The job stays on, its payments wait
+ * (holdPayouts), whoever was going hears the visit is off, and the customer that the job is still on. A job already paid
+ * in full has no 14 days: its payments wait for a new visit (bookVisitFor) or a refund.
  * @returns {Promise<object>} the booking, cancelled
  */
 async function unscheduleVisit({ row, booking, actorId, reason }) {
-  if (row.quote.status === 'done') throw QUOTE_PAID();
   // With a deposit held, the 14 days start now: a new visit by then, or it goes back by itself (sweepDroppedVisits).
   // Saved before the visit is cancelled, so a visit is never dropped with its deposit held and no clock; a clock left
   // on a visit that wasn't cancelled after all is stopped by the sweep.
-  const held = quoteCards.heldCents(row);
+  const held = row.quote.status === 'accepted' ? quoteCards.heldCents(row) : 0;
   const clock = held > 0 ? await startClock(row.quote.id) : null;
   if (held > 0 && !clock) throw fail(503, 'UNAVAILABLE', "We couldn't unschedule this visit. Please try again.");
   let cancelled;
@@ -874,6 +873,7 @@ async function unscheduleVisit({ row, booking, actorId, reason }) {
     }).catch((err) => logger.warn('quotes.unscheduled_host_not_told', { quoteId: row.quote.id, error: err.message })),
     quoteNotices.visitUnscheduled(row.quote, businessName, { heldCents: held, clock }),
   ]);
+  if (clock) await noticeSent(row.quote.id, 0);
   void audit({ businessUserId: row.quote.business_user_id, actorUserId: actorId, action: 'quotes.unschedule', targetType: 'BusinessQuote', targetId: row.quote.id, metadata: { booking_id: booking.id } });
   return cancelled;
 }
@@ -891,13 +891,13 @@ function choicesFor(row) {
   const billed = Boolean(row.balance) && ['sent', 'viewed', 'overdue'].includes(row.balance.status);
   const card = quoteCards.cardFromRow(row, 'business');
   const first = String(card.customer?.name || '').trim().split(/\s+/)[0] || 'the customer';
-  const whyNotJob = done ? 'This job is paid in full.' : !row.can_quote ? 'Ask someone who handles quotes to cancel the job.'
+  const whyNotJob = done ? 'This job is paid in full. Refund its payments first.' : !row.can_quote ? 'Ask someone who handles quotes to cancel the job.'
     : billed && !row.can_bill ? "Your role on this business's team doesn't allow that."
       : held && !row.can_bill ? 'Ask someone who handles the money to cancel the job: its deposit is refunded.' : null;
   return [
     { key: 'unschedule', label: 'Unschedule visit', detail: `The job stays on. Book a new time with ${first} later.`,
-      available: !done, why_not: done ? 'This job is paid in full. Move the visit to another time instead.' : null },
-    { key: 'cancel_job', label: held ? 'Cancel job and refund deposit' : 'Cancel job', detail: quoteCards.cancelTextFor(row, 'business'),
+      available: true, why_not: null },
+    { key: 'cancel_job', label: quoteCards.heldCents(row) > 0 ? 'Cancel job and refund deposit' : 'Cancel job', detail: quoteCards.cancelTextFor(row, 'business'),
       available: !whyNotJob, why_not: whyNotJob },
   ];
 }
@@ -932,7 +932,7 @@ async function cancelQuoteVisit({ booking, actorId, intent, reason }) {
   if (intent === 'unschedule') {
     cancelled = await unscheduleVisit({ row, booking, actorId, reason });
   } else {
-    if (row.quote.status === 'done') throw fail(409, 'QUOTE_PAID', 'This job is paid in full.');
+    if (row.quote.status === 'done') throw fail(409, 'QUOTE_PAID', 'This job is paid in full. Refund its payments first.');
     if (!row.can_quote) throw fail(403, 'not_allowed', 'Ask someone who handles quotes to cancel the job.');
     const businessId = row.quote.business_user_id;
     await withdraw({ businessId, businessName: await invoicePayments.businessNameOf(businessId), quoteId, actorId, expectedState: 'accepted', waitForVisit: true });
@@ -1003,13 +1003,22 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Starts an unscheduled job's 14 days: answers when they started, or null when it couldn't be saved (logged). */
 async function startClock(quoteId) {
-  const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ visit_dropped_at: new Date().toISOString() })
+  const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ visit_dropped_at: new Date().toISOString(), visit_notice_day: null })
     .eq('id', quoteId).eq('status', 'accepted').select('visit_dropped_at');
   if (error || !data?.length) {
     logger.error('quotes.refund_clock_not_started', { quoteId, error: error?.message });
     return null;
   }
   return data[0].visit_dropped_at;
+}
+
+/**
+ * The notices of this day (0, 7 or 12) went out. Kept on the quote: a notice's own key goes with the notice when someone
+ * deletes it, and the next sweep would send it again. Never throws: not saved, the key still stops a second one.
+ */
+async function noticeSent(quoteId, day) {
+  const { error } = await supabaseAdmin.from('BusinessQuote').update({ visit_notice_day: day }).eq('id', quoteId);
+  if (error) logger.warn('quotes.visit_notice_not_marked', { quoteId, day, error: error.message });
 }
 
 /** Stops a job's clock: it has a visit again, nothing is held, or its refund needs a person. Never throws. */
@@ -1067,15 +1076,20 @@ async function followDroppedVisit(quoteId, now) {
     await stopClock(quoteId);
     return false;
   }
+  // The deposit waits for as long as the clock runs, one started by the migration or whose hold wasn't saved included.
+  await holdPayouts(quoteId);
+  // Each day's notices go out once (noticeSent): a day missed is followed by the next one due, and day 0 for a job whose
+  // clock was started by the migration.
+  const day = days >= 12 ? 12 : days >= 7 ? 7 : 0;
+  if (row.quote.visit_notice_day != null && row.quote.visit_notice_day >= day) return false;
   const businessName = await invoicePayments.businessNameOf(row.quote.business_user_id);
-  // Each notice is sent once, by its key: a day missed is followed by the next one due, and day 0 for a job whose clock
-  // was started by the migration.
-  if (days < 7) {
+  if (day === 0) {
     await quoteNotices.visitUnscheduled(row.quote, businessName, { heldCents: held, clock });
   } else {
     const deadlineText = shared.dayText(quoteCards.refundDeadlineOf(row), quoteCards.zoneOf(row));
-    await quoteNotices.visitReminder(row.quote, businessName, { day: days >= 12 ? 12 : 7, heldCents: held, clock, deadlineText });
+    await quoteNotices.visitReminder(row.quote, businessName, { day, heldCents: held, clock, deadlineText });
   }
+  await noticeSent(quoteId, day);
   return false;
 }
 
@@ -1295,6 +1309,24 @@ async function onInvoicePaid(invoice) {
   }
 }
 
+/**
+ * One of a quote's invoices was refunded in full. A job that was done because it was paid, with no payment left and its
+ * visit still ahead, is an accepted job again: its visit can be cancelled, and the job called off or billed again. One
+ * whose visit has passed stays done. Never throws.
+ */
+async function onInvoiceRefunded(quoteId) {
+  try {
+    const { data: paid, error } = await supabaseAdmin.from('BusinessInvoice').select('id').eq('quote_id', quoteId).eq('status', 'paid').limit(1);
+    if (error) throw error;
+    if (paid.length || !(await jobEndsAt(quoteId))) return;
+    const { error: saveError } = await supabaseAdmin.from('BusinessQuote')
+      .update({ status: 'accepted', closed_at: null, updated_at: new Date().toISOString() }).eq('id', quoteId).eq('status', 'done');
+    if (saveError) throw saveError;
+  } catch (err) {
+    logger.warn('quotes.refunded_job_not_reopened', { quoteId, error: err.message });
+  }
+}
+
 // ── The final bill ───────────────────────────────────────────
 
 /** The accepted quote's row, its deposit's payment caught up with; throws when it isn't accepted. */
@@ -1452,6 +1484,6 @@ async function markDone({ businessId, quoteId, actorId }) {
 module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
-  checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid,
+  checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
   quoteFeeBasis, wayInOf, DISCOVERED_SOURCES,
 };

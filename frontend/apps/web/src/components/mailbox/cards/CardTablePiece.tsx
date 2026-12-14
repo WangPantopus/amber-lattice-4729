@@ -125,11 +125,14 @@ export default function CardTablePiece({
   const router = useRouter();
   const [blockedNow, setBlockedNow] = useState(false);
 
-  // Send one back (design plan Part 3): only while cards can be sent, never from a sealed card, and only when the
+  // Send one back (design plan Part 3): only while some card can be sent (a Christmas card in its season; a thank-you or
+  // the year-round photo card after it, as useOpenCards has it), never from a sealed card, and only when the
   // server would take a card to them (its person check answers no when either has blocked the other or their account
   // is gone). A new card to them, counted like any other.
   const season = useHolidayCards();
-  const senderId = !card.sealed && !blockedNow && season.data?.open ? piece.sender_user_id ?? null : null;
+  const canSend = Boolean(season.data && (season.data.open
+    || (season.data.improved && (season.data.thank_you || season.data.photo_card_everyday))));
+  const senderId = !card.sealed && !blockedNow && canSend ? piece.sender_user_id ?? null : null;
   const theirs = useCardArrivals(senderId);
   const sendBack: TableMenuItem | null = senderId && theirs.isSuccess
     ? { label: `Send ${firstNameOf(from)} a card`, short: 'Send a card', onSelect: () => router.push(sendOneBackPath({ userId: senderId, name: from })) }
@@ -243,8 +246,11 @@ export default function CardTablePiece({
     } else if (intent === 'send-back' && senderId && theirs.isSuccess) {
       consume();
       router.push(sendOneBackPath({ userId: senderId, name: from }));
+    } else if (intent === 'send-back' && !canSend) {
+      consume();
+      toast.info('Cards can’t be sent right now. You can still write back.');
     }
-  }, [improved, blockedNow, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
+  }, [improved, blockedNow, canSend, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
   const nextCard = waiting.length ? {
     count: waiting.length,
     onOpen: () => {

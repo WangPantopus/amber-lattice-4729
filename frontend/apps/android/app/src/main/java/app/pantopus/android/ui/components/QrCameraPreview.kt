@@ -47,8 +47,14 @@ fun QrCameraPreview(
             )
         }
 
+    // The camera is bound to the screen, which outlives this preview: closing the scanner lets it go. A camera that
+    // only becomes ready after that is never bound.
+    val provider = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+    val gone = remember { booleanArrayOf(false) }
     DisposableEffect(Unit) {
         onDispose {
+            gone[0] = true
+            provider[0]?.unbindAll()
             analysisExecutor.shutdown()
             scanner.close()
         }
@@ -63,7 +69,9 @@ fun QrCameraPreview(
             val previewView = PreviewView(viewContext)
             val providerFuture = ProcessCameraProvider.getInstance(viewContext)
             providerFuture.addListener({
-                val provider = providerFuture.get()
+                if (gone[0]) return@addListener
+                val ready = providerFuture.get()
+                provider[0] = ready
                 val preview =
                     Preview.Builder().build().also {
                         it.setSurfaceProvider(previewView.surfaceProvider)
@@ -88,8 +96,8 @@ fun QrCameraPreview(
                         }.addOnCompleteListener { proxy.close() }
                 }
                 runCatching {
-                    provider.unbindAll()
-                    provider.bindToLifecycle(
+                    ready.unbindAll()
+                    ready.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,

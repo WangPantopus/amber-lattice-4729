@@ -699,6 +699,7 @@ async function counterQrView(businessId) {
     tips_on: business.counter_qr_tips_on,
     tips_available: await isFeatureEnabled('business_invoice_tips', String(businessId)),
     ready: ready && business.verified && business.published,
+    verified: business.verified,
     not_ready_text: !ready ? 'Set up payouts first.' : (!business.verified || !business.published)
       ? 'The counter QR works once Pantopus has verified your business and its page is published.' : null,
   };
