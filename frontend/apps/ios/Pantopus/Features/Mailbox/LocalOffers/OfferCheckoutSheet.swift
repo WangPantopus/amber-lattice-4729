@@ -46,8 +46,16 @@ final class OfferCheckoutViewModel {
     private var maxCents = 500_000
     private var tipCents = 0
     private var quoteTask: Task<Void, Never>?
-    /// One payment per sheet: a retried Pay asks for the same one.
-    private let clientRequestId = UUID().uuidString.lowercased()
+    private struct PaymentAttempt: Equatable {
+        let cents: Int
+        let tipCents: Int
+        let totalCents: Int
+    }
+
+    /// Idempotency key for the active payment terms; regenerated if the payer changes the subtotal or tip after a prior
+    /// attempt so the server never rejects an edited amount with 409 COUNTER_REQUEST_REUSED.
+    private var clientRequestId = UUID().uuidString.lowercased()
+    private var lastAttemptedPayment: PaymentAttempt?
 
     init(request: OfferCheckoutRequest, api: APIClient = .shared, checkout: CheckoutCoordinator = CheckoutCoordinator()) {
         self.request = request
@@ -136,6 +144,11 @@ final class OfferCheckoutViewModel {
     /// Pay → PaymentSheet → confirm. The server's total is what is charged; a changed one is refused and re-priced.
     func pay() async {
         guard let cents = amountCents, let quote, !isPaying else { return }
+        let attempt = PaymentAttempt(cents: cents, tipCents: tipCents, totalCents: quote.totalCents)
+        if let previous = lastAttemptedPayment, previous != attempt {
+            clientRequestId = UUID().uuidString.lowercased()
+        }
+        lastAttemptedPayment = attempt
         isPaying = true
         message = nil
         defer { isPaying = false }
