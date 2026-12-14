@@ -160,7 +160,8 @@ fun InviteeConfirmFlow(
                             onChangeTz = { tzOpen = true },
                             onClearPrefill = viewModel::clearPrefill,
                         )
-                    ConfirmStep.Review, ConfirmStep.Payment ->
+                    ConfirmStep.Review, ConfirmStep.Payment -> {
+                        CouponNote(state = state, onRetry = viewModel::priceCoupon)
                         ReviewConfirmBody(
                             state = state,
                             args = args,
@@ -170,6 +171,7 @@ fun InviteeConfirmFlow(
                             answersExpanded = answersExpanded,
                             onToggleAnswers = { answersExpanded = !answersExpanded },
                         )
+                    }
                     ConfirmStep.Confirmed ->
                         state.confirmed?.let { confirmed ->
                             ConfirmedBody(
@@ -197,7 +199,11 @@ fun InviteeConfirmFlow(
                     state.step == ConfirmStep.Details -> "Review booking"
                     else ->
                         // The card sheet took it: only the server's word is missing.
-                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.chargedNowText, paidEnabled)
+                        if (state.paymentTaken) {
+                            "Check again"
+                        } else {
+                            ConfirmUtils.reviewCtaLabel(ConfirmUtils.lessCoupon(args.eventType, state.coupon).chargedNowText, paidEnabled)
+                        }
                 },
             note =
                 when {

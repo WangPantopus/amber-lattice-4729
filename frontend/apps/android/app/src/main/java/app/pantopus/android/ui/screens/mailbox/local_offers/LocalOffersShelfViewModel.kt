@@ -40,8 +40,13 @@ class LocalOffersShelfViewModel
         /** `business_mail_campaigns` is on for the person: the Mailbox's menu then offers the household's offer settings. */
         val on: StateFlow<Boolean> = _on.asStateFlow()
 
-        init {
+        /** Reads the switch again: one that couldn't be read when the Mailbox opened read as off. */
+        fun readSwitch() {
             viewModelScope.launch { _on.value = offers.campaignsOn() }
+        }
+
+        init {
+            readSwitch()
             viewModelScope.launch { offers.shelfChanged.collect { mailbox.refreshLocalOffersShelf() } }
             viewModelScope.launch {
                 mailbox.localOffersShelf.collect { shown -> _earn.value = if (shown == null) null else offers.earnSummary() }

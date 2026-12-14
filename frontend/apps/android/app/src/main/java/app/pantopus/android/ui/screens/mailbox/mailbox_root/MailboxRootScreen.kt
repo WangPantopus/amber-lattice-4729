@@ -204,7 +204,7 @@ fun MailboxRootScreen(
                         onOpenCommunity = onOpenCommunity,
                         onOpenRecords = onOpenRecords,
                         onOpenMailTasks = onOpenMailTasks,
-                        onOpenOfferSettings = offerSettingsEntry(homes, localOffersOn) { offerSettingsHome = it },
+                        offerSettings = offerSettingsEntries(homes, localOffersOn) { offerSettingsHome = it },
                     )
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -213,6 +213,7 @@ fun MailboxRootScreen(
                     isRefreshing = refreshing,
                     onRefresh = {
                         viewModel.refresh()
+                        offersShelf.readSwitch()
                         when {
                             selectedDrawer == MailboxDrawer.Sent -> sentList.refresh()
                             selectedTab == MailboxTab.Vault -> vault.refresh()
@@ -532,12 +533,32 @@ private fun LazyListScope.welcomeItem(
     }
 }
 
-/** Wave E: the Mailbox menu's "Local offer settings", for a person with the switch on and a Home whose mail is open. */
-private fun offerSettingsEntry(
+/** One "Local offer settings" row of the Mailbox's menu. */
+private class OfferSettingsEntry(
+    val label: String,
+    val tag: String,
+    val open: () -> Unit,
+)
+
+/**
+ * Wave E: the Mailbox menu's "Local offer settings", for a person with the switch on: one for each Home whose mail is
+ * open, named when there are several, since the shelf leads to none that turned offers off.
+ */
+private fun offerSettingsEntries(
     homes: List<MailHome>,
     on: Boolean,
     open: (homeId: String) -> Unit,
-): (() -> Unit)? = homes.firstOrNull { it.mailAccess == "open" }?.takeIf { on }?.let { home -> { open(home.homeId) } }
+): List<OfferSettingsEntry> {
+    val mine = homes.filter { on && it.mailAccess == "open" }
+    return mine.mapIndexed { n, home ->
+        val name = listOf(home.name, home.addressLine).firstOrNull { !it.isNullOrBlank() }?.takeIf { mine.size > 1 }
+        OfferSettingsEntry(
+            label = listOfNotNull("Local offer settings", name).joinToString(" · "),
+            tag = if (n == 0) "offerSettings" else "offerSettings.${home.homeId}",
+            open = { open(home.homeId) },
+        )
+    }
+}
 
 private fun localOffersContent(
     shelf: LocalOffersShelfDto?,
@@ -820,7 +841,7 @@ private fun MailboxTopBar(
     onOpenCommunity: () -> Unit,
     onOpenRecords: () -> Unit,
     onOpenMailTasks: () -> Unit,
-    onOpenOfferSettings: (() -> Unit)? = null,
+    offerSettings: List<OfferSettingsEntry> = emptyList(),
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = Spacing.s1, end = Spacing.s1, top = Spacing.s2, bottom = Spacing.s1),
@@ -856,7 +877,7 @@ private fun MailboxTopBar(
             onOpenCommunity = onOpenCommunity,
             onOpenRecords = onOpenRecords,
             onOpenMailTasks = onOpenMailTasks,
-            onOpenOfferSettings = onOpenOfferSettings,
+            offerSettings = offerSettings,
         )
     }
 }
@@ -870,8 +891,8 @@ private fun MailboxMenu(
     onOpenCommunity: () -> Unit,
     onOpenRecords: () -> Unit,
     onOpenMailTasks: () -> Unit,
-    /** Wave E: the household's offer settings; null (always, while `business_mail_campaigns` is off) draws no row. */
-    onOpenOfferSettings: (() -> Unit)? = null,
+    /** Wave E: each household's offer settings; none (always, while `business_mail_campaigns` is off) draws no row. */
+    offerSettings: List<OfferSettingsEntry> = emptyList(),
 ) {
     var expanded by remember { mutableStateOf(false) }
     IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("mailboxRootSettings")) {
@@ -906,7 +927,7 @@ private fun MailboxMenu(
         entry("Stamps", "stamps", onOpenStamps)
         entry("Hold my mail", "vacationHold", onOpenVacationHold)
         // Wave E: also the way back in once a household has turned local offers off (the shelf is gone then).
-        if (onOpenOfferSettings != null) entry("Local offer settings", "offerSettings", onOpenOfferSettings)
+        offerSettings.forEach { entry(it.label, it.tag, it.open) }
         // The card table's quiet paper sounds (plan 8.3): on by default, kept on this phone only.
         if (LaunchFeatures.cardTable) CardSoundsItem()
     }

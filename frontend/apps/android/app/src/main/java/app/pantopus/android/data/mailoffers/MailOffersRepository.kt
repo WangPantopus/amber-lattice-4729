@@ -20,6 +20,8 @@ import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissDto
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadBeatRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReadCloseDto
@@ -115,6 +117,12 @@ class MailOffersRepository
 
         suspend fun release(deliveryId: String): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId) }
 
+        /** What the home's clipped coupon takes off a sale of [subtotalCents]; nothing is held by asking. */
+        suspend fun preview(
+            deliveryId: String,
+            subtotalCents: Int,
+        ): NetworkResult<OfferPreviewDto> = safeApiCall { api.preview(deliveryId, OfferPreviewRequest(subtotalCents)) }
+
         suspend fun dismiss(
             deliveryId: String,
             stopBusiness: Boolean,
@@ -194,16 +202,16 @@ class MailOffersRepository
 
         private var bookingCoupon: BookingCoupon? = null
 
-        /** "Order with N% off" is opening [pageSlug]/[eventTypeSlug] in the booking flow with the home's coupon. */
+        /** "Order with N% off" is opening [pageSlug]/[eventTypeSlug] in the booking flow with [deliveryId]'s coupon. */
         fun holdBookingCoupon(
             pageSlug: String,
             eventTypeSlug: String,
-            redemptionId: String,
+            deliveryId: String,
         ) {
-            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, redemptionId, System.currentTimeMillis())
+            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, deliveryId, System.currentTimeMillis())
         }
 
-        /** The coupon to send with a booking of that service, if one was just brought here for it; else null. */
+        /** The offer whose coupon was just brought here for a booking of that service ([preview] prices it); else null. */
         fun bookingCouponFor(
             pageSlug: String,
             eventTypeSlug: String,
@@ -211,8 +219,9 @@ class MailOffersRepository
             bookingCoupon
                 ?.takeIf { it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
                 ?.takeIf { System.currentTimeMillis() - it.at < BOOKING_COUPON_MS }
-                ?.redemptionId
+                ?.deliveryId
 
+        /** The coupon was used, can't be used, or its booking flow closed: no later booking takes it along. */
         fun clearBookingCoupon() {
             bookingCoupon = null
         }
@@ -220,7 +229,7 @@ class MailOffersRepository
         private data class BookingCoupon(
             val pageSlug: String,
             val eventTypeSlug: String,
-            val redemptionId: String,
+            val deliveryId: String,
             val at: Long,
         )
 

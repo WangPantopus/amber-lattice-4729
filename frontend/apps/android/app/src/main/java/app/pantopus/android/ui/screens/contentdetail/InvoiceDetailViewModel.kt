@@ -12,7 +12,9 @@ import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.COUPON_NO_LONGER_AVAILABLE
 import app.pantopus.android.data.businesses.confirmRefusal
+import app.pantopus.android.data.businesses.mayPassLater
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.serverCode
@@ -75,6 +77,7 @@ class InvoiceDetailViewModel
 
             /** The offer ([COUPON_KEY]'s delivery) the coupon came from. */
             const val COUPON_OFFER_KEY = "couponOffer"
+            private const val COUPON_UNCHECKED = "We couldn't check your coupon, so it isn't off the total yet. Pay checks it again first."
             private const val HTTP_BAD_REQUEST = 400
             private const val HTTP_CONFLICT = 409
             private const val MAX_STARS = 5
@@ -86,6 +89,9 @@ class InvoiceDetailViewModel
         /** The mail coupon to take off this payment; null (always, outside Wave E) leaves every request as it was. */
         private var couponId: String? = savedStateHandle.get<String>(COUPON_KEY)?.takeIf { it.isNotBlank() }
         private val couponOfferId: String? = savedStateHandle.get<String>(COUPON_OFFER_KEY)?.takeIf { it.isNotBlank() }
+
+        /** The coupon's price check got no answer, so the total is without it: Pay asks again before anything is charged. */
+        private var couponUnpriced = false
 
         private val _state = MutableStateFlow<ContentDetailUiState>(ContentDetailUiState.Loading)
         val state: StateFlow<ContentDetailUiState> = _state.asStateFlow()
@@ -221,6 +227,7 @@ class InvoiceDetailViewModel
                 _paymentStatus.value = InvoicePaymentStatus.Declined(unpayableMessage(current?.status))
                 return
             }
+            if (couponUnpriced) return priceCouponFirst(current)
             val tip = _tip.value
             // With tips on, Pay sends the choice and the total the payer saw; it stays off until there is one.
             val chosen = tip?.chosen
@@ -262,6 +269,21 @@ class InvoiceDetailViewModel
             }
         }
 
+        /** Asks for the coupon's price again; the payer sees the total with it off, and presses Pay again for that one. */
+        private fun priceCouponFirst(current: BusinessInvoiceDto) {
+            val tip = _tip.value
+            _paymentStatus.value = InvoicePaymentStatus.Paying
+            viewModelScope.launch {
+                val priced = couponQuote(current)
+                if (priced != null) {
+                    showChangedQuote(priced, tip, "Your coupon is off the total now. Check it and pay again.")
+                } else {
+                    _paymentStatus.value =
+                        if (couponUnpriced) InvoicePaymentStatus.Declined(COUPON_UNCHECKED) else InvoicePaymentStatus.Idle
+                }
+            }
+        }
+
         /**
          * After 409 `QUOTE_CHANGED`: the server's fresh quote replaces the old one. The payer's choice stays (a preset
          * takes the fresh quote's own amounts for it, no tip its no-tip total) and a custom tip is priced again, so the
@@ -295,13 +317,17 @@ class InvoiceDetailViewModel
                         // The card was accepted — tell the server so the invoice
                         // flips to `paid`. The server may refuse at this moment
                         // (a total for money between people would be passed, the
-                        // request was cancelled): nothing was taken then, and its
-                        // sentence says so. Any other failure is not a payment
+                        // request was cancelled, the coupon was used elsewhere):
+                        // nothing was taken then, and its sentence says so. Any
+                        // other failure is not a payment
                         // failure (the Stripe webhook also reconciles), so it
                         // still reads as paid and the re-read decides what the
                         // screen shows.
                         val confirmed = invoicesRepository.confirmInvoicePayment(invoiceId)
-                        val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
+                        val error = (confirmed as? NetworkResult.Failure)?.error
+                        val refusal = error?.confirmRefusal()
+                        // A coupon used on another purchase is gone: the invoice is read again without it.
+                        if (error?.serverCode == COUPON_NO_LONGER_AVAILABLE) couponId = null
                         _paymentStatus.value =
                             if (refusal != null) InvoicePaymentStatus.Declined(refusal) else InvoicePaymentStatus.Paid
                         fetch(showLoading = false)
@@ -424,6 +450,7 @@ class InvoiceDetailViewModel
                     is NetworkResult.Success -> {
                         invoice = result.data.invoice
                         val pay = couponQuote(result.data.invoice) ?: result.data.pay
+                        if (couponUnpriced) _notice.tryEmit(COUPON_UNCHECKED)
                         quote = pay
                         _tip.value =
                             if (pay != null && pay.tipsOn && Projection.isPayable(result.data.invoice.status)) {
@@ -447,16 +474,21 @@ class InvoiceDetailViewModel
         /**
          * Wave E: the server's quote with the mail coupon taken off (a `coupon` line, the net total and tip choices
          * worked out from it), for an invoice that can still be paid. A coupon the server won't take here (a minimum
-         * not met, another business's) is said once and dropped, and the invoice is as it would be without one.
+         * not met, another business's) is said once and dropped, and the invoice is as it would be without one. A check
+         * that got no answer keeps the coupon ([couponUnpriced]).
          */
         private suspend fun couponQuote(current: BusinessInvoiceDto): InvoicePayQuoteDto? {
+            couponUnpriced = false
             val coupon = couponId ?: return null
             if (!Projection.isPayable(current.status)) return null
             return when (val priced = invoicesRepository.quoteInvoice(invoiceId, 0, coupon)) {
                 is NetworkResult.Success -> priced.data.pay
                 is NetworkResult.Failure -> {
-                    couponId = null
-                    _notice.tryEmit(priced.error.moneyMessage("That coupon can't be used on this invoice."))
+                    couponUnpriced = priced.error.mayPassLater
+                    if (!couponUnpriced) {
+                        couponId = null
+                        _notice.tryEmit(priced.error.moneyMessage("That coupon can't be used on this invoice."))
+                    }
                     null
                 }
             }

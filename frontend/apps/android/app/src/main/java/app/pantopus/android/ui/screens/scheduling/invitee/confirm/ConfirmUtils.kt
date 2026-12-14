@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import java.time.Instant
@@ -142,6 +143,31 @@ object ConfirmUtils {
     }
 
     // ─── Money / pricing (D2) ───────────────────────────────────────────────
+
+    /**
+     * [eventType] at its price less a mail coupon, as the server books it: a deposit stays one while both parts can be
+     * put on a card, else the whole price is paid now. Without a coupon it is as it was.
+     */
+    fun lessCoupon(
+        eventType: PublicEventTypeView,
+        coupon: OfferPreviewDto?,
+    ): PublicEventTypeView {
+        if (coupon == null) return eventType
+        val net = coupon.netCents
+        val deposit = eventType.depositCents ?: 0
+        val staysDeposit = deposit >= MIN_CARD_CENTS && net - deposit >= MIN_CARD_CENTS
+        val list = eventType.priceText?.takeIf { it.isNotBlank() } ?: formatCents(eventType.priceCents ?: 0, eventType.currency)
+        val netText = coupon.netText.ifBlank { formatCents(net, eventType.currency) }
+        return eventType.copy(
+            priceCents = net,
+            priceText = netText,
+            payNowCents = if (staysDeposit) deposit else net,
+            payNowText = if (staysDeposit) formatCents(deposit, eventType.currency) else netText,
+            balanceText = if (staysDeposit) formatCents(net - deposit, eventType.currency) else null,
+            // What cancelling gives back names the price: it reads the price less the coupon, as the booking will.
+            refundText = eventType.refundText?.replace(list, netText),
+        )
+    }
 
     /** Primary CTA label for the review step: what the server says is paid when booking, or nothing (Wave C). */
     fun reviewCtaLabel(
@@ -316,6 +342,9 @@ object ConfirmUtils {
     const val MAX_ADDRESS = 300
     const val OWNER_BUSINESS = "business"
     private val CALL_MODES = setOf("phone", "video", "custom")
+
+    /** The least a card is charged, as the server splits a price into a deposit and what is left. */
+    private const val MIN_CARD_CENTS = 50
     private val TXN_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val TXN_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 }

@@ -267,6 +267,23 @@ data class OfferQrDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class OfferPreviewRequest(
+    @Json(name = "subtotal_cents") val subtotalCents: Int,
+)
+
+/** `POST …/preview`: the coupon on a sale of that subtotal, as the checkout will take it off. */
+@JsonClass(generateAdapter = true)
+data class OfferPreviewDto(
+    /** Sent as `offer_redemption_id` with the booking. */
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String,
+    /** "25% OFF" */
+    val label: String = "",
+    @Json(name = "discount_text") val discountText: String = "",
+    @Json(name = "net_cents") val netCents: Int,
+    @Json(name = "net_text") val netText: String = "",
+)
+
+@JsonClass(generateAdapter = true)
 data class OfferReleaseDto(
     val released: Boolean = false,
 )

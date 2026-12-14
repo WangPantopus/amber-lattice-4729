@@ -23,6 +23,8 @@ import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissDto
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadBeatRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReadCloseDto
@@ -104,6 +106,13 @@ interface MailOffersApi {
     suspend fun release(
         @Path("deliveryId") deliveryId: String,
     ): OfferReleaseDto
+
+    /** `POST …/preview`: what the home's clipped coupon takes off a sale; nothing is held. */
+    @POST("api/mailbox/v2/offers/{deliveryId}/preview")
+    suspend fun preview(
+        @Path("deliveryId") deliveryId: String,
+        @Body body: OfferPreviewRequest,
+    ): OfferPreviewDto
 
     /** `POST …/dismiss`: off the shelf; with `stop_business`, no more offers from that business. */
     @POST("api/mailbox/v2/offers/{deliveryId}/dismiss")
