@@ -38,8 +38,6 @@ function lost(thread, error) {
 
 function start() {
   const thread = new Worker(path.join(__dirname, 'wordSearchWorker.js'));
-  // It never keeps the process alive by itself.
-  thread.unref();
   thread.on('message', ({ ids, error }) => {
     if (worker !== thread) return;
     if (error) logger.warn('business_catalog.word_search_failed', { error });
@@ -50,6 +48,8 @@ function start() {
   });
   thread.on('error', (error) => lost(thread, error));
   thread.on('exit', () => lost(thread));
+  // It never keeps the process alive by itself. After the listeners: adding one for messages takes that back.
+  thread.unref();
   return thread;
 }
 
