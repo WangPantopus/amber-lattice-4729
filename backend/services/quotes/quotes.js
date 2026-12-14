@@ -602,6 +602,8 @@ async function customerCancel({ quoteId, customerId }) {
   const back = await refundDeposit(row, { side: 'customer' });
   const done = await close(row.quote, 'withdrawn', { side: 'customer', from: 'accepted' });
   if (done.closed !== 'accepted') return;
+  // One booked while the refund ran goes with the job.
+  void cancelVisit(done.quote, customerId);
   void quoteNotices.cancelledByCustomer(done.quote, { refundedCents: back }).catch((err) => logger.warn('quotes.cancel_notice_skipped', { quoteId, error: err.message }));
 }
 
@@ -1062,6 +1064,8 @@ async function cancelAtDeadline(row, clock) {
   }
   const done = await close(row.quote, 'withdrawn', { side: 'business', from: 'accepted' });
   if (done.closed !== 'accepted') return false;
+  // One booked while the refund ran goes with the job.
+  await cancelVisit(done.quote, null);
   await quoteNotices.refundedAutomatically(done.quote, { refundedCents: back || Number(row.deposit?.total_cents || 0), clock });
   void audit({ businessUserId: row.quote.business_user_id, actorUserId: null, action: 'quotes.deadline_cancel', targetType: 'BusinessQuote', targetId: quoteId, metadata: { refunded_cents: back } });
   return true;
@@ -1078,8 +1082,9 @@ async function followDroppedVisit(quoteId, now) {
   }
   const clock = row.quote.visit_dropped_at;
   const days = Math.floor((now - Date.parse(clock)) / DAY_MS);
-  // Day 14 calls the job off even when its deposit came back another way meanwhile (or a refund made last time stood).
-  if (days >= quoteCards.DEADLINE_DAYS) return cancelAtDeadline(row, clock);
+  // The end of day 14 calls the job off even when its deposit came back another way meanwhile (or a refund made last time
+  // stood).
+  if (now > quoteCards.deadlineOf(row).getTime()) return cancelAtDeadline(row, clock);
   const held = quoteCards.heldCents(row);
   if (held <= 0) {
     await stopClock(quoteId);

@@ -81,10 +81,15 @@ function heldCents(row) {
   return Math.max(0, Number(row.deposit.total_cents || 0) - Number(row.deposit.refunded_cents || 0));
 }
 
+/** The end of the last day an unscheduled job waits for a new visit (the day both sides are told), where the business is. */
+function deadlineOf(row) {
+  return DateTime.fromISO(row.quote.visit_dropped_at, { zone: zoneOf(row) }).plus({ days: DEADLINE_DAYS }).endOf('day').toJSDate();
+}
+
 /** When an unscheduled job's held deposit is refunded by itself, as an ISO time; null when no clock runs. */
 function refundDeadlineOf(row) {
   if (!unscheduled(row) || heldCents(row) <= 0 || !row.quote.visit_dropped_at) return null;
-  return new Date(Date.parse(row.quote.visit_dropped_at) + DEADLINE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  return deadlineOf(row).toISOString();
 }
 
 /**
@@ -333,5 +338,5 @@ function readableLine({ businessName, totalCents, title, replaces }) {
 
 module.exports = {
   CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
-  cancelTextFor, unscheduled, heldCents, refundDeadlineOf, DEADLINE_DAYS,
+  cancelTextFor, unscheduled, heldCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
 };

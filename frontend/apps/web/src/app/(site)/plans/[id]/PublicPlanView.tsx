@@ -664,13 +664,17 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
     return { ...base, title: 'Plan not available | Pantopus', description: "This plan isn't available." };
   }
   const ogImage = planOgImageUrl(id, open, token);
+  // The address a preview is kept under (og:url) is read again by some apps: it keeps the link's own way in, or a
+  // private plan's link would preview as "A private plan".
+  const wayIn = open ? `?open=${encodeURIComponent(open)}` : token ? `?invite=${encodeURIComponent(token)}` : '';
+  const sharePath = `${at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id)}${wayIn}`;
   if (isPrivateOnly(plan)) {
     return {
       ...base,
       ...buildShareMetadata({
         title: 'A private plan',
         description: 'Only the people invited can see this plan.',
-        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        path: sharePath,
         image: ogImage,
         smartBanner: false,
       }),
@@ -684,7 +688,7 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
       ...buildShareMetadata({
         title: plan.title,
         description: desc || 'Tap to RSVP — no app needed.',
-        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        path: sharePath,
         image: ogImage,
         smartBanner: false,
       }),
@@ -701,7 +705,7 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
       ...buildShareMetadata({
         title: `${invitedBy}A playdate ${nearPhrase(plan)}`,
         description: 'Open it in Pantopus with a verified address to see the details and ask to join.',
-        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        path: sharePath,
         image: ogImage,
         appArgument: buildPlanAppUrl(id),
         smartBanner,
@@ -727,7 +731,7 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
     ...buildShareMetadata({
       title: `${invitedBy}${plan.title || labelOf(plan)}`,
       description: summarizeText(`${description}. ${plan.about || ''}`, 160, description),
-      path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+      path: sharePath,
       image: ogImage,
       appArgument: buildPlanAppUrl(id),
       smartBanner,
