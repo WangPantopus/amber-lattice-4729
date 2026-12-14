@@ -201,6 +201,7 @@ data class LocalOfferResponse(
 @JsonClass(generateAdapter = true)
 data class OfferReadStartRequest(
     val platform: String = "android",
+    @Json(name = "device_id") val deviceId: String? = null,
 )
 
 /** `POST …/read/start`: the timed read's session. The nonce stays in memory only. */

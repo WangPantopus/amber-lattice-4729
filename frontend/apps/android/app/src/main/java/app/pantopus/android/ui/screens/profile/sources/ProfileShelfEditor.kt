@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.profile.sources
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.exifinterface.media.ExifInterface
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,7 +90,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.UUID
 import javax.inject.Inject
 
@@ -318,21 +322,79 @@ class ProfileShelfEditorViewModel
                 val resolver = context.contentResolver
                 val mime = resolver.getType(uri).orEmpty().lowercase()
                 if (!mime.startsWith("image/")) return null
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-                if (bytes.size > MAX_BYTES) return null
+                val bytes = resolver.openInputStream(uri)?.use { readBounded(it, MAX_BYTES) } ?: return null
                 val stem = "shelf-${UUID.randomUUID().toString().take(8)}"
                 when (mime) {
                     "image/png" -> Picture("$stem.png", mime, bytes)
                     "image/jpeg" -> Picture("$stem.jpg", mime, bytes)
                     "image/webp" -> Picture("$stem.webp", mime, bytes)
-                    else -> {
-                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-                        val out = ByteArrayOutputStream()
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-                        Picture("$stem.jpg", "image/jpeg", out.toByteArray())
-                    }
+                    else -> decodeToJpeg(bytes)?.let { Picture("$stem.jpg", "image/jpeg", it) }
                 }
             }.getOrNull()
+
+        private fun readBounded(
+            stream: InputStream,
+            maxBytes: Int,
+        ): ByteArray? {
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(READ_BUFFER_BYTES)
+            var total = 0
+            var read = stream.read(buf)
+            while (read >= 0) {
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+                read = stream.read(buf)
+            }
+            return out.toByteArray()
+        }
+
+        private fun decodeToJpeg(bytes: ByteArray): ByteArray? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(longest) }
+            val decoded =
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                } else {
+                    null
+                } ?: return null
+            var oriented: Bitmap? = null
+            return try {
+                val target = rotate(decoded, exifRotation(bytes)).also { oriented = it }
+                val out = ByteArrayOutputStream()
+                target.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                out.toByteArray()
+            } finally {
+                if (oriented != null && oriented !== decoded) oriented?.recycle()
+                decoded.recycle()
+            }
+        }
+
+        private fun sampleSize(longestEdge: Int): Int {
+            var sample = 1
+            var edge = longestEdge
+            while (edge / 2 >= MAX_DECODE_DIMENSION) {
+                sample *= 2
+                edge /= 2
+            }
+            return sample
+        }
+
+        private fun exifRotation(bytes: ByteArray): Int =
+            runCatching {
+                ByteArrayInputStream(bytes).use { ExifInterface(it).rotationDegrees }
+            }.getOrDefault(0)
+
+        private fun rotate(
+            bitmap: Bitmap,
+            degrees: Int,
+        ): Bitmap {
+            if (degrees % DEGREES_FULL_TURN == 0) return bitmap
+            val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
+            return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        }
 
         private fun sentence(
             error: NetworkError,
@@ -340,7 +402,10 @@ class ProfileShelfEditorViewModel
         ): String = (error as? NetworkError.ClientError)?.message ?: otherwise
 
         private companion object {
-            const val MAX_BYTES = 20L * 1024 * 1024
+            const val MAX_BYTES = 20 * 1024 * 1024
+            const val READ_BUFFER_BYTES = 8 * 1024
+            const val MAX_DECODE_DIMENSION = 2048
+            const val DEGREES_FULL_TURN = 360
             const val JPEG_QUALITY = 85
             val SPACES = Regex("\\s+")
         }

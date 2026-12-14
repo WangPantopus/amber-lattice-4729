@@ -68,6 +68,7 @@ class InviteeConfirmViewModel
         }
 
         private var args: InviteeConfirmArgs? = null
+        private var appliedCouponDeliveryId: String? = null
 
         val questions: List<IntakeQuestion> get() = args?.questions.orEmpty()
 
@@ -90,6 +91,7 @@ class InviteeConfirmViewModel
         /** A time was picked. Another one (or this one again, once it was let go) keeps what the person already typed. */
         fun start(newArgs: InviteeConfirmArgs) {
             if (args == newArgs && !_state.value.timeLetGo) return
+            if (!_state.value.paymentTaken) releaseAppliedCoupon()
             val typed = _state.value.values.takeIf { args != null }
             args = newArgs
             _checkout.value = null
@@ -193,6 +195,7 @@ class InviteeConfirmViewModel
         /** To what was typed, to put it right. While it isn't paid for, booking it again keeps the time and takes the new details. */
         fun back() {
             _checkout.value = null
+            val wasPayment = _state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken
             _state.update { current ->
                 when (current.step) {
                     ConfirmStep.Review, ConfirmStep.Payment ->
@@ -200,6 +203,7 @@ class InviteeConfirmViewModel
                     else -> current
                 }
             }
+            if (wasPayment) releaseAppliedCoupon()
         }
 
         fun dismissConflict() {
@@ -245,18 +249,26 @@ class InviteeConfirmViewModel
                 val oneOff = a.oneOffToken
                 // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
                 val coupon = offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())?.takeIf { signedIn && oneOff == null }
+                appliedCouponDeliveryId = coupon?.deliveryId
                 val result =
                     when {
                         oneOff != null && signedIn -> repo.createOneOffBookingSignedIn(oneOff, body)
                         oneOff != null -> repo.publicCreateOneOffBooking(oneOff, body)
                         coupon != null ->
-                            repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body.copy(offerRedemptionId = coupon))
+                            repo.createBookingSignedIn(
+                                a.slug.orEmpty(),
+                                a.eventTypeSlug.orEmpty(),
+                                body.copy(offerRedemptionId = coupon.redemptionId),
+                            )
                         signedIn -> repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
                         else -> repo.publicCreateBooking(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
                     }
                 when (result) {
                     is NetworkResult.Success -> onCreated(result.data, a)
-                    is NetworkResult.Failure -> onCreateFailed(result.error, oneOff != null)
+                    is NetworkResult.Failure -> {
+                        appliedCouponDeliveryId = null
+                        onCreateFailed(result.error, oneOff != null)
+                    }
                 }
             }
         }
@@ -274,6 +286,7 @@ class InviteeConfirmViewModel
             _state.update { it.copy(whereText = data.whereText, confirmationMessage = data.page?.confirmationMessage) }
             if (data.clientSecret != null && !flags.paidSchedulingEnabled) {
                 // The page says what is paid when booking, so this shouldn't come up; the app still takes no money for it.
+                releaseAppliedCoupon()
                 _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
                 return
             }
@@ -292,6 +305,8 @@ class InviteeConfirmViewModel
                 presentCheckout()
                 return
             }
+            appliedCouponDeliveryId = null
+            offers?.clearBookingCoupon()
             _state.update {
                 it.copy(
                     step = ConfirmStep.Confirmed,
@@ -420,6 +435,7 @@ class InviteeConfirmViewModel
 
         /** They took too long and the time was let go: another one is picked. */
         private fun letGo(openBooking: String? = null) {
+            if (openBooking == null) releaseAppliedCoupon() else appliedCouponDeliveryId = null
             _checkout.value = null
             _state.update {
                 it.copy(
@@ -439,6 +455,8 @@ class InviteeConfirmViewModel
 
         private fun paymentConfirmed(pending: Boolean) {
             val eventType = args?.eventType ?: return
+            appliedCouponDeliveryId = null
+            offers?.clearBookingCoupon()
             _state.update {
                 val bookingId = it.createdBookingId.orEmpty()
                 it.copy(
@@ -467,6 +485,19 @@ class InviteeConfirmViewModel
                 )
             }
             if (pending) readBusiness()
+        }
+
+        private fun releaseAppliedCoupon() {
+            val deliveryId = appliedCouponDeliveryId ?: return
+            appliedCouponDeliveryId = null
+            offers?.releaseDetached(deliveryId)
+        }
+
+        override fun onCleared() {
+            if (_state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken) {
+                releaseAppliedCoupon()
+            }
+            super.onCleared()
         }
 
         private fun mapValidation(validation: SchedulingError.Validation): Map<String, String> =
