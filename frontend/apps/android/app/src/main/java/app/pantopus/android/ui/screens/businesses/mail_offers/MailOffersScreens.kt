@@ -223,8 +223,9 @@ private fun CampaignRow(
             listOfNotNull(
                 campaign.budgetTotalCents.takeIf { it > 0 }?.let { "${MoneyText.money(it)} budget" },
                 campaign.deliveredCount.takeIf { it > 0 }?.let { "$it delivered" },
+                "Fewer than 10 delivered".takeIf { campaign.deliveredCountHidden },
                 campaign.reachEstimate?.takeIf { campaign.deliveredCount == 0 }?.let { "~$it verified homes" },
-            ).joinToString(" · ").ifBlank { "Free to your customers" },
+            ).joinToString(" · ").ifBlank { if (campaign.audienceMode == "own_customers") "Free to your customers" else "No budget yet" },
             color = PantopusColors.appTextMuted,
             fontSize = 12.sp,
         )

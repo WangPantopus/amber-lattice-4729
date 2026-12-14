@@ -108,6 +108,8 @@ data class MailCampaignDto(
     @Json(name = "can_launch") val canLaunch: Boolean = false,
     val creative: CampaignCreativeDto = CampaignCreativeDto(),
     @Json(name = "delivered_count") val deliveredCount: Int = 0,
+    /** Delivered to fewer than 10: the number is withheld, as on the results page. */
+    @Json(name = "delivered_count_hidden") val deliveredCountHidden: Boolean = false,
     /** The composer's answers; null from a server that doesn't send them. */
     val composer: CampaignComposerDto? = null,
 )
