@@ -75,6 +75,8 @@ export interface BusinessLocation {
   email?: string;
   is_active: boolean;
   sort_order: number;
+  /** A home-based business that keeps its address private: no street address, and a point only near it. */
+  is_home_based?: boolean;
 }
 
 export interface BusinessHours {
