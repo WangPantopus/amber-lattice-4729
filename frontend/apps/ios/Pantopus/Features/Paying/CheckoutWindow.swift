@@ -18,13 +18,17 @@ final class CheckoutWindow {
     /// The app's window, which types and presents again once the checkout is put away.
     private weak var below: UIWindow?
 
+    /// Closes the screen shown last, as its own Close does.
+    private var leave: (@MainActor () -> Void)?
+
     private static let level = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
 
     private init() {}
 
     /// Shows `screen` over everything, sliding up as a cover does. False before the app has a scene to show it in.
-    func show(_ screen: UIViewController) -> Bool {
+    func show(_ screen: UIViewController, leave: @escaping @MainActor () -> Void) -> Bool {
         guard let host = host() else { return false }
+        self.leave = leave
         screen.modalPresentationStyle = .overFullScreen
         host.present(screen, animated: true)
         return true
@@ -41,6 +45,13 @@ final class CheckoutWindow {
         }
     }
 
+    /// Another screen was asked for (a tapped notification), which would open unseen under this one. Something open over
+    /// the checkout, Stripe's sheet above all, is finished first.
+    func stepAside() {
+        guard let screen = window?.rootViewController?.presentedViewController, screen.presentedViewController == nil else { return }
+        leave?()
+    }
+
     /// Signing out: nothing of the person's stays over the sign-in screen.
     func closeAll() {
         guard window != nil else { return }
@@ -48,6 +59,7 @@ final class CheckoutWindow {
         window?.isHidden = true
         window?.rootViewController = nil
         window = nil
+        leave = nil
     }
 
     /// The controller to present on: the top one in this window, which is made when there is none.

@@ -23,7 +23,7 @@ enum CheckoutLinks {
         return true
     }
 
-    private static func isCheckout(_ destination: DeepLinkRouter.Destination) -> Bool {
+    static func isCheckout(_ destination: DeepLinkRouter.Destination) -> Bool {
         switch destination {
         case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking: true
         default: false
@@ -45,7 +45,7 @@ enum CheckoutLinks {
         // A payment is never swiped away half done; each of these has its own Close.
         let controller = UIHostingController(rootView: screen)
         shown.controller = controller
-        if !CheckoutWindow.shared.show(controller) { onClosed?() }
+        if !CheckoutWindow.shared.show(controller, leave: close) { onClosed?() }
     }
 
     /// The screen a Close belongs to.
@@ -139,10 +139,7 @@ struct CounterPayDoor: View {
 
     var body: some View {
         if let target {
-            CounterPaySheet(target: target, onClose: onClose) { problem in
-                onClose()
-                PaymentProblemChat.open(problem)
-            }
+            CounterPaySheet(target: target, onClose: onClose) { PaymentProblemChat.open($0) }
         } else {
             NavigationStack {
                 Group {

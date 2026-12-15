@@ -85,6 +85,7 @@ final class PayLinkCheckoutViewModel {
         switch await confirm() {
         case let .paid(screen):
             phase = .paid(screen)
+            moneyMoved()
             return false
         case .notTaken:
             pending.remove(token)
@@ -276,6 +277,11 @@ extension PayLinkCheckoutViewModel {
         case .notTaken(nil), .unknown:
             phase = .confirming
         }
+        moneyMoved()
+    }
+
+    /// The receipt is in Mail, and one thing fewer waits under "To pay".
+    private func moneyMoved() {
         NotificationCenter.default.post(name: .mailboxMailChanged, object: nil)
         if api === APIClient.shared { ToPayCountStore.shared.moneyChanged() }
     }
