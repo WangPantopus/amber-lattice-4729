@@ -3578,6 +3578,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 MailboxRepository.announceMailboxTop(incoming = true)
                 DeepLinkRouter.consume()
             }
+            DeepLinkRouter.Destination.HomeMail -> {
+                navController.openTabRoot(PantopusRoute.Mail)
+                MailboxRepository.askForHomeMail(true)
+                MailboxRepository.announceMailboxTop(incoming = true)
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.NeighborMessage -> {
                 navController.navigate(ChildRoutes.neighborMessage(pending.messageId))
                 DeepLinkRouter.consume()
@@ -5594,7 +5600,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.BUY_PACKAGE,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_PACKAGE_ID) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(SchedulingRoutes.ARG_PACKAGE_ID) { type = NavType.StringType },
+                            optionalStringNavArg(SchedulingRoutes.ARG_SLUG),
+                        ),
                 ) { entry ->
                     BuyPackageScreen(
                         packageId = entry.arguments?.getString(SchedulingRoutes.ARG_PACKAGE_ID).orEmpty(),

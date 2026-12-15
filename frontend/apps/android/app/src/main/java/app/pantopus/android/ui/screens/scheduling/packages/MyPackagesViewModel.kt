@@ -127,7 +127,7 @@ class MyPackagesViewModel
         fun buyAgainRoute(credit: PackageCreditDto): String? {
             val packageId = credit.packageId ?: return null
             ownerRelay.pending = ownerFor(credit.bookingPackage)
-            return SchedulingRoutes.buyPackage(packageId)
+            return SchedulingRoutes.buyPackage(packageId, credit.pageSlug)
         }
 
         private fun ownerFor(meta: CreditPackageMeta?): SchedulingOwner {

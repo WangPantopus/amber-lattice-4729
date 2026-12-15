@@ -657,6 +657,12 @@ interface SchedulingApi {
         @Body body: BuyPackageRequest,
     ): app.pantopus.android.data.api.models.scheduling.BuyPackageResponse
 
+    /** `POST /api/scheduling/packages/credits/:creditId/confirm`: 409 `PAYMENT_NOT_COMPLETE` until Stripe says it went through. */
+    @POST("api/scheduling/packages/credits/{creditId}/confirm")
+    suspend fun confirmPackage(
+        @Path("creditId") creditId: String,
+    ): app.pantopus.android.data.api.models.scheduling.PackagePaidResponse
+
     // ─── Customer self-service (personal) ───────────────────────────────────
 
     /** `GET /api/scheduling/my-packages`. */

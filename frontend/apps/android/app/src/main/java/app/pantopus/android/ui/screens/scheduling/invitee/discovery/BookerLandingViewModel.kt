@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.PackageDto
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.net.NetworkError
@@ -14,6 +15,7 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
@@ -190,6 +192,7 @@ class BookerLandingViewModel
                 blurb = page?.intro?.takeIf { it.isNotBlank() },
                 isPaused = status == STATUS_PAUSED,
                 eventTypes = eventTypes.filter { it.canBeBooked() }.map { it.toRowUi() },
+                packages = if (flags.paidSchedulingEnabled) packages.map { it.toRowUi() } else emptyList(),
                 shareUrl = "https://pantopus.com/book/$pageSlug",
                 pageTimezone = page?.timezone,
             )
@@ -200,6 +203,21 @@ class BookerLandingViewModel
             return decoded.toTerminalState()?.let { BookerLandingUiState.Terminal(it) }
                 ?: BookerLandingUiState.Error(decoded.landingMessage())
         }
+
+        /** "3 sessions · $150 · Haircut". */
+        private fun PackageDto.toRowUi(): PackageRowUi =
+            PackageRowUi(
+                id = id,
+                name = name,
+                detail =
+                    listOfNotNull(
+                        "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
+                        MoneyAndFlag.formatPrice(priceCents, currency),
+                        service?.name,
+                    ).joinToString(" · "),
+            )
+
+        fun buyRoute(row: PackageRowUi): String = SchedulingRoutes.buyPackage(row.id, slug)
 
         /** Build the picker args once the invitee picks an event type (slug flow). */
         fun pickerArgsFor(
@@ -294,6 +312,8 @@ sealed interface BookerLandingUiState {
         val eventTypes: List<EventTypeRowUi>,
         val shareUrl: String,
         val pageTimezone: String?,
+        /** Sessions sold in advance; empty hides the section. */
+        val packages: List<PackageRowUi> = emptyList(),
     ) : BookerLandingUiState
 
     data class DirectPicker(

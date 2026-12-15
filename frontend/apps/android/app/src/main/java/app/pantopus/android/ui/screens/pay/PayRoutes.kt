@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.pay
 
 import android.net.Uri
 import app.pantopus.android.core.routing.DeepLinkRouter
-import app.pantopus.android.ui.components.InviteLinks
 
 /** Paying a business in the app: at its counter, or by a payment link. */
 object PayRoutes {
@@ -35,20 +34,19 @@ object PayRoutes {
         offer: String? = null,
     ): String = "pay/link/${Uri.encode(token)}" + couponQuery(coupon, offer)
 
-    /** The app's own screen for a payment page's address (`/pay/b/<username>`, `/pay/<token>`); null for any other address. */
+    /**
+     * The app's own screen for a payment page's address (`/pay/b/<username>`, `/pay/<token>`); null for any other page.
+     * Only the path is read: the server names its own site, which is not pantopus.com for a test server.
+     */
     fun forUrl(url: String?): String? {
         val uri = url?.takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return null
-        if (uri.host?.lowercase() !in HOSTS) return null
-        return when (val to = DeepLinkRouter.resolve(uri)) {
+        val page = uri.buildUpon().scheme("https").encodedAuthority("pantopus.com").build()
+        return when (val to = DeepLinkRouter.resolve(page)) {
             is DeepLinkRouter.Destination.PayCounter -> counter(to.username, to.coupon, to.offer)
             is DeepLinkRouter.Destination.PayLink -> link(to.token, to.coupon, to.offer)
             else -> null
         }
     }
-
-    /** Pantopus's own addresses, this build's web among them. */
-    private val HOSTS: Set<String> =
-        setOfNotNull("pantopus.com", "www.pantopus.com", Uri.parse(InviteLinks.siteUrl).host?.lowercase())
 
     private fun couponQuery(
         coupon: String?,

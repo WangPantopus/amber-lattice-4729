@@ -340,6 +340,9 @@ object DeepLinkRouter {
          */
         data object Mailbox : Destination
 
+        /** `/app/mailbox/home` — the Mail tab on the Home drawer, where the household's Local Offers and coupons are. */
+        data object HomeMail : Destination
+
         /** `/app/place/neighbor-message/:id` — a received neighbor message. */
         data class NeighborMessage(val messageId: String) : Destination
 
@@ -779,7 +782,8 @@ object DeepLinkRouter {
             is Destination.MailTranslation, Destination.Earn -> setOf(LaunchFeature.MAIL_EXTRAS, LaunchFeature.MAILBOX)
             // Package unboxing is package tracking (#7), as on web.
             is Destination.Unboxing -> setOf(LaunchFeature.HOUSEHOLD_EXTRAS, LaunchFeature.MAILBOX)
-            Destination.Mailbox, is Destination.MailItem, Destination.MailDay, Destination.VacationHold, Destination.Stamps,
+            Destination.Mailbox, Destination.HomeMail, is Destination.MailItem, Destination.MailDay, Destination.VacationHold,
+            Destination.Stamps,
             is Destination.MailTask, is Destination.MailSentCard, is Destination.SendCard,
             -> setOf(LaunchFeature.MAILBOX)
             // A mailbox page the app has no route for (`/app/mailbox/vault`) is still the Mailbox.
@@ -976,9 +980,9 @@ object DeepLinkRouter {
             else -> RoutingKind.Content
         }
 
-    /** `/app/mailbox/home` is the Mail tab; `/app/mailbox/home/:mailId` a letter in it. */
+    /** `/app/mailbox/home` is the Home drawer; `/app/mailbox/home/:mailId` a letter in it. */
     private fun mailDrawer(segments: List<String>): Destination? {
-        val letter = segments.getOrNull(2) ?: return Destination.Mailbox
+        val letter = segments.getOrNull(2) ?: return Destination.HomeMail
         return Destination.MailItem(letter).takeIf { segments.size == 3 && MAIL_UUID.matches(letter) }
     }
 

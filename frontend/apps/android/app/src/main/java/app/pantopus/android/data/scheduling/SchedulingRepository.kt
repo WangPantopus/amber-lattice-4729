@@ -64,6 +64,7 @@ import app.pantopus.android.data.api.models.scheduling.OneOffLinkRequest
 import app.pantopus.android.data.api.models.scheduling.OneOffLinkResponse
 import app.pantopus.android.data.api.models.scheduling.OverridesRequest
 import app.pantopus.android.data.api.models.scheduling.OverridesResponse
+import app.pantopus.android.data.api.models.scheduling.PackagePaidResponse
 import app.pantopus.android.data.api.models.scheduling.PackageResponse
 import app.pantopus.android.data.api.models.scheduling.PaymentStatusResponse
 import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
@@ -478,7 +479,12 @@ open class SchedulingRepository
             owner: SchedulingOwner,
             packageId: String,
             clientRequestId: String? = null,
-        ): NetworkResult<BuyPackageResponse> = safeApiCall { api.buyPackage(owner.basePath, packageId, BuyPackageRequest(clientRequestId)) }
+            expectedPriceCents: Int? = null,
+        ): NetworkResult<BuyPackageResponse> =
+            safeApiCall { api.buyPackage(owner.basePath, packageId, BuyPackageRequest(clientRequestId, expectedPriceCents)) }
+
+        /** Has the server look at a package's payment: only then can its sessions be used. */
+        open suspend fun confirmPackage(creditId: String): NetworkResult<PackagePaidResponse> = safeApiCall { api.confirmPackage(creditId) }
 
         open suspend fun getMyPackages(): NetworkResult<MyPackagesResponse> = safeApiCall { api.getMyPackages() }
 
