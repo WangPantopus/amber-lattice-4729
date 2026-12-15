@@ -140,9 +140,13 @@ extension MomentsViewer {
             model.close()
             DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
         case "pay_link":
-            // Paying is the website's page.
+            // Paid over the Moment, which waits under it.
             guard let url = action.href.flatMap({ URL(string: InviteLinks.publicPageURLString(path: $0)) }) else { return }
-            UIApplication.shared.open(url)
+            session.isPaying = true
+            if !CheckoutLinks.open(url, onClosed: { session.isPaying = false }) {
+                session.isPaying = false
+                UIApplication.shared.open(url)
+            }
         default:
             session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
         }
