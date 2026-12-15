@@ -5,7 +5,7 @@
 // noindex — a transient step; the canonical surface is the event page.
 
 import type { Metadata } from "next";
-import type { PublicBookingPage, PublicHostChoice } from "@pantopus/types";
+import type { PublicBookingPage, PublicBookingHost } from "@pantopus/types";
 import { fetchPublicBooking, fetchPublicEventType, readFailed } from "@/lib/publicShare";
 import {
   PausedView,
@@ -133,7 +133,7 @@ export default async function ConfirmPage({
       endAt={sp.end ?? null}
       initialTz={sp.tz ?? page.timezone ?? ""}
       durationMin={Number.isFinite(duration) && duration > 0 ? duration : null}
-      host={sp.host ? { id: sp.host, name: (asked.data as { hosts?: PublicHostChoice[] } | null)?.hosts?.find((h) => h.id === sp.host)?.name ?? null } : null}
+      host={sp.host ? { id: sp.host, name: (asked.data as { hosts?: PublicBookingHost[] } | null)?.hosts?.find((h) => h.id === sp.host)?.name ?? null } : null}
       coupon={sp.coupon && sp.offer ? { redemptionId: sp.coupon, deliveryId: sp.offer } : null}
     />
   );

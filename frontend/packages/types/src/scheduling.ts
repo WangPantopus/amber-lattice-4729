@@ -556,12 +556,12 @@ export interface BookingSlot {
   startLocal: string;
   /** Internal host eligibility (host-side reads only). */
   eligibleHosts?: string[];
-  /** Who is free then, by their ids in `hosts`; absent where there is nobody to choose between. */
+  /** Who is free then, as ids of the answer's `hosts` (public reads of a service shared out among people). */
   host_ids?: string[];
 }
 
-/** Someone who does a business's service, for its customer to choose: a first name, and an id of this service's alone. */
-export interface PublicHostChoice {
+/** Someone a customer can choose for a service. `id` is made for that service only; it is not a user id. */
+export interface PublicBookingHost {
   id: string;
   name: string;
   avatar_url: string | null;
@@ -598,6 +598,8 @@ export interface OneOffLinkInput {
 /** publicEventTypeView returned by the public endpoints. */
 export interface PublicEventType {
   id: string;
+  /** Whether someone without an account can pay for it. Absent from older servers. */
+  guest_checkout?: { available: boolean };
   name: string;
   slug: string;
   description: string | null;
@@ -657,8 +659,8 @@ export interface PublicSlotsResponse {
   eventType: PublicEventType;
   timezone: string;
   status: SchedulingPageState;
-  /** Who a customer may choose from; empty or absent when there is nobody to choose between. */
-  hosts?: PublicHostChoice[];
+  /** Empty unless two or more people share the service. Absent from older servers. */
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
 }
 
@@ -666,7 +668,7 @@ export interface PublicSlotsResponse {
 export interface PublicOneOff {
   eventType: PublicEventType;
   single_use: boolean;
-  hosts?: PublicHostChoice[];
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
   status?: SchedulingPageState;
   error?: string;
@@ -692,13 +694,13 @@ export interface PublicBookingInput {
    * COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE | COUPON_COVERS_SALE.
    */
   offer_redemption_id?: string | null;
-  /**
-   * One session of a package the signed-in customer bought pays for it: nothing is charged. Never with a coupon.
-   * Refusals: 403 SIGNIN_FOR_CREDIT, 404 CREDIT_NOT_FOUND, 400 CREDIT_WRONG_OWNER | CREDIT_WRONG_EVENT_TYPE,
-   * 409 NO_CREDIT_REMAINING | CREDIT_EXPIRED | PAYMENT_NOT_CONFIRMED | REDEEM_CONFLICT, 422 CREDIT_WITH_COUPON | CREDIT_NOT_NEEDED.
-   */
+  /** Paying without an account (the event type says `guest_checkout.available`), with a `client_request_id`. */
+  guest_email?: string;
+  /** One UUID per checkout; the same one again answers the same booking. */
+  client_request_id?: string;
+  /** Signed in: use one session of a package; nothing is charged. Never with a coupon. */
   credit_id?: string | null;
-  /** Who they want to do it: an id from `hosts`. Left out for anyone. 422 HOST_NOT_OFFERED, 409 HOST_UNAVAILABLE. */
+  /** Who does it: an id from `hosts`. Left out: anyone. 409 HOST_UNAVAILABLE has `alternatives`. */
   requested_host_id?: string | null;
 }
 
@@ -738,10 +740,12 @@ export interface CreatePublicBookingResult {
   page?: { confirmation_message: string | null; timezone: string | null };
   manageToken: string;
   clientSecret: string | null;
-  /** Who will do it, when the customer chose. */
-  host_name?: string;
-  /** The package a session was taken from, and what is left of it. */
-  credit?: { id: string; remaining: number };
+  /** Someone paying without an account: confirms the payment and reopens the receipt. Never put it in an address. */
+  guest_receipt_token?: string;
+  /** Who was chosen. */
+  host_name?: string | null;
+  /** The package session this used; nothing was charged. */
+  credit?: { id: string; remaining: number } | null;
 }
 
 /** Computed actions on GET /public/booking/:token. */

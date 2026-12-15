@@ -14,7 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
-import type { BookingSlot, PublicEventType, PublicHostChoice } from "@pantopus/types";
+import type { BookingSlot, PublicEventType, PublicBookingHost } from "@pantopus/types";
 import { hasActiveSession, publicBooking } from "@pantopus/api";
 import { buildBookingEventPath } from "@pantopus/utils";
 import {
@@ -103,7 +103,7 @@ export default function PublicSlotPicker({
   }, []);
 
   // Who does it, where the customer may choose: the times are then the ones that person is free.
-  const [hosts, setHosts] = useState<PublicHostChoice[]>([]);
+  const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
   const [hostId, setHostId] = useState<string | null>(null);
   const fetchSlots = useCallback(async (range: { from: string; to: string; tz: string }) => {
     const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, range);

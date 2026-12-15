@@ -4,7 +4,7 @@
 // that mean nothing anywhere else). "Anyone" is the first choice and asks for nobody.
 
 import clsx from "clsx";
-import type { PublicHostChoice } from "@pantopus/types";
+import type { PublicBookingHost } from "@pantopus/types";
 import { pillarTokens, type Pillar } from "@/components/scheduling";
 
 export default function HostChoice({
@@ -13,7 +13,7 @@ export default function HostChoice({
   onChange,
   pillar,
 }: {
-  hosts: PublicHostChoice[];
+  hosts: PublicBookingHost[];
   /** The chosen person's id, or null for anyone. */
   value: string | null;
   onChange: (id: string | null) => void;

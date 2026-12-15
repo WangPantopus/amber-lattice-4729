@@ -12,7 +12,7 @@ import { ChevronLeft, Ticket, ArrowLeft } from "lucide-react";
 import type {
   BookingSlot,
   PublicEventType,
-  PublicHostChoice,
+  PublicBookingHost,
   SlotConflict,
 } from "@pantopus/types";
 import { getAuthToken, publicBooking } from "@pantopus/api";
@@ -104,7 +104,7 @@ export default function OneOffLanding({
   const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
   // Who does it, where the customer may choose: the times are then the ones that person is free.
-  const [hosts, setHosts] = useState<PublicHostChoice[]>([]);
+  const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
   const [hostId, setHostId] = useState<string | null>(null);
   const fetchSlots = useMemo(
     () => async (range: { from: string; to: string; tz: string }) => {
