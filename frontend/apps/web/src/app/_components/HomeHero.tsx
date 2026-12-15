@@ -6,7 +6,8 @@
 import HeroLookup from './HeroLookup';
 import styles from './home.module.css';
 
-export default function HomeHero() {
+/** `foundingText`: what founding gives a business, in the server's words (lib/site/businessFees). */
+export default function HomeHero({ foundingText }: { foundingText?: string }) {
   return (
     <header className={styles.hero} data-u="5" data-scrim=".5">
       <div className={styles.wrap}>
@@ -23,7 +24,7 @@ export default function HomeHero() {
             Look up any U.S. address, make plans friends actually answer, send keepsake cards, or check a business’s real
             state license — free, with nobody paying to rank.
           </p>
-          <HeroLookup />
+          <HeroLookup foundingText={foundingText} />
         </div>
       </div>
       <div className={styles.cue}>
