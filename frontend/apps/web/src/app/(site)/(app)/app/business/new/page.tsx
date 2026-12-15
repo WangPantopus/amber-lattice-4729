@@ -136,7 +136,7 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
       };
       let businessId = createdBusinessId;
       if (!businessId) {
-        const result = await api.businesses.createBusiness({
+        const result = await api.businesses.createBusinessFull({
           ...profile,
           username: username.trim(),
           email: email.trim(),
