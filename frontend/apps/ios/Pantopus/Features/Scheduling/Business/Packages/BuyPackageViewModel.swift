@@ -55,6 +55,10 @@ final class BuyPackageViewModel {
     /// An existing live credit on this package — drives the "use a credit
     /// instead" upsell (buypackage frame 4).
     private(set) var existingCredit: PackageCreditDTO?
+    /// What is left on every pack of it they bought.
+    private(set) var creditsLeft = 0
+    /// Who sells it, where its page says.
+    private(set) var sellerName: String?
     /// True when no signed-in user is resolved — drives the guest-email card
     /// (buypackage frame 2). View-only structure; the email field + "Sign in"
     /// link are not yet wired to an auth/receipt endpoint (deferred backend).
@@ -122,7 +126,9 @@ final class BuyPackageViewModel {
         }
         // Detect an existing credit on this package for the upsell.
         if let mine: MyPackagesResponse = try? await client.request(SchedulingEndpoints.getMyPackages()) {
-            existingCredit = mine.credits.first { $0.packageId == packageId && ($0.remainingSessions ?? 0) > 0 }
+            let live = mine.credits.filter { $0.packageId == packageId && ($0.remainingSessions ?? 0) > 0 }
+            existingCredit = live.first
+            creditsLeft = live.reduce(0) { $0 + ($1.remainingSessions ?? 0) }
         }
         phase = .ready
     }
@@ -137,6 +143,10 @@ final class BuyPackageViewModel {
         }
         let endpoint = SchedulingPublicEndpoints.package(slug: pageSlug, packageId: packageId)
         guard let answer: PublicPackageResponse = try? await client.request(endpoint) else { return }
+        if sellerName == nil {
+            let page: PublicBookView? = try? await client.request(SchedulingPublicEndpoints.bookPage(slug: pageSlug))
+            sellerName = page?.page.title
+        }
         let sold = answer.package
         serviceName = sold.eventType?.name
         package = SchedulingPackageDTO(
