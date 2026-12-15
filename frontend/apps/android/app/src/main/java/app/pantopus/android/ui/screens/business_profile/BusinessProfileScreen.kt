@@ -1144,7 +1144,7 @@ internal fun ReviewCard(
 
 /** A review's photos; each opens full screen. */
 @Composable
-private fun ReviewPhotoStrip(
+internal fun ReviewPhotoStrip(
     urls: List<String>,
     reviewerName: String,
 ) {

@@ -575,7 +575,7 @@ object BusinessProfileMapper {
             ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
             paidCustomer = review.paidCustomer == true,
             reportId = review.id,
-            photos = review.mediaUrls.orEmpty().filter(::isPhoto),
+            photos = photosOf(review.mediaUrls),
         )
 
     private fun buildReview(review: PublicProfileReview): BusinessReviewCard =
@@ -590,8 +590,10 @@ object BusinessProfileMapper {
             ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
             paidCustomer = review.paidCustomer == true,
             reportId = review.id,
-            photos = review.mediaUrls.orEmpty().filter(::isPhoto),
+            photos = photosOf(review.mediaUrls),
         )
+
+    fun photosOf(mediaUrls: List<String>?): List<String> = mediaUrls.orEmpty().filter(::isPhoto)
 
     /**
      * A review can carry a video or a document as well (a PDF, a Word, Excel or text file); only its pictures are shown.
