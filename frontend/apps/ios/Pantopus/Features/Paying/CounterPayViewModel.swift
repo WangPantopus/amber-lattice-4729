@@ -187,7 +187,7 @@ extension CounterPayViewModel {
         }
     }
 
-    /// What became of the payment the app was closed on. True when the counter can open for a new one.
+    /// What became of a payment whose end the app didn't see. True when nothing was taken, so another can be made.
     private func settle(_ waiting: CounterPayAttempt, invoiceId: String) async -> Bool {
         switch await ask(invoiceId: invoiceId) {
         case let .paid(screen):
@@ -195,7 +195,7 @@ extension CounterPayViewModel {
                 message: "You paid \(target.businessName) \(Self.dollars(waiting.terms.totalCents)).",
                 confirmed: true,
                 screen: screen,
-                isEarlier: true
+                isEarlier: !isPaying
             ))
             return false
         case .notTaken:
@@ -349,10 +349,17 @@ extension CounterPayViewModel {
             attempts.clear(businessId: target.businessId)
             await release()
         case let .declined(text), let .failed(text):
-            attempts.clear(businessId: target.businessId)
-            await release()
-            message = text
+            await sheetFailed(current, saying: text)
         }
+    }
+
+    /// The sheet ended with an error, which can also mean the answer to a charge was lost on the way. The server is asked
+    /// before anything new can be paid here.
+    private func sheetFailed(_ current: CounterPayAttempt, saying text: String) async {
+        if let invoiceId = current.invoiceId, await !settle(current, invoiceId: invoiceId) { return }
+        attempts.clear(businessId: target.businessId)
+        await release()
+        message = text
     }
 
     /// The attempt these terms belong to: the one under way, or a new one under its own request id.
