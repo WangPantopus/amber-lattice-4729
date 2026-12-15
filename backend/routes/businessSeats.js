@@ -655,7 +655,7 @@ router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.
             seat: renewed[0],
             invite_token: renewal.token, // the new link; the previous one no longer works
             renewed: true,
-            email_sent: await sendSeatInvite({ businessId, inviteEmail: invite_email, roleBase: role_base, token: renewal.token, expiresAt: inviteExpiresAt }),
+            email_sent: await sendSeatInvite({ businessId, inviterId: req.user.id, inviteEmail: invite_email, roleBase: role_base, token: renewal.token, expiresAt: inviteExpiresAt }),
           });
         }
         current = await findPendingInvite();
@@ -726,7 +726,7 @@ router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.
       message: 'Invite created',
       seat: newSeat,
       invite_token: token, // send to client so they can share the link too
-      email_sent: await sendSeatInvite({ businessId, inviteEmail: invite_email, roleBase: role_base, token, expiresAt: inviteExpiresAt }),
+      email_sent: await sendSeatInvite({ businessId, inviterId: req.user.id, inviteEmail: invite_email, roleBase: role_base, token, expiresAt: inviteExpiresAt }),
     });
   } catch (err) {
     logger.error('POST seat invite error', { error: err.message });

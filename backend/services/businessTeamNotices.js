@@ -18,13 +18,18 @@ async function businessName(businessId) {
   return String(data?.name || data?.username || 'A business').trim().slice(0, 120);
 }
 
-/** A notice in the app for someone whose account has the invited address. The inviter is never told there is one. */
-async function tellInvitedAccount({ name, role, email, path, token }) {
+/**
+ * A notice in the app for someone whose account has the invited address, unless they and the inviter or the business
+ * blocked each other. The inviter is never told there is an account.
+ */
+async function tellInvitedAccount({ businessId, inviterId, name, role, email, path, token }) {
   const { data: people, error } = await supabaseAdmin.from('User').select('id, email').eq('account_type', 'individual')
     .ilike('email', String(email).trim().replace(/[\\%_]/g, (ch) => `\\${ch}`).replace(/\*/g, '_')).limit(5);
   if (error) throw error;
   const person = (people || []).find((row) => String(row.email || '').toLowerCase() === String(email).trim().toLowerCase());
   if (!person) return;
+  const { isBlocked } = require('./blockService');
+  if (await isBlocked(inviterId, person.id) || await isBlocked(businessId, person.id)) return;
   await require('./notificationService').createNotification({
     userId: person.id, type: 'business_seat_invite', title: `${name} invited you to its team`, body: `Join as ${role}.`, icon: '🏢', link: path,
     // One notice a link: an invite sent again has a new link.
@@ -33,14 +38,14 @@ async function tellInvitedAccount({ name, role, email, path, token }) {
 }
 
 /** Emails a seat invite, made or renewed. Answers whether the email went out. */
-async function sendSeatInvite({ businessId, inviteEmail, roleBase, token, expiresAt }) {
+async function sendSeatInvite({ businessId, inviterId, inviteEmail, roleBase, token, expiresAt }) {
   try {
     const name = await businessName(businessId);
     const role = ROLE_WORDS[roleBase] || 'a team member';
     const path = `/invite/seat?token=${encodeURIComponent(token)}`;
     const [sent] = await Promise.all([
       emailService.sendBusinessSeatInviteEmail({ toEmail: inviteEmail, businessName: name, role, path, expiresAt }),
-      tellInvitedAccount({ name, role, email: inviteEmail, path, token })
+      tellInvitedAccount({ businessId, inviterId, name, role, email: inviteEmail, path, token })
         .catch((err) => logger.warn('Seat invite notice not made', { businessId, error: err.message })),
     ]);
     return sent?.success === true;
