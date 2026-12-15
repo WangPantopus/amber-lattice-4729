@@ -144,9 +144,11 @@ extension MomentsViewer {
             // Paying is the website's page.
             guard let url = action.href.flatMap({ URL(string: InviteLinks.publicPageURLString(path: $0)) }) else { return }
             UIApplication.shared.open(url)
-        case "coupon" where LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
-            // A coupon is clipped from the person's own offers, in their mail.
+        // A coupon is clipped from the person's own offers, in their home's mail. Its own people see the page.
+        case "coupon" where !model.isMine && LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
             model.close()
+            MailboxRootViewModel.pendingShowOffers = true
+            NotificationCenter.default.post(name: .mailboxShowOffers, object: nil)
             DeepLinkRouter.shared.handle(path: "/mailbox")
         default:
             session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)

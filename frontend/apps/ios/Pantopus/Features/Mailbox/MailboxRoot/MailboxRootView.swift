@@ -132,6 +132,10 @@ public struct MailboxRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .mailboxShowSent)) { _ in
             viewModel.showSentIfPending()
         }
+        // A coupon on a business's Moment: the Home drawer, where the offers are.
+        .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
+            viewModel.showOffersIfPending()
+        }
         // A card taken back on its page: gone from Sent; the flag follows.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxSentChanged)) { note in
             if let id = note.object as? String { viewModel.sent.dropPiece(id) }
@@ -140,6 +144,7 @@ public struct MailboxRootView: View {
         .onAppear {
             Analytics.track(.screenMailboxRootViewed)
             viewModel.showSentIfPending()
+            viewModel.showOffersIfPending()
         }
         // The Mail tab's card, on the tab's own Mailbox once it has loaded (after Face ID when the lock is on).
         .guidanceScreen(
