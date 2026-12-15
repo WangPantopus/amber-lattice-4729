@@ -54,8 +54,9 @@ final class BusinessLocationEditorViewModel {
         var state = ""
         var zip = ""
         var phone = ""
-        /// Nil while the saved one is of a kind the owner can't pick here.
-        var kind: BusinessPlaceKind? = .storefront
+        /// Nil until the owner says: a new place shows nothing it wasn't told to. Nil too while the saved one is of a
+        /// kind that can't be picked here.
+        var kind: BusinessPlaceKind?
         /// A home whose owner chose to show the street anyway.
         var showsStreet = false
         var miles = ""
