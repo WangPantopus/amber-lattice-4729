@@ -316,8 +316,8 @@ extension LocalOfferDetailViewModel {
         )
     }
 
-    /// A service booked and paid online. The app's own booking flow takes it while paid booking is on in this build;
-    /// otherwise the business's web checkout opens.
+    /// A service booked and paid online, in the app's own booking flow while paid booking is on; otherwise the
+    /// business's web checkout opens.
     private func openBooking(
         _ service: LocalOfferOrderTargetDTO.Booking,
         target: LocalOfferOrderTargetDTO?,

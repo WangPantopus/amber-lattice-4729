@@ -142,7 +142,7 @@ final class DiscoverySlotPickerViewModel {
     /// Best-effort fetch of the booking page for the host name + pillar. Failures
     /// are silent — the picker still works, just without the host name/accent.
     private func loadHostInfo() async {
-        guard hostName == nil, ownerType == nil, !slug.isEmpty else { return }
+        guard hostName == nil, ownerType == nil, !slug.isEmpty, oneOffToken == nil else { return }
         let view: PublicBookView? = try? await client.request(SchedulingPublicEndpoints.bookPage(slug: slug))
         guard let view else { return }
         hostName = view.page.title
@@ -165,6 +165,7 @@ final class DiscoverySlotPickerViewModel {
                 )
                 guard generation == fetchGeneration else { return }
                 eventType = view.eventType
+                InviteeBookingDraftStore.shared.keep(view.eventType, slug: slug, eventTypeSlug: eventTypeSlug)
                 rangeSlots = view.slots
                 phase = .ready
             } else {
@@ -207,11 +208,6 @@ final class DiscoverySlotPickerViewModel {
     func selectSlot(_ slot: SlotDTO) {
         selectedSlotStart = slot.start
         takenSlotStart = nil
-        // FOUNDATION GAP: `.inviteeIntakeForm` (frozen I0b route) carries no
-        // `oneOffToken`, so one-off-link bookings (oneOffToken != nil) cannot
-        // commit via POST /book/o/:token in I6. Latent today — no in-app path
-        // reaches the picker with a non-nil token — but I6/Foundation must thread
-        // `oneOffToken` through the intake route before one-off entry ships.
         push(.inviteeIntakeForm(
             slug: slug,
             eventTypeSlug: eventTypeSlug,

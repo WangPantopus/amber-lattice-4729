@@ -108,18 +108,26 @@ public struct HomeMailPreferencesPatch: Encodable, Sendable {
 
 /// `GET /api/pay-links/b/:username`: the business's counter and whether it takes payments here now.
 public struct CounterPageResponse: Decodable, Sendable, Hashable {
+    public let business: Business?
     public let open: Bool
     public let minCents: Int
     public let maxCents: Int
 
+    public struct Business: Decodable, Sendable, Hashable {
+        public let id: String
+        public let name: String
+        public let username: String?
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case open
+        case open, business
         case minCents = "min_cents"
         case maxCents = "max_cents"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        business = c.lenient(Business.self, forKey: .business)
         open = try (c.decodeIfPresent(Bool.self, forKey: .open)) ?? false
         minCents = try (c.decodeIfPresent(Int.self, forKey: .minCents)) ?? 100
         maxCents = try (c.decodeIfPresent(Int.self, forKey: .maxCents)) ?? 500_000

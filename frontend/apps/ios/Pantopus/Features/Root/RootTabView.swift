@@ -346,6 +346,8 @@ public struct RootTabView: View {
             // The app-wide tint also reaches the dialogs UIKit presents; primaryTint resolves for dark mode there.
             .tint(Theme.Color.primaryTint)
             .environment(model)
+            // A tapped link to pay a business or book with one opens in the app (PA-13), not in the browser.
+            .environment(\.openURL, CheckoutLinks.openURL)
             // The side menu, above every tab and the bar (founder, 2026-10-20).
             .overlay { navigationMenu }
             .background {
@@ -503,6 +505,8 @@ public struct RootTabView: View {
         // hidden for the first launch is dropped; the app stays where it is.
         guard pending.isAvailableAtLaunch else {
             _ = router.consume()
+            // A booking page while booking isn't in this build: the web has it.
+            CheckoutLinks.openOnWeb(pending)
             return
         }
         // The profile cover sits above every tab: close it for a link that
@@ -606,6 +610,10 @@ public struct RootTabView: View {
             openMoments(nil)
         case let .moment(id):
             openMoments(id)
+        // Paying a business or booking with one opens over whatever is on screen.
+        case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking:
+            _ = router.consume()
+            CheckoutLinks.present(pending)
         case .resetPassword, .verifyEmail, .unknown:
             _ = router.consume()
         }

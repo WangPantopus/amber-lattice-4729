@@ -17,9 +17,21 @@ struct CounterPaySheet: View {
     /// Opens the business's chat about a payment, after the sheet has closed; nil leaves the row out.
     private let onProblem: (@MainActor (PaidScreenDTO.Problem) -> Void)?
 
-    init(target: CounterPayTarget, onProblem: (@MainActor (PaidScreenDTO.Problem) -> Void)? = nil) {
+    /// Closes it where it wasn't shown as a sheet.
+    private let onClose: (@MainActor () -> Void)?
+
+    init(
+        target: CounterPayTarget,
+        onClose: (@MainActor () -> Void)? = nil,
+        onProblem: (@MainActor (PaidScreenDTO.Problem) -> Void)? = nil
+    ) {
         _viewModel = State(initialValue: CounterPayViewModel(target: target))
+        self.onClose = onClose
         self.onProblem = onProblem
+    }
+
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
     }
 
     var body: some View {
@@ -48,7 +60,7 @@ struct CounterPaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isPaid ? "Done" : "Cancel") { dismiss() }
+                    Button(isPaid ? "Done" : "Cancel") { close() }
                         .disabled(viewModel.isPaying)
                         .accessibilityIdentifier("counterPay.close")
                 }
@@ -232,7 +244,7 @@ struct CounterPaySheet: View {
         if let screen = paid.screen {
             PaidScreenView(paid: screen, onProblem: onProblem.map { open in
                 { problem in
-                    dismiss()
+                    close()
                     open(problem)
                 }
             })
@@ -240,7 +252,7 @@ struct CounterPaySheet: View {
             paidWords(paid)
         }
         VStack(spacing: Spacing.s3) {
-            PrimaryButton(title: "Done") { dismiss() }
+            PrimaryButton(title: "Done") { close() }
                 .accessibilityIdentifier("counterPay.done")
             if paid.isEarlier {
                 GhostButton(title: "Make another payment") { await viewModel.payAgain() }

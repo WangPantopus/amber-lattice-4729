@@ -294,7 +294,24 @@ final class DeepLinkRouter {
         case planCheck(id: String)
         /// `/plans/new` — the host composer (H1).
         case planNew
+        /// `/pay/:token`: a business's payment link. `stopsEmails` from its email's "Don't send me payment requests".
+        case payLink(token: String, coupon: LinkCoupon? = nil, stopsEmails: Bool = false)
+        /// `/pay/b/:username`: a business's counter (its QR).
+        case counterPay(username: String, coupon: LinkCoupon? = nil)
+        /// `/book/:slug`: a booking page, and `/book/:slug/:service`: one of its services' times.
+        case bookPage(slug: String)
+        case bookService(slug: String, eventTypeSlug: String, coupon: LinkCoupon? = nil)
+        /// `/book/o/:token`: a link made for one booking.
+        case bookOnce(token: String)
+        /// `/booking/:token`: one booking, for whoever made it.
+        case manageBooking(token: String)
         case unknown(URL)
+    }
+
+    /// The clipped mail coupon a pay or booking link carries (`?coupon=&offer=`), as the web's own "Order" link does.
+    struct LinkCoupon: Hashable {
+        let redemptionId: String
+        let deliveryId: String
     }
 
     /// How a resolved destination should be handled relative to auth.
@@ -819,6 +836,8 @@ final class DeepLinkRouter {
                 return .bookingDetail(bookingId: segments[2].lowercased(), owner: owner)
             }
             return .unknown(url)
+        case "pay", "book", "booking":
+            return checkoutDestination(segments, comps: comps) ?? .unknown(url)
         case "connections":
             return .connections(tab: tabQuery)
         case "beacons", "beacon-updates", "beacon_updates":
@@ -1089,6 +1108,32 @@ final class DeepLinkRouter {
         return .businessOwner(businessId: id)
     }
 
+    /// Paying a business and booking with one: the web's `/pay/*`, `/book/*` and `/booking/*` pages.
+    private func checkoutDestination(_ segments: [String], comps: URLComponents?) -> Destination? {
+        let rest = segments.dropFirst().filter { !$0.isEmpty }
+        guard let first = rest.first else { return nil }
+        let second = rest.dropFirst().first
+        var coupon: LinkCoupon?
+        if let redemption = queryValue("coupon", in: comps).flatMap(UUID.init(uuidString:)),
+           let offer = queryValue("offer", in: comps).flatMap(UUID.init(uuidString:)) {
+            coupon = LinkCoupon(redemptionId: redemption.uuidString.lowercased(), deliveryId: offer.uuidString.lowercased())
+        }
+        switch segments.first {
+        case "pay":
+            if first == "b" { return second.map { .counterPay(username: $0, coupon: coupon) } }
+            return .payLink(token: first, coupon: coupon, stopsEmails: queryValue("stop_emails", in: comps) == "1")
+        case "book":
+            if first == "o" { return second.map { .bookOnce(token: $0) } }
+            // `/book/:slug/embed` is the same page, drawn inside someone's own site.
+            guard let second, second != "embed" else { return .bookPage(slug: first) }
+            return .bookService(slug: first, eventTypeSlug: second, coupon: coupon)
+        case "booking":
+            return .manageBooking(token: first)
+        default:
+            return nil
+        }
+    }
+
     /// The group-detail slugs the Place stack understands (mirrors
     /// `PlaceDetailGroup.slug`). Kept in the router so link parsing never
     /// depends on feature code; an unrecognised slug degrades to the dashboard.
@@ -1242,7 +1287,7 @@ extension DeepLinkRouter.Destination {
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
         // Launch cut #5 (Public scheduling).
-        case .bookingDetail, .myBookings:
+        case .bookingDetail, .myBookings, .bookPage, .bookService, .bookOnce, .manageBooking:
             LaunchFeatures.publicScheduling
         // Launch cuts #6 + #4 + #3: the Discover hub rails businesses, open
         // tasks and listings, so it needs all three switched on.

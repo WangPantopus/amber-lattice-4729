@@ -178,7 +178,8 @@ struct InviteeReviewContext {
     let start: String
     let tz: String
     let eventType: PublicEventTypeView
-    let page: PublicPageView
+    /// Nil for a link made for one booking, which has no page of its own.
+    let page: PublicPageView?
     var draft: InviteeBookingDraft
 }
 
@@ -191,8 +192,18 @@ final class InviteeBookingDraftStore {
     private var contexts: [String: InviteeReviewContext] = [:]
     /// Each service's own questions, as they came with its times.
     private var questions: [String: [EventTypeQuestionDTO]] = [:]
+    /// What a one-off link books, as it came with its times: no page lists it.
+    private var oneOffs: [String: PublicEventTypeView] = [:]
 
     private init() {}
+
+    func keep(_ eventType: PublicEventTypeView, slug: String, eventTypeSlug: String) {
+        oneOffs["\(slug)|\(eventTypeSlug)"] = eventType
+    }
+
+    func oneOff(slug: String, eventTypeSlug: String) -> PublicEventTypeView? {
+        slug == OneOffBooking.slug ? oneOffs["\(slug)|\(eventTypeSlug)"] : nil
+    }
 
     func keep(_ questions: [EventTypeQuestionDTO]?, slug: String, eventTypeSlug: String) {
         self.questions["\(slug)|\(eventTypeSlug)"] = questions
