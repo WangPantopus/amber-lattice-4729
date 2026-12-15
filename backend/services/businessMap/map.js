@@ -19,6 +19,9 @@ const PINS_ZOOM = 13;
 const MAX_PINS = 400;
 const PIN_ROUGH_MOST = 60000;
 const READ_MOST = 25000;
+// As the catalog's own sliced reads: look at the clock every 250 rows, and yield once 12 ms have gone by.
+const SLICE_MS = 12;
+const SLICE_CHECK_EVERY = 250;
 const COUNT_MOST = 30000;
 // Bubbles worked out row by row (open now, or a file without counts) only from zoom 10 and for at most this many rows
 // in the view's cells; past that the answer is at once "zoom in".
@@ -131,7 +134,16 @@ async function listingsFrom(map, { view, zoom, groups = null, openNow = false, o
     const { rows, more } = await catalog.rowsInViewAsync(handle, view, { groups, most: READ_MOST, withHours: openNow });
     if (!more) {
       const kept = [];
+      // Working out open now for every row read is the slow part of this answer (about 125 ms in one piece on a wide
+      // view), so it gives way to other requests between slices, as the reads do.
+      let sliceStart = performance.now();
+      let seen = 0;
       for (const entry of rows) {
+        seen += 1;
+        if (openNow && seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+          await new Promise((resolve) => setImmediate(resolve));
+          sliceStart = performance.now();
+        }
         if (exclusions.hides(ex, entry.row.pantopus_id)) continue;
         // Open now is worked out for every row only when it filters; otherwise for the pins sent.
         const open = openNow ? openNowOf(entry.row) : null;
