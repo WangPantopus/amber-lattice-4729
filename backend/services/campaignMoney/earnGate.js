@@ -22,6 +22,7 @@ const { MAIL_PROVEN_SOURCES } = require('../../utils/homeMailAccess');
 const { EARN_FLAG } = require('./shared');
 
 const CACHE_MS = 5 * 60 * 1000;
+const CACHE_MAX = 2000;
 const cache = new Map(); // "zip:98607" | "city:camas|wa" -> { value, until }
 
 const zip5 = (value) => (String(value || '').match(/\d{5}/) || [null])[0];
@@ -50,9 +51,16 @@ async function earnAnywhere() {
 }
 
 async function counted(key, count) {
+  const now = Date.now();
   const hit = cache.get(key);
-  if (hit && hit.until > Date.now()) return hit.value;
+  if (hit && hit.until > now) return hit.value;
   const value = await count();
+  if (cache.size >= CACHE_MAX) {
+    for (const [k, v] of cache) {
+      if (v.until <= now) cache.delete(k);
+    }
+    while (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+  }
   cache.set(key, { value, until: Date.now() + CACHE_MS });
   return value;
 }
@@ -66,14 +74,19 @@ async function countOf(query, what) {
   return count || 0;
 }
 
-function verifiedHomes(scope) {
-  let query = supabaseAdmin.from('Home').select('id, HomeOccupancy!inner(id)', { count: 'exact', head: true })
-    .eq('home_status', 'active')
-    .eq('HomeOccupancy.is_active', true).eq('HomeOccupancy.verification_status', 'verified')
-    .in('HomeOccupancy.verification_source', MAIL_PROVEN_SOURCES);
-  query = scope.zip ? query.like('zipcode', `${scope.zip}%`) : query.ilike('city', scope.city);
-  if (!scope.zip && scope.state) query = query.ilike('state', scope.state);
-  return countOf(query, 'homes');
+async function verifiedHomes(scope) {
+  // Count distinct active homes with at least one mail-proven occupant (never multiplying by household size).
+  const { data, error } = await supabaseAdmin.rpc('count_earn_gate_verified_homes', {
+    p_zip: scope.zip || null,
+    p_city: scope.zip ? null : (scope.city || null),
+    p_state: scope.zip ? null : (scope.state || null),
+    p_sources: MAIL_PROVEN_SOURCES,
+  });
+  if (error) {
+    logger.warn('campaignMoney.earn_gate_count_failed', { what: 'homes', error: error.message });
+    throw new Error('earn gate count failed');
+  }
+  return Number(data) || 0;
 }
 
 function fundedCampaigns(scope) {

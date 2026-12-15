@@ -108,7 +108,10 @@ function suppressionCase(ctx, p) {
         LEFT JOIN "MailPreferences" mp ON mp.user_id = hr.user_id
         WHERE hr.home_id = h.id AND ${provenResident('hr')}
         AND mp.receive_ads IS DISTINCT FROM false
-        AND NOT (${business}::text = ANY(COALESCE(mp.blocked_senders, '{}'::text[])))) THEN 'personal_off'
+        AND NOT (${business}::text = ANY(COALESCE(mp.blocked_senders, '{}'::text[])))
+        AND NOT EXISTS (SELECT 1 FROM "UserBlock" ub
+          WHERE (ub.blocker_user_id = hr.user_id AND ub.blocked_user_id = ${business}::uuid)
+             OR (ub.blocker_user_id = ${business}::uuid AND ub.blocked_user_id = hr.user_id))) THEN 'personal_off'
       ELSE NULL
     END`;
 }
