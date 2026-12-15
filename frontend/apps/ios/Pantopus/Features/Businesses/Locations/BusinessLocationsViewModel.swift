@@ -100,6 +100,12 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
         }
     }
 
+    private var addOne: @Sendable () -> Void {
+        { [weak self] in
+            Task { @MainActor in self?.editing = .new }
+        }
+    }
+
     private func rebuild(locations: [BusinessLocationDTO]) {
         guard !locations.isEmpty else {
             state = .empty(.init(
@@ -107,7 +113,7 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
                 headline: "No locations yet",
                 subcopy: "Add a storefront or service area so people know where to find you.",
                 ctaTitle: canAdd ? "Add a location" : nil,
-                onCTA: canAdd ? { [weak self] in Task { @MainActor in self?.editing = .new } } : nil,
+                onCTA: canAdd ? addOne : nil,
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             ))
