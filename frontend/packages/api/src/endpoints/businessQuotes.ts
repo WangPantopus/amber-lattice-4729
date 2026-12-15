@@ -223,3 +223,19 @@ export const askForQuote = (businessId: string, catalogItemId?: string, source?:
   post<{ roomId: string; existing: boolean; draft_text?: string }>(
     `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`,
     { ...(catalogItemId ? { catalog_item_id: catalogItemId } : {}), intent: 'quote', ...(source ? { source } : {}) });
+
+// ---- The customer's quotes, from every business ----
+
+export type MyQuoteStatus = 'open' | 'accepted' | 'done' | 'declined' | 'expired' | 'withdrawn';
+export type MyQuote = BusinessQuoteCard & {
+  room_id: string | null;
+  message_id: string;
+  created_at: string;
+  deep_link: string;
+  deposit_invoice_id: string | null;
+  booking: { id: string; status: string; start_at: string } | null;
+  pdf_url: string;
+};
+/** Newest first. A quote replaced by a newer one isn't listed. */
+export const listMine = (params: { status?: MyQuoteStatus; limit?: number; cursor?: string | null } = {}) =>
+  get<{ quotes: MyQuote[]; next_cursor: string | null }>('/api/quotes/mine', { ...params, cursor: params.cursor || undefined });

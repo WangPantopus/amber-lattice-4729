@@ -15,7 +15,9 @@
  *     POST /:businessId/quotes/:quoteId/visit       book the job's visit at a time the business picks (quotes.manage)
  *
  *   Either side, mounted at /api/quotes
+ *     GET  /mine?status=&cursor=&limit=             the signed-in customer's quotes from every business
  *     GET  /:quoteId                                the whole quote
+ *     GET  /:quoteId/pdf                            the same on paper
  *     POST /:quoteId/accept { expected_total_cents }  the customer accepts; with a deposit, the invoice to pay
  *     POST /:quoteId/decline { reason? }            the customer says no
  *     POST /:quoteId/cancel                         the customer calls off a job whose visit was unscheduled
@@ -186,6 +188,25 @@ businessRouter.post('/:businessId/quotes/:quoteId/visit', verifyToken, contentCr
 });
 
 // ============ EITHER SIDE ============
+
+router.get('/mine', verifyToken, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await quotes.listMine(req.user.id, { status: req.query.status, cursor: req.query.cursor, limit: req.query.limit }));
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't load your quotes");
+  }
+});
+
+router.get('/:quoteId/pdf', verifyToken, async (req, res) => {
+  const receipts = require('../services/receipts/receiptAccess');
+  try {
+    const detail = await quotes.detail(req.params.quoteId, req.user.id);
+    await receipts.send(req, res, await require('../services/receipts/receiptData').documentForQuote(detail));
+  } catch (err) {
+    receipts.sendError(res, err);
+  }
+});
 
 router.get('/:quoteId', verifyToken, async (req, res) => {
   try {

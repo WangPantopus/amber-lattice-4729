@@ -1,7 +1,7 @@
 // ============================================================
 // REVIEW ROUTES
 // Create and read reviews: of a person or business after a completed gig, and of a business after a paid invoice, a
-// completed booking or a finished quote (services/businessReviews.js)
+// completed booking, a finished quote, a paid plan or a package (services/businessReviews.js)
 // ============================================================
 
 const express = require('express');
@@ -29,6 +29,8 @@ const createReviewSchema = Joi.object({
   invoice_id: Joi.string().uuid(),
   booking_id: Joi.string().uuid(),
   quote_id: Joi.string().uuid(),
+  plan_request_id: Joi.string().uuid(),
+  package_credit_id: Joi.string().uuid(),
   // Who a task's review is about; a business's is whoever sent the invoice or quote, or holds the booking.
   reviewee_id: Joi.string().uuid().when('gig_id', { is: Joi.exist(), then: Joi.required() }),
   rating: Joi.number().integer().min(1).max(5).required(),
@@ -46,8 +48,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * POST /api/reviews
- * Leave a review: with `gig_id`, for someone after a completed gig (below); with `invoice_id`, `booking_id` or
- * `quote_id`, for the business that was paid, visited or did the job (services/businessReviews.js).
+ * Leave a review: with `gig_id`, for someone after a completed gig (below); with `invoice_id`, `booking_id`, `quote_id`,
+ * `plan_request_id` or `package_credit_id`, for the business that was paid, visited or did the job
+ * (services/businessReviews.js).
  * Rules for a gig:
  *   - The gig must be in 'completed' status
  *   - Reviewer must be gig owner OR accepted worker
@@ -414,11 +417,13 @@ router.get('/gig/:gigId', async (req, res) => {
 
 /**
  * GET /api/reviews/my-pending
- * Get gigs where the current user can leave a review but hasn't yet
+ * Get gigs where the current user can leave a review but hasn't yet. With ?include=business, also what they can review at
+ * businesses (services/businessReviews.js waiting). Apps that don't ask for those can't read a row without a gig.
  */
 router.get('/my-pending', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id;
+    const atBusinesses = req.query.include === 'business' ? await businessReviews.waiting(userId) : [];
 
     // Find completed gigs where user is owner or worker
     const { data: gigsAsOwner } = await supabaseAdmin
@@ -441,7 +446,7 @@ router.get('/my-pending', verifyToken, async (req, res) => {
     ];
 
     if (allGigIds.length === 0) {
-      return res.json({ pending: [] });
+      return res.json({ pending: atBusinesses });
     }
 
     const { data: existingReviews } = await supabaseAdmin
@@ -490,7 +495,7 @@ router.get('/my-pending', verifyToken, async (req, res) => {
       };
     });
 
-    res.json({ pending: enriched });
+    res.json({ pending: [...atBusinesses, ...enriched] });
   } catch (err) {
     logger.error('Pending reviews fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch pending reviews' });
