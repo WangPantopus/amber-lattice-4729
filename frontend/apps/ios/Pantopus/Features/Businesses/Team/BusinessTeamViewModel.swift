@@ -452,7 +452,9 @@ extension BusinessTeamViewModel {
                 as: EmptyResponse.self
             )
         } catch {
-            mutationError = MoneyErrorBody.message(for: error, fallback: "Couldn't transfer ownership. Try again.")
+            // The answer may have been lost after it went through: the team is read again either way.
+            await fetch()
+            mutationError = MoneyErrorBody.message(for: error, fallback: "Couldn't transfer ownership. Check who owns it now.")
             return false
         }
         await fetch()
