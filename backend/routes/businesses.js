@@ -112,6 +112,7 @@ const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
 
 
@@ -1436,6 +1437,7 @@ router.get('/:businessId', verifyToken, async (req, res) => {
         publicProfile = { ...profile };
         for (const field of PRIVATE_PROFILE_FIELDS) delete publicProfile[field];
         if (publicProfile.attributes) publicProfile.attributes = withoutServerKeys(publicProfile.attributes);
+        publicProfile.service_area = publicServiceArea(publicProfile.service_area);
         publicProfile.primary_location = publicLocations.find((l) => l.is_primary) || publicLocations[0] || null;
       }
       // "Ask for a quote", for this signed-in person (the apps read the page's services signed out); its booking page
@@ -4075,6 +4077,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     }
     // The server's own attributes (proofs, the owner's business-file answers) are never public.
     if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
+    profile.service_area = publicServiceArea(profile.service_area);
     // An app opening the page says where from (?source=, allowlisted): that open is a page view (Wave F). Without a
     // source nothing is counted, as before; the business's own team never is.
     if (insightSources.VIEW_SOURCES.includes(String(req.query.source || ''))) {
