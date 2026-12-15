@@ -556,9 +556,18 @@ export interface BookingSlot {
   startLocal: string;
   /** Internal host eligibility (host-side reads only). */
   eligibleHosts?: string[];
+  /** Who is free then, by their ids in `hosts`; absent where there is nobody to choose between. */
+  host_ids?: string[];
 }
 
-export type SlotConflictCode = "SLOT_TAKEN" | "SLOT_UNAVAILABLE" | "SLOT_FULL";
+/** Someone who does a business's service, for its customer to choose: a first name, and an id of this service's alone. */
+export interface PublicHostChoice {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+}
+
+export type SlotConflictCode = "SLOT_TAKEN" | "SLOT_UNAVAILABLE" | "SLOT_FULL" | "HOST_UNAVAILABLE";
 
 /** 409 conflict body — surfaced via SlotConflictAlternatives, never a dead end. */
 export interface SlotConflict {
@@ -648,6 +657,8 @@ export interface PublicSlotsResponse {
   eventType: PublicEventType;
   timezone: string;
   status: SchedulingPageState;
+  /** Who a customer may choose from; empty or absent when there is nobody to choose between. */
+  hosts?: PublicHostChoice[];
   slots: BookingSlot[];
 }
 
@@ -655,6 +666,7 @@ export interface PublicSlotsResponse {
 export interface PublicOneOff {
   eventType: PublicEventType;
   single_use: boolean;
+  hosts?: PublicHostChoice[];
   slots: BookingSlot[];
   status?: SchedulingPageState;
   error?: string;
@@ -680,6 +692,14 @@ export interface PublicBookingInput {
    * COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE | COUPON_COVERS_SALE.
    */
   offer_redemption_id?: string | null;
+  /**
+   * One session of a package the signed-in customer bought pays for it: nothing is charged. Never with a coupon.
+   * Refusals: 403 SIGNIN_FOR_CREDIT, 404 CREDIT_NOT_FOUND, 400 CREDIT_WRONG_OWNER | CREDIT_WRONG_EVENT_TYPE,
+   * 409 NO_CREDIT_REMAINING | CREDIT_EXPIRED | PAYMENT_NOT_CONFIRMED | REDEEM_CONFLICT, 422 CREDIT_WITH_COUPON | CREDIT_NOT_NEEDED.
+   */
+  credit_id?: string | null;
+  /** Who they want to do it: an id from `hosts`. Left out for anyone. 422 HOST_NOT_OFFERED, 409 HOST_UNAVAILABLE. */
+  requested_host_id?: string | null;
 }
 
 /**
@@ -718,6 +738,10 @@ export interface CreatePublicBookingResult {
   page?: { confirmation_message: string | null; timezone: string | null };
   manageToken: string;
   clientSecret: string | null;
+  /** Who will do it, when the customer chose. */
+  host_name?: string;
+  /** The package a session was taken from, and what is left of it. */
+  credit?: { id: string; remaining: number };
 }
 
 /** Computed actions on GET /public/booking/:token. */
@@ -897,8 +921,18 @@ export interface MyPackageCredit {
   id: string;
   buyer_user_id: string;
   package_id: string;
-  remaining_sessions: number;
+  /** Sessions left, as the server sends it (`remaining_sessions` was never sent). */
+  remaining?: number;
+  remaining_sessions?: number;
   purchased_at: string;
+  expires_at?: string | null;
+  /** The business's name, and its booking page while it is open (null otherwise). Absent from older servers. */
+  owner_name?: string | null;
+  page_slug?: string | null;
+  /** The one service it is for; null when it is good for any of theirs. */
+  event_type_slug?: string | null;
+  /** Booking with it would be accepted now: sessions left, paid for, not expired. */
+  usable?: boolean;
   BookingPackage?: {
     name: string;
     sessions_count: number;
@@ -914,7 +948,8 @@ export interface BuyPackageResult {
     id: string;
     package_id: string;
     buyer_user_id: string;
-    remaining_sessions: number;
+    remaining?: number;
+    remaining_sessions?: number;
     purchased_at: string;
   };
   clientSecret: string | null;
