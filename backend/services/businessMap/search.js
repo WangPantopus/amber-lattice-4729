@@ -46,15 +46,21 @@ function boxAround(center, halfM, within) {
  *   now?: Date }} params
  * @returns {Promise<{ listings, listings_total, listings_page, listings_has_more }>}
  */
-async function listingsForSearch({ q = '', view, center, groups = null, page = 1, pageSize = 20, openNow = false,
-  onPantopus = false, verified = false, now = new Date() }) {
-  const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
+async function listingsForSearch(params) {
+  const { view, page = 1, onPantopus = false, verified = false } = params;
   const pageNo = Math.max(1, Number(page) || 1);
-  const none = { listings: [], listings_total: 0, listings_page: pageNo, listings_has_more: false };
   const map = catalog.mapHandle();
   // The chips (CONTRACT.md §3): a listing is never on Pantopus and never verified.
-  if (!map || !view || onPantopus || verified) return none;
-  const { handle } = map;
+  if (!map || !view || onPantopus || verified) return { listings: [], listings_total: 0, listings_page: pageNo, listings_has_more: false };
+  // The file stays open until the answer is ready: the reads below yield, and a new file swapped in meanwhile would
+  // otherwise close this one between two of them.
+  return catalog.withReader(map.handle, () => listingsFrom(map.handle, params));
+}
+
+async function listingsFrom(handle, { q = '', view, center, groups = null, page = 1, pageSize = 20, openNow = false,
+  now = new Date() }) {
+  const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
+  const pageNo = Math.max(1, Number(page) || 1);
   const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
   const ex = await exclusions.current();
   const want = pageNo * size;

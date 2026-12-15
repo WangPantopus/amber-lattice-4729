@@ -114,6 +114,20 @@ function releaseReader(handle) {
 }
 
 /**
+ * Keeps `handle` open for as long as `fn` runs, across its awaits. A request that reads the file several times (its
+ * reads yield to the event loop between them) holds it this way: a new file swapped in meanwhile closes this one
+ * only once the request has its answer.
+ */
+async function withReader(handle, fn) {
+  acquireReader(handle);
+  try {
+    return await fn();
+  } finally {
+    releaseReader(handle);
+  }
+}
+
+/**
  * Makes `next` (from openFile) and optional `nextRegistries` the live file(s) every query reads, closing what they
  * replace. Returns the previous primary file path (or null), preserving backward compatibility with callers.
  */
@@ -1195,7 +1209,7 @@ function rawById(id) {
 module.exports = {
   status, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
-  mapHandle, rowsInView, rowsInViewAsync, listRows, listRowsAsync, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds, rawById, viewOf, groupOfRow,
+  mapHandle, withReader, rowsInView, rowsInViewAsync, listRows, listRowsAsync, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds, rawById, viewOf, groupOfRow,
   cellsCovering, coveringPrecision, pinnable,
   // For the watcher (./watcher.js).
   openFile, openSiblingRegistries, swap, close,

@@ -109,10 +109,16 @@ function empty(mode, release) {
  *   now?: Date, ex? }} params  `view` from catalog.viewOf; `ex` stands in for the exclusions (measurements)
  * @returns {Promise<object>} the fields §5 adds to the map's answer
  */
-async function listingsForMap({ view, zoom, groups = null, openNow = false, onPantopus = false, verified = false,
-  now = new Date(), ex: given = null }) {
+async function listingsForMap(params) {
   const map = catalog.mapHandle();
   if (!map) return empty('pins', null);
+  // The file stays open until the answer is ready: the reads below yield, and a new file swapped in meanwhile would
+  // otherwise close this one between two of them.
+  return catalog.withReader(map.handle, () => listingsFrom(map, params));
+}
+
+async function listingsFrom(map, { view, zoom, groups = null, openNow = false, onPantopus = false, verified = false,
+  now = new Date(), ex: given = null }) {
   const { handle, release } = map;
   // Listings are never on Pantopus and never verified.
   if (onPantopus || verified) return empty('pins', release);
