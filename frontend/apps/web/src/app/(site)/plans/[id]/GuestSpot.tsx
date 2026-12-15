@@ -11,7 +11,7 @@ import { guestCheckout } from '@pantopus/api';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import PayWithStripe from '@/components/money/PayWithStripe';
-import { apiError, requestId } from '@/components/money/money';
+import { apiError, formatCents, requestId } from '@/components/money/money';
 import { fieldClass } from '@/components/plans/PlansWorkspace';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
@@ -102,7 +102,10 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
     } catch (error) {
       const problem = apiError(error);
       if (problem.code === 'GUEST_CHECKOUT_OFF' || problem.code === 'sign_in_needed') setNeedsAccount(true);
-      if (problem.code && (OVER as readonly string[]).includes(problem.code)) dropPurchase(scope);
+      // Paid for already (in another press, or before a refresh): its spot is shown.
+      if (problem.code === 'already_in' && purchase.receiptToken && await confirm(purchase.receiptToken).then(() => true, () => false)) return;
+      // That checkout is finished with: the next press starts a new one.
+      if (problem.code && [...OVER, 'already_in', 'start_again'].includes(problem.code)) dropPurchase(scope);
       setMessage(problem.message);
     } finally {
       setBusy(false);
@@ -117,6 +120,8 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
     setMessage('');
     try {
       setSpot((await guestCheckout.leaveSpots(planId, receiptToken)).spot);
+      // Joining again is a checkout of its own.
+      dropPurchase(scope);
     } catch (error) {
       setMessage(apiError(error).message);
     } finally {
@@ -130,8 +135,9 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
         <section aria-label={spot.status === 'in' ? "You're in" : 'You left'} data-testid="guest-spot"
           className="flex flex-col gap-3 rounded-[20px] border border-app-border bg-app-surface p-4">
           <p className={`text-lg font-semibold ${spot.status === 'in' ? 'text-emerald-700 dark:text-emerald-400' : 'text-app-text'}`}>{spot.text}</p>
-          {spot.status === 'in' && <p className="text-sm leading-5 text-app-text-strong">{spot.place || place}</p>}
+          {spot.status === 'in' && <p className="text-sm leading-5 text-app-text-strong">{spot.place ? [spot.place.name, spot.place.address].filter(Boolean).join(', ') : place}</p>}
           {spot.paid_text && <p className="text-sm font-semibold leading-5 text-app-text">{spot.paid_text}</p>}
+          {spot.refunded_cents > 0 && <p className="text-sm leading-5 text-app-text">Refunded {formatCents(spot.refunded_cents)}</p>}
           {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
           {spot.status === 'in' && spot.leave_text && (
             <button type="button" disabled={busy} onClick={() => void leave()} className="self-start text-sm font-semibold text-app-text-secondary underline disabled:opacity-60">
