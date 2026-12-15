@@ -1924,7 +1924,7 @@ These are yours:
 - [ ] **Pull request [5587](https://github.com/WangPantopus/amber-lattice-4729/pull/5587) (scheduling and wallet, from the December 2 security pass) still waits for your word.** It holds the fix for two withdrawals sent at once against money held for a dispute. It changes some of the same files as 5736, so whichever goes in second has its overlap resolved first.
 - [ ] **Production has none of this until you promote `dev`.** Promote soon, or say the word and the dollars-only change goes to production on its own first.
 - [ ] **If the alarm "Wallets hold more than the Stripe balance" arrives**, Stripe is paying the platform's balance out to your bank while people's wallets still hold money, and their withdrawals would be refused. The payout schedule in the Stripe dashboard is yours to change.
-- [ ] **With the next phone builds**, take EUR off the event type editor on the iPhone and Android (the screen is hidden while public scheduling is off; the server answers "Currency is not a valid option. Please choose from: USD.").
+- [x] **With the next phone builds**, take EUR off the event type editor on the iPhone and Android (the screen is hidden while public scheduling is off; the server answers "Currency is not a valid option. Please choose from: USD.").
 
 ## Mail campaigns, coupons and Earn: Wave E (added December 13)
 
@@ -1943,4 +1943,19 @@ These are yours, in order:
 - [ ] **New store builds** carry the iPhone and Android screens.
 - [ ] **One thing to decide:** a business always sees its exact bill, so with fewer than ten readers it can tell how many homes read its mail (never which), though the results page withholds that count. Showing "fewer than 10 reads" until the tenth would hide it, at the price of a vaguer bill.
 
-Not built: ordering a marketplace listing with a coupon (the marketplace has no checkout yet), a coupon returning after its order is refunded, splitting the delivery table by month and archiving old offers (the spec sets that for millions of rows), and live socket updates (the resident's screen asks every three seconds while the code shows).
+Not built: ordering a marketplace listing with a coupon (the marketplace has no checkout yet), splitting the delivery table by month and archiving old offers (the spec sets that for millions of rows), and live socket updates (the resident's screen asks every three seconds while the code shows).
+
+## Business and commerce, Phase A (added December 15)
+
+You asked on December 15 for the whole Phase A plan to be built and merged: 26 pieces that repair and finish what businesses and their customers already have. Seven sessions built it into `dev`. No new tables, and nothing was switched on.
+
+<!-- PHASE-A-DONE -->
+
+These are yours:
+
+- [ ] **Promote, and know what changes in production.** People without an account can pay wherever payment links and the counter QR code already work. `GUEST_CHECKOUT=off` in the server's environment stops new guest payments at once (for a wave of stolen cards); receipts and refunds keep working.
+- [ ] **Decide the fee on paid bookings, session packages and plan spots.** The plan called 2% the fee for a business's own customers. The server charges 2% on invoices, 1% on payment links, the counter and checks at a plan, and 5% on paid bookings, packages and plan spots (you accepted 5% for spots on November 15). The public pages now state what is charged, read from the server.
+- [ ] **One card payment in Stripe's test mode on each app**, with and without an account: pay, the receipt email, a refund. This Mac has no Stripe test key, so every payment here ran against a stand-in, and no real payment sheet was opened.
+- [ ] **New store builds** carry the iPhone and Android screens. Add `/pay/*`, `/book/*`, `/booking/*` and `/claim-receipt` to the app link files only after those builds are in the stores: today's apps drop links they don't know.
+- [ ] **The public directory** (`/businesses/explore`) opens with `business_directory`, which also brings back the signed-in Discover screens.
+- [ ] **Start now, for Phase C:** Apple's Tap to Pay entitlement and Stripe Terminal; Google's OAuth review for calendar access; Twilio's A2P 10DLC brand and campaign; an Apple Wallet pass type and a Google Wallet issuer; and counsel's word on gift card terms and the business map's AI privacy line.
