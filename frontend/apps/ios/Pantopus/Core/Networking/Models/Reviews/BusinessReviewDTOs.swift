@@ -59,6 +59,8 @@ public struct PaidInvoiceReviewDTO: Decodable, Sendable, Hashable {
     public let alreadyReviewed: Bool
     /// Sent back with the stars exactly as it came (`{ "invoice_id": "…" }`); nil when it can't be reviewed.
     public let post: [String: String]?
+    /// The invoice that was paid, which its PDF receipt is read by.
+    public let invoiceId: String?
     /// "How was Marlow & Co.?"
     public let prompt: String?
     public let detailText: String?
@@ -66,6 +68,7 @@ public struct PaidInvoiceReviewDTO: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case eligible, post, prompt
+        case invoiceId = "invoice_id"
         case alreadyReviewed = "already_reviewed"
         case detailText = "detail_text"
         case paidCustomer = "paid_customer"
@@ -76,6 +79,7 @@ public struct PaidInvoiceReviewDTO: Decodable, Sendable, Hashable {
         eligible = (try? c.decodeIfPresent(Bool.self, forKey: .eligible)) ?? false
         alreadyReviewed = (try? c.decodeIfPresent(Bool.self, forKey: .alreadyReviewed)) ?? false
         post = try? c.decodeIfPresent([String: String].self, forKey: .post)
+        invoiceId = try? c.decodeIfPresent(String.self, forKey: .invoiceId)
         prompt = try? c.decodeIfPresent(String.self, forKey: .prompt)
         detailText = try? c.decodeIfPresent(String.self, forKey: .detailText)
         paidCustomer = (try? c.decodeIfPresent(Bool.self, forKey: .paidCustomer)) ?? false
