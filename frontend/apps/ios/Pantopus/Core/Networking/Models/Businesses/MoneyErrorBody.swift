@@ -60,12 +60,13 @@ public extension MoneyErrorBody {
     /// Reads a failed confirm. Only an answer that says nothing was taken is a
     /// refusal; "not complete yet", a server fault and no answer at all are unknown.
     static func confirmAnswer(for error: any Error) -> PaymentConfirmAnswer {
-        guard case let .clientError(status, _) = error as? APIError else { return .unknown }
+        guard case .clientError = error as? APIError else { return .unknown }
         let code = from(error)?.code ?? ""
         let refusals: Set<String> = [
             "PAYER_DAY_LIMIT", "PAYER_MONTH_LIMIT", "PAYEE_LIMIT", "PAYMENT_REFUSED", "INVOICE_VOID", couponGone
         ]
-        guard status == 429 || refusals.contains(code) else { return .unknown }
+        // A 429 with none of these codes only means "asked too often": it says nothing about the payment.
+        guard refusals.contains(code) else { return .unknown }
         return .refused(message: message(for: error, fallback: "This payment didn't go through. Your card was not charged."))
     }
 }
