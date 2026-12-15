@@ -53,7 +53,7 @@ export const confirmCounter = (username: string, guestReceiptToken: string) =>
 // ---- Session packages ----
 
 export interface GuestPackageCredit { id: string; package_id: string; total: number; remaining: number }
-export const buyPackage = (packageId: string, data: GuestDetails & { way_in?: string }) =>
+export const buyPackage = (packageId: string, data: GuestDetails & { way_in?: string; /** The price on the screen; 409 PRICE_CHANGED otherwise. */ expected_price_cents?: number }) =>
   post<{ credit: GuestPackageCredit; clientSecret: string; guest_receipt_token: string }>(
     `/api/scheduling/packages/${encodeURIComponent(packageId)}/buy`, data, PUBLIC_PAGE);
 export const confirmPackage = (creditId: string, guestReceiptToken: string) =>

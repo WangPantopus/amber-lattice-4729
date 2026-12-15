@@ -768,10 +768,19 @@ export function deletePackage(id: string, owner?: SchedulingOwnerRef) {
  * `clientRequestId`, kept across retries of one purchase, makes a retry answer
  * with the credit the first attempt granted instead of granting another pack.
  */
-export function buyPackage(id: string, owner?: SchedulingOwnerRef, clientRequestId?: string) {
+export function buyPackage(
+  id: string,
+  owner?: SchedulingOwnerRef,
+  clientRequestId?: string,
+  /** The price on the screen: another one now answers 409 PRICE_CHANGED and charges nothing. */
+  expectedPriceCents?: number,
+) {
   return post<BuyPackageResult>(
     `${ownerBase(owner)}/packages/${encodeURIComponent(id)}/buy`,
-    clientRequestId ? { client_request_id: clientRequestId } : {},
+    {
+      ...(clientRequestId ? { client_request_id: clientRequestId } : {}),
+      ...(expectedPriceCents == null ? {} : { expected_price_cents: expectedPriceCents }),
+    },
   );
 }
 

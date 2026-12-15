@@ -1,4 +1,4 @@
-import type { plans } from '@pantopus/api';
+import type { plans, publicBooking } from '@pantopus/api';
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { CardJourneyGoal } from '@pantopus/api';
@@ -228,6 +228,16 @@ export const fetchPublicBooking = cache(
       `/api/public/book/${encodeURIComponent(slug)}${qs}`
     );
     return { data: result.data ?? null, status: result.status };
+  }
+);
+
+/** A session package on sale at a booking page, at today's price. */
+export const fetchPublicPackage = cache(
+  async (slug: string, packageId: string): Promise<PublicFetchResult<publicBooking.PublicPackage>> => {
+    const result = await fetchPublicJson<{ package: publicBooking.PublicPackage }>(
+      `/api/public/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}`
+    );
+    return { data: result.data?.package ?? null, status: result.status };
   }
 );
 

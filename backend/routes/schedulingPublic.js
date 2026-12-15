@@ -62,6 +62,8 @@ async function isUnpublishedBusinessPage(page) {
   return page.owner_type === 'business' && isUnpublishedBusiness(page.owner_id);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function loadLivePage(slug) {
   if (!isValidSlug(slug)) return null;
   const { data } = await supabaseAdmin
@@ -212,6 +214,20 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
     status: page.is_paused ? 'paused' : 'active',
     eventTypes: await publicEventTypeViews(eventTypes || []),
   });
+}));
+
+// ---------- GET /book/:slug/packages/:packageId ----------
+// A session package as its buyer sees it: what it is, what it costs now and what it is used on. The price shown comes from
+// here, never from the link.
+router.get('/book/:slug/packages/:packageId', previewLimiter, asyncHandler(async (req, res) => {
+  const page = await loadLivePage(req.params.slug);
+  const { data: pkg, error } = page && UUID.test(req.params.packageId) ? await supabaseAdmin.from('BookingPackage')
+    .select('id, name, sessions_count, price_cents, currency, event_type:event_type_id(id, name, slug)')
+    .eq('id', req.params.packageId).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id).eq('is_active', true).maybeSingle() : { data: null };
+  if (error) return res.status(503).json({ error: 'UNAVAILABLE', message: "We couldn't load this package. Please try again." });
+  if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: "This package isn't available." });
+  res.set('Cache-Control', 'no-store');
+  res.json({ package: { ...pkg, price_cents: pkg.price_cents || 0, currency: pkg.currency || 'USD', event_type: pkg.event_type || null } });
 }));
 
 async function loadPageEventType(slug, eventTypeSlug) {
