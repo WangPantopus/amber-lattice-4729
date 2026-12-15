@@ -192,6 +192,8 @@ data class BusinessProfileContent(
     val aboutChips: List<BusinessAboutChip>,
     val status: BusinessOpenState?,
     val hours: List<BusinessHoursRow>,
+    /** The coming days whose hours aren't the week's (30 days ahead), soonest first. */
+    val holidayHours: List<BusinessHolidayRow> = emptyList(),
     val serviceArea: BusinessServiceArea?,
     val services: List<BusinessServiceRow>,
     val gallery: List<BusinessGalleryItem>,
@@ -238,13 +240,10 @@ sealed interface BusinessProfileUiState {
     data class Error(val message: String) : BusinessProfileUiState
 }
 
-/** Save action state. */
-sealed interface BusinessProfileSaveState {
-    data object Idle : BusinessProfileSaveState
-
-    data object InFlight : BusinessProfileSaveState
-
-    data object Saved : BusinessProfileSaveState
-
-    data class Failed(val message: String) : BusinessProfileSaveState
-}
+/** The customer's pills under the stats: what each needs to show, and nothing for the business's own team. */
+data class BusinessProfileActions(
+    /** Whether the viewer follows it; null until it's known, and for its team, which draws no button. */
+    val following: Boolean? = null,
+    /** Its counter takes payments now, and from this viewer. */
+    val canPay: Boolean = false,
+)

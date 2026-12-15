@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  *
  * Paid surfaces (priced event types, packages, invoices, payouts, Stripe
  * checkout) call [PaidGate] with `SchedulingFeatureFlags.paidSchedulingEnabled`
- * so they vanish in production until payout settlement ships.
+ * so they show only where the server takes bookings.
  */
 object MoneyAndFlag {
     /**

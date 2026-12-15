@@ -1205,7 +1205,7 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
   const money = require('../businessMoney/invoicePayments');
   let status;
   try {
-    status = await money.captureNow(booking.payment_id, { beforeCapture: async () => {
+    status = await money.captureAndSettle(booking.payment_id, { beforeCapture: async () => {
       // Cancelled since: nothing is taken, and the cancel lets the hold go.
       if (!['pending', 'confirmed'].includes((await readNow()).status)) throw Object.assign(new Error('Booking closed'), { captureRefused: true });
       // Booked with a coupon: it must still be this checkout's.

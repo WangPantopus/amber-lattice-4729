@@ -39,6 +39,8 @@ export function safeRedirectPath(redirectTo: string | null | undefined, fallback
       /^\/pay\/(?:b\/[a-zA-Z0-9_.-]{1,64}|[A-Za-z0-9_-]{32,128})$/.test(path) ||
       // Booking a time (/book/:page, a service on it, its last step, or a one-off link): sign in to book and come back.
       /^\/book\/[a-zA-Z0-9_-]{1,128}(?:\/[a-zA-Z0-9_-]{1,128}(?:\/confirm)?)?$/.test(path) ||
+      // A session package's own page.
+      /^\/book\/[a-zA-Z0-9_-]{1,128}\/packages\/[a-fA-F0-9-]{36}$/.test(path) ||
       // "List your business": make an account from a customer's invitation and come back to it.
       path === '/list-your-business' ||
       // Saving a guest's receipt to an account. Its token waits in the browser, never in this address.

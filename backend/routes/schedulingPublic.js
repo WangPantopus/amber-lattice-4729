@@ -30,6 +30,7 @@ const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts } = require('../services/scheduling/hostChoice');
 const guestCheckout = require('../services/guestCheckout');
+const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
@@ -61,6 +62,8 @@ async function isUnpublishedBusinessPage(page) {
   return page.owner_type === 'business' && isUnpublishedBusiness(page.owner_id);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function loadLivePage(slug) {
   if (!isValidSlug(slug)) return null;
   const { data } = await supabaseAdmin
@@ -82,6 +85,9 @@ function publicPageView(page) {
     timezone: page.timezone,
     branding: page.branding,
     owner_type: page.owner_type,
+    // A business's id is public (its own page has it): a package good for any of its services is matched by it. Never a
+    // person's or a home's.
+    ...(page.owner_type === 'business' ? { owner_id: page.owner_id } : {}),
   };
 }
 
@@ -183,6 +189,25 @@ async function bookingActionState(booking, eventType, payment) {
   return state;
 }
 
+const PUBLIC_PACKAGE = 'id, name, sessions_count, price_cents, currency, event_type:event_type_id(id, name, slug)';
+const publicPackage = (pkg) => ({ ...pkg, price_cents: pkg.price_cents || 0, currency: pkg.currency || 'USD', event_type: pkg.event_type || null });
+
+/**
+ * The session packages a business's page has on sale, lowest price first: for any of its services, or for one it lists.
+ * A priced one shows only while its payment can be taken. Extra to the page: a failed read leaves them out.
+ */
+async function packagesOnSale(page, listed) {
+  if (page.owner_type !== 'business' || !schedulingOn()) return [];
+  const { data, error } = await supabaseAdmin.from('BookingPackage').select(PUBLIC_PACKAGE)
+    .eq('owner_type', 'business').eq('owner_id', page.owner_id).eq('is_active', true).order('price_cents').order('created_at').limit(50);
+  if (error) logger.warn('[schedulingPublic] packages read failed', { pageId: page.id, error: error.message });
+  const services = new Set(listed.map((et) => et.id));
+  const shown = (data || []).map(publicPackage).filter((p) => !p.event_type || services.has(p.event_type.id));
+  if (!shown.some((p) => p.price_cents > 0)) return shown;
+  const ready = await require('../services/businessMoney/shared').payoutAccountReady(page.owner_id).catch(() => false);
+  return shown.filter((p) => !p.price_cents || (ready && p.currency.toUpperCase() === 'USD'));
+}
+
 // ---------- GET /book/:slug ----------
 
 router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
@@ -207,7 +232,22 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
       ...(page.owner_type === 'business' ? { guest_checkout: { available: guestCheckout.available() } } : {}) },
     status: page.is_paused ? 'paused' : 'active',
     eventTypes: await publicEventTypeViews(eventTypes || []),
+    packages: await packagesOnSale(page, eventTypes || []),
   });
+}));
+
+// ---------- GET /book/:slug/packages/:packageId ----------
+// A session package as its buyer sees it: what it is, what it costs now and what it is used on. The price shown comes from
+// here, never from the link.
+router.get('/book/:slug/packages/:packageId', previewLimiter, asyncHandler(async (req, res) => {
+  const page = await loadLivePage(req.params.slug);
+  const { data: pkg, error } = page && UUID.test(req.params.packageId) ? await supabaseAdmin.from('BookingPackage')
+    .select(PUBLIC_PACKAGE)
+    .eq('id', req.params.packageId).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id).eq('is_active', true).maybeSingle() : { data: null };
+  if (error) return res.status(503).json({ error: 'UNAVAILABLE', message: "We couldn't load this package. Please try again." });
+  if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: "This package isn't available." });
+  res.set('Cache-Control', 'no-store');
+  res.json({ package: publicPackage(pkg) });
 }));
 
 async function loadPageEventType(slug, eventTypeSlug) {
@@ -278,6 +318,8 @@ const createSchema = Joi.object({
   address: Joi.string().allow('', null), // where a business should come to, when its event type says address_needed
   // A clipped mail coupon to take off a business's service paid for when it is booked (Wave E).
   offer_redemption_id: Joi.string().uuid().allow(null),
+  // The same coupon by the code printed on it.
+  offer_code: Joi.string().trim().max(40).allow('', null),
   // One session of a package the signed-in customer bought: nothing is charged.
   credit_id: Joi.string().uuid().allow(null),
   // Who they want to do it: an id from `hosts` (GET .../slots).
@@ -299,6 +341,11 @@ function guestOf(eventType, req) {
   const guest = guestCheckout.guestFrom({ ...req.body, guest_name: req.body.name });
   const receipt = guestCheckout.receiptToken('booking', `${eventType.id}:${Date.parse(req.body.start_at)}`, guest.requestId);
   return { guest: guestCheckout.guestPayer(guest, receipt).guest, receipt };
+}
+/** From here on a coupon's typed code is the coupon it stands for. Throws what they are told when it stands for none. */
+async function readCouponCode(eventType, req) {
+  if (!req.body.offer_code) return;
+  req.body.offer_redemption_id = await couponFrom(req.body, { businessUserId: eventType.owner_id, buyerId: req.user?.id || null });
 }
 /** The email a booking is made with. */
 const emailOf = (req) => normalizeEmail(req.body.email || req.body.guest_email);
@@ -457,6 +504,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
     guest = guestOf(eventType, req);
+    await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
@@ -541,6 +589,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
     const guest = guestOf(eventType, req);
+    await readCouponCode(eventType, req);
     const args = {
       eventType,
       page,

@@ -306,7 +306,7 @@ export default function SettingsPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
               </svg>
             </button>
-            {/* Invoices businesses sent you, to pay or look back at once the notification is gone. */}
+            {/* What you pay businesses: invoices, bookings, quotes and receipts. */}
             <button
               onClick={() => router.push('/app/invoices')}
               data-testid="settings-invoices"
@@ -315,8 +315,8 @@ export default function SettingsPage() {
               <div className="flex items-center gap-3">
                 <span className="text-xl">🧾</span>
                 <div className="text-left">
-                  <span className="font-medium text-app group-hover:text-primary-600 block">Invoices</span>
-                  <span className="text-xs text-app-secondary">Invoices from businesses you hire</span>
+                  <span className="font-medium text-app group-hover:text-primary-600 block">Orders &amp; payments</span>
+                  <span className="text-xs text-app-secondary">Invoices, bookings, quotes and receipts</span>
                 </div>
               </div>
               <svg className="w-5 h-5 text-app-muted group-hover:text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

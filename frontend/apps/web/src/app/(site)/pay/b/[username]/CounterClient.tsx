@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { businessMoney, getAuthToken, guestCheckout, mailCoupons } from '@pantopus/api';
+import CouponField from '@/components/money/CouponField';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import QuoteLines from '@/components/money/QuoteLines';
@@ -44,7 +45,7 @@ export default function CounterClient({ username }: { username: string }) {
   // A mail coupon brought from a Local Offer ("Order with 25% off", Wave E): the server takes it off the sale in
   // its own lines. `offer` is the offer it came from, so backing out of the card form lets the coupon go.
   const [couponId, setCouponId] = useState<string | null>(() => searchParams.get('coupon'));
-  const offerId = searchParams.get('offer');
+  const [offerId, setOfferId] = useState<string | null>(() => searchParams.get('offer'));
   const couponQuery = couponId ? `?coupon=${encodeURIComponent(couponId)}${offerId ? `&offer=${encodeURIComponent(offerId)}` : ''}` : '';
 
   const load = async () => {
@@ -235,6 +236,18 @@ export default function CounterClient({ username }: { username: string }) {
                   onChange={(e) => { setMemo(e.target.value); setQuote(null); setChoice(null); }}
                   className="h-11 w-full rounded-xl border border-app-border bg-app px-3 text-sm text-app-text" />
               </div>
+              {!guest && !couponId && (
+                <CouponField businessId={page.business.id} disabled={busy}
+                  onUse={async (taken) => {
+                    // With an amount typed, the server says now what it takes off, or why it can't be used.
+                    if (amountOk && amount !== null) {
+                      const { pay: q } = await businessMoney.quoteCounter(page.business.id, amount, 0, taken.redemptionId);
+                      setQuote(q);
+                      setChoice(q.tips_on ? null : { key: 'none', tipCents: 0 });
+                    }
+                    setCouponId(taken.redemptionId); setOfferId(taken.deliveryId); setMessage('');
+                  }} />
+              )}
               {!quote && (
                 <button type="button" disabled={!amountOk || busy} onClick={() => void priceIt()}
                   className="h-12 w-full rounded-xl bg-emerald-600 font-bold text-white hover:bg-emerald-700 disabled:opacity-50">Continue</button>

@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
 import app.pantopus.android.data.api.models.businesses.BusinessProfileDetailDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessUserDetailDto
+import app.pantopus.android.data.api.models.profile.GigReviewDto
 import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.models.profile.PublicProfileReview
@@ -77,7 +78,11 @@ object BusinessProfileMapper {
             )
 
         val scoped = scopedHours(publicResponse?.hours.orEmpty(), primaryLocation?.id)
-        val status = computeOpenState(scoped, businessNow)
+        val today = businessNow.toLocalDate()
+        val holidays = BusinessHolidayHours.upcoming(publicResponse?.specialHours.orEmpty(), primaryLocation?.id, today)
+        val openNow = publicResponse?.locations?.firstOrNull { it.id == primaryLocation?.id }?.isOpenNow
+        val week = BusinessHolidayHours.inWeek(scoped, holidays, today)
+        val status = BusinessHolidayHours.asServerSays(computeOpenState(week, businessNow), openNow)
         val hours = buildHours(scoped, weekday)
 
         val about =
@@ -98,6 +103,7 @@ object BusinessProfileMapper {
             aboutChips = buildAboutChips(profile),
             status = status,
             hours = hours,
+            holidayHours = BusinessHolidayHours.rows(holidays, today, ::formatTime),
             serviceArea = serviceArea,
             services = services,
             gallery = emptyList(),
@@ -199,6 +205,13 @@ object BusinessProfileMapper {
 
         return listOf(ratingCell, jobsCell, thirdCell)
     }
+
+    /** The followers stat with the count its own read gives: the profile's number doesn't count business follows. */
+    fun withFollowers(
+        stats: List<BusinessStatCell>,
+        followers: Int?,
+    ): List<BusinessStatCell> =
+        if (followers == null) stats else stats.map { if (it.id == "followers") it.copy(value = formatStat(followers)) else it }
 
     private fun formatStat(value: Int): String {
         if (value < 1_000) return value.toString()
@@ -550,6 +563,21 @@ object BusinessProfileMapper {
         // None of this page's reads carries per-star counts, and web's business page shows no bars, so neither do we.
         return BusinessReviewSummary(average = average, count = count, distribution = null)
     }
+
+    /** A review as the reviews list's own read sends it ("See all"), drawn as the page draws its own. */
+    fun buildReview(review: GigReviewDto): BusinessReviewCard =
+        BusinessReviewCard(
+            id = review.id,
+            reviewerName = review.reviewerName?.takeIf { it.isNotBlank() } ?: "Anonymous",
+            reviewerAvatarUrl = review.reviewerAvatar,
+            rating = review.rating.coerceIn(0, 5),
+            body = review.comment.orEmpty(),
+            timestamp = relativeTimestamp(review.createdAt),
+            ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
+            paidCustomer = review.paidCustomer == true,
+            reportId = review.id,
+            photos = review.mediaUrls.orEmpty().filter(::isPhoto),
+        )
 
     private fun buildReview(review: PublicProfileReview): BusinessReviewCard =
         BusinessReviewCard(

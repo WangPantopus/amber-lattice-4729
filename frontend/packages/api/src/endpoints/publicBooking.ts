@@ -16,6 +16,7 @@
 import { get, post } from "../client";
 import type {
   PublicBookingPage,
+  PublicPackage,
   PublicSlotsResponse,
   PublicOneOff,
   PublicBookingInput,
@@ -62,6 +63,13 @@ export function createPublicBooking(
   return post<CreatePublicBookingResult>(
     `${PUBLIC}/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventTypeSlug)}`,
     body,
+  );
+}
+
+/** GET /public/book/:slug/packages/:packageId. 404 PACKAGE_NOT_FOUND when it isn't sold here. */
+export function getPublicPackage(slug: string, packageId: string) {
+  return get<{ package: PublicPackage }>(
+    `${PUBLIC}/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}`,
   );
 }
 

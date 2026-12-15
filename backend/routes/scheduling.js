@@ -1645,6 +1645,8 @@ const buyPackageSchema = Joi.object({
   client_request_id: Joi.string().uuid(),
   // How the buyer found it: the business's own package link (default) or Pantopus's directory.
   way_in: Joi.string().valid('package_link', 'directory'),
+  // The price they were shown; another one now answers 409 PRICE_CHANGED and charges nothing.
+  expected_price_cents: Joi.number().integer().min(0),
   // Without an account: where the receipt goes, and who it is from.
   guest_email: Joi.string().max(320),
   guest_name: Joi.string().trim().max(200).allow('', null),
@@ -1668,10 +1670,11 @@ router.post('/packages/:id/buy', guestCheckout.guestStartLimiter, validate(buyPa
     receipt = guestCheckout.receiptToken('package', pkg.id, guest.requestId);
   }
   const result = await packages.purchasePackage({ pkg, buyerUserId: req.user?.id || null, clientRequestId: guest?.requestId || req.body?.client_request_id,
-    wayIn: req.body?.way_in || null, guest: guest ? guestCheckout.guestPayer(guest, receipt).guest : null });
+    wayIn: req.body?.way_in || null, guest: guest ? guestCheckout.guestPayer(guest, receipt).guest : null,
+    expectedPriceCents: req.body?.expected_price_cents ?? null });
   if (!result.success) {
     const status = result.status || (result.error === 'BUSINESS_CANNOT_RECEIVE' ? 409 : 400);
-    return res.status(status).json({ error: result.error, message: result.message });
+    return res.status(status).json({ error: result.error, message: result.message, ...(result.price_cents === undefined ? {} : { price_cents: result.price_cents }) });
   }
   if (guest) return res.status(201).json({ credit: guestCredit(result.credit), clientSecret: result.clientSecret || null, guest_receipt_token: receipt.token });
   res.status(201).json({ credit: result.credit, clientSecret: result.clientSecret || null });
@@ -1720,7 +1723,7 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
     }
     return null;
   }));
-  res.json({ credits: shown.filter(Boolean) });
+  res.json({ credits: await packages.describeCredits(shown.filter(Boolean)) });
 }));
 
 // ============================================================

@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.business_profile.BusinessHolidayRow
 import app.pantopus.android.ui.screens.business_profile.BusinessHoursRow
 import app.pantopus.android.ui.screens.business_profile.BusinessOpenState
 import app.pantopus.android.ui.theme.PantopusColors
@@ -46,6 +47,8 @@ fun HoursTable(
     status: BusinessOpenState,
     rows: List<BusinessHoursRow>,
     modifier: Modifier = Modifier,
+    /** The coming days whose hours aren't the week's; none draws nothing. */
+    holidays: List<BusinessHolidayRow> = emptyList(),
 ) {
     Column(
         modifier =
@@ -64,6 +67,50 @@ fun HoursTable(
                 if (index != rows.lastIndex) {
                     HorizontalDivider(color = PantopusColors.appBorderSubtle)
                 }
+            }
+        }
+        if (holidays.isNotEmpty()) {
+            HorizontalDivider(color = PantopusColors.appBorderSubtle)
+            HolidayRows(holidays)
+        }
+    }
+}
+
+/** "Holiday hours": the days ahead that don't follow the week above. */
+@Composable
+private fun HolidayRows(holidays: List<BusinessHolidayRow>) {
+    Column(
+        modifier =
+            Modifier
+                .padding(horizontal = 14.dp)
+                .padding(top = 10.dp, bottom = 6.dp)
+                .testTag("businessProfile.holidayHours"),
+    ) {
+        Text(
+            text = "Holiday hours",
+            color = PantopusColors.appTextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        holidays.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) { },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+            ) {
+                Text(
+                    text = if (row.isToday) "${row.dayLabel}  ·  Today" else row.dayLabel,
+                    color = PantopusColors.appTextStrong,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (row.isToday) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = row.timeLabel,
+                    color = if (row.isClosed) PantopusColors.warning else PantopusColors.appTextStrong,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (row.isToday) FontWeight.Bold else FontWeight.Medium,
+                )
             }
         }
     }
