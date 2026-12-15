@@ -39,28 +39,25 @@ extension BusinessProfileViewModel {
         }
     }
 
-    /// By day, then by opening time: the hours reads order by day only.
+    /// One row a day, its hours in the order they open: lunch and dinner go under each other.
     func buildHours(from rows: [BusinessHoursDTO], weekday: Int) -> [BusinessHoursRow] {
-        rows.sorted { ($0.dayOfWeek, minutes($0.openTime) ?? -1) < ($1.dayOfWeek, minutes($1.openTime) ?? -1) }.map { row in
-            let dayIndex = max(0, min(6, row.dayOfWeek))
-            let isClosed = row.isClosed == true
-            let time = if isClosed {
-                "Closed"
-            } else if isAllDay(row) {
-                "Open 24 hours"
-            } else if let open = row.openTime, let close = row.closeTime {
-                "\(formatTime(open)) – \(formatTime(close))"
-            } else {
-                "—"
-            }
+        let byDay = Dictionary(grouping: rows) { max(0, min(6, $0.dayOfWeek)) }
+        return byDay.sorted { $0.key < $1.key }.map { day, stretches in
+            let open = stretches.filter { $0.isClosed != true }.sorted { (minutes($0.openTime) ?? -1) < (minutes($1.openTime) ?? -1) }
             return BusinessHoursRow(
-                id: row.id,
-                dayLabel: fullDayName(dayIndex),
-                timeLabel: time,
-                isClosed: isClosed,
-                isToday: dayIndex == weekday
+                id: stretches.first?.id ?? "\(day)",
+                dayLabel: fullDayName(day),
+                timeLabel: open.isEmpty ? "Closed" : open.map(stretchLabel).joined(separator: "\n"),
+                isClosed: open.isEmpty,
+                isToday: day == weekday
             )
         }
+    }
+
+    private func stretchLabel(_ row: BusinessHoursDTO) -> String {
+        if isAllDay(row) { return "Open 24 hours" }
+        guard let open = row.openTime, let close = row.closeTime else { return "—" }
+        return "\(formatTime(open)) – \(formatTime(close))"
     }
 
     /// Pure, testable open/closed projection. `now` + `calendar` are

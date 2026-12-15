@@ -116,6 +116,7 @@ public struct BusinessOpenState: Sendable, Hashable {
 public struct BusinessHoursRow: Sendable, Hashable, Identifiable {
     public let id: String
     public let dayLabel: String
+    /// "8 AM – 5 PM", a line for each time it opens that day, or "Closed".
     public let timeLabel: String
     public let isClosed: Bool
     public let isToday: Bool

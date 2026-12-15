@@ -63,13 +63,14 @@ struct HoursTable: View {
     private var dayRows: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     Text(row.isToday ? "\(row.dayLabel)  ·  Today" : row.dayLabel)
                         .font(.system(size: 12.5, weight: row.isToday ? .bold : .medium))
                         .foregroundStyle(row.isToday ? Theme.Color.appText : Theme.Color.appTextStrong)
                     Spacer()
                     Text(row.timeLabel)
                         .font(.system(size: 12.5, weight: row.isToday ? .bold : .medium))
+                        .multilineTextAlignment(.trailing)
                         .foregroundStyle(timeColor(row))
                 }
                 .padding(.vertical, 6)
