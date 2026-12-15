@@ -1820,21 +1820,8 @@ router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.s
   if (booking.package_credit_id) return res.status(409).json({ error: 'ALREADY_APPLIED' });
   if (booking.payment_id) return res.status(409).json({ error: 'ALREADY_PAID', message: 'This booking is already being paid for.' });
   if (!['pending', 'confirmed'].includes(booking.status)) return res.status(409).json({ error: 'BAD_STATE', message: 'This booking can no longer take a credit.' });
-  // The credit must come from a package sold by this booking's owner, and (if the package is scoped
-  // to a specific event type) must match that event type.
-  const { data: credit } = await supabaseAdmin
-    .from('PackageCredit')
-    .select('id, buyer_user_id, BookingPackage:package_id ( owner_type, owner_id, event_type_id )')
-    .eq('id', req.body.credit_id)
-    .maybeSingle();
-  if (!credit || credit.buyer_user_id !== req.user.id) return res.status(404).json({ error: 'CREDIT_NOT_FOUND' });
-  const pkg = credit.BookingPackage;
-  if (pkg && (pkg.owner_type !== booking.owner_type || pkg.owner_id !== booking.owner_id)) {
-    return res.status(400).json({ error: 'CREDIT_WRONG_OWNER', message: 'This credit cannot be used here.' });
-  }
-  if (pkg && pkg.event_type_id && pkg.event_type_id !== booking.event_type_id) {
-    return res.status(400).json({ error: 'CREDIT_WRONG_EVENT_TYPE', message: 'This credit is for a different appointment type.' });
-  }
+  const refusal = await packages.creditRefusal({ creditId: req.body.credit_id, userId: req.user.id, target: booking });
+  if (refusal) return res.status(refusal.status).json({ error: refusal.error, message: refusal.message });
   const result = await packages.redeemForBooking({ bookingId: booking.id, creditId: req.body.credit_id, userId: req.user.id });
   if (!result.success) return res.status(409).json({ error: result.error, message: result.message });
   res.json({ ok: true, remaining: result.remaining });

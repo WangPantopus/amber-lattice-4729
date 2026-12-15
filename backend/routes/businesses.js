@@ -3315,8 +3315,8 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
       return res.status(404).json({ error: 'Catalog item not found' });
     }
 
-    if (!['service', 'class'].includes(item.kind)) {
-      return res.status(400).json({ error: 'Only service and class items support booking requests' });
+    if (!require('../services/quotes/askForQuote').askable(item)) {
+      return res.status(400).json({ error: 'Only services, classes, rentals and events can be requested' });
     }
 
     // The same gates as POST /:businessId/inbox/start: this writes in that conversation.

@@ -99,10 +99,19 @@ export function getBookingByToken(token: string) {
  * After the card form closes: has the booking been paid? Safe to ask again. 409 PAYMENT_NOT_COMPLETE (closed without
  * paying), 409 BOOKING_CLOSED (they took too long and the time was let go), 503 (ask again in a moment).
  */
-export function confirmBookingPayment(token: string) {
-  return post<{ booking: Pick<Booking, "id" | "status">; paid: boolean }>(
+export function confirmBookingPayment(
+  token: string,
+  /** Someone paying without an account: once paid, the answer also has what saves it to one. */
+  guestReceiptToken?: string | null,
+) {
+  return post<{
+    booking: Pick<Booking, "id" | "status">;
+    paid: boolean;
+    claim_token?: string;
+    claim_expires_at?: string;
+  }>(
     `${PUBLIC}/booking/${encodeURIComponent(token)}/confirm-payment`,
-    {},
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {},
   );
 }
 
@@ -142,10 +151,10 @@ export function cancelByToken(
 }
 
 /** Finish paying for a booking of one's own: its payment, or that it is paid already. Safe to send again. */
-export function payForBooking(token: string) {
+export function payForBooking(token: string, guestReceiptToken?: string | null) {
   return post<{ booking: Pick<Booking, "id" | "status">; paid: boolean; clientSecret: string | null }>(
     `${PUBLIC}/booking/${encodeURIComponent(token)}/pay`,
-    {},
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {},
   );
 }
 

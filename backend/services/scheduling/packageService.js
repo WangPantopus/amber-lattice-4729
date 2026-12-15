@@ -311,6 +311,31 @@ async function sweepAuthorized({ olderThanMs = 10 * 60 * 1000, limit = 50 } = {}
   return taken;
 }
 
+/**
+ * Why this person's credit can't be used for this owner's service: { status, error, message }; null when it can. The
+ * credit must come from a package sold by the same owner and, when the package is for one event type, for that one.
+ * @param {{ owner_type: string, owner_id: string, event_type_id: string }} target  a booking, or what is being booked
+ */
+async function creditRefusal({ creditId, userId, target }) {
+  const { data: credit, error } = await supabaseAdmin.from('PackageCredit')
+    .select('id, buyer_user_id, remaining, expires_at, payment_id, BookingPackage:package_id ( owner_type, owner_id, event_type_id )')
+    .eq('id', creditId).maybeSingle();
+  if (error) return { status: 503, error: 'PAYMENT_UNAVAILABLE', message: "We couldn't check your package. Please try again." };
+  if (!credit || credit.buyer_user_id !== userId) return { status: 404, error: 'CREDIT_NOT_FOUND', message: "We couldn't find that package." };
+  const pkg = credit.BookingPackage;
+  if (pkg && (pkg.owner_type !== target.owner_type || pkg.owner_id !== target.owner_id)) {
+    return { status: 400, error: 'CREDIT_WRONG_OWNER', message: 'This credit cannot be used here.' };
+  }
+  if (pkg && pkg.event_type_id && pkg.event_type_id !== target.event_type_id) {
+    return { status: 400, error: 'CREDIT_WRONG_EVENT_TYPE', message: 'This credit is for a different appointment type.' };
+  }
+  if (credit.expires_at && Date.parse(credit.expires_at) <= Date.now()) {
+    return { status: 409, error: 'CREDIT_EXPIRED', message: 'This package has expired.' };
+  }
+  if (credit.remaining <= 0) return { status: 409, error: 'NO_CREDIT_REMAINING', message: 'This package has no sessions left.' };
+  return null;
+}
+
 /** Redeem one session credit against a booking (atomic optimistic decrement). */
 async function redeemForBooking({ bookingId, creditId, userId }) {
   const { data: credit } = await supabaseAdmin.from('PackageCredit').select('*').eq('id', creditId).maybeSingle();
@@ -373,6 +398,7 @@ async function restoreForBooking(booking) {
 
 module.exports = {
   purchasePackage,
+  creditRefusal,
   redeemForBooking,
   restoreForBooking,
   verifyCreditPayment,
