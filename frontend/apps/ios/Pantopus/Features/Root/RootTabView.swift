@@ -729,9 +729,13 @@ public struct RootTabView: View {
 
 private extension RootTabView {
     /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
-    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it.
+    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it. For any
+    /// other screen, a checkout that is open steps aside first: its window is above the tabs.
     func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
-        guard !pending.isAvailableAtLaunch else { return true }
+        guard !pending.isAvailableAtLaunch else {
+            if !CheckoutLinks.isCheckout(pending) { CheckoutWindow.shared.stepAside() }
+            return true
+        }
         _ = router.consume()
         CheckoutLinks.openOnWeb(pending)
         return false
