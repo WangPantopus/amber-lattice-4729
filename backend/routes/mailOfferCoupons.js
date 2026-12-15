@@ -17,7 +17,9 @@
  *                                      gives back); nothing held
  *
  * A coupon is used online by passing its `redemption.id` as `offer_redemption_id` to a business payment's quote and
- * pay routes (routes/businessMoney.js, routes/payLinks.js), or to a business's booking (routes/schedulingPublic.js).
+ * pay routes (routes/businessMoney.js, routes/payLinks.js), or to a business's booking (routes/schedulingPublic.js); or
+ * by its typed code, `offer_code`. With the mailbox off, a coupon already saved still opens here (`savedGate`), and the
+ * list of them is GET /api/me/coupons.
  */
 
 const express = require('express');
@@ -46,13 +48,16 @@ function sendError(res, err, fallback, logLine) {
   return res.status(500).json({ error: fallback, code: 'INTERNAL_ERROR' });
 }
 
-/** Signed in, the mailbox on, mail campaigns on for this person, and a delivery id that could be one. */
-const gate = [verifyToken, async (req, res, next) => {
+/**
+ * Signed in, mail campaigns on for this person, and a delivery id that could be one; and the mailbox on, but for a coupon
+ * somebody already saved (`saved`), which can be opened, shown and used without it.
+ */
+const gateFor = ({ saved }) => [verifyToken, async (req, res, next) => {
   try {
     const user = { id: req.user.id, role: req.user.role };
-    if (!isLaunchFeatureEnabled('mailbox') || !(await deliveries.campaignsOn(user)) || !deliveries.UUID.test(String(req.params.deliveryId || ''))) {
-      return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-    }
+    const open = deliveries.UUID.test(String(req.params.deliveryId || '')) && await deliveries.campaignsOn(user)
+      && (isLaunchFeatureEnabled('mailbox') || (saved && await isSaved(req.params.deliveryId, user)));
+    if (!open) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     req.offerUser = user;
     return next();
   } catch (err) {
@@ -60,13 +65,19 @@ const gate = [verifyToken, async (req, res, next) => {
   }
 }];
 
+async function isSaved(deliveryId, user) {
+  return Boolean(await redemptions.redemptionForDelivery(await deliveries.readableDelivery(deliveryId, user.id, { allowExpired: true }), user.id));
+}
+const gate = gateFor({ saved: false });
+const savedGate = gateFor({ saved: true });
+
 const sessionSchema = Joi.object({
   session_id: Joi.string().uuid().required(),
   session_nonce: Joi.string().max(200).required(),
   active_time_ms: Joi.number().integer().min(0).max(24 * 60 * 60 * 1000).allow(null),
 });
 
-router.get('/:deliveryId', gate, async (req, res) => {
+router.get('/:deliveryId', savedGate, async (req, res) => {
   try {
     const loaded = await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id, { allowExpired: true });
     const redemption = await redemptions.redemptionForDelivery(loaded, req.offerUser.id);
@@ -116,7 +127,7 @@ router.post('/:deliveryId/clip', gate, validate(Joi.object({ save_to_vault: Joi.
   }
 });
 
-router.get('/:deliveryId/qr', gate, async (req, res) => {
+router.get('/:deliveryId/qr', savedGate, async (req, res) => {
   try {
     res.set('Cache-Control', 'no-store');
     res.json(await redemptions.qrFor({ deliveryId: req.params.deliveryId, user: req.offerUser }));
@@ -125,7 +136,7 @@ router.get('/:deliveryId/qr', gate, async (req, res) => {
   }
 });
 
-router.post('/:deliveryId/release', gate, async (req, res) => {
+router.post('/:deliveryId/release', savedGate, async (req, res) => {
   try {
     res.json(await redemptions.releaseForResident({ deliveryId: req.params.deliveryId, user: req.offerUser }));
   } catch (err) {
@@ -133,7 +144,7 @@ router.post('/:deliveryId/release', gate, async (req, res) => {
   }
 });
 
-router.post('/:deliveryId/preview', gate, validate(Joi.object({
+router.post('/:deliveryId/preview', savedGate, validate(Joi.object({
   subtotal_cents: Joi.number().integer().min(1).max(99_999_999).required(),
   tax_cents: Joi.number().integer().min(0).max(99_999_999).default(0),
   // The service being booked with it, when it is a booking: the answer then carries `booking`.

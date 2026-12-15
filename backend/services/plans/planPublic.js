@@ -159,6 +159,7 @@ async function publicBusinessPlan(plan) {
     label_text: card.label_text,
     place: card.place ? { name: card.place.name, address: card.place.address } : null,
     price: card.price,
+    ...(card.price ? { guest_checkout: { available: require('./planGuestSpots').takesGuests(plan) && require('../guestCheckout').available() } } : {}),
   };
 }
 
