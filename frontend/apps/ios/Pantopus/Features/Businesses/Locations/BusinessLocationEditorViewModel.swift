@@ -334,7 +334,7 @@ final class BusinessLocationEditorViewModel {
 
     /// Today's and later ones; the server keeps the past.
     private static func ahead(_ days: [BusinessSpecialHourDTO]) -> [BusinessSpecialHourDTO] {
-        let today = OverrideFormatting.ymdKey(Date())
+        let today = BusinessHolidayRow.key(Date(), calendar: .current)
         return days.filter { $0.date >= today }.sorted { $0.date < $1.date }
     }
 }
