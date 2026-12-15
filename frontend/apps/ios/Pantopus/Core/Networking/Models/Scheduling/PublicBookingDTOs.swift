@@ -22,8 +22,11 @@ public struct PublicPageView: Decodable, Sendable, Hashable {
     public let ownerType: String?
     public let cancellationPolicy: JSONValue?
     public let confirmationMessage: String?
+    /// The business whose page it is; never a person's or a home's.
+    public var ownerId: String?
 
     enum CodingKeys: String, CodingKey {
+        case ownerId = "owner_id"
         case slug
         case title
         case tagline
@@ -119,6 +122,21 @@ public struct PublicSlotsResponse: Decodable, Sendable, Hashable {
     public let timezone: String?
     public let status: SchedulingStatus
     public let slots: [SlotDTO]
+    /// Who can do it, when a customer can choose; missing from an older server.
+    public let hosts: [BookingHostDTO]?
+}
+
+/// Someone who does a business's service, as a customer picks them. `id` is made for this service alone.
+public struct BookingHostDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    /// Their first name.
+    public let name: String
+    public let avatarUrl: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case avatarUrl = "avatar_url"
+    }
 }
 
 /// `GET /api/public/book/o/:token` → one-off link view.
@@ -126,11 +144,13 @@ public struct OneOffBookView: Decodable, Sendable, Hashable {
     public let eventType: PublicEventTypeView
     public let singleUse: Bool?
     public let slots: [SlotDTO]
+    public let hosts: [BookingHostDTO]?
 
     enum CodingKeys: String, CodingKey {
         case eventType
         case singleUse = "single_use"
         case slots
+        case hosts
     }
 }
 
@@ -149,9 +169,15 @@ public struct PublicBookingCreateRequest: Encodable, Sendable {
     public var address: String?
     /// Wave E: a clipped mail coupon to take off this booking's price; left out when there is none.
     public var offerRedemptionId: String?
+    /// Who the customer picked to do it; left out for anyone.
+    public var requestedHostId: String?
+    /// One session of a package they bought, in place of paying.
+    public var creditId: String?
 
     enum CodingKeys: String, CodingKey {
         case address
+        case requestedHostId = "requested_host_id"
+        case creditId = "credit_id"
         case offerRedemptionId = "offer_redemption_id"
         case startAt = "start_at"
         case durationMin = "duration_min"

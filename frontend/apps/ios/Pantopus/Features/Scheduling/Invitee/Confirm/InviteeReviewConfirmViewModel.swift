@@ -44,6 +44,11 @@ final class InviteeReviewConfirmViewModel {
     private(set) var eventType: PublicEventTypeView?
     private(set) var page: PublicPageView?
     private(set) var draft = InviteeBookingDraft()
+    /// Who the customer picked to do it; nil is anyone.
+    private(set) var host: BookingHostDTO?
+    /// The package of theirs that can pay for it (`InviteeReviewConfirmViewModel+Credits.swift`), and whether it does.
+    var credit: PackageCreditDTO?
+    var usesCredit = false
 
     // Transient (over .ready)
     var showSlotTakenSheet = false
@@ -95,7 +100,8 @@ final class InviteeReviewConfirmViewModel {
     /// Paid surfaces only appear with the flag on, for what is paid now. A business's service says what that is (its
     /// price can also be paid after the visit); a person's or a home's is the event's own price.
     var showsPaidSurfaces: Bool {
-        guard SchedulingFeatureFlags.paidEnabled else { return false }
+        // A session of a package pays for it: there is nothing to charge.
+        guard SchedulingFeatureFlags.paidEnabled, !usesCredit else { return false }
         return eventType?.payNowText != nil || (!isBusiness && (eventType?.priceCents ?? 0) > 0)
     }
 
@@ -172,7 +178,10 @@ final class InviteeReviewConfirmViewModel {
     var ctaLabel: String {
         if settles { return "Check again" }
         if asksAgain { return "Try again" }
-        guard showsPaidSurfaces else { return asksApproval ? "Send request" : "Confirm booking" }
+        guard showsPaidSurfaces else {
+            if asksApproval { return "Send request" }
+            return usesCredit ? "Book with 1 session" : "Confirm booking"
+        }
         return unpaidToken == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
     }
 
@@ -205,6 +214,8 @@ final class InviteeReviewConfirmViewModel {
     func load() async {
         guard !didLoad else { return }
         didLoad = true
+        host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
+        defer { Task { await readCredits() } }
         if let context = InviteeBookingDraftStore.shared.context(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart) {
             eventType = context.eventType
             page = context.page
@@ -270,8 +281,13 @@ final class InviteeReviewConfirmViewModel {
             answers: draft.answersJSON(event.questions ?? []),
             address: event.addressNeeded == true ? draft.address : nil
         )
-        // A local offer's coupon opened this booking (Wave E): it comes off the price at payment.
-        request.offerRedemptionId = BookingCoupon.shared.coupon(pageSlug: slug, eventTypeSlug: eventTypeSlug)?.redemptionId
+        request.requestedHostId = host?.id
+        if usesCredit {
+            request.creditId = credit?.id
+        } else {
+            // A local offer's coupon opened this booking (Wave E): it comes off the price at payment.
+            request.offerRedemptionId = BookingCoupon.shared.coupon(pageSlug: slug, eventTypeSlug: eventTypeSlug)?.redemptionId
+        }
         do {
             let response: PublicBookingCreateResponse = try await client.request(
                 SchedulingPublicEndpoints.createBooking(
@@ -297,6 +313,10 @@ final class InviteeReviewConfirmViewModel {
 
     private func handle(_ error: SchedulingError) {
         state = .ready
+        if usesCredit, let code = error.code, Self.creditRefusals.contains(code) {
+            creditRefused(error.userMessage)
+            return
+        }
         switch error {
         case let .slotConflict(_, message, alternatives):
             slotTakenAlternatives = alternatives

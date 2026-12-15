@@ -197,6 +197,17 @@ final class InviteeBookingDraftStore {
 
     private init() {}
 
+    /// Who the customer picked to do each service; none for anyone.
+    private var hosts: [String: BookingHostDTO] = [:]
+
+    func pick(_ host: BookingHostDTO?, slug: String, eventTypeSlug: String) {
+        hosts["\(slug)|\(eventTypeSlug)"] = host
+    }
+
+    func host(slug: String, eventTypeSlug: String) -> BookingHostDTO? {
+        hosts["\(slug)|\(eventTypeSlug)"]
+    }
+
     func keep(_ eventType: PublicEventTypeView, slug: String, eventTypeSlug: String) {
         oneOffs["\(slug)|\(eventTypeSlug)"] = eventType
     }
