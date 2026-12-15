@@ -185,6 +185,7 @@ async function bumpAssigneeRotation(eventTypeId, hostId) {
  * @param {string} [args.actorUserId]
  * @param {string} [args.requestedHostId]  (round-robin: a specific eligible host)
  * @param {{ userId: string, name: string }} [args.chosenHost]  who the customer chose (hostChoice): them, or nobody
+ * @param {Object} [args.guest]  paying without an account (guestCheckout.guestPayer's guest): the booking is theirs by its hash
  * @param {string} [args.creditId]  one session of the customer's package pays for it: nothing is charged
  * @returns {Promise<{ booking, manageToken, clientSecret }>}
  */
@@ -427,7 +428,7 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
@@ -443,10 +444,10 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   const endMs = startMs + duration * MIN_MS;
   const endIso = new Date(endMs).toISOString();
 
-  // Paid bookings require a signed-in invitee (a Stripe customer can't be created for an
-  // anonymous email). Reject up front — before any DB writes — so we never create a phantom row.
+  // A paid booking is paid for by an account, or by a guest who asked to pay as one (a business's only). Reject up
+  // front — before any DB writes — so we never create a phantom row.
   const priced = payments.isPriced(eventType) && !creditId;
-  if (priced && !invitee.user_id) {
+  if (priced && !invitee.user_id && !(guest && eventType.owner_type === 'business')) {
     throw new BookingError('Paid bookings require you to sign in first.', 403, 'PAYMENT_REQUIRES_SIGNIN');
   }
 
@@ -518,6 +519,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     invitee_name: invitee.name || null,
     invitee_email: invitee.email || null,
     invitee_phone: invitee.phone || null,
+    ...(priced && guest ? { guest_checkout_token_hash: guest.hash } : {}),
     invitee_timezone: invitee.timezone || null,
     start_at: startIso,
     end_at: endIso,
@@ -571,6 +573,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
           invitee_user_id: null,
           invitee_email: null,
           invitee_phone: null,
+          guest_checkout_token_hash: null,
         }))
       );
       if (sibErr) {
@@ -607,7 +610,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   if (priced) {
     let pay;
     try {
-      pay = await payments.createPaymentForBooking({ booking, eventType, coupon });
+      pay = await payments.createPaymentForBooking({ booking, eventType, coupon, guest });
     } catch (payErr) {
       await supabaseAdmin.from('Booking').delete().eq('id', booking.id);
       logger.error('[bookingService] payment setup threw; booking rolled back', { bookingId: booking.id, error: payErr.message });
@@ -709,6 +712,85 @@ async function bookOnce(args, user) {
   }
 }
 
+/**
+ * Books a service for a guest who pays for it, once per checkout: a second tap, or a try after a lost answer, carries the
+ * same request and so the same receipt token, and is answered with the booking it made. `receipt` is that token
+ * (guestCheckout.receiptToken); the manage link is worked out from it, so it can be answered again too.
+ */
+async function bookAsGuest(args, receipt) {
+  const { eventType, guest } = args;
+  const startMs = Date.parse(args.startIso);
+  const made = await guestBooked(eventType, args, receipt);
+  if (made) return made;
+  try {
+    const id = Number.isFinite(startMs) ? await freeBookingId(eventType, startMs, { id: `guest-${guest.ref}` }) : null;
+    const booked = await createBooking({ ...args, id });
+    return { ...booked, manageToken: await guestManageToken(booked.booking, receipt) };
+  } catch (err) {
+    const meanwhile = err.statusCode === 409 ? await guestBooked(eventType, args, receipt) : null;
+    if (!meanwhile) throw err;
+    return meanwhile;
+  }
+}
+
+/** The booking this guest's checkout already made, with the way to pay for it; null when there is none to answer with. */
+async function guestBooked(eventType, args, receipt) {
+  const read = async () => {
+    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('guest_checkout_token_hash', receipt.hash)
+      .eq('event_type_id', eventType.id).is('cohost_of_booking_id', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+    return data;
+  };
+  let booking = await read();
+  for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    booking = await read();
+  }
+  if (!booking) return null;
+  let clientSecret = null;
+  if (booking.status === 'pending') {
+    let pay;
+    try {
+      pay = await payingFor(booking);
+    } catch (err) {
+      if (err instanceof BookingError) throw err;
+      logger.warn('[bookingService] payment of a guest booking unchecked', { bookingId: booking.id, error: err.message });
+      throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+    }
+    ({ booking, clientSecret = null } = pay);
+    const otherHost = args.chosenHost && args.chosenHost.userId !== booking.host_user_id;
+    if (clientSecret && (otherHost || Date.now() >= bookingMoney.payUntilMs(booking))) {
+      await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
+      booking = await read();
+    } else if (clientSecret) booking = await withDetails(booking, eventType, args);
+  }
+  if (OPEN.includes(booking?.status)) return { booking, manageToken: await guestManageToken(booking, receipt), clientSecret, again: true };
+  // Let go without being paid for: this checkout may book again, and its token opens the new booking alone.
+  const payment = booking?.payment_id ? await supabaseAdmin.from('Payment').select('captured_at').eq('id', booking.payment_id).maybeSingle() : { data: null };
+  if (payment.error || payment.data?.captured_at) throw new BookingError('This booking was cancelled.', 409, 'BOOKING_CLOSED');
+  const { error } = booking ? await supabaseAdmin.from('Booking').update({ guest_checkout_token_hash: null }).eq('id', booking.id) : {};
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  return null;
+}
+
+/** A guest's manage link, worked out from their receipt token and the booking: asked again, it is the same one. */
+async function guestManageToken(booking, receipt) {
+  const token = crypto.createHmac('sha256', receipt.token).update(`pantopus:booking-manage:guest:v1:${booking.id}`).digest('hex');
+  const { error } = await supabaseAdmin.from('BookingToken')
+    .upsert(manageTokenRow(booking.id, hashToken(token), Date.parse(booking.start_at)), { onConflict: 'token_hash' });
+  if (error) throw error;
+  return token;
+}
+
+/** A new manage link for the email that tells a guest their paid booking is made; undefined for an account (My bookings). */
+async function emailManageToken(booking) {
+  if (booking.invitee_user_id || !booking.invitee_email) return undefined;
+  const { token, hash } = generateToken();
+  const { error } = await supabaseAdmin.from('BookingToken').insert(manageTokenRow(booking.id, hash, Date.parse(booking.start_at)));
+  if (error) logger.warn('[bookingService] guest emailed without a manage link', { bookingId: booking.id, error: error.message });
+  return error ? undefined : token;
+}
+
 /** The id a booking of this person's, of this service at this time, is made with: two at once can't both be. */
 async function freeBookingId(eventType, startMs, user) {
   const { uuidFrom } = require('../businessMoney/invoicePayments');
@@ -775,8 +857,9 @@ async function payingFor(booking) {
  * BookingErrors; anything else is a payment that couldn't be checked.
  * @returns {Promise<{ booking: Object, paid: boolean, clientSecret: string|null }>} paid: it was already, or the card is held
  */
-async function finishPaying(booking, user) {
-  if (!user || booking.invitee_user_id !== user.id) throw new BookingError('Sign in with the account you booked with to pay.', 403, 'NOT_YOUR_BOOKING');
+async function finishPaying(booking, user, guestToken = null) {
+  const theirs = user ? booking.invitee_user_id === user.id : require('../guestCheckout').opens('booking', booking, guestToken);
+  if (!theirs) throw new BookingError('Sign in with the account you booked with to pay.', 403, 'NOT_YOUR_BOOKING');
   const letGo = () => new BookingError("This time wasn't paid for, so it was let go. You can book again.", 409, 'BOOKING_CLOSED');
   if (['cancelled', 'declined'].includes(booking.status)) throw new BookingError('This booking was cancelled.', 409, 'BOOKING_CLOSED');
   if (booking.owner_type !== 'business' || !(booking.payment_id || isUnstarted(booking))) {
@@ -1152,7 +1235,7 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
   await syncCohostSiblings(booking.id, { status: 'confirmed' });
   await payments.settleCardFee(booking.payment_id);
   void recordBookingContact(updated); // paid now: the customer record counts it
-  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'confirmed' });
+  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'confirmed', manageToken: await emailManageToken(updated) });
   return { paid: true, booking: updated };
 }
 
@@ -1172,7 +1255,7 @@ async function settlePaidBooking(bookingId) {
   if (open && !needsApproval) return chargeAndConfirm(ctx);
   const held = await payments.isHeldOrPaid(booking.payment_id, { ask: open });
   if (open && held && await claimNotice(booking.id, 'request_notice')) {
-    await notify.notifyBookingEvent({ booking, eventType: ctx.eventType, page: ctx.page, kind: 'request' });
+    await notify.notifyBookingEvent({ booking, eventType: ctx.eventType, page: ctx.page, kind: 'request', manageToken: await emailManageToken(booking) });
   }
   return { paid: held, booking };
 }
@@ -1671,6 +1754,8 @@ module.exports = {
   isTheirs,
   confirmedEmailOf,
   bookOnce,
+  bookAsGuest,
+  guestBooked,
   alreadyBooked,
   finishPaying,
   guestMayCancel,

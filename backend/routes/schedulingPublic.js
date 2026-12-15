@@ -29,6 +29,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts } = require('../services/scheduling/hostChoice');
+const guestCheckout = require('../services/guestCheckout');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
@@ -125,7 +126,8 @@ function publicEventTypeView(et) {
     cancellation_window_min: et.cancellation_window_min,
     reschedule_cutoff_min: et.reschedule_cutoff_min,
     requires_approval: et.requires_approval,
-    ...(et.owner_type === 'business' && schedulingOn() ? payTerms(et) : {}),
+    ...(et.owner_type === 'business' && schedulingOn() ? { ...payTerms(et),
+      guest_checkout: { available: payments.isPriced(et) && guestCheckout.available() } } : {}),
   };
 }
 
@@ -200,7 +202,9 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
     .eq('visibility', 'public')
     .order('sort_order');
   res.json({
-    page: { ...publicPageView(page), cancellation_policy: pagePolicy(page) },
+    page: { ...publicPageView(page), cancellation_policy: pagePolicy(page),
+      // Whether its packages can be bought without an account.
+      ...(page.owner_type === 'business' ? { guest_checkout: { available: guestCheckout.available() } } : {}) },
     status: page.is_paused ? 'paused' : 'active',
     eventTypes: await publicEventTypeViews(eventTypes || []),
   });
@@ -264,7 +268,10 @@ const createSchema = Joi.object({
   start_at: Joi.string().isoDate().required(),
   duration_min: Joi.number().integer().min(5).max(1440),
   name: Joi.string().trim().min(1).max(200).required(),
-  email: Joi.string().email().max(320).required(),
+  email: Joi.string().email().max(320),
+  // Paying without an account: the receipt goes here. In place of `email`, or the same.
+  guest_email: Joi.string().email().max(320),
+  client_request_id: Joi.string().uuid(),
   phone: Joi.string().max(40).allow('', null),
   timezone: Joi.string().max(64).allow('', null),
   answers: Joi.object().unknown(true).default({}),
@@ -275,7 +282,26 @@ const createSchema = Joi.object({
   credit_id: Joi.string().uuid().allow(null),
   // Who they want to do it: an id from `hosts` (GET .../slots).
   requested_host_id: Joi.string().uuid().allow(null),
-});
+}).or('email', 'guest_email');
+
+/**
+ * Someone paying for this without an account: { guest, receipt }; null for everyone else, who books as before. Throws
+ * ({ statusCode, code, message }) what they are told when they can't. A session that can't be checked is never a guest.
+ */
+function guestOf(eventType, req) {
+  const { guest_email: email } = req.body;
+  if (!email || req.user || !payments.isPriced(eventType) || req.body.credit_id) return null;
+  if (req.authUnavailable) throw guestCheckout.fail(503, 'UNAVAILABLE', "We couldn't check your sign-in. Please try again in a moment.");
+  if (eventType.owner_type !== 'business') throw guestCheckout.fail(403, 'PAYMENT_REQUIRES_SIGNIN', 'Paid bookings require you to sign in first.');
+  if (req.body.email && normalizeEmail(req.body.email) !== normalizeEmail(email)) {
+    throw guestCheckout.fail(422, 'VALIDATION', 'Use one email address for this booking.');
+  }
+  const guest = guestCheckout.guestFrom({ ...req.body, guest_name: req.body.name });
+  const receipt = guestCheckout.receiptToken('booking', `${eventType.id}:${Date.parse(req.body.start_at)}`, guest.requestId);
+  return { guest: guestCheckout.guestPayer(guest, receipt).guest, receipt };
+}
+/** The email a booking is made with. */
+const emailOf = (req) => normalizeEmail(req.body.email || req.body.guest_email);
 
 /**
  * Whose booking it is. A free one belongs to the signed-in account only when the email typed is its own, as always. One
@@ -284,14 +310,18 @@ const createSchema = Joi.object({
 function inviteeUserIdFor(eventType, req) {
   if (!req.user?.id) return null;
   if (payments.isPriced(eventType) || req.body.credit_id) return req.user.id;
-  return normalizeEmail(req.user.email) === normalizeEmail(req.body.email) ? req.user.id : null;
+  return normalizeEmail(req.user.email) === emailOf(req) ? req.user.id : null;
 }
 
 /** What the answer says besides the booking: who was chosen (while they still do it), and what is left of the package used. */
-const extrasOf = (result, host) => ({
+const extrasOf = (result, host, guest = null) => ({
+  ...(guest ? { guest_receipt_token: guest.receipt.token } : {}),
   ...(host && result.booking.host_user_id === host.userId ? { host_name: host.name } : {}),
   ...(result.credit ? { credit: result.credit } : {}),
 });
+
+/** A guest's checkout counts towards their network's limit on guest payments; any other booking doesn't. */
+const guestStart = (req, res, next) => (req.body?.guest_email ? guestCheckout.guestStartLimiter(req, res, next) : next());
 
 /** The customer's address, or null when this isn't done at theirs; undefined when it was needed and the refusal is sent. */
 function addressOr422(eventType, req, res) {
@@ -321,7 +351,7 @@ function bookingDetails(eventType, req, inviteeUserId, host = null) {
     chosenHost: host,
     creditId: req.body.credit_id || null,
     durationMin: req.body.duration_min,
-    invitee: { user_id: inviteeUserId, name: req.body.name, email: normalizeEmail(req.body.email), phone: req.body.phone, timezone: req.body.timezone },
+    invitee: { user_id: inviteeUserId, name: req.body.name, email: emailOf(req), phone: req.body.phone, timezone: req.body.timezone },
     intakeAnswers: req.body.answers,
     offerRedemptionId: req.body.offer_redemption_id || null,
     address: customerAddress(eventType, req.body.address),
@@ -406,29 +436,32 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
-router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(createSchema), asyncHandler(async (req, res) => {
+router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validate(createSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
-  const inviteeEmail = normalizeEmail(req.body.email);
+  const inviteeEmail = emailOf(req);
   const inviteeUserId = inviteeUserIdFor(eventType, req);
   let host = null;
+  let guest = null;
   const answer = async (result) => res.status(result.again ? 200 : 201).json({
     booking: { id: result.booking.id, status: result.booking.status, start_at: result.booking.start_at, end_at: result.booking.end_at },
     ...await bookedWhere(result.booking, eventType),
     eventType: await publicEventType(eventType),
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
-    ...extrasOf(result, host),
+    ...extrasOf(result, host, guest),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
+    guest = guestOf(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
-      const made = await usedByThem(eventType, req, inviteeUserId, { wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
+      const made = guest ? await bookingService.guestBooked(eventType, { ...bookingDetails(eventType, req, null, host), eventType }, guest.receipt)
+        : await usedByThem(eventType, req, inviteeUserId, { wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
       if (made) return await answer(made);
       return res.status(404).json({ error: 'NOT_FOUND', message: takenWords({ code: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' }, eventType, inviteeUserId) });
     }
@@ -464,8 +497,9 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     }
   }
   let booked = false;
+  const book = (args) => (guest ? bookingService.bookAsGuest({ ...args, guest: guest.guest }, guest.receipt) : bookingService.bookOnce(args, req.user));
   try {
-    const result = await bookingService.bookOnce({
+    const result = await book({
       eventType,
       page: null,
       startIso: req.body.start_at,
@@ -478,7 +512,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       address,
       chosenHost: host,
       creditId: req.body.credit_id || null,
-    }, req.user);
+    });
     booked = !result.again;
     // They had this booking before they opened the link: it is still good for another.
     if (result.again && tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id);
@@ -493,20 +527,21 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   }
 }));
 
-router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(createSchema), asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validate(createSchema), asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
   const address = addressOr422(eventType, req, res);
   if (address === undefined) return undefined;
-  const inviteeEmail = normalizeEmail(req.body.email);
+  const inviteeEmail = emailOf(req);
   const inviteeUserId = inviteeUserIdFor(eventType, req);
 
   let host = null;
   try {
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
-    const result = await bookingService.bookOnce({
+    const guest = guestOf(eventType, req);
+    const args = {
       eventType,
       page,
       startIso: req.body.start_at,
@@ -525,7 +560,8 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       offerRedemptionId: req.body.offer_redemption_id || null,
       chosenHost: host,
       creditId: req.body.credit_id || null,
-    }, req.user);
+    };
+    const result = guest ? await bookingService.bookAsGuest({ ...args, guest: guest.guest }, guest.receipt) : await bookingService.bookOnce(args, req.user);
     res.status(result.again ? 200 : 201).json({
       booking: {
         id: result.booking.id,
@@ -540,7 +576,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
-      ...extrasOf(result, host),
+      ...extrasOf(result, host, guest),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
@@ -726,7 +762,10 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
     return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
   }
-  res.json({ booking, paid: true });
+  // A guest who sends their receipt token gets what saves it to an account, once their card is charged.
+  const guest = req.body?.guest_receipt_token ? await guestCheckout.rowForReceipt(req.body.guest_receipt_token, ['booking']) : null;
+  const claim = guest?.row.id === booking.id && guest.payment?.captured_at ? guestCheckout.claimTokenFor(guest) : {};
+  res.json({ booking, paid: true, ...claim });
 }));
 
 // "Finish paying": the way to pay for a booking left unpaid. A manage link alone can't: only the customer, signed in.
@@ -736,7 +775,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
   if (req.authUnavailable) return res.status(503).json(unchecked);
   try {
-    const { booking, paid, clientSecret } = await bookingService.finishPaying(ctx.booking, req.user);
+    const { booking, paid, clientSecret } = await bookingService.finishPaying(ctx.booking, req.user, req.body?.guest_receipt_token);
     return res.json({ booking: { id: booking.id, status: booking.status }, paid, clientSecret });
   } catch (err) {
     if (err.code === 'BOOKING_IN_PROGRESS') {
