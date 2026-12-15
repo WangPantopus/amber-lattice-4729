@@ -258,6 +258,8 @@ public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
     /// The team's own rows carry the type and exact-location switch instead.
     public let locationType: String?
     public let showExactLocation: Bool?
+    /// How far it travels from here, where the owner said.
+    public let serviceArea: BusinessServiceAreaDTO?
 
     private enum CodingKeys: String, CodingKey {
         case id, label
@@ -267,6 +269,7 @@ public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
         case isHomeBased = "is_home_based"
         case locationType = "location_type"
         case showExactLocation = "show_exact_location"
+        case serviceArea = "service_area"
     }
 
     /// A home-based business's location that the public sees only approximately (the API's rule:
