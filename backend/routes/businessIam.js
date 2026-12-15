@@ -12,6 +12,7 @@
  *   POST   /:businessId/members/:userId/role               — Update member role/preset
  *   POST   /:businessId/members/:userId/permissions        — Toggle specific permissions
  *   GET    /:businessId/members/:userId/permissions        — Get member's permissions
+ *   (both permissions routes also at /:businessId/seats/:seatId/permissions, for a screen that only knows the seat)
  *   DELETE /:businessId/members/:userId                    — Remove member
  *   POST   /:businessId/transfer-ownership                 — Hand the business to someone on its team
  *   GET    /:businessId/audit-log                          — View audit log
@@ -38,6 +39,8 @@ const membershipService = require('../services/businessMembershipService');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { isBlocked } = require('../services/blockService');
 const { ownershipTransferred } = require('../services/businessTeamNotices');
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A team change that could not be read or finished answers 503 with what didn't happen; trying again finishes it.
 function teamUnavailable(res, error) {
@@ -467,7 +470,34 @@ router.post('/:businessId/members/:userId/role', verifyToken, async (req, res) =
 // POST /:businessId/members/:userId/permissions — Toggle permissions
 // ============================================================
 
-router.post('/:businessId/members/:userId/permissions', verifyToken, async (req, res) => {
+/**
+ * The person holding a seat, for the two routes below (req.params.userId), so a screen that only knows the seat can use them.
+ * Their answers and activity lines name the seat (req.seatTarget), never the person.
+ */
+async function holderOfSeat(req, res, next) {
+  const { businessId, seatId } = req.params;
+  try {
+    const { hasAccess } = await checkBusinessPermission(businessId, req.user.id, 'team.view', { throwOnError: true });
+    if (!hasAccess) return res.status(403).json({ error: 'No permission to view team' });
+    if (!UUID.test(seatId)) return res.status(404).json({ error: 'Seat not found' });
+    const { data: seat, error } = await supabaseAdmin.from('BusinessSeat').select('id, invite_status')
+      .eq('id', seatId).eq('business_user_id', businessId).eq('is_active', true).maybeSingle();
+    if (error) throw authorizationUnavailable();
+    if (!seat) return res.status(404).json({ error: 'Seat not found' });
+    const { data: binding, error: bindingError } = await supabaseAdmin.from('SeatBinding').select('user_id').eq('seat_id', seatId).maybeSingle();
+    if (bindingError) throw authorizationUnavailable();
+    if (!binding) return res.status(409).json({ error: "They haven't accepted their invite yet.", code: 'INVITE_PENDING' });
+    req.params.userId = binding.user_id;
+    req.seatTarget = seatId;
+    return next();
+  } catch (err) {
+    logger.error('Seat permissions error', { error: err.message });
+    if (accessUnavailableResponse(res, err)) return undefined;
+    return res.status(500).json({ error: 'Failed to load this seat' });
+  }
+}
+
+const togglePermission = async (req, res) => {
   try {
     const { businessId, userId: targetUserId } = req.params;
     const actorId = req.user.id;
@@ -528,7 +558,7 @@ router.post('/:businessId/members/:userId/permissions', verifyToken, async (req,
       return teamUnavailable(res, "Couldn't update this permission right now. Please try again.");
     }
 
-    await writeAuditLog(businessId, actorId, 'toggle_permission', 'BusinessPermissionOverride', targetUserId, {
+    await writeAuditLog(businessId, actorId, 'toggle_permission', req.seatTarget ? 'BusinessSeat' : 'BusinessPermissionOverride', req.seatTarget || targetUserId, {
       permission,
       allowed,
     });
@@ -539,14 +569,16 @@ router.post('/:businessId/members/:userId/permissions', verifyToken, async (req,
     if (accessUnavailableResponse(res, err)) return;
     res.status(500).json({ error: 'Failed to update permission' });
   }
-});
+};
+router.post('/:businessId/members/:userId/permissions', verifyToken, togglePermission);
+router.post('/:businessId/seats/:seatId/permissions', verifyToken, holderOfSeat, togglePermission);
 
 
 // ============================================================
 // GET /:businessId/members/:userId/permissions — Get member's permissions
 // ============================================================
 
-router.get('/:businessId/members/:userId/permissions', verifyToken, async (req, res) => {
+const readPermissions = async (req, res) => {
   try {
     const { businessId, userId: targetUserId } = req.params;
     const actorId = req.user.id;
@@ -569,7 +601,9 @@ router.get('/:businessId/members/:userId/permissions', verifyToken, async (req, 
     if (accessUnavailableResponse(res, err)) return;
     res.status(500).json({ error: 'Failed to get permissions' });
   }
-});
+};
+router.get('/:businessId/members/:userId/permissions', verifyToken, readPermissions);
+router.get('/:businessId/seats/:seatId/permissions', verifyToken, holderOfSeat, readPermissions);
 
 
 // ============================================================
@@ -668,8 +702,6 @@ const TRANSFER_REFUSALS = {
   ALREADY_OWNER: [409, 'They already own this business.'],
   INVITE_PENDING: [409, "They haven't accepted their invite yet."],
 };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * { to_user_id } or { to_seat_id }. The new owner and the caller, who becomes an admin, change together in the database
  * (transfer_business_ownership). The answer names the seat, never who is behind it.
