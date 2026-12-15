@@ -264,9 +264,16 @@ public struct BusinessHolidayRow: Sendable, Hashable, Identifiable {
         return "\(clock(open)) – \(clock(close))"
     }
 
+    /// The server's dates are Gregorian, whatever calendar the phone is set to; only the time zone is the caller's.
+    private static func serverCalendar(_ calendar: Calendar) -> Calendar {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        return gregorian
+    }
+
     /// "2026-12-24" for a moment, in the calendar's time zone.
     static func key(_ date: Date, calendar: Calendar) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        let parts = serverCalendar(calendar).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
@@ -274,13 +281,13 @@ public struct BusinessHolidayRow: Sendable, Hashable, Identifiable {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         // Noon, so a change to or from summer time never moves the day.
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+        return serverCalendar(calendar).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
     }
 
     static func words(_ date: Date, _ format: String, calendar: Calendar) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
-        formatter.calendar = calendar
+        formatter.calendar = serverCalendar(calendar)
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = format
         return formatter.string(from: date)
