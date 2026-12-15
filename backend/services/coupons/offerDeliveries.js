@@ -14,6 +14,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { getAccessibleHomeIds } = require('../../utils/homeMailAccess');
 const { discountLabel } = require('./couponMath');
+const { IN_STORE_TYPES } = require('../mailCampaigns/constants');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FLAG = 'business_mail_campaigns';
@@ -53,6 +54,8 @@ function termsOf({ creative }) {
 /** 'order' | 'qr' | 'both': where the coupon can be used. A postcard or a note with no coupon answers null. */
 function redemptionModeOf({ creative }) {
   if (!creative?.offer) return null;
+  // What these take off depends on what is on the counter: in store only, one made before that rule included.
+  if (IN_STORE_TYPES.includes(creative.offer.discount_type)) return 'qr';
   const mode = String(creative.offer.redemption_mode || '').toLowerCase();
   if (mode === 'online') return 'order';
   if (mode === 'instore') return 'qr';
@@ -161,7 +164,9 @@ async function readableDelivery(deliveryId, userId, { allowExpired = false } = {
   }
   if (!LIVE_CAMPAIGN.has(campaign.status)) throw NOT_FOUND();
   // A piece stays 'scheduled' until someone opens it: it is delivered once its morning has come (as Mail.delivered_at).
-  if (['suppressed', 'dismissed'].includes(delivery.status) || delivery.dismissed_at) throw NOT_FOUND();
+  // A coupon somebody saved stays theirs when it leaves the shelf ("Stop offers"): it lives on in the Vault.
+  const saved = Boolean(delivery.clipped_at) && !['suppressed', 'dismissed'].includes(delivery.status);
+  if (!saved && (['suppressed', 'dismissed'].includes(delivery.status) || delivery.dismissed_at)) throw NOT_FOUND();
   if (Date.parse(delivery.deliver_at) > Date.now()) throw NOT_FOUND();
   if (!allowExpired && isExpired(delivery)) throw fail(410, 'OFFER_EXPIRED', 'This offer has expired.');
   return { ...loaded, homeId: delivery.home_id || null };
@@ -194,20 +199,25 @@ async function offerView(loaded, redemption = null, viewer = null) {
     distance_miles: facts.distance_miles,
     hours: facts.hours,
     creative: creativeOf(loaded),
-    redemption: redemption ? redemptionView(redemption) : null,
+    redemption: redemption ? redemptionView(redemption, viewer) : null,
   };
 }
 
-function redemptionView(row) {
+/**
+ * A coupon's state for someone in its household. What the order came to is for whoever used it alone (online, whoever
+ * paid: `paid_by`, offerRedemptions.redemptionForDelivery): the rest of the home sees that it was used, and what it took off.
+ */
+function redemptionView(row, viewer = null) {
   // A hold that ran out is no hold: the coupon is the resident's to use again.
   const held = row.status === 'reserved' && Date.parse(row.reserved_until) > Date.now();
+  const usedBy = row.payment_id ? row.paid_by : row.user_id;
   return {
     id: row.id,
     status: row.status === 'reserved' && !held ? 'clipped' : row.status === 'pending' ? 'clipped' : row.status,
     reserved_until: held ? row.reserved_until : null,
     redeemed_at: row.redeemed_at || null,
     discount_applied_cents: row.discount_applied_cents ?? null,
-    order_total_cents: row.order_total_cents ?? null,
+    order_total_cents: viewer?.id && viewer.id === usedBy ? row.order_total_cents ?? null : null,
     where: row.status === 'redeemed' ? (row.redemption_type === 'in_store_qr' ? 'in_store' : 'online') : null,
   };
 }

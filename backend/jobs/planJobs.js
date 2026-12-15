@@ -518,6 +518,7 @@ async function sendMorningAfterFollowUps(now = Date.now()) {
           plan,
           metadata: { opens: 'plan', role: 'guest' },
           idempotencyKey: `plan_after_followup:${plan.post_id}:${req.user_id}`,
+          orThrow: true, // not saved: the plan isn't marked below, and the next tick tells whoever is left
         });
         if (row) sent += 1;
       }
@@ -537,6 +538,7 @@ async function sendMorningAfterFollowUps(now = Date.now()) {
           plan,
           metadata: { opens: 'plan', role: 'host' },
           idempotencyKey: `plan_after_followup:${plan.post_id}:${plan.host_user_id}`,
+          orThrow: true,
         });
         if (row) sent += 1;
       }

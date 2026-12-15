@@ -53,10 +53,11 @@ async function forHomes(homeIds) {
   return out;
 }
 
-/** The businesses blocked for this Home, with their names, for the settings sheet's list. */
+/** The businesses blocked for this Home, with their names, for the settings sheet's list: never a person's account. */
 async function blockedBusinesses(ids) {
   if (!ids?.length) return [];
-  const { data, error } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url').in('id', ids);
+  const { data, error } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url')
+    .eq('account_type', 'business').in('id', ids);
   if (error) throw new Error(error.message);
   const byId = new Map((data || []).map((u) => [u.id, u]));
   return ids.map((id) => ({ id, name: byId.get(id)?.name || 'A business', username: byId.get(id)?.username || null,

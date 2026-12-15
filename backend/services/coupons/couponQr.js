@@ -7,7 +7,8 @@
  *           Signed with COUPON_QR_HMAC_SECRET and good for five minutes: the resident's screen asks for a new one
  *           while it stays open, so a screenshot is worth nothing a few minutes later. A burned coupon is refused
  *           whatever the QR says.
- *   Code    8 characters the cashier can type ("BO-7K9M-2P4X": the business's initials, then the code). Made from
+ *   Code    8 characters the cashier can type ("BO-7K9M-2P4X": the campaign's own prefix or the business's initials,
+ *           then the code). Made from
  *           the redemption id with the same secret, so it can be shown again; the database keeps only its hash,
  *           bound to the business (OfferRedemption.code_hash).
  *   Nonce   <random>.<signature>, bound to its read session, delivery and reader. The database keeps its hash.
@@ -77,20 +78,20 @@ function initials(name) {
   return letters.padEnd(2, 'X');
 }
 
-/** "BO-7K9M-2P4X", as the resident's screen shows it. */
-function manualCode(redemptionId, businessName) {
+/** "BO-7K9M-2P4X", as the resident's screen shows it. `prefix`: the 2 to 8 characters the business chose, if any. */
+function manualCode(redemptionId, businessName, prefix = null) {
   const body = manualCodeBody(redemptionId);
-  return `${initials(businessName)}-${body.slice(0, 4)}-${body.slice(4)}`;
+  return `${/^[A-Z0-9]{2,8}$/.test(prefix || '') ? prefix : initials(businessName)}-${body.slice(0, 4)}-${body.slice(4)}`;
 }
 
 /**
- * What a cashier typed, down to its 8 characters: spaces, dashes and case don't matter, and the two-letter prefix may
- * be left off. Null when it can't be a code.
+ * What a cashier typed, down to its last 8 characters: spaces, dashes and case don't matter, and the prefix may be left
+ * off. Null when it can't be a code.
  */
 function normalizeManualCode(input) {
   const raw = String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const body = raw.length === 10 ? raw.slice(2) : raw;
-  if (body.length !== 8 || [...body].some((ch) => !CODE_ALPHABET.includes(ch))) return null;
+  const body = raw.slice(-8);
+  if (raw.length > 16 || raw.length === 9 || body.length !== 8 || [...body].some((ch) => !CODE_ALPHABET.includes(ch))) return null;
   return body;
 }
 

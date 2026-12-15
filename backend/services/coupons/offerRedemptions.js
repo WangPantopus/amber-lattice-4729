@@ -55,7 +55,13 @@ async function redemptionForDelivery({ delivery, campaign }, userId) {
   query = delivery.home_id ? query.eq('home_id', delivery.home_id) : query.is('home_id', null).eq('user_id', userId);
   const { data, error } = await query.order('created_at').limit(1);
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
-  return data?.[0] || null;
+  const row = data?.[0] || null;
+  if (row?.status === 'redeemed' && row.payment_id) {
+    // Who paid with it, who may not be who clipped it. Unread, nobody is shown what the order came to.
+    const { data: payment } = await supabaseAdmin.from('Payment').select('payer_id').eq('id', row.payment_id).maybeSingle();
+    row.paid_by = payment?.payer_id || null;
+  }
+  return row;
 }
 
 /** True when the hold on a reserved coupon is still running. */
@@ -112,7 +118,7 @@ async function clip({ deliveryId, user, saveToVault = false }) {
     vaultMailId = await fileCoupon(loaded, user.id, redemption);
     if (vaultMailId) delivery.vault_mail_id = vaultMailId;
   }
-  return { offer: await deliveries.offerView(loaded, redemption, user), redemption: deliveries.redemptionView(redemption), vault_mail_id: vaultMailId };
+  return { offer: await deliveries.offerView(loaded, redemption, user), redemption: deliveries.redemptionView(redemption, user), vault_mail_id: vaultMailId };
 }
 
 /** "Dec 28, 2026": a date as the offer's own fine print says it, in the campaign's time zone. */
@@ -191,7 +197,7 @@ async function fileCoupon(loaded, userId, redemption) {
       ...(creative.discount_label ? [{ label: 'Offer', value: creative.discount_label }] : []),
       ...(creative.min_purchase_cents ? [{ label: 'Minimum purchase', value: money(creative.min_purchase_cents) }] : []),
       { label: 'Valid through', value: until },
-      { label: 'Code', value: qr.manualCode(redemption.id, business.name) },
+      { label: 'Code', value: qr.manualCode(redemption.id, business.name, loaded.creative.offer?.code_prefix) },
     ];
     const content = [
       title, ...(creative.subline ? [creative.subline] : []), '',
@@ -273,7 +279,7 @@ async function qrFor({ deliveryId, user }) {
   const business = deliveries.businessCard(loaded);
   return {
     ...qr.qrPayload(redemption.id),
-    manual_code: qr.manualCode(redemption.id, business.name),
+    manual_code: qr.manualCode(redemption.id, business.name, loaded.creative.offer?.code_prefix),
     redemption_id: redemption.id,
     single_use: true,
     business: { id: business.id, name: business.name },
@@ -583,7 +589,7 @@ async function releaseForResident({ deliveryId, user }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id, { allowExpired: true });
   let redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw COUPON_GONE();
-  if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption) };
+  if (!held(redemption)) return { released: false, redemption: deliveries.redemptionView(redemption, user) };
   const intentId = redemption.reserved_payment_intent_id;
   const { data: payment, error } = intentId
     ? await supabaseAdmin.from('Payment').select('id, payer_id, payment_status, metadata, booking_id').eq('stripe_payment_intent_id', intentId).maybeSingle()
@@ -604,7 +610,7 @@ async function releaseForResident({ deliveryId, user }) {
   }
   redemption = await readRedemption(redemption.id);
   if (held(redemption)) throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment is still being processed. Check back in a moment.');
-  return { released: true, redemption: deliveries.redemptionView(redemption) };
+  return { released: true, redemption: deliveries.redemptionView(redemption, user) };
 }
 
 /**
@@ -622,11 +628,11 @@ async function afterBurn({ redemption, loaded = null, where, payerId = null, at 
   // In store the customer is whoever clipped it; online, whoever paid.
   const customerId = payerId || redemption.user_id;
   if (!customerId || !redemption.merchant_id) return true;
-  const customer = await require('../businessCustomers').recordBusinessContact({
+  // One the record isn't kept for (a block either way) is done too: only a write that failed is tried again.
+  return require('../businessCustomers').recordBusinessContact({
     businessUserId: redemption.merchant_id, userId: customerId, feature: 'mail_coupon', wayIn: 'mail_coupon', basis: 'pantopus',
-    at: at || redemption.redeemed_at || null,
-  });
-  return Boolean(customer);
+    at: at || redemption.redeemed_at || null, orThrow: true,
+  }).then(() => true, () => false);
 }
 
 module.exports = {

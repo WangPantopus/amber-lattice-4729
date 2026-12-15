@@ -62,15 +62,22 @@ async function eventTypesOf(businessUserId, filter = null) {
   return data || [];
 }
 
+/** Answers made while something couldn't be read (by the object, so nothing more is sent to anyone). */
+const unread = new WeakSet();
+const asUnread = (target) => { unread.add(target); return target; };
+const wasUnread = (target) => Boolean(target) && unread.has(target);
+
 async function counterTarget(business) {
   let available = false;
+  let failed = false;
   try {
     const card = await payLinks().publicBusiness(business.id);
     available = await payLinks().counterOpen(business.id, card);
   } catch (err) {
     logger.warn('mailCampaigns.counter_state_unreadable', { error: err.message });
+    failed = true;
   }
-  return {
+  const target = {
     type: 'business_page', id: null,
     label: 'Counter checkout',
     detail: 'The customer types what they are paying and the coupon comes off.',
@@ -79,6 +86,7 @@ async function counterTarget(business) {
     username: business.username || null,
     booking: null,
   };
+  return failed ? asUnread(target) : target;
 }
 
 function bookingTarget(eventType) {
@@ -128,11 +136,12 @@ async function forTicket(business, target) {
     resolved = await resolve(business, target) || await counterTarget(business);
   } catch (err) {
     logger.warn('mailCampaigns.order_target_unreadable', { error: err.message });
-    return { kind: 'business_page', id: null, label: null, url: counterUrl(business.username), username: business.username || null,
-      available: false, price_cents: null, booking: null };
+    return asUnread({ kind: 'business_page', id: null, label: null, url: counterUrl(business.username), username: business.username || null,
+      available: false, price_cents: null, booking: null });
   }
-  return { kind: resolved.type, id: resolved.id, label: resolved.label, url: resolved.url, username: resolved.username,
+  const ticket = { kind: resolved.type, id: resolved.id, label: resolved.label, url: resolved.url, username: resolved.username,
     available: resolved.available, price_cents: resolved.price_cents, booking: resolved.booking };
+  return wasUnread(resolved) ? asUnread(ticket) : ticket;
 }
 
-module.exports = { TYPES, listTargets, resolve, forTicket };
+module.exports = { TYPES, listTargets, resolve, forTicket, wasUnread };

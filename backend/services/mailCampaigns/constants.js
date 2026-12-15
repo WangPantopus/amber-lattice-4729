@@ -24,6 +24,8 @@ const REACH_ROUND = 10;
 
 const RADIUS_MILES = [0.5, 1, 2, 3, 5];
 const METERS_PER_MILE = 1609.344;
+// A ring is drawn around the location's point on a grid this fine (about a quarter to a third of a mile).
+const CENTER_GRID_DEGREES = 0.005;
 const MAX_ZIPCODES = 5;
 
 const BUDGET_MIN_CENTS = 2500;
@@ -34,6 +36,8 @@ const AUDIENCE_MODES = ['radius', 'zipcodes', 'own_customers'];
 const AUDIENCE_SEGMENTS = ['all', 'new_movers_90d', 'non_customers', 'returning_customers'];
 const DISCOUNT_TYPES = ['percentage', 'fixed', 'free_item', 'bogo'];
 const REDEMPTION_MODES = ['both', 'online', 'instore'];
+// What these take off depends on what is on the counter, so they are used in store only.
+const IN_STORE_TYPES = ['free_item', 'bogo'];
 
 // A household gets at most this many offers a week unless it chose another number.
 const DEFAULT_MAX_OFFERS_PER_WEEK = 5;
@@ -67,7 +71,7 @@ const CAMPAIGN_PHOTO_HEIGHT = 900;
 
 module.exports = {
   FLAG, PRICE_PER_READ_CENTS, USPS_PER_HOME_CENTS, READ_RATE_LOW, READ_RATE_HIGH, REACH_FLOOR, REACH_ROUND,
-  RADIUS_MILES, METERS_PER_MILE, MAX_ZIPCODES, BUDGET_MIN_CENTS, BUDGET_MAX_CENTS, FORMATS, AUDIENCE_MODES,
+  RADIUS_MILES, METERS_PER_MILE, CENTER_GRID_DEGREES, IN_STORE_TYPES, MAX_ZIPCODES, BUDGET_MIN_CENTS, BUDGET_MAX_CENTS, FORMATS, AUDIENCE_MODES,
   AUDIENCE_SEGMENTS, DISCOUNT_TYPES, REDEMPTION_MODES, DEFAULT_MAX_OFFERS_PER_WEEK, BUSINESS_COOLDOWN_DAYS,
   WEEKLY_CAP_DAYS, NOTE_SENDS_PER_WINDOW, NOTE_WINDOW_DAYS, NOTE_MAX_RECIPIENTS, CHUNK_SIZE, PLAN_AHEAD_HOURS,
   QUEUE_PLAN, QUEUE_CHUNK, SHELF_STATUSES, UNOPENED_STATUSES, SHELF_MAX_ITEMS, CAMPAIGN_MEDIA_FOLDER,

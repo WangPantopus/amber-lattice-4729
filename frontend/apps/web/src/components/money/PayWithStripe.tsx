@@ -7,7 +7,7 @@ import StripeProvider from '@/components/payments/StripeProvider';
 import { apiError } from './money';
 
 // The server's last word on a payment: what it was for is gone, and nothing was taken. There is nothing to check again.
-const OVER = new Set(['INVOICE_VOID', 'PAYMENT_REFUSED']);
+const OVER = new Set(['INVOICE_VOID', 'PAYMENT_REFUSED', 'COUPON_NO_LONGER_AVAILABLE']);
 
 interface FormProps<T> {
   sheet: businessMoney.PaymentSheet;

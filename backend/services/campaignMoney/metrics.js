@@ -79,8 +79,13 @@ async function rollupCampaign(campaignId) {
 
 /** The 60-second job: every campaign marked dirty (funded campaigns and free customer notes alike). */
 async function rollupDirty() {
-  const rows = must(await supabaseAdmin.from('AdCampaign').select('id').eq('metrics_dirty', true)
-    .neq('status', 'draft').limit(200), 'rollup.dirty') || [];
+  const dirty = must(await supabaseAdmin.from('AdCampaign').select('id').eq('metrics_dirty', true)
+    .or(shared.OURS).limit(200), 'rollup.dirty') || [];
+  // One whose morning has come since it was got ready was counted before anything had arrived.
+  const arrived = must(await supabaseAdmin.from('AdCampaign').select('id').eq('delivered_count', 0).eq('metrics_dirty', false)
+    .not('dispatch_completed_at', 'is', null).lte('starts_at', new Date().toISOString())
+    .gte('starts_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).or(shared.OURS).limit(200), 'rollup.arrived') || [];
+  const rows = [...dirty, ...arrived];
   let failed = 0;
   for (const row of rows) {
     try { await rollupCampaign(row.id); } catch (err) {
@@ -164,7 +169,9 @@ async function budgetOf(campaign) {
  */
 async function metricsFor(campaign) {
   const budget = campaign.funded_at ? await budgetOf(campaign) : null;
-  const delivered = cell(campaign.delivered_count);
+  // A customer note says how many it was sent to, before their own opt-outs (mailCampaigns/campaigns.js).
+  const note = campaign.audience_mode === 'own_customers';
+  const delivered = cell(note ? campaign.creative_payload?.sent_to : campaign.delivered_count);
   const opened = cell(campaign.viewed_count);
   const read = cell(campaign.verified_read_count);
   const clipped = cell(campaign.clipped_count);
@@ -195,7 +202,7 @@ async function metricsFor(campaign) {
     },
     k_anonymity_min: K_ANON_MIN,
     funnel: [
-      step('delivered', 'Delivered', delivered),
+      step('delivered', note ? 'Sent to up to' : 'Delivered', delivered),
       step('opened', 'Opened', opened),
       step('verified_read', 'Read 8 seconds or more', read),
       step('clipped', 'Clipped', clipped),

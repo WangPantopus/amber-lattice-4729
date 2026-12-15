@@ -306,7 +306,7 @@ async function notify(opts) {
   return notifyOne(opts);
 }
 
-async function notifyOne({ userId, type, title, body, link, plan, metadata = {}, recipientIsIn = false, holdUntil = null, idempotencyKey = null }) {
+async function notifyOne({ userId, type, title, body, link, plan, metadata = {}, recipientIsIn = false, holdUntil = null, idempotencyKey = null, orThrow = false }) {
   try {
     const category = CATEGORY_BY_TYPE[type] || null;
     const fullMetadata = {
@@ -327,7 +327,7 @@ async function notifyOne({ userId, type, title, body, link, plan, metadata = {},
       metadata: fullMetadata,
     };
     const row = idempotencyKey
-      ? await notificationService.createNotification({ ...notice, idempotencyKey, sendPush: false })
+      ? await notificationService.createNotification({ ...notice, idempotencyKey, sendPush: false, ...(orThrow ? { orThrow } : {}) })
       : (await notificationService.createBulkNotifications([notice], { sendPush: false }))?.[0];
     if (!row) return null;
 
@@ -352,6 +352,7 @@ async function notifyOne({ userId, type, title, body, link, plan, metadata = {},
     return row;
   } catch (err) {
     logger.warn('plans.notify.failed', { type, userId, error: err.message });
+    if (orThrow) throw err;
     return null;
   }
 }

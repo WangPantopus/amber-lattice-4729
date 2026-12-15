@@ -84,7 +84,8 @@ function audienceWhere(target, p) {
  *                     business's own categories fold into none of them
  *   weekly_cap        the household already has its week's offers (rolling 7 days before this delivery)
  *   cooldown          this business reached the home in the last 14 days
- *   personal_off      every proven resident turned ads off or blocked this business for themselves
+ *   personal_off      every proven resident turned ads off, stopped this business for themselves, or is blocked with it
+ *                     (a block either way)
  * @param {object} ctx  { business_user_id, categories (the business's own, free text), campaign_id, cap_window_start,
  *                        cooldown_window_start }
  */

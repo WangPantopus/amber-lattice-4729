@@ -541,8 +541,24 @@ async function checkCouponCapture(invoice) {
   const kept = await coupons().reserve({ redemptionId: couponOf(payment), paymentIntentId: payment.stripe_payment_intent_id });
   if (kept.ok) return;
   if (kept.error === 'unavailable') throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check your coupon. Please try again.");
-  throw Object.assign(fail(409, 'COUPON_NO_LONGER_AVAILABLE', "Your coupon was used on another purchase, so this payment wasn't taken. Start again without it."),
-    { captureRefused: true });
+  throw couponGone();
+}
+
+const couponGone = () => Object.assign(fail(409, 'COUPON_NO_LONGER_AVAILABLE', "Your coupon was used on another purchase, so this payment wasn't taken. Start again without it."),
+  { captureRefused: true });
+
+/**
+ * Whether a payment was let go because its coupon went to another purchase, for whoever asks after it was refused (the
+ * webhook often gets there before the payer's app). Null when it wasn't, or it can't be read.
+ */
+async function letGoForCoupon(paymentId) {
+  const payment = await readPayment(paymentId).catch(() => null);
+  if (payment?.payment_status !== PAYMENT_STATES.CANCELED || !couponOf(payment)) return null;
+  const coupon = await coupons().readRedemption(couponOf(payment)).catch(() => null);
+  if (!coupon) return null;
+  const elsewhere = (coupon.status === 'redeemed' && coupon.payment_id !== paymentId)
+    || (coupons().held(coupon) && coupon.reserved_payment_intent_id !== payment.stripe_payment_intent_id);
+  return elsewhere ? couponGone() : null;
 }
 
 /**
@@ -641,8 +657,8 @@ async function refundVoided(paymentId) {
 /**
  * The payment went through: the invoice is paid, once. Answers { outcome, invoice }: 'paid', 'not_paid' (Stripe says
  * not yet; paymentStatus says where it is), 'void' (the business voided it: the hold is let go, or a capture refunded),
- * 'stale' (not this invoice's payment any more), 'refused' (a person's totals would be passed: the hold is let go and
- * `error` says why) or 'gone'. Safe to call from anywhere, at once, any number of times.
+ * 'stale' (not this invoice's payment any more), 'refused' (a person's totals would be passed, or its coupon went to
+ * another purchase: the hold is let go and `error` says why) or 'gone'. Safe to call from anywhere, at once, any number of times.
  */
 async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}) {
   const invoice = await readInvoice(invoiceId);
@@ -672,7 +688,10 @@ async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}
     await undoPayment(pid, 'refused');
     return { outcome: 'refused', invoice, error: err };
   }
-  if (!PAID_STATES.has(status)) return { outcome: 'not_paid', invoice, paymentStatus: status };
+  if (!PAID_STATES.has(status)) {
+    const gone = await letGoForCoupon(pid);
+    return gone ? { outcome: 'refused', invoice, error: gone } : { outcome: 'not_paid', invoice, paymentStatus: status };
+  }
   return markPaid(invoice, pid, source);
 }
 

@@ -177,7 +177,14 @@ export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here:
     return (
       <div className="bm-card">
         <Back onBack={onBack} />
-        <p className="bm-empty-title">This listing isn’t here any more.</p>
+        {card.isError && (card.error as { statusCode?: number } | null)?.statusCode !== 404 ? (
+          <>
+            <p className="bm-empty-title" role="alert">This listing didn’t load.</p>
+            <button type="button" className="bm-claim-quiet" onClick={() => void card.refetch()}>Try again</button>
+          </>
+        ) : (
+          <p className="bm-empty-title">This listing isn’t here any more.</p>
+        )}
       </div>
     );
 
@@ -427,7 +434,8 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const rest = [
     !team && { label: 'Message', onClick: onMessage, wide: !primary, track: tap('cta_message') },
     !!phone && { label: 'Call', href: `tel:${phone}`, track: tap('cta_call') },
-    { label: 'Route', href: routeHref(marker.latitude, marker.longitude), external: true, track: tap('cta_directions') },
+    // A home-based business that keeps its address private: its point is only near it, so there is no route to it.
+    !marker.is_home_based && !location?.is_home_based && { label: 'Route', href: routeHref(marker.latitude, marker.longitude), external: true, track: tap('cta_directions') },
   ].filter(Boolean);
   const followBesideName = !!followButton && !!primary && rest.length + 2 > 4;
   const buttons = [primary && { ...primary, wide: true }, ...rest, !followBesideName && followButton];

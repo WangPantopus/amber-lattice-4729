@@ -25,6 +25,8 @@ const deliveries = require('./offerDeliveries');
 const { fail } = deliveries;
 const HEARTBEAT_MIN_AGE_MS = 4000;
 const VERIFIED_READ_MS = 8000;
+// The most offers one person can read one after another in a minute: 60 seconds at 8 seconds each.
+const OPENS_A_MINUTE = 7;
 // A session nobody closed is over after this long: a close that late verifies nothing.
 const SESSION_MAX_MS = 30 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -158,7 +160,8 @@ async function heartbeat({ deliveryId, sessionId, nonce, userId }) {
 /**
  * The read's risk, 0 to 100, from what the server saw (spec section 5; a proven address is already required to open
  * the delivery at all):
- *   rapid_opens         more than 3 offer reads opened by this reader in the last 60 seconds            +45
+ *   rapid_opens         more offer reads opened by this reader in the last 60 seconds than one person can
+ *                       read one after another (OPENS_A_MINUTE)                                         +45
  *   regular_dwell       this read and the reader's last 4 all lasted the same, within 150 ms             +35
  *   shared_device       the same device or network opened offers for 3 or more other homes in a day     +50
  *   no_interaction      the reader's last 15 verified reads led to no clip, redemption or dismissal      +20
@@ -199,7 +202,7 @@ async function riskFor({ session, delivery, userId, serverElapsedMs, clientActiv
       .not('verified_read_at', 'is', null).order('verified_read_at', { ascending: false }).limit(15),
   ]);
 
-  if (rapid.error) unread.push('rapid_opens'); else if ((rapid.count || 0) > 3) add('rapid_opens', 45);
+  if (rapid.error) unread.push('rapid_opens'); else if ((rapid.count || 0) > OPENS_A_MINUTE) add('rapid_opens', 45);
 
   if (recent.error) unread.push('regular_dwell');
   else {
@@ -291,4 +294,4 @@ function closeResult(row) {
   };
 }
 
-module.exports = { start, heartbeat, close, earnEligible, markDirty, HEARTBEAT_MIN_AGE_MS, VERIFIED_READ_MS };
+module.exports = { start, heartbeat, close, earnEligible, markDirty, HEARTBEAT_MIN_AGE_MS, VERIFIED_READ_MS, OPENS_A_MINUTE };

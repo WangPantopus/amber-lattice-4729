@@ -162,6 +162,10 @@ router.post('/:token/confirm', verifyToken, financialWriteLimiter, async (req, r
       result = await invoicePayments.finalize(invoice.id, { source: 'confirm' });
     }
     if (result.outcome === 'void') return res.status(410).json({ error: 'This payment request was cancelled by the business.', code: 'void' });
+    // Nothing was taken (its coupon went to another purchase): said as it is, not "not yet".
+    if (result.outcome === 'refused') {
+      return res.status(result.error?.statusCode || 409).json({ error: result.error?.message || "This payment can't go through right now.", code: result.error?.code || 'PAYMENT_REFUSED' });
+    }
     if (result.outcome !== 'paid') return res.status(409).json({ error: "This payment hasn't gone through yet.", code: 'PAYMENT_NOT_COMPLETE' });
     res.json({ paid_screen: await payLinks.paidScreen(result.invoice) });
   } catch (err) {

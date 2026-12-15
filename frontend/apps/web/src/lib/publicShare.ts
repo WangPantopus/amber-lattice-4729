@@ -554,6 +554,11 @@ export function buildShareMetadata(opts: {
    * new to Pantopus (an invitation) sends them through its own app buttons, which carry the link.
    */
   smartBanner?: boolean;
+  /**
+   * The page's own address when `path` carries what the preview needs to be read again (a plan's way in): phones share
+   * the canonical address, and one person's invitation is theirs alone.
+   */
+  canonicalPath?: string;
 }): Metadata {
   const url = `${CANONICAL_SITE_URL}${opts.path}`;
   const imageList =
@@ -573,7 +578,7 @@ export function buildShareMetadata(opts: {
     title: `${opts.title} | ${APP_NAME}`,
     description: opts.description,
     alternates: {
-      canonical: opts.path,
+      canonical: opts.canonicalPath ?? opts.path,
     },
     openGraph: {
       title: opts.title,

@@ -23,6 +23,8 @@ const targetKey = (t: { type: string; id?: string | null }) => `${t.type}:${t.id
 
 const RADII: mailCampaigns.CampaignRadiusMiles[] = [0.5, 1, 2, 3, 5];
 const RADIUS_WORDS: Record<number, string> = { 0.5: 'walkable', 1: 'around the corner', 2: 'the neighborhood', 3: 'this side of town', 5: 'town-wide' };
+/** What these take off depends on what is on the counter, so the server takes them in store only. */
+const IN_STORE_TYPES = new Set<Form['discountType']>(['free_item', 'bogo']);
 const BUDGET_PRESETS = [5000, 10000, 20000];
 const STEPS = ['Format', 'Offer', 'Audience', 'Budget & delivery'] as const;
 const NOTE_STEPS = ['Format', 'Your note', 'Who gets it', 'Delivery'] as const;
@@ -104,7 +106,8 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
     amount: offer?.discount_type === 'fixed' && offer.discount_value ? dollars(offer.discount_value) : base.amount,
     itemLabel: offer?.item_label || '',
     minPurchase: offer?.min_purchase_cents ? dollars(offer.min_purchase_cents) : '',
-    mode: offer?.redemption_mode ?? base.mode,
+    // One saved before free items and two for ones were in store only opens as the server keeps it now.
+    mode: offer && IN_STORE_TYPES.has(offer.discount_type) ? 'instore' : offer?.redemption_mode ?? base.mode,
     codePrefix: offer ? offer.code_prefix || '' : base.codePrefix,
     headline: c.creative.headline || '',
     subline: c.creative.subline || '',
@@ -397,7 +400,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
     try {
       const answer = await mailCampaigns.sendCustomerNote(businessId, campaign.id);
       setSaved(answer.campaign);
-      setDone({ kind: 'sent', text: `Your note goes to ${answer.recipients} ${answer.recipients === 1 ? 'person' : 'people'} with the 7:00 a.m. mail${morningText(answer.campaign.deliver_at, '') ? ` on ${morningText(answer.campaign.deliver_at, '')}` : ''}. ${answer.sends_left} free ${answer.sends_left === 1 ? 'note' : 'notes'} left this month.` });
+      setDone({ kind: 'sent', text: `Your note goes to up to ${answer.recipients} ${answer.recipients === 1 ? 'person' : 'people'} with the 7:00 a.m. mail${morningText(answer.campaign.deliver_at, '') ? ` on ${morningText(answer.campaign.deliver_at, '')}` : ''}. ${answer.sends_left} free ${answer.sends_left === 1 ? 'note' : 'notes'} left this month.` });
     } catch (e) {
       setError(apiError(e).message);
     } finally {
@@ -499,7 +502,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               {FORMATS.map((f) => {
                 const on = form.format === f.key;
                 return (
-                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; set('format', f.key); setSaved(null); savedRef.current = null; lastSent.current = ''; setReach(null); }}
+                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; set('format', f.key); setReach(null); }}
                     disabled={Boolean(saved) && saved?.format !== f.key && Boolean(draft)}
                     className={`rounded-xl border p-3 text-left transition disabled:opacity-40 ${on ? 'border-2 border-violet-600 bg-violet-50/60 dark:bg-violet-950/25' : 'border-app-border bg-app-surface hover:bg-app-hover'}`}>
                     <span className="flex items-center justify-between gap-2">
@@ -522,7 +525,11 @@ export default function CampaignComposer({ businessId, business, verified, locat
                     <span className={label}>Discount</span>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Discount">
                       {([['percentage', '% off'], ['fixed', '$ off'], ['free_item', 'Free item'], ['bogo', 'Two for one']] as const).map(([key, text]) => (
-                        <button key={key} type="button" role="radio" aria-checked={form.discountType === key} onClick={() => set('discountType', key)}
+                        <button key={key} type="button" role="radio" aria-checked={form.discountType === key}
+                          onClick={() => {
+                            setForm((f) => ({ ...f, discountType: key, mode: IN_STORE_TYPES.has(key) ? 'instore' : IN_STORE_TYPES.has(f.discountType) ? 'both' : f.mode }));
+                            setError('');
+                          }}
                           className={`min-h-[40px] rounded-lg border px-2 text-sm font-semibold ${form.discountType === key ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
                           {text}
                         </button>
@@ -593,11 +600,12 @@ export default function CampaignComposer({ businessId, business, verified, locat
               {form.format === 'coupon' ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block"><span className={label}>Where it can be used</span>
-                    <select value={form.mode} onChange={(e) => set('mode', e.target.value as Mode)} className={field}>
+                    <select value={form.mode} disabled={IN_STORE_TYPES.has(form.discountType)} onChange={(e) => set('mode', e.target.value as Mode)} className={field}>
                       <option value="both">Order on Pantopus and in store (recommended)</option>
                       <option value="online">Order on Pantopus only</option>
                       <option value="instore">In store only (staff scan a QR)</option>
                     </select>
+                    {IN_STORE_TYPES.has(form.discountType) ? <span className="mt-1 block text-[11px] text-app-text-secondary">A free item or a two for one is used in store.</span> : null}
                   </label>
                   <label className="block"><span className={label}>Code starts with <span className="font-normal">(optional)</span></span>
                     <input value={form.codePrefix} maxLength={8} onChange={(e) => set('codePrefix', e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase())} className={`${field} font-mono`} placeholder="BO" />
@@ -709,7 +717,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 <p className="rounded-xl border border-app-border bg-app-surface-sunken p-3 text-sm text-app-text-secondary">Add a location with a street address to send to the homes around it.</p>
               )}
 
-              {neighborhood && !neighborhood.below_floor ? (
+              {/* Kept once a smaller audience is chosen, so it can be undone when the area has too few of them. */}
+              {(neighborhood && !neighborhood.below_floor) || form.segment !== 'all' ? (
                 <label className="block"><span className={label}>Who in the area</span>
                   <select value={form.segment} onChange={(e) => set('segment', e.target.value as Segment)} className={field}>
                     {SEGMENTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}

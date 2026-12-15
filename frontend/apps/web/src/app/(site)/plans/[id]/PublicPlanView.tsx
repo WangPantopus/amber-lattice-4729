@@ -670,13 +670,21 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
     plan.removed || (plan.private && (plan.state === 'ended' || plan.state === 'cancelled'))
       ? undefined
       : planOgImageUrl(id);
+  // The address a preview is kept under (og:url) is read again by some apps: it keeps the link's own way in, or a
+  // private plan's link would preview as "A private plan".
+  const wayIn = open ? `?open=${encodeURIComponent(open)}` : token ? `?invite=${encodeURIComponent(token)}` : '';
+  const planPath = at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id);
+  const sharePath = `${planPath}${wayIn}`;
+  // The open link is for everyone; one person's invitation never goes along when they share the page.
+  const canonicalPath = open ? sharePath : planPath;
   if (isPrivateOnly(plan)) {
     return {
       ...base,
       ...buildShareMetadata({
         title: 'A private plan',
         description: 'Only the people invited can see this plan.',
-        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        path: sharePath,
+        canonicalPath,
         image: ogImage,
         smartBanner: false,
       }),
@@ -690,7 +698,8 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
       ...buildShareMetadata({
         title: plan.title,
         description: desc || 'Tap to RSVP — no app needed.',
-        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        path: sharePath,
+        canonicalPath,
         image: ogImage,
         smartBanner: false,
       }),
@@ -707,7 +716,8 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
       ...buildShareMetadata({
         title: `${invitedBy}A playdate ${nearPhrase(plan)}`,
         description: 'Open it in Pantopus with a verified address to see the details and ask to join.',
-        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        path: sharePath,
+        canonicalPath,
         image: ogImage,
         appArgument: buildPlanAppUrl(id),
         smartBanner,
@@ -733,7 +743,8 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
     ...buildShareMetadata({
       title: `${invitedBy}${plan.title || labelOf(plan)}`,
       description: summarizeText(`${description}. ${plan.about || ''}`, 160, description),
-      path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+      path: sharePath,
+      canonicalPath,
       image: ogImage,
       appArgument: buildPlanAppUrl(id),
       smartBanner,

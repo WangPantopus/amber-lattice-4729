@@ -771,6 +771,8 @@ function buildCard(plan, viewer, ctx) {
       cannot_ask_reason: eligibility.cannot_ask_reason,
       auto_rule: autoRule,
       feedback_given: Boolean(myRequest?.feedback),
+      // Their own answer, so what follows it is the same when they come back.
+      ...(myRequest?.feedback ? { feedback: myRequest.feedback } : {}),
     },
     my_request: myRequestView(plan, myRequest, { waitlistPosition, guestOn }),
     // The viewer's invitation (planInvites.js), or null: the app says "Sam invited you" and offers I'm in.

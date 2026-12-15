@@ -36,11 +36,18 @@ function bubblePrecision(zoom) {
   return 5;
 }
 
-/** A zoom for a view when the app sends none: the zoom at which the view's width fills about 1,024 pixels. */
+// How far past its view's own zoom an app may ask: a screen or a zoom scale this far from 1,024 pixels.
+const ZOOM_SLACK = 2.5;
+
+/**
+ * The zoom of a view: the app's own, but never closer in than the view's size allows (a wide view at a street's zoom
+ * would read every listing in it); when the app sends none, the zoom at which the view fills about 1,024 pixels.
+ */
 function zoomOf(view, given) {
+  const widest = Math.max(view.east - view.west, view.north - view.south);
+  const own = Math.max(0, Math.min(22, Math.log2((360 * 1024) / (256 * widest))));
   const z = Number(given);
-  if (Number.isFinite(z) && z >= 0 && z <= 24) return z;
-  return Math.max(0, Math.min(22, Math.log2((360 * 1024) / (256 * (view.east - view.west)))));
+  return Number.isFinite(z) && z >= 0 && z <= 24 ? Math.min(z, own + ZOOM_SLACK) : own;
 }
 
 /** How sure and how full a listing is: confidence, then hours, a website and a phone. */
@@ -129,7 +136,7 @@ async function listingsFrom(map, { view, zoom, groups = null, openNow = false, o
   const ex = given || await exclusions.current();
   const openNowOf = (row) => openState(hoursOf(row), row.lat, row.lng, now);
 
-  const rough = z >= PINS_ZOOM ? catalog.roughCount(handle, view) : Infinity;
+  const rough = z >= PINS_ZOOM ? catalog.roughCount(handle, view, PIN_ROUGH_MOST) : Infinity;
   if (z >= PINS_ZOOM && rough <= PIN_ROUGH_MOST) {
     const { rows, more } = await catalog.rowsInViewAsync(handle, view, { groups, most: READ_MOST, withHours: openNow });
     if (!more) {
@@ -178,7 +185,7 @@ async function listingsFrom(map, { view, zoom, groups = null, openNow = false, o
     return list.filter((c) => c.count > 0);
   };
   const countable = () => z >= COUNT_ZOOM
-    && (rough !== Infinity ? rough : catalog.roughCount(handle, view)) <= COUNT_ROUGH_MOST;
+    && (rough !== Infinity ? rough : catalog.roughCount(handle, view, COUNT_ROUGH_MOST)) <= COUNT_ROUGH_MOST;
   if (openNow) {
     // Open now can't come from stored counts: worked out row by row, within the budget, yielding between slices.
     cells = countable() ? await catalog.countsByRowsAsync(handle, view, precision, {

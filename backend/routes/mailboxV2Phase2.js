@@ -1462,7 +1462,7 @@ router.post('/coupon/order', async (req, res, next) => {
     res.json({
       offer_redemption_id: redemption.id,
       delivery_id: loaded.delivery.id,
-      redemption: deliveries.redemptionView(redemption),
+      redemption: deliveries.redemptionView(redemption, req.user),
       held: coupons.held(redemption),
       business,
       discount_label: creative.discount_label,

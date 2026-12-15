@@ -37,6 +37,9 @@ const PAPER_COST_PER_HOME_CENTS = 85;
 /** Statuses in which a campaign holds money that is not settled yet. */
 const HOLDING = ['funded', 'scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted', 'settling'];
 
+/** The campaigns made here: paid for, or a free note (an older AdCampaign row is neither). */
+const OURS = 'funded_at.not.is.null,audience_mode.eq.own_customers';
+
 let stripeClient = null;
 function stripe() {
   if (!stripeClient) stripeClient = getStripeClient();
@@ -76,12 +79,15 @@ async function loadCampaign(campaignId) {
 
 /**
  * Moves a campaign from one of `from` to `to` (plus `fields`), and answers the new row, or null when the campaign
- * was no longer in one of those statuses (someone else moved it first).
+ * was no longer in one of those statuses (someone else moved it first). `match`: columns that must still hold these
+ * values too.
  */
-async function moveCampaign(campaignId, from, to, fields = {}) {
-  const rows = must(await supabaseAdmin.from('AdCampaign')
+async function moveCampaign(campaignId, from, to, fields = {}, match = {}) {
+  let move = supabaseAdmin.from('AdCampaign')
     .update({ ...fields, status: to, metrics_dirty: true, updated_at: new Date().toISOString() })
-    .eq('id', campaignId).in('status', Array.isArray(from) ? from : [from]).select('*'), `campaign.move.${to}`);
+    .eq('id', campaignId).in('status', Array.isArray(from) ? from : [from]);
+  for (const [column, value] of Object.entries(match)) move = value == null ? move.is(column, null) : move.eq(column, value);
+  const rows = must(await move.select('*'), `campaign.move.${to}`);
   return rows?.[0] || null;
 }
 
@@ -143,7 +149,7 @@ function rpcNumber(data, keys) {
 
 module.exports = {
   CAMPAIGNS_FLAG, EARN_FLAG, FUNDING_TYPE, MIN_BUDGET_CENTS, MAX_BUDGET_CENTS, CLEARING_MS, K_ANON_MIN,
-  PAPER_COST_PER_HOME_CENTS, HOLDING,
+  PAPER_COST_PER_HOME_CENTS, HOLDING, OURS,
   stripe, fail, campaignsOn, campaignsAnywhere, money, must, loadCampaign, moveCampaign, writeLedger, ledgerRows,
   ledgerCount, shardTotals, rpc, rpcNumber,
 };

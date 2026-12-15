@@ -20,6 +20,7 @@ const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { MORNING_HOUR, FALLBACK_TIME_ZONE, nextRound } = require('../mailDelivery');
 const reach = require('./reach');
 const orderTargets = require('./orderTargets');
+const { K_ANON_MIN } = require('../place/densityReader');
 const C = require('./constants');
 
 class CampaignError extends Error {
@@ -31,6 +32,13 @@ class CampaignError extends Error {
   }
 }
 const invalid = (message, field) => new CampaignError(400, 'CAMPAIGN_INVALID', message, field);
+
+/**
+ * The centre of a ring: the location's point on a grid of about a quarter mile, so moving a location's pin a little
+ * never moves the ring, and a count never follows the pin from one home to the next.
+ */
+const onGrid = (degrees) => Number((Math.round(degrees / C.CENTER_GRID_DEGREES) * C.CENTER_GRID_DEGREES).toFixed(6));
+const ringCenter = (location) => ({ lat: onGrid(location.lat), lng: onGrid(location.lng) });
 
 const CAMPAIGN_COLUMNS = 'id, business_user_id, name, status, format, audience_mode, audience_segment, '
   + 'business_location_id, offer_id, target_zipcodes, target_radius_meters, starts_at, ends_at, budget_total_cents, '
@@ -89,10 +97,16 @@ function checkOffer(offer) {
   if (offer.discount_type === 'fixed' && !(Number.isInteger(value) && value >= 50)) {
     throw invalid('An amount off is in cents, 50 or more.', 'offer.discount_value');
   }
-  if (['free_item', 'bogo'].includes(offer.discount_type) && !offer.item_label) {
+  if (C.IN_STORE_TYPES.includes(offer.discount_type) && !offer.item_label) {
     throw invalid('Say which item the offer is for.', 'offer.item_label');
   }
+  if (C.IN_STORE_TYPES.includes(offer.discount_type) && offer.redemption_mode === 'online') {
+    throw invalid('A free item or a two-for-one is used in store: a bill on Pantopus has no item to take off.', 'offer.redemption_mode');
+  }
 }
+
+/** Where the coupon is used. A free item or a two-for-one only in store, whatever an older app sent. */
+const modeOf = (offer) => (C.IN_STORE_TYPES.includes(offer.discount_type) ? 'instore' : offer.redemption_mode || 'both');
 
 /**
  * A campaign's photo is one this business uploaded for its campaigns (POST /api/upload/mail-campaign-media/:id): a
@@ -112,7 +126,7 @@ function checkHeroPhoto(businessUserId, url) {
 /** The chosen "Order on Pantopus" target as it is stored ({ type, id }), checked against what the business has. */
 async function checkOrderTarget(businessUserId, offer) {
   const chosen = offer.order_target;
-  if ((offer.redemption_mode || 'both') === 'instore') return null;
+  if (modeOf(offer) === 'instore') return null;
   if (!chosen || chosen.type === 'business_page') return chosen ? { type: 'business_page', id: null } : null;
   const found = await orderTargets.resolve({ id: businessUserId }, chosen);
   if (!found) {
@@ -178,9 +192,10 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
       throw invalid('A neighborhood campaign needs a published location with an address.', 'business_location_id');
     }
     if (!C.RADIUS_MILES.includes(input.radius_miles)) throw invalid('Choose a ring of 0.5, 1, 2, 3 or 5 miles.', 'radius_miles');
-    fields.target_location = `SRID=4326;POINT(${location.lng} ${location.lat})`;
+    const center = ringCenter(location);
+    fields.target_location = `SRID=4326;POINT(${center.lng} ${center.lat})`;
     fields.target_radius_meters = Math.round(input.radius_miles * C.METERS_PER_MILE);
-    target = { audience_mode: 'radius', lat: location.lat, lng: location.lng, radius_meters: fields.target_radius_meters };
+    target = { audience_mode: 'radius', ...center, radius_meters: fields.target_radius_meters };
   } else if (input.audience_mode === 'zipcodes') {
     if (!location) throw invalid('A neighborhood campaign needs a published location.', 'business_location_id');
     const zips = [...new Set(input.zipcodes || [])];
@@ -214,7 +229,7 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
       item_label: input.offer.item_label || null,
       min_purchase_cents: input.offer.min_purchase_cents || 0,
       max_discount_cents: input.offer.max_discount_cents ?? null,
-      redemption_mode: input.offer.redemption_mode || 'both',
+      redemption_mode: modeOf(input.offer),
       code_prefix: input.offer.code_prefix || null,
       order_target: await checkOrderTarget(businessUserId, input.offer),
     };
@@ -270,6 +285,19 @@ function offerRow(business, offer, creative, endsAt) {
 
 // ---- what the business reads ----
 
+/** Whether it is out: it is got ready up to half a day before the morning it arrives. */
+const hasArrived = (row) => Boolean(row.dispatch_completed_at) && Date.parse(row.starts_at) <= Date.now();
+
+/**
+ * How many it was delivered to, as the business may see it: 0 until it arrives, withheld under the floor. A customer
+ * note says how many it was sent to, before their own opt-outs: beside its reach, the exact number would count those.
+ */
+function deliveredShown(row) {
+  if (!hasArrived(row)) return { delivered_count: 0 };
+  const count = Number(row.audience_mode === 'own_customers' ? row.creative_payload?.sent_to : row.delivered_count) || 0;
+  return count >= K_ANON_MIN ? { delivered_count: count } : { delivered_count_hidden: true };
+}
+
 function view(row) {
   const creative = row.creative_payload || {};
   const price = row.price_per_read_cents || 0;
@@ -310,8 +338,9 @@ function view(row) {
     // (POST or PATCH), with null where nothing was chosen.
     composer: composerOf(row),
     offer_id: row.offer_id || null,
-    delivered_count: row.delivered_count || 0,
-    dispatch_completed_at: row.dispatch_completed_at || null,
+    // Left out while it is small, as on the results page (older apps read a missing one as 0, and can't read null).
+    ...deliveredShown(row),
+    dispatch_completed_at: hasArrived(row) ? row.dispatch_completed_at : null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -457,6 +486,11 @@ async function updateDraft(business, actorUserId, campaignId, changes) {
   if (changes.deliver_on === undefined && merged.deliver_on
     && new Date(saved.starts_at) <= new Date()) merged.deliver_on = undefined;
   if (merged.format !== 'coupon') merged.offer = undefined;
+  // Made into another kind of piece: what only the old kind had isn't carried over.
+  if (merged.format !== saved.format) {
+    merged.creative.cta = changes.creative?.cta;
+    merged.creative.fine_print = changes.creative?.fine_print;
+  }
 
   const { fields, offer, target } = await buildDraft(business.id, actorUserId, merged);
   delete fields.created_by_user_id;
@@ -511,7 +545,7 @@ async function targetFor(businessUserId, input) {
     throw invalid('A neighborhood campaign needs a published location with an address.', 'business_location_id');
   }
   if (!C.RADIUS_MILES.includes(input.radius_miles)) throw invalid('Choose a ring of 0.5, 1, 2, 3 or 5 miles.', 'radius_miles');
-  return { audience_mode: 'radius', lat: location.lat, lng: location.lng,
+  return { audience_mode: 'radius', ...ringCenter(location),
     radius_meters: Math.round(input.radius_miles * C.METERS_PER_MILE), ...shared };
 }
 

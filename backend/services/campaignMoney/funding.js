@@ -110,9 +110,11 @@ async function fund({ campaign, businessId, clientRequestId }) {
       return sheetFor(row, existing, customerId);
     }
     if (OPEN_INTENT.has(existing.status)) {
-      await stripe().paymentIntents.cancel(existing.id).catch((err) => logger.warn('campaignMoney.stale_intent_not_cancelled', {
-        campaignId: campaign.id, error: err.message,
-      }));
+      await stripe().paymentIntents.cancel(existing.id).catch((err) => {
+        // It may be paid this very moment: a second one isn't made beside it.
+        logger.warn('campaignMoney.stale_intent_not_cancelled', { campaignId: campaign.id, error: err.message });
+        throw fail(409, 'CAMPAIGN_PAYMENT_STARTED', "This campaign's payment is still going through. Check back in a moment.");
+      });
     }
   }
 
@@ -318,8 +320,27 @@ async function sweepFunding() {
 /** payment_intent.succeeded: true when the intent was a campaign's funding (and nothing else should handle it). */
 async function stripePaymentIntentSucceeded(intent) {
   if (intent?.metadata?.type !== shared.FUNDING_TYPE || !intent.metadata.campaign_id) return false;
-  await confirmFunding(intent.metadata.campaign_id);
+  const campaign = await shared.loadCampaign(intent.metadata.campaign_id);
+  if (campaign && campaign.stripe_payment_intent_id !== intent.id) await settleStrayPayment(campaign, intent);
+  else await confirmFunding(intent.metadata.campaign_id);
   return true;
+}
+
+/**
+ * A payment that went through although the campaign had moved on to another: a campaign still waiting to be paid takes
+ * it, and one already paid for gives it back in full. Safe to repeat.
+ */
+async function settleStrayPayment(campaign, intent) {
+  if (!campaign.funded_at) {
+    const taken = await shared.moveCampaign(campaign.id, ['draft', 'funding_pending'], 'funding_pending', {
+      stripe_payment_intent_id: intent.id,
+    }, { stripe_payment_intent_id: campaign.stripe_payment_intent_id || null });
+    if (taken) { await confirmFunding(campaign.id); return; }
+  }
+  const refund = await stripe().refunds.create({
+    payment_intent: intent.id, reason: 'duplicate', metadata: { type: 'mail_campaign_duplicate', campaign_id: campaign.id },
+  }, { idempotencyKey: `campaign_duplicate_refund:${intent.id}` });
+  logger.error('campaignMoney.duplicate_payment_refunded', { campaignId: campaign.id, paymentIntentId: intent.id, refundId: refund.id });
 }
 
 module.exports = { fund, confirmFunding, afterFunded, handOffToDispatch, sweepFunding, stripePaymentIntentSucceeded, slotsOf };

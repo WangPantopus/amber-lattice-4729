@@ -28,7 +28,8 @@ async function sendNote(business, campaignId, now = new Date()) {
   const limitReached = () => new CampaignError(429, 'NOTE_LIMIT_REACHED',
     `You can send ${C.NOTE_SENDS_PER_WINDOW} notes in ${C.NOTE_WINDOW_DAYS} days. You can send another soon.`);
   if (await reach.noteSendsInWindow(business.id, now) >= C.NOTE_SENDS_PER_WINDOW) throw limitReached();
-  const recipients = await reach.ownCustomerIds(business.id);
+  // Counted before their own opt-outs, which the business is never told of (reach.js); delivery leaves those out.
+  const recipients = await reach.knownPeople(business.id);
   if (recipients.length === 0) {
     throw new CampaignError(400, 'NOTE_NO_RECIPIENTS', 'No customers or followers to send to yet.');
   }
@@ -36,14 +37,15 @@ async function sendNote(business, campaignId, now = new Date()) {
   // Content gate (EG3): free customer notes pass the same words/picture check as funded campaigns before going out.
   const verdict = await moderation.checkCreative(saved);
   if (verdict.status === 'rejected') {
-    throw new CampaignError(422, 'CAMPAIGN_CREATIVE_REJECTED', "This note didn't pass our content check. Please edit it and try again.");
+    throw new CampaignError(422, 'CAMPAIGN_CREATIVE_REJECTED', "This note didn't pass our content check. Change its words or its photo and try again.");
   }
   if (verdict.status === 'unchecked') {
-    throw new CampaignError(503, 'MODERATION_UNAVAILABLE', "We couldn't check this note's picture right now. Please try again in a moment.");
+    throw new CampaignError(503, 'MODERATION_UNAVAILABLE', "We couldn't check this note right now. Please try again in a few minutes.");
   }
 
   // A draft whose morning has passed goes out on the next one, and stays valid for as long as it was going to.
-  const fields = { status: 'scheduled', updated_at: now.toISOString() };
+  // `sent_to`: what the business may be told of who got it (campaigns.js), counted before their own opt-outs.
+  const fields = { status: 'scheduled', updated_at: now.toISOString(), creative_payload: { ...saved.creative_payload, sent_to: recipients.length } };
   if (new Date(saved.starts_at) <= now) {
     const zone = validTimezone(saved.creative_payload?.time_zone) || FALLBACK_TIME_ZONE;
     const startsAt = nextRound(zone, now);
@@ -55,7 +57,12 @@ async function sendNote(business, campaignId, now = new Date()) {
     .eq('id', campaignId).eq('business_user_id', business.id).eq('status', 'draft').eq('updated_at', saved.updated_at)
     .select(campaigns.CAMPAIGN_COLUMNS).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!locked) throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note changed while it was being checked. Please send it again.');
+  if (!locked) {
+    // Only the words and photo that were checked go out.
+    const current = await campaigns.loadCampaign(business.id, campaignId);
+    if (current.status === 'draft') throw new CampaignError(409, 'CAMPAIGN_CHANGED', 'This note was changed while it was being sent. Look it over and send it again.');
+    throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note was already sent.');
+  }
 
   // Two notes sent at the same moment could both have passed the check above: the later one goes back to a draft.
   if (await reach.noteSendsInWindow(business.id, now) > C.NOTE_SENDS_PER_WINDOW) {

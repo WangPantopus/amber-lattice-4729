@@ -448,7 +448,7 @@ export default function ConfirmFlow({
           type="button"
           aria-label="Back"
           onClick={() =>
-            step === "review" ? setStep("details") : goBackToPicker()
+            step === "review" ? setStep("details") : void goBackToPicker()
           }
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
         >

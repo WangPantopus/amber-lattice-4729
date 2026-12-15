@@ -83,7 +83,7 @@ export function PlanAfterActions({
   const hostFirst = firstNameOf(card.host?.display_name);
   const cardsOpen = Boolean(season.data?.open || season.data?.thank_you);
   const thankYouOpen = Boolean(season.data?.thank_you);
-  const showFollowUpRow = chosenFeedback !== 'not_right';
+  const showFollowUpRow = (chosenFeedback ?? card.viewer.feedback) !== 'not_right';
 
   const followUpRow = showFollowUpRow ? (
     <div className="flex flex-wrap gap-2 pt-1">

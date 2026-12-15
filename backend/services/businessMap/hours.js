@@ -49,10 +49,19 @@ function formatterFor(zone) {
   return fmt;
 }
 
+// The time in each zone for the minute last asked about: a map asks it of thousands of rows at once.
+let clock = { minute: null, zones: new Map() };
+
 /** The day of the week (0 = Sunday) and minutes past midnight at `now` in `zone`. */
 function localNow(zone, now = new Date()) {
+  const minute = Math.floor(now.getTime() / 60000);
+  if (clock.minute !== minute) clock = { minute, zones: new Map() };
+  const known = clock.zones.get(zone);
+  if (known) return known;
   const parts = Object.fromEntries(formatterFor(zone).formatToParts(now).map((p) => [p.type, p.value]));
-  return { day: WEEKDAY[parts.weekday], minutes: (Number(parts.hour) % 24) * 60 + Number(parts.minute) };
+  const local = { day: WEEKDAY[parts.weekday], minutes: (Number(parts.hour) % 24) * 60 + Number(parts.minute) };
+  clock.zones.set(zone, local);
+  return local;
 }
 
 /** Spans as minutes from the start of the week (Sunday 00:00), an overnight span carried into the next day. */

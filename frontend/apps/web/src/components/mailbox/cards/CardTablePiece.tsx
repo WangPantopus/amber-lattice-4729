@@ -248,7 +248,7 @@ export default function CardTablePiece({
       router.push(sendOneBackPath({ userId: senderId, name: from }));
     } else if (intent === 'send-back' && !canSend) {
       consume();
-      toast.info('Cards can’t be sent right now. You can still write back.');
+      toast.info(`Cards can’t be sent right now.${exchange?.can_reply ? ' You can still write back.' : ''}`);
     }
   }, [improved, blockedNow, canSend, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
   const nextCard = waiting.length ? {

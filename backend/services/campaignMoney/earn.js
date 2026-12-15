@@ -21,6 +21,9 @@ const logger = require('../../utils/logger');
 const shared = require('./shared');
 const earnGate = require('./earnGate');
 
+const { readByIds } = require('../businessMoney/shared');
+const { OPENS_A_MINUTE } = require('../coupons/readSessions');
+
 const { must, money } = shared;
 
 const PENDING = ['pending', 'verified', 'under_review'];
@@ -80,10 +83,27 @@ async function release(tx, reason) {
   }
 }
 
+async function markPaid(tx, walletTxId) {
+  must(await supabaseAdmin.from('EarnTransaction')
+    .update({ status: 'paid', wallet_tx_id: walletTxId, reviewed_at: new Date().toISOString() })
+    .eq('id', tx.id).in('status', PENDING), 'earn.paid');
+  return true;
+}
+
+/** A reward a wallet can't take (a frozen one, say) is tried for this long, then turned down. */
+const CREDIT_TRIES_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** When a reward was first tried: its ledger row, written just before. Not when it cleared, as a dispute can come between. */
+async function firstTriedAt(tx) {
+  const row = must(await supabaseAdmin.from('CampaignLedgerEntry').select('created_at')
+    .eq('idempotency_key', `read_settled:${tx.delivery_id}`).maybeSingle(), 'earn.first_tried');
+  return row ? Date.parse(row.created_at) : Date.now();
+}
+
 async function pay(tx, campaign) {
   const cents = Number(tx.amount_cents);
   const price = Number(campaign.price_per_read_cents);
-  if (!(cents > 0) || cents > price) return release(tx, 'reward_amount_invalid');
+  if (!(cents > 0) || cents > price) return (await release(tx, 'reward_amount_invalid')) ? 'rejected' : false;
   // The ledger row goes first: once it exists the slot can no longer be released, so a read is never both paid and
   // returned. Every step repeats safely after a crash.
   await shared.writeLedger({
@@ -102,12 +122,11 @@ async function pay(tx, campaign) {
   });
   if (error || !walletTx?.id) {
     logger.error('campaignMoney.earn_credit_failed', { earnTransactionId: tx.id, error: error?.message });
-    return false;
+    // One wallet never keeps a campaign from closing, or a business from its refund.
+    if (Date.now() - await firstTriedAt(tx) < CREDIT_TRIES_MS) return false;
+    return (await release(tx, 'wallet_unavailable')) ? 'rejected' : false;
   }
-  must(await supabaseAdmin.from('EarnTransaction')
-    .update({ status: 'paid', wallet_tx_id: walletTx.id, reviewed_at: new Date().toISOString() })
-    .eq('id', tx.id).in('status', PENDING), 'earn.paid');
-  return true;
+  return markPaid(tx, walletTx.id);
 }
 
 /** One pending reward: 'paid' | 'rejected' | 'pending'. */
@@ -119,15 +138,16 @@ async function settleOne(tx, campaign) {
   if (tx.status === 'under_review' || Number(tx.risk_score) >= REVIEW_AT) {
     return (await release(tx, 'risk_review_failed')) ? 'rejected' : 'pending';
   }
-  return (await pay(tx, campaign)) ? 'paid' : 'pending';
+  const paid = await pay(tx, campaign);
+  return paid === 'rejected' ? 'rejected' : paid ? 'paid' : 'pending';
 }
 
 async function settleRows(rows) {
   const out = { paid: 0, rejected: 0, pending: 0 };
   if (rows.length === 0) return out;
   const ids = [...new Set(rows.map((row) => row.campaign_id))];
-  const campaigns = must(await supabaseAdmin.from('AdCampaign')
-    .select('id, status, business_user_id, price_per_read_cents').in('id', ids), 'earn.campaigns') || [];
+  const campaigns = await readByIds(ids, (some) => supabaseAdmin.from('AdCampaign')
+    .select('id, status, business_user_id, price_per_read_cents').in('id', some));
   const byId = new Map(campaigns.map((row) => [row.id, row]));
   for (const tx of rows) {
     try {
@@ -162,10 +182,10 @@ async function settleCampaignRewards(campaignId) {
   return out;
 }
 
-/** The hourly job: every reward whose 48 hours have passed. */
+/** The hourly job: every reward whose 48 hours have passed. A disputed campaign's wait for the bank, out of the way. */
 async function settleVerifiedEarnRewards() {
-  const rows = must(await supabaseAdmin.from('EarnTransaction').select(TX_COLUMNS)
-    .not('campaign_id', 'is', null).in('status', PENDING).lte('clearing_ends_at', new Date().toISOString())
+  const rows = must(await supabaseAdmin.from('EarnTransaction').select(`${TX_COLUMNS}, campaign:campaign_id!inner(status)`)
+    .neq('campaign.status', 'disputed').in('status', PENDING).lte('clearing_ends_at', new Date().toISOString())
     .order('clearing_ends_at', { ascending: true }).limit(500), 'earn.due_rows') || [];
   return settleRows(rows);
 }
@@ -184,8 +204,8 @@ function reviewSignals(rows, interacted) {
   const flags = [];
   let score = 0;
   const times = rows.map((row) => new Date(row.opened_at || row.created_at).getTime()).sort((a, b) => a - b);
-  // More than 3 opens inside any 60 seconds.
-  if (times.some((time, i) => i + 3 < times.length && times[i + 3] - time <= 60 * 1000)) { score += 45; flags.push('open_velocity'); }
+  // More opens inside any 60 seconds than one person can read one after another (a verified read takes 8 seconds).
+  if (times.some((time, i) => i + OPENS_A_MINUTE < times.length && times[i + OPENS_A_MINUTE] - time <= 60 * 1000)) { score += 45; flags.push('open_velocity'); }
   // The same dwell, to within a tenth of a second, five times: a clock, not a person.
   const dwells = rows.map((row) => Number(row.dwell_ms)).filter((ms) => ms > 0).sort((a, b) => a - b);
   if (dwells.some((ms, i) => i + 4 < dwells.length && dwells[i + 4] - ms <= 100)) { score += 35; flags.push('dwell_regular'); }

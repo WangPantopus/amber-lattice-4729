@@ -145,29 +145,55 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
   // The QR is good for five minutes: ask for the next one while it stays on screen.
   const qrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Whether a code is still wanted: an answer that lands after the panel closed starts no renewal.
+  const qrWanted = useRef(false);
+  const renewQrIn = useCallback((ms: number, renew: () => void) => {
+    if (qrTimer.current) clearTimeout(qrTimer.current);
+    qrTimer.current = qrWanted.current ? setTimeout(renew, ms) : null;
+  }, []);
   const loadQr = useCallback(async () => {
     try {
       const next = await mailCoupons.getOfferQr(deliveryId);
       setQr(next);
       setQrProblem('');
-      if (qrTimer.current) clearTimeout(qrTimer.current);
-      qrTimer.current = setTimeout(() => { void loadQr(); }, Math.max(30, next.refresh_after_seconds) * 1000);
+      renewQrIn(Math.max(30, next.refresh_after_seconds) * 1000, () => { void loadQr(); });
       return true;
     } catch (error) {
       const problem = apiError(error);
       setQrProblem(problem.message);
+      // No new code, and it may still come: asked again shortly, while the one on screen says it has run out once it has.
+      if (!['ALREADY_REDEEMED', 'OFFER_EXPIRED', 'OFFER_NOT_FOUND', 'COUPON_ONLINE_ONLY'].includes(problem.code || '')) renewQrIn(15_000, () => { void loadQr(); });
       if (problem.code === 'ALREADY_REDEEMED' || problem.code === 'COUPON_IN_USE') {
         mailCoupons.getOffer(deliveryId).then(({ offer: fresh }) => setOffer(fresh)).catch(() => {});
       }
       return false;
     }
-  }, [deliveryId]);
+  }, [deliveryId, renewQrIn]);
+  // The code on screen runs out a minute after it is due to be renewed: past that, it is never shown as live. Counted
+  // from when it came, as this device's clock may be wrong, and looked at again when the page comes back.
+  const [qrOver, setQrOver] = useState(false);
+  useEffect(() => {
+    if (!qr) return;
+    const cameAt = Date.now();
+    const goodFor = (qr.refresh_after_seconds + 50) * 1000;
+    const look = () => {
+      const over = Date.now() - cameAt >= goodFor;
+      setQrOver(over);
+      if (over && qrWanted.current && document.visibilityState === 'visible') void loadQr();
+    };
+    setQrOver(false);
+    const timer = setTimeout(() => setQrOver(true), goodFor);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', look); };
+  }, [qr, loadQr]);
   // Closing the panel stops the renewals; leaving the screen does too. (Opening it must not: the first code's
   // timer is armed just before the panel shows.)
   useEffect(() => {
-    if (!qrOpen && qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
-  }, [qrOpen]);
-  useEffect(() => () => { if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
+    if (qrOpen && !redeemed && !expired) return;
+    qrWanted.current = false;
+    if (qrTimer.current) { clearTimeout(qrTimer.current); qrTimer.current = null; }
+  }, [qrOpen, redeemed, expired]);
+  useEffect(() => () => { qrWanted.current = false; if (qrTimer.current) clearTimeout(qrTimer.current); }, []);
   // The code opens under the ticket, below the fold when the offer has a photo: bring all of it into view.
   const qrPanel = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -249,8 +275,9 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   };
 
   const showQr = async () => {
-    if (qrOpen) { setQrOpen(false); return; }
+    if (qrOpen) { qrWanted.current = false; setQrOpen(false); return; }
     setBusy('qr');
+    qrWanted.current = true;
     const ok = await loadQr();
     setBusy(null);
     setQrOpen(true);
@@ -438,7 +465,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
       {live && qrOpen ? (
         <div ref={qrPanel} className="flex flex-col items-center gap-4 rounded-2xl border border-app-border bg-app-surface p-4 sm:flex-row" data-testid="offer-qr">
-          {qr ? (
+          {qr && !qrOver ? (
             <>
               <div className={styles.shimmer}>
                 <div className="relative rounded-xl bg-white p-2">
@@ -455,7 +482,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
               </div>
             </>
           ) : (
-            <p role="alert" className="text-sm text-app-text">{qrProblem || 'The code could not be made. Try again.'}</p>
+            <p role="alert" className="text-sm text-app-text">{qrOver ? `This code has run out, and a new one couldn’t be made. ${qrProblem}` : qrProblem || 'The code could not be made. Try again.'}</p>
           )}
         </div>
       ) : null}

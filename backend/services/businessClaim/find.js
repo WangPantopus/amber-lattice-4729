@@ -12,6 +12,7 @@ const sources = require('./sources');
 const { availableProofs, maskPhone, displayPhone, domainOf, isoDay, categoryOfRecord } = require('./proofs');
 const { chainDomainsOf } = require('./link');
 const { rememberVenuePoint } = require('./osmHours');
+const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 
 const MAX_RESULTS = 8;
 const MAP_DEADLINE_MS = 400;
@@ -384,6 +385,8 @@ function resultOf(group, businessId, chainDomains) {
   const members = [...group.members].sort((a, b) => leadOrder(a) - leadOrder(b));
   const lead = members[0];
   const homeLike = members.some((m) => m.home_like);
+  // Claimed by a home-based business that keeps its address private: nobody else is shown where it is.
+  const keptPrivate = members.some((m) => m.address_private && m.claimed_by !== businessId);
   const listingPhone = members.find((m) => m.public_phone)?.public_phone || null;
   const maskedHint = lead.phone_hint || members.find((m) => m.phone_hint)?.phone_hint || null;
   let phoneDisplay = null;
@@ -417,11 +420,11 @@ function resultOf(group, businessId, chainDomains) {
     kind: lead.kind,
     name: lead.name,
     category: pick('category'),
-    street: homeLike ? null : pick('street'),
+    street: homeLike || keptPrivate ? null : pick('street'),
     city: pick('city'),
     state: pick('state'),
     zipcode: pick('zipcode'),
-    distance_m: pick('distance_m'),
+    distance_m: keptPrivate ? null : pick('distance_m'),
     licence: pick('licence'),
     status: pick('status'),
     since: pick('since'),
@@ -437,6 +440,17 @@ function resultOf(group, businessId, chainDomains) {
     })),
     available_proofs: availableProofs(members.map((m) => ({ ...m, home_like: homeLike })), chainDomains),
   };
+}
+
+/** Marks the claimed entries whose business is home-based and keeps its address private; unread counts as private. */
+async function markPrivate(entries) {
+  const claimed = entries.filter((e) => e.claimed_by);
+  if (!claimed.length) return;
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`)
+    .in('business_user_id', [...new Set(claimed.map((e) => e.claimed_by))]).eq('is_active', true);
+  if (error) logger.warn('businessClaim.find_private_unread', { error: error.message });
+  const kept = new Set((data || []).filter((l) => toPublicBusinessLocation(l).is_home_based === true).map((l) => l.business_user_id));
+  for (const entry of claimed) if (error || kept.has(entry.claimed_by)) entry.address_private = true;
 }
 
 /**
@@ -456,7 +470,9 @@ async function findCandidate(candidate, { businessId = null } = {}) {
     if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
   } catch (err) {
     logger.warn('businessClaim.find_linked_failed', { error: err.message });
+    entry.address_private = true; // claimed or not isn't known
   }
+  await markPrivate([entry]);
   const chainDomains = await chainDomainsOf([entry.website_domain]);
   return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, chainDomains)] };
 }
@@ -548,7 +564,10 @@ async function find(params) {
     for (const entry of entries) if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
   } catch (err) {
     logger.warn('businessClaim.find_linked_failed', { error: err.message });
+    // Claimed or not isn't known, so neither is whether its business keeps the address private.
+    for (const entry of entries) if (!entry.candidate_id.startsWith('rec:')) entry.address_private = true;
   }
+  await markPrivate(entries);
 
   const ranks = new Map(entries.map((e) => [e, rankOf(e, { query, city, state })]));
   entries.sort((a, b) => compareRanks(ranks.get(a), ranks.get(b)));
