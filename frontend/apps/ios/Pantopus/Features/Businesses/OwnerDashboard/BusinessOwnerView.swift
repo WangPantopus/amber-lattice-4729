@@ -70,6 +70,12 @@ public struct BusinessOwnerView: View {
     private let onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" (`business_file`).
     private let onOpenFile: (@MainActor () -> Void)?
+    /// "Locations & Hours"; nil hides its row.
+    private let onOpenLocations: (@MainActor () -> Void)?
+    /// The business's bookings, and setting up what can be booked, while online booking is in this build; nil hides
+    /// the rows.
+    private let onOpenBookings: (@MainActor () -> Void)?
+    private let onOpenBookingSetup: (@MainActor () -> Void)?
     /// Business-inbox row taps — opens a chat room (`roomId`, counterpart
     /// name, counterpart handle) or a matched neighborhood post.
     private let onOpenChatRoom: @MainActor (String, String, String) -> Void
@@ -90,6 +96,9 @@ public struct BusinessOwnerView: View {
         onOpenCustomers: (@MainActor () -> Void)? = nil,
         onOpenClaim: (@MainActor () -> Void)? = nil,
         onOpenFile: (@MainActor () -> Void)? = nil,
+        onOpenLocations: (@MainActor () -> Void)? = nil,
+        onOpenBookings: (@MainActor () -> Void)? = nil,
+        onOpenBookingSetup: (@MainActor () -> Void)? = nil,
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
         content: BusinessOwnerContent? = nil
@@ -109,6 +118,9 @@ public struct BusinessOwnerView: View {
         self.onOpenCustomers = onOpenCustomers
         self.onOpenClaim = onOpenClaim
         self.onOpenFile = onOpenFile
+        self.onOpenLocations = onOpenLocations
+        self.onOpenBookings = onOpenBookings
+        self.onOpenBookingSetup = onOpenBookingSetup
         self.onOpenChatRoom = onOpenChatRoom
         self.onOpenPost = onOpenPost
     }
@@ -188,6 +200,9 @@ public struct BusinessOwnerView: View {
                         onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
                             ? onOpenClaim : nil,
                         onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
+                        onOpenLocations: onOpenLocations,
+                        onOpenBookings: onOpenBookings,
+                        onOpenBookingSetup: payload.allows("bookings.manage") ? onOpenBookingSetup : nil,
                         onOpenMailOffers: openMailOffers(payload),
                         onScanCoupon: scanCoupon(payload),
                         onPreview: { mode = .preview },
@@ -279,9 +294,14 @@ public struct BusinessOwnerView: View {
         switch opening {
         case .reviews:
             showsReviews = true
+        case .insights:
+            if payload.hasInsightsV2, payload.allows("insights.view") { mode = .insights }
         case .mailOffers:
             if !mailFlags.isOn { await mailFlags.recheck() }
             if openMailOffers(payload) != nil { mode = .mailOffers }
+        case .scanCoupon:
+            if !mailFlags.isOn { await mailFlags.recheck() }
+            scanCoupon(payload)?()
         }
     }
 
@@ -378,12 +398,16 @@ private extension BusinessOwnerView {
     }
 }
 
-/// What a business's notice opens the owner view on.
+/// What a business's notice, or the side menu, opens the owner view on.
 public enum BusinessOwnerOpening: Hashable, Sendable {
     /// Mail & Offers (a campaign closed or wasn't sent).
     case mailOffers
     /// The dashboard's reviews (a new one came).
     case reviews
+    /// Business Insights.
+    case insights
+    /// The staff's coupon scanner.
+    case scanCoupon
 }
 
 /// Which frame the owner dashboard is showing.
@@ -429,6 +453,11 @@ struct OwnerEditFrame: View {
     var onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" while `business_file` is on; nil hides its row.
     var onOpenFile: (@MainActor () -> Void)?
+    /// "Locations & Hours"; nil hides its row.
+    var onOpenLocations: (@MainActor () -> Void)?
+    /// The business's bookings and their setup, while online booking is in this build; nil hides each row.
+    var onOpenBookings: (@MainActor () -> Void)?
+    var onOpenBookingSetup: (@MainActor () -> Void)?
     /// Wave E — "Mail & Offers" while `business_mail_campaigns` is on, for a member with `ads.view`; nil hides it.
     var onOpenMailOffers: (@MainActor () -> Void)?
     /// Wave E — "Scan coupon" in the top bar; nil hides it.
@@ -541,6 +570,8 @@ struct OwnerEditFrame: View {
             hoursSection
                 .disabled(!content.allows("profile.edit"))
 
+            locationsSection
+
             OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
                 .disabled(!content.allows("profile.edit"))
             serviceAreaSection
@@ -586,6 +617,8 @@ struct OwnerEditFrame: View {
                     onOpen: onOpenInbox
                 )
             }
+
+            bookingsSection
 
             mailOffersSection
 
@@ -719,6 +752,46 @@ private extension OwnerEditFrame {
             title: content.hasInsightsV2 ? "Last 7 days" : "This week"
         )
         .padding(.top, 14)
+    }
+
+    /// Every location with its own hours and holidays (Hours above is the main one's).
+    @ViewBuilder var locationsSection: some View {
+        if let onOpenLocations {
+            OwnerNavRow(
+                icon: .mapPin,
+                title: "Locations & Hours",
+                subtitle: "Other locations, split hours and holidays",
+                identifier: "businessOwner.locationsRow",
+                onOpen: onOpenLocations
+            )
+            .padding(.top, Spacing.s2)
+        }
+    }
+
+    @ViewBuilder var bookingsSection: some View {
+        if onOpenBookings != nil || onOpenBookingSetup != nil {
+            OwnerSectionHeader(title: "Bookings")
+            VStack(spacing: Spacing.s2) {
+                if let onOpenBookings {
+                    OwnerNavRow(
+                        icon: .calendarCheck,
+                        title: "Bookings",
+                        subtitle: "Requests, upcoming and past",
+                        identifier: "businessOwner.bookingsRow",
+                        onOpen: onOpenBookings
+                    )
+                }
+                if let onOpenBookingSetup {
+                    OwnerNavRow(
+                        icon: .calendarClock,
+                        title: "Booking setup",
+                        subtitle: "Your booking page, services and the team\u{2019}s times",
+                        identifier: "businessOwner.bookingSetupRow",
+                        onOpen: onOpenBookingSetup
+                    )
+                }
+            }
+        }
     }
 
     /// Wave E: mail to verified homes nearby, coupons and their numbers. Nothing is drawn while the switch is off.

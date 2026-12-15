@@ -22,6 +22,8 @@ struct NavigationDrawerAccess: Equatable {
     var moneyHubOn = false
     /// Business: the `business_file` server switch is on for the person.
     var businessFileOn = false
+    /// Business: the `business_insights_v2` server switch is on for the person.
+    var insightsOn = false
 
     /// A Home section the web sidebar shows: a verified member who may see
     /// the Home (`home.view`) and holds `permission`.
@@ -43,7 +45,8 @@ struct NavigationDrawerAccess: Equatable {
         permissions: Set<String> = [],
         isVerified: Bool = false,
         moneyHubOn: Bool = false,
-        businessFileOn: Bool = false
+        businessFileOn: Bool = false,
+        insightsOn: Bool = false
     ) {
         self.hasAccess = hasAccess
         self.isOwner = isOwner
@@ -51,6 +54,7 @@ struct NavigationDrawerAccess: Equatable {
         self.isVerified = isVerified
         self.moneyHubOn = moneyHubOn
         self.businessFileOn = businessFileOn
+        self.insightsOn = insightsOn
     }
 
     init(home dto: HomeAccessDTO) {
@@ -81,6 +85,7 @@ struct NavigationDrawerAccess: Equatable {
             }
         case let .business(id, _, _):
             async let money = BusinessMoneyViewModel.canView(businessId: id, client: api)
+            async let insights = try? api.request(PlansEndpoints.flag("business_insights_v2"), as: FeatureFlagDTO.self)
             // `business_file` (reused for 30 seconds, so usually at once).
             await BusinessClaimFlags.shared.refreshCurrent()
             let dto: BusinessTeamAccessDTO
@@ -90,13 +95,15 @@ struct NavigationDrawerAccess: Equatable {
                 return refusal(error)
             }
             let moneyRead = await money
+            let insights = await insights
             return NavigationDrawerAccess(
                 hasAccess: dto.hasAccess,
                 isOwner: dto.isOwner == true,
                 permissions: Set(dto.permissions),
                 // A failed Money read leaves Invoices and Payments, as the web does.
                 moneyHubOn: moneyRead.canView == true,
-                businessFileOn: BusinessClaimFlags.shared.file
+                businessFileOn: BusinessClaimFlags.shared.file,
+                insightsOn: insights?.enabled == true
             )
         }
     }

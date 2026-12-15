@@ -260,9 +260,26 @@ struct SchedulingHubScreen: View {
                 alert: true
             ) { model.openBookings() })
         }
+        items += businessItems
         if model.canEdit {
             items.append(HubManageItem(id: "settings", icon: .settings, label: "Settings") { model.openSettings() })
         }
+        return items
+    }
+
+    /// What only a business has: booking someone in by hand, the team's times, its own rules and its packages.
+    private var businessItems: [HubManageItem] {
+        guard case .business = model.owner else { return [] }
+        var items = [
+            HubManageItem(id: "teamAvailability", icon: .usersRound, label: "Team availability") { model.openTeamAvailability() }
+        ]
+        guard model.canEdit else { return items }
+        items.insert(
+            HubManageItem(id: "manualBooking", icon: .calendarPlus, label: "Add a booking") { model.openManualBooking() },
+            at: 0
+        )
+        items.append(HubManageItem(id: "packages", icon: .package, label: "Packages") { model.openPackages() })
+        items.append(HubManageItem(id: "bookingRules", icon: .slidersHorizontal, label: "Booking rules") { model.openBookingRules() })
         return items
     }
 

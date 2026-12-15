@@ -50,6 +50,7 @@ extension NavigationDrawerViewModel {
         [
             NavigationDrawerSection(id: "business", overline: nil, items: [
                 item(.barChart3, "Overview", .businessOverview, active: true),
+                item(.trendingUp, "Insights", .businessInsights),
                 item(.userRound, "Profile", .businessProfileRow),
                 item(.fileSearch, "Business file", .businessFile),
                 item(.mapPin, "Locations & Hours", .businessLocations),
@@ -57,13 +58,21 @@ extension NavigationDrawerViewModel {
                 item(.file, "Pages", .businessPages),
                 item(.inbox, "Inbox", .businessInbox),
                 item(.calendarCheck, "Bookings", .businessBookings),
+                item(.calendarClock, "Booking setup", .businessBookingSetup),
                 item(.plusCircle, "Post Task", .businessPostTask)
+            ]),
+            NavigationDrawerSection(id: "customers", overline: "Customers", items: [
+                item(.usersRound, "People you know", .businessCustomers),
+                item(.star, "Reviews", .businessReviews),
+                item(.mail, "Mail & Offers", .businessMailOffers),
+                item(.scanLine, "Scan coupon", .businessScanCoupon)
             ]),
             NavigationDrawerSection(id: "manage", overline: "Manage", items: [
                 item(.users, "Team", .businessTeam),
                 item(.wallet, "Money", .businessMoney),
                 item(.receiptText, "Invoices", .businessInvoices),
-                item(.creditCard, "Payments", .businessPayments)
+                item(.creditCard, "Payments", .businessPayments),
+                item(.history, "Activity log", .businessActivity)
             ]),
             NavigationDrawerSection(id: "settings", overline: "Settings", items: [
                 item(.scale, "Legal", .businessLegal),

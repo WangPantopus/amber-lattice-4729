@@ -101,4 +101,24 @@ public enum BusinessTeamEndpoints {
     public static func cancelSeat(businessId: String, seatId: String) -> Endpoint {
         Endpoint(method: .delete, path: "/api/businesses/\(businessId)/seats/\(seatId)")
     }
+
+    /// `GET /api/businesses/:id/audit-log?limit=&offset=` (`team.manage`) — who did what, newest first.
+    /// Route `backend/routes/businessIam.js:654`.
+    public static func activity(businessId: String, limit: Int, offset: Int) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/audit-log",
+            query: ["limit": String(limit), "offset": String(offset)]
+        )
+    }
+
+    /// `POST /api/businesses/:id/transfer-ownership` — the owner hands the business to a teammate and stays as an
+    /// admin. 403 `NOT_OWNER`, 404 `NOT_ON_TEAM`, 409 `ALREADY_OWNER`. Route `backend/routes/businessIam.js`.
+    public static func transferOwnership(businessId: String, toUserId: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/businesses/\(businessId)/transfer-ownership",
+            body: TransferBusinessRequest(toUserId: toUserId)
+        )
+    }
 }

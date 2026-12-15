@@ -537,6 +537,8 @@ public enum HubRoute: Hashable {
     case businessFile(businessId: String)
     /// Locations & Hours list MVP. `pantopus://businesses/:id/locations`.
     case businessLocations(businessId: String)
+    /// Who on the business's team did what.
+    case businessActivity(businessId: String)
     /// C2 — the catalog manager, from the side menu's Catalog row (the owner
     /// screen draws the same view in place).
     case businessCatalog(businessId: String)
@@ -685,6 +687,11 @@ public struct HubTabRoot: View {
             onOpenCustomers: { Task { @MainActor in push(.businessCustomers(businessId: businessId, filter: "all")) } },
             onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
             onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
+            onOpenLocations: { push(.businessLocations(businessId: businessId)) },
+            onOpenBookings: LaunchFeatures.publicScheduling
+                ? { push(.scheduling(.bookingsInbox(owner: .business(id: businessId)))) } : nil,
+            onOpenBookingSetup: LaunchFeatures.publicScheduling
+                ? { push(.scheduling(.hub(owner: .business(id: businessId)))) } : nil,
             onOpenChatRoom: { roomId, name, _ in
                 Task { @MainActor in
                     push(.chatConversation(InboxConversationDestination(
@@ -1432,6 +1439,12 @@ public struct HubTabRoot: View {
         guard !businessId.isEmpty else { return nil }
         return switch destination {
         case .businessOverview: .businessOwner(businessId: businessId)
+        case .businessInsights: .businessOwnerAt(businessId: businessId, opening: .insights)
+        case .businessReviews: .businessOwnerAt(businessId: businessId, opening: .reviews)
+        case .businessMailOffers: .businessOwnerAt(businessId: businessId, opening: .mailOffers)
+        case .businessScanCoupon: .businessOwnerAt(businessId: businessId, opening: .scanCoupon)
+        case .businessCustomers: .businessCustomers(businessId: businessId, filter: "all")
+        case .businessActivity: .businessActivity(businessId: businessId)
         case .businessProfileRow: .businessProfile(businessId: businessId)
         case .businessFile: .businessFile(businessId: businessId)
         case .businessLocations: .businessLocations(businessId: businessId)
@@ -1441,6 +1454,7 @@ public struct HubTabRoot: View {
         case .businessPages: .businessPages(businessId: businessId)
         case .businessInbox: .businessInbox(businessId: businessId)
         case .businessBookings: .scheduling(.bookingsInbox(owner: .business(id: businessId)))
+        case .businessBookingSetup: .scheduling(.hub(owner: .business(id: businessId)))
         case .businessPostTask: .quickPostGig(category: GigsCategory.all.rawValue)
         case .businessTeam: .businessTeam(businessId: businessId)
         case .businessMoney: .businessMoney(businessId: businessId)
@@ -4204,6 +4218,8 @@ public struct HubTabRoot: View {
             BusinessFileView(businessId: businessId) { push(.editBusinessPage(businessId: businessId)) }
         case let .businessLocations(businessId):
             BusinessLocationsView(businessId: businessId)
+        case let .businessActivity(businessId):
+            BusinessActivityLogView(businessId: businessId)
         case let .businessCatalog(businessId):
             BusinessCatalogView(businessId: businessId) { pop() }
         case let .businessInbox(businessId):
