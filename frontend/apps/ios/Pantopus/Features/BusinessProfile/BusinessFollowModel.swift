@@ -17,6 +17,8 @@ final class BusinessFollowModel {
     private(set) var followers: Int?
     private(set) var isSaving = false
 
+    /// The taps so far: a read that began before the latest one says what was true then.
+    @ObservationIgnored private var taps = 0
     @ObservationIgnored private let api: APIClient
 
     init(api: APIClient = .shared) {
@@ -24,8 +26,10 @@ final class BusinessFollowModel {
     }
 
     func read(businessId: String) async {
+        let before = taps
         let endpoint = BusinessesEndpoints.followStatus(businessId: businessId)
-        guard let status = try? await api.request(endpoint, as: BusinessFollowStatusResponse.self), !isSaving else { return }
+        guard let status = try? await api.request(endpoint, as: BusinessFollowStatusResponse.self), before == taps, !isSaving
+        else { return }
         isFollowing = status.following
         followers = status.followerCount
     }
@@ -34,6 +38,7 @@ final class BusinessFollowModel {
     func toggle(businessId: String) async -> String? {
         guard !isSaving else { return nil }
         isSaving = true
+        taps += 1
         defer { isSaving = false }
         let was = isFollowing
         do {
