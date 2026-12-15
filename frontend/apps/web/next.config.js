@@ -381,7 +381,12 @@ const createNextConfig = (phase) => ({
   },
   async rewrites() {
     const backendUrl = defaultApiUrl;
-    return [
+    // Read when the site is built. A build already in the App Store opens on a link it doesn't know and does nothing, so
+    // the checkout pages join the iPhone's link file only once the app that handles them is out (src/app/api/ios-links).
+    const beforeFiles = process.env.IOS_CHECKOUT_LINKS === '1'
+      ? [{ source: '/.well-known/apple-app-site-association', destination: '/api/ios-links' }]
+      : [];
+    const afterFiles = [
       {
         source: '/api/:path*',
         destination: `${backendUrl}/api/:path*`,
@@ -393,6 +398,7 @@ const createNextConfig = (phase) => ({
         destination: `${backendUrl}/socket.io/:path*`,
       },
     ];
+    return { beforeFiles, afterFiles, fallback: [] };
   },
 });
 
