@@ -687,7 +687,7 @@ private struct BusinessProfileSections: View {
     // Endorsements
 
     @ViewBuilder private var endorsementsSection: some View {
-        if let endorsements, endorsements.show || endorsements.count > 0 {
+        if let endorsements, endorsements.show || endorsements.count >= 1 {
             BizSectionHeader(title: "Local endorsements")
             LocalEndorsementsCard(summary: endorsements)
         }
