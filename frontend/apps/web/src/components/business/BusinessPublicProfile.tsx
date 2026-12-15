@@ -28,6 +28,7 @@ import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
 import ErrorState from '@/components/ui/ErrorState';
 import { streetLine } from './shared/streetLine';
+import HolidayHours, { HolidayHoursList, type SpecialDay } from './public/HolidayHours';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ShieldCheck } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
@@ -61,6 +62,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [profile, setProfile] = useState<BusinessProfile | null>(() => (seeded ? initialData.profile : null));
   const [locations, setLocations] = useState<BusinessLocation[]>(() => (seeded ? initialData.locations || [] : []));
   const [hours, setHours] = useState<BusinessHours[]>(() => (seeded ? initialData.hours || [] : []));
+  // Holidays in the next 30 days, in the server's order.
+  const [specialHours, setSpecialHours] = useState(() => (seeded ? initialData.special_hours || [] : []));
   const [pages, setPages] = useState<BusinessPage[]>(() => (seeded ? initialData.pages || [] : []));
   const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(() => (seeded ? initialData.defaultPage || null : null));
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
@@ -99,9 +102,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [reviewAsked, setReviewAsked] = useState(false);
   // Asked once: after the sheet has shown, coming back to the Reviews tab doesn't open it again.
   const reviewShown = useCallback(() => setReviewAsked(false), []);
+  // "The business replied to your review" links here with ?reviews=1: the same tab, with nothing to write.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('review') !== '1') return;
-    setReviewAsked(true);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('review') !== '1' && params.get('reviews') !== '1') return;
+    setReviewAsked(params.get('review') === '1');
     setActiveTab('reviews');
   }, []);
   const businessPlans = useFeatureFlag('plans_business', { enabled: !!currentUser?.id });
@@ -154,6 +159,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setProfile(res.profile);
       setLocations(res.locations || []);
       setHours(res.hours || []);
+      setSpecialHours(res.special_hours || []);
       setPages(res.pages || []);
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
@@ -171,7 +177,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         }
         // A background refresh keeps the tab the viewer has open.
         if (!background) setActiveTab(`page:${initialSlug}`);
-      } else if (!background && new URLSearchParams(window.location.search).get('review') !== '1') {
+      } else if (!background && !/[?&]reviews?=1(?:&|$)/.test(window.location.search)) {
         setActiveTab('overview');
       }
     } catch (e: unknown) {
@@ -361,6 +367,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const blockCtx = {
     locations,
     hours,
+    specialHours,
     catalog,
     business,
     profile,
@@ -602,6 +609,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                   businessOwnerId={String(business.id)}
                 />
               </div>
+              {/* Where the page's own hours block doesn't already show them. */}
+              {specialHours.length > 0 && !defaultPage?.blocks?.some((block: PageBlock) => block.block_type === 'hours') && (
+                <InfoCard icon="🗓️" label="Holiday hours" wide>
+                  <HolidayHoursList days={specialHours} places={new Map(locations.map((l) => [l.id, l.label]))} />
+                </InfoCard>
+              )}
               {profile.website && (
                 <InfoCard icon="🌐" label="Website">
                   {websiteHref ? (
@@ -638,7 +651,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Locations & Hours */}
         {activeTab === 'locations' && (
-          <LocationsHoursTab locations={locations} hours={hours} />
+          <LocationsHoursTab locations={locations} hours={hours} specialHours={specialHours} />
         )}
 
         {/* Catalog */}
@@ -673,11 +686,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
 /* ─── Info Card ────────────────────────────── */
 
-function InfoCard({ icon, label, children }: { icon: string; label: string; children: React.ReactNode }) {
+function InfoCard({ icon, label, wide = false, children }: { icon: string; label: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-app-border bg-app-surface p-4 flex items-start gap-3">
+    <div className={`rounded-xl border border-app-border bg-app-surface p-4 flex items-start gap-3 ${wide ? 'sm:col-span-2' : ''}`}>
       <span className="text-lg">{icon}</span>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="text-xs text-app-text-muted font-medium uppercase tracking-wider">{label}</div>
         <div className="mt-0.5">{children}</div>
       </div>
@@ -688,7 +701,7 @@ function InfoCard({ icon, label, children }: { icon: string; label: string; chil
 
 /* ─── Locations & Hours Tab ────────────────── */
 
-function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]; hours: BusinessHours[] }) {
+function LocationsHoursTab({ locations, hours, specialHours }: { locations: BusinessLocation[]; hours: BusinessHours[]; specialHours: SpecialDay[] }) {
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   const hoursByLocation: Record<string, BusinessHours[]> = {};
@@ -748,6 +761,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
                 </div>
               </div>
             )}
+            <HolidayHours days={specialHours.filter((day) => day.location_id === loc.id)} />
           </div>
         );
       })}

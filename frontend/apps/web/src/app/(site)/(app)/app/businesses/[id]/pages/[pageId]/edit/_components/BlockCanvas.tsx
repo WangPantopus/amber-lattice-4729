@@ -39,7 +39,7 @@ async function readAsVisitor(businessId: string) {
   if (!res.ok) throw new Error(`Public page: ${res.status}`);
   const page = await res.json();
   return {
-    locations: page.locations || [], hours: page.hours || [], catalog: page.catalog || [],
+    locations: page.locations || [], hours: page.hours || [], specialHours: page.special_hours || [], catalog: page.catalog || [],
     business: page.business || {}, profile: page.profile || {}, signedIn: false, canAskQuote: Boolean(page.can_ask_quote),
   };
 }
