@@ -201,8 +201,6 @@ struct ClaimPageDraft: Equatable {
     var city = ""
     var state = ""
     var zip = ""
-    var latitude: Double?
-    var longitude: Double?
     var locationSource: ClaimSourceTag?
     /// The record is at a home: the street is never shown, and service area is the start.
     var homeLike = false
