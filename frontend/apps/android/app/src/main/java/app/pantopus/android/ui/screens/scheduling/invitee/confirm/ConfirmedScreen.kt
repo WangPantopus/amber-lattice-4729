@@ -99,6 +99,7 @@ fun ConfirmedBody(
             )
 
             confirmed.paid?.let { ReceiptCapsule(it) }
+            confirmed.packageText?.let { ConfirmBanner(tone = BannerTone.Info, icon = PantopusIcon.Package, title = it) }
 
             // Design FramePending: no CalendarCluster shown for pending-approval bookings.
             // CalendarCluster only appears on confirmed frames (FrameConfirmedFree, FramePaid, etc.)
@@ -144,7 +145,7 @@ private fun ConfirmedSummary(
                         fontWeight = FontWeight.Bold,
                         color = PantopusColors.appText,
                     )
-                    Text(text = "with ${args.hostName}", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+                    Text(text = "with ${args.withWhom}", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
                 }
             }
         }

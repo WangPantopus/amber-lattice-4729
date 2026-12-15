@@ -84,6 +84,7 @@ data class PackageCreditDto(
     @Json(name = "remaining") val remaining: Int? = null,
     @Json(name = "total") val total: Int? = null,
     @Json(name = "purchased_at") val purchasedAt: String? = null,
+    @Json(name = "expires_at") val expiresAt: String? = null,
     @Json(name = "BookingPackage") val bookingPackage: CreditPackageMeta? = null,
 )
 

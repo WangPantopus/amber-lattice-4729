@@ -460,6 +460,9 @@ object DeepLinkRouter {
         /** `/app/scheduling/my-bookings` — the existing customer My bookings list. */
         data object MyBookings : Destination
 
+        /** `/app/scheduling/my-packages` — the session packages this person bought. */
+        data object MyPackages : Destination
+
         /**
          * Invoice notification links: `/app/invoice/:id` (`invoice_received`, `invoice_sent`)
          * and the older `/app/invoices/:id`. They open the existing recipient invoice detail,
@@ -764,7 +767,7 @@ object DeepLinkRouter {
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
-            is Destination.BookingDetail, Destination.MyBookings, is Destination.BookPage, is Destination.BookOneOff,
+            is Destination.BookingDetail, Destination.MyBookings, Destination.MyPackages, is Destination.BookPage, is Destination.BookOneOff,
             is Destination.ManageBooking,
             -> setOf(LaunchFeature.PUBLIC_SCHEDULING)
             // Every mailbox page is the Mailbox (#10); some are also a cut of their own.
@@ -1129,6 +1132,7 @@ object DeepLinkRouter {
                 // `?ot=home|business&oid=<id>`.
                 when {
                     segments.drop(1) == listOf("my-bookings") -> Destination.MyBookings
+                    segments.drop(1) == listOf("my-packages") -> Destination.MyPackages
                     segments.drop(1).dropLast(1) == listOf("bookings") ->
                         bookingDetail(
                             segments.last(),

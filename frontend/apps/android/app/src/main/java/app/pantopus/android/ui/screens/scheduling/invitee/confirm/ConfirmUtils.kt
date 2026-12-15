@@ -3,8 +3,10 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.scheduling.PackageCreditDto
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
+import app.pantopus.android.data.api.models.scheduling.PublicPageView
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -108,6 +110,7 @@ object ConfirmUtils {
         timezone: String? = null,
         questions: List<IntakeQuestion> = emptyList(),
         addressNeeded: Boolean = false,
+        requestedHostId: String? = null,
     ): PublicCreateBookingRequest {
         val name = "${values.firstName.trim()} ${values.lastName.trim()}".trim()
         val answers = linkedMapOf<String, Any?>()
@@ -139,6 +142,7 @@ object ConfirmUtils {
             phone = phone.ifEmpty { null },
             timezone = timezone?.ifBlank { null },
             answers = answers.ifEmpty { null },
+            requestedHostId = requestedHostId,
         )
     }
 
@@ -178,6 +182,27 @@ object ConfirmUtils {
             refundText = null,
         )
     }
+
+    /** The package that can pay for [eventType]: one for this very service first, then the one bought first. */
+    fun usableCredit(
+        credits: List<PackageCreditDto>,
+        eventType: PublicEventTypeView,
+        page: PublicPageView?,
+        now: Instant = Instant.now(),
+    ): PackageCreditDto? =
+        credits
+            .filter { credit ->
+                val pkg = credit.bookingPackage
+                val fits =
+                    if (pkg?.eventTypeId != null) {
+                        pkg.eventTypeId == eventType.id
+                    } else {
+                        pkg?.ownerId != null && pkg.ownerId == page?.ownerId
+                    }
+                val ended = credit.expiresAt?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+                fits && (credit.remaining ?: 0) > 0 && (ended == null || ended.isAfter(now))
+            }.sortedWith(compareBy({ it.bookingPackage?.eventTypeId == null }, { it.purchasedAt.orEmpty() }))
+            .firstOrNull()
 
     /** Primary CTA label for the review step: what the server says is paid when booking, or nothing (Wave C). */
     fun reviewCtaLabel(

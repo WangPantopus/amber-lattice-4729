@@ -78,6 +78,9 @@ enum class NavigationDrawerDestination {
 
     /** What the person booked (founder, 2026-12-08), while online booking is on. */
     MyBookings,
+
+    /** Everything the person has with businesses: orders, bookings, quotes and their receipts. */
+    MyOrders,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -155,6 +158,9 @@ enum class NavigationDrawerDestination {
     BusinessMailOffers,
     BusinessScanCoupon,
     BusinessReviews,
+
+    /** Every quote the business sent, by where it stands. */
+    BusinessQuotes,
 
     /** Who on the team did what. */
     BusinessActivity,
@@ -273,6 +279,7 @@ private val businessPermissions: Map<NavigationDrawerDestination, List<String>> 
         NavigationDrawerDestination.BusinessInsights to listOf("insights.view"),
         NavigationDrawerDestination.BusinessCustomers to listOf("insights.view"),
         NavigationDrawerDestination.BusinessReviews to listOf("reviews.view", "reviews.respond"),
+        NavigationDrawerDestination.BusinessQuotes to listOf("quotes.manage", "finance.view"),
         NavigationDrawerDestination.BusinessActivity to listOf("team.manage"),
     )
 
@@ -423,6 +430,7 @@ private val personalSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay),
+                    item(PantopusIcon.ShoppingBag, "Orders & receipts", NavigationDrawerDestination.MyOrders),
                     item(PantopusIcon.CalendarCheck, "My bookings", NavigationDrawerDestination.MyBookings),
                 ),
         ),
@@ -546,6 +554,7 @@ private val businessSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.UsersRound, "People you know", NavigationDrawerDestination.BusinessCustomers),
+                    item(PantopusIcon.FileText, "Quotes", NavigationDrawerDestination.BusinessQuotes),
                     item(PantopusIcon.Star, "Reviews", NavigationDrawerDestination.BusinessReviews),
                     item(PantopusIcon.Mail, "Mail & Offers", NavigationDrawerDestination.BusinessMailOffers),
                     item(PantopusIcon.ScanLine, "Scan coupon", NavigationDrawerDestination.BusinessScanCoupon),

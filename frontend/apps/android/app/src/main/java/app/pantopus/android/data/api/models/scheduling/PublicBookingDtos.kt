@@ -25,6 +25,8 @@ data class PublicPageView(
     val timezone: String? = null,
     val branding: Map<String, Any?>? = null,
     @Json(name = "owner_type") val ownerType: String? = null,
+    /** A business's own id, to match the packages it sold; null for a person's or a home's page. */
+    @Json(name = "owner_id") val ownerId: String? = null,
     @Json(name = "cancellation_policy") val cancellationPolicy: CancellationPolicyValue? = null,
 )
 
@@ -80,6 +82,16 @@ data class PublicSlotsResponse(
     val timezone: String? = null,
     val status: String? = null,
     val slots: List<SlotDto> = emptyList(),
+    /** Who the customer may ask for; empty unless two or more people share the service. */
+    val hosts: List<BookableHostDto> = emptyList(),
+)
+
+/** Someone who does a service, as customers are told: a first name, and an id made for that service alone. */
+@JsonClass(generateAdapter = true)
+data class BookableHostDto(
+    val id: String,
+    val name: String,
+    @Json(name = "avatar_url") val avatarUrl: String? = null,
 )
 
 /** `GET /api/public/book/o/:token` — one-off link landing. */
@@ -88,6 +100,7 @@ data class OneOffBookingView(
     val eventType: PublicEventTypeView? = null,
     @Json(name = "single_use") val singleUse: Boolean = false,
     val slots: List<SlotDto> = emptyList(),
+    val hosts: List<BookableHostDto> = emptyList(),
 )
 
 /** The booking returned by a public create. */
@@ -121,6 +134,17 @@ data class PublicBookingCreatedResponse(
     val manageToken: String? = null,
     val clientSecret: String? = null,
     @Json(name = "where_text") val whereText: String? = null,
+    /** Who will do it, when the customer asked for someone. */
+    @Json(name = "host_name") val hostName: String? = null,
+    /** The package session that paid for it; null when none was used. */
+    val credit: UsedCreditDto? = null,
+)
+
+/** One session of a package, used on a booking, and how many are left. */
+@JsonClass(generateAdapter = true)
+data class UsedCreditDto(
+    val id: String,
+    val remaining: Int = 0,
 )
 
 /** The booking row inside the manage view. */
@@ -235,6 +259,10 @@ data class PublicCreateBookingRequest(
     val address: String? = null,
     /** Wave E: a clipped mail coupon to take off this booking; left out when none is used. */
     @Json(name = "offer_redemption_id") val offerRedemptionId: String? = null,
+    /** One session of a package the signed-in customer holds pays for it; never with a coupon. */
+    @Json(name = "credit_id") val creditId: String? = null,
+    /** Who they want to do it, from [PublicSlotsResponse.hosts]; left out for anyone. */
+    @Json(name = "requested_host_id") val requestedHostId: String? = null,
 )
 
 /** Body for `POST /api/public/booking/:token/reschedule`. */

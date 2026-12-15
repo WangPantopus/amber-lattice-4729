@@ -253,6 +253,7 @@ class BookerLandingViewModel
                 startAtUtc = selection.startAtUtc,
                 endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },
                 tz = selection.timezone,
+                host = selection.host,
                 prefill = user?.displayName?.takeIf { it.isNotBlank() }?.let { InviteePrefill(name = it, email = user.email) },
             )
         }

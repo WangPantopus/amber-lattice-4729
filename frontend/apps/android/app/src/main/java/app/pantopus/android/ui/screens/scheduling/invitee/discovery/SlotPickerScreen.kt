@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.ui.components.ChipPicker
+import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
@@ -84,6 +86,7 @@ fun SlotPickerScreen(
         onSeeNextAvailable = viewModel::seeNextAvailable,
         onTimezoneClick = { showTzSheet = true },
         onRetry = viewModel::retry,
+        onSelectHost = viewModel::selectHost,
         onContinue = {
             val slot = viewModel.selectedSlot()
             val content = state as? SlotPickerUiState.Content
@@ -99,6 +102,7 @@ fun SlotPickerScreen(
                         dayLabel = content.selectedDayHeading.orEmpty(),
                         durationMin = args.durationMin,
                         timezone = content.tzId,
+                        host = content.hosts.firstOrNull { it.id == content.selectedHostId },
                     ),
                 )
             }
@@ -131,6 +135,7 @@ fun SlotPickerContent(
     onRetry: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
+    onSelectHost: (String?) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         PickerTopBar(onBack = onBack)
@@ -154,6 +159,7 @@ fun SlotPickerContent(
                     onSeeNextAvailable = onSeeNextAvailable,
                     onTimezoneClick = onTimezoneClick,
                     onContinue = onContinue,
+                    onSelectHost = onSelectHost,
                 )
         }
     }
@@ -169,6 +175,7 @@ private fun SlotPickerLoaded(
     onSeeNextAvailable: () -> Unit,
     onTimezoneClick: () -> Unit,
     onContinue: () -> Unit,
+    onSelectHost: (String?) -> Unit,
 ) {
     val accent = state.pillar.accent
     Box(modifier = Modifier.fillMaxSize()) {
@@ -181,6 +188,7 @@ private fun SlotPickerLoaded(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             SummaryHeader(state = state, onTimezoneClick = onTimezoneClick)
+            if (state.hosts.isNotEmpty()) HostChoice(state = state, onSelectHost = onSelectHost)
             MonthCalendarCard(
                 monthLabel = state.monthLabel,
                 daysInMonth = state.daysInMonth,
@@ -217,6 +225,30 @@ private fun SlotPickerLoaded(
         }
     }
 }
+
+/** "Who would you like?": anyone, or one of the people who share the service. Choosing one leaves only their times. */
+@Composable
+private fun HostChoice(
+    state: SlotPickerUiState.Content,
+    onSelectHost: (String?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Text(
+            text = "Who would you like?",
+            style = PantopusTextStyle.small,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+        )
+        ChipPicker(
+            options = listOf(ChipPickerOption(ANYONE, "Anyone")) + state.hosts.map { ChipPickerOption(it.id, it.name) },
+            selectedId = state.selectedHostId ?: ANYONE,
+            onSelectionChange = { onSelectHost(it?.takeUnless { id -> id == ANYONE }) },
+            testTag = "slotPicker.host",
+        )
+    }
+}
+
+private const val ANYONE = "anyone"
 
 /** Summary header: event-type tile + timezone chip + optional DST hint banner (Frame 5). */
 @Composable

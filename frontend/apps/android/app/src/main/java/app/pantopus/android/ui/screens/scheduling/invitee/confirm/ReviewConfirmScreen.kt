@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
+import app.pantopus.android.ui.screens.businesses.money.MoneySwitchRow
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.PaidGate
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -77,7 +78,12 @@ fun ReviewConfirmBody(
             onToggleAnswers = onToggleAnswers,
         )
 
-        if (paidEnabled) {
+        if (state.usingCredit) {
+            Column {
+                ConfirmOverline("Price")
+                PackagePrice(et = args.eventType, accent = pillar.accent)
+            }
+        } else if (paidEnabled) {
             Column {
                 ConfirmOverline("Price")
                 PriceBreakdown(et = et, accent = pillar.accent, listed = args.eventType, coupon = state.coupon)
@@ -101,6 +107,27 @@ fun ReviewConfirmBody(
                 TrustRow()
             }
         }
+    }
+}
+
+/** Above the review: a package the customer holds can pay for this, or why it couldn't. */
+@Composable
+fun PackageSessionChoice(
+    state: ConfirmFlowState,
+    onUse: (Boolean) -> Unit,
+) {
+    state.creditNote?.let { ConfirmBanner(tone = BannerTone.Warning, icon = PantopusIcon.Package, title = it) }
+    val credit = state.credit?.takeIf { state.step == ConfirmStep.Review && !state.timeLetGo } ?: return
+    val left = credit.remaining ?: return
+    ConfirmCard {
+        MoneySwitchRow(
+            title = "Use 1 session from ${credit.bookingPackage?.name ?: "your package"}",
+            subtitle = if (left == 1) "It's your last one." else "You have $left left.",
+            checked = state.usingCredit,
+            onCheckedChange = onUse,
+            testTag = "inviteeConfirm.useCredit",
+            enabled = !state.submitting,
+        )
     }
 }
 
@@ -151,7 +178,7 @@ private fun ReviewSummaryCard(
                     color = PantopusColors.appText,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    Text(text = "with ${args.hostName}", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+                    Text(text = "with ${args.withWhom}", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
                     PillarTag(pillar = pillar)
                 }
             }
@@ -262,6 +289,21 @@ private fun PriceLater(et: PublicEventTypeView) {
             price?.let { LineRow(label = priceLabel(et), value = it, strong = true) }
             pay?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
         }
+    }
+}
+
+/** The service's own price, and the package session that takes all of it off. */
+@Composable
+private fun PackagePrice(
+    et: PublicEventTypeView,
+    accent: androidx.compose.ui.graphics.Color,
+) {
+    val price = et.priceText ?: et.priceCents?.let { MoneyAndFlag.formatPrice(it, et.currency) }
+    PriceCard {
+        price?.let { LineRow(label = priceLabel(et), value = it, strong = true) }
+        LineRow(label = "1 session from your package", value = price?.let { "-$it" }.orEmpty())
+        HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
+        TotalRow(label = "Total", value = ConfirmUtils.formatCents(0, et.currency), accent = accent)
     }
 }
 

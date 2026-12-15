@@ -93,6 +93,13 @@ data class BusinessQuoteCardDto(
     val actions: BusinessQuoteActionsDto? = null,
 )
 
+/** `GET /api/businesses/{id}/quotes`: a page of the business's quotes, newest first. */
+@JsonClass(generateAdapter = true)
+data class BusinessQuotesPageDto(
+    val quotes: List<BusinessQuoteCardDto> = emptyList(),
+    @Json(name = "next_cursor") val nextCursor: String? = null,
+)
+
 /**
  * A chat message's `quote`, read on its own: a value that can't be read leaves the message's own line in the chat
  * instead of failing the page it came with.
