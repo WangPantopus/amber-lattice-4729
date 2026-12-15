@@ -2,8 +2,8 @@
 // (payment) → create path. STOPS at create: on success it routes to D3
 // (/booking/:token/confirmed); the manage link is the guest's way back (nothing
 // is kept in the browser beyond this tab). 409 conflicts surface the W0 SlotConflictAlternatives (never a dead
-// end); 400 validation maps to field errors; the paid path (behind
-// schedulingPaid + Stripe TEST) confirms a PaymentIntent before routing.
+// end); 400 validation maps to field errors; the paid path (what the server says
+// is paid to book) confirms a PaymentIntent before routing.
 //
 // W6 owns confirm/** ONLY — W5 owns [eventType]/page.tsx (the slot picker that
 // hands off here with ?start&end&tz&duration).
@@ -38,7 +38,6 @@ import {
   SlotConflictAlternatives,
   TimezoneSelector,
 } from "@/components/scheduling";
-import { webFeatureFlags } from "@/lib/featureFlags";
 import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
@@ -98,8 +97,8 @@ export default function ConfirmFlow({
   const pillar = pillarForOwner(page.owner_type);
   const tk = pillarTokens(pillar);
   const questions = useMemo(() => readQuestions(eventType), [eventType]);
-  const paidEnabled =
-    webFeatureFlags.schedulingPaid && priceMode(eventType) !== "free";
+  // Something is paid to book it, as the server says.
+  const paidEnabled = priceMode(eventType) !== "free";
 
   // The business comes to the customer: it needs to know where.
   const addressNeeded = Boolean(eventType.address_needed);
