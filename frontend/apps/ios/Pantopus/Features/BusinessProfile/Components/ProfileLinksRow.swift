@@ -27,7 +27,8 @@ struct BusinessProfileLinks {
 
     /// The owner's preview of the page: what a customer is offered, doing nothing.
     static func preview(of content: BusinessProfileContent) -> BusinessProfileLinks {
-        var links = BusinessProfileLinks(onFollow: {})
+        var links = BusinessProfileLinks()
+        links.onFollow = {}
         if content.websiteURL != nil { links.onWebsite = {} }
         if !content.allCategories.isEmpty { links.onEndorse = {} }
         return links
@@ -86,7 +87,7 @@ struct ProfileLinksRow: View {
 #Preview("ProfileLinksRow") {
     VStack(alignment: .leading, spacing: Spacing.s4) {
         ProfileLinksRow(links: BusinessProfileLinks(onFollow: {}, onPay: {}, onWebsite: {}))
-        ProfileLinksRow(links: BusinessProfileLinks(isFollowing: true, onFollow: {}))
+        ProfileLinksRow(links: BusinessProfileLinks(isFollowing: true, onFollow: {}, onWebsite: {}))
     }
     .padding(Spacing.s4)
     .background(Theme.Color.appBg)
