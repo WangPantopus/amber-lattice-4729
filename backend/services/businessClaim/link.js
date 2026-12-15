@@ -11,6 +11,7 @@ const { writeAuditLog } = require('../../utils/businessPermissions');
 const { calculateAndStoreCompleteness } = require('../../utils/businessCompleteness');
 const { namesAgree } = require('../../utils/businessTieRule');
 const { grantVerifiedTypeFee } = require('../businessEntityService');
+const { weeklyHoursProblem } = require('../scheduling/businessHours');
 const sources = require('./sources');
 const { ClaimError } = require('./evidence');
 const { CHAIN_LISTINGS, domainOf, httpsUrl, recordFromCatalog } = require('./proofs');
@@ -261,9 +262,9 @@ async function fillBlanks(businessUserId, { record, place }) {
   const hours = Array.isArray(place?.hours) ? place.hours.filter((h) => Number.isInteger(h.day_of_week)
     && h.day_of_week >= 0 && h.day_of_week <= 6 && /^\d{2}:\d{2}$/.test(h.open_time || '')
     && /^\d{2}:\d{2}$/.test(h.close_time || '')) : [];
-  // Through the weekly-hours function the hours editor uses (one location's 1–7 rows, atomically). A week of split days
-  // (lunch and dinner) has more rows than it takes, so it is left to the owner's "Confirm or fix" step.
-  if (hours.length && hours.length <= 7 && profile.primary_location_id) {
+  // Through the weekly-hours function the hours editor uses (up to three open times a day, atomically). A week it
+  // wouldn't take is left to the owner's "Confirm or fix" step.
+  if (hours.length && !weeklyHoursProblem(hours) && profile.primary_location_id) {
     const { count, error: countError } = await supabaseAdmin.from('BusinessHours')
       .select('id', { count: 'exact', head: true }).eq('location_id', profile.primary_location_id);
     if (!countError && (count || 0) === 0) {
