@@ -971,6 +971,12 @@ object DeepLinkRouter {
             else -> RoutingKind.Content
         }
 
+    /** `/app/mailbox/home` is the Mail tab; `/app/mailbox/home/:mailId` a letter in it. */
+    private fun mailDrawer(segments: List<String>): Destination? {
+        val letter = segments.getOrNull(2) ?: return Destination.Mailbox
+        return Destination.MailItem(letter).takeIf { segments.size == 3 && MAIL_UUID.matches(letter) }
+    }
+
     /** `/pay/b/:username` or `/pay/:token`, with a mail offer's coupon when one came along. */
     private fun payPage(
         segments: List<String>,
@@ -1435,18 +1441,7 @@ object DeepLinkRouter {
                 when (val sub = segments.getOrNull(1)) {
                     null -> Destination.Mailbox
                     // The web's home drawer, where a person's coupons are, and a letter in it.
-                    "home" ->
-                        when (val letter = segments.getOrNull(2)) {
-                            null -> Destination.Mailbox
-                            else ->
-                                if (segments.size == 3 && MAIL_UUID.matches(letter)) {
-                                    Destination.MailItem(
-                                        letter,
-                                    )
-                                } else {
-                                    Destination.Unknown(raw)
-                                }
-                        }
+                    "home" -> mailDrawer(segments) ?: Destination.Unknown(raw)
                     "vacation" -> Destination.VacationHold
                     "mailday" -> Destination.MailDay
                     "stamps" -> Destination.Stamps
