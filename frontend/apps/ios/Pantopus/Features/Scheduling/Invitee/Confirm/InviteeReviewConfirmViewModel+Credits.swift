@@ -12,8 +12,8 @@ import Foundation
 extension InviteeReviewConfirmViewModel {
     /// What the server says when a session can't be used after all.
     static let creditRefusals: Set<String> = [
-        "CREDIT_NOT_FOUND", "CREDIT_WRONG_OWNER", "CREDIT_WRONG_EVENT_TYPE", "NO_CREDIT_REMAINING", "PAYMENT_NOT_CONFIRMED",
-        "REDEEM_CONFLICT", "CREDIT_WITH_COUPON", "CREDIT_NOT_NEEDED", "SIGNIN_FOR_CREDIT"
+        "CREDIT_NOT_FOUND", "CREDIT_WRONG_OWNER", "CREDIT_WRONG_EVENT_TYPE", "CREDIT_EXPIRED", "NO_CREDIT_REMAINING",
+        "PAYMENT_NOT_CONFIRMED", "REDEEM_CONFLICT", "CREDIT_WITH_COUPON", "CREDIT_NOT_NEEDED", "SIGNIN_FOR_CREDIT"
     ]
 
     /// "Use 1 of your 3 sessions", once a package that covers this is known.
@@ -32,6 +32,7 @@ extension InviteeReviewConfirmViewModel {
         let owner = page?.ownerId
         let usable = answer.credits.filter { credit in
             guard (credit.remainingSessions ?? 0) > 0, let package = credit.bookingPackage else { return false }
+            if let end = credit.expiresAt.flatMap(MomentTime.parse), end <= Date() { return false }
             if let only = package.eventTypeId { return only == event.id }
             return owner != nil && package.ownerId == owner
         }

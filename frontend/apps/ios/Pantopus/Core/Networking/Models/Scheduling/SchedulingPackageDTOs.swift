@@ -63,18 +63,34 @@ public struct PackageCreditDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let buyerUserId: String?
     public let packageId: String?
+    /// The sessions left: the row's `remaining`.
     public let remainingSessions: Int?
     public let purchasedAt: String?
+    /// When its sessions run out; nil for never.
+    public let expiresAt: String?
     /// Nested package metadata, keyed `BookingPackage` in the response.
     public let bookingPackage: PackageMetaDTO?
 
-    enum CodingKeys: String, CodingKey {
-        case id
+    private enum CodingKeys: String, CodingKey {
+        case id, remaining
         case buyerUserId = "buyer_user_id"
         case packageId = "package_id"
         case remainingSessions = "remaining_sessions"
         case purchasedAt = "purchased_at"
+        case expiresAt = "expires_at"
         case bookingPackage = "BookingPackage"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        buyerUserId = try c.decodeIfPresent(String.self, forKey: .buyerUserId)
+        packageId = try c.decodeIfPresent(String.self, forKey: .packageId)
+        remainingSessions = try c.decodeIfPresent(Int.self, forKey: .remaining)
+            ?? c.decodeIfPresent(Int.self, forKey: .remainingSessions)
+        purchasedAt = try c.decodeIfPresent(String.self, forKey: .purchasedAt)
+        expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt)
+        bookingPackage = try c.decodeIfPresent(PackageMetaDTO.self, forKey: .bookingPackage)
     }
 }
 
