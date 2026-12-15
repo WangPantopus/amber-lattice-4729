@@ -200,7 +200,7 @@ object ConfirmUtils {
                         pkg?.ownerId != null && pkg.ownerId == page?.ownerId
                     }
                 val ended = credit.expiresAt?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
-                fits && (credit.remaining ?: 0) > 0 && (ended == null || ended.isAfter(now))
+                fits && credit.usable != false && (credit.remaining ?: 0) > 0 && (ended == null || ended.isAfter(now))
             }.sortedWith(compareBy({ it.bookingPackage?.eventTypeId == null }, { it.purchasedAt.orEmpty() }))
             .firstOrNull()
 

@@ -85,6 +85,13 @@ data class PackageCreditDto(
     @Json(name = "total") val total: Int? = null,
     @Json(name = "purchased_at") val purchasedAt: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
+    /** A session of it would be taken now: some are left and it hasn't expired. Null from an older server. */
+    val usable: Boolean? = null,
+    /** The business's name; null for a person's or a home's package. */
+    @Json(name = "owner_name") val ownerName: String? = null,
+    /** Where its sessions are booked: the business's live booking page, and the one service it is for. */
+    @Json(name = "page_slug") val pageSlug: String? = null,
+    @Json(name = "event_type_slug") val eventTypeSlug: String? = null,
     @Json(name = "BookingPackage") val bookingPackage: CreditPackageMeta? = null,
 )
 
