@@ -81,18 +81,15 @@ interface ServiceItem {
   name: string;
   can_ask_quote?: boolean;
   book_url?: string | null;
-  booking?: { pay_text?: string | null; pay_now_cents?: number | null } | null;
+  booking?: { pay_text?: string | null } | null;
 }
 
 /**
- * Where Book goes, or null. The booking pages have their own switch on the web, and taking money for a booking a second
- * one: while that is off, a service that asks for money isn't booked here, so nobody holds a time they can't pay for.
+ * Where Book goes, or null. The booking pages have their own switch on the web; whether a service is booked online, paid
+ * for or not, is the server's `book_url`.
  */
 export function bookPath(item: ServiceItem): string | null {
   if (!launchFeatures.publicScheduling || !webFeatureFlags.scheduling) return null;
-  // `pay_text` can also say "Pay after the visit", so it decides only for a server that doesn't send the amount.
-  const payNow = item.booking?.pay_now_cents !== undefined ? item.booking.pay_now_cents : item.booking?.pay_text;
-  if (payNow && !webFeatureFlags.schedulingPaid) return null;
   return ownPath(item.book_url);
 }
 

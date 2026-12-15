@@ -28,7 +28,6 @@ import {
   useSchedulingOwner,
 } from "@/components/scheduling";
 import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
-import { webFeatureFlags } from "@/lib/featureFlags";
 import { safeHttpUrl } from "@/lib/safeHttpUrl";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import EmptyState from "@/components/ui/EmptyState";
@@ -154,7 +153,7 @@ function PayFooter({ money }: { money: BookingMoney }) {
 }
 
 // One of their own that isn't paid for yet, and still can be.
-const payNowOf = (booking: Booking) => (webFeatureFlags.schedulingPaid && booking.money?.pay_now_text) || null;
+const payNowOf = (booking: Booking) => booking.money?.pay_now_text || null;
 
 // ─── Row ─────────────────────────────────────────────────────────────────────
 
