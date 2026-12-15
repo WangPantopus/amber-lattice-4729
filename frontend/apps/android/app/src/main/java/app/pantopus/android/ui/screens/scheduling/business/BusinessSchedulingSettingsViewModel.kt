@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.business
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
@@ -15,6 +16,8 @@ import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.businessOwner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +52,7 @@ class BusinessSchedulingSettingsViewModel
         private val auth: AuthRepository,
         private val errors: SchedulingErrorDecoder,
         private val flags: SchedulingFeatureFlags,
+        private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         data class Content(
             val timezone: String,
@@ -210,16 +214,18 @@ class BusinessSchedulingSettingsViewModel
 
         fun schedulingDefaultsRoute(): String {
             val owner = businessOwner()
-            return app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
-                .eventTypeList(owner?.routeKind, owner?.ownerRouteId)
+            return SchedulingRoutes.eventTypeList(owner?.routeKind, owner?.ownerRouteId)
         }
 
-        fun paymentsRoute(): String = app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes.PAYMENTS_SETUP
+        fun paymentsRoute(): String =
+            savedStateHandle.businessOwner()?.let { SchedulingRoutes.businessPayouts(it.businessUserId) } ?: SchedulingRoutes.PAYMENTS_SETUP
 
         // ─── Helpers ────────────────────────────────────────────────────────────
 
+        /** The business this was opened for; a person signed in as the business itself has no other. */
         private fun businessOwner(): SchedulingOwner.Business? =
-            (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
+            savedStateHandle.businessOwner()
+                ?: (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
 
         private inline fun updateContent(transform: (Content) -> Content) {
             val current = (_state.value as? UiState.Loaded)?.content ?: return

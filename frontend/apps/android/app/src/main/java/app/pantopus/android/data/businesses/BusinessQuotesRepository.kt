@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCards
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDetailDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuotesPageDto
 import app.pantopus.android.data.api.models.businessquotes.DeclineBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SentBusinessQuoteDto
@@ -42,6 +43,13 @@ open class BusinessQuotesRepository
 
         /** Each quote as the server last answered it. */
         val cards: SharedFlow<BusinessQuoteCardDto> = _cards.asSharedFlow()
+
+        /** A page of the business's quotes; [status] null is all of them. */
+        open suspend fun list(
+            businessId: String,
+            status: String?,
+            cursor: String?,
+        ): NetworkResult<BusinessQuotesPageDto> = safeApiCall { api.list(businessId, status, cursor) }
 
         open suspend fun quote(quoteId: String): NetworkResult<BusinessQuoteDetailDto> =
             safeApiCall { api.quote(quoteId) }.sharing { it.card }

@@ -158,7 +158,8 @@ function InvoiceContent() {
   const fromBusiness = card?.kind === 'invoice' && card.viewer_role === 'payer' && card.from?.is_business ? card.from : null;
   const paidUp = invoice?.status === 'paid';
   // Opens the chat with the business, its first message already started (the paid screen at the counter does the same).
-  const problemHref = fromBusiness ? `/app/chat/conversation/${encodeURIComponent(fromBusiness.id)}?start=${encodeURIComponent(
+  // The card and the bill are read separately, and either can be first.
+  const problemHref = fromBusiness && invoice ? `/app/chat/conversation/${encodeURIComponent(fromBusiness.id)}?start=${encodeURIComponent(
     `About ${paidUp ? 'my payment of' : 'your invoice for'} ${formatCents(invoice.total_cents)}${invoice.line_items?.[0]?.description ? ` (${invoice.line_items[0].description})` : ''}: `)}` : null;
   const sc = invoice ? (STATUS_BADGE[invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
 

@@ -95,7 +95,7 @@ sealed interface LocalOfferEvent {
         val eventTypeSlug: String,
     ) : LocalOfferEvent
 
-    /** The business's web checkout (its counter page, or a booking page while booking is not in this build). */
+    /** The business's checkout by its address: its counter, which the app opens itself, or a booking page while booking is not in this build. */
     data class OpenWeb(
         val url: String,
     ) : LocalOfferEvent
@@ -356,8 +356,8 @@ class LocalOfferViewModel
         /**
          * Where the coupon is spent, as the business chose it (`order_target`). A service booked and paid online opens
          * the app's booking flow with the coupon attached (the web checkout while that flow, or paying in it, is not in
-         * this build: its page would not list the service). The counter has no checkout in the app: an invoice the person
-         * owes this business takes the coupon here, otherwise the counter's web page opens with the coupon on it.
+         * this build: its page would not list the service). An invoice the person owes this business takes the coupon
+         * there, otherwise the counter's payment page opens with the coupon on it.
          */
         private suspend fun openCheckout(
             offer: LocalOfferDto,

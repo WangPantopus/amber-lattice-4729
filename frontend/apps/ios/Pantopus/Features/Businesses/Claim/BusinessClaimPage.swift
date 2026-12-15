@@ -160,8 +160,6 @@ enum ClaimPagePrefill {
         page.city = location?.city ?? candidate.city ?? ""
         page.state = location?.state ?? candidate.state ?? ""
         page.zip = location?.zipcode ?? candidate.zipcode ?? ""
-        page.latitude = location?.lat
-        page.longitude = location?.lng
         page.homeLike = location?.homeLike ?? (candidate.street == nil && candidate.isPublicRecord)
         // A home's street is never shown: a home-like record starts as a service area with no street at all.
         if page.homeLike { page.street = "" }
@@ -240,10 +238,6 @@ struct ClaimPageSaver {
             var area: [String: JSONValue] = [:]
             if !page.city.isEmpty { area["city"] = .string(page.city) }
             if !page.state.isEmpty { area["state"] = .string(page.state) }
-            if let lat = page.latitude, let lng = page.longitude {
-                area["center_lat"] = .number(lat)
-                area["center_lng"] = .number(lng)
-            }
             if !area.isEmpty { patch.serviceArea = area }
         }
         _ = try await api.request(

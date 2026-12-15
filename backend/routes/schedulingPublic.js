@@ -174,14 +174,16 @@ async function bookingActionState(booking, eventType, payment) {
   // A home's room or car has no times to pick from: it is cancelled and booked again.
   const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : false;
   const reschedDeadlineMs = startMs - (policy.reschedule_cutoff_min || 0) * 60000;
+  // A business's that nothing was taken to book is free to cancel until it starts.
+  const freeUntilMs = !ofBusiness ? payments.freeCancelUntilMs(policy, startMs)
+    : booking.payment_id ? payments.fullRefundUntilMs(policy, startMs, payment?.amount_total) : startMs;
   const state = {
     can_cancel: isActive && inviteeCancelAllowed && now < startMs,
     can_reschedule: isActive && inviteeReschedAllowed && now <= reschedDeadlineMs,
     invitee_cancel_allowed: inviteeCancelAllowed,
     invitee_reschedule_allowed: inviteeReschedAllowed,
     reschedule_deadline: Number.isFinite(reschedDeadlineMs) ? new Date(reschedDeadlineMs).toISOString() : null,
-    // A business's that nothing was taken to book is free to cancel until it starts.
-    free_cancel_until: new Date(ofBusiness && !booking.payment_id ? startMs : payments.freeCancelUntilMs(policy, startMs)).toISOString(),
+    free_cancel_until: new Date(freeUntilMs).toISOString(),
   };
   // What cancelling now gives back. A business's, only of what its customer paid, less what already came back.
   if (ofBusiness && state.can_cancel) return { ...state, ...await ifCancelled(booking, payment) };

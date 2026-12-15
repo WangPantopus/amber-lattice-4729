@@ -144,10 +144,11 @@ class BusinessReviewViewModel
         fun open(
             businessId: String,
             about: ReviewableDto,
+            stars: Int = 0,
         ) {
             checkJob?.cancel()
             _eligibility.value = ReviewEligibilityDto(businessId = businessId, eligible = listOf(about))
-            open(about)
+            open(about, stars)
         }
 
         fun open(

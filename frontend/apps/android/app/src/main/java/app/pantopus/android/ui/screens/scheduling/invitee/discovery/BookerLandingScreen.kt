@@ -106,6 +106,7 @@ fun BookerLandingScreen(
             onPickEventType = { row ->
                 (state as? BookerLandingUiState.Landing)?.let { viewModel.pick(viewModel.pickerArgsFor(row, it)) }
             },
+            onPickPackage = { onNavigate(viewModel.buyRoute(it)) },
             onRetry = viewModel::refresh,
             onTerminalBack = onBack,
         )
@@ -127,6 +128,7 @@ private fun BookerLandingBody(
     state: BookerLandingUiState,
     onShare: (String) -> Unit,
     onPickEventType: (EventTypeRowUi) -> Unit,
+    onPickPackage: (PackageRowUi) -> Unit,
     onRetry: () -> Unit,
     onTerminalBack: () -> Unit,
 ) {
@@ -146,7 +148,7 @@ private fun BookerLandingBody(
             LandingLoadingSkeleton(modifier = Modifier.fillMaxSize())
         }
         is BookerLandingUiState.Landing ->
-            LandingLoaded(state = state, onShare = onShare, onPickEventType = onPickEventType)
+            LandingLoaded(state = state, onShare = onShare, onPickEventType = onPickEventType, onPickPackage = onPickPackage)
     }
 }
 
@@ -155,6 +157,7 @@ private fun LandingLoaded(
     state: BookerLandingUiState.Landing,
     onShare: (String) -> Unit,
     onPickEventType: (EventTypeRowUi) -> Unit,
+    onPickPackage: (PackageRowUi) -> Unit,
 ) {
     Column(
         modifier =
@@ -189,6 +192,10 @@ private fun LandingLoaded(
                     }
                     if (state.eventTypes.size == 1) {
                         SingleTypeNote()
+                    }
+                    if (state.packages.isNotEmpty()) {
+                        SectionOverline(text = "Packages", modifier = Modifier.padding(top = Spacing.s3))
+                        state.packages.forEach { PackageRow(row = it, onClick = { onPickPackage(it) }) }
                     }
                 }
             }

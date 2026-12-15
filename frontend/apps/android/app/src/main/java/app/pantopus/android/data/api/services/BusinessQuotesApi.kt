@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardResp
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDetailDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuotesPageDto
 import app.pantopus.android.data.api.models.businessquotes.DeclineBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SentBusinessQuoteDto
@@ -23,6 +24,7 @@ import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * A business's quotes in chat (Wave C): `backend/routes/quotes.js`. Reads carry `Cache-Control: no-store` so the
@@ -35,6 +37,15 @@ interface BusinessQuotesApi {
     suspend fun quote(
         @Path("quoteId") quoteId: String,
     ): BusinessQuoteDetailDto
+
+    /** `GET api/businesses/{businessId}/quotes`: every quote the business sent, by where it stands. `quotes.manage` or `finance.view`. */
+    @Headers("Cache-Control: no-store")
+    @GET("api/businesses/{businessId}/quotes")
+    suspend fun list(
+        @Path("businessId") businessId: String,
+        @Query("status") status: String?,
+        @Query("cursor") cursor: String?,
+    ): BusinessQuotesPageDto
 
     /** `POST api/quotes/{quoteId}/accept`: the customer says yes, or gets the deposit's invoice to pay first. */
     @POST("api/quotes/{quoteId}/accept")

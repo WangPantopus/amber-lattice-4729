@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.business
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.SlotDto
@@ -12,6 +13,8 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.businessOwner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +49,7 @@ class TeamBookingAvailabilityViewModel
         private val businessTeam: BusinessTeamRepository,
         private val auth: AuthRepository,
         private val errors: SchedulingErrorDecoder,
+        private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         data class MemberRowUi(
             val id: String,
@@ -128,7 +132,7 @@ class TeamBookingAvailabilityViewModel
                                 val slots = freeByMember[user.id].orEmpty()
                                 val days = distinctDayCount(slots)
                                 val summary =
-                                    if (days > 0) "Open $days day${if (days == 1) "" else "s"} this week" else "Not taking bookings"
+                                    if (days > 0) "Open $days day${if (days == 1) "" else "s"} this week" else NO_HOURS_OF_THEIR_OWN
                                 MemberRowUi(
                                     id = user.id,
                                     name = user.name ?: user.username ?: "Member",
@@ -157,7 +161,14 @@ class TeamBookingAvailabilityViewModel
 
         fun refresh() = load()
 
-        private fun businessOwner(): SchedulingOwner.Business? = signedInUserId()?.let { SchedulingOwner.Business(it) }
+        /** The business this was opened for; a person signed in as the business itself has no other. */
+        private fun businessOwner(): SchedulingOwner.Business? =
+            savedStateHandle.businessOwner() ?: signedInUserId()?.let { SchedulingOwner.Business(it) }
+
+        fun memberRoute(memberId: String): String = SchedulingRoutes.memberWorkingHours(memberId, businessOwner()?.businessUserId)
+
+        fun collectiveRoute(eventTypeId: String): String =
+            SchedulingRoutes.collectiveEventSetup(eventTypeId, businessOwner()?.businessUserId)
 
         private fun signedInUserId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
@@ -180,7 +191,8 @@ class TeamBookingAvailabilityViewModel
             window: Window,
             freeByMember: Map<String, List<SlotDto>>,
         ): CoverageUi? {
-            if (freeByMember.isEmpty()) return null
+            // Nobody set hours of their own: the opening hours stand for everyone, and there's no gap to name.
+            if (freeByMember.values.all { it.isEmpty() }) return null
             val coveredDays =
                 freeByMember.values.flatten().mapNotNull { (it.startLocal ?: it.start).take(10).ifBlank { null } }.toSet()
             val uncovered = window.days.filter { it !in coveredDays }
@@ -206,6 +218,8 @@ class TeamBookingAvailabilityViewModel
             }
 
         private companion object {
+            /** Only hours a person set for themself are known here; without any, the opening hours are theirs. */
+            const val NO_HOURS_OF_THEIR_OWN = "No hours of their own this week"
             const val PERM_TEAM_MANAGE = "team.manage"
             const val CODE_BUSINESS_ONLY = "BUSINESS_ONLY"
             const val MODE_COLLECTIVE = "collective"

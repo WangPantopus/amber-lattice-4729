@@ -1960,17 +1960,20 @@ router.get('/polls/:id', asyncHandler(async (req, res) => {
   ]);
   res.json({ poll, options: options || [], votes: votes || [] });
 }));
-// Team availability (business round-robin pool) — per-member free grids.
+// Team availability — when each person on a business's team can be booked: worked out as a booking with them is, from the
+// opening hours (its main location's) and their own schedule when they set one.
 router.get('/team-availability', withOwner('view'), asyncHandler(async (req, res) => {
   if (req.scheduling.ownerType !== 'business') return res.status(400).json({ error: 'BUSINESS_ONLY' });
   const { from, to } = req.query;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   const { data: team } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', req.scheduling.ownerId).eq('is_active', true);
   const memberIds = [...new Set((team || []).map((m) => m.user_id))];
-  const probe = { default_duration: 30, slot_interval_min: 30, buffer_before_min: 0, buffer_after_min: 0, min_notice_min: 0, max_horizon_days: 365, assignment_mode: 'one_on_one', schedule_id: null };
+  const probe = { default_duration: 30, slot_interval_min: 30, buffer_before_min: 0, buffer_after_min: 0, min_notice_min: 0, max_horizon_days: 365, assignment_mode: 'one_on_one', availability_source: 'hybrid' };
   const freeByMember = {};
   for (const id of memberIds) {
-    freeByMember[id] = await availabilityService.computeSlots({ ownerType: 'user', ownerId: id, eventType: probe, from, to, viewerTimezone: req.query.tz });
+    freeByMember[id] = await availabilityService.computeSlots({
+      ownerType: 'business', ownerId: req.scheduling.ownerId, hostUserId: id, eventType: probe, from, to, viewerTimezone: req.query.tz,
+    });
   }
   res.json({ members: memberIds, freeByMember });
 }));

@@ -40,7 +40,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
-import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -108,7 +107,7 @@ fun TeamBookingAvailabilityScreen(
                 is TeamBookingAvailabilityViewModel.UiState.Error ->
                     ErrorState(message = s.message, modifier = Modifier.fillMaxSize(), onRetry = viewModel::refresh)
                 is TeamBookingAvailabilityViewModel.UiState.Content ->
-                    TeamContent(data = s, onOpenMember = { onNavigate(SchedulingRoutes.memberWorkingHours(it)) })
+                    TeamContent(data = s, onOpenMember = { onNavigate(viewModel.memberRoute(it)) })
             }
         }
     }
@@ -119,7 +118,7 @@ fun TeamBookingAvailabilityScreen(
             onPick = { pick ->
                 showAssign = false
                 if (pick.collective) {
-                    onNavigate(SchedulingRoutes.collectiveEventSetup(pick.id))
+                    onNavigate(viewModel.collectiveRoute(pick.id))
                 } else {
                     roundRobinFor = pick.id
                 }
@@ -154,7 +153,8 @@ private fun TeamContent(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         BizNote(
-            text = "Bookings use each member's personal availability. Edit a member's hours to change when they can be booked.",
+            text =
+                "Customers can book while you're open. Someone with hours of their own is booked only when those are free too.",
             tone = BizNoteTone.Info,
             icon = PantopusIcon.Info,
         )

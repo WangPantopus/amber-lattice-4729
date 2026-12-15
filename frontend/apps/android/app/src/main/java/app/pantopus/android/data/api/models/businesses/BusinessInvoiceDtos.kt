@@ -26,6 +26,8 @@ data class BusinessInvoiceResponse(
      * Only the payer's `GET api/businesses/invoices/{id}` carries it; null on a plan's check.
      */
     val pay: InvoicePayQuoteDto? = null,
+    /** Confirming a counter payment answers its green screen too. */
+    @Json(name = "paid_screen") val paidScreen: PaidScreenDto? = null,
 )
 
 /** `GET /api/businesses/invoices/received` — backend/routes/businesses.js:4747. */

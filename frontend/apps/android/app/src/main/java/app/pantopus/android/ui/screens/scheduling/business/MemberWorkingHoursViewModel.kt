@@ -17,6 +17,7 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.businessOwner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +46,7 @@ class MemberWorkingHoursViewModel
         private val businessTeam: BusinessTeamRepository,
         private val auth: AuthRepository,
         private val errors: SchedulingErrorDecoder,
-        savedStateHandle: SavedStateHandle,
+        private val savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         data class DayHoursUi(
             val weekday: Int,
@@ -240,7 +241,7 @@ class MemberWorkingHoursViewModel
             isSelf: Boolean,
         ): String {
             if (isSelf) return "You"
-            val businessId = currentUserId ?: return "Member"
+            val businessId = savedStateHandle.businessOwner()?.businessUserId ?: currentUserId ?: return "Member"
             val roster = (businessTeam.members(businessId) as? NetworkResult.Success)?.data
             val member = roster?.members?.firstOrNull { it.user?.id == memberId }?.user
             return member?.name ?: member?.username ?: "Member"

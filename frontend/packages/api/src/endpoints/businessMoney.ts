@@ -261,8 +261,22 @@ export interface StatementChannel {
   card_fee_included: boolean;
 }
 
+/** What a month's mail campaigns cost, or one campaign's part of it. */
+export interface StatementMailSpend {
+  paid_cents: number;
+  /** Unspent budget sent back to the business. */
+  refunded_cents: number;
+  disputed_cents: number;
+  net_cents: number;
+  /** What the month's verified reads used, whenever their campaign was paid for. */
+  used_cents: number;
+  reads: number;
+}
+
 export interface Statement {
   month: string;
+  /** Whose clock the month runs on. Absent from older servers. */
+  time_zone?: string;
   adds_up: boolean;
   headline: {
     pantopus_customers: number; pantopus_new: number; pantopus_fee_cents: number; own_fee_cents: number;
@@ -277,6 +291,10 @@ export interface Statement {
   by_channel: StatementChannel[];
   new_from_pantopus: { first_name: string; what: string; on: string; way_in: string; paid_cents: number; fee_cents: number }[];
   payouts: { sent_on: string; cents: number; to: 'payout_account' | 'owner_wallet'; legacy?: boolean }[];
+  /** In none of the totals; nothing to show when `campaigns` is empty. Absent from older servers. */
+  marketing_spend?: StatementMailSpend & { campaigns: (StatementMailSpend & { campaign_id: string; name: string })[] };
+  /** "Yours" less the month's mail campaigns; may be negative. */
+  net_after_marketing_cents?: number;
 }
 
 export const getStatement = (businessId: string, month?: string) =>

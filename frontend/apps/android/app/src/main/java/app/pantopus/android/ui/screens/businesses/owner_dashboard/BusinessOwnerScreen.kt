@@ -154,6 +154,13 @@ fun BusinessOwnerScreen(
     onOpenStatement: () -> Unit = {},
     /** Wave E: "Mail & Offers" (the business's name goes along for the composer's ticket preview). */
     onOpenMailOffers: (businessName: String) -> Unit = {},
+    /** Its bookings and how it is booked, while online booking is on; null hides them. */
+    onOpenBookings: (() -> Unit)? = null,
+    onOpenBookingSetup: () -> Unit = {},
+    /** Its locations, with their weekly and holiday hours. */
+    onOpenLocations: () -> Unit = {},
+    /** Opens on one of its sections ([OwnerSection]), from the side menu or a link; Back there leaves the business. */
+    section: OwnerSection? = null,
     viewModel: BusinessOwnerViewModel = hiltViewModel(),
     momentOptions: OwnerMomentEntryViewModel = hiltViewModel(),
     mailOffers: MailOffersEntryViewModel = hiltViewModel(),
@@ -163,10 +170,12 @@ fun BusinessOwnerScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     // Wave E: both ways in show only while `business_mail_campaigns` is on for this person.
     val mailOffersOn by mailOffers.on.collectAsStateWithLifecycle()
-    var scanningCoupon by remember { mutableStateOf(false) }
+    var scanningCoupon by rememberSaveable { mutableStateOf(section == OwnerSection.Scan) }
     val storefronts by momentOptions.storefronts.collectAsStateWithLifecycle()
     // Saved, so returning from a customer conversation lands back in the inbox it was opened from.
-    var mode by rememberSaveable { mutableStateOf(OwnerViewMode.Owner) }
+    var mode by rememberSaveable { mutableStateOf(section?.mode ?: OwnerViewMode.Owner) }
+    val leaveSection = { if (section?.mode == mode) onBack() else mode = OwnerViewMode.Owner }
+    var opensReviews by rememberSaveable { mutableStateOf(section == OwnerSection.Reviews) }
     // Which inbox section a queue pill or Insights' "nearby asks" opened; null keeps the inbox's own choice.
     var inboxSection by rememberSaveable { mutableStateOf<BusinessInboxSection?>(null) }
     val openInbox: (BusinessInboxSection?) -> Unit = { section ->
@@ -178,7 +187,7 @@ fun BusinessOwnerScreen(
     LaunchedEffect(state) { (state as? BusinessOwnerUiState.Loaded)?.let { lastLoaded = it.content } }
     val ownerState = rememberSaveableStateHolder()
     // System Back leaves the inbox or preview for the dashboard, like their top-bar Back.
-    BackHandler(enabled = mode != OwnerViewMode.Owner) { mode = OwnerViewMode.Owner }
+    BackHandler(enabled = mode != OwnerViewMode.Owner) { leaveSection() }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
@@ -210,7 +219,7 @@ fun BusinessOwnerScreen(
                                 mode = OwnerViewMode.Owner
                                 viewModel.refresh()
                             },
-                            onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else onEditPage() },
+                            onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else onOpenLocations() },
                         )
                     OwnerViewMode.Inbox ->
                         BusinessInboxScreen(
@@ -230,7 +239,7 @@ fun BusinessOwnerScreen(
                             onPauseOrDispose { }
                         }
                         BusinessInsightsScreen(
-                            onBack = { mode = OwnerViewMode.Owner },
+                            onBack = leaveSection,
                             onOpenCustomers = onOpenCustomers,
                             // Only where `GET /money` opens the statement to this person (finance.view and its switch).
                             onOpenStatement = onOpenStatement.takeIf { loaded?.money?.showsStatement == true },
@@ -287,6 +296,11 @@ fun BusinessOwnerScreen(
                                             onOpenInvoices = onOpenInvoices,
                                             onOpenLegal = onOpenLegal,
                                             onOpenMoney = onOpenMoney,
+                                            onOpenBookings = onOpenBookings,
+                                            onOpenBookingSetup = onOpenBookingSetup,
+                                            onOpenLocations = onOpenLocations,
+                                            opensReviews = opensReviews,
+                                            onReviewsOpened = { opensReviews = false },
                                             onPreview = { mode = OwnerViewMode.Preview },
                                             onManageCatalog = { mode = OwnerViewMode.Catalog },
                                             onOpenInbox = { openInbox(null) },
@@ -367,6 +381,21 @@ private fun BoxScope.OwnerToastOverlay(
     )
 }
 
+/** A section of the owner dashboard the side menu or a link opens; [mode] is the frame that draws it. */
+enum class OwnerSection(
+    val key: String,
+    val mode: OwnerViewMode? = null,
+) {
+    Insights("insights", OwnerViewMode.Insights),
+    Reviews("reviews"),
+    Scan("scan"),
+    ;
+
+    companion object {
+        fun of(key: String?): OwnerSection? = entries.firstOrNull { it.key == key }
+    }
+}
+
 /** Which frame the owner dashboard is showing. */
 enum class OwnerViewMode {
     Owner,
@@ -402,6 +431,13 @@ internal fun OwnerEditFrame(
     onOpenInvoices: () -> Unit = {},
     onOpenLegal: () -> Unit = {},
     onOpenMoney: () -> Unit = {},
+    /** Its bookings, while online booking is on; null hides the section. */
+    onOpenBookings: (() -> Unit)? = null,
+    onOpenBookingSetup: () -> Unit = {},
+    onOpenLocations: () -> Unit = {},
+    /** Opened for its reviews: the page goes down to them once they are drawn. */
+    opensReviews: Boolean = false,
+    onReviewsOpened: () -> Unit = {},
     /** C2 — opens the catalog manager frame ("Manage" / "Add a service"). */
     onManageCatalog: () -> Unit = {},
     /** Opens the business inbox frame (Messages + Mentions). */
@@ -467,6 +503,11 @@ internal fun OwnerEditFrame(
                         onOpenInvoices = onOpenInvoices,
                         onOpenLegal = onOpenLegal,
                         onOpenMoney = onOpenMoney,
+                        onOpenBookings = onOpenBookings,
+                        onOpenBookingSetup = onOpenBookingSetup,
+                        onOpenLocations = onOpenLocations,
+                        opensReviews = opensReviews,
+                        onReviewsOpened = onReviewsOpened,
                         onManageCatalog = onManageCatalog,
                         onOpenInbox = onOpenInbox,
                         onOpenInboxSection = onOpenInboxSection,
@@ -509,6 +550,11 @@ private fun OwnerSections(
     onOpenInvoices: () -> Unit,
     onOpenLegal: () -> Unit,
     onOpenMoney: () -> Unit,
+    onOpenBookings: (() -> Unit)?,
+    onOpenBookingSetup: () -> Unit,
+    onOpenLocations: () -> Unit,
+    opensReviews: Boolean,
+    onReviewsOpened: () -> Unit,
     onManageCatalog: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenInboxSection: (BusinessInboxSection) -> Unit,
@@ -521,6 +567,12 @@ private fun OwnerSections(
 ) {
     val reviewsRequester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(opensReviews) {
+        if (!opensReviews) return@LaunchedEffect
+        delay(REVIEWS_SCROLL_MS)
+        reviewsRequester.bringIntoView()
+        onReviewsOpened()
+    }
     content.foundingOffer?.let { offer ->
         FoundingOfferBanner(
             offer = offer,
@@ -653,6 +705,42 @@ private fun OwnerSections(
             onManage = onManageCatalog.takeIf { access.canManageCatalog },
             canAdd = canAddServices,
         )
+    }
+
+    OwnerSectionHeader(
+        title = "Locations",
+        actionLabel = if (canEditLocation || canEditHours) "Manage" else "View",
+        actionIcon = PantopusIcon.MapPin,
+        onAction = onOpenLocations,
+    )
+    OwnerNavRow(
+        icon = PantopusIcon.MapPin,
+        title = "Locations & hours",
+        subtitle = "Every address, its weekly hours and its holidays",
+        testTagValue = "businessOwner.locationsRow",
+        onOpen = onOpenLocations,
+    )
+
+    if (onOpenBookings != null) {
+        OwnerSectionHeader(title = "Bookings", actionLabel = "Open", actionIcon = PantopusIcon.CalendarCheck, onAction = onOpenBookings)
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            OwnerNavRow(
+                icon = PantopusIcon.CalendarCheck,
+                title = "Bookings",
+                subtitle = "Requests to answer and visits coming up",
+                testTagValue = "businessOwner.bookingsRow",
+                onOpen = onOpenBookings,
+            )
+            if (content.allows(BOOKINGS_MANAGE)) {
+                OwnerNavRow(
+                    icon = PantopusIcon.CalendarClock,
+                    title = "Booking setup",
+                    subtitle = "Your booking page, team hours, packages and rules",
+                    testTagValue = "businessOwner.bookingSetupRow",
+                    onOpen = onOpenBookingSetup,
+                )
+            }
+        }
     }
 
     // No gallery backend yet: the Photos rail only offered "Add photo", which
@@ -1269,4 +1357,8 @@ private fun OwnerMessageLayout(
 
 /** Wave E: who sees "Mail & Offers" (`ads.view`) and who may scan a coupon at the counter. */
 private const val MAIL_ADS_VIEW = "ads.view"
+private const val BOOKINGS_MANAGE = "bookings.manage"
+
+/** Lets the page above the reviews be laid out before it scrolls down to them. */
+private const val REVIEWS_SCROLL_MS = 350L
 private val MAIL_SCAN_PERMISSIONS = listOf("ads.view", "finance.view", "inbox.reply")

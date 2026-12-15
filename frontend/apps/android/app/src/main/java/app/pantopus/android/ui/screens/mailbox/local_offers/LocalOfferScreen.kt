@@ -89,6 +89,8 @@ data class LocalOfferRoutes(
     val onOpenVaultMail: (mailId: String) -> Unit,
     /** The app's booking flow for one service of a booking page. */
     val onOpenBooking: (pageSlug: String, eventTypeSlug: String) -> Unit = { _, _ -> },
+    /** Opens the counter's payment page in the app, the coupon on it; false when this isn't an address it can open. */
+    val onOpenPayment: (url: String) -> Boolean = { false },
 )
 
 /**
@@ -118,8 +120,9 @@ fun LocalOfferScreen(
                 is LocalOfferEvent.OpenInvoice -> routes.onOpenInvoice(event.invoiceId, event.redemptionId, event.deliveryId)
                 is LocalOfferEvent.OpenBusiness -> routes.onOpenBusiness(event.businessId)
                 is LocalOfferEvent.OpenBooking -> routes.onOpenBooking(event.pageSlug, event.eventTypeSlug)
-                // In the browser, even for an address this app opens itself: the checkout is the website's.
-                is LocalOfferEvent.OpenWeb -> ExternalLinks.webUri(event.url)?.let { WebLinkFallback.open(context, it) }
+                // The counter is paid in the app; a checkout only the website has opens in the browser.
+                is LocalOfferEvent.OpenWeb ->
+                    if (!routes.onOpenPayment(event.url)) ExternalLinks.webUri(event.url)?.let { WebLinkFallback.open(context, it) }
                 is LocalOfferEvent.Toast -> if (event.isError) toast.error(event.text) else toast.success(event.text)
                 is LocalOfferEvent.Stopped -> {
                     android.widget.Toast.makeText(context, event.text, android.widget.Toast.LENGTH_LONG).show()
