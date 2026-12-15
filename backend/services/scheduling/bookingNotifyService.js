@@ -118,6 +118,14 @@ async function bookerEmail(booking) {
   return user.data?.email || null;
 }
 
+/** True for a session of a series after its first: its booker is emailed about the series once, not a session at a time. */
+async function laterInSeries(booking, kind) {
+  if (!booking.recurrence_group_id || !['request', 'confirmed'].includes(kind)) return false;
+  const { data } = await supabaseAdmin.from('Booking').select('id').eq('recurrence_group_id', booking.recurrence_group_id)
+    .lt('created_at', booking.created_at).limit(1);
+  return Boolean(data?.length);
+}
+
 function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, manageUrl, footerNote }) {
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
@@ -332,7 +340,7 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
         metadata: { booking_id: booking.id, kind },
       });
     }
-    const accountEmail = await bookerEmail(booking);
+    const accountEmail = (await laterInSeries(booking, kind)) ? null : await bookerEmail(booking);
     const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
     if (emailTo && schedulingOn()) {
       // A guest, or someone signed in who takes email (sent for these lifecycle events while public scheduling is on;
@@ -499,7 +507,9 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
     const delivery = await emailService.sendEmail({ to: emailTo, subject: `Reminder: ${what} ${label}`, html, attachments });
     // sendEmail reports provider rejection/unavailability as a value. The worker
     // must see failure so its existing catch releases the claim for a later retry.
-    if (delivery?.success !== true) throw new Error('BOOKING_REMINDER_EMAIL_UNAVAILABLE');
+    // Someone signed in has the notice in the app already, and trying again would send the host's email again.
+    if (delivery?.success !== true && accountEmail) logger.warn('[bookingNotifyService] reminder email not sent', { bookingId: booking.id, kind });
+    else if (delivery?.success !== true) throw new Error('BOOKING_REMINDER_EMAIL_UNAVAILABLE');
   }
 }
 
