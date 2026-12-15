@@ -404,6 +404,8 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let header: BusinessProfileHeader
     public let stats: [BusinessStatCell]
     public let categories: [BusinessCategoryChip]
+    /// Every category it names, as it names them, for endorsing it.
+    public let allCategories: [String]
     public let about: String?
     public let aboutChips: [BusinessAboutChip]
     public let status: BusinessOpenState?
@@ -449,6 +451,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         header: BusinessProfileHeader,
         stats: [BusinessStatCell],
         categories: [BusinessCategoryChip],
+        allCategories: [String] = [],
         about: String?,
         aboutChips: [BusinessAboutChip],
         status: BusinessOpenState?,
@@ -478,6 +481,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.header = header
         self.stats = stats
         self.categories = categories
+        self.allCategories = allCategories
         self.about = about
         self.aboutChips = aboutChips
         self.status = status

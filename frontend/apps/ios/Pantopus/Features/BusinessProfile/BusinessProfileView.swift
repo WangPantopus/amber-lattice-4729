@@ -24,6 +24,8 @@ public struct BusinessProfileView: View {
     @State private var viewModel: BusinessProfileViewModel
     @State private var savedStore = SavedPlacesStore()
     @State private var following = BusinessFollowModel()
+    @State private var endorsing = BusinessEndorsementModel()
+    @State private var showsEndorse = false
     /// The business takes payments at its counter now: "Pay" shows.
     @State private var takesPayments = false
     @State private var paying: CounterPayTarget?
@@ -110,6 +112,19 @@ public struct BusinessProfileView: View {
             if let followableBusinessId { await following.read(businessId: followableBusinessId) }
         }
         .task(id: followableBusinessId) {
+            if let followableBusinessId { await endorsing.read(businessId: followableBusinessId) }
+        }
+        .sheet(isPresented: $showsEndorse) {
+            if case let .loaded(payload) = viewModel.state {
+                EndorseSheet(
+                    businessId: payload.businessId,
+                    businessName: payload.header.displayName,
+                    categories: payload.allCategories,
+                    model: endorsing
+                )
+            }
+        }
+        .task(id: followableBusinessId) {
             guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
             takesPayments = await CounterPayViewModel.isOpen(username: payload.header.handle)
         }
@@ -172,6 +187,10 @@ public struct BusinessProfileView: View {
                     username: payload.header.handle
                 )
             }
+        }
+        if followableBusinessId != nil, !payload.allCategories.isEmpty {
+            links.endorsedCount = payload.allCategories.filter(endorsing.endorses).count
+            links.onEndorse = { showsEndorse = true }
         }
         if let website = payload.websiteURL {
             links.onWebsite = {
@@ -303,6 +322,7 @@ public struct BusinessProfileView: View {
                 reviews: reviewing.actions(for: payload, viewModel: viewModel),
                 links: links(for: payload),
                 followers: following.followers,
+                endorsements: endorsing.summary,
                 onRetryReviews: retryReviews
             )
         case .notFound:
@@ -385,6 +405,8 @@ struct BusinessProfileLoadedView: View {
     var links = BusinessProfileLinks()
     /// The followers the server counted just now, in place of the page's own number.
     var followers: Int?
+    /// What homes nearby endorse it for; nil until read, and for its own team.
+    var endorsements: BusinessEndorsementsDTO?
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
     var onRetryReviews: (@MainActor () -> Void)?
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
@@ -421,7 +443,8 @@ struct BusinessProfileLoadedView: View {
                         onAskQuote: onAskQuote,
                         onBookService: onBookService,
                         reviews: reviews,
-                        links: links
+                        links: links,
+                        endorsements: endorsements
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, 14)
@@ -481,6 +504,7 @@ private struct BusinessProfileSections: View {
     let onBookService: @MainActor (BusinessServiceBooking) -> Void
     let reviews: BusinessReviewActions
     let links: BusinessProfileLinks
+    let endorsements: BusinessEndorsementsDTO?
     /// Every service shows, past the first few.
     @State private var showsAllServices = false
 
@@ -523,6 +547,7 @@ private struct BusinessProfileSections: View {
                 serviceAreaSection
                 servicesSection
                 recentWorkSection
+                endorsementsSection
                 reviewsSection
             }
             footer
@@ -543,6 +568,7 @@ private struct BusinessProfileSections: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 servicesSection
                 recentWorkSection
+                endorsementsSection
                 reviewsSection
             }
             .placeColumn(.trailing, order: 1)
@@ -644,6 +670,15 @@ private struct BusinessProfileSections: View {
             )
         } else {
             GalleryStrip(tiles: content.gallery.map(galleryTile))
+        }
+    }
+
+    // Endorsements
+
+    @ViewBuilder private var endorsementsSection: some View {
+        if let endorsements, endorsements.show || endorsements.count > 0 {
+            BizSectionHeader(title: "Local endorsements")
+            LocalEndorsementsCard(summary: endorsements)
         }
     }
 

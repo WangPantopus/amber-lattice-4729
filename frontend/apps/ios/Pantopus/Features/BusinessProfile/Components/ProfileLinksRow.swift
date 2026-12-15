@@ -16,15 +16,20 @@ struct BusinessProfileLinks {
     /// Pays the business at its counter; nil while it takes no payments here, and for its own team.
     var onPay: (@MainActor () -> Void)?
     var onWebsite: (@MainActor () -> Void)?
+    /// How many of its categories the person's home endorses.
+    var endorsedCount = 0
+    /// Opens the endorsement checklist; nil for its own team and for a business that names no category.
+    var onEndorse: (@MainActor () -> Void)?
 
     var isEmpty: Bool {
-        onFollow == nil && onPay == nil && onWebsite == nil
+        onFollow == nil && onPay == nil && onWebsite == nil && onEndorse == nil
     }
 
     /// The owner's preview of the page: what a customer is offered, doing nothing.
     static func preview(of content: BusinessProfileContent) -> BusinessProfileLinks {
         var links = BusinessProfileLinks(onFollow: {})
         if content.websiteURL != nil { links.onWebsite = {} }
+        if !content.allCategories.isEmpty { links.onEndorse = {} }
         return links
     }
 }
@@ -50,6 +55,11 @@ struct ProfileLinksRow: View {
                     pill("Website", icon: .globe, action: onWebsite)
                         .accessibilityHint("Opens your browser")
                         .accessibilityIdentifier("businessProfile.website")
+                }
+                if let onEndorse = links.onEndorse {
+                    let count = links.endorsedCount
+                    pill(count > 0 ? "Endorsed (\(count))" : "Endorse", icon: .thumbsUp, action: onEndorse)
+                        .accessibilityIdentifier("businessProfile.endorse")
                 }
             }
         }

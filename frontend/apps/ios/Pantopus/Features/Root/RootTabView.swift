@@ -611,7 +611,7 @@ public struct RootTabView: View {
         case let .moment(id):
             openMoments(id)
         // Paying a business or booking with one opens over whatever is on screen.
-        case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking:
+        case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking, .claimReceipt:
             _ = router.consume()
             CheckoutLinks.present(pending)
         case .resetPassword, .verifyEmail, .unknown:

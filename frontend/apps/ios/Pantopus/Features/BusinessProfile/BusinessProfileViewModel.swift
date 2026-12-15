@@ -571,6 +571,7 @@ extension BusinessProfileViewModel {
             header: header,
             stats: buildStats(business: business, reviewsResponse: reviewsResponse, isNewlyClaimed: isNewlyClaimed),
             categories: buildCategories(profile?.categories ?? []),
+            allCategories: profile?.categories ?? [],
             about: about,
             aboutChips: buildAboutChips(profile: profile),
             status: status,

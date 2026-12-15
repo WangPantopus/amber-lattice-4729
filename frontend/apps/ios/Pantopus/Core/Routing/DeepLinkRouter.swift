@@ -305,6 +305,8 @@ final class DeepLinkRouter {
         case bookOnce(token: String)
         /// `/booking/:token`: one booking, for whoever made it.
         case manageBooking(token: String)
+        /// `/claim-receipt?t=`: saves what was paid without an account to this one.
+        case claimReceipt(token: String)
         case unknown(URL)
     }
 
@@ -836,6 +838,9 @@ final class DeepLinkRouter {
                 return .bookingDetail(bookingId: segments[2].lowercased(), owner: owner)
             }
             return .unknown(url)
+        case "claim-receipt":
+            guard segments.count == 1, let token = queryValue("t", in: comps), !token.isEmpty else { return .unknown(url) }
+            return .claimReceipt(token: token)
         case "pay", "book", "booking":
             return checkoutDestination(segments, comps: comps) ?? .unknown(url)
         case "connections":

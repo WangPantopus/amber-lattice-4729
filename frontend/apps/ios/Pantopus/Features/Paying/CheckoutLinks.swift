@@ -2,9 +2,10 @@
 //  CheckoutLinks.swift
 //  Pantopus
 //
-//  The web's `/pay/*`, `/book/*` and `/booking/*` pages, opened in the app: a payment link, a business's counter, its
-//  booking page or one service's times, a link made for one booking, and a booking someone made. They come from a tapped
-//  link, a scanned QR or a button in the app, and open over whatever is on screen, a sheet included.
+//  The web's `/pay/*`, `/book/*`, `/booking/*` and `/claim-receipt` pages, opened in the app: a payment link, a
+//  business's counter, its booking page or one service's times, a link made for one booking, a booking someone made, and
+//  saving a receipt paid without an account. They come from a tapped link, a scanned QR or a button in the app, and open
+//  over whatever is on screen, a sheet included.
 //
 
 import SwiftUI
@@ -25,7 +26,7 @@ enum CheckoutLinks {
 
     private static func isCheckout(_ destination: DeepLinkRouter.Destination) -> Bool {
         switch destination {
-        case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking: true
+        case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking, .claimReceipt: true
         default: false
         }
     }
@@ -92,6 +93,8 @@ enum CheckoutLinks {
             return AnyView(ServiceBookingFlow(start: .once(token: token), onClose: onClose))
         case let .manageBooking(token):
             return AnyView(ServiceBookingFlow(start: .booked(token: token), onClose: onClose))
+        case let .claimReceipt(token):
+            return AnyView(ClaimReceiptView(token: token, onClose: onClose).readableColumn())
         default:
             return nil
         }
