@@ -231,13 +231,14 @@ export const fetchPublicBooking = cache(
   }
 );
 
-/** One service with the questions its business asks: the page's list doesn't carry them. No times, so it costs little. */
+/** One service with the questions its business asks and who can do it: the page's list carries neither. No times, so it costs little. */
 export const fetchPublicEventType = cache(
   async (slug: string, eventType: string): Promise<PublicFetchResult<any>> => {
     const result = await fetchPublicJson<any>(
       `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`
     );
-    return { data: result.data?.eventType ?? null, status: result.status };
+    const service = result.data?.eventType;
+    return { data: service ? { ...service, hosts: result.data.hosts ?? [] } : null, status: result.status };
   }
 );
 

@@ -319,7 +319,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
         // moment: what became of the quote and of their money, as confirming answers.
         if (err.captureRefused) {
           await undoPayment(existing.id, 'refused');
-          throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice) : err;
+          throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice, err) : err;
         }
         logger.warn('invoicePayments.pay_check_failed', { invoiceId: invoice.id, error: err.message });
         throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
@@ -703,7 +703,8 @@ async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}
     return { outcome: 'refused', invoice, error: err };
   }
   if (!PAID_STATES.has(status)) {
-    const gone = await letGoForCoupon(pid);
+    const gone = !isDeposit(invoice) ? await letGoForCoupon(pid)
+      : status === PAYMENT_STATES.CANCELED ? await quotes().letGoForVisit(invoice) : null;
     return gone ? { outcome: 'refused', invoice, error: gone } : { outcome: 'not_paid', invoice, paymentStatus: status };
   }
   return markPaid(invoice, pid, source);
@@ -772,6 +773,8 @@ async function afterPaid(invoice, payment, source) {
     // has no bill, so its receipt is filed in the payer's Receipts instead.
     if (wayOf(invoice) === 'invoice' && !isDeposit(invoice)) await invoiceBills.onInvoicePaid(invoice.id);
     else if (payment.payer_id) await fileReceipt(invoice, payment);
+    // The payer's email receipt, once; one that can't go now goes with the hourly job (receiptEmails.sweep).
+    void require('../receipts/receiptEmails').sendFor('invoice', invoice.id);
     // The customer record sets what the business pays on this customer's next sale (who brought them, first sale). A
     // quote's invoice came by the quote: its way in is where the customer opened that conversation, when they said.
     const quoteWay = invoice.quote_id ? await quotes().wayInOf(invoice.quote_id).catch(() => null) : null;

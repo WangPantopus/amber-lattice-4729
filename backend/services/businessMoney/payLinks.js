@@ -573,6 +573,6 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
-  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
+  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
   counterPage, counterOpen, counterQuote, startCounter, businessByUsername, emailHeld,
 };

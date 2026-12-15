@@ -8,6 +8,7 @@ import { toast } from '@/components/ui/toast-store';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { launchFeatures } from '@/lib/featureFlags';
 import Field from '../shared/Field';
+import SeatPermissions from './SeatPermissions';
 import { ROLE_DEFAULTS, ROLE_PERMISSION_GROUPS, ROLE_PERMISSIONS, type SeatRole } from './rolePermissions';
 import type { SeatListItem } from '@pantopus/types';
 
@@ -120,7 +121,10 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
               </select>
             </div>
 
-            <RoleIncludes role={form.role_base} plansBusiness={plansBusiness} />
+            {/* One person's own switches, over the role they have. Another role is shown as it comes until it is saved. */}
+            {seat.invite_status === 'accepted' && form.role_base === seat.role_base
+              ? <SeatPermissions businessId={businessId} seatId={seat.id} seatName={seat.display_name || 'this person'} plansBusiness={plansBusiness} />
+              : <RoleIncludes role={form.role_base} plansBusiness={plansBusiness} />}
           </div>
 
           {/* Footer */}
@@ -146,7 +150,7 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
   );
 }
 
-/** What the picked role holds, read-only: the web has no per-person editor yet. */
+/** What the picked role holds: for an invite nobody has accepted, or a role not saved yet. */
 function RoleIncludes({ role, plansBusiness }: { role: string; plansBusiness: boolean }) {
   const held = ROLE_DEFAULTS[role as SeatRole];
   const headingId = useId();

@@ -112,6 +112,8 @@ async function runBookingReminders() {
   await completePastBookings(now);
   const released = await bookingService.sweepUnpaidBookings();
   if (released) logger.info('[bookingReminders] unpaid business checkouts let go', { count: released });
+  // Times held for a quote's deposit that was never taken. Never throws.
+  await require('../services/quotes/quotes').sweepHeldVisits();
   // Quotes whose visit was unscheduled with a deposit held: their 14 days (reminders, then the refund). Never throws.
   const refunded = await require('../services/quotes/quotes').sweepDroppedVisits();
   if (refunded) logger.info('[bookingReminders] unscheduled jobs cancelled and refunded', { count: refunded });

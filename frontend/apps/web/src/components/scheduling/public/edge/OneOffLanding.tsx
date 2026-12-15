@@ -12,6 +12,7 @@ import { ChevronLeft, Ticket, ArrowLeft } from "lucide-react";
 import type {
   BookingSlot,
   PublicEventType,
+  PublicBookingHost,
   SlotConflict,
 } from "@pantopus/types";
 import { getAuthToken, publicBooking } from "@pantopus/api";
@@ -23,6 +24,7 @@ import {
 } from "@/components/scheduling";
 import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
+import HostChoice from "../HostChoice";
 import ConflictView from "./ConflictView";
 import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
 import {
@@ -101,12 +103,17 @@ export default function OneOffLanding({
   const mustSignIn = priced && signedIn === false;
   const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
+  // Who does it, where the customer may choose: the times are then the ones that person is free.
+  const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
+  const [hostId, setHostId] = useState<string | null>(null);
   const fetchSlots = useMemo(
     () => async (range: { from: string; to: string; tz: string }) => {
       const res = await publicBooking.getOneOff(token, range);
-      return res.slots ?? [];
+      setHosts(res.hosts ?? []);
+      const slots = res.slots ?? [];
+      return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
     },
-    [token],
+    [token, hostId],
   );
 
   const create = async (slot: BookingSlot) => {
@@ -117,7 +124,7 @@ export default function OneOffLanding({
     setConflict(null);
     try {
       await renewSignIn();
-      const body = buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded });
+      const body = { ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
       const res = await publicBooking.createOneOffBooking(token, priced && me?.email ? { ...body, email: me.email } : body);
       if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
@@ -329,6 +336,8 @@ export default function OneOffLanding({
             </button>
           </div>
         ) : (
+          <>
+          <HostChoice hosts={hosts} value={hostId} onChange={setHostId} pillar={pillar} />
           <SlotPicker
             fetchSlots={fetchSlots}
             pillar={pillar}
@@ -340,6 +349,7 @@ export default function OneOffLanding({
               setStep("intake");
             }}
           />
+          </>
         )}
       </div>
     </div>
