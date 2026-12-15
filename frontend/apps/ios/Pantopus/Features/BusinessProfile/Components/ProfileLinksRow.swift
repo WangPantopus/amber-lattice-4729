@@ -48,6 +48,11 @@ struct ProfileLinksRow: View {
                         .accessibilityHint(links.isFollowing ? "Stops following this business" : "")
                         .accessibilityIdentifier("businessProfile.follow")
                 }
+                if let onEndorse = links.onEndorse {
+                    let count = links.endorsedCount
+                    pill(count > 0 ? "Endorsed (\(count))" : "Endorse", icon: .thumbsUp, action: onEndorse)
+                        .accessibilityIdentifier("businessProfile.endorse")
+                }
                 if let onPay = links.onPay {
                     pill("Pay", icon: .creditCard, action: onPay)
                         .accessibilityIdentifier("businessProfile.pay")
@@ -56,11 +61,6 @@ struct ProfileLinksRow: View {
                     pill("Website", icon: .globe, action: onWebsite)
                         .accessibilityHint("Opens your browser")
                         .accessibilityIdentifier("businessProfile.website")
-                }
-                if let onEndorse = links.onEndorse {
-                    let count = links.endorsedCount
-                    pill(count > 0 ? "Endorsed (\(count))" : "Endorse", icon: .thumbsUp, action: onEndorse)
-                        .accessibilityIdentifier("businessProfile.endorse")
                 }
             }
         }
