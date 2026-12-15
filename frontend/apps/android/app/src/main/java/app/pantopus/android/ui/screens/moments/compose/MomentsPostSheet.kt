@@ -1194,7 +1194,7 @@ private fun businessCapLine(
     return "$used. You can share another$day at ${next.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))}."
 }
 
-/** Wave B: Attach up to one verified action chip (Message, Catalog item, Plan, Pay link, Booking). */
+/** Wave B: Attach up to one verified action chip (Message, Catalog item, Plan, Pay link, Booking, Coupon). */
 @Composable
 private fun BusinessMomentActionPicker(
     preview: BusinessMomentPlacePreviewDto?,
@@ -1260,6 +1260,15 @@ private fun BusinessMomentActionPicker(
                 isBusiness = true,
                 tag = "moments.post.action.booking.${item.id}",
                 onClick = { onSelect(MomentBusinessActionRefBody(type = "booking", id = item.id)) },
+            )
+        }
+        choices?.coupons.orEmpty().forEach { item ->
+            BusinessOptionChip(
+                label = item.label,
+                selected = selected?.type == "coupon" && selected.id == item.id,
+                isBusiness = true,
+                tag = "moments.post.action.coupon.${item.id}",
+                onClick = { onSelect(MomentBusinessActionRefBody(type = "coupon", id = item.id)) },
             )
         }
     }

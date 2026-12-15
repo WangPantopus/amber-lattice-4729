@@ -544,6 +544,8 @@ data class BusinessMomentActionChoicesDto(
     @Json(name = "pay_links") val payLinks: List<BusinessMomentActionChoiceItemDto> = emptyList(),
     @Json(name = "catalog_items") val catalogItems: List<BusinessMomentActionChoiceItemDto> = emptyList(),
     val bookings: List<BusinessMomentActionChoiceItemDto> = emptyList(),
+    /** Its running mail coupons anyone may be shown; none from an older server. */
+    val coupons: List<BusinessMomentActionChoiceItemDto> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)
