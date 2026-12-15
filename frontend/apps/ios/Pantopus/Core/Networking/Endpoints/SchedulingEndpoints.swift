@@ -669,7 +669,7 @@ public enum SchedulingEndpoints {
 
     /// `POST /packages/credits/:creditId/confirm` — the buyer's payment sheet
     /// closed: the sessions can be used once the server has seen the payment.
-    /// 409 `PAYMENT_NOT_COMPLETE` while it hasn't.
+    /// 409 `PAYMENT_NOT_COMPLETE` while it hasn't. Route `backend/routes/scheduling.js:1684`.
     public static func confirmPackage(creditId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/scheduling/packages/credits/\(creditId)/confirm")
     }
