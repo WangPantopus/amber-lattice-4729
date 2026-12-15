@@ -1949,13 +1949,28 @@ Not built: ordering a marketplace listing with a coupon (the marketplace has no 
 
 You asked on December 15 for the whole Phase A plan to be built and merged: 26 pieces that repair and finish what businesses and their customers already have. Seven sessions built it into `dev`. No new tables, and nothing was switched on.
 
-<!-- PHASE-A-DONE -->
+What works now, on the web and the server:
+
+- **Paying without an account**: payment links, the counter QR code, paid bookings, session packages and plan spots. The payer gets an emailed receipt with a PDF and can save the payment to an account later, which puts it in their history and lets them review.
+- **Orders & payments** (side menu) is one list of everything a person has with businesses: what waits for them, upcoming, quotes and receipts.
+- **Bookings**: choose who does it, use a session of a package, or use a saved coupon or its code. Packages for sale are listed on the booking page at today's price.
+- **Refunds** email a payer who has no account, and a full refund gives the coupon back. Unpaid invoices are marked overdue, with one reminder.
+- **Owners** get up to three open times a day, holidays and more than one location; a Quotes tab; reviews with replies; the team's activity; handing the business over; and a monthly statement on the business's own clock, mail campaigns included.
+- **The directory** at `/businesses/explore` is built and switched off.
+- **Places nobody comes to** (a home business, one that travels, a mailing address) show their city on every public page and map.
+
+Checked in Chrome on merged `dev`, at desktop or phone width and some at both, against a local server with a stand-in for Stripe: the five walks the plan sets for the web, as the customer and as the owner, with double taps, reloads and refunds. Problems found on the way were fixed (the last: [6061](https://github.com/WangPantopus/amber-lattice-4729/pull/6061), [6063](https://github.com/WangPantopus/amber-lattice-4729/pull/6063), [6073](https://github.com/WangPantopus/amber-lattice-4729/pull/6073), [6074](https://github.com/WangPantopus/amber-lattice-4729/pull/6074)).
+
+<!-- PHASE-A-PHONES -->
+
+Not checked anywhere: real cards, Apple Pay, Google Pay and Stripe's own messages (no test key on this Mac); real email delivery; real address lookups; physical phones; and the daily and hourly jobs on a hosted server.
 
 These are yours:
 
 - [ ] **Promote, and know what changes in production.** People without an account can pay wherever payment links and the counter QR code already work. `GUEST_CHECKOUT=off` in the server's environment stops new guest payments at once (for a wave of stolen cards); receipts and refunds keep working.
+- [ ] **Know what starts by itself on promotion.** Unpaid invoices past their due day are marked overdue once a day, and a customer at most 14 days late gets one reminder. The first hourly run emails receipts for the 24 hours before it. Signed-in people get booking emails unless they turned email off.
 - [ ] **Decide the fee on paid bookings, session packages and plan spots.** The plan called 2% the fee for a business's own customers. The server charges 2% on invoices, 1% on payment links, the counter and checks at a plan, and 5% on paid bookings, packages and plan spots (you accepted 5% for spots on November 15). The public pages now state what is charged, read from the server.
 - [ ] **One card payment in Stripe's test mode on each app**, with and without an account: pay, the receipt email, a refund. This Mac has no Stripe test key, so every payment here ran against a stand-in, and no real payment sheet was opened.
-- [ ] **New store builds** carry the iPhone and Android screens. Add `/pay/*`, `/book/*`, `/booking/*` and `/claim-receipt` to the app link files only after those builds are in the stores: today's apps drop links they don't know.
+- [ ] **New store builds** carry the iPhone and Android screens. Once the iPhone build is out and most people have it, set `IOS_CHECKOUT_LINKS=1` on the web's Vercel project and redeploy: payment, booking and receipt links then open in the app. Apple's copy of that file can lag by about a day, both ways.
 - [ ] **The public directory** (`/businesses/explore`) opens with `business_directory`, which also brings back the signed-in Discover screens.
 - [ ] **Start now, for Phase C:** Apple's Tap to Pay entitlement and Stripe Terminal; Google's OAuth review for calendar access; Twilio's A2P 10DLC brand and campaign; an Apple Wallet pass type and a Google Wallet issuer; and counsel's word on gift card terms and the business map's AI privacy line.
