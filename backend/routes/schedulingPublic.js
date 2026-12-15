@@ -30,6 +30,7 @@ const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts } = require('../services/scheduling/hostChoice');
 const guestCheckout = require('../services/guestCheckout');
+const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
@@ -278,6 +279,8 @@ const createSchema = Joi.object({
   address: Joi.string().allow('', null), // where a business should come to, when its event type says address_needed
   // A clipped mail coupon to take off a business's service paid for when it is booked (Wave E).
   offer_redemption_id: Joi.string().uuid().allow(null),
+  // The same coupon by the code printed on it.
+  offer_code: Joi.string().trim().max(40).allow('', null),
   // One session of a package the signed-in customer bought: nothing is charged.
   credit_id: Joi.string().uuid().allow(null),
   // Who they want to do it: an id from `hosts` (GET .../slots).
@@ -299,6 +302,11 @@ function guestOf(eventType, req) {
   const guest = guestCheckout.guestFrom({ ...req.body, guest_name: req.body.name });
   const receipt = guestCheckout.receiptToken('booking', `${eventType.id}:${Date.parse(req.body.start_at)}`, guest.requestId);
   return { guest: guestCheckout.guestPayer(guest, receipt).guest, receipt };
+}
+/** From here on a coupon's typed code is the coupon it stands for. Throws what they are told when it stands for none. */
+async function readCouponCode(eventType, req) {
+  if (!req.body.offer_code) return;
+  req.body.offer_redemption_id = await couponFrom(req.body, { businessUserId: eventType.owner_id, buyerId: req.user?.id || null });
 }
 /** The email a booking is made with. */
 const emailOf = (req) => normalizeEmail(req.body.email || req.body.guest_email);
@@ -457,6 +465,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
     guest = guestOf(eventType, req);
+    await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
@@ -541,6 +550,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
     const guest = guestOf(eventType, req);
+    await readCouponCode(eventType, req);
     const args = {
       eventType,
       page,

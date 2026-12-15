@@ -554,20 +554,24 @@ async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 
   const loaded = await deliveries.readableDelivery(deliveryId, user.id);
   const redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw fail(404, 'COUPON_NOT_CLIPPED', 'Clip this coupon first.');
+  return previewSale({ redemptionId: redemption.id, buyerId: user.id, businessUserId: loaded.campaign.business_user_id, subtotalCents, taxCents, pageSlug, eventTypeSlug });
+}
+
+/** What this coupon would take off a sale at this business, as previewForResident answers. Nothing is written or held. */
+async function previewSale({ redemptionId, buyerId, businessUserId, subtotalCents, taxCents = 0, pageSlug = null, eventTypeSlug = null }) {
   const applied = await couponForSale({
-    redemptionId: redemption.id, buyerId: user.id, businessUserId: loaded.campaign.business_user_id, subtotalCents, taxCents,
-    lineItems: [{ amount_cents: subtotalCents, quantity: 1 }],
+    redemptionId, buyerId, businessUserId, subtotalCents, taxCents, lineItems: [{ amount_cents: subtotalCents, quantity: 1 }],
   });
   const total = applied.netSaleCents + applied.taxCents;
   // Asked for a service's booking: what that booking charges and gives back with the coupon on it (a deposit, and the
   // words about cancelling, change with the price).
   const booking = pageSlug && eventTypeSlug
     ? await require('../scheduling/bookingService').couponBookingTerms({
-      pageSlug, eventTypeSlug, businessUserId: loaded.campaign.business_user_id, subtotalCents, netCents: applied.netSaleCents,
+      pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents: applied.netSaleCents,
     })
     : null;
   return {
-    offer_redemption_id: redemption.id,
+    offer_redemption_id: redemptionId,
     label: applied.label,
     subtotal_cents: subtotalCents,
     discount_cents: applied.discountCents,
@@ -717,5 +721,5 @@ async function tellGivenBack(payment, redemption, loaded) {
 module.exports = {
   HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
   reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, uuidFrom,
-  dayOf,
+  dayOf, previewSale, COUPON_GONE,
 };

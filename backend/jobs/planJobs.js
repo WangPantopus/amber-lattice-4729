@@ -495,7 +495,7 @@ async function sendMorningAfterFollowUps(now = Date.now()) {
   for (const plan of candidates) {
     try {
       const requests = await activeRequests(plan.post_id);
-      const acceptedGuests = requests.filter((r) => r.status === 'accepted' && String(r.user_id) !== String(plan.host_user_id));
+      const acceptedGuests = requests.filter((r) => r.status === 'accepted' && r.user_id && String(r.user_id) !== String(plan.host_user_id));
       const guestSeats = await planGuests.guestSeatsOf(plan.post_id).catch(() => 0);
       if (acceptedGuests.length === 0 && guestSeats === 0) continue;
 
