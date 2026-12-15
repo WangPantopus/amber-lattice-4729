@@ -112,6 +112,7 @@ const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
 
 
@@ -1436,6 +1437,7 @@ router.get('/:businessId', verifyToken, async (req, res) => {
         publicProfile = { ...profile };
         for (const field of PRIVATE_PROFILE_FIELDS) delete publicProfile[field];
         if (publicProfile.attributes) publicProfile.attributes = withoutServerKeys(publicProfile.attributes);
+        publicProfile.service_area = publicServiceArea(publicProfile.service_area);
         publicProfile.primary_location = publicLocations.find((l) => l.is_primary) || publicLocations[0] || null;
       }
       // "Ask for a quote", for this signed-in person (the apps read the page's services signed out); its booking page
@@ -2430,6 +2432,35 @@ router.post('/:businessId/mailing-address', verifyToken, validate(createMailingA
   } catch (err) {
     logger.error('Create mailing address error', { error: err.message });
     res.status(500).json({ error: 'Failed to create mailing address' });
+  }
+});
+
+
+/** GET /:businessId/mailing-address — the one in use, for whoever may change it; null when none is saved. */
+router.get('/:businessId/mailing-address', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { businessId } = req.params;
+    const access = await checkBusinessPermission(businessId, req.user.id, 'locations.manage');
+    if (!access.hasAccess) {
+      return res.status(403).json({ error: 'No permission to manage locations' });
+    }
+    const { data, error } = await supabaseAdmin
+      .from('BusinessMailingAddress')
+      .select('*')
+      .eq('business_user_id', businessId)
+      .eq('is_primary', true)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      logger.error('Error reading mailing address', { error: error.message });
+      return res.status(500).json({ error: 'Failed to load mailing address' });
+    }
+    res.json({ mailing_address: data || null });
+  } catch (err) {
+    logger.error('Read mailing address error', { error: err.message });
+    res.status(500).json({ error: 'Failed to load mailing address' });
   }
 });
 
@@ -4075,6 +4106,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     }
     // The server's own attributes (proofs, the owner's business-file answers) are never public.
     if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
+    profile.service_area = publicServiceArea(profile.service_area);
     // An app opening the page says where from (?source=, allowlisted): that open is a page view (Wave F). Without a
     // source nothing is counted, as before; the business's own team never is.
     if (insightSources.VIEW_SOURCES.includes(String(req.query.source || ''))) {
@@ -4279,70 +4311,107 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
 });
 
 
+/** The review being replied to, for someone who may reply for this business; answers the refusal itself and returns null otherwise. */
+async function reviewToAnswer(req, res) {
+  const { businessId, reviewId } = req.params;
+  const access = await checkBusinessPermission(businessId, req.user.id, 'reviews.respond');
+  if (!access.hasAccess) {
+    res.status(403).json({ error: 'You do not have permission to respond to reviews' });
+    return null;
+  }
+  const { data: review, error } = await supabaseAdmin
+    .from('Review')
+    .select('id, reviewee_id, reviewer_id, owner_response')
+    .eq('id', reviewId)
+    .single();
+  if (error || !review) {
+    res.status(404).json({ error: 'Review not found' });
+    return null;
+  }
+  if (review.reviewee_id !== businessId) {
+    res.status(403).json({ error: 'This review does not belong to this business' });
+    return null;
+  }
+  return review;
+}
+
+/** The reply in a request, trimmed; answers the refusal itself and returns null when there is none to save. */
+function replyText(req, res) {
+  const response = req.body?.response;
+  if (!response || typeof response !== 'string' || response.trim().length === 0) {
+    res.status(400).json({ error: 'Response text is required' });
+    return null;
+  }
+  if (response.length > 2000) {
+    res.status(400).json({ error: 'Response must be under 2000 characters' });
+    return null;
+  }
+  return response.trim();
+}
+
 /**
- * POST /:businessId/reviews/:reviewId/respond
- * Save or update owner_response on a review. Requires reviews.respond permission.
+ * POST /:businessId/reviews/:reviewId/respond — the business's reply (reviews.respond). Sent again it replaces the reply, as
+ * older apps edit one. The reviewer is told of the first.
+ * PATCH the same path edits a reply there is; DELETE takes it away.
  */
-router.post('/:businessId/reviews/:reviewId/respond', verifyToken, async (req, res) => {
+const saveReply = (editing) => async (req, res) => {
   try {
     const { businessId, reviewId } = req.params;
     const userId = req.user.id;
-    const { response } = req.body;
-
-    if (!response || typeof response !== 'string' || response.trim().length === 0) {
-      return res.status(400).json({ error: 'Response text is required' });
+    const text = replyText(req, res);
+    if (!text) return;
+    const review = await reviewToAnswer(req, res);
+    if (!review) return;
+    if (editing && !review.owner_response) {
+      return res.status(404).json({ error: "This review has no reply yet.", code: 'NO_RESPONSE' });
     }
 
-    if (response.length > 2000) {
-      return res.status(400).json({ error: 'Response must be under 2000 characters' });
-    }
-
-    // Permission check
-    const access = await checkBusinessPermission(businessId, userId, 'reviews.respond');
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'You do not have permission to respond to reviews' });
-    }
-
-    // Verify the review belongs to this business
-    const { data: review, error: reviewErr } = await supabaseAdmin
+    const now = new Date().toISOString();
+    const { data: saved, error: updateErr } = await supabaseAdmin
       .from('Review')
-      .select('id, reviewee_id')
+      .update({ owner_response: text, owner_responded_at: now, updated_at: now })
       .eq('id', reviewId)
-      .single();
-
-    if (reviewErr || !review) {
-      return res.status(404).json({ error: 'Review not found' });
-    }
-
-    if (review.reviewee_id !== businessId) {
-      return res.status(403).json({ error: 'This review does not belong to this business' });
-    }
-
-    // Update with owner response
-    const { error: updateErr } = await supabaseAdmin
-      .from('Review')
-      .update({
-        owner_response: response.trim(),
-        owner_responded_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', reviewId);
-
-    if (updateErr) {
-      logger.error('Review respond error', { error: updateErr.message, reviewId });
+      .select('owner_response, owner_responded_at')
+      .maybeSingle();
+    if (updateErr || !saved) {
+      logger.error('Review respond error', { error: updateErr?.message, reviewId });
       return res.status(500).json({ error: 'Failed to save response' });
     }
 
-    // Audit log
-    await writeAuditLog(businessId, userId, 'review.responded', 'review', reviewId, {
-      response_preview: response.trim().substring(0, 100),
+    await writeAuditLog(businessId, userId, review.owner_response ? 'review.response_edited' : 'review.responded', 'review', reviewId, {
+      response_preview: text.substring(0, 100),
     });
-
     logger.info('Review response saved', { businessId, reviewId, responderId: userId });
-    res.json({ message: 'Response saved successfully' });
+    res.json({ message: 'Response saved successfully', ...saved });
+    if (!review.owner_response) businessReviews.notifyReplied({ reviewId, reviewerId: review.reviewer_id, businessUserId: businessId });
   } catch (err) {
     logger.error('Review respond error', { error: err.message });
     res.status(500).json({ error: 'Failed to save response' });
+  }
+};
+router.post('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(false));
+router.patch('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(true));
+
+router.delete('/:businessId/reviews/:reviewId/respond', verifyToken, async (req, res) => {
+  try {
+    const { businessId, reviewId } = req.params;
+    const review = await reviewToAnswer(req, res);
+    if (!review) return;
+    if (!review.owner_response) return res.status(404).json({ error: 'This review has no reply.', code: 'NO_RESPONSE' });
+
+    const { error } = await supabaseAdmin
+      .from('Review')
+      .update({ owner_response: null, owner_responded_at: null, updated_at: new Date().toISOString() })
+      .eq('id', reviewId);
+    if (error) {
+      logger.error('Review response removal error', { error: error.message, reviewId });
+      return res.status(500).json({ error: 'Failed to remove response' });
+    }
+    await writeAuditLog(businessId, req.user.id, 'review.response_removed', 'review', reviewId, {});
+    res.json({ message: 'Response removed', owner_response: null, owner_responded_at: null });
+  } catch (err) {
+    logger.error('Review response removal error', { error: err.message });
+    res.status(500).json({ error: 'Failed to remove response' });
   }
 });
 

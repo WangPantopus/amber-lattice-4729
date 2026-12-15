@@ -4,7 +4,7 @@
 // rating. Reviews after a task stay in endpoints/reviews.ts.
 // ============================================================
 
-import { get, post } from '../client';
+import { del, get, patch, post } from '../client';
 
 /** Something this person can review at a business now. `post` is sent back as it is. */
 export interface ReviewOpening {
@@ -49,6 +49,33 @@ export interface SavedBusinessReview extends MyBusinessReview {
 export const postReview = (opening: Pick<ReviewOpening, 'post'>, data: { rating: number; comment?: string }) =>
   post<{ review: SavedBusinessReview; business: { id: string; average_rating: number; review_count: number }; already_saved?: boolean }>(
     '/api/reviews', { ...opening.post, ...data });
+
+/** Edits the business's reply. 404 NO_RESPONSE when there is none; the first one is posted with businesses.respondToReview. */
+export const editReply = (businessId: string, reviewId: string, response: string) =>
+  patch<{ message: string; owner_response: string; owner_responded_at: string }>(`/api/businesses/${businessId}/reviews/${reviewId}/respond`, { response });
+export const removeReply = (businessId: string, reviewId: string) =>
+  del<{ message: string; owner_response: null; owner_responded_at: null }>(`/api/businesses/${businessId}/reviews/${reviewId}/respond`);
+
+/** Something waiting for this person's review at a business. `post` is sent back as it is (postReview). */
+export interface WaitingReview {
+  source: string;
+  post: Record<string, string>;
+  role: 'customer';
+  reviewee_id: string;
+  reviewee_name: string;
+  reviewee_avatar: string | null;
+  reviewee_username: string | null;
+  prompt: string;
+  detail_text: string | null;
+  paid_customer: boolean;
+  happened_at: string;
+  closes_at: string;
+}
+/** What this person can review at businesses now, newest first. Tasks are in the same answer and left out here. */
+export const getWaiting = async (): Promise<WaitingReview[]> => {
+  const { pending } = await get<{ pending: (WaitingReview & { gig_id: string | null })[] }>('/api/reviews/my-pending', { include: 'business' });
+  return pending.filter((row) => !row.gig_id && Boolean(row.post));
+};
 
 export const reportReview = (reviewId: string, reason: string, details?: string) =>
   post<{ message: string; already_reported?: boolean }>(`/api/reviews/${encodeURIComponent(reviewId)}/report`, { reason, ...(details ? { details } : {}) });

@@ -30,6 +30,8 @@ const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const membershipService = require('../services/businessMembershipService');
 const { authorizationUnavailable } = require('../utils/businessPermissions');
+const rateLimit = require('express-rate-limit');
+const { sendSeatInvite } = require('../services/businessTeamNotices');
 const {
   getSeatForUser,
   getBusinessSeats,
@@ -88,6 +90,16 @@ const updateSeatSchema = Joi.object({
   contact_method: Joi.string().trim().max(200).allow('', null),
   notes: Joi.string().trim().max(500).allow('', null),
 }).min(1);
+
+// Every invite sends an email to an address someone typed.
+const inviteLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `seat-invite-${req.user.id}`,
+  message: { error: 'Too many invites in the last hour. Please try again later.', code: 'RATE_LIMITED' },
+});
 
 // ============================================================
 // Helpers
@@ -560,7 +572,7 @@ router.get('/:businessId/seats/:seatId', verifyToken, requireBusinessSeat('team.
 // POST /:businessId/seats/invite — Create a seat + generate invite token
 // ============================================================
 
-router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.invite'), validate(inviteSchema), async (req, res) => {
+router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.invite'), inviteLimiter, validate(inviteSchema), async (req, res) => {
   try {
     const { businessId } = req.params;
     const callerSeatId = req.businessSeat.id;
@@ -643,6 +655,7 @@ router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.
             seat: renewed[0],
             invite_token: renewal.token, // the new link; the previous one no longer works
             renewed: true,
+            email_sent: await sendSeatInvite({ businessId, inviterId: req.user.id, inviteEmail: invite_email, roleBase: role_base, token: renewal.token, expiresAt: inviteExpiresAt }),
           });
         }
         current = await findPendingInvite();
@@ -709,12 +722,11 @@ router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.
       { display_name, role_base, invite_email },
     );
 
-    // TODO: Send invite email via emailService (Prompt 6 will add notification routing)
-
     res.status(201).json({
       message: 'Invite created',
       seat: newSeat,
-      invite_token: token, // send to client so they can share the link
+      invite_token: token, // send to client so they can share the link too
+      email_sent: await sendSeatInvite({ businessId, inviterId: req.user.id, inviteEmail: invite_email, roleBase: role_base, token, expiresAt: inviteExpiresAt }),
     });
   } catch (err) {
     logger.error('POST seat invite error', { error: err.message });
