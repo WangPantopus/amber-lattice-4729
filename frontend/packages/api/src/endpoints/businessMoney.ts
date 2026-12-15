@@ -57,9 +57,6 @@ export interface PaymentSheet {
   publishable_key: string | null;
   quote: Quote;
   invoice_id?: string;
-  /** A guest's only: opens the paid screen and the receipt, and confirms this payment. Never in a URL. */
-  guest_receipt_token?: string;
-  hold_until?: string | null;
 }
 
 /** C2, the green paid screen. */
@@ -73,7 +70,8 @@ export interface PaidScreen {
   method_text: string;
   lines: MoneyLine[];
   show_staff_text: string;
-  receipt: { text: string; link: string | null } | null;
+  /** Absent for someone who paid without an account. */
+  receipt?: { text: string; link: string | null } | null;
   review?: {
     eligible: boolean;
     post?: Record<string, string> | null;
@@ -85,7 +83,7 @@ export interface PaidScreen {
   } | null;
   refunded_cents?: number;
   refunded_text?: string;
-  /** `mailto` takes the place of the chat for a guest. */
+  /** `mailto` instead of a chat for someone who paid without an account. */
   problem: { text: string; business_user_id: string; business_username: string | null; prefill: string; mailto?: string | null };
   reference: string;
 }
@@ -413,7 +411,7 @@ export interface PayLinkPreview {
   due_date: string | null;
   status: 'open' | 'paid' | 'void' | 'unavailable';
   sign_in_required?: boolean;
-  /** Signed out: whether it can be paid without an account (absent from older servers). */
+  /** Signed out: whether they can pay without an account (guestCheckout.ts). */
   guest_checkout?: { available: boolean };
   pay?: Quote;
   checkout?: { state: 'available' | 'held_by_someone_else' | 'own_business'; text?: string };
@@ -439,7 +437,7 @@ export interface CounterPage {
   max_cents: number;
   tips_on: boolean;
   sign_in_required: boolean;
-  /** Signed out: whether it can be paid without an account (absent from older servers). */
+  /** Signed out: whether they can pay without an account (guestCheckout.ts). */
   guest_checkout?: { available: boolean };
   checkout?: { state: 'own_business'; text: string };
 }
@@ -456,39 +454,6 @@ export const startCounterPay = (businessId: string, data: {
   /** A clipped mail coupon to take off this payment (Wave E). */
   offer_redemption_id?: string | null;
 }) => post<PaymentSheet>(`/api/businesses/${businessId}/counter-pay`, data);
-
-// ---- Paying without an account (Phase A) ----
-
-/** Who is paying. `client_request_id`: one per checkout, the same one again for a retry, another tip or a reload. */
-export interface GuestPayer {
-  guest_email: string;
-  guest_name?: string;
-  client_request_id: string;
-}
-
-/** A guest's payment went through. `claim_token` saves it to an account (guestCheckout.claimGuestPurchase). */
-export interface GuestPaid {
-  paid_screen: PaidScreen;
-  claim_token?: string;
-  claim_expires_at?: string;
-}
-
-export const payPayLinkAsGuest = (token: string, data: GuestPayer & { tip_cents: number; expected_total_cents: number }) =>
-  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, data);
-export const confirmPayLinkAsGuest = (token: string, guestReceiptToken: string) =>
-  post<GuestPaid>(`/api/pay-links/${encodeURIComponent(token)}/confirm`, { guest_receipt_token: guestReceiptToken });
-
-const guestCounter = (username: string) => `/api/pay-links/b/${encodeURIComponent(username)}/guest-counter-pay`;
-export const quoteCounterAsGuest = (username: string, amountCents: number, tipCents: number) =>
-  post<{ pay: Quote }>(`${guestCounter(username)}/quote`, { amount_cents: amountCents, tip_cents: tipCents });
-export const startCounterPayAsGuest = (username: string, data: GuestPayer & {
-  amount_cents: number;
-  tip_cents: number;
-  memo?: string | null;
-  expected_total_cents: number;
-}) => post<PaymentSheet>(guestCounter(username), data);
-export const confirmCounterPayAsGuest = (username: string, guestReceiptToken: string) =>
-  post<GuestPaid>(`${guestCounter(username)}/confirm`, { guest_receipt_token: guestReceiptToken });
 
 // ---- Businesses that know me (U1) ----
 

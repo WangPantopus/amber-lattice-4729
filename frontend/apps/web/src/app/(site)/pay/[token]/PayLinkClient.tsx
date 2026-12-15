@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { businessMoney, getAuthToken, mailCoupons } from '@pantopus/api';
+import { businessMoney, getAuthToken, guestCheckout, mailCoupons } from '@pantopus/api';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import QuoteLines from '@/components/money/QuoteLines';
@@ -73,7 +73,7 @@ export default function PayLinkClient({ token }: { token: string }) {
   // The guest's payment this tab started, as the server knows it: its paid screen when it went through. A refresh in the
   // middle of paying, or the bank's page coming back, lands here; nothing is charged by asking.
   const confirmAsGuest = async (kept: string) => {
-    const result = await businessMoney.confirmPayLinkAsGuest(token, kept);
+    const result = await guestCheckout.confirmLink(token, kept);
     setClaimToken(result.claim_token);
     setPaid(result.paid_screen);
     return result;
@@ -140,7 +140,7 @@ export default function PayLinkClient({ token }: { token: string }) {
         const kept = keptPurchase(scope);
         const purchase = { requestId: kept?.requestId ?? requestId(), what: '', email: person.email.trim(), name: person.name.trim(), receiptToken: kept?.receiptToken };
         keepPurchase(scope, purchase);
-        const started = await businessMoney.payPayLinkAsGuest(token, { guest_email: purchase.email, ...(purchase.name ? { guest_name: purchase.name } : {}),
+        const started = await guestCheckout.payLink(token, { guest_email: purchase.email, ...(purchase.name ? { guest_name: purchase.name } : {}),
           client_request_id: purchase.requestId, tip_cents: tip, expected_total_cents: totalCents });
         // Without one, someone signed in meanwhile in another tab: it is that account's payment.
         if (started.guest_receipt_token) keepPurchase(scope, { ...purchase, receiptToken: started.guest_receipt_token });

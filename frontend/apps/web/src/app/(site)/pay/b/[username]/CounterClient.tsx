@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { businessMoney, getAuthToken, mailCoupons } from '@pantopus/api';
+import { businessMoney, getAuthToken, guestCheckout, mailCoupons } from '@pantopus/api';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import QuoteLines from '@/components/money/QuoteLines';
@@ -56,7 +56,7 @@ export default function CounterClient({ username }: { username: string }) {
 
   // The guest's payment, as the server knows it; nothing is charged by asking.
   const confirmAsGuest = async (kept: string) => {
-    const result = await businessMoney.confirmCounterPayAsGuest(username, kept);
+    const result = await guestCheckout.confirmCounter(username, kept);
     setClaimToken(result.claim_token);
     setPaid(result.paid_screen);
     return result;
@@ -119,7 +119,7 @@ export default function CounterClient({ username }: { username: string }) {
     setBusy(true);
     setMessage('');
     try {
-      const { pay } = guest ? await businessMoney.quoteCounterAsGuest(username, amount, 0) : await businessMoney.quoteCounter(page.business.id, amount, 0, couponId);
+      const { pay } = guest ? await guestCheckout.quoteCounter(username, amount, 0) : await businessMoney.quoteCounter(page.business.id, amount, 0, couponId);
       setQuote(pay);
       setChoice(pay.tips_on ? null : { key: 'none', tipCents: 0 });
     } catch (error) { setMessage(apiError(error).message); } finally { setBusy(false); }
@@ -137,7 +137,7 @@ export default function CounterClient({ username }: { username: string }) {
     setBusy(true);
     setMessage('');
     try {
-      const started = await businessMoney.startCounterPayAsGuest(username, { amount_cents: cents, tip_cents: tipCents, memo: memo || null,
+      const started = await guestCheckout.payCounter(username, { amount_cents: cents, tip_cents: tipCents, memo: memo || null,
         expected_total_cents: expected, guest_email: email, ...(name ? { guest_name: name } : {}), client_request_id: purchase.requestId });
       if (!started.guest_receipt_token) throw new Error("This payment couldn't be started. Please try again.");
       keepPurchase(scope, { ...purchase, receiptToken: started.guest_receipt_token });
@@ -244,7 +244,7 @@ export default function CounterClient({ username }: { username: string }) {
                   <TipPicker quote={quote} choice={choice} onChoose={(c) => { setChoice(c); setMessage(''); }}
                     onCustom={async (cents) => {
                       try {
-                        const { pay: q } = guest ? await businessMoney.quoteCounterAsGuest(username, amount as number, cents)
+                        const { pay: q } = guest ? await guestCheckout.quoteCounter(username, amount as number, cents)
                           : await businessMoney.quoteCounter(page.business.id, amount as number, cents, couponId);
                         setQuote(q);
                         setChoice({ key: 'custom', tipCents: cents });

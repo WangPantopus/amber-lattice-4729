@@ -25,10 +25,10 @@ const OVER = new Set(['CLAIM_INVALID', 'CLAIM_EXPIRED', 'ALREADY_CLAIMED', 'OWN_
  */
 export default function ClaimReceipt() {
   const token = useRef<string | null>(null);
-  const [preview, setPreview] = useState<guestCheckout.GuestClaimPreview | null>(null);
+  const [preview, setPreview] = useState<guestCheckout.ClaimPreview | null>(null);
   const [signedIn, setSignedIn] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [saved, setSaved] = useState<guestCheckout.GuestClaimed | null>(null);
+  const [saved, setSaved] = useState<guestCheckout.ClaimResult | null>(null);
   const [problem, setProblem] = useState<{ message: string; over: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [stars, setStars] = useState(0);
@@ -49,7 +49,7 @@ export default function ClaimReceipt() {
     // Kept while it is asked for: a sign-in that turns out to have ended comes back here and finishes it.
     keepClaim(token.current, true);
     try {
-      setSaved(await guestCheckout.claimGuestPurchase(token.current));
+      setSaved(await guestCheckout.claim(token.current));
       dropClaim();
     } catch (error) {
       fail(error);
@@ -74,7 +74,7 @@ export default function ClaimReceipt() {
       await renewSignIn().catch(() => false);
       const here = getAuthToken() !== null;
       setSignedIn(here);
-      const view = await guestCheckout.previewGuestClaim(token.current);
+      const view = await guestCheckout.previewClaim(token.current);
       setPreview(view);
       // Already saved: for the person who saved it this answers the same, and shows it to them.
       if (here && (pending?.wanted || view.status === 'claimed')) await save();

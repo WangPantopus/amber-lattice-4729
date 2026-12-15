@@ -27,8 +27,8 @@ export default function GuestReceiptActions({ receiptToken, claimToken, email, s
     setBusy(true);
     setProblem('');
     try {
-      const receipt = await guestCheckout.openGuestReceipt(receiptToken);
-      saveBlob(await guestCheckout.guestReceiptPdf(receipt.kind, receipt.id, receiptToken), 'pantopus-receipt.pdf');
+      const receipt = await guestCheckout.openReceipt(receiptToken);
+      saveBlob(await guestCheckout.receiptPdf(receipt.kind, receipt.id, receiptToken), 'pantopus-receipt.pdf');
     } catch (error) {
       setProblem(apiError(error).message);
     } finally {
