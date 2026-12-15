@@ -45,7 +45,9 @@ import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
 import CreditChoice from "./CreditChoice";
 import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
-import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
+import { requestId } from "@/components/money/money";
+import { keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import IntakeForm from "./IntakeForm";
 import RefundText from "./RefundText";
 import { renewSignIn } from "./renewSignIn";
@@ -131,6 +133,9 @@ export default function ConfirmFlow({
   const [tryAgain, setTryAgain] = useState(false);
   // They took too long to pay and the time was let go: the server's sentence about it (and about the card).
   const [letGo, setLetGo] = useState<string | null>(null);
+  // The server asked for an account after all.
+  const [guestsOff, setGuestsOff] = useState(false);
+  const guestScope = `book:${slug}/${eventTypeSlug}`;
   // Known after mount (the server renders this page signed out).
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
@@ -248,8 +253,10 @@ export default function ConfirmFlow({
     if (homeAddress) setValues((v) => (v.address ? v : { ...v, address: homeAddress }));
   }, [homeAddress]);
   const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
-  // Paying to book needs an account: the money, and any refund, belong to someone.
-  const mustSignIn = paidEnabled && signedIn === false;
+  // Paying to book without an account, where the server takes it. A coupon or a package is an account's.
+  const asGuest = paidEnabled && signedIn === false && !coupon && !guestsOff && eventType.guest_checkout?.available === true;
+  // Otherwise it needs one: the money, and any refund, belong to someone.
+  const mustSignIn = paidEnabled && signedIn === false && !asGuest;
   const signIn = () =>
     router.push(authPageHref("/login", `${window.location.pathname}${window.location.search}`));
 
@@ -330,7 +337,14 @@ export default function ConfirmFlow({
           questions,
           addressNeeded,
         });
-        await renewSignIn();
+        const renewed = await renewSignIn();
+        // One checkout per time, person and email in this tab: a retry, or the same again after a refresh, is the same
+        // booking. A sign-in just renewed isn't a guest's.
+        const guest = asGuest && !renewed;
+        const what = JSON.stringify([useSlot.start, durationMin, host?.id ?? null, body.email.toLowerCase()]);
+        const kept = keptPurchase(guestScope);
+        const guestRequestId = kept?.what === what ? kept.requestId : requestId();
+        if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
         const res = await publicBooking.createPublicBooking(
           slug,
           eventTypeSlug,
@@ -341,9 +355,11 @@ export default function ConfirmFlow({
             // A session is the account's too.
             ...(credit ? { credit_id: credit.id, ...(me?.email ? { email: me.email } : {}) } : {}),
             ...(host ? { requested_host_id: host.id } : {}),
+            ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
         setManageToken(res.manageToken);
+        if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
         // Stash one-shot context for the confirmed screen (confetti + message).
         try {
           window.sessionStorage.setItem(
@@ -381,9 +397,10 @@ export default function ConfirmFlow({
           setErrors({ address: decoded.message });
           setShowErrors(true);
           setStep("details");
-        } else if (decoded.kind === "error" && decoded.code === "PAYMENT_REQUIRES_SIGNIN") {
-          // They were signed out on the way here: Sign in, in place of Pay.
+        } else if (decoded.kind === "error" && (decoded.code === "PAYMENT_REQUIRES_SIGNIN" || decoded.code === "GUEST_CHECKOUT_OFF")) {
+          // They were signed out on the way here, or guests can't pay now: Sign in, in place of Pay.
           setSignedIn(false);
+          setGuestsOff(true);
         } else {
           // Their packages changed meanwhile (the last session was used, or it ran out): read again.
           if (credit && decoded.kind === "error" && /CREDIT|PAYMENT_NOT_CONFIRMED/.test(decoded.code ?? "")) void refetchPackages();
@@ -412,6 +429,8 @@ export default function ConfirmFlow({
       credit,
       refetchPackages,
       host,
+      asGuest,
+      guestScope,
     ],
   );
 
@@ -560,6 +579,13 @@ export default function ConfirmFlow({
           }
           onChangeTz={() => setTzOpen(true)}
         />
+
+        {step === "details" && asGuest && (
+          <p className="px-0.5 text-xs text-app-text-secondary" data-testid="booking-as-guest">
+            No account needed: your booking and receipt go to your email.{" "}
+            <button type="button" onClick={signIn} className="font-semibold text-app-text underline">Sign in instead</button>
+          </p>
+        )}
 
         {step === "details" && !mustSignIn && (
           <IntakeForm

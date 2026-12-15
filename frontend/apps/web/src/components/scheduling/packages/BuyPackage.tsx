@@ -7,8 +7,9 @@
 // returns a Stripe TEST clientSecret when priced) → confirm the PaymentIntent →
 // credits granted. Free packages skip straight to success.
 //
-// The buy endpoint is authed (httpOnly cookie); a signed-out visitor gets a
-// sign-in prompt. Package summary fields arrive via the link query params (no
+// Signed out, a priced package is bought with an email address (the server may
+// ask for an account instead; a free one always needs it), and its sessions are
+// booked once it is saved to an account. Package summary fields arrive via the link query params (no
 // public single-package read exists) — display only; the charged amount is the
 // server-created PaymentIntent, so it can't be tampered from the client.
 
@@ -42,6 +43,12 @@ import {
   type Pillar,
 } from "@/components/scheduling";
 import { decodeError } from "@/components/scheduling/decodeError";
+import GuestDetails, { guestEmailOk, type GuestPerson } from "@/components/money/GuestDetails";
+import GuestReceiptActions from "@/components/money/GuestReceiptActions";
+import { apiError, requestId } from "@/components/money/money";
+import { renewSignIn } from "@/components/scheduling/public/confirm/renewSignIn";
+import { authPageHref } from "@/lib/auth-utils";
+import { keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import { creditProgress } from "@/components/scheduling/packages/credits";
 import {
   formatCents,
@@ -94,7 +101,46 @@ export default function BuyPackage(props: BuyPackageProps) {
   // the server answers with the pack it already granted instead of granting another.
   const purchaseRequestId = useRef<string | null>(null);
 
+  // ── Without an account ──
+  const scope = `package:${packageId}`;
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [person, setPerson] = useState<GuestPerson>({ email: "", name: "" });
+  // The purchase this tab started: what confirms it and opens its receipt.
+  const [guestBuy, setGuestBuy] = useState<{ creditId: string; receiptToken: string } | null>(null);
+  const [claimToken, setClaimToken] = useState<string | undefined>();
+  const asGuest = signedIn === false && priceCents > 0;
+
+  const confirmAsGuest = async (buy: { creditId: string; receiptToken: string }) => {
+    const paid = await api.guestCheckout.confirmPackage(buy.creditId, buy.receiptToken);
+    setGrantedSessions(paid.credit.remaining);
+    setClaimToken(paid.claim_token);
+    setPhase("success");
+  };
+
+  // Who this is; and a guest's purchase this tab started: a refresh, or the bank's own page coming back, asks the server
+  // about it (nothing is charged by asking).
   useEffect(() => {
+    let alive = true;
+    void (async () => {
+      await renewSignIn().catch(() => false);
+      if (!alive) return;
+      const here = api.getAuthToken() !== null;
+      setSignedIn(here);
+      const kept = keptPurchase(scope);
+      if (kept) setPerson({ email: kept.email, name: kept.name });
+      if (here || !kept?.receiptToken || !kept.what) return;
+      const buy = { creditId: kept.what, receiptToken: kept.receiptToken };
+      setGuestBuy(buy);
+      await confirmAsGuest(buy).catch((err) => {
+        if (alive && apiError(err).code !== "PAYMENT_NOT_COMPLETE") setError(apiError(err).message);
+      });
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+
+  useEffect(() => {
+    if (!signedIn) return;
     let alive = true;
     api.scheduling
       .getMyPackages(ownerRef)
@@ -118,7 +164,7 @@ export default function BuyPackage(props: BuyPackageProps) {
     return () => {
       alive = false;
     };
-  }, [ownerRef, packageId]);
+  }, [ownerRef, packageId, signedIn]);
 
   const perSession = perSessionLabel(priceCents, sessionsCount, currency);
   const totalLabel = formatCents(priceCents, currency);
@@ -127,6 +173,23 @@ export default function BuyPackage(props: BuyPackageProps) {
     setSubmitting(true);
     setError(null);
     try {
+      if (asGuest) {
+        const email = person.email.trim();
+        const name = person.name.trim();
+        const kept = keptPurchase(scope);
+        const purchase = { requestId: kept?.requestId ?? requestId(), what: kept?.what ?? "", email, name, receiptToken: kept?.receiptToken };
+        keepPurchase(scope, purchase);
+        const started = await api.guestCheckout.buyPackage(packageId, { guest_email: email, ...(name ? { guest_name: name } : {}),
+          client_request_id: purchase.requestId });
+        keepPurchase(scope, { ...purchase, what: started.credit.id, receiptToken: started.guest_receipt_token });
+        const buy = { creditId: started.credit.id, receiptToken: started.guest_receipt_token };
+        setGuestBuy(buy);
+        if (!started.clientSecret) { await confirmAsGuest(buy); return; }
+        setClientSecret(started.clientSecret);
+        setPhase("checkout");
+        return;
+      }
+      setGuestBuy(null);
       purchaseRequestId.current ??= crypto.randomUUID();
       const res = await api.scheduling.buyPackage(packageId, ownerRef, purchaseRequestId.current);
       const granted = res.credit?.remaining ?? res.credit?.remaining_sessions;
@@ -143,6 +206,8 @@ export default function BuyPackage(props: BuyPackageProps) {
       if (code === "ALREADY_OWNED") {
         setPhase("owned");
       } else if (
+        code === "GUEST_CHECKOUT_OFF" ||
+        code === "PACKAGE_NEEDS_ACCOUNT" ||
         code === "UNAUTHORIZED" ||
         /sign in|log in|unauthor|not authenticated/i.test(decoded.message)
       ) {
@@ -170,13 +235,17 @@ export default function BuyPackage(props: BuyPackageProps) {
             <span className="font-semibold text-app-text">{name}</span>{" "}
             {grantedSessions === 1 ? "is" : "are"} ready to use.
           </p>
-          <Link
+          {!guestBuy && <Link
             href="/app/scheduling/my-packages"
             className="mt-6 inline-flex items-center justify-center rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-primary-700"
           >
             View my packages
-          </Link>
+          </Link>}
         </div>
+        {guestBuy && (
+          <GuestReceiptActions receiptToken={guestBuy.receiptToken} claimToken={claimToken} email={person.email}
+            saveText="Save it to Pantopus to book your sessions." />
+        )}
       </Shell>
     );
   }
@@ -195,7 +264,7 @@ export default function BuyPackage(props: BuyPackageProps) {
             <span className="font-semibold text-app-text">{name}</span>.
           </p>
           <Link
-            href={`/login?redirect=${encodeURIComponent(returnPath)}`}
+            href={authPageHref("/login", returnPath)}
             className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-primary-700"
           >
             <LogIn className="h-4 w-4" aria-hidden />
@@ -220,7 +289,11 @@ export default function BuyPackage(props: BuyPackageProps) {
           clientSecret={clientSecret}
           payLabel={`Pay ${totalLabel}`}
           pillar={pillar}
-          onPaid={() => setPhase("success")}
+          returnUrl={`${window.location.origin}${returnPath}`}
+          onPaid={async () => {
+            if (guestBuy) await confirmAsGuest(guestBuy);
+            else setPhase("success");
+          }}
         />
       </Shell>
     );
@@ -293,6 +366,8 @@ export default function BuyPackage(props: BuyPackageProps) {
 
       {policy && <CancellationPolicy policy={policy} />}
 
+      {asGuest && <GuestDetails value={person} onChange={setPerson} disabled={submitting} signInHref={authPageHref("/login", returnPath)} />}
+
       {error && (
         <div className="flex items-start gap-2.5 rounded-xl border border-app-error-light bg-app-error-bg px-3 py-2.5">
           <RotateCcw
@@ -308,7 +383,7 @@ export default function BuyPackage(props: BuyPackageProps) {
       <button
         type="button"
         onClick={startPurchase}
-        disabled={submitting}
+        disabled={submitting || signedIn === null || (asGuest && !guestEmailOk(person.email))}
         className={clsx(
           "flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[14.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-60",
           tk.bg,
@@ -444,11 +519,14 @@ function Checkout({
   payLabel,
   pillar,
   onPaid,
+  returnUrl,
 }: {
   clientSecret: string;
   payLabel: string;
   pillar: Pillar;
-  onPaid: () => void;
+  onPaid: () => Promise<void>;
+  /** Where a bank's own page returns to. */
+  returnUrl: string;
 }) {
   const [cardError, setCardError] = useState<string | null>(null);
 
@@ -478,6 +556,7 @@ function Checkout({
         payLabel={payLabel}
         pillar={pillar}
         onPaid={onPaid}
+        returnUrl={returnUrl}
         cardError={cardError}
         setCardError={setCardError}
       />
@@ -489,27 +568,45 @@ function CheckoutInner({
   payLabel,
   pillar,
   onPaid,
+  returnUrl,
   cardError,
   setCardError,
 }: {
   payLabel: string;
   pillar: Pillar;
-  onPaid: () => void;
+  onPaid: () => Promise<void>;
+  returnUrl: string;
   cardError: string | null;
   setCardError: (v: string | null) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
+  // Once Stripe has the card, pressing again only asks the server: never a second payment.
+  const [accepted, setAccepted] = useState(false);
   const tk = pillarTokens(pillar);
+
+  const finish = async () => {
+    try {
+      await onPaid();
+    } catch (err) {
+      setCardError(`Your card was accepted. ${apiError(err).message}`);
+      setSubmitting(false);
+    }
+  };
 
   const handlePay = async () => {
     if (!stripe || !elements) return;
     setSubmitting(true);
     setCardError(null);
+    if (accepted) {
+      await finish();
+      return;
+    }
     try {
       const { error, paymentIntent } = await stripe.confirmPayment({
         elements,
+        confirmParams: { return_url: returnUrl },
         redirect: "if_required",
       });
       if (error) {
@@ -525,7 +622,8 @@ function CheckoutInner({
         status === "processing" ||
         status === "requires_capture"
       ) {
-        onPaid();
+        setAccepted(true);
+        await finish();
         return;
       }
       setCardError(
@@ -578,7 +676,7 @@ function CheckoutInner({
         ) : (
           <>
             <Lock className="h-4 w-4" aria-hidden />
-            {payLabel}
+            {accepted ? "Check again" : payLabel}
           </>
         )}
       </button>
