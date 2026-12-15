@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { BusinessProfile } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { businessTabHref } from '@/components/business/workspaceTabs';
 
 interface SettingsTabProps {
   businessId: string;
@@ -11,9 +12,11 @@ interface SettingsTabProps {
   onUpdate: () => Promise<void>;
   /** Only an owner can close the business (DELETE /api/businesses/:id). */
   canClose?: boolean;
+  /** insights.view: the Insights tab opens for this person. */
+  canSeeInsights?: boolean;
 }
 
-export default function SettingsTab({ businessId, profile, onUpdate, canClose = false }: SettingsTabProps) {
+export default function SettingsTab({ businessId, profile, onUpdate, canClose = false, canSeeInsights = false }: SettingsTabProps) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -102,9 +105,11 @@ export default function SettingsTab({ businessId, profile, onUpdate, canClose = 
           <Link href={`/app/business/${businessId}/settings/legal`} className="px-3 py-1.5 rounded border border-app-strong text-sm text-app-strong hover:bg-surface-raised">
             Legal Settings
           </Link>
-          <Link href={`/app/business/${businessId}/insights`} className="px-3 py-1.5 rounded border border-app-strong text-sm text-app-strong hover:bg-surface-raised">
-            Full Insights
-          </Link>
+          {canSeeInsights && (
+            <Link href={businessTabHref(businessId, 'insights')} className="px-3 py-1.5 rounded border border-app-strong text-sm text-app-strong hover:bg-surface-raised">
+              Full Insights
+            </Link>
+          )}
         </div>
       </div>
 
