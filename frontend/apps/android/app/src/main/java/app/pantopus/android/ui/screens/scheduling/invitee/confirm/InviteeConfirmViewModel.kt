@@ -70,6 +70,9 @@ class InviteeConfirmViewModel
         private var args: InviteeConfirmArgs? = null
         private var appliedCouponDeliveryId: String? = null
 
+        /** The review says a coupon comes off this booking ([previewCoupon]); false once the server has refused it. */
+        private var couponOnReview = false
+
         val questions: List<IntakeQuestion> get() = args?.questions.orEmpty()
 
         val paidEnabled: Boolean
@@ -108,11 +111,25 @@ class InviteeConfirmViewModel
         }
 
         /**
+         * The server won't take this coupon (it expired, was used, or is in someone's checkout): the review says why, and
+         * the booking goes ahead at the full price it shows, as on the web. A call that never got there changes nothing:
+         * the booking itself then says.
+         */
+        private fun couponRefused(error: NetworkError) {
+            val code = error.code ?: return
+            if (code !in COUPON_REFUSALS) return
+            couponOnReview = false
+            offers?.clearBookingCoupon()
+            _state.update { it.copy(couponNote = "Your coupon wasn't taken off: ${error.message}", couponEventType = null) }
+        }
+
+        /**
          * True when the review showed the price with a coupon that no longer rides along (it is carried for half an hour):
          * the full price is put back on the review before anything is booked at it.
          */
         private fun couponLeft(coupon: MailOffersRepository.HeldBookingCoupon?): Boolean {
-            if (coupon != null || _state.value.couponNote == null) return false
+            if (coupon != null || !couponOnReview) return false
+            couponOnReview = false
             _state.update { it.copy(submitting = false, couponNote = null, couponEventType = null, errorMessage = COUPON_LEFT) }
             return true
         }
@@ -122,15 +139,23 @@ class InviteeConfirmViewModel
          * booking then charges and gives back in place of the service's own amounts, which are for its full price.
          */
         private fun previewCoupon(a: InviteeConfirmArgs) {
+            couponOnReview = false
             val repo = offers ?: return
             if (!signedIn || a.oneOffToken != null) return
             val coupon = repo.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) ?: return
             val price = a.eventType.priceCents?.takeIf { it > 0 && paysNow } ?: return
+            couponOnReview = true
             _state.update { it.copy(couponNote = COUPON_AT_PAYMENT) }
             viewModelScope.launch {
+                // A checkout of this same coupon that was just let go (another time picked) is gone first.
+                repo.awaitRelease(coupon.deliveryId)
                 val result = repo.previewBookingCoupon(coupon.deliveryId, price, a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
-                val preview = (result as? NetworkResult.Success)?.data ?: return@launch
                 if (args != a) return@launch
+                if (result is NetworkResult.Failure) {
+                    couponRefused(result.error)
+                    return@launch
+                }
+                val preview = (result as? NetworkResult.Success)?.data ?: return@launch
                 val terms = preview.booking
                 _state.update {
                     it.copy(
@@ -565,6 +590,9 @@ class InviteeConfirmViewModel
             val PREFILLED_FIELDS = setOf("firstName", "email")
             const val OWN_EMAIL = "To pay when you book, use the email you signed in with."
             const val COUPON_AT_PAYMENT = "Your coupon comes off when you pay."
+
+            /** The coupon preview's refusals (routes/mailOfferCoupons.js): not clipped, used or held, expired, not for this sale. */
+            val COUPON_REFUSALS = setOf(404, 409, 410, 422)
             const val COUPON_LEFT = "Your coupon is no longer on this booking, so this is the full price. Open the offer again to use it."
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
