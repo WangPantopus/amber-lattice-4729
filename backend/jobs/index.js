@@ -35,6 +35,7 @@
 //   - aroundYouFeeds             → hourly at :36 (Around you: wildfires, federal notices, road projects, calendars)
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
+//   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 // ============================================================
 
 const cron = require('node-cron');
@@ -154,6 +155,7 @@ const aroundYouFeeds = require('./aroundYouFeeds');
 const publicRecordsLoad = require('./publicRecordsLoad');
 // Fast business onboarding: the business file's expiry and status alerts (F2)
 const businessFileAlerts = require('./businessFileAlerts');
+const sweepOverdueInvoices = require('./sweepOverdueInvoices');
 // Assistant nudges and briefs: pushes held for quiet hours
 const { releaseHeldNudges } = require('../services/ai/nudges/engine');
 const { runBookingReminders } = require('./bookingReminders');
@@ -951,6 +953,14 @@ function startJobs(options = {}) {
   // insurance linked to it by a proof ends within 30 days or changes status; once per fact and date. Does nothing
   // while the business_file switch is off for everyone; one server at a time.
   scheduleCron('30 15 * * *', wrapJob('businessFileAlerts', businessFileAlerts), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Overdue invoices ───
+  // Daily at 17:05 UTC (9:05 AM Pacific, early afternoon Eastern): a business's invoices and pay-links whose due day has
+  // passed are marked overdue, and each customer gets one reminder. Never about one more than 14 days late.
+  scheduleCron('5 17 * * *', wrapJob('sweepOverdueInvoices', sweepOverdueInvoices), {
     scheduled: true,
     timezone: 'UTC',
   });

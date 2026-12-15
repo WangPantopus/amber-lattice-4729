@@ -86,6 +86,9 @@ export * as money from './endpoints/money'; // The request card in a chat, "To p
 export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
 export * as businessReviews from './endpoints/businessReviews'; // Reviews of a business by people who paid it (Wave C)
 export * as businessIam from './endpoints/businessIam';     // Business IAM
+export * as guestCheckout from './endpoints/guestCheckout'; // Paying a business without an account, and saving it to one later (Phase A)
+export * as customerTransactions from './endpoints/customerTransactions'; // Everything someone has with businesses, and its receipts (Phase A)
+export * as publicBusinesses from './endpoints/publicBusinesses'; // The public directory (Phase A; launch key business_directory)
 export * as wallet from './endpoints/wallet';               // Wallet/balance
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
 export * as blocks from './endpoints/blocks';               // N04 — personal blocks (UserBlock), the DM admission contract

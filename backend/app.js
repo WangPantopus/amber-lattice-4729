@@ -455,6 +455,7 @@ app.use('/api', (req, res, next) => dbTiming.resume(req.dbLedger, next));
 // Calendarly public booking flow (own per-route limiters) — mounted before the generic public
 // router so /book and /booking paths use bookingWriteLimiter, not the read previewLimiter.
 // "This wasn't me" for a verify postcard (FASTVERIFY; its own limiters by IP and by home).
+app.use('/api/public/receipts', require('./routes/customerTransactions').publicRouter); // A guest's receipt, by its token (PA-06)
 app.use('/api/public', require('./routes/postcardReport'));
 app.use('/api/public', require('./routes/schedulingPublic'));
 
@@ -554,6 +555,9 @@ app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fu
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)
+const customerTransactions = require('./routes/customerTransactions');
+app.use('/api/me/transactions', customerTransactions.router); // Everything a customer has with businesses, and its receipts (PA-06)
+app.use('/api/invoices', customerTransactions.invoiceRouter); // An invoice's receipt, or the invoice itself, as a PDF (PA-06)
 app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
