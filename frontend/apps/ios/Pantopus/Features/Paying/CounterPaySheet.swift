@@ -67,12 +67,18 @@ struct CounterPaySheet: View {
             }
         }
         .task { await viewModel.load() }
-        .onDisappear { viewModel.closed() }
         // The server's answer to a payment is read on this sheet.
         .interactiveDismissDisabled(viewModel.isPaying)
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("counterPay")
+    }
+
+    /// The payer closed it themselves, so a receipt on it has been seen. One that goes any other way is shown again the
+    /// next time this counter opens.
+    private func close() {
+        viewModel.closed()
+        dismiss()
     }
 
     private var isPaid: Bool {
