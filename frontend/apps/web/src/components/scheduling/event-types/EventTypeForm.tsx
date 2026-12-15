@@ -547,6 +547,11 @@ export default function EventTypeForm({ id }: { id: string }) {
                 Any seated teammate who&apos;s free can take the booking.
               </p>
             )}
+            {values.assignment_mode !== "one_on_one" && (
+              <p className="text-[11px] leading-snug text-app-text-secondary">
+                After saving, choose who under Booking availability.
+              </p>
+            )}
           </EditorCard>
         )}
 

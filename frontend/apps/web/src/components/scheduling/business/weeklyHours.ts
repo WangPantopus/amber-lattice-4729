@@ -4,7 +4,7 @@
 // AvailabilityRule rows ({ weekday 0–6, start_time 'HH:MM', end_time 'HH:MM' }).
 // Pure (no React) so the serialization round-trip is unit-testable.
 
-import type { AvailabilityRule } from "@pantopus/types";
+import type { AvailabilityRule, BookingSlot } from "@pantopus/types";
 
 export interface HourRange {
   /** 24-hour 'HH:MM'. */
@@ -65,6 +65,40 @@ export function rulesToWeek(rules: AvailabilityRule[] | undefined): DayHours[] {
       a.start.localeCompare(b.start),
     ),
   }));
+}
+
+const HHMM = (min: number) =>
+  `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+
+/**
+ * Someone's free windows over seven days in a row → the Monday-first day model, windows that touch or overlap joined.
+ * Times are the local ones the server answered in; one that runs past midnight ends its day at 24:00.
+ */
+export function weekFromFree(slots: BookingSlot[] | undefined): DayHours[] {
+  const byDay = new Map<number, [number, number][]>();
+  for (const s of slots ?? []) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s.startLocal ?? "");
+    const length = (Date.parse(s.end) - Date.parse(s.start)) / 60_000;
+    if (!m || !(length > 0)) continue;
+    const weekday = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay();
+    const from = +m[4] * 60 + +m[5];
+    const day = byDay.get(weekday) ?? [];
+    day.push([from, Math.min(from + length, 1440)]);
+    byDay.set(weekday, day);
+  }
+  return DISPLAY_ORDER.map((weekday) => {
+    const joined: [number, number][] = [];
+    for (const [from, to] of (byDay.get(weekday) ?? []).sort((a, b) => a[0] - b[0])) {
+      const last = joined[joined.length - 1];
+      if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+      else joined.push([from, to]);
+    }
+    return {
+      weekday,
+      label: SHORT[weekday],
+      ranges: joined.map(([from, to]) => ({ start: HHMM(from), end: HHMM(to) })),
+    };
+  });
 }
 
 /** Flatten the day model back to the rule rows the backend PUT expects. */
