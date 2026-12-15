@@ -316,8 +316,8 @@ struct HolidayHoursSheet: View {
         }
         isSaving = true
         defer { isSaving = false }
-        let from = OverrideFormatting.ymdKey(first)
-        let to = OverrideFormatting.ymdKey(last)
+        let from = BusinessHolidayRow.key(first, calendar: .current)
+        let to = BusinessHolidayRow.key(last, calendar: .current)
         error = await viewModel.saveHoliday(
             SaveSpecialHoursRequest(
                 date: from,
