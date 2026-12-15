@@ -419,6 +419,7 @@ async function finalize(checkId) {
   await svc.settleCardFeeShare(paid.payment_id).catch((err) => logger.warn('plans.check.card_fee_later', { paymentId: paid.payment_id, error: err.message }));
   await saveMethod(paid.payment_id);
   await fileReceipt(plan, paid);
+  void require('../receipts/receiptEmails').sendFor('invoice', paid.id);
   const { data: request } = await supabaseAdmin.from('PlanRequest').select('user_id, way_in, fee_basis').eq('id', paid.plan_request_id).maybeSingle();
   await require('../businessCustomers').recordBusinessContact({ businessUserId: plan.business_user_id, userId: paid.recipient_user_id,
     feature: 'plan', wayIn: request?.way_in || null, basis: request?.fee_basis || planPaid().basisOf(request?.way_in), at: stamp }).catch(() => null);

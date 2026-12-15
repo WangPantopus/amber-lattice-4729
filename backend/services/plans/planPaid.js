@@ -415,6 +415,7 @@ async function finalize(postId, requestId, { io = null } = {}) {
       paid_cents: payment.amount_total, refunded_cents: request.refunded_cents || 0 });
   }
   if (request.user_id) await fileReceipt(plan, request, payment);
+  void require('../receipts/receiptEmails').sendFor('plan', request.id);
   await require('../businessCustomers').recordBusinessContact({ businessUserId: plan.business_user_id, userId: request.user_id,
     feature: 'plan', wayIn: request.way_in, basis: request.fee_basis, at: stamp });
   recordFunnelEvent('plan_paid', { userId: request.user_id, meta: { plan_id: postId, kind: plan.kind, cents: payment.amount_total, basis: request.fee_basis, way_in: request.way_in } });
