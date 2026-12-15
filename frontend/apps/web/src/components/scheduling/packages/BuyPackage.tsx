@@ -170,6 +170,11 @@ export default function BuyPackage(props: BuyPackageProps) {
   const totalLabel = formatCents(priceCents, currency);
 
   const startPurchase = async () => {
+    // A free package goes to an account: there is nothing else to keep it by.
+    if (signedIn === false && !asGuest) {
+      setPhase("signin");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -233,7 +238,7 @@ export default function BuyPackage(props: BuyPackageProps) {
           <p className="mt-1.5 max-w-xs text-sm text-app-text-secondary">
             {grantedSessions} {grantedSessions === 1 ? "credit" : "credits"} for{" "}
             <span className="font-semibold text-app-text">{name}</span>{" "}
-            {grantedSessions === 1 ? "is" : "are"} ready to use.
+            {grantedSessions === 1 ? "is" : "are"} {guestBuy ? "paid for" : "ready to use"}.
           </p>
           {!guestBuy && <Link
             href="/app/scheduling/my-packages"
