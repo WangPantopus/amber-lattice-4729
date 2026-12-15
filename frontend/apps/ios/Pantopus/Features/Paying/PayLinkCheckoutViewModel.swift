@@ -75,19 +75,25 @@ final class PayLinkCheckoutViewModel {
             stoppedText = answer?.text
         }
         if pending.contains(token) {
-            switch await confirm() {
-            case let .paid(screen):
-                phase = .paid(screen)
-                return
-            case .notTaken:
-                pending.remove(token)
-            case .unknown:
-                phase = .unsettled(message: "Your payment is still being checked. Wait for the answer before you pay again, "
-                    + "so you aren't charged twice.")
-                return
-            }
+            guard await settle() else { return }
         }
         await read()
+    }
+
+    /// What became of a payment whose end the app didn't see. True when nothing was taken, so the link can be paid.
+    private func settle() async -> Bool {
+        switch await confirm() {
+        case let .paid(screen):
+            phase = .paid(screen)
+            return false
+        case .notTaken:
+            pending.remove(token)
+            return true
+        case .unknown:
+            phase = .unsettled(message: "Your payment is still being checked. Wait for the answer before you pay again, "
+                + "so you aren't charged twice.")
+            return false
+        }
     }
 
     /// "Try again", for a page that couldn't be read, a link someone else was paying or an answer still missing.
@@ -252,7 +258,8 @@ extension PayLinkCheckoutViewModel {
             pending.remove(token)
             await releaseCoupon()
         case let .declined(text), let .failed(text):
-            pending.remove(token)
+            // The answer to a charge may have been lost on the way: the server is asked before it can be paid again.
+            guard await settle() else { return }
             await releaseCoupon()
             message = text
         }
