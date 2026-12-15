@@ -158,12 +158,14 @@ private fun ListingCard(
     val phone = listing.phoneE164?.takeIf { it.isNotBlank() }
     val site = listing.website?.takeIf { it.isNotBlank() }
     val address = listingAddress(listing)
+    // Only to a street it is at: one run from a home has none, and neither its town nor a nearby point is the business.
+    val routable = !listing.servesArea && !listing.street.isNullOrBlank()
     Spacer(Modifier.height(14.dp))
     CardButtons(
         buildList {
             phone?.let { add(CardAction("Call") { actions.call(it) }) }
             site?.let { add(CardAction("Website") { actions.website(it) }) }
-            if (point != null || address != null) add(CardAction("Directions") { actions.directions(listing.name, point, address) })
+            if (routable) add(CardAction("Directions") { actions.directions(listing.name, point, address) })
             add(CardAction("Invite") { actions.invite(listing.name) })
         }.mapIndexed { n, action -> action.copy(primary = n == 0) },
     )
@@ -244,8 +246,11 @@ private fun PantopusCard(
         }
     val team = content?.viewerOnTeam == true
     val location = card.detail?.locations?.firstOrNull { it.isPrimary == true } ?: card.detail?.locations?.firstOrNull()
-    val street = location?.takeUnless { it.isApproximateHome }?.streetLine
+    // One run from a home is only near its point: no Directions, nor while its location couldn't be read.
+    val place = location?.takeUnless { it.isApproximateHome }
+    val street = place?.streetLine
     val point = business.point
+    val routable = place != null && (point != null || street != null)
     val verified = content?.header?.isVerified ?: business.verified
     // At most four buttons, the first filled: Book, else Ask for a quote, else Message (CONTRACT 11).
     val primary = primaryAction(content, team, paidBooking, actions)
@@ -262,7 +267,7 @@ private fun PantopusCard(
                 )
             }
             phone?.let { add(CardAction("Call") { actions.call(it) }) }
-            if (point != null || street != null) add(CardAction("Directions") { actions.directions(business.name, point, street) })
+            if (routable) add(CardAction("Directions") { actions.directions(business.name, point, street) })
         }
     val followLabel = if (card.following == true) "Following" else "Follow"
     // With five, Follow goes beside the name, one tap away.

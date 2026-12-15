@@ -56,6 +56,8 @@ data class LocalOfferContent(
     val readMark: OfferReadMark? = null,
     /** The in-store QR, while it is showing. */
     val qr: OfferQrDto? = null,
+    /** [qr]'s time ran out before a new one came: it is no longer shown as live (the typed code still works). */
+    val qrExpired: Boolean = false,
     val working: OfferAction? = null,
     /** A calm line under the buttons: "Saved to your Vault, in Local Offers." */
     val note: String? = null,
@@ -146,6 +148,13 @@ class LocalOfferViewModel
         private var inForeground = false
         private var readJob: Job? = null
         private var qrJob: Job? = null
+        private var qrClock: Job? = null
+
+        /** When the code on screen was asked for, on the clock that keeps going while the phone sleeps. */
+        private var qrAskedAt = 0L
+
+        /** The booking flow was opened with the coupon: coming back ends that. */
+        private var bookingOpened = false
         private var loaded = false
 
         fun load() {
@@ -206,8 +215,29 @@ class LocalOfferViewModel
                 runRead()
             }
             // Back from the checkout or from another app: the coupon may have been used meanwhile.
-            if (_state.value is LocalOfferUiState.Loaded) viewModelScope.launch { refreshOffer() }
+            val fromBooking = bookingClosed()
+            if (_state.value is LocalOfferUiState.Loaded) {
+                viewModelScope.launch {
+                    refreshOffer()
+                    if (fromBooking) letGoOfUnpaidCheckout()
+                }
+            }
             if (content()?.qr != null) watchQr()
+        }
+
+        /** The booking flow this page opened is over: no later booking takes the coupon along. True when there was one. */
+        private fun bookingClosed(): Boolean {
+            if (!bookingOpened) return false
+            bookingOpened = false
+            offers.clearBookingCoupon()
+            return true
+        }
+
+        /** A booking left before it was paid for still holds the coupon: it is the home's again at once, not in half an hour. */
+        private suspend fun letGoOfUnpaidCheckout() {
+            if (content()?.offer?.redemption?.status != RESERVED) return
+            offers.release(deliveryId)
+            refreshOffer()
         }
 
         /** The page left the screen, or the app went behind another: the time stops counting. */
@@ -216,7 +246,7 @@ class LocalOfferViewModel
             inForeground = false
             bankForegroundTime()
             readJob?.cancel()
-            qrJob?.cancel()
+            stopWatchingQr()
         }
 
         private fun bankForegroundTime() {
@@ -325,9 +355,9 @@ class LocalOfferViewModel
 
         /**
          * Where the coupon is spent, as the business chose it (`order_target`). A service booked and paid online opens
-         * the app's booking flow with the coupon attached (the web checkout while that flow is not in this build).
-         * The counter has no checkout in the app: an invoice the person owes this business takes the coupon here,
-         * otherwise the counter's web page opens with the coupon on it.
+         * the app's booking flow with the coupon attached (the web checkout while that flow, or paying in it, is not in
+         * this build: its page would not list the service). The counter has no checkout in the app: an invoice the person
+         * owes this business takes the coupon here, otherwise the counter's web page opens with the coupon on it.
          */
         private suspend fun openCheckout(
             offer: LocalOfferDto,
@@ -336,7 +366,8 @@ class LocalOfferViewModel
             val target = offer.creative.orderTarget
             val booking = target?.booking?.takeIf { it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
             if (booking != null && LaunchFeatures.publicScheduling && schedulingFlags.paidSchedulingEnabled) {
-                offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, redemptionId, deliveryId)
+                offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, deliveryId)
+                bookingOpened = true
                 return _events.emit(LocalOfferEvent.OpenBooking(booking.pageSlug, booking.eventTypeSlug))
             }
             if (booking == null) {
@@ -344,6 +375,7 @@ class LocalOfferViewModel
                 val invoice = owed.orEmpty().firstOrNull { it.businessUserId == offer.business.id && it.status in PAYABLE }
                 if (invoice != null) return _events.emit(LocalOfferEvent.OpenInvoice(invoice.id, redemptionId, deliveryId))
             }
+            if (target?.available == false) return _events.emit(LocalOfferEvent.Toast(closedText(offer), isError = true))
             updateContent { it.copy(note = "Your coupon is ready. It comes off when you pay ${offer.business.name} on Pantopus.") }
             // The web checkout takes the coupon from its link, as the web app's own "Order" button hands it over.
             val web =
@@ -352,12 +384,19 @@ class LocalOfferViewModel
             _events.emit(if (web != null) LocalOfferEvent.OpenWeb(web) else LocalOfferEvent.OpenBusiness(offer.business.id))
         }
 
+        /** The business can't be paid on Pantopus now: the order would only lead to a closed checkout. */
+        private fun closedText(offer: LocalOfferDto): String {
+            val inStore = if (offer.creative.allowsQr) " You can still show the QR in store." else ""
+            return "${offer.business.name} isn't taking orders on Pantopus right now.$inStore"
+        }
+
         /** "Show QR": the five-minute code, asked again before it runs out, while the page watches for the scan. */
         fun showQr() {
             act(OfferAction.Qr) {
+                val askedAt = SystemClock.elapsedRealtime()
                 when (val result = offers.qr(deliveryId)) {
                     is NetworkResult.Success -> {
-                        updateContent { it.copy(qr = result.data) }
+                        showCode(result.data, askedAt)
                         refreshOffer()
                         watchQr()
                     }
@@ -370,33 +409,63 @@ class LocalOfferViewModel
         }
 
         fun hideQr() {
-            qrJob?.cancel()
+            stopWatchingQr()
             updateContent { it.copy(qr = null) }
+        }
+
+        private fun stopWatchingQr() {
+            qrJob?.cancel()
+            qrClock?.cancel()
+        }
+
+        private fun showCode(
+            code: OfferQrDto,
+            askedAt: Long,
+        ) {
+            qrAskedAt = askedAt
+            updateContent { it.copy(qr = code, qrExpired = false) }
         }
 
         /** While the QR shows: the page flips to Redeemed when staff scan it, and the code is renewed before it expires. */
         private fun watchQr() {
-            qrJob?.cancel()
+            stopWatchingQr()
             if (!inForeground) return
+            // On its own, so a slow answer never leaves a code that ran out shown as live.
+            qrClock =
+                viewModelScope.launch {
+                    while (isActive && content()?.qr != null) {
+                        updateContent { it.copy(qrExpired = qrAge() >= it.qrDueMs() + QR_SPARE_MS) }
+                        delay(QR_CLOCK_MS)
+                    }
+                }
             qrJob =
                 viewModelScope.launch {
-                    var sinceRenewal = 0L
                     while (isActive) {
+                        renewQrIfDue()
                         delay(QR_POLL_MS)
-                        sinceRenewal += QR_POLL_MS
-                        val showing = content()?.qr ?: return@launch
+                        if (content()?.qr == null) return@launch
                         refreshOffer()
-                        if (content()?.offer?.isRedeemed == true) {
+                        val offer = content()?.offer
+                        if (offer?.isRedeemed == true || offer?.isExpired == true) {
                             updateContent { it.copy(qr = null) }
                             offers.noteShelfChanged()
                             return@launch
                         }
-                        if (sinceRenewal >= showing.refreshAfterSeconds * MILLIS) {
-                            sinceRenewal = 0
-                            (offers.qr(deliveryId) as? NetworkResult.Success)?.let { fresh -> updateContent { it.copy(qr = fresh.data) } }
-                        }
                     }
                 }
+        }
+
+        private fun qrAge(): Long = SystemClock.elapsedRealtime() - qrAskedAt
+
+        private fun LocalOfferContent.qrDueMs(): Long = (qr?.refreshAfterSeconds ?: 0) * MILLIS
+
+        /** Asks for a new code once this one is due, and again at each look until one comes. */
+        private suspend fun renewQrIfDue() {
+            val showing = content()?.takeIf { it.qr != null } ?: return
+            if (qrAge() < showing.qrDueMs()) return
+            val askedAt = SystemClock.elapsedRealtime()
+            val fresh = (offers.qr(deliveryId) as? NetworkResult.Success)?.data ?: return
+            if (content()?.qr != null) showCode(fresh, askedAt)
         }
 
         private suspend fun refreshOffer() {
@@ -462,6 +531,7 @@ class LocalOfferViewModel
                 bankForegroundTime()
                 offers.closeReadDetached(deliveryId, open.sessionId, open.sessionNonce, activeMs)
             }
+            bookingClosed()
             super.onCleared()
         }
 
@@ -474,6 +544,11 @@ class LocalOfferViewModel
             private const val MAX_BEAT_FAILURES = 5
             private const val CLOSE_MARGIN_MS = 300L
             private const val QR_POLL_MS = 3000L
+            private const val QR_CLOCK_MS = 1000L
+
+            /** How long past its renewal time a code is still good: the server gives a minute; a little is kept in hand. */
+            private const val QR_SPARE_MS = 50_000L
+            private const val RESERVED = "reserved"
             private const val MILLIS = 1000L
             private const val INVOICE_PAGE = 50
             private val SESSION_OVER = setOf(403, 404, 410)

@@ -99,21 +99,20 @@ fun MailCampaignComposerSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
-    LaunchedEffect(Unit) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is ComposerEvent.PresentCheckout ->
-                    paymentSheet.presentWithPaymentIntent(
-                        paymentIntentClientSecret = event.sheet.clientSecret.orEmpty(),
-                        configuration =
-                            StripePaymentSheets.paymentConfiguration(
-                                context = context,
-                                customerId = event.sheet.customerId,
-                                ephemeralKey = event.sheet.ephemeralKey,
-                                publishableKey = event.sheet.publishableKey,
-                            ),
-                    )
-            }
+    val checkout by viewModel.checkout.collectAsStateWithLifecycle()
+    LaunchedEffect(checkout) {
+        checkout?.let { sheet ->
+            viewModel.checkoutShown()
+            paymentSheet.presentWithPaymentIntent(
+                paymentIntentClientSecret = sheet.clientSecret.orEmpty(),
+                configuration =
+                    StripePaymentSheets.paymentConfiguration(
+                        context = context,
+                        customerId = sheet.customerId,
+                        ephemeralKey = sheet.ephemeralKey,
+                        publishableKey = sheet.publishableKey,
+                    ),
+            )
         }
     }
     ModalBottomSheet(
@@ -454,15 +453,22 @@ private fun OfferStep(
     if (coupon) {
         Overline("How customers use it")
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            RedemptionMode.entries.forEach { mode ->
+            form.redemptionChoices.forEach { mode ->
                 RadioLine(
                     label = mode.label + if (mode == RedemptionMode.Both) " (recommended)" else "",
-                    picked = form.redemption == mode,
+                    picked = form.usedIn == mode,
                     testTag = "mailComposer.redemption.${mode.key}",
                 ) { viewModel.edit { it.copy(redemption = mode) } }
             }
+            if (form.discountType.inStoreOnly) {
+                Text(
+                    "A free item or a two for one is given at your counter, so it's used in store only.",
+                    color = PantopusColors.appTextMuted,
+                    fontSize = 12.sp,
+                )
+            }
         }
-        if (form.redemption != RedemptionMode.InStore && state.orderTargets.isNotEmpty()) OrderTargetPicker(state, viewModel)
+        if (form.usedIn != RedemptionMode.InStore && state.orderTargets.isNotEmpty()) OrderTargetPicker(state, viewModel)
         PantopusTextField(
             label = "Code prefix (optional)",
             value = form.codePrefix,
@@ -711,8 +717,8 @@ private fun AudienceStep(
         }
     }
     ReachCard(state, viewModel)
-    // Offered only once the audience is large enough to stay private.
-    if (state.reach?.canLaunch == true) {
+    // Offered only once the audience is large enough to stay private; a narrower pick can always be taken back.
+    if (state.reach?.canLaunch == true || form.segment != AudienceSegment.All) {
         Overline("Who in that area")
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             AudienceSegment.entries.forEach { segment ->

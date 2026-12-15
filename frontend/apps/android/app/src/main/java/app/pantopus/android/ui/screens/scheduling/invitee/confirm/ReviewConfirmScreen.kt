@@ -21,10 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.PaidGate
@@ -54,7 +54,8 @@ fun ReviewConfirmBody(
     onToggleAnswers: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val et = args.eventType
+    // With a mail coupon every figure is the price less it, as the server will charge it.
+    val et = ConfirmUtils.lessCoupon(args.eventType, state.coupon)
     val answers = answeredPairs(state.values, questions)
     // Spec frame 6: while confirming the whole form dims to 0.85 and is disabled
     // (the shimmer CTA lives in the footer). Mirrors iOS .opacity(0.85)/.disabled.
@@ -79,23 +80,7 @@ fun ReviewConfirmBody(
         if (paidEnabled) {
             Column {
                 ConfirmOverline("Price")
-                PriceBreakdown(et = et, accent = pillar.accent)
-                state.couponNote?.let { note ->
-                    Text(
-                        text = note,
-                        style = PantopusTextStyle.caption,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PantopusColors.warningStrong,
-                        modifier =
-                            Modifier
-                                .padding(top = Spacing.s2)
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(Radii.lg))
-                                .background(PantopusColors.warningBg)
-                                .padding(Spacing.s3)
-                                .testTag("bookingCoupon.note"),
-                    )
-                }
+                PriceBreakdown(et = et, accent = pillar.accent, listed = args.eventType, coupon = state.coupon)
                 et.refundText?.takeIf { it.isNotBlank() }?.let { refund ->
                     Text(
                         text = refund,
@@ -117,6 +102,26 @@ fun ReviewConfirmBody(
             }
         }
     }
+}
+
+/** Above the review: the mail coupon is being asked about, or why it isn't off the price. */
+@Composable
+fun CouponNote(
+    state: ConfirmFlowState,
+    onRetry: () -> Unit,
+) {
+    if (state.couponChecking) {
+        ConfirmBanner(tone = BannerTone.Info, icon = PantopusIcon.Ticket, title = "Checking your coupon…")
+        return
+    }
+    val note = state.couponNote ?: return
+    ConfirmBanner(
+        tone = BannerTone.Warning,
+        icon = PantopusIcon.Ticket,
+        title = note,
+        actionLabel = "Try again".takeIf { state.couponRetry && !state.submitting && state.step == ConfirmStep.Review },
+        onAction = onRetry,
+    )
 }
 
 @Composable
@@ -282,14 +287,23 @@ private fun PriceCard(content: @Composable ColumnScope.() -> Unit) {
 private fun PriceBreakdown(
     et: PublicEventTypeView,
     accent: androidx.compose.ui.graphics.Color,
+    /** The service at its own price, before a mail [coupon]. */
+    listed: PublicEventTypeView,
+    coupon: OfferPreviewDto?,
 ) {
     val payNow = et.chargedNowText.orEmpty()
     val balance = et.balanceText?.takeIf { it.isNotBlank() }
     PriceCard {
-        // With a deposit, the service's own price; the two amounts under it are its parts.
-        val price = if (balance == null) payNow else et.priceText ?: et.priceCents?.let { MoneyAndFlag.formatPrice(it, et.currency) }
+        // With a deposit or a coupon, the service's own price; the amounts under it are its parts.
+        val price =
+            if (balance == null && coupon == null) {
+                payNow
+            } else {
+                listed.priceText ?: listed.priceCents?.let { MoneyAndFlag.formatPrice(it, listed.currency) }
+            }
         if (price != null) {
             LineRow(label = priceLabel(et), value = price, strong = true)
+            coupon?.let { LineRow(label = it.label.ifBlank { "Coupon" }, value = "-${it.discountText}") }
             HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
         }
         if (balance == null) {

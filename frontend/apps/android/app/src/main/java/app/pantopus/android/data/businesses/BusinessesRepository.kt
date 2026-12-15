@@ -110,6 +110,13 @@ open class BusinessesRepository
         /** P1.6 — save/follow a public business profile. */
         open suspend fun followBusiness(businessId: String): NetworkResult<BusinessFollowResponse> = safeApiCall { api.follow(businessId) }
 
+        open suspend fun unfollowBusiness(businessId: String): NetworkResult<BusinessFollowResponse> =
+            safeApiCall { api.unfollow(businessId) }
+
+        /** Whether the signed-in person follows the business; null when it couldn't be read. */
+        open suspend fun followsBusiness(businessId: String): Boolean? =
+            (safeApiCall { api.followStatus(businessId) } as? NetworkResult.Success)?.data?.following
+
         /** Open (or resume) a direct inquiry chat with a business. */
         open suspend fun startInquiry(
             businessId: String,

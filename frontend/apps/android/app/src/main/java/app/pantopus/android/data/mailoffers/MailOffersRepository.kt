@@ -76,8 +76,8 @@ class MailOffersRepository
             _shelfChanged.tryEmit(Unit)
         }
 
-        /** `business_mail_campaigns` for the signed-in person; anything but a clear true is off. */
-        suspend fun campaignsOn(): Boolean = (safeApiCall { api.flag(CAMPAIGNS_FLAG) } as? NetworkResult.Success)?.data?.enabled == true
+        /** `business_mail_campaigns` for the signed-in person; null when it couldn't be read, which isn't off. */
+        suspend fun campaignsOn(): Boolean? = (safeApiCall { api.flag(CAMPAIGNS_FLAG) } as? NetworkResult.Success)?.data?.enabled
 
         // ---- the resident ----
 
@@ -226,39 +226,35 @@ class MailOffersRepository
 
         // ---- a coupon on its way into the booking flow ----
 
-        /** A coupon carried from a Local Offer into the booking flow for the currently signed-in account. */
-        data class HeldBookingCoupon(
-            val redemptionId: String,
-            val deliveryId: String,
-        )
-
         private var bookingCoupon: BookingCoupon? = null
 
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
-        /** "Order with N% off" is opening [pageSlug]/[eventTypeSlug] in the booking flow with the home's coupon. */
+        /** "Order with N% off" is opening [pageSlug]/[eventTypeSlug] in the booking flow with [deliveryId]'s coupon. */
         fun holdBookingCoupon(
             pageSlug: String,
             eventTypeSlug: String,
-            redemptionId: String,
             deliveryId: String,
         ) {
             val userId = account() ?: return
-            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, redemptionId, deliveryId, userId, System.currentTimeMillis())
+            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, deliveryId, userId)
         }
 
-        /** The coupon to send with a booking of that service, if one was just brought here for it by this account; else null. */
+        /**
+         * The offer whose coupon this account just brought here for a booking of that service ([previewBookingCoupon]
+         * prices it); else null.
+         */
         fun bookingCouponFor(
             pageSlug: String,
             eventTypeSlug: String,
-        ): HeldBookingCoupon? {
+        ): String? {
             val userId = account() ?: return null
             return bookingCoupon
                 ?.takeIf { it.userId == userId && it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
-                ?.takeIf { System.currentTimeMillis() - it.at < BOOKING_COUPON_MS }
-                ?.let { HeldBookingCoupon(it.redemptionId, it.deliveryId) }
+                ?.deliveryId
         }
 
+        /** The coupon was used, can't be used, or its booking flow closed: no later booking takes it along. */
         fun clearBookingCoupon() {
             bookingCoupon = null
         }
@@ -275,10 +271,8 @@ class MailOffersRepository
         private data class BookingCoupon(
             val pageSlug: String,
             val eventTypeSlug: String,
-            val redemptionId: String,
             val deliveryId: String,
             val userId: String,
-            val at: Long,
         )
 
         suspend fun sendNote(
@@ -321,6 +315,5 @@ class MailOffersRepository
 
         private companion object {
             const val CAMPAIGNS_FLAG = "business_mail_campaigns"
-            const val BOOKING_COUPON_MS = 30 * 60 * 1000L
         }
     }

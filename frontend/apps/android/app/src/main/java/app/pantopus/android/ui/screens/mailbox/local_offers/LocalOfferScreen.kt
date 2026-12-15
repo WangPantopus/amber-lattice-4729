@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.mailbox.local_offers
 
 import android.content.Intent
 import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -59,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.ExternalLinks
+import app.pantopus.android.core.routing.WebLinkFallback
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.ui.components.EmptyState
@@ -118,10 +118,8 @@ fun LocalOfferScreen(
                 is LocalOfferEvent.OpenInvoice -> routes.onOpenInvoice(event.invoiceId, event.redemptionId, event.deliveryId)
                 is LocalOfferEvent.OpenBusiness -> routes.onOpenBusiness(event.businessId)
                 is LocalOfferEvent.OpenBooking -> routes.onOpenBooking(event.pageSlug, event.eventTypeSlug)
-                is LocalOfferEvent.OpenWeb ->
-                    ExternalLinks.webUri(event.url)?.let { uri ->
-                        runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) }
-                    }
+                // In the browser, even for an address this app opens itself: the checkout is the website's.
+                is LocalOfferEvent.OpenWeb -> ExternalLinks.webUri(event.url)?.let { WebLinkFallback.open(context, it) }
                 is LocalOfferEvent.Toast -> if (event.isError) toast.error(event.text) else toast.success(event.text)
                 is LocalOfferEvent.Stopped -> {
                     android.widget.Toast.makeText(context, event.text, android.widget.Toast.LENGTH_LONG).show()
@@ -235,7 +233,12 @@ private fun OfferBody(
                         )
                     }
                 } else {
-                    QrPanel(qr = content.qr, businessName = offer.business.name, onHide = viewModel::hideQr)
+                    QrPanel(
+                        qr = content.qr,
+                        expired = content.qrExpired,
+                        businessName = offer.business.name,
+                        onHide = viewModel::hideQr,
+                    )
                 }
             }
         }
@@ -461,17 +464,11 @@ private fun RedeemedCard(offer: LocalOfferDto) {
 @Composable
 private fun QrPanel(
     qr: OfferQrDto,
+    /** The QR's time ran out and no new one has come: it isn't drawn, and the typed code stands for it. */
+    expired: Boolean,
     businessName: String,
     onHide: () -> Unit,
 ) {
-    val turn = rememberInfiniteTransition(label = "qrShimmer")
-    val angle by turn.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 4000, easing = LinearEasing), RepeatMode.Restart),
-        label = "qrShimmerAngle",
-    )
-    val shimmer = listOf(PantopusColors.primary600, PantopusColors.success, PantopusColors.warmAmber, PantopusColors.primary600)
     // The code opens under the ticket, below the fold when the offer has a photo: bring all of it into view.
     val requester = remember { BringIntoViewRequester() }
     LaunchedEffect(Unit) { requester.bringIntoView() }
@@ -489,31 +486,9 @@ private fun QrPanel(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         Text("Show this to $businessName staff", color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        Box(
-            modifier =
-                Modifier
-                    .size(232.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    // The moving border: a colour sweep turning behind the white code, so a screenshot is plainly not the live page.
-                    .drawBehind { rotate(angle) { drawCircle(Brush.sweepGradient(shimmer), radius = size.maxDimension) } }
-                    .testTag("localOffer.qr.shimmer"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier =
-                    Modifier.size(
-                        220.dp,
-                    ).clip(RoundedCornerShape(Radii.xl)).background(PantopusColors.appSurface).padding(Spacing.s3),
-                contentAlignment = Alignment.Center,
-            ) {
-                QrCanvas(
-                    url = qr.qrPayload,
-                    modifier = Modifier.fillMaxSize().semantics { contentDescription = "Coupon QR code" }.testTag("localOffer.qr.code"),
-                )
-            }
-        }
+        if (expired) QrRanOut() else LiveQr(qr.qrPayload)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Or they can type", color = PantopusColors.appTextSecondary, fontSize = 12.sp)
+            Text(if (expired) "They can type" else "Or they can type", color = PantopusColors.appTextSecondary, fontSize = 12.sp)
             Text(
                 qr.manualCode,
                 color = PantopusColors.appText,
@@ -524,9 +499,11 @@ private fun QrPanel(
                 modifier = Modifier.testTag("localOffer.qr.manualCode"),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.success))
-            Text("Live code · single use", color = PantopusColors.success, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        if (!expired) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.success))
+                Text("Live code · single use", color = PantopusColors.success, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
         Text(
             "Keep this screen open for staff to scan. The code renews itself every few minutes.",
@@ -545,6 +522,64 @@ private fun QrPanel(
                     .clickable(role = Role.Button, onClick = onHide)
                     .padding(horizontal = Spacing.s3, vertical = 6.dp)
                     .testTag("localOffer.qr.hide"),
+        )
+    }
+}
+
+/** The QR inside its moving border. */
+@Composable
+private fun LiveQr(payload: String) {
+    val turn = rememberInfiniteTransition(label = "qrShimmer")
+    val angle by turn.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 4000, easing = LinearEasing), RepeatMode.Restart),
+        label = "qrShimmerAngle",
+    )
+    val shimmer = listOf(PantopusColors.primary600, PantopusColors.success, PantopusColors.warmAmber, PantopusColors.primary600)
+    Box(
+        modifier =
+            Modifier
+                .size(232.dp)
+                .clip(RoundedCornerShape(22.dp))
+                // The moving border: a colour sweep turning behind the white code, so a screenshot is plainly not the live page.
+                .drawBehind { rotate(angle) { drawCircle(Brush.sweepGradient(shimmer), radius = size.maxDimension) } }
+                .testTag("localOffer.qr.shimmer"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier.size(
+                    220.dp,
+                ).clip(RoundedCornerShape(Radii.xl)).background(PantopusColors.appSurface).padding(Spacing.s3),
+            contentAlignment = Alignment.Center,
+        ) {
+            QrCanvas(
+                url = payload,
+                modifier = Modifier.fillMaxSize().semantics { contentDescription = "Coupon QR code" }.testTag("localOffer.qr.code"),
+            )
+        }
+    }
+}
+
+/** In the QR's place while a new one can't be had. */
+@Composable
+private fun QrRanOut() {
+    Box(
+        modifier =
+            Modifier
+                .size(232.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s4)
+                .testTag("localOffer.qr.expired"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "This QR has run out. Getting a new one… Check your connection if it doesn't come.",
+            color = PantopusColors.appTextSecondary,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
         )
     }
 }

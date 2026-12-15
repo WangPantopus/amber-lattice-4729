@@ -2742,7 +2742,7 @@ private val SAVED_PAGE_OFFLINE_STRIP_ROUTES =
         ChildRoutes.SAVED_PLACES, ChildRoutes.MENU, ChildRoutes.EXPLORE_ROUTE,
         ChildRoutes.SETTINGS_NOTIFICATIONS, ChildRoutes.SETTINGS_PRIVACY,
         ChildRoutes.BUSINESS_OWNER, ChildRoutes.BUSINESS_CUSTOMERS, ChildRoutes.BUSINESS_MAP,
-        MailOffersRoutes.BUSINESS_MAIL_OFFERS, MailOffersRoutes.OFFER,
+        MailOffersRoutes.BUSINESS_MAIL_OFFERS, MailOffersRoutes.BUSINESS_CAMPAIGN, MailOffersRoutes.OFFER,
     )
 
 /**

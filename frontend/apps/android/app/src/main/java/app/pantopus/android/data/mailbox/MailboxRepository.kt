@@ -115,19 +115,19 @@ class MailboxRepository
         /** `POST /api/mailbox/:id/restore` — puts a deleted or household-dismissed letter back. */
         suspend fun restore(mailId: String): NetworkResult<RestoreMailResponse> = safeApiCall { mailboxApi.restore(mailId) }
 
-        private val _unopened = MutableStateFlow<Int?>(null)
-
         /** The unopened count the latest drawers read returned (null before any), so the Mail badge matches the Mailbox. */
-        val unopened: StateFlow<Int?> = _unopened.asStateFlow()
+        val unopened: StateFlow<Int?> = unopenedFlow.asStateFlow()
 
         /** `GET /api/mailbox/v2/drawers`. */
-        suspend fun drawers(): NetworkResult<DrawerListResponse> =
-            safeApiCall { v2Api.drawers() }.also {
-                if (it is NetworkResult.Success) {
-                    _unopened.value = it.data.unopenedTotal()
+        suspend fun drawers(): NetworkResult<DrawerListResponse> {
+            val started = generation
+            return safeApiCall { v2Api.drawers() }.also {
+                if (it is NetworkResult.Success && started == generation) {
+                    unopenedFlow.value = it.data.unopenedTotal()
                     latestDrawersFlow.value = it.data
                 }
             }
+        }
 
         /** `GET /api/mailbox/v2/drawer/:drawer?tab=…` — the (drawer, tab)
          *  mail window backing the B.1 Mailbox root. */
@@ -136,20 +136,22 @@ class MailboxRepository
             tab: String,
             limit: Int,
             offset: Int,
-        ): NetworkResult<DrawerItemsResponse> =
-            safeApiCall { v2Api.drawer(drawer = drawer, tab = tab, limit = limit, offset = offset) }.also {
+        ): NetworkResult<DrawerItemsResponse> {
+            val started = generation
+            return safeApiCall { v2Api.drawer(drawer = drawer, tab = tab, limit = limit, offset = offset) }.also {
                 // Wave E: the Home drawer's first Incoming page carries the "Local Offers" shelf (absent while its switch is off).
                 val homeIncomingStart = drawer == HOME_DRAWER && tab == INCOMING_TAB && offset == 0
-                if (homeIncomingStart && it is NetworkResult.Success) _localOffersShelf.value = it.data.localOffersShelf
+                if (homeIncomingStart && it is NetworkResult.Success && started == generation) {
+                    localOffersShelfFlow.value = it.data.localOffersShelf
+                }
             }
-
-        private val _localOffersShelf = MutableStateFlow<LocalOffersShelfDto?>(null)
+        }
 
         /**
          * The Home drawer's "Local Offers" shelf as last read (Wave E); null while `business_mail_campaigns` is off, the
          * household turned offers off, or there is nothing on it. Never counted in the Mail badge.
          */
-        val localOffersShelf: StateFlow<LocalOffersShelfDto?> = _localOffersShelf.asStateFlow()
+        val localOffersShelf: StateFlow<LocalOffersShelfDto?> = localOffersShelfFlow.asStateFlow()
 
         /** Reads the shelf again by itself (a piece was opened, clipped or taken off): one row of the Home drawer. */
         suspend fun refreshLocalOffersShelf() {
@@ -348,9 +350,20 @@ class MailboxRepository
              */
             val latestDrawers: StateFlow<DrawerListResponse?> = latestDrawersFlow.asStateFlow()
 
-            /** Sign-out: nothing of this account's mailbox stays for the next one. */
+            private val unopenedFlow = MutableStateFlow<Int?>(null)
+
+            private val localOffersShelfFlow = MutableStateFlow<LocalOffersShelfDto?>(null)
+
+            /** Counts sign-outs: a read that began before one is never kept after it. */
+            @Volatile
+            private var generation = 0L
+
+            /** Sign-out: nothing of this account's mailbox stays for the next one, and a read still on its way is dropped. */
             fun forgetAccount() {
+                generation++
                 latestDrawersFlow.value = null
+                unopenedFlow.value = null
+                localOffersShelfFlow.value = null
             }
         }
     }

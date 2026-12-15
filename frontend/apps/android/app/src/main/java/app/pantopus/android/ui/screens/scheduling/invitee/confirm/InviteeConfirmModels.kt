@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicPageView
 import app.pantopus.android.data.scheduling.SchedulingError
@@ -150,12 +151,16 @@ data class ConfirmFlowState(
     val business: BookedBusiness? = null,
     /** A booking to open on its own page: it was paid for and let go all the same, and the page says what became of the money. */
     val openBooking: String? = null,
-    /** A mail coupon on this booking, under its price: "25% OFF takes $25.00 off: $75.00". */
-    val couponNote: String? = null,
-    /** The service as that coupon books it: what is charged now and after, and what cancelling gives back. */
-    val couponEventType: PublicEventTypeView? = null,
     /** What the host says to someone who has booked. */
     val confirmationMessage: String? = null,
+    /** Wave E: the mail coupon on this booking, as the server takes it off; null when there is none. */
+    val coupon: OfferPreviewDto? = null,
+    /** The server is being asked what the coupon takes off: Pay waits for the price. */
+    val couponChecking: Boolean = false,
+    /** Why the coupon that came along isn't off the price. */
+    val couponNote: String? = null,
+    /** Asking about the coupon again may help. */
+    val couponRetry: Boolean = false,
     /**
      * True when the entered email resolves to an existing account — surfaces the
      * D1 "You have an account" info banner. No public lookup endpoint exists yet,

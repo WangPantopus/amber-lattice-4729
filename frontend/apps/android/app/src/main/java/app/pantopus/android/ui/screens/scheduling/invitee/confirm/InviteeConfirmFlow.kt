@@ -160,16 +160,18 @@ fun InviteeConfirmFlow(
                             onChangeTz = { tzOpen = true },
                             onClearPrefill = viewModel::clearPrefill,
                         )
-                    ConfirmStep.Review, ConfirmStep.Payment ->
+                    ConfirmStep.Review, ConfirmStep.Payment -> {
+                        CouponNote(state = state, onRetry = viewModel::priceCoupon)
                         ReviewConfirmBody(
                             state = state,
-                            args = state.couponEventType?.let { args.copy(eventType = it) } ?: args,
+                            args = args,
                             pillar = pillar,
                             paidEnabled = paidEnabled,
                             questions = args.questions,
                             answersExpanded = answersExpanded,
                             onToggleAnswers = { answersExpanded = !answersExpanded },
                         )
+                    }
                     ConfirmStep.Confirmed ->
                         state.confirmed?.let { confirmed ->
                             ConfirmedBody(
@@ -200,7 +202,7 @@ fun InviteeConfirmFlow(
                         if (state.paymentTaken) {
                             "Check again"
                         } else {
-                            ConfirmUtils.reviewCtaLabel((state.couponEventType ?: args.eventType).chargedNowText, paidEnabled)
+                            ConfirmUtils.reviewCtaLabel(ConfirmUtils.lessCoupon(args.eventType, state.coupon).chargedNowText, paidEnabled)
                         }
                 },
             note =

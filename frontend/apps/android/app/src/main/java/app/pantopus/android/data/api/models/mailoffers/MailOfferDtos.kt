@@ -283,9 +283,11 @@ data class OfferPreviewRequest(
 /** What the coupon takes off: "25% OFF", "$25.00", and what is left. Nothing is held. */
 @JsonClass(generateAdapter = true)
 data class OfferPreviewDto(
+    /** Sent as `offer_redemption_id` with the booking. */
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String,
     val label: String = "",
     @Json(name = "discount_text") val discountText: String = "",
-    @Json(name = "net_cents") val netCents: Int = 0,
+    @Json(name = "net_cents") val netCents: Int,
     @Json(name = "net_text") val netText: String = "",
     /** For a service's booking the coupon goes on: what that booking charges and gives back with it. */
     val booking: OfferPreviewBookingDto? = null,

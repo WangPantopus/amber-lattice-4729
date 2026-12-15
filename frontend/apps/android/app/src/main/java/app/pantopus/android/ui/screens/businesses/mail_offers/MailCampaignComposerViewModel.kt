@@ -14,16 +14,14 @@ import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,11 +46,13 @@ enum class CampaignFormat(
 enum class DiscountType(
     val key: String,
     val label: String,
+    /** Given at the counter: no Pantopus checkout can take it off, so the coupon is used in store only. */
+    val inStoreOnly: Boolean = false,
 ) {
     Percent("percentage", "% off"),
     Amount("fixed", "$ off"),
-    FreeItem("free_item", "Free item"),
-    Bogo("bogo", "Two for one"),
+    FreeItem("free_item", "Free item", inStoreOnly = true),
+    Bogo("bogo", "Two for one", inStoreOnly = true),
 }
 
 enum class RedemptionMode(
@@ -87,10 +87,13 @@ data class ComposerForm(
     val body: String = "",
     val minPurchase: String = "",
     val expiresInDays: Int = 14,
+    /** The business's pick; [usedIn] is where the coupon is used once the discount has its say. */
     val redemption: RedemptionMode = RedemptionMode.Both,
     /** Null: the plain fine print is written for the business. */
     val finePrint: String? = null,
     val byZip: Boolean = false,
+    /** The saved campaign's location, kept as it was chosen; null for a new one (the server takes the main location). */
+    val locationId: String? = null,
     val radiusMiles: Double = 2.0,
     val zipcodes: String = "",
     val segment: AudienceSegment = AudienceSegment.All,
@@ -111,6 +114,12 @@ data class ComposerForm(
     val orderTarget: CampaignOrderTargetDto? = null,
 ) {
     val isNote: Boolean get() = format == CampaignFormat.Note
+
+    /** The ways the chosen discount can be used. */
+    val redemptionChoices: List<RedemptionMode>
+        get() = if (discountType.inStoreOnly) listOf(RedemptionMode.InStore) else RedemptionMode.entries
+
+    val usedIn: RedemptionMode get() = redemption.takeIf { it in redemptionChoices } ?: RedemptionMode.InStore
 
     /** A note has no budget step. */
     val steps: List<String>
@@ -164,13 +173,6 @@ data class ComposerDone(
     val campaignId: String?,
 )
 
-sealed interface ComposerEvent {
-    /** Present Stripe's payment sheet for the prepaid budget. */
-    data class PresentCheckout(
-        val sheet: CampaignFundingSheetDto,
-    ) : ComposerEvent
-}
-
 /**
  * Wave E: "Send local mail", the composer behind Mail & Offers (spec §2, surface 1). Four steps for a paid mailer
  * (format, offer, audience, budget and checkout) and three for a free customer note. The reach and every cost come
@@ -189,10 +191,31 @@ class MailCampaignComposerViewModel
         private val _state = MutableStateFlow(ComposerUiState())
         val state: StateFlow<ComposerUiState> = _state.asStateFlow()
 
-        private val _events = MutableSharedFlow<ComposerEvent>(extraBufferCapacity = 2)
-        val events: SharedFlow<ComposerEvent> = _events.asSharedFlow()
+        private val _checkout = MutableStateFlow<CampaignFundingSheetDto?>(null)
+
+        /**
+         * Asks the sheet for Stripe's payment sheet, for the prepaid budget. It stays until one was opened
+         * ([checkoutShown]), so one asked for while the phone is being turned isn't lost.
+         */
+        val checkout: StateFlow<CampaignFundingSheetDto?> = _checkout.asStateFlow()
+
+        fun checkoutShown() {
+            _checkout.value = null
+        }
+
+        private val _showing = MutableStateFlow(false)
+
+        /** The composer's sheet is up. */
+        val showing: StateFlow<Boolean> = _showing.asStateFlow()
+
+        fun close() {
+            _showing.value = false
+        }
 
         private var reachJob: Job? = null
+
+        /** Saving, then funding or sending, the mailer on the sheet. */
+        private var finishing: Job? = null
 
         /** One id per checkout, so asking again returns the same payment sheet. */
         private var fundRequestId: String = newRequestId()
@@ -202,14 +225,22 @@ class MailCampaignComposerViewModel
          * accident, or closed to check something) is still there as it was left.
          */
         fun open() {
+            _showing.value = true
             if (_state.value.done != null || _state.value.draft != null) startOver()
             loadOrderTargets()
         }
 
         fun startOver() {
-            reachJob?.cancel()
-            fundRequestId = newRequestId()
+            leaveMailer()
             _state.value = ComposerUiState(orderTargets = _state.value.orderTargets)
+        }
+
+        /** Another mailer takes this one's place on the sheet: an answer still on its way is not for the new one. */
+        private fun leaveMailer() {
+            reachJob?.cancel()
+            finishing?.cancel()
+            _checkout.value = null
+            fundRequestId = newRequestId()
         }
 
         /**
@@ -217,8 +248,8 @@ class MailCampaignComposerViewModel
          * A draft can be changed; one waiting for its payment is shown as it is and can only be paid.
          */
         fun openOn(campaignId: String) {
-            reachJob?.cancel()
-            fundRequestId = newRequestId()
+            _showing.value = true
+            leaveMailer()
             _state.value = ComposerUiState(working = true, orderTargets = _state.value.orderTargets)
             loadOrderTargets()
             viewModelScope.launch {
@@ -372,6 +403,7 @@ class MailCampaignComposerViewModel
                         } else {
                             EstimateReachRequest(
                                 audienceMode = if (form.byZip) "zipcodes" else "radius",
+                                businessLocationId = form.locationId,
                                 radiusMiles = form.radiusMiles.takeIf { !form.byZip },
                                 zipcodes = form.zipList.takeIf { form.byZip },
                                 audienceSegment = form.segment.key,
@@ -401,11 +433,11 @@ class MailCampaignComposerViewModel
         private fun finish() {
             if (_state.value.working) return
             _state.update { it.copy(working = true, error = null) }
-            viewModelScope.launch {
-                val saved = saveDraft()
-                if (saved == null) return@launch
-                if (_state.value.form.isNote) sendNote(saved) else fund(saved)
-            }
+            finishing =
+                viewModelScope.launch {
+                    val saved = saveDraft() ?: return@launch
+                    if (_state.value.form.isNote) sendNote(saved) else fund(saved)
+                }
         }
 
         private suspend fun saveDraft(): MailCampaignDto? {
@@ -416,9 +448,30 @@ class MailCampaignComposerViewModel
             return when (result) {
                 is NetworkResult.Success -> result.data.also { saved -> _state.update { it.copy(draft = saved) } }
                 is NetworkResult.Failure -> {
-                    fail(result.error.moneyMessage("Couldn't save this mailer. Check it and try again."))
+                    if (existing != null && result.error.serverCode == CAMPAIGN_LOCKED) {
+                        showLocked(existing.id)
+                    } else {
+                        fail(result.error.moneyMessage("Couldn't save this mailer. Check it and try again."))
+                    }
                     null
                 }
+            }
+        }
+
+        /** A checkout was already started for this mailer: it is shown as it was saved, to be paid for as it is. */
+        private suspend fun showLocked(campaignId: String) {
+            when (val result = offers.campaign(businessId, campaignId)) {
+                is NetworkResult.Success ->
+                    _state.update {
+                        it.copy(
+                            form = formOf(result.data, it.orderTargets).copy(step = it.form.step),
+                            draft = result.data,
+                            locked = !result.data.editable,
+                            working = false,
+                            error = "A payment was already started, so this mailer is shown as it was saved. Check it and pay.",
+                        )
+                    }
+                is NetworkResult.Failure -> fail(result.error.moneyMessage("Couldn't open this mailer. Please try again."))
             }
         }
 
@@ -461,9 +514,9 @@ class MailCampaignComposerViewModel
                     if (result.data.clientSecret.isNullOrBlank()) {
                         fail("Couldn't start the checkout. Please try again.")
                     } else {
-                        // The server moved this campaign to funding_pending: retries must go straight back to fund(), never PATCH.
+                        // From here the server keeps the mailer as it was saved: closing the sheet leaves it to be paid, not changed.
                         _state.update { it.copy(locked = true) }
-                        _events.emit(ComposerEvent.PresentCheckout(result.data))
+                        _checkout.value = result.data
                     }
                 is NetworkResult.Failure -> fail(result.error.moneyMessage("Couldn't start the checkout. Please try again."))
             }
@@ -543,6 +596,7 @@ class MailCampaignComposerViewModel
                 },
             )
             if (!form.isNote) {
+                form.locationId?.let { json.put("business_location_id", it) }
                 if (form.byZip) json.put("zipcodes", JSONArray(form.zipList)) else json.put("radius_miles", form.radiusMiles)
                 json.put("audience_segment", form.segment.key)
             }
@@ -576,12 +630,12 @@ class MailCampaignComposerViewModel
                 else -> offer.put("item_label", form.itemLabel.trim())
             }
             offer.put("min_purchase_cents", MoneyText.centsFromDollars(form.minPurchase) ?: 0)
-            offer.put("redemption_mode", form.redemption.key)
+            offer.put("redemption_mode", form.usedIn.key)
             offer.put("code_prefix", form.codePrefix.trim().uppercase(Locale.US).ifEmpty { null } ?: JSONObject.NULL)
             val target = form.orderTarget ?: CampaignOrderTargetDto(type = "business_page")
             offer.put(
                 "order_target",
-                if (form.redemption == RedemptionMode.InStore) {
+                if (form.usedIn == RedemptionMode.InStore) {
                     JSONObject.NULL
                 } else {
                     JSONObject().put("type", target.type).put("id", target.id ?: JSONObject.NULL)
@@ -605,6 +659,7 @@ class MailCampaignComposerViewModel
             private const val MAX_ZIPS = 5
             private const val MIN_AMOUNT_OFF = 50
             private const val DEBOUNCE_MS = 350L
+            private const val CAMPAIGN_LOCKED = "CAMPAIGN_LOCKED"
             private val ZIP = Regex("^\\d{5}$")
             private val CODE_PREFIX = Regex("^[A-Za-z0-9]{2,8}$")
             val RADII = listOf(0.5, 1.0, 2.0, 3.0, 5.0)
@@ -649,6 +704,7 @@ class MailCampaignComposerViewModel
                     // `composer` carries the business's own fine print only; null means the server writes it.
                     finePrint = saved?.creative?.finePrint,
                     byZip = (saved?.audienceMode ?: campaign.audienceMode) == "zipcodes",
+                    locationId = saved?.businessLocationId ?: campaign.businessLocationId,
                     radiusMiles = saved?.radiusMiles ?: campaign.radiusMiles ?: 2.0,
                     zipcodes = (saved?.zipcodes ?: campaign.zipcodes).joinToString(", "),
                     segment = AudienceSegment.entries.firstOrNull { it.key == segment } ?: AudienceSegment.All,

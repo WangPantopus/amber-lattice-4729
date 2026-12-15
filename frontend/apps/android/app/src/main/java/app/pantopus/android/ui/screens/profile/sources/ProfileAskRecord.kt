@@ -56,6 +56,8 @@ import app.pantopus.android.data.profile.AskBox
 import app.pantopus.android.data.profile.ProfileAskRepository
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.firstTapClosesKeyboard
+import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -236,7 +238,8 @@ internal fun ProfileAskRecordScreen(
     Column(Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("profileSources.ask")) {
         EditorTopBar(title = "Ask the record", onClose = onClose, onSaveDraft = null, draftEnabled = false)
         Column(
-            Modifier.weight(1f).verticalScroll(scroll).padding(16.dp),
+            // With the keyboard up, the first tap here only puts it away: a question asked by mistake counts for the day.
+            Modifier.weight(1f).firstTapClosesKeyboard().verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             when (val box = s.box) {
@@ -430,7 +433,11 @@ private fun AskComposer(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val canSend = text.isNotBlank() && !state.asking && !state.outOfQuestions
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.keepsKeyboard(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             val placeholder = box.placeholder ?: "Ask about $firstName"
             OutlinedTextField(
                 value = text,

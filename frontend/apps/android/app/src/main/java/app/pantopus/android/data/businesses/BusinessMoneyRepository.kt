@@ -140,8 +140,8 @@ fun NetworkError.moneyMessage(fallback: String): String {
 /**
  * The server's sentence when it refused to confirm a payment the card sheet completed
  * (`POST api/businesses/invoices/{id}/confirm`): nothing was taken, because a total for money between people would
- * be passed or the request was cancelled meanwhile. Null for anything else: "not complete yet", a server fault and
- * no answer at all are not refusals, and Stripe's event finishes those.
+ * be passed, the request was cancelled, or its mail coupon was used elsewhere meanwhile. Null for anything else: "not
+ * complete yet", a server fault and no answer at all are not refusals, and Stripe's event finishes those.
  */
 fun NetworkError.confirmRefusal(): String? {
     val refused = this as? NetworkError.ClientError ?: return null
@@ -152,7 +152,30 @@ fun NetworkError.confirmRefusal(): String? {
 
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private val CONFIRM_REFUSAL_CODES =
-    setOf("PAYER_DAY_LIMIT", "PAYER_MONTH_LIMIT", "PAYEE_LIMIT", "PAYMENT_REFUSED", "INVOICE_VOID")
+    setOf(
+        "PAYER_DAY_LIMIT",
+        "PAYER_MONTH_LIMIT",
+        "PAYEE_LIMIT",
+        "PAYMENT_REFUSED",
+        "INVOICE_VOID",
+        COUPON_NO_LONGER_AVAILABLE,
+    )
+
+/** The payment's mail coupon was used on another purchase meanwhile: nothing was taken. */
+const val COUPON_NO_LONGER_AVAILABLE = "COUPON_NO_LONGER_AVAILABLE"
+
+/**
+ * Nothing was decided: no answer at all, a server fault, a session that ended, or too many tries. Asking again may go
+ * through, where a refusal (any other 4xx) stands.
+ */
+val NetworkError.mayPassLater: Boolean
+    get() =
+        when (this) {
+            is NetworkError.Transport, is NetworkError.Decoding, is NetworkError.Server -> true
+            NetworkError.RetriesExhausted, NetworkError.Unauthorized -> true
+            is NetworkError.ClientError -> code == HTTP_TOO_MANY_REQUESTS
+            else -> false
+        }
 
 /** The JSON object [key] of a refusal's body (a 409 `QUOTE_CHANGED` carries `quote`), as text for a decoder. */
 fun NetworkError.bodyObject(key: String): String? {

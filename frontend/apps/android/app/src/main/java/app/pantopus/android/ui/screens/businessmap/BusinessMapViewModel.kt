@@ -185,12 +185,13 @@ data class BusinessMapState(
     val line: String
         get() =
             when {
+                searched != null && list.failed && list.rows.isEmpty() -> "Couldn't search here"
                 searched != null && list.read -> searchLine(searched, list)
                 searched != null -> "Searching for “$searched”…"
+                mapFailed -> "Couldn't load businesses here"
                 mode == BusinessMapMode.ZoomIn -> "Zoom in to see businesses"
                 mode == BusinessMapMode.Cells -> countLine(listingsTotal + markers.size, inView = true)
                 mode == BusinessMapMode.Pins -> pinsLine(listingsTotal + markers.size, markers.size, filters.onPantopus)
-                mapFailed -> "Couldn't load businesses here"
                 else -> "Businesses near you"
             }
 }
@@ -353,10 +354,13 @@ class BusinessMapViewModel
         ) {
             val before = _state.value
             if (before.box == box && before.zoom == zoom && before.mode != BusinessMapMode.Unknown) return
+            // A search asked for before the map first rested had nowhere to look: it looks here.
+            val searchWaits = before.searched != null && before.searchedBox == null
             _state.update {
                 it.copy(
                     box = box,
                     zoom = zoom,
+                    searchedBox = if (searchWaits) box else it.searchedBox,
                     searchHere = it.searched != null && it.searchedBox?.let { s -> farFrom(s, box) } == true,
                 )
             }
@@ -366,7 +370,8 @@ class BusinessMapViewModel
             keepListUntil = 0L
             readMap(followList = follow)
             // While the last answer was pins the list is read beside the map; out of a wide view it follows the answer.
-            if (follow && _state.value.searched == null && before.mode.lists) readList(page = 1)
+            val listFollows = follow && _state.value.searched == null && before.mode.lists
+            if (searchWaits || listFollows) readList(page = 1)
         }
 
         /** Typing in the search box. */
@@ -517,8 +522,25 @@ class BusinessMapViewModel
                             is BusinessPin.Listing -> listingCard(pin)
                             is BusinessPin.OnPantopus -> pantopusCard(pin)
                         }
-                    if (_state.value.card?.pin?.key == pin.key) _state.update { it.copy(card = card) }
+                    if (_state.value.card?.pin?.key != pin.key) return@launch
+                    _state.update { it.copy(card = card) }
+                    if (card is BusinessCard.OnPantopus) {
+                        businesses.followsBusiness(card.pin.business.id)?.let { showFollowing(card.pin.key, it, onlyUnknown = true) }
+                    }
                 }
+        }
+
+        /** [onlyUnknown]: a tap on Follow meanwhile has the last word. */
+        private fun showFollowing(
+            pinKey: String,
+            following: Boolean,
+            onlyUnknown: Boolean = false,
+        ) {
+            _state.update { s ->
+                val now = s.card as? BusinessCard.OnPantopus
+                val stands = now == null || now.pin.key != pinKey || (onlyUnknown && now.following != null)
+                if (now == null || stands) s else s.copy(card = now.copy(following = following))
+            }
         }
 
         /** The deck was swiped to [pin]: the map glides there and lights it, without opening the card. */
@@ -541,22 +563,26 @@ class BusinessMapViewModel
             _state.value.card?.pin?.let { openCard(it, glide = false) }
         }
 
-        /** Follow (a toggle, as on the business page). */
+        private var followJob: Job? = null
+
+        /** Follow, or stop following when the button says Following. */
         fun follow() {
             val card = _state.value.card as? BusinessCard.OnPantopus ?: return
-            viewModelScope.launch {
-                when (val result = businesses.followBusiness(card.pin.business.id)) {
-                    is NetworkResult.Success -> {
-                        val following = result.data.following
-                        _state.update { s ->
-                            val now = s.card as? BusinessCard.OnPantopus
-                            if (now?.pin?.key == card.pin.key) s.copy(card = now.copy(following = following)) else s
+            if (followJob?.isActive == true) return
+            val id = card.pin.business.id
+            val stop = card.following == true
+            followJob =
+                viewModelScope.launch {
+                    when (val result = if (stop) businesses.unfollowBusiness(id) else businesses.followBusiness(id)) {
+                        is NetworkResult.Success -> {
+                            val following = result.data.following
+                            showFollowing(card.pin.key, following)
+                            _notes.tryEmit(if (following) "Following ${card.pin.name}" else "Stopped following ${card.pin.name}")
                         }
-                        _notes.tryEmit(if (following) "Following ${card.pin.name}" else "Stopped following ${card.pin.name}")
+                        is NetworkResult.Failure ->
+                            _notes.tryEmit(if (stop) "Couldn't stop following. Try again." else "Couldn't follow just now. Try again.")
                     }
-                    is NetworkResult.Failure -> _notes.tryEmit("Couldn't follow just now. Try again.")
                 }
-            }
         }
 
         /** "Ask for a quote" (Wave C) from the open card, about one service when its row was tapped. */
@@ -777,7 +803,11 @@ class BusinessMapViewModel
                         is NetworkResult.Failure -> {
                             // The switch may have gone off for this person: read it again (the menu follows its answer).
                             if (answer.error is NetworkError.NotFound) feature.refresh()
-                            _state.update { it.copy(list = it.list.copy(loading = false, failed = true, read = true)) }
+                            // What was listed before answers another place, other words or other chips: only a next page keeps it.
+                            _state.update {
+                                val kept = if (page == 1) BusinessMapList() else it.list
+                                it.copy(list = kept.copy(loading = false, failed = true, read = true))
+                            }
                         }
                     }
                 }

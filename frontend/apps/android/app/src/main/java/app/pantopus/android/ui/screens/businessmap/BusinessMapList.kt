@@ -166,6 +166,7 @@ internal fun BusinessSheetBody(
     val list = state.list
     val searching = state.searched != null
     when {
+        !searching && state.mapFailed && !state.mode.lists -> LoadFailed(modifier, viewModel)
         !searching && state.mode == BusinessMapMode.ZoomIn ->
             Notice(
                 modifier,
@@ -178,15 +179,7 @@ internal fun BusinessSheetBody(
                 Text("Tap a circle to move in, or search for a kind or a name.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
             }
         list.rows.isEmpty() && (list.loading || !list.read) && !list.failed -> RowsLoading(modifier)
-        list.rows.isEmpty() && list.failed ->
-            Notice(
-                modifier,
-                PantopusIcon.WifiOff,
-                "Couldn't load businesses",
-                "Check your connection and try again.",
-                "Try again",
-                viewModel::retry,
-            )
+        list.rows.isEmpty() && list.failed -> LoadFailed(modifier, viewModel)
         list.rows.isEmpty() && state.filters.onPantopus ->
             Notice(
                 modifier,
@@ -216,6 +209,21 @@ internal fun BusinessSheetBody(
             )
         else -> Rows(state, viewModel, modifier)
     }
+}
+
+@Composable
+private fun LoadFailed(
+    modifier: Modifier,
+    viewModel: BusinessMapViewModel,
+) {
+    Notice(
+        modifier,
+        PantopusIcon.WifiOff,
+        "Couldn't load businesses",
+        "Check your connection and try again.",
+        "Try again",
+        viewModel::retry,
+    )
 }
 
 @Composable
@@ -366,12 +374,17 @@ internal fun BusinessPeekDeck(
     val pager = rememberPagerState { pins.size }
     val focus by rememberUpdatedState(onFocus)
     val cards by rememberUpdatedState(pins)
-    var swiped by remember { mutableStateOf(false) }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { page ->
-            // The first card is where the list starts: only a swipe moves the map.
-            if (swiped || page > 0) cards.getOrNull(page)?.let(focus)
-            swiped = true
+        // The card in front when a swipe began. Only a swipe moves the map: a list read again after the map moved also
+        // puts another card in front, and following that one would take the map back.
+        var from: String? = null
+        snapshotFlow { pager.isScrollInProgress }.collect { swiping ->
+            val front = cards.getOrNull(pager.currentPage)
+            if (swiping) {
+                from = front?.key
+            } else if (from != null && front != null && front.key != from) {
+                focus(front)
+            }
         }
     }
     HorizontalPager(
