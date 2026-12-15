@@ -129,17 +129,30 @@ const LINE_FIELDS = ['amount_total', 'refunded_amount', 'amount_platform_fee', '
 const LINE_METADATA = ['business_card_fee_cents', 'card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'tip_card_fee_cents', 'tax_cents'];
 
 /**
- * For summing lineOf over a window, and comparing its paid total with the window before (Insights revenue): the
- * payments monthPayments reads for those ranges (a CAPTURED status, to the business or for it to someone else), in one
- * read. The window's payments come with only the fields lineOf uses, so its sums and the statement's for the same days
- * agree to the cent; the previous window comes as its paid total only (the statement's paid_cents: a plain sum of
- * amount_total). Answers { current: [...payments], previousPaidCents }.
+ * For summing lineOf over a window, and comparing its paid total with the window before (Insights revenue): prefers
+ * the SQL-aggregated business_insights_payments_summary RPC (O(1) payload) and falls back to business_insights_payments
+ * only while the migration has not yet been applied. Answers { current, summary, previousPaidCents }.
  */
 async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
-  const { data, error } = await require('./businessInsights/db').rpc('business_insights_payments', {
+  const insightsDb = require('./businessInsights/db');
+  const params = {
     p_business_user_id: businessId, p_statuses: CAPTURED, p_from: from, p_to: to, p_prev_from: prevFrom, p_prev_to: prevTo,
-  });
+  };
+  let { data, error } = await insightsDb.rpc('business_insights_payments_summary', params);
+  if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+    ({ data, error } = await insightsDb.rpc('business_insights_payments', params));
+  }
   if (error) throw new Error(`Failed to read the sales: ${error.message}`);
+  const summary = data?.summary ? {
+    gross: Number(data.summary.gross_cents) || 0,
+    refunded: Number(data.summary.refunded_cents) || 0,
+    fees: Number(data.summary.fees_cents) || 0,
+    net: Number(data.summary.net_cents) || 0,
+    tips: Number(data.summary.tips_cents) || 0,
+    count: Number(data.summary.paid_transactions) || 0,
+    pantopus: Number(data.summary.pantopus_cents) || 0,
+    own: Number(data.summary.own_cents) || 0,
+  } : null;
   const current = (data?.rows || []).map((row) => {
     const p = { metadata: {} };
     LINE_FIELDS.forEach((field, i) => { p[field] = row[i]; });
@@ -149,7 +162,7 @@ async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
     });
     return p;
   });
-  return { current, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
+  return { current, summary, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
 }
 
 /**

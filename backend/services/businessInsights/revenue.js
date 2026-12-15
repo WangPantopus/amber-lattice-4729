@@ -38,9 +38,9 @@ function totalsOf(payments) {
 }
 
 async function revenueSection(businessId, w) {
-  // One read: this window's payments, and the previous window's paid total for the trend.
+  // One read: this window's payments (aggregated in SQL via business_insights_payments), and the previous window's paid total for the trend.
   const payments = await linePayments(businessId, w);
-  const current = totalsOf(payments.current);
+  const current = payments.summary || totalsOf(payments.current);
   return {
     gross_cents: current.gross,
     net_cents: current.net,

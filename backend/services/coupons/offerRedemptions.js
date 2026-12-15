@@ -543,7 +543,7 @@ async function burnCaptured({ redemptionId, paymentId, payerId, orderTotalCents,
  * What the reader's coupon would take off a sale of `subtotalCents` (and its tax), for a checkout to show before it
  * starts. Nothing is written or held. The refusals are couponForSale's.
  */
-async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 0 }) {
+async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 0, pageSlug = null, eventTypeSlug = null }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id);
   const redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw fail(404, 'COUPON_NOT_CLIPPED', 'Clip this coupon first.');
@@ -552,6 +552,13 @@ async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 
     lineItems: [{ amount_cents: subtotalCents, quantity: 1 }],
   });
   const total = applied.netSaleCents + applied.taxCents;
+  // Asked for a service's booking: what that booking charges and gives back with the coupon on it (a deposit, and the
+  // words about cancelling, change with the price).
+  const booking = pageSlug && eventTypeSlug
+    ? await require('../scheduling/bookingService').couponBookingTerms({
+      pageSlug, eventTypeSlug, businessUserId: loaded.campaign.business_user_id, subtotalCents, netCents: applied.netSaleCents,
+    })
+    : null;
   return {
     offer_redemption_id: redemption.id,
     label: applied.label,
@@ -563,6 +570,7 @@ async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 
     tax_cents: applied.taxCents,
     total_cents: total,
     total_text: money(total),
+    ...(booking ? { booking } : {}),
   };
 }
 
