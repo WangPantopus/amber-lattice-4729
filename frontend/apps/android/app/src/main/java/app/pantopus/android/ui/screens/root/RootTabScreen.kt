@@ -156,6 +156,7 @@ import app.pantopus.android.ui.screens.businesses.page_editor.EditBusinessPageSc
 import app.pantopus.android.ui.screens.businesses.pages.BUSINESS_PAGES_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.pages.BusinessPagesScreen
 import app.pantopus.android.ui.screens.businesses.payments.BusinessPaymentsScreen
+import app.pantopus.android.ui.screens.businesses.quotes.BusinessQuotesListScreen
 import app.pantopus.android.ui.screens.businesses.team.BusinessTeamScreen
 import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
@@ -430,6 +431,7 @@ import app.pantopus.android.ui.screens.nearby.VerifiedHomesNearbyScreen
 import app.pantopus.android.ui.screens.nearby.pulseQuietStateCard
 import app.pantopus.android.ui.screens.notifications.NotificationsScreen
 import app.pantopus.android.ui.screens.offers.OffersScreen
+import app.pantopus.android.ui.screens.orders.MyOrdersScreen
 import app.pantopus.android.ui.screens.pay.PayCheckoutScreen
 import app.pantopus.android.ui.screens.pay.PayRoutes
 import app.pantopus.android.ui.screens.persona_dm.FanInboxScreen
@@ -2403,6 +2405,14 @@ private object ChildRoutes {
         section: OwnerSection,
     ): String = "businesses/$businessId/section/${section.key}"
 
+    /** Orders, bookings, quotes and receipts, all in one place. */
+    const val MY_ORDERS = "my-orders"
+
+    /** The quotes a business sent, by where they stand. Reuses [BUSINESS_OWNER_ID_KEY]. */
+    const val BUSINESS_QUOTES = "businesses/{$BUSINESS_OWNER_ID_KEY}/quotes"
+
+    fun businessQuotes(businessId: String): String = "businesses/$businessId/quotes"
+
     /** Who on the team did what. Reuses [BUSINESS_OWNER_ID_KEY]. */
     const val BUSINESS_ACTIVITY = "businesses/{$BUSINESS_OWNER_ID_KEY}/activity"
 
@@ -3675,6 +3685,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             is DeepLinkRouter.Destination.BookingDetail -> {
                 navController.navigate(SchedulingRoutes.bookingDetail(pending.bookingId, pending.ownerKind, pending.ownerId))
+                DeepLinkRouter.consume()
+            }
+            DeepLinkRouter.Destination.MyPackages -> {
+                navController.navigate(SchedulingRoutes.MY_PACKAGES)
                 DeepLinkRouter.consume()
             }
             DeepLinkRouter.Destination.MyBookings -> {
@@ -5575,7 +5589,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.BUY_PACKAGE,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_PACKAGE_ID) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(SchedulingRoutes.ARG_PACKAGE_ID) { type = NavType.StringType },
+                            optionalStringNavArg(SchedulingRoutes.ARG_SLUG),
+                        ),
                 ) { entry ->
                     BuyPackageScreen(
                         packageId = entry.arguments?.getString(SchedulingRoutes.ARG_PACKAGE_ID).orEmpty(),
@@ -8708,6 +8726,33 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenChat = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                     )
                 }
+                composable(ChildRoutes.MY_ORDERS) {
+                    MyOrdersScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenLink = { link -> DeepLinkRouter.handle(link) },
+                        onOpenBooking = { token -> navController.navigate(SchedulingRoutes.manageBooking(token)) },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_QUOTES,
+                    arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
+                ) { entry ->
+                    val businessId = entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
+                    BusinessQuotesListScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenRoom = { roomId, name ->
+                            navController.navigate(
+                                ChildRoutes.chatConversationRoom(
+                                    roomId = roomId,
+                                    displayName = name,
+                                    initials = initialsFromName(name),
+                                    verified = false,
+                                    asBusinessUserId = businessId,
+                                ),
+                            )
+                        },
+                    )
+                }
                 composable(
                     route = ChildRoutes.BUSINESS_ACTIVITY,
                     arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
@@ -9758,7 +9803,10 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         is DeepLinkRouter.Destination.Listing -> "Marketplace"
         is DeepLinkRouter.Destination.Gig -> "Posting tasks"
         DeepLinkRouter.Destination.DiscoverHub -> "Discover"
-        is DeepLinkRouter.Destination.BookingDetail, DeepLinkRouter.Destination.MyBookings -> "Bookings"
+        is DeepLinkRouter.Destination.BookingDetail,
+        DeepLinkRouter.Destination.MyBookings,
+        DeepLinkRouter.Destination.MyPackages,
+        -> "Bookings"
         is DeepLinkRouter.Destination.MailTranslation -> "Mail translation"
         DeepLinkRouter.Destination.Earn -> "Earn"
         is DeepLinkRouter.Destination.Unboxing -> "Package unboxing"
@@ -9778,6 +9826,7 @@ private fun businessSectionRoute(
         "mail-offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
         "money" -> ChildRoutes.businessMoney(businessId)
         "statement" -> ChildRoutes.businessStatement(businessId)
+        "quotes" -> ChildRoutes.businessQuotes(businessId)
         "catalog" -> ChildRoutes.businessCatalog(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)
         "locations" -> ChildRoutes.businessLocations(businessId)
@@ -9854,6 +9903,7 @@ private fun routeForDrawer(
         // "To pay": the received list, retitled (money loop, Dec 3).
         NavigationDrawerDestination.ToPay -> ChildRoutes.RECEIVED_INVOICES
         NavigationDrawerDestination.MyBookings -> SchedulingRoutes.MY_BOOKINGS
+        NavigationDrawerDestination.MyOrders -> ChildRoutes.MY_ORDERS
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES
         NavigationDrawerDestination.MyBusinesses -> ChildRoutes.MY_BUSINESSES
         NavigationDrawerDestination.Connections -> ChildRoutes.CONNECTIONS
@@ -9910,6 +9960,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessInsights,
         NavigationDrawerDestination.BusinessCustomers,
         NavigationDrawerDestination.BusinessReviews,
+        NavigationDrawerDestination.BusinessQuotes,
         NavigationDrawerDestination.BusinessMailOffers,
         NavigationDrawerDestination.BusinessScanCoupon,
         NavigationDrawerDestination.BusinessActivity,
@@ -9973,6 +10024,7 @@ private fun businessRouteForDrawer(
         NavigationDrawerDestination.BusinessBookingSetup -> SchedulingRoutes.hub(SchedulingRoutes.OWNER_KIND_BUSINESS, businessId)
         NavigationDrawerDestination.BusinessInsights -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
         NavigationDrawerDestination.BusinessReviews -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
+        NavigationDrawerDestination.BusinessQuotes -> ChildRoutes.businessQuotes(businessId)
         NavigationDrawerDestination.BusinessScanCoupon -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Scan)
         NavigationDrawerDestination.BusinessCustomers -> ChildRoutes.businessCustomers(businessId)
         NavigationDrawerDestination.BusinessMailOffers -> MailOffersRoutes.businessMailOffers(businessId, business.title)

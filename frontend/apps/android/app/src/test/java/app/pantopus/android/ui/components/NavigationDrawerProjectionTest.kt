@@ -55,7 +55,7 @@ class NavigationDrawerProjectionTest {
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
-                "to-pay", "my-bookings",
+                "to-pay", "orders-and-receipts", "my-bookings",
                 "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
                 "beacon-updates", "search", "discover-people",
                 "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
@@ -141,7 +141,7 @@ class NavigationDrawerProjectionTest {
             listOf(
                 "overview", "insights", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings",
                 "booking-setup", "post-task",
-                "people-you-know", "reviews",
+                "people-you-know", "quotes", "reviews",
                 "team", "invoices", "payments", "activity-log",
                 "legal", "settings",
             ),
@@ -154,7 +154,7 @@ class NavigationDrawerProjectionTest {
             listOf(
                 "overview", "insights", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "booking-setup",
                 "post-task",
-                "people-you-know", "reviews",
+                "people-you-know", "quotes", "reviews",
                 "team", "money", "activity-log",
                 "legal", "settings",
             ),

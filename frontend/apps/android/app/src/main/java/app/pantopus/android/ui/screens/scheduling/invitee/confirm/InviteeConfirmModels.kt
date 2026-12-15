@@ -3,6 +3,8 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.scheduling.BookableHostDto
+import app.pantopus.android.data.api.models.scheduling.PackageCreditDto
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicPageView
 import app.pantopus.android.data.scheduling.SchedulingError
@@ -87,7 +89,12 @@ data class InviteeConfirmArgs(
     val tz: String,
     /** Signed-in invitee identity to prefill D1, when one is known. */
     val prefill: InviteePrefill? = null,
-)
+    /** Who they asked for, when several people share the service; null: anyone. */
+    val host: BookableHostDto? = null,
+) {
+    /** "Maria, Juniper Home Care" when someone was asked for, else just whose service it is. */
+    val withWhom: String get() = host?.let { "${it.name}, $hostName" } ?: hostName
+}
 
 /** The terminal D3 payload, set once the booking is created. */
 data class ConfirmedData(
@@ -104,6 +111,8 @@ data class ConfirmedData(
     val signedIn: Boolean = false,
     /** Whoever is looking has an account, even when they booked with another email. */
     val hasAccount: Boolean = false,
+    /** "Paid with 1 session of 5 massages. 3 left."; null when no package was used. */
+    val packageText: String? = null,
 )
 
 /** Receipt summary once the payment is in; both amounts are the server's own text (Wave C). */
@@ -161,6 +170,12 @@ data class ConfirmFlowState(
     val couponNote: String? = null,
     /** Asking about the coupon again may help. */
     val couponRetry: Boolean = false,
+    /** A package the customer holds that can pay for this; null when they have none. */
+    val credit: PackageCreditDto? = null,
+    /** One session of [credit] pays for it, and nothing is charged. */
+    val usingCredit: Boolean = false,
+    /** Why the package couldn't be used. */
+    val creditNote: String? = null,
     /**
      * True when the entered email resolves to an existing account — surfaces the
      * D1 "You have an account" info banner. No public lookup endpoint exists yet,

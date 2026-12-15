@@ -161,7 +161,8 @@ fun InviteeConfirmFlow(
                             onClearPrefill = viewModel::clearPrefill,
                         )
                     ConfirmStep.Review, ConfirmStep.Payment -> {
-                        CouponNote(state = state, onRetry = viewModel::priceCoupon)
+                        if (!state.usingCredit) CouponNote(state = state, onRetry = viewModel::priceCoupon)
+                        PackageSessionChoice(state = state, onUse = viewModel::useCredit)
                         ReviewConfirmBody(
                             state = state,
                             args = args,
@@ -201,6 +202,8 @@ fun InviteeConfirmFlow(
                         // The card sheet took it: only the server's word is missing.
                         if (state.paymentTaken) {
                             "Check again"
+                        } else if (state.usingCredit) {
+                            "Book with 1 session"
                         } else {
                             ConfirmUtils.reviewCtaLabel(ConfirmUtils.lessCoupon(args.eventType, state.coupon).chargedNowText, paidEnabled)
                         }

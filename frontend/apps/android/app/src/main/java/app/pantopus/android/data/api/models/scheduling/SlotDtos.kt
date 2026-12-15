@@ -20,6 +20,8 @@ data class SlotDto(
     val end: String? = null,
     @Json(name = "startLocal") val startLocal: String? = null,
     @Json(name = "eligibleHosts") val eligibleHosts: List<String>? = null,
+    /** Who is free then, by their id in [PublicSlotsResponse.hosts]; null when there is nobody to choose. */
+    @Json(name = "host_ids") val hostIds: List<String>? = null,
 )
 
 /**

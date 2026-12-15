@@ -170,6 +170,7 @@ import app.pantopus.android.data.api.services.SupportTrainsApi
 import app.pantopus.android.data.api.services.TenantApi
 import app.pantopus.android.data.api.services.TokenAcceptApi
 import app.pantopus.android.data.api.services.TransactionReviewsApi
+import app.pantopus.android.data.api.services.TransactionsApi
 import app.pantopus.android.data.api.services.UniversalSearchApi
 import app.pantopus.android.data.api.services.UnlistedApi
 import app.pantopus.android.data.api.services.UploadApi
@@ -570,6 +571,10 @@ object NetworkModule {
     /** Paying a business by link or at its counter. */
     @Provides @Singleton
     fun providePayLinksApi(retrofit: Retrofit): PayLinksApi = retrofit.create(PayLinksApi::class.java)
+
+    /** Everything the person has with businesses, in one list. */
+    @Provides @Singleton
+    fun provideTransactionsApi(retrofit: Retrofit): TransactionsApi = retrofit.create(TransactionsApi::class.java)
 
     /** Receipts, invoices and quotes as PDFs. */
     @Provides @Singleton
