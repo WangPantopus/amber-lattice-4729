@@ -462,6 +462,8 @@ app.use('/api/public', require('./routes/schedulingPublic'));
 app.use('/api/public/county-guide', require('./routes/countyGuide'));
 // Around you's public news pages (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/news', require('./routes/publicNews'));
+// The public directory of businesses (launch key business_directory; its own limiter), before the generic public router.
+app.use('/api/public/businesses', require('./routes/publicBusinesses'));
 
 // Public preview endpoints (no auth, rate-limited by IP)
 app.use('/api/public', previewLimiter, require('./routes/public'));
