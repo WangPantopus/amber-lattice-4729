@@ -8,8 +8,10 @@ import QuoteLines from './QuoteLines';
 import { apiError } from './money';
 
 /** C2, the green paid screen a customer shows the staff: what was paid, by whom, when, the receipt, and a 1-tap verified review. */
-export default function PaidScreen({ paid, guest = false }: {
+export default function PaidScreen({ paid, guest = false, invoiceId = paid.review?.invoice_id }: {
   paid: businessMoney.PaidScreen;
+  /** What was paid, for its receipt as a PDF. */
+  invoiceId?: string;
   /** Paid without an account: nothing here may lead to a page that needs one. */
   guest?: boolean;
 }) {
@@ -115,6 +117,11 @@ export default function PaidScreen({ paid, guest = false }: {
         {!guest && paid.receipt && (paid.receipt.link
           ? <Link href={paid.receipt.link} className="block text-sm font-medium text-emerald-700 hover:underline">{paid.receipt.text}</Link>
           : <p className="text-sm text-app-text-secondary">{paid.receipt.text}</p>)}
+        {!guest && invoiceId && (
+          <a href={`/api/invoices/${encodeURIComponent(invoiceId)}/receipt.pdf?download=1`} download className="block text-sm font-medium text-emerald-700 hover:underline" data-testid="receipt-pdf">
+            Download receipt (PDF)
+          </a>
+        )}
         {/* A guest has no chat: the business's own address, where it has one. */}
         {paid.problem.mailto
           ? <a href={paid.problem.mailto} className="block text-sm text-app-text-secondary underline">{paid.problem.text}</a>

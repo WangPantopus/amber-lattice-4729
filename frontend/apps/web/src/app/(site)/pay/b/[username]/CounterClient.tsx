@@ -40,6 +40,7 @@ export default function CounterClient({ username }: { username: string }) {
   const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
   const [receiptToken, setReceiptToken] = useState<string | null>(null);
   const [claimToken, setClaimToken] = useState<string | undefined>();
+  const [paidInvoiceId, setPaidInvoiceId] = useState<string | undefined>(() => searchParams.get('invoice') ?? undefined);
   // A mail coupon brought from a Local Offer ("Order with 25% off", Wave E): the server takes it off the sale in
   // its own lines. `offer` is the offer it came from, so backing out of the card form lets the coupon go.
   const [couponId, setCouponId] = useState<string | null>(() => searchParams.get('coupon'));
@@ -154,8 +155,8 @@ export default function CounterClient({ username }: { username: string }) {
         }
         dropPurchase(scope);
       }
-      // Signed in meanwhile in another tab: this page is read again as theirs.
-      if (problem.code === 'USE_SIGNED_IN_ROUTE') void load().catch(() => {});
+      // Signed in meanwhile in another tab, or guests stopped: the page is read again as it now is.
+      if (problem.code === 'USE_SIGNED_IN_ROUTE' || problem.code === 'GUEST_CHECKOUT_OFF') void load().catch(() => {});
       setMessage(problem.message);
     } finally { setBusy(false); }
   };
@@ -190,7 +191,7 @@ export default function CounterClient({ username }: { username: string }) {
     <PayShell business={page.business}>
       {paid ? (
         <>
-          <PaidScreen paid={paid} guest={Boolean(receiptToken)} />
+          <PaidScreen paid={paid} guest={Boolean(receiptToken)} invoiceId={paidInvoiceId ?? paid.review?.invoice_id} />
           {receiptToken && (
             <>
               <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email} />
@@ -267,7 +268,7 @@ export default function CounterClient({ username }: { username: string }) {
           {sheet && !receiptToken && sheet.invoice_id && (
             <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/b/${username}${couponQuery ? `${couponQuery}&` : '?'}invoice=${sheet.invoice_id}`}
               confirm={() => businessMoney.confirmInvoice(sheet.invoice_id as string)}
-              onPaid={(r) => { if (r.paid_screen) setPaid(r.paid_screen); setSheet(null); }}
+              onPaid={(r) => { if (r.paid_screen) { setPaid(r.paid_screen); setPaidInvoiceId(sheet.invoice_id); } setSheet(null); }}
               onCancel={() => {
                 setSheet(null);
                 // Backing out lets the coupon go, so it can be used in store or on another try.

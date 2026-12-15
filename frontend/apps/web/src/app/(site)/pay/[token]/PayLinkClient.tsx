@@ -154,7 +154,8 @@ export default function PayLinkClient({ token }: { token: string }) {
       const problem = apiError(error);
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
       setMessage(problem.message);
-      if (['already_paid', 'void', 'unavailable'].includes(String(problem.code))) void load();
+      // Guests stopped meanwhile: read again, it asks to sign in.
+      if (['already_paid', 'void', 'unavailable', 'GUEST_CHECKOUT_OFF'].includes(String(problem.code))) void load();
     } finally {
       setBusy(false);
     }
