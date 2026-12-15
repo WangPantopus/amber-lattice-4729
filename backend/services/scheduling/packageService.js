@@ -214,6 +214,9 @@ async function onCaptured(payment) {
     await stripeService.settleCardFeeShare(payment.id).catch(() => null);
     const businessId = payment.metadata?.business_user_id;
     if (!businessId) return;
+    // The buyer's email receipt, once, whoever gets here first.
+    const { data: credit } = await supabaseAdmin.from('PackageCredit').select('id').eq('payment_id', payment.id).maybeSingle();
+    if (credit) void require('../receipts/receiptEmails').sendFor('package', credit.id);
     const { data: full } = await supabaseAdmin.from('Payment').select('fee_basis').eq('id', payment.id).maybeSingle();
     await require('../businessCustomers').recordBusinessContact({
       businessUserId: businessId, userId: payment.payer_id, feature: 'package',

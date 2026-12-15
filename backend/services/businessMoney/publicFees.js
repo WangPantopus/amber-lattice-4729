@@ -1,0 +1,66 @@
+'use strict';
+
+/**
+ * What Pantopus charges a business, for the public pricing pages and the apps (Phase A, PA-25): GET
+ * /api/public/business-fees. Every rate is asked of stripeService.saleRate, which prices the payments themselves, so a
+ * page that shows these numbers can't promise one the payment doesn't keep.
+ *
+ * The standard rate is the most a business pays; a sole proprietor, a franchise location, a verified nonprofit or other
+ * reduced type, and a rate Pantopus agreed with a business, are lower. Someone who pays by link or at the counter is
+ * always the business's own customer. The words (`text`, `summary`) are made from the same numbers.
+ */
+
+const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
+
+const FOUNDING_PLACES = 50;
+const SALES = [
+  { key: 'invoices', label: 'Invoices', sold_types: ['invoice'] },
+  { key: 'pay_links', label: 'Payment links and the counter QR', sold_types: ['pay_link'], own_only: true },
+  { key: 'bookings', label: 'Paid bookings and session packages', sold_types: ['booking', 'package'] },
+  { key: 'plan_spots', label: 'Paid plan spots', sold_types: ['plan_spot'] },
+  { key: 'plan_checks', label: 'Checks paid at a plan', sold_types: ['plan_bill'] },
+];
+const CARD_FEE = { pct: 2.9, fixed_cents: 30, text: '2.9% + 30¢' };
+
+const ratesOf = (svc, soldType, basis) => {
+  const standard = svc.saleRate({ soldType, basis, businessRate: svc.standardRatePct });
+  const founding = svc.saleRate({ soldType, basis, businessRate: FOUNDING_FEE_CAP_PCT, founding: true });
+  return { standard_pct: standard.feePct, founding_pct: founding.feePct, card_fee_by: standard.cardFeeBorneBy };
+};
+
+function publicFees() {
+  const svc = require('../../stripe/stripeService');
+  const sales = SALES.map(({ key, label, sold_types: types, own_only: ownOnly }) => {
+    const own = ratesOf(svc, types[0], 'own');
+    const brought = ownOnly ? null : ratesOf(svc, types[0], 'pantopus');
+    const card = (rate) => (rate.card_fee_by === 'business' ? 'plus card processing' : 'card processing included');
+    return {
+      key, label, sold_types: types, own_customer: own, pantopus_customer: brought,
+      own_text: `${own.standard_pct}% ${card(own)}; ${own.founding_pct}% in a founding business's first year`,
+      pantopus_text: !brought ? 'Always your own customer' : `Up to ${brought.standard_pct}% ${card(brought)}${brought.founding_pct < brought.standard_pct ? `; ${brought.founding_pct}% for founding businesses` : ''}`,
+    };
+  });
+  const by = Object.fromEntries(sales.map((sale) => [sale.key, sale]));
+  const { invoices, pay_links: links, bookings } = by;
+  return {
+    currency: 'USD',
+    card_fee: CARD_FEE,
+    sales,
+    tips: { pct: 0, card_fee_by: 'business', text: 'Pantopus takes 0% of tips; a tip bears its share of card processing.' },
+    free_bookings: { cents: 0, text: 'Bookings without a price cost $0.' },
+    customer_added_fee_cents: 0,
+    founding: { places: FOUNDING_PLACES, months: 12, own_customer_pct: 0, pantopus_customer_pct: FOUNDING_FEE_CAP_PCT },
+    payout: { hours_after: 48, text: 'Paid out 48 hours after the payment; a booking or a plan, 48 hours after it ends.' },
+    summary: {
+      own_customers: `Your own customers: ${invoices.own_customer.standard_pct}% on invoices, ${links.own_customer.standard_pct}% on payment links and the counter QR, `
+        + `${bookings.own_customer.standard_pct}% on paid bookings, packages and plan spots, plus card processing (${CARD_FEE.text}).`,
+      founding: `The first ${FOUNDING_PLACES} founding businesses pay 0% on their own customers for their first year, plus card processing.`,
+      pantopus_customers: `A new customer Pantopus brings you: up to ${invoices.pantopus_customer.standard_pct}%, or ${invoices.pantopus_customer.founding_pct}% for founding businesses, card processing included.`,
+      tips: 'Tips: 0% to Pantopus.',
+      free_bookings: 'Bookings without a price: $0.',
+      customers: 'Your customers pay the amount on the bill. No fee is added.',
+    },
+  };
+}
+
+module.exports = { publicFees };

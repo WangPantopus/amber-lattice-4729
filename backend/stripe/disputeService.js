@@ -193,11 +193,11 @@ async function gatherEvidence(paymentId) {
       : { data: null },
 
     // Payer (requester) info
-    supabaseAdmin
+    payment.payer_id ? supabaseAdmin
       .from('User')
       .select('id, username, name, email, created_at')
       .eq('id', payment.payer_id)
-      .maybeSingle(),
+      .maybeSingle() : { data: null },
 
     // Payee (provider) info
     supabaseAdmin

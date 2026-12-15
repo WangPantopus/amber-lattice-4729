@@ -16,7 +16,7 @@ const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
 const { whereOf } = require('./bookingPlace');
-const { ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
+const { heldForDeposit, ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MIN_MS;
@@ -936,6 +936,7 @@ async function createResourceBooking({ resource, startIso, durationMin, booker =
 }
 
 function assertTransition(booking, allowedFrom, action) {
+  if (heldForDeposit(booking)) throw new BookingError("The customer is paying this job's deposit right now. Try again in a few minutes.", 409, 'BAD_STATE');
   if (!allowedFrom.includes(booking.status)) {
     throw new BookingError(`Cannot ${action} a booking that is ${booking.status}.`, 409, 'BAD_STATE');
   }
@@ -1152,6 +1153,7 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
   await syncCohostSiblings(booking.id, { status: 'confirmed' });
   await payments.settleCardFee(booking.payment_id);
   void recordBookingContact(updated); // paid now: the customer record counts it
+  void require('../receipts/receiptEmails').sendFor('booking', booking.id); // the guest's email receipt, once
   await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'confirmed' });
   return { paid: true, booking: updated };
 }

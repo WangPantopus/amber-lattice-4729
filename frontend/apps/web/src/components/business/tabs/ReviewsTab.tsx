@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
+import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import PaidCustomerPill from '@/components/reviews/PaidCustomerPill';
@@ -85,7 +86,9 @@ export default function ReviewsTab({ businessId, businessName, canRespond }: Rev
     if (!text || sending) return;
     setSending(true);
     try {
-      await api.businesses.respondToReview(businessId, reviewId, { response: text });
+      // Changing a reply isn't told to the customer again; the first one is.
+      if (reviews.find((review) => review.id === reviewId)?.owner_response) await api.businessReviews.editReply(businessId, reviewId, text);
+      else await api.businesses.respondToReview(businessId, reviewId, { response: text });
       // Changed in place, so the pages read so far stay on screen.
       setReviews((shown) => shown.map((review) => (review.id === reviewId ? { ...review, owner_response: text } : review)));
       setResponding(null);
@@ -93,6 +96,21 @@ export default function ReviewsTab({ businessId, businessName, canRespond }: Rev
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to save response';
       toast.error(msg);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const removeResponse = async (reviewId: string) => {
+    if (!(await confirmStore.open({
+      title: 'Remove your response?', description: 'It leaves your page right away. The review stays.', confirmLabel: 'Remove', variant: 'destructive',
+    }))) return;
+    setSending(true);
+    try {
+      await api.businessReviews.removeReply(businessId, reviewId);
+      setReviews((shown) => shown.map((review) => (review.id === reviewId ? { ...review, owner_response: null } : review)));
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to remove the response');
     } finally {
       setSending(false);
     }
@@ -221,12 +239,23 @@ export default function ReviewsTab({ businessId, businessName, canRespond }: Rev
                   <div className="text-[11px] font-semibold text-violet-700 mb-1">Response from {businessName}</div>
                   <div className="text-sm text-app-strong whitespace-pre-wrap">{review.owner_response}</div>
                   {canRespond && (
-                    <button
-                      onClick={() => { setResponding(review.id); setResponseText(review.owner_response); }}
-                      className="mt-2 text-sm text-violet-600 hover:underline"
-                    >
-                      Edit
-                    </button>
+                    <div className="mt-2 flex gap-4">
+                      <button
+                        onClick={() => { setResponding(review.id); setResponseText(review.owner_response); }}
+                        disabled={sending}
+                        className="text-sm text-violet-600 hover:underline disabled:opacity-50"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => void removeResponse(review.id)}
+                        disabled={sending}
+                        aria-label="Remove your response"
+                        className="text-sm text-red-600 hover:underline disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   )}
                 </div>
               ) : canRespond && (

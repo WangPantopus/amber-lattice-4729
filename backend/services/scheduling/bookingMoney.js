@@ -12,7 +12,7 @@ const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
 const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
-const { schedulingOn } = require('./schedulingShared');
+const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
 const payLinks = () => require('../businessMoney/payLinks');
@@ -149,7 +149,7 @@ async function waitingToBePaid(bookings) {
   try {
     const found = await readByIds(open.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status').in('id', ids));
     const taken = new Set(found.filter(isHeldOrCharged).map((p) => p.id));
-    return new Set(open.filter((b) => (b.payment_id ? !taken.has(b.payment_id) : b.policy_snapshot?.price_cents > 0)).map((b) => b.id));
+    return new Set(open.filter((b) => heldForDeposit(b) || (b.payment_id ? !taken.has(b.payment_id) : b.policy_snapshot?.price_cents > 0)).map((b) => b.id));
   } catch (err) {
     logger.warn('[bookingMoney] unread whether bookings are paid for', { error: err.message });
     return new Set();
