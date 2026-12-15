@@ -430,12 +430,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
   // clamped to the discounted net price so policy_snapshot matches what Stripe actually charges.
   const coupon = offerRedemptionId ? await couponForBooking(eventType, invitee, offerRedemptionId) : null;
-  if (coupon) {
-    const clampedDeposit = eventType.deposit_cents != null
-      ? Math.min(eventType.deposit_cents, coupon.netSaleCents)
-      : eventType.deposit_cents;
-    eventType = { ...eventType, price_cents: coupon.netSaleCents, deposit_cents: clampedDeposit };
-  }
+  if (coupon) eventType = pricedWithCoupon(eventType, coupon.netSaleCents);
   const duration = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(duration)) {
     throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
@@ -923,6 +918,42 @@ async function recordBookingContact(booking) {
   } catch (err) {
     logger.warn('[bookingService] customer record skipped', { bookingId: booking?.id, error: err.message });
   }
+}
+
+/** The service as a coupon books it: its price less the coupon, and any deposit no more than that. */
+function pricedWithCoupon(eventType, netCents) {
+  const deposit = eventType.deposit_cents != null ? Math.min(eventType.deposit_cents, netCents) : eventType.deposit_cents;
+  return { ...eventType, price_cents: netCents, deposit_cents: deposit };
+}
+
+/**
+ * What booking a business's service with a mail coupon charges now, leaves for after and gives back, in the words the
+ * booking itself will keep: the review before paying shows these in place of the service's own, which are for its
+ * full price. Null when this isn't that business's service at that price, or a coupon doesn't go on its booking
+ * (couponForBooking's rules).
+ */
+async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents }) {
+  // As the public booking routes: these lookups use ilike, so only a real slug's characters get that far.
+  const slugLike = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(slug);
+  if (!schedulingOn() || !slugLike(pageSlug) || !slugLike(eventTypeSlug)) return null;
+  const { data: page } = await supabaseAdmin.from('BookingPage').select('id, owner_type, owner_id, is_live')
+    .ilike('slug', pageSlug).maybeSingle();
+  if (!page || !page.is_live || page.owner_type !== 'business' || page.owner_id !== businessUserId) return null;
+  const { data: eventType } = await supabaseAdmin.from('EventType').select('*')
+    .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).maybeSingle();
+  if (!eventType || eventType.owner_type !== 'business' || !payments.isPriced(eventType) || eventType.requires_approval
+    || String(eventType.currency || 'USD').toUpperCase() !== 'USD' || eventType.price_cents !== subtotalCents) return null;
+  const { money } = require('../businessMoney/shared');
+  const booked = pricedWithCoupon(eventType, netCents);
+  const now = payments.chargeNowCents(booked);
+  const later = now ? booked.price_cents - now : 0;
+  return {
+    pay_now_cents: now || null,
+    pay_now_text: now ? money(now) : null,
+    balance_cents: later || null,
+    balance_text: later ? money(later) : null,
+    refund_text: payments.refundText(booked),
+  };
 }
 
 /**
@@ -1532,6 +1563,7 @@ async function declineProposedReschedule(bookingId) {
 
 module.exports = {
   letGoCouponCheckout,
+  couponBookingTerms,
   BookingError,
   createBooking,
   createRecurringBookings,
