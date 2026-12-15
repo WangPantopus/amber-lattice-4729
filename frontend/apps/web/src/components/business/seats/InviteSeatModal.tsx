@@ -30,7 +30,7 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
   const [saving, setSaving] = useState(false);
   // After a create (or a renewal) the dialog shows the invite link. The link exists only now, and a
   // clipboard write after the request isn't allowed in Safari, so the person copies it themselves.
-  const [created, setCreated] = useState<{ url: string | null; renewed: boolean } | null>(null);
+  const [created, setCreated] = useState<{ url: string | null; renewed: boolean; emailedTo: string | null } | null>(null);
   const titleId = useId();
 
   // The seat list refreshes once the link view closes: refreshing the dashboard re-renders the
@@ -76,6 +76,7 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
         url: result.invite_token ? `${window.location.origin}/invite/seat?token=${result.invite_token}` : null,
         // Inviting the same email again renews that invite; the link sent before stops working.
         renewed: result.renewed === true,
+        emailedTo: result.email_sent ? form.invited_email.trim() : null,
       });
       setForm({ display_name: '', invited_email: '', role_base: 'viewer' });
     } catch (e: unknown) {
@@ -120,8 +121,10 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
           {created ? (
             <div className="p-5 space-y-4">
               <p className="text-sm text-app-secondary">
+                {created.emailedTo && <>We emailed the invite to <strong className="text-app [overflow-wrap:anywhere]">{created.emailedTo}</strong>. </>}
                 {created.renewed
-                  ? 'The link you shared before no longer works. Send the team member this one.'
+                  ? `The link you shared before no longer works. ${created.emailedTo ? 'You can also send this one yourself.' : 'Send the team member this one.'}`
+                  : created.emailedTo ? 'You can also send the link yourself. They join through the seat, and their personal account stays private.'
                   : 'Send this invite link to the team member. They join through the seat, and their personal account stays private.'}
               </p>
               {created.url && (

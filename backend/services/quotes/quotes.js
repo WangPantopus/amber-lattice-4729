@@ -134,6 +134,8 @@ async function detail(quoteId, userId) {
     subtotal_text: money(subtotal),
     tax_cents: tax,
     tax_text: tax > 0 ? money(tax) : null,
+    // Where the customer said they are, for a visit to them: only ever theirs to read here (the team reads it on the visit).
+    visit_address: role === 'customer' ? quoteCards.visitAddressOf(row) : null,
     note: row.quote.note || null,
     change: card.actions.revise ? changeForm(row) : null,
     decline_reason: role === 'business' ? row.quote.decline_reason || null : null,
@@ -188,6 +190,47 @@ async function list(businessId, actorId, { status = null, cursor = null, limit =
   return {
     quotes: page.map((quote) => rows.get(quote.id)).filter(Boolean).map((row) => quoteCards.cardFromRow(row, 'business')),
     next_cursor: (data || []).length > size ? encodeCursor(page[page.length - 1]) : null,
+  };
+}
+
+// What a customer may ask their list for. 'open' is a quote waiting for their answer.
+const MINE = ['open', 'accepted', 'done', 'declined', 'expired', 'withdrawn'];
+
+/** GET /quotes/mine: a page of this customer's quotes from every business, newest first; never one a newer quote replaced. */
+async function listMine(customerId, { status = null, cursor = null, limit = 20 } = {}) {
+  if (status && !MINE.includes(status)) throw fail(400, 'INVALID_STATUS', 'Choose a status from the list.');
+  const after = decodeCursor(cursor);
+  if (cursor && !after) throw fail(400, 'INVALID_CURSOR', 'Start this list again.');
+  const size = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+  const now = new Date().toISOString();
+  let query = supabaseAdmin.from('BusinessQuote').select('id, created_at').eq('customer_user_id', customerId).neq('status', 'replaced')
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1);
+  if (status === 'open') query = query.eq('status', 'sent').gt('expires_at', now);
+  else if (status === 'expired') query = query.eq('status', 'sent').lte('expires_at', now);
+  else if (status) query = query.eq('status', status);
+  if (after) query = query.or(`created_at.lt."${after.at}",and(created_at.eq."${after.at}",id.lt.${after.id})`);
+  const { data, error } = await query;
+  if (error) throw fail(503, 'UNAVAILABLE', "We couldn't load your quotes. Please try again.");
+  const page = data.slice(0, size);
+  let rows;
+  try {
+    rows = await quoteCards.readRows(page.map((quote) => quote.id), customerId);
+  } catch (err) {
+    logger.warn('quotes.mine_unread', { error: err.message });
+    throw fail(503, 'UNAVAILABLE', "We couldn't load your quotes. Please try again.");
+  }
+  return {
+    quotes: page.map((quote) => rows.get(quote.id)).filter(Boolean).map((row) => ({
+      ...quoteCards.cardFromRow(row, 'customer'),
+      room_id: row.quote.room_id || null,
+      message_id: row.quote.id,
+      created_at: new Date(row.quote.created_at).toISOString(),
+      deep_link: row.quote.room_id ? `/app/chat/${row.quote.room_id}` : null,
+      deposit_invoice_id: row.deposit?.paid_at ? row.deposit.id : null,
+      booking: row.visit ? { id: row.visit.id, status: row.visit.status, start_at: row.quote.start_at ? new Date(row.quote.start_at).toISOString() : null } : null,
+      pdf_url: `/api/quotes/${row.quote.id}/pdf`,
+    })),
+    next_cursor: data.length > size ? encodeCursor(page[page.length - 1]) : null,
   };
 }
 
@@ -387,6 +430,7 @@ async function send({ businessId, businessName, actorId, body }) {
   if (!data.ok) throw data.code === 'not_found' ? notFound() : closedError(data.code, replacesId, 'business');
   if (!data.made) return acknowledge(data.quote);
   letGo(data.voided);
+  if (replacesId) await require('../scheduling/quoteVisits').letGoHeld(replacesId);
   const { quote } = data;
   void audit({ businessUserId: businessId, actorUserId: actorId, action: replacesId ? 'quotes.revise' : 'quotes.send', targetType: 'BusinessQuote',
     targetId: quote.id, metadata: { total_cents: quote.total_cents, deposit_cents: quote.deposit_cents, ...(replacesId ? { replaces_quote_id: replacesId } : {}) } });
@@ -455,6 +499,7 @@ async function close(quote, status, { side, from = 'sent', reason = null }) {
     throw data.code === 'paid' ? await paidError(quote.id) : closedError(data.code, quote.id, side);
   }
   letGo(data.voided);
+  if (quote.start_at) await require('../scheduling/quoteVisits').letGoHeld(quote.id);
   // An accepted job called off (by either side, or by its deadline) has no clock any more.
   if (data.closed === 'accepted') await stopClock(quote.id);
   return data;
@@ -667,6 +712,7 @@ async function accept({ quoteId, customerId, expectedTotalCents }) {
     if (invoice) await onInvoicePaid(invoice);
     return null;
   }
+  if (data.invoice_id) await checkVisitFree(data.quote);
   return data.invoice_id ? { invoice_id: data.invoice_id, amount_cents: quote.deposit_cents, amount_text: money(quote.deposit_cents) } : null;
 }
 
@@ -859,6 +905,7 @@ async function cancelVisit(quote, actorId) {
     // A visit that was booked and never saved on the quote (the write failed) is still its visit, under its own id.
     const bookingId = quote.booking_id || (quote.start_at ? require('../scheduling/quoteVisits').visitIdOf(quote.id) : null);
     if (!bookingId) return;
+    await require('../scheduling/quoteVisits').letGoHeld(quote.id);
     const { data: visit, error } = await supabaseAdmin.from('Booking').select('status').eq('id', bookingId).maybeSingle();
     if (error) throw error;
     if (!['pending', 'confirmed'].includes(visit?.status)) return;
@@ -871,6 +918,42 @@ async function cancelVisit(quote, actorId) {
   } catch (err) {
     logger.warn('quotes.visit_not_cancelled', { quoteId: quote.id, error: err.message });
   }
+}
+
+/**
+ * POST /quotes/:quoteId/visit-address — the customer says where a visit to them is: their home, or another place. Only
+ * for a visit done at the customer's; kept with the visit alone, for them, who runs the business's bookings and who goes.
+ */
+async function setVisitAddress({ quoteId, customerId, address }) {
+  const { customerAddress, whereOf } = require('../scheduling/bookingPlace');
+  let row = await readRow(quoteId, customerId);
+  if (!row || !same(row.quote.customer_user_id, customerId)) throw notFound();
+  row = await caughtUp(row, customerId);
+  if (row.quote.status === 'sent') throw fail(409, 'QUOTE_NOT_ACCEPTED', 'Accept this quote first.', { quoteId });
+  if (!['accepted', 'done'].includes(row.quote.status)) throw closedError(row.quote.status, quoteId, 'customer');
+  let quote = await readQuote(quoteId);
+  // Accepted this moment: its visit may not be on the calendar yet.
+  if (!quote.booking_id && quote.start_at && quote.status === 'accepted') {
+    await bookVisit(quote);
+    quote = await readQuote(quoteId);
+  }
+  const { data: visit, error } = quote.booking_id ? await supabaseAdmin.from('Booking').select('*').eq('id', quote.booking_id).maybeSingle() : {};
+  if (error) throw unavailable();
+  if (!visit || !OPEN_VISIT.includes(visit.status) || Date.parse(visit.end_at) <= Date.now()) {
+    throw fail(409, 'NO_VISIT', "There's no visit booked to add an address to.", { quoteId });
+  }
+  if (whereOf(visit) !== 'customer') throw fail(409, 'ADDRESS_NOT_NEEDED', "This visit isn't at your place, so no address is needed.", { quoteId });
+  const detail = customerAddress(visit, address);
+  if (detail === visit.location_detail) return;
+  const set = (column) => supabaseAdmin.from('Booking').update({ location_detail: detail, updated_at: new Date().toISOString() })
+    .eq(column, visit.id).in('status', OPEN_VISIT).select('id');
+  const { data: saved, error: failed } = await set('id');
+  if (failed) throw fail(503, 'UNAVAILABLE', "We couldn't save your address. Please try again.");
+  if (!saved.length) throw fail(409, 'NO_VISIT', "There's no visit booked to add an address to.", { quoteId });
+  const { error: copies } = await set('cohost_of_booking_id');
+  if (copies) logger.warn('quotes.address_not_copied', { quoteId, error: copies.message });
+  quoteCards.wakeCard(quoteId);
+  void quoteNotices.visitAddressAdded(quote, visit, { changed: Boolean(visit.location_detail) });
 }
 
 // ── Unscheduling a visit, booking a new one ──────────────────
@@ -1220,6 +1303,38 @@ async function sweepDroppedVisits({ now = Date.now(), limit = 200 } = {}) {
   return cancelled;
 }
 
+// A time held for a deposit that hasn't been taken this long after is looked at.
+const HELD_VISIT_MS = 15 * 60 * 1000;
+
+/**
+ * Times held for a deposit and still only held (jobs/bookingReminders, every 15 minutes): the visit is booked when the
+ * deposit was paid, the time waits while its payment may still go through, and is free again otherwise. Never throws.
+ */
+async function sweepHeldVisits({ now = Date.now(), limit = 100 } = {}) {
+  const visits = require('../scheduling/quoteVisits');
+  const before = new Date(now - HELD_VISIT_MS);
+  const ids = await visits.heldSince(before, limit).catch((err) => {
+    logger.warn('quotes.held_visits_unread', { error: err.message });
+    return [];
+  });
+  for (const quoteId of ids) {
+    try {
+      const { data: deposit, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id').eq('quote_id', quoteId).eq('quote_part', 'deposit')
+        .neq('status', 'void').maybeSingle();
+      if (error) throw error;
+      const check = deposit?.payment_id ? await invoicePayments.finalize(deposit.id, { source: 'held_visit_sweep' }) : null;
+      const quote = await readQuote(quoteId);
+      const taken = ['accepted', 'done'].includes(quote?.status);
+      // Another visit was booked for the job meanwhile: this time isn't needed.
+      if (taken && quote.booking_id) await visits.letGoHeld(quoteId);
+      else if (taken) await bookVisit({ ...quote, status: 'accepted' });
+      else if (check?.outcome !== 'paid' && !['authorized', 'capture_pending'].includes(check?.paymentStatus)) await visits.letGoHeld(quoteId, before);
+    } catch (err) {
+      logger.warn('quotes.held_visit_unswept', { quoteId, error: err.message });
+    }
+  }
+}
+
 /**
  * The job a quote's visit belongs to, for its customer on the visit's own page (GET /public/booking/:token): what the
  * card says of the visit, and its Cancel job & get refund. Null for anyone else, or when it can't be read.
@@ -1258,7 +1373,20 @@ async function checkDepositPayable(invoice) {
   if (quote.status !== 'sent') throw closedError(quote.status, quote.id, 'customer');
   if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quote.id, 'customer');
   await checkCustomer(quote);
+  await checkVisitFree(quote);
   return quote;
+}
+
+const visitTaken = async (quote) => fail(409, 'VISIT_TAKEN',
+  `That time was just booked by someone else. We've asked ${await invoicePayments.businessNameOf(quote.business_user_id)} for a new one.`, { quoteId: quote.id });
+
+/** Before a deposit's card is asked for: the quote's time is still free. Gone: the team hears, and the refusal is thrown. */
+async function checkVisitFree(quote) {
+  if (!quote.start_at) return;
+  const { visitTimeFree, tellTeamItIsTaken } = require('../scheduling/quoteVisits');
+  if (await visitTimeFree(quote)) return;
+  await tellTeamItIsTaken(quote, { unpaid: true });
+  throw await visitTaken(quote);
 }
 
 /**
@@ -1331,7 +1459,8 @@ async function billPayoutAfter(quoteId) {
 }
 
 /**
- * The last word before a deposit's card hold is taken: its quote is still open, and expired at most a little while ago.
+ * The last word before a deposit's card hold is taken: its quote is still open, and expired at most a little while ago;
+ * and its time is held on the calendar (released if the deposit isn't taken after all: sweepHeldVisits).
  * A refusal is marked `captureRefused`: the rail lets the hold go.
  */
 async function checkDepositCapture(invoice) {
@@ -1341,19 +1470,33 @@ async function checkDepositCapture(invoice) {
     const refusal = closedError(!quote ? 'withdrawn' : quote.status === 'sent' ? 'expired' : quote.status, invoice.quote_id, 'customer');
     throw Object.assign(refusal, { captureRefused: true });
   }
+  if (!quote.start_at) return;
+  const held = await require('../scheduling/quoteVisits').holdQuoteVisit(quote);
+  if (held.reason === 'taken') throw Object.assign(await visitTaken(quote), { captureRefused: true });
+}
+
+/**
+ * Why a deposit whose card hold was let go wasn't taken, for whoever asks after it was refused (the webhook often gets
+ * there before the customer's app): its time is taken. Null otherwise.
+ */
+async function letGoForVisit(invoice) {
+  const quote = await readQuote(invoice.quote_id).catch(() => null);
+  if (quote?.status !== 'sent' || !quote.start_at || await require('../scheduling/quoteVisits').visitTimeFree(quote)) return null;
+  return visitTaken(quote);
 }
 
 /**
  * The answer to a customer whose deposit was called off while they were paying it: what became of the quote, and of their
- * money. "You weren't charged" only when there is no payment, or its hold is let go: nothing can take it after that.
+ * money. `why`: the refusal itself, when its time was taken. "You weren't charged" only when there is no payment, or its hold is let go: nothing can take it after that.
  */
-async function depositCalledOff(invoice) {
+async function depositCalledOff(invoice, why = null) {
   const [quote, business, payment] = await Promise.all([
     readQuote(invoice.quote_id).catch(() => null),
     invoicePayments.businessNameOf(invoice.business_user_id).then((name) => name.replace(/^the business$/, 'The business')),
     invoice.payment_id ? invoicePayments.readPayment(invoice.payment_id) : null,
   ]);
   const free = !payment || payment.payment_status === 'canceled';
+  if (why?.code === 'VISIT_TAKEN' && free) return fail(409, why.code, `You weren't charged. ${why.message}`);
   // Only too late: the payment may still be let go, or have gone through in another's hands.
   if (invoice.status !== 'void' && !free) return fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
   const expired = quote?.status === 'sent' && Date.parse(quote.expires_at) <= Date.now();
@@ -1601,8 +1744,9 @@ async function markDone({ businessId, quoteId, actorId }) {
 }
 
 module.exports = {
+  listMine,
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
-  customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
+  customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
   quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
 };

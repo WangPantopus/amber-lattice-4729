@@ -42,6 +42,28 @@ const planGuests = require('../services/plans/planGuests');
 // no user IDs, no exact addresses, no PII.
 // ============================================================
 
+// ── A purchase made without an account (services/guestCheckout.js) ──────────
+// POST /api/public/guest-receipt { guest_receipt_token }: the paid screen again, and the token that saves it.
+// POST /api/public/guest-claim/preview { claim_token }: what is being saved, before signing in.
+// POST /api/public/guest-claim { claim_token }, signed in: saves it to the account, once.
+// Tokens ride in the body only, so they stay out of URLs and logs.
+const guestCheckout = require('../services/guestCheckout');
+
+const guestAnswer = (label, handler) => async (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Referrer-Policy', 'no-referrer');
+  try {
+    return res.json(await handler(req));
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    console.error(`[public/${label}] failed:`, err.message);
+    return res.status(503).json({ error: 'UNAVAILABLE', message: 'Something went wrong. Please try again.' });
+  }
+};
+router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckout.openReceipt(req.body?.guest_receipt_token)));
+router.post('/guest-claim/preview', guestAnswer('guest-claim/preview', (req) => guestCheckout.claimPreview(req.body?.claim_token)));
+router.post('/guest-claim', require('../middleware/verifyToken'), guestAnswer('guest-claim', (req) => guestCheckout.saveToAccount(req.body?.claim_token, req.user.id)));
+
 // ── GET /api/public/plans/:id[?invite=<token>] ──────────────
 // Nearby Plans share page (web /plans/:id). Area only: no host user id, no
 // point, no viewer; a playdate answers only its kind and city (planPublic.js).

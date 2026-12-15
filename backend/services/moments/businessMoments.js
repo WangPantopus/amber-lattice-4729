@@ -169,6 +169,21 @@ async function resolvePublicStorefrontLocation(businessUserId, businessLocationI
   };
 }
 
+// A mail coupon anyone may be shown: one mailed to a neighborhood, never a note or an offer to the business's own customers.
+const COUPON_COLUMNS = 'id, business_user_id, format, audience_mode, status, starts_at, ends_at, creative_payload';
+const isPublicCoupon = (campaign) => Boolean(campaign && campaign.format === 'coupon' && campaign.audience_mode !== 'own_customers'
+  && campaign.creative_payload?.offer);
+/** True while the coupon can be clipped and used: its mailing is out (a spent budget never ends a coupon) and it hasn't expired. */
+const couponIsLive = (campaign) => isPublicCoupon(campaign)
+  && ['dispatching', 'active', 'paused', 'budget_exhausted'].includes(campaign.status) && Date.parse(campaign.ends_at) > Date.now();
+/** "20% OFF · Winter tune-up": what the coupon takes off, then its headline. */
+function couponLabel(campaign) {
+  const { termsOf } = require('../coupons/offerDeliveries');
+  const { discountLabel } = require('../coupons/couponMath');
+  const creative = campaign.creative_payload;
+  return [creative.offer.pill || discountLabel(termsOf({ creative })), creative.headline].filter(Boolean).map((t) => String(t).slice(0, 120)).join(' · ') || 'Offer';
+}
+
 /**
  * Which action chip types are currently enabled for this business.
  */
@@ -189,7 +204,7 @@ async function getAvailableActionTypes(businessUserId) {
  */
 async function getActionChoices(businessUserId, availableTypes) {
   const hasType = (t) => availableTypes.includes(t);
-  const [plansRes, payLinksRes, catalogRes, bookingsRes] = await Promise.all([
+  const [plansRes, payLinksRes, catalogRes, bookingsRes, couponsRes] = await Promise.all([
     hasType('plan')
       ? supabaseAdmin
         .from('Plan')
@@ -234,6 +249,18 @@ async function getActionChoices(businessUserId, availableTypes) {
         .order('sort_order', { ascending: true })
         .limit(10)
       : Promise.resolve({ data: [] }),
+    hasType('coupon')
+      ? supabaseAdmin
+        .from('AdCampaign')
+        .select(COUPON_COLUMNS)
+        .eq('business_user_id', businessUserId)
+        .eq('format', 'coupon')
+        .neq('audience_mode', 'own_customers')
+        .in('status', ['dispatching', 'active', 'paused', 'budget_exhausted'])
+        .gt('ends_at', new Date().toISOString())
+        .order('created_at', { ascending: false })
+        .limit(10)
+      : Promise.resolve({ data: [] }),
   ]);
 
   const planIds = (plansRes.data || []).map((p) => p.post_id).filter(Boolean);
@@ -266,6 +293,7 @@ async function getActionChoices(businessUserId, availableTypes) {
       default_duration: et.default_duration,
       label: `${et.name} (${et.default_duration} min)`,
     })),
+    coupons: (couponsRes.data || []).filter(couponIsLive).map((c) => ({ id: c.id, label: couponLabel(c), ends_at: c.ends_at })),
   };
 }
 
@@ -440,7 +468,15 @@ async function validateMomentAction(businessUserId, action) {
     }
     const id = String(action.id || '').trim();
     if (!UUID_RE.test(id)) throw fail(400, 'MOMENT_INVALID', 'Choose a valid coupon.');
-    return { type: 'coupon', id };
+    const { data: campaign, error } = await supabaseAdmin
+      .from('AdCampaign')
+      .select(COUPON_COLUMNS)
+      .eq('id', id)
+      .eq('business_user_id', businessUserId)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to verify coupon action: ${error.message}`);
+    if (!couponIsLive(campaign)) throw fail(400, 'ACTION_INVALID', 'That coupon is no longer running.');
+    return { type: 'coupon', id: campaign.id };
   }
 
   throw fail(400, 'MOMENT_INVALID', 'Unsupported Business Moment action type.');
@@ -631,6 +667,7 @@ async function hydrateBusinessMoments(rows) {
   const payLinkIds = [];
   const catalogIds = [];
   const bookingIds = [];
+  const couponIds = [];
 
   for (const r of bizRows) {
     const act = r.post_metadata?.moment?.business?.action;
@@ -639,9 +676,10 @@ async function hydrateBusinessMoments(rows) {
     if (act.type === 'pay_link' && UUID_RE.test(String(act.id || ''))) payLinkIds.push(String(act.id));
     if (act.type === 'catalog_item' && UUID_RE.test(String(act.id || ''))) catalogIds.push(String(act.id));
     if (act.type === 'booking' && UUID_RE.test(String(act.id || ''))) bookingIds.push(String(act.id));
+    if (act.type === 'coupon' && UUID_RE.test(String(act.id || ''))) couponIds.push(String(act.id));
   }
 
-  const [bizUsersRes, plansRes, planPostsRes, payLinksRes, catalogRes, bookingsRes] = await Promise.all([
+  const [bizUsersRes, plansRes, planPostsRes, payLinksRes, catalogRes, bookingsRes, couponsRes] = await Promise.all([
     supabaseAdmin.from('User').select('id, name, username').in('id', businessIds),
     planIds.length
       ? supabaseAdmin.from('Plan').select('post_id, business_user_id, status, place_name').in('post_id', [...new Set(planIds)])
@@ -658,6 +696,9 @@ async function hydrateBusinessMoments(rows) {
     bookingIds.length
       ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, default_duration, is_active, visibility, page:page_id (slug, is_live)').in('id', [...new Set(bookingIds)])
       : Promise.resolve({ data: [] }),
+    couponIds.length
+      ? supabaseAdmin.from('AdCampaign').select(COUPON_COLUMNS).in('id', [...new Set(couponIds)])
+      : Promise.resolve({ data: [] }),
   ]);
 
   const userMap = new Map((bizUsersRes.data || []).map((u) => [String(u.id), u]));
@@ -666,7 +707,10 @@ async function hydrateBusinessMoments(rows) {
   const payLinkMap = new Map((payLinksRes.data || []).map((inv) => [String(inv.id), inv]));
   const catalogMap = new Map((catalogRes.data || []).map((i) => [String(i.id), i]));
   const bookingMap = new Map((bookingsRes.data || []).map((e) => [String(e.id), e]));
+  const couponMap = new Map((couponsRes.data || []).map((c) => [String(c.id), c]));
   const schedulingOn = isLaunchFeatureEnabled('public_scheduling');
+  // A coupon is opened where each person's own offers are; the business's page while the mailbox is off.
+  const offersHref = isLaunchFeatureEnabled('mailbox') ? '/app/mailbox/home' : null;
 
   for (const row of bizRows) {
     const bizMeta = row.post_metadata?.moment?.business || {};
@@ -742,13 +786,16 @@ async function hydrateBusinessMoments(rows) {
             ? `/book/${encodeURIComponent(et.page.slug)}/${encodeURIComponent(et.slug)}` : bizHref,
         };
       } else if (rawAct.type === 'coupon') {
+        const campaign = couponMap.get(String(rawAct.id || ''));
+        const owned = isPublicCoupon(campaign) && String(campaign.business_user_id) === bizId;
+        const active = owned && couponIsLive(campaign);
         hydratedAction = {
           type: 'coupon',
           id: rawAct.id || null,
-          label: 'Offer',
-          cta: 'Ended',
-          status: 'ended',
-          href: null,
+          label: owned ? couponLabel(campaign) : 'Offer',
+          cta: active ? 'See offer' : 'Ended',
+          status: active ? 'active' : 'ended',
+          href: active ? offersHref || bizHref : null,
         };
       }
     }

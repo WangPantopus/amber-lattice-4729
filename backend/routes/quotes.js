@@ -15,10 +15,13 @@
  *     POST /:businessId/quotes/:quoteId/visit       book the job's visit at a time the business picks (quotes.manage)
  *
  *   Either side, mounted at /api/quotes
+ *     GET  /mine?status=&cursor=&limit=             the signed-in customer's quotes from every business
  *     GET  /:quoteId                                the whole quote
+ *     GET  /:quoteId/pdf                            the same on paper
  *     POST /:quoteId/accept { expected_total_cents }  the customer accepts; with a deposit, the invoice to pay
  *     POST /:quoteId/decline { reason? }            the customer says no
  *     POST /:quoteId/cancel                         the customer calls off a job whose visit was unscheduled
+ *     POST /:quoteId/visit-address { address }      the customer says where a visit to them is
  */
 
 const express = require('express');
@@ -187,6 +190,25 @@ businessRouter.post('/:businessId/quotes/:quoteId/visit', verifyToken, contentCr
 
 // ============ EITHER SIDE ============
 
+router.get('/mine', verifyToken, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await quotes.listMine(req.user.id, { status: req.query.status, cursor: req.query.cursor, limit: req.query.limit }));
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't load your quotes");
+  }
+});
+
+router.get('/:quoteId/pdf', verifyToken, async (req, res) => {
+  const receipts = require('../services/receipts/receiptAccess');
+  try {
+    const detail = await quotes.detail(req.params.quoteId, req.user.id);
+    await receipts.send(req, res, await require('../services/receipts/receiptData').documentForQuote(detail));
+  } catch (err) {
+    receipts.sendError(res, err);
+  }
+});
+
 router.get('/:quoteId', verifyToken, async (req, res) => {
   try {
     res.set('Cache-Control', 'private, no-store');
@@ -220,6 +242,18 @@ router.post('/:quoteId/cancel', verifyToken, financialWriteLimiter, async (req, 
     res.json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'customer') });
   } catch (err) {
     await sendError(req, res, err, 'customer', "Couldn't cancel this job");
+  }
+});
+
+// The address is checked by the service, not by Joi, whose refusals are logged with what was typed.
+router.post('/:quoteId/visit-address', verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    const address = typeof req.body?.address === 'string' ? req.body.address : '';
+    await quotes.setVisitAddress({ quoteId: req.params.quoteId, customerId: req.user.id, address });
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await quotes.detail(req.params.quoteId, req.user.id));
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't save your address");
   }
 });
 

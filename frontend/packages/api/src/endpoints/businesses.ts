@@ -483,6 +483,11 @@ export async function createMailingAddress(
   );
 }
 
+/** The mailing address in use, or null; for whoever may change it (locations.manage). */
+export async function getMailingAddress(businessId: string): Promise<{ mailing_address: BusinessMailingAddress | null }> {
+  return get<{ mailing_address: BusinessMailingAddress | null }>(`/api/businesses/${businessId}/mailing-address`);
+}
+
 // ---- Hours ----
 
 export async function setLocationHours(businessId: string, locationId: string, data: {
@@ -604,15 +609,16 @@ export async function getCatalogItems(businessId: string, params?: {
 
 export async function updateCatalogItem(businessId: string, itemId: string, data: Partial<{
   name: string;
-  category_id: string;
+  /** null clears it, as for the other fields that take null. */
+  category_id: string | null;
   description: string;
   kind: string;
   /** null removes the price. */
   price_cents: number | null;
-  price_max_cents: number;
+  price_max_cents: number | null;
   price_unit: string;
   currency: string;
-  duration_minutes: number;
+  duration_minutes: number | null;
   image_file_id: string;
   image_url: string;
   gallery_file_ids: string[];
