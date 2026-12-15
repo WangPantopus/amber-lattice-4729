@@ -135,7 +135,7 @@ class NavigationDrawerProjectionTest {
         assertEquals(listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings"), slugs(context.sections()))
 
         // The owner, with the business file on and Money off: Invoices and Payments.
-        val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, businessFileOn = true)
+        val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, businessFileOn = true, insightsOn = true)
         assertEquals(listOf(null, "Customers", "Manage", "Settings"), context.sections(access = owner).map { it.overline })
         assertEquals(
             listOf(
@@ -149,7 +149,7 @@ class NavigationDrawerProjectionTest {
         )
 
         // Money on: it takes Invoices and Payments in.
-        val withMoney = NavigationDrawerAccess(hasAccess = true, isOwner = true, moneyHubOn = true)
+        val withMoney = NavigationDrawerAccess(hasAccess = true, isOwner = true, moneyHubOn = true, insightsOn = true)
         assertEquals(
             listOf(
                 "overview", "insights", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "booking-setup",

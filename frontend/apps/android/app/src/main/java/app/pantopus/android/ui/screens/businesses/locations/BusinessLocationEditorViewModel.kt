@@ -68,8 +68,11 @@ data class LocationForm(
     val state: String = "",
     val zip: String = "",
     val phone: String = "",
-    /** Null while the saved one is of a kind the owner can't pick here. */
-    val kind: LocationKind? = LocationKind.Storefront,
+    /**
+     * Null until the owner of a new one says: it may be their home, so it is never taken for a storefront. Null too for a
+     * saved one of a kind they can't pick here.
+     */
+    val kind: LocationKind? = null,
     /** A home whose owner chose to show the street anyway. */
     val showExact: Boolean = false,
     val miles: String = "",
@@ -103,11 +106,22 @@ data class LocationEditorUi(
     val hoursDirty: Boolean get() = week != savedWeek
     val hasChanges: Boolean get() = isDirty || hoursDirty
     val canSave: Boolean
-        get() = canEdit && !saving && (isNew || isDirty) && form.street.trim().length >= MIN_STREET && form.city.isNotBlank()
+        get() =
+            canType && (if (isNew) form.kind != null else isDirty) && form.street.trim().length >= MIN_STREET && form.city.isNotBlank()
+
+    /** The fields are open: not while a save is on its way, whose answer fills them in. */
+    val canType: Boolean get() = canEdit && !saving
 
     private companion object {
         const val MIN_STREET = 3
     }
+}
+
+/** What a holiday does to the week: closes it, gives the day hours of its own, or only names it. */
+enum class HolidayKind(val label: String) {
+    Closed("Closed"),
+    OwnHours("Other hours"),
+    UsualHours("Usual hours"),
 }
 
 /** A holiday being added or changed. */
@@ -116,7 +130,7 @@ data class HolidayDraft(
     val from: LocalDate? = null,
     val to: LocalDate? = null,
     val label: String = "",
-    val closed: Boolean = true,
+    val kind: HolidayKind = HolidayKind.Closed,
     val shift: LocationShift = LocationShift(DEFAULT_OPEN, DEFAULT_CLOSE),
     val saving: Boolean = false,
     val error: String? = null,
@@ -435,8 +449,11 @@ class BusinessLocationEditorViewModel
             val open = LocationWeek.minutes(row.openTime)
             val close = LocationWeek.minutes(row.closeTime)
             _holiday.value =
-                HolidayDraft(id = row.id, from = date, label = row.label.orEmpty(), closed = row.isClosed == true)
-                    .let { if (open != null && close != null) it.copy(shift = LocationShift(open, close)) else it }
+                when {
+                    row.isClosed == true -> HolidayDraft(kind = HolidayKind.Closed)
+                    open != null && close != null -> HolidayDraft(kind = HolidayKind.OwnHours, shift = LocationShift(open, close))
+                    else -> HolidayDraft(kind = HolidayKind.UsualHours)
+                }.copy(id = row.id, from = date, label = row.label.orEmpty())
         }
 
         fun editHoliday(change: (HolidayDraft) -> HolidayDraft) = _holiday.update { it?.let(change)?.copy(error = null) }
@@ -456,9 +473,9 @@ class BusinessLocationEditorViewModel
                     BusinessSpecialHoursDto(
                         date = from.toString(),
                         label = draft.label.trim().ifEmpty { null },
-                        isClosed = draft.closed,
-                        openTime = LocationWeek.api(draft.shift.open).takeUnless { draft.closed },
-                        closeTime = LocationWeek.api(draft.shift.close).takeUnless { draft.closed },
+                        isClosed = draft.kind == HolidayKind.Closed,
+                        openTime = LocationWeek.api(draft.shift.open).takeIf { draft.kind == HolidayKind.OwnHours },
+                        closeTime = LocationWeek.api(draft.shift.close).takeIf { draft.kind == HolidayKind.OwnHours },
                     )
                 val until = draft.to?.takeIf { it.isAfter(from) }?.toString()
                 when (val result = businesses.saveSpecialHours(businessId, id, draft.id, day, until)) {

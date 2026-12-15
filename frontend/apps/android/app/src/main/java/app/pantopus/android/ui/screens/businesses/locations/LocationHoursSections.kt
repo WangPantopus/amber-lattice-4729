@@ -334,12 +334,12 @@ internal fun HolidayHoursSheet(
                 fieldTestTag = "holidaySheet.label",
             )
             MoneySegmented(
-                options = listOf("Closed", "Open other hours"),
-                selectedIndex = if (draft.closed) 0 else 1,
-                onSelect = { index -> viewModel.editHoliday { it.copy(closed = index == 0) } },
+                options = HolidayKind.entries.map { it.label },
+                selectedIndex = draft.kind.ordinal,
+                onSelect = { index -> viewModel.editHoliday { it.copy(kind = HolidayKind.entries[index]) } },
                 testTagPrefix = "holidaySheet.kind",
             )
-            if (!draft.closed) {
+            if (draft.kind == HolidayKind.OwnHours) {
                 ShiftRow(
                     shift = draft.shift,
                     name = "This day",

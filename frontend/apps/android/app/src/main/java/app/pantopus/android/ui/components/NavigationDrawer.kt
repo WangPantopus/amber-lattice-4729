@@ -217,6 +217,7 @@ enum class NavigationDrawerDestination {
             BusinessMoney -> known.business("finance.view") && known.moneyHubOn
             BusinessInvoices -> known.business("finance.view") && !known.moneyHubOn
             BusinessPayments -> known.hasAccess && known.isOwner && !known.moneyHubOn
+            BusinessInsights, BusinessCustomers -> known.insightsOn && known.business("insights.view")
             BusinessMailOffers, BusinessScanCoupon -> known.mailOffersOn && mailPermissions(this).any(known::business)
             // Personal rows, the overviews, Home Settings (it offers each member what they may change), and the
             // business rows every member may open.
@@ -233,6 +234,8 @@ private val pillarRowsNeedingAccess: Set<NavigationDrawerDestination> =
         NavigationDrawerDestination.BusinessMoney,
         NavigationDrawerDestination.BusinessInvoices,
         NavigationDrawerDestination.BusinessPayments,
+        NavigationDrawerDestination.BusinessInsights,
+        NavigationDrawerDestination.BusinessCustomers,
         NavigationDrawerDestination.BusinessMailOffers,
         NavigationDrawerDestination.BusinessScanCoupon,
     )
@@ -269,8 +272,6 @@ private val businessPermissions: Map<NavigationDrawerDestination, List<String>> 
         NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),
         NavigationDrawerDestination.BusinessSettings to listOf("profile.edit"),
         NavigationDrawerDestination.BusinessBookingSetup to listOf("bookings.manage"),
-        NavigationDrawerDestination.BusinessInsights to listOf("insights.view"),
-        NavigationDrawerDestination.BusinessCustomers to listOf("insights.view"),
         NavigationDrawerDestination.BusinessReviews to listOf("reviews.view", "reviews.respond"),
         NavigationDrawerDestination.BusinessActivity to listOf("team.manage"),
     )
