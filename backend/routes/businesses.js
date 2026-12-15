@@ -2436,6 +2436,35 @@ router.post('/:businessId/mailing-address', verifyToken, validate(createMailingA
 });
 
 
+/** GET /:businessId/mailing-address — the one in use, for whoever may change it; null when none is saved. */
+router.get('/:businessId/mailing-address', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { businessId } = req.params;
+    const access = await checkBusinessPermission(businessId, req.user.id, 'locations.manage');
+    if (!access.hasAccess) {
+      return res.status(403).json({ error: 'No permission to manage locations' });
+    }
+    const { data, error } = await supabaseAdmin
+      .from('BusinessMailingAddress')
+      .select('*')
+      .eq('business_user_id', businessId)
+      .eq('is_primary', true)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      logger.error('Error reading mailing address', { error: error.message });
+      return res.status(500).json({ error: 'Failed to load mailing address' });
+    }
+    res.json({ mailing_address: data || null });
+  } catch (err) {
+    logger.error('Read mailing address error', { error: err.message });
+    res.status(500).json({ error: 'Failed to load mailing address' });
+  }
+});
+
+
 // ================================================================
 //  HOURS
 // ================================================================
