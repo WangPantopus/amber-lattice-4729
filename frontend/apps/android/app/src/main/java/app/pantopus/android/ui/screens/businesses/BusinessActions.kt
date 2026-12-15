@@ -40,6 +40,8 @@ data class BusinessActionRoutes(
     val openBusiness: (businessId: String) -> Unit = {},
     val openPlan: (planId: String) -> Unit = {},
     val openChat: (BusinessChat) -> Unit = {},
+    /** Opens a payment page's address in the app; false when the host can't, and the browser does. */
+    val openPayment: (url: String) -> Boolean = { false },
 )
 
 /** The chat with a business that its "Message" chip opened. */
@@ -109,7 +111,10 @@ fun rememberBusinessActionOpener(
             when {
                 link.type == "message" || link.type == "message_quote" -> viewModel.message(link)
                 planId != null -> to.openPlan(planId)
-                payPath != null -> runCatching { web.openUri(InviteLinks.publicPageUrl(payPath)) }
+                payPath != null -> {
+                    val url = InviteLinks.publicPageUrl(payPath)
+                    if (!to.openPayment(url)) runCatching { web.openUri(url) }
+                }
                 else -> to.openBusiness(link.businessId)
             }
         }

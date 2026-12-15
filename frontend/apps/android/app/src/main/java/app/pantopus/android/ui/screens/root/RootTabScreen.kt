@@ -430,6 +430,8 @@ import app.pantopus.android.ui.screens.nearby.VerifiedHomesNearbyScreen
 import app.pantopus.android.ui.screens.nearby.pulseQuietStateCard
 import app.pantopus.android.ui.screens.notifications.NotificationsScreen
 import app.pantopus.android.ui.screens.offers.OffersScreen
+import app.pantopus.android.ui.screens.pay.PayCheckoutScreen
+import app.pantopus.android.ui.screens.pay.PayRoutes
 import app.pantopus.android.ui.screens.persona_dm.FanInboxScreen
 import app.pantopus.android.ui.screens.persona_dm.PersonaDmThreadScreen
 import app.pantopus.android.ui.screens.place.HomeLanding
@@ -2505,6 +2507,12 @@ private fun NavHostController.leaveFor(
     leaving: Int,
 ) = navigate(route) { popUpTo(leaving) { inclusive = true } }
 
+/** Opens a payment page's address in the app's own payment screen; false for any other address. */
+private fun NavHostController.openPayment(url: String): Boolean {
+    navigate(PayRoutes.forUrl(url) ?: return false)
+    return true
+}
+
 /** Opens the customer's chat with the business they booked; [leaving] is the booking page it was booked on, which is done with. */
 private fun NavHostController.openBookedBusinessChat(
     business: BookedBusiness,
@@ -2747,6 +2755,14 @@ private fun schedulingOwnerNavArgs() =
         optionalStringNavArg(SchedulingRoutes.ARG_OWNER_ID),
     )
 
+/** What is paid ([subject], the counter's username or the link's token), and a mail offer's coupon for it. */
+private fun payNavArgs(subject: String) =
+    listOf(
+        navArgument(subject) { type = NavType.StringType },
+        optionalStringNavArg(PayRoutes.ARG_COUPON),
+        optionalStringNavArg(PayRoutes.ARG_OFFER),
+    )
+
 /** The optional `homeId` query arg carried by the F8/F9–F14 home scheduling routes. */
 private fun schedulingHomeNavArg() = optionalStringNavArg(SchedulingRoutes.ARG_HOME_ID)
 
@@ -2802,6 +2818,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 openChat = { chat ->
                     navController.navigate(ChildRoutes.chatConversationRoom(chat.roomId, chat.name, chat.initials, verified = true))
                 },
+                openPayment = { url -> navController.openPayment(url) },
             )
         }
     ClosesKeyboardOnNavigation(navController)
@@ -3563,7 +3580,28 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     "invoices" -> navController.navigate(ChildRoutes.businessInvoicesOwner(pending.businessId))
                     "legal" -> navController.navigate(ChildRoutes.businessLegal(pending.businessId))
                     "file" -> navController.navigate(ChildRoutes.businessFile(pending.businessId))
+                    else -> businessSectionRoute(pending.businessId, pending.section)?.let { navController.navigate(it) }
                 }
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.PayCounter -> {
+                navController.navigate(PayRoutes.counter(pending.username, pending.coupon, pending.offer))
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.PayLink -> {
+                navController.navigate(PayRoutes.link(pending.token, pending.coupon, pending.offer))
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.BookPage -> {
+                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service))
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.BookOneOff -> {
+                navController.navigate(SchedulingRoutes.publicBookingOneOff(pending.token))
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.ManageBooking -> {
+                navController.navigate(SchedulingRoutes.manageBooking(pending.token))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessConversation -> {
@@ -4249,6 +4287,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
                                 onOpenVaultMail = { mailId -> navController.navigate(ChildRoutes.mailboxItemDetail(mailId)) },
                                 onOpenBooking = { page, service -> navController.navigate(SchedulingRoutes.publicBooking(page, service)) },
+                                onOpenPayment = { url -> navController.openPayment(url) },
                             ),
                     )
                 }
@@ -6515,7 +6554,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
-                        onPay = { username -> runCatching { uriHandler.openUri(InviteLinks.counterUrl(username)) } },
+                        onPay = { username -> navController.navigate(PayRoutes.counter(username)) },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
                         onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
@@ -6559,7 +6598,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
-                        onPay = { username -> runCatching { uriHandler.openUri(InviteLinks.counterUrl(username)) } },
+                        onPay = { username -> navController.navigate(PayRoutes.counter(username)) },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
                         onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
@@ -8657,6 +8696,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         section = OwnerSection.of(entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_SECTION_KEY)),
                     )
                 }
+                composable(route = PayRoutes.COUNTER, arguments = payNavArgs(PayRoutes.ARG_USERNAME)) {
+                    PayCheckoutScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenChat = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
+                    )
+                }
+                composable(route = PayRoutes.LINK, arguments = payNavArgs(PayRoutes.ARG_TOKEN)) {
+                    PayCheckoutScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenChat = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
+                    )
+                }
                 composable(
                     route = ChildRoutes.BUSINESS_ACTIVITY,
                     arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
@@ -8666,7 +8717,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // Wave E: a business's mail campaigns (nothing leads here while `business_mail_campaigns` is off).
                 composable(route = MailOffersRoutes.BUSINESS_MAIL_OFFERS, arguments = MailOffersRoutes.businessMailOffersArguments) {
                     val businessId = it.arguments?.getString(MailOffersRoutes.BUSINESS_ID_KEY).orEmpty()
-                    val businessName = it.arguments?.getString(MailOffersRoutes.BUSINESS_NAME_KEY).orEmpty()
+                    // A link names no business: its tickets then say whose they are without it.
+                    val businessName = it.arguments?.getString(MailOffersRoutes.BUSINESS_NAME_KEY).orEmpty().ifBlank { "Your business" }
                     BusinessAccessGate(
                         title = "Mail & Offers",
                         refusal = "You don't have permission to see this business's mail campaigns.",
@@ -9712,6 +9764,28 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         is DeepLinkRouter.Destination.Unboxing -> "Package unboxing"
         DeepLinkRouter.Destination.ViewAs -> "View as"
         else -> "Beacons"
+    }
+
+/** The screen a business link's section opens over its owner view; null when the owner view itself shows it. */
+private fun businessSectionRoute(
+    businessId: String,
+    section: String?,
+): String? =
+    when (section) {
+        "insights" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
+        "reviews" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
+        "customers" -> ChildRoutes.businessCustomers(businessId)
+        "mail-offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
+        "money" -> ChildRoutes.businessMoney(businessId)
+        "statement" -> ChildRoutes.businessStatement(businessId)
+        "catalog" -> ChildRoutes.businessCatalog(businessId)
+        "team" -> ChildRoutes.businessTeam(businessId)
+        "locations" -> ChildRoutes.businessLocations(businessId)
+        "inbox" -> ChildRoutes.businessInbox(businessId)
+        "pages" -> ChildRoutes.businessPages(businessId)
+        "activity" -> ChildRoutes.businessActivity(businessId)
+        "bookings" -> SchedulingRoutes.businessBookings(businessId).takeIf { LaunchFeatures.publicScheduling }
+        else -> null
     }
 
 /** The owner dashboard of [businessId] and where everything on it goes, opened whole or on one [section]. */

@@ -152,6 +152,7 @@ import app.pantopus.android.data.api.services.ProfileInsightsApi
 import app.pantopus.android.data.api.services.ProfilePageApi
 import app.pantopus.android.data.api.services.PulseApi
 import app.pantopus.android.data.api.services.RealRentApi
+import app.pantopus.android.data.api.services.ReceiptsApi
 import app.pantopus.android.data.api.services.RecordWatchApi
 import app.pantopus.android.data.api.services.RelationshipsApi
 import app.pantopus.android.data.api.services.ResidencyClaimsApi
@@ -569,6 +570,10 @@ object NetworkModule {
     /** Paying a business by link or at its counter. */
     @Provides @Singleton
     fun providePayLinksApi(retrofit: Retrofit): PayLinksApi = retrofit.create(PayLinksApi::class.java)
+
+    /** Receipts, invoices and quotes as PDFs. */
+    @Provides @Singleton
+    fun provideReceiptsApi(retrofit: Retrofit): ReceiptsApi = retrofit.create(ReceiptsApi::class.java)
 
     /** Wave E: a business's mail campaigns and coupon scanner, and a resident's Local Offers. */
     @Provides @Singleton
