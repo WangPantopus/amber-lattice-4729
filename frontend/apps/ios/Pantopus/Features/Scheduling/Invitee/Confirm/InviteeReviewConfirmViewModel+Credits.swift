@@ -31,10 +31,9 @@ extension InviteeReviewConfirmViewModel {
         else { return }
         let owner = page?.ownerId
         let usable = answer.credits.filter { credit in
-            guard (credit.remainingSessions ?? 0) > 0, let package = credit.bookingPackage else { return false }
-            if let end = credit.expiresAt.flatMap(MomentTime.parse), end <= Date() { return false }
+            guard credit.usable == true, let package = credit.bookingPackage else { return false }
             if let only = package.eventTypeId { return only == event.id }
-            return owner != nil && package.ownerId == owner
+            return (owner != nil && package.ownerId == owner) || credit.pageSlug == slug
         }
         // One made for this very service first, then the one nearest its end.
         credit = usable.min { one, other in
