@@ -324,9 +324,8 @@ struct MailLocalOffersNavigation: ViewModifier {
                 LocalOfferDetailView(
                     deliveryId: open.deliveryId,
                     homeId: open.homeId,
-                    onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } },
-                    onOrdering: { viewModel.isOrderingWithOffer = $0 }
-                )
+                    onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
+                ) { viewModel.isOrderingWithOffer = $0 }
                 // Beside the Mailbox one offer can take another's place: each reads its own.
                 .id(open.id)
             }
