@@ -144,20 +144,29 @@ export default function ConfirmFlow({
     if (eventType.requires_approval) { setCouponPreviewPending(false); setCouponNote("This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."); return; }
     let cancelled = false;
     setCouponPreviewPending(true);
-    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents })
+    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug })
       .then((answer) => { if (!cancelled) { setCouponOff(answer); setCouponNote(null); setCouponPreviewPending(false); } })
       .catch((err) => { if (!cancelled) { setCouponOff(null); setCouponNote(`Your coupon wasn't taken off: ${decodeError(err).message}`); setCouponPreviewPending(false); } });
     return () => { cancelled = true; };
-  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents]);
+  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, slug, eventTypeSlug]);
   const waitingForCoupon = Boolean(couponDelivery && (signedIn === null || (needsCouponPreview && (couponPreviewPending || (!couponOff && !couponNote)))));
   // The service at its price less the coupon, as the server will book it (a deposit stays a deposit while both
   // parts can still be put on a card).
   const priced = useMemo(() => {
     if (!couponOff) return eventType;
     const net = couponOff.net_cents;
+    // The server says what this booking charges and gives back with the coupon on it: the refund line names what is
+    // paid now and what a late cancel returns, and both change with the price.
+    const told = couponOff.booking;
+    if (told) {
+      return {
+        ...eventType, price_cents: net, pay_now_cents: told.pay_now_cents ?? net, pay_now_text: told.pay_now_text ?? undefined,
+        balance_cents: told.balance_cents ?? 0, balance_text: told.balance_text ?? undefined, refund_text: told.refund_text,
+      };
+    }
+    // A server that doesn't say: worked out here, and the refund line with the price in it reads the price less the coupon.
     const deposit = eventType.deposit_cents ?? 0;
     const now = deposit >= MIN_CARD_CENTS && net - deposit >= MIN_CARD_CENTS ? deposit : net;
-    // The refund line names the price: it reads the price less the coupon, as the booking will.
     const list = formatCents(eventType.price_cents, eventType.currency);
     const refund_text = eventType.refund_text ? eventType.refund_text.split(list).join(formatCents(net, eventType.currency)) : eventType.refund_text;
     return { ...eventType, price_cents: net, pay_now_cents: now, pay_now_text: undefined, balance_cents: net - now, balance_text: undefined, refund_text };
