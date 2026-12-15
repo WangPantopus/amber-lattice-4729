@@ -6483,6 +6483,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
+                        onPay = { username -> runCatching { uriHandler.openUri(InviteLinks.counterUrl(username)) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
                         onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
@@ -6498,6 +6499,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     EditBusinessPageScreen(
                         onBack = { navController.popBackStack() },
                         onPreview = { navController.navigate(ChildRoutes.businessProfile(businessId)) },
+                        onOpenPayments = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
                         onBusinessClosed = {
                             if (!navController.popBackStack(ChildRoutes.MY_BUSINESSES, false)) {
                                 if (!navController.popBackStack(ChildRoutes.businessOwner(businessId), true)) {
@@ -6525,6 +6527,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
+                        onPay = { username -> runCatching { uriHandler.openUri(InviteLinks.counterUrl(username)) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
                         onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
@@ -8834,7 +8837,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 if (fix == "payouts") {
                                     ChildRoutes.businessPaymentsOwner(businessId)
                                 } else {
-                                    ChildRoutes.businessLocations(businessId)
+                                    // Where the hours and the address are edited.
+                                    ChildRoutes.editBusinessPage(businessId)
                                 },
                             )
                         },

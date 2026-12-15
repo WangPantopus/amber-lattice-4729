@@ -120,6 +120,10 @@ data class GigReviewDto(
     @Json(name = "received_as") val receivedAs: String? = null,
     val reviewer: GigReviewReviewerDto? = null,
     val gig: GigReviewGigDto? = null,
+    /** A reviewed business's published reply. */
+    @Json(name = "owner_response") val ownerResponse: String? = null,
+    /** They paid the business through Pantopus before writing. */
+    @Json(name = "paid_customer") val paidCustomer: Boolean? = null,
 )
 
 /** Per-role tallies emitted alongside the review page. */
@@ -141,4 +145,6 @@ data class GigReviewsResponse(
     @Json(name = "paid_customer_count") val paidCustomerCount: Int? = null,
     /** Of all the reviews, how many gave each number of stars: `{"1":0,…,"5":19}` (Wave C). */
     val distribution: Map<String, Int>? = null,
+    /** There is a page after this one. */
+    @Json(name = "has_more") val hasMore: Boolean = false,
 )

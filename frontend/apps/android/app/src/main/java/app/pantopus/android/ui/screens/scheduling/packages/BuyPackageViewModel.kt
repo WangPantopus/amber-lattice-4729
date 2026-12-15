@@ -76,7 +76,7 @@ sealed interface BuyPackageUiState {
  * `POST /packages/:id/buy` creates the credit and returns a Stripe
  * `clientSecret` when priced (>0). We present the shared Stripe PaymentSheet
  * (card + SCA + declined) and never mark paid client-side. Behind
- * [SchedulingFeatureFlags] + Stripe TEST mode. Mirrors iOS `BuyPackageViewModel`
+ * [SchedulingFeatureFlags]. Mirrors iOS `BuyPackageViewModel`
  * / `buypackage-frames.jsx` (logged-in / declined / already-owns-credits upsell).
  *
  * Data note: there is no public "get package by id" endpoint (`GET /packages`

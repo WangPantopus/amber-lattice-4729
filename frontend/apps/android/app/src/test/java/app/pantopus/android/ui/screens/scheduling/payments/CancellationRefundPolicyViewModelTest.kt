@@ -42,7 +42,7 @@ class CancellationRefundPolicyViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun flags(enabled: Boolean) = SchedulingFeatureFlags().apply { environment = if (enabled) "development" else "production" }
+    private fun flags(enabled: Boolean) = SchedulingFeatureFlags().apply { paidForTesting = enabled }
 
     private fun vm(
         enabled: Boolean = true,

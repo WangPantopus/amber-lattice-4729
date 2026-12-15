@@ -54,6 +54,7 @@ class BusinessProfileViewModelTest {
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { profiles.publicProfileCopy(any()) } returns Stored()
+        coEvery { businesses.followStatus(any()) } returns null
     }
 
     @After fun tearDown() {
@@ -254,18 +255,6 @@ class BusinessProfileViewModelTest {
         }
 
     @Test
-    fun save_callsFollowEndpointAndEmitsToast() =
-        runTest {
-            coEvery { businesses.followBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = true))
-
-            val vm = makeVm()
-            vm.save()
-
-            assertEquals(BusinessProfileSaveState.Saved, vm.saveState.value)
-            assertEquals("Saved", vm.toastMessage.value)
-        }
-
-    @Test
     fun load_newlyClaimedProjectsNewStatAndCallDock() =
         runTest {
             val newDetail =
@@ -359,18 +348,22 @@ class BusinessProfileViewModelTest {
     }
 
     @Test
-    fun save_movesIdleToSavedAndEmitsToast() =
+    fun toggleFollow_followsThenStopsFollowing() =
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(sampleDetail())
             coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns NetworkResult.Success(samplePublic())
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
+            coEvery { businesses.followStatus("biz-1") } returns BusinessFollowResponse(following = false, followerCount = 3)
             coEvery { businesses.followBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = true))
+            coEvery { businesses.unfollowBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = false))
 
             val vm = makeVm()
             vm.load()
-            vm.save()
+            vm.toggleFollow()
+            assertEquals(true, vm.actions.value.following)
+            assertEquals("Following Elm Park Coffee", vm.toastMessage.value)
 
-            assertEquals(BusinessProfileSaveState.Saved, vm.saveState.value)
-            assertEquals("Saved", vm.toastMessage.value)
+            vm.toggleFollow()
+            assertEquals(false, vm.actions.value.following)
         }
 }

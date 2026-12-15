@@ -32,8 +32,8 @@ import javax.inject.Inject
  * `{ applicable, connected, charges_enabled, payouts_enabled }` — enough for the
  * hero + three readiness pills. Account/tax detail lives in Stripe, so those rows
  * open the Express dashboard rather than fabricating values. Homes are
- * `applicable:false`. Behind [SchedulingFeatureFlags.paidSchedulingEnabled]
- * (Stripe TEST mode). Owner is the Business pillar. Mirrors the iOS
+ * `applicable:false`. Behind [SchedulingFeatureFlags.paidSchedulingEnabled].
+ * Owner is the Business pillar. Mirrors the iOS
  * `PaymentsSetupViewModel`.
  */
 @HiltViewModel

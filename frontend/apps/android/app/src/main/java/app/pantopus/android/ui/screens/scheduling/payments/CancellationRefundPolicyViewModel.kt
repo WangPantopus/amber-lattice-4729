@@ -33,7 +33,7 @@ import javax.inject.Inject
  *    `cancellation_window_min` / `reschedule_cutoff_min` / `refund_policy` /
  *    `no_show_fee_cents` / `deposit_refundable`.
  *
- * Behind [SchedulingFeatureFlags.paidSchedulingEnabled] (Stripe TEST mode);
+ * Behind [SchedulingFeatureFlags.paidSchedulingEnabled];
  * owner is the Business pillar. Mirrors the iOS `CancellationPolicyEditorViewModel`.
  */
 @HiltViewModel

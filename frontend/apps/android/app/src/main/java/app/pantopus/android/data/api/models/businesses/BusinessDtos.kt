@@ -164,6 +164,8 @@ data class BusinessLocationDto(
     /** The team's own rows carry the type and exact-location switch instead. */
     @Json(name = "location_type") val locationType: String? = null,
     @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    /** Public pages only: open at this moment, its holiday hours counted; null when that isn't known. */
+    @Json(name = "is_open_now") val isOpenNow: Boolean? = null,
 ) {
     /**
      * A home-based business's location that the public sees only approximately (the API's rule:
@@ -297,6 +299,20 @@ data class BusinessHoursDto(
     val notes: String? = null,
 )
 
+/** One day whose hours differ from the week's: a holiday closure, or hours of its own (`BusinessSpecialHours`). */
+@JsonClass(generateAdapter = true)
+data class BusinessSpecialHoursDto(
+    val id: String? = null,
+    @Json(name = "location_id") val locationId: String? = null,
+    /** `YYYY-MM-DD`, the business's own calendar day. */
+    val date: String,
+    val label: String? = null,
+    @Json(name = "open_time") val openTime: String? = null,
+    @Json(name = "close_time") val closeTime: String? = null,
+    @Json(name = "is_closed") val isClosed: Boolean? = null,
+    val notes: String? = null,
+)
+
 /**
  * `BusinessCatalogItem` row. Used by the Services tab. Donation /
  * product items pass through too — the renderer just shows the kind
@@ -364,6 +380,9 @@ data class BusinessPublicResponse(
     @Json(name = "booking") val booking: BusinessBookingPageDto? = null,
     /** Its newest live Business Moments the reader may see, at most two (CONTRACT 11). */
     @Json(name = "active_moments") val activeMoments: List<BusinessLiveMomentDto> = emptyList(),
+    /** Its holiday hours over the next 30 days; none from an older server. */
+    @Json(name = "special_hours") val specialHours: List<BusinessSpecialHoursDto> = emptyList(),
+    val locations: List<BusinessLocationDto> = emptyList(),
 )
 
 // ---------------------------------------------------------------------------
@@ -530,6 +549,8 @@ data class BusinessReviewRespondRequest(
 @JsonClass(generateAdapter = true)
 data class BusinessFollowResponse(
     val following: Boolean = true,
+    /** Only `GET …/follow/status` counts them. */
+    @Json(name = "follower_count") val followerCount: Int? = null,
 )
 
 /**
