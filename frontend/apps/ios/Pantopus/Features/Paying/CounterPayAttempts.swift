@@ -7,7 +7,8 @@
 //  the same counter again first asks the server about that payment: a paid one shows its receipt, and one that never
 //  went through goes on under the same request id, which the server answers with the same payment, never a second.
 //
-//  Nothing secret is kept: an id of the app's own, the invoice's id and the amounts.
+//  What is kept: an id of the app's own, the invoice's id, the amounts and the payer's own note. It outlives signing out,
+//  under the account's id, so the same person signing in again still can't be charged twice.
 //
 
 import Foundation
