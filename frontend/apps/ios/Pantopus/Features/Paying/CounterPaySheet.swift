@@ -30,10 +30,6 @@ struct CounterPaySheet: View {
         self.onProblem = onProblem
     }
 
-    private func close() {
-        if let onClose { onClose() } else { dismiss() }
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -78,7 +74,7 @@ struct CounterPaySheet: View {
     /// next time this counter opens.
     private func close() {
         viewModel.closed()
-        dismiss()
+        if let onClose { onClose() } else { dismiss() }
     }
 
     private var isPaid: Bool {

@@ -13,7 +13,7 @@ import UIKit
 @MainActor
 enum CheckoutLinks {
     /// Opens `url` in the app when it is one of our own checkout links. False for any other address, which is then the
-    /// caller's to open. `onClosed` runs once the person is back on the screen below, which then stays in place under it.
+    /// caller's to open. `onClosed` runs once the person is back on the screen below, which stays in place under it.
     @discardableResult
     static func open(_ url: URL, onClosed: (@MainActor () -> Void)? = nil) -> Bool {
         guard isOurs(url) else { return false }
@@ -36,19 +36,22 @@ enum CheckoutLinks {
     }
 
     static func present(_ destination: DeepLinkRouter.Destination, onClosed: (@MainActor () -> Void)? = nil) {
-        guard let host = AppWindow.topViewController else {
-            onClosed?()
-            return
-        }
-        let close: @MainActor () -> Void = { [weak host] in
-            host?.dismiss(animated: true)
+        let shown = Shown()
+        let close: @MainActor () -> Void = {
+            if let controller = shown.controller { CheckoutWindow.shared.close(controller) }
             onClosed?()
         }
         guard let screen = screen(for: destination, onClose: close) else { return }
-        let controller = UIHostingController(rootView: screen)
         // A payment is never swiped away half done; each of these has its own Close.
-        controller.modalPresentationStyle = onClosed == nil ? .fullScreen : .overFullScreen
-        host.present(controller, animated: true)
+        let controller = UIHostingController(rootView: screen)
+        shown.controller = controller
+        if !CheckoutWindow.shared.show(controller) { onClosed?() }
+    }
+
+    /// The screen a Close belongs to.
+    @MainActor
+    private final class Shown {
+        weak var controller: UIViewController?
     }
 
     /// The same page on the web, for a link into a feature this build doesn't have. From inside the app the system opens
