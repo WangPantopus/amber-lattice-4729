@@ -68,7 +68,7 @@ enum NavigationDrawerDestination: Hashable {
     case homePolls
     case homeSettings
 
-    // Business (the active business id is read from `NavigationDrawerContext`)
+    /// Business (the active business id is read from `NavigationDrawerContext`)
     case businessOverview
     /// Business Insights, while the server answers in the Wave F shape.
     case businessInsights
