@@ -190,6 +190,14 @@ async function settleInvoiceAfterRefund(payment) {
     require('./quotes/quoteCards').wakeCard(voided[0].quote_id);
   }
 }
+// A mail coupon the payment was made with (an invoice, a pay-link, the counter, a booking) comes back with all of the
+// money, while it is still good (coupons/offerRedemptions giveBackFor). Run wherever a refund is recorded, the webhook
+// included; it changes a coupon once and never fails the refund.
+async function giveCouponBack(payment) {
+  if (payment?.payment_status !== 'refunded_full' || !payment.metadata?.offer_redemption_id) return;
+  // eslint-disable-next-line global-require
+  await require('./coupons/offerRedemptions').giveBackFor(payment);
+}
 // The crew learns of a refund (the payer's own, or one Pantopus made) from its owner's notices, as it learned of the
 // payment: otherwise the invoice just turns void, after "will reach your wallet after a short review". The payer of a
 // named invoice goes by their Local Profile, as in the invoice list (the business chose them by that name). Someone
@@ -251,6 +259,7 @@ async function reconcile(paymentId) {
     p_expected: snapshot(payment), p_receipts: receipts });
   payment = result.payment;
   await settleInvoiceAfterRefund(payment);
+  await giveCouponBack(payment);
   return { payment, receipts };
 }
 function legacyRequestId(paymentId, amount, reason, actorId, actorMode) {
@@ -337,6 +346,7 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       const receipt = verifiedReceipt(payment, refund, [request]);
       const recorded = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id, p_expected: snapshot(payment), p_receipts: [receipt] });
       await settleInvoiceAfterRefund(recorded.payment);
+      await giveCouponBack(recorded.payment);
     }
     return response(paymentId, request.id);
   } catch (error) {

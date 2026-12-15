@@ -167,7 +167,18 @@ const ENTITY_TYPE_LABELS = {
   franchise_location: 'Franchise Location',
 };
 
+/** Map from user-facing intent to business_location_type DB enum. */
+const INTENT_TO_TYPE = {
+  CUSTOMER_FACING: 'storefront',
+  OFFICE_NOT_PUBLIC: 'office',
+  WAREHOUSE: 'warehouse',
+  HOME_BASED_PRIVATE: 'home_based_private',
+  SERVICE_AREA_ONLY: 'service_area_only',
+  MAILING_ONLY: 'mailing_only',
+};
+
 module.exports = {
+  INTENT_TO_TYPE,
   RESERVED_USERNAMES,
   ENTITY_TYPES,
   ENTITY_TYPE_CONFIG,
