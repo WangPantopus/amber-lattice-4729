@@ -141,7 +141,7 @@ function serverReadHeaders(): Record<string, string> {
   };
 }
 
-async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
+export async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
   try {
     const res = await fetch(`${API}${path}`, { next: { revalidate }, headers: serverReadHeaders() });
     if (!res.ok) return { data: null, status: res.status };
