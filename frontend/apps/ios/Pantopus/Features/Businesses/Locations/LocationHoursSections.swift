@@ -66,7 +66,7 @@ struct LocationHoursSection: View {
     private func row(_ day: DayHours) -> some View {
         WeekdayHoursRow(
             day: day,
-            disabled: !viewModel.canEditHours || viewModel.isSavingHours,
+            disabled: !viewModel.canEditHours,
             offLabel: "Closed",
             allowsPastMidnight: true,
             maxRanges: BusinessHoursWeek.maxRanges,
@@ -76,6 +76,8 @@ struct LocationHoursSection: View {
             onEditRange: { editing = EditingRange(weekday: day.weekday, range: $0) },
             onRemoveRange: { viewModel.week.removeRange($0, weekday: day.weekday) }
         )
+        // A read-only row is shorter: while the week is saved, the rows keep their shape so the page stays put.
+        .disabled(viewModel.isSavingHours)
     }
 }
 
