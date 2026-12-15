@@ -85,7 +85,6 @@ final class BusinessLocationEditorViewModel {
 
     private let businessId: String
     private let api: APIClient
-    private var savedArea: BusinessServiceAreaDTO?
     /// Told after anything was saved, so the list behind reads again.
     private let onChanged: @MainActor () -> Void
 
@@ -165,7 +164,6 @@ final class BusinessLocationEditorViewModel {
 
     private func show(_ location: BusinessLocationDTO) {
         locationId = location.id
-        savedArea = location.serviceArea
         saved = Form(
             label: location.label ?? "",
             street: location.address ?? "",
@@ -247,11 +245,7 @@ final class BusinessLocationEditorViewModel {
             body.showExactLocation = form.showsStreet
         }
         if isNew ? !form.miles.isEmpty : form.miles != saved.miles {
-            body.serviceArea = .init(
-                radiusMiles: Double(form.miles),
-                centerLat: savedArea?.centerLat,
-                centerLng: savedArea?.centerLng
-            )
+            body.serviceArea = .init(radiusMiles: Double(form.miles))
         }
         return body
     }
