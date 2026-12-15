@@ -19,7 +19,7 @@ const logger = require('../utils/logger');
 const { normalizeAddress, computeAddressHash } = require('../utils/normalizeAddress');
 const { geocodeAddress } = require('../utils/geocoding');
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { VERIFICATION_RANK, PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
+const { VERIFICATION_RANK, PANTOPUS_VERIFIED_STATUSES, INTENT_TO_TYPE } = require('../utils/businessConstants');
 const { sameBusinessName } = require('../utils/businessNameMatch');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const {
@@ -39,16 +39,6 @@ const {
  * which says nothing about suites.
  */
 const MULTI_TENANT_KEYWORDS = /\b(tower|towers|plaza|center|centre|building|bldg|complex|mall|atrium|pavilion|suites|offices|professional\s+(?:building|center|centre|park))\b(?=[\s.]*(?:$|[,#\d]|[a-z]\b))/i;
-
-/** Map from user-facing intent to business_location_type DB enum. */
-const INTENT_TO_TYPE = {
-  CUSTOMER_FACING: 'storefront',
-  OFFICE_NOT_PUBLIC: 'office',
-  WAREHOUSE: 'warehouse',
-  HOME_BASED_PRIVATE: 'home_based_private',
-  SERVICE_AREA_ONLY: 'service_area_only',
-  MAILING_ONLY: 'mailing_only',
-};
 
 /** Granularity values we consider sufficiently precise. */
 const ACCEPTABLE_GRANULARITY = new Set(['rooftop', 'parcel', 'point', 'address', 'interpolation', 'intersection', 'street']);

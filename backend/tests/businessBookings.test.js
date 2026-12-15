@@ -11,7 +11,7 @@
 //   1. POST /:businessId/catalog/:itemId/request — is the customer's
 //      message in their chat with the business (the note's words and
 //      truncation, said once a day, kind guard, 404 guard).
-//   2. GET /:businessId/bookings — permission gate (403 before query),
+//   2. GET /:businessId/bookings — the business's Booking rows: permission gate (403 before query),
 //      business scoping, status allowlist (invalid ignored).
 //   3. GET /my-businesses — stats / team / verification enrichment, plus
 //      graceful defaults when there are no seats / chats / bookings.
@@ -143,10 +143,12 @@ describe('Catalog booking request', () => {
 
 describe('Bookings list', () => {
   function seedBookings() {
-    seedTable('BusinessBooking', [
-      { id: 'b1', business_user_id: BIZ, requester_id: CUSTOMER, item_name: 'A', status: 'pending', created_at: '2026-06-01T00:00:00Z' },
-      { id: 'b2', business_user_id: BIZ, requester_id: CUSTOMER, item_name: 'B', status: 'accepted', created_at: '2026-06-10T00:00:00Z' },
-      { id: 'b3', business_user_id: OTHER_BIZ, requester_id: CUSTOMER, item_name: 'C', status: 'pending', created_at: '2026-06-09T00:00:00Z' },
+    const booking = { owner_type: 'business', owner_id: BIZ, invitee_user_id: CUSTOMER, cohost_of_booking_id: null };
+    seedTable('Booking', [
+      { ...booking, id: 'b1', status: 'pending', created_at: '2026-06-01T00:00:00Z' },
+      { ...booking, id: 'b2', status: 'confirmed', created_at: '2026-06-10T00:00:00Z' },
+      { ...booking, id: 'b2-second-host', status: 'confirmed', cohost_of_booking_id: 'b2', created_at: '2026-06-10T00:00:00Z' },
+      { ...booking, id: 'b3', owner_id: OTHER_BIZ, status: 'pending', created_at: '2026-06-09T00:00:00Z' },
     ]);
   }
 
@@ -166,7 +168,8 @@ describe('Bookings list', () => {
       .get(`/api/businesses/${BIZ}/bookings`)
       .set('x-test-user-id', CUSTOMER);
     expect(res.status).toBe(200);
-    expect(res.body.bookings.map((b) => b.id).sort()).toEqual(['b1', 'b2']); // OTHER_BIZ excluded
+    expect(res.body.bookings.map((b) => b.id).sort()).toEqual(['b1', 'b2']); // OTHER_BIZ and a second host's row excluded
+    expect(res.body.bookings.find((b) => b.id === 'b2')).toMatchObject({ status: 'accepted', requester_id: CUSTOMER });
   });
 
   test('applies a valid status filter', async () => {
@@ -212,10 +215,12 @@ describe('My businesses enrichment', () => {
       { user_id: BIZ, is_active: true, unread_count: 0 }, // read — excluded
       { user_id: BIZ, is_active: false, unread_count: 5 }, // inactive — excluded
     ]);
-    seedTable('BusinessBooking', [
-      { id: 'k1', business_user_id: BIZ, created_at: recentISO() },
-      { id: 'k2', business_user_id: BIZ, created_at: recentISO() },
-      { id: 'k3', business_user_id: BIZ, created_at: oldISO() }, // outside 7d — excluded
+    const booking = { owner_type: 'business', owner_id: BIZ, status: 'confirmed', cohost_of_booking_id: null };
+    seedTable('Booking', [
+      { ...booking, id: 'k1', created_at: recentISO() },
+      { ...booking, id: 'k2', created_at: recentISO() },
+      { ...booking, id: 'k3', created_at: oldISO() }, // outside 7d — excluded
+      { ...booking, id: 'k4', created_at: recentISO(), status: 'cancelled' }, // called off — excluded
     ]);
 
     const res = await request(buildApp())
@@ -242,7 +247,7 @@ describe('My businesses enrichment', () => {
     seedTable('BusinessProfile', []);
     seedTable('BusinessSeat', []);
     seedTable('ChatParticipant', []);
-    seedTable('BusinessBooking', []);
+    seedTable('Booking', []);
 
     const res = await request(buildApp())
       .get('/api/businesses/my-businesses')

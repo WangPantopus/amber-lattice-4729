@@ -20,6 +20,7 @@ import {
   LegalTab,
   ActivityTab,
   InboxTab,
+  QuotesTab,
 } from '@/components/business/tabs';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
 import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
@@ -103,6 +104,12 @@ export default function BusinessDashboardPage() {
   useEffect(() => {
     if (mailOff) router.replace(businessTabHref(businessId, 'overview'));
   }, [mailOff, businessId, router]);
+
+  // Bookings is a page of its own: a link to it as a tab goes there (or to the overview while scheduling is hidden).
+  const bookingsLink = tab === 'bookings' && !loading && access.hasAccess ? businessTabHref(businessId, tabAllowed ? 'bookings' : 'overview') : null;
+  useEffect(() => {
+    if (bookingsLink) router.replace(bookingsLink);
+  }, [bookingsLink, router]);
 
   // On a phone the tab bar scrolls sideways: keep the open tab in view (an Invoices link opens with Invoices shown).
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -225,7 +232,7 @@ export default function BusinessDashboardPage() {
 
       {/* Tab content */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        {!tabAllowed && tab !== 'settings' && (tab !== 'mail' || mailCampaigns) && (
+        {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
         {tabAllowed && tab === 'overview' && business && profile && (
@@ -297,6 +304,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
+        {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}
         {tab === 'settings' && can('profile.edit') && profile && (
           <SettingsTab
