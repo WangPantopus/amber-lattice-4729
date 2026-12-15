@@ -52,8 +52,7 @@ export default function BusinessCatalogEditPage() {
     setSaving(true);
     setError('');
     try {
-      // Null clears a field on the server; the client's type names only the filled values.
-      await api.businesses.updateCatalogItem(businessId, itemId, checked.fields as Parameters<typeof api.businesses.updateCatalogItem>[2]);
+      await api.businesses.updateCatalogItem(businessId, itemId, checked.fields);
       router.push(catalogHref);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to update item');

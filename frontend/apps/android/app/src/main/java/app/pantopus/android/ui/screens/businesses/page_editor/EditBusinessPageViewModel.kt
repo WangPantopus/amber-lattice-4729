@@ -70,6 +70,7 @@ private const val OWNER_ONLY_CLOSE = "Only an owner can close this business."
 private const val CLOSE_CHECK_FAILED = "Couldn't check your access, so the business wasn't closed. Please try again."
 
 private const val OFFLINE_MESSAGE = "You're offline. Try again when you're back online."
+
 /** Three sets of hours a day, the server's limit. */
 private const val MAX_WEEKLY_HOURS_ROWS = 21
 private const val TOO_MANY_HOURS_MESSAGE =

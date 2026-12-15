@@ -327,7 +327,6 @@ private fun OrdersList(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OrderCard(
     item: TransactionDto,
@@ -369,21 +368,35 @@ private fun OrderCard(
             }
         }
         item.refundedText?.let { Quiet(it) }
-        val papers = papersOf(item)
-        if (item.action?.text != null || papers.isNotEmpty() || (item.canReview && item.review?.post != null)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s4)) {
-                item.action?.text?.let { CardLink(it, "customerHub.action.${item.key}", onClick = { onOpen(item) }) }
-                papers.forEach { paper ->
-                    val url = paper.url.orEmpty()
-                    CardLink(
-                        text = if (sharing == url) "Getting it…" else paper.label.orEmpty(),
-                        tag = "customerHub.receipt.${item.key}",
-                        onClick = { onShare(url, "pantopus-${item.kind}-${url.substringBeforeLast('/').substringAfterLast('/').take(8)}") },
-                    )
-                }
-                if (item.canReview && item.review?.post != null) CardLink("Write a review", "customerHub.review.${item.key}", onClick = { onReview(item) })
-            }
+        OrderActions(item, sharing, onOpen, onReview, onShare)
+    }
+}
+
+/** What can be done from the row: what waits for the person, its papers, and a review. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OrderActions(
+    item: TransactionDto,
+    sharing: String?,
+    onOpen: (TransactionDto) -> Unit,
+    onReview: (TransactionDto) -> Unit,
+    onShare: (path: String, name: String) -> Unit,
+) {
+    val papers = papersOf(item)
+    val action = item.action?.text
+    val reviewable = item.canReview && item.review?.post != null
+    if (action == null && papers.isEmpty() && !reviewable) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s4)) {
+        action?.let { CardLink(it, "customerHub.action.${item.key}", onClick = { onOpen(item) }) }
+        papers.forEach { paper ->
+            val url = paper.url.orEmpty()
+            CardLink(
+                text = if (sharing == url) "Getting it…" else paper.label.orEmpty(),
+                tag = "customerHub.receipt.${item.key}",
+                onClick = { onShare(url, "pantopus-${item.kind}-${url.substringBeforeLast('/').substringAfterLast('/').take(8)}") },
+            )
         }
+        if (reviewable) CardLink("Write a review", "customerHub.review.${item.key}", onClick = { onReview(item) })
     }
 }
 

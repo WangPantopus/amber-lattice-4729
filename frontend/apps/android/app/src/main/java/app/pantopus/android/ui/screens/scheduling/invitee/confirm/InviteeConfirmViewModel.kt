@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
+import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -296,8 +297,7 @@ class InviteeConfirmViewModel
             }
         }
 
-        private fun checkDetails(values: IntakeValues): Map<String, String> =
-            ConfirmUtils.validateIntake(values, questions, addressNeeded)
+        private fun checkDetails(values: IntakeValues): Map<String, String> = ConfirmUtils.validateIntake(values, questions, addressNeeded)
 
         /**
          * To what was typed, to put it right. While it isn't paid for, booking it again keeps the time and takes the new
@@ -358,33 +358,34 @@ class InviteeConfirmViewModel
                         addressNeeded = addressNeeded,
                         requestedHostId = a.host?.id,
                     ).copy(creditId = credit)
-                val oneOff = a.oneOffToken
                 // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
-                val coupon = _state.value.coupon?.offerRedemptionId?.takeIf { signedIn && oneOff == null && credit == null }
+                val coupon = _state.value.coupon?.offerRedemptionId?.takeIf { signedIn && a.oneOffToken == null && credit == null }
                 val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
                 // A checkout of this same coupon that was just left is let go first.
                 offer?.let { offers?.awaitRelease(it) }
                 appliedCouponDeliveryId = offer
-                val result =
-                    when {
-                        oneOff != null && signedIn -> repo.createOneOffBookingSignedIn(oneOff, body)
-                        oneOff != null -> repo.publicCreateOneOffBooking(oneOff, body)
-                        coupon != null ->
-                            repo.createBookingSignedIn(
-                                a.slug.orEmpty(),
-                                a.eventTypeSlug.orEmpty(),
-                                body.copy(offerRedemptionId = coupon),
-                            )
-                        signedIn -> repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
-                        else -> repo.publicCreateBooking(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
-                    }
-                when (result) {
+                when (val result = send(a, body.copy(offerRedemptionId = coupon))) {
                     is NetworkResult.Success -> onCreated(result.data, a)
                     is NetworkResult.Failure -> {
                         appliedCouponDeliveryId = null
-                        onCreateFailed(result.error, oneOff != null)
+                        onCreateFailed(result.error, a.oneOffToken != null)
                     }
                 }
+            }
+        }
+
+        private suspend fun send(
+            a: InviteeConfirmArgs,
+            body: PublicCreateBookingRequest,
+        ): NetworkResult<PublicBookingCreatedResponse> {
+            val oneOff = a.oneOffToken
+            val slug = a.slug.orEmpty()
+            val service = a.eventTypeSlug.orEmpty()
+            return when {
+                oneOff != null && signedIn -> repo.createOneOffBookingSignedIn(oneOff, body)
+                oneOff != null -> repo.publicCreateOneOffBooking(oneOff, body)
+                signedIn -> repo.createBookingSignedIn(slug, service, body)
+                else -> repo.publicCreateBooking(slug, service, body)
             }
         }
 

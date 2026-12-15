@@ -6,33 +6,35 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { generateFuzzyCoordinates } = require('../utils/fuzzyCoordinates');
-const { INTENT_TO_TYPE } = require('../utils/businessConstants');
+const { INTENT_TO_TYPE, HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
 
 const TYPE_TO_INTENT = Object.fromEntries(Object.entries(INTENT_TO_TYPE).map(([intent, type]) => [type, intent]));
-const HOME_PRIVATE = INTENT_TO_TYPE.HOME_BASED_PRIVATE;
 
 /** What the owner said a location is for: its intent, or the one its type stands for. Null when neither says. */
 function intentOf({ location_intent: intent, location_type: type } = {}) {
   return intent || TYPE_TO_INTENT[type] || null;
 }
 
+/** Whether a place of this type keeps its street to itself. */
+const hidesAddress = (type) => HIDDEN_ADDRESS_TYPES.has(type);
+
 /**
  * How an edit changes who can see a location. `type` is the new type, or null when it stays. `morePublic` is true when
  * the edit could show an address that was hidden (another type, the exact point, a removed location back), so it takes
- * the whole address check again, household included; hiding one never waits for a check.
+ * the whole address check again, household included; hiding one (a place nobody comes to) never waits for a check.
  */
 function visibilityChange(existing, body) {
   const wanted = INTENT_TO_TYPE[intentOf(body)] || null;
   const type = wanted && wanted !== existing.location_type ? wanted : null;
   return {
     type,
-    morePublic: (type !== null && type !== HOME_PRIVATE)
+    morePublic: (type !== null && !hidesAddress(type))
       || (body.show_exact_location === true && existing.show_exact_location !== true)
       || (body.is_active === true && existing.is_active === false),
   };
 }
 
-/** The nearby point a private home-based business is shown at, as the database takes it. */
+/** The nearby point a place with a hidden address is found at, as the database takes it. */
 function nearbyPoint(coords) {
   const fuzzy = generateFuzzyCoordinates(coords.latitude, coords.longitude);
   return `POINT(${fuzzy.lng} ${fuzzy.lat})`;
@@ -99,4 +101,4 @@ async function settleMainLocation(businessId, preferredId = null) {
   }
 }
 
-module.exports = { HOME_PRIVATE, intentOf, visibilityChange, nearbyPoint, settleMainLocation };
+module.exports = { hidesAddress, intentOf, visibilityChange, nearbyPoint, settleMainLocation };

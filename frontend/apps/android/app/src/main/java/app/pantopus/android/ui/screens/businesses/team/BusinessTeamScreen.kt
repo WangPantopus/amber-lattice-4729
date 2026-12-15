@@ -145,7 +145,7 @@ fun BusinessTeamScreen(
                             onOverflowChangeRole = { sheet = TeamSheet.ChangeRole(it) },
                             onOverflowPermissions = { sheet = TeamSheet.Permissions(it) },
                             onOverflowRemove = { removeTarget = it },
-                            onOverflowTransfer = ({ row: BusinessTeamMemberRow -> transferTarget = row }).takeIf { current.content.canTransfer },
+                            onOverflowTransfer = { transferTarget = it },
                             onCancelPending = { cancelTarget = it },
                             onOpenProfile = onOpenProfile,
                         )
@@ -186,16 +186,11 @@ fun BusinessTeamScreen(
             handoff = inviteLink,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
         )
-        notice?.let { message ->
-            LaunchedEffect(message) {
-                delay(4_000)
-                viewModel.noticeShown()
-            }
-            Toast(
-                message = ToastMessage(text = message, kind = ToastKind.Success),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp).testTag("businessTeam.notice"),
-            )
-        }
+        TeamNotice(
+            message = notice,
+            onShown = viewModel::noticeShown,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+        )
     }
 
     // ─── Sheets ───────────────────────────────────────────────────
@@ -249,16 +244,14 @@ fun BusinessTeamScreen(
         )
     }
 
-    transferTarget?.let { row ->
-        TransferOwnershipDialog(
-            row = row,
-            onConfirm = {
-                transferTarget = null
-                viewModel.transferOwnership(row)
-            },
-            onDismiss = { transferTarget = null },
-        )
-    }
+    TransferOwnershipDialog(
+        row = transferTarget,
+        onConfirm = { row ->
+            transferTarget = null
+            viewModel.transferOwnership(row)
+        },
+        onDismiss = { transferTarget = null },
+    )
 
     cancelTarget?.takeIf { manageEnabled }?.let { row ->
         AlertDialog(
@@ -288,16 +281,33 @@ fun BusinessTeamScreen(
     }
 }
 
+/** Says what went through, for a few seconds. */
+@Composable
+private fun TeamNotice(
+    message: String?,
+    onShown: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (message == null) return
+    LaunchedEffect(message) {
+        delay(4_000)
+        onShown()
+    }
+    Toast(message = ToastMessage(text = message, kind = ToastKind.Success), modifier = modifier.testTag("businessTeam.notice"))
+}
+
 /** The word that has to be typed before a business changes hands. */
 private const val TRANSFER_WORD = "transfer"
 
 /** Handing the business over can't be undone by the person who does it, so it takes a typed word. */
 @Composable
 private fun TransferOwnershipDialog(
-    row: BusinessTeamMemberRow,
-    onConfirm: () -> Unit,
+    /** Who it goes to; null while nobody was picked. */
+    row: BusinessTeamMemberRow?,
+    onConfirm: (BusinessTeamMemberRow) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (row == null) return
     var typed by remember { mutableStateOf("") }
     AlertDialog(
         modifier = Modifier.closesKeyboardOnTapOrScroll(),
@@ -319,7 +329,7 @@ private fun TransferOwnershipDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = onConfirm,
+                onClick = { onConfirm(row) },
                 enabled = typed.trim().equals(TRANSFER_WORD, ignoreCase = true),
                 modifier = Modifier.testTag("businessTeam.transfer.confirm"),
             ) { Text("Transfer") }
@@ -408,7 +418,7 @@ private fun TeamLoaded(
                         onPermissions = onOverflowPermissions,
                         onRemove = onOverflowRemove,
                         onOpenProfile = onOpenProfile,
-                        onTransfer = onOverflowTransfer,
+                        onTransfer = onOverflowTransfer.takeIf { content.canTransfer },
                     )
                 }
             }

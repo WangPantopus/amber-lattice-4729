@@ -289,3 +289,30 @@ export interface CouponRedeemed {
  */
 export const redeemCoupon = (businessId: string, body: CouponScanBody) =>
   post<CouponRedeemed>(`/api/businesses/${businessId}/coupons/redeem`, body);
+
+// ---- Saved coupons outside Mail (Phase A): backend/routes/savedCoupons.js. Works with the Mail tab off. ----
+
+export interface SavedCoupon {
+  /** Pass this as `offer_redemption_id` to a business checkout. */
+  offer_redemption_id: string;
+  /** For `releaseOffer` when the payer backs out, and `previewOffer` for a booking. */
+  delivery_id: string;
+  status: 'ready' | 'in_use' | 'used' | 'expired' | (string & {});
+  status_text: string;
+  label: string;
+  headline: string | null;
+  fine_print: string | null;
+  min_purchase_cents: number;
+  min_purchase_text: string | null;
+  where: 'online' | 'in_store' | 'both' | (string & {});
+  where_text: string;
+  /** "BO-7K9M-2P4X"; null unless it is ready. */
+  code: string | null;
+  expires_at: string;
+  used_at: string | null;
+  business: { id: string; name: string; username: string | null; logo_url: string | null; verified: boolean };
+}
+
+/** The coupons this person or their household saved, ready ones first. Empty while mail campaigns are off for them. */
+export const listSaved = (params: { business_id?: string; usable?: 1 } = {}) =>
+  get<{ coupons: SavedCoupon[] }>('/api/me/coupons', params);

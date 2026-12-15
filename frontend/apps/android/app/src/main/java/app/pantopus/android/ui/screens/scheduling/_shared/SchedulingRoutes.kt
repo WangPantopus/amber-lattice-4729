@@ -301,6 +301,7 @@ object SchedulingRoutes {
 
     /** A business's own payouts (Stripe Connect), where what customers pay for bookings goes. */
     fun businessPayouts(businessId: String) = "businesses/$businessId/payments"
+
     const val PAYOUTS = "scheduling/payments/payouts"
     const val CANCELLATION_REFUND_POLICY = "scheduling/payments/policy?$OWNER_ARGS"
 
@@ -314,6 +315,7 @@ object SchedulingRoutes {
     const val PACKAGES_LIST = "scheduling/packages?$OWNER_ARGS"
 
     fun packagesList(businessId: String) = "scheduling/packages" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val PACKAGE_EDITOR = "scheduling/packages/{$ARG_PACKAGE_ID}/edit"
     const val BUY_PACKAGE = "scheduling/packages/{$ARG_PACKAGE_ID}/buy"
     const val MY_PACKAGES = "scheduling/my-packages"

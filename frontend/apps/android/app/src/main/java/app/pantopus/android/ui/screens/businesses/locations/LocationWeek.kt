@@ -30,6 +30,7 @@ internal object LocationWeek {
     private const val HOUR = 60
     private const val DAY = 24 * HOUR
     private const val NOON = 12
+    private const val NEXT_SHIFT_HOURS = 4
     private val NINE_TO_FIVE = LocationShift(9 * HOUR, 17 * HOUR)
     private val NAMES = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
@@ -74,7 +75,7 @@ internal object LocationWeek {
     fun nextShift(day: LocationDay): LocationShift {
         val last = day.shifts.maxByOrNull { it.close } ?: return NINE_TO_FIVE
         val open = (last.close + HOUR).coerceAtMost(DAY - 2 * HOUR)
-        return LocationShift(open, (open + 4 * HOUR).coerceAtMost(DAY - 1))
+        return LocationShift(open, (open + NEXT_SHIFT_HOURS * HOUR).coerceAtMost(DAY - 1))
     }
 
     /** "9 AM", "5:30 PM"; midnight at the end of a day is "Midnight". */

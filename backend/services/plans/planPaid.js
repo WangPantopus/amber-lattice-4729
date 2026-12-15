@@ -287,9 +287,9 @@ function uuidFrom(key) {
 
 /**
  * The payment for a paying request, made once (a second call answers the same one while it can still be paid).
- * Answers what the shipped payment sheet needs.
+ * Answers what the shipped payment sheet needs. `payer`: the payer's account id, or a guest (guestCheckout.guestPayer).
  */
-async function paymentFor(plan, request, payerId) {
+async function paymentFor(plan, request, payer) {
   const svc = stripeService();
   // One person pays for the group: every spot bought, in one payment.
   const seats = request.spots_bought || rules.seatsFor(plan, request.party_size, request.kids_count);
@@ -308,7 +308,7 @@ async function paymentFor(plan, request, payerId) {
     const attempt = request.payment_id ? 'again' : 'first';
     const end = new Date(plan.post.event_end_date || plan.post.event_date).getTime();
     const made = await svc.createPaymentIntentForGig({
-      payerId, payeeId: plan.business_user_id, gigId: null, amount, feeRateSubjectId: plan.business_user_id,
+      payerId: payer?.guest ? null : payer, guest: require('../guestCheckout').paymentGuest(payer), payeeId: plan.business_user_id, gigId: null, amount, feeRateSubjectId: plan.business_user_id,
       paymentType: 'plan_payment',
       metadata: { type: 'plan_payment', plan_id: plan.post_id, request_id: request.id, business_user_id: plan.business_user_id },
       description: `Pantopus plan spot - ${plan.post.title}`.slice(0, 200),
@@ -327,8 +327,10 @@ async function paymentFor(plan, request, payerId) {
 }
 
 async function paymentSheet(paymentId, amount, clientSecret) {
-  const { data: payment, error } = await supabaseAdmin.from('Payment').select('stripe_customer_id').eq('id', paymentId).single();
+  const { data: payment, error } = await supabaseAdmin.from('Payment').select('stripe_customer_id, is_guest').eq('id', paymentId).single();
   if (error) throw error;
+  // A guest's sheet shows no saved cards, and saves none.
+  if (payment.is_guest) payment.stripe_customer_id = null;
   // Saved cards are optional on a one-off payment. Both apps can collect a card for the same intent.
   let ephemeral;
   if (payment.stripe_customer_id) {
@@ -346,23 +348,12 @@ async function paymentSheet(paymentId, amount, clientSecret) {
 }
 
 /**
- * Only the payment company can say a payment went through: sync it, capture a hold, answer its status. `beforeCapture`
- * runs once the hold is there and before the money moves; when it answers false the hold is left as it is.
+ * Only the payment company can say a payment went through: sync it, capture a hold, answer its status, as every business
+ * payment does (invoicePayments.captureAndSettle). The app's confirm and the webhook are often here at the same moment:
+ * both answer where the payment stands. `beforeCapture` runs once the hold is there and before the money moves; when it
+ * answers false the hold is left as it is.
  */
-async function captureNow(paymentId, { beforeCapture = null } = {}) {
-  const svc = stripeService();
-  const synced = await svc.syncPaymentAuthorizationStatus(paymentId);
-  if (synced?.payment_status === 'authorized' && (!beforeCapture || (await beforeCapture()) !== false)) await svc.capturePayment(paymentId);
-  // A capture that began and never finished is taken up again (recorded if Stripe took it, tried again once it has
-  // stood a while, let go when the hold is gone): nothing else moves a payment on from 'capture_pending'.
-  else if (synced?.payment_status === 'capture_pending') {
-    await svc.resumeStalledCapture(paymentId, { beforeCapture }).catch((err) => {
-      logger.warn('plans.paid.stalled_capture_not_resumed', { paymentId, error: err.message });
-    });
-  }
-  const { data } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
-  return data?.payment_status || null;
-}
+const captureNow = (paymentId, options = {}) => require('../businessMoney/invoicePayments').captureAndSettle(paymentId, options);
 
 /**
  * The guest paid: in, once. Called by the app's confirm and by the payment's webhook. A payment that arrives after
@@ -378,7 +369,8 @@ async function finalize(postId, requestId, { io = null } = {}) {
   if (!request || !request.payment_id) return 'gone';
   if (request.status === 'accepted') return 'in';
   let status = await captureNow(request.payment_id);
-  for (let check = 0; check < 4 && ['authorize_pending', 'capture_pending'].includes(status); check++) {
+  // Stripe can take a moment to place the hold once the sheet has closed.
+  for (let check = 0; check < 4 && status === 'authorize_pending'; check++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     status = await captureNow(request.payment_id);
   }
@@ -412,7 +404,8 @@ async function finalize(postId, requestId, { io = null } = {}) {
     await groupRefund(plan, { ...moved[0], payment_id: request.payment_id, unit_price_cents: request.unit_price_cents,
       paid_cents: payment.amount_total, refunded_cents: request.refunded_cents || 0 });
   }
-  await fileReceipt(plan, request, payment);
+  if (request.user_id) await fileReceipt(plan, request, payment);
+  void require('../receipts/receiptEmails').sendFor('plan', request.id);
   await require('../businessCustomers').recordBusinessContact({ businessUserId: plan.business_user_id, userId: request.user_id,
     feature: 'plan', wayIn: request.way_in, basis: request.fee_basis, at: stamp });
   recordFunnelEvent('plan_paid', { userId: request.user_id, meta: { plan_id: postId, kind: plan.kind, cents: payment.amount_total, basis: request.fee_basis, way_in: request.way_in } });
@@ -487,6 +480,13 @@ async function confirmMine(user, postId, { io = null } = {}) {
   const { data: mine } = await supabaseAdmin.from('PlanRequest').select('id, status, payment_id')
     .eq('post_id', postId).eq('user_id', viewer.id).maybeSingle();
   if (!mine || !mine.payment_id) fail(409, 'no_payment', 'No payment was started for this plan.');
+  await settleOrFail(postId, mine, { io });
+  const { body } = await planService.getForViewer(postId, viewer);
+  return body;
+}
+
+/** Asks whether the spot's payment went through and lets its payer in. Throws what they are told when they aren't. */
+async function settleOrFail(postId, mine, { io = null } = {}) {
   let outcome;
   try {
     outcome = await finalize(postId, mine.id, { io });
@@ -501,8 +501,6 @@ async function confirmMine(user, postId, { io = null } = {}) {
     if (outcome === 'full') fail(409, 'full', `This filled while you were paying. Your ${back} is on its way back.`);
     fail(409, 'ended', `This plan isn't taking anyone now. Your ${back} is on its way back.`);
   }
-  const { body } = await planService.getForViewer(postId, viewer);
-  return body;
 }
 
 /** The webhook saw the card accepted: let the guest in (the same steps as confirm). */
@@ -540,6 +538,8 @@ async function refund(plan, request, { reason, actorMode = 'policy', actorId = n
   const wanted = part ?? owedPart;
   const amount = wanted !== null && wanted !== undefined && wanted < left ? wanted : null;
   if (wanted !== null && wanted !== undefined && wanted <= 0) return 0;
+  // A guest has no account to refund themself as: theirs is the plan's own rule, as any refund here.
+  if (actorMode === 'payer' && !payment.payer_id) actorMode = 'policy';
   const actor = actorMode === 'payer' ? payment.payer_id : actorId;
   try {
     const result = await require('../paymentRefundService').create({
@@ -854,5 +854,5 @@ module.exports = {
   FLAG, HOLD_MS, WAITLIST_HOLD_MS, enabledFor, switchByHost, priceText, moneyText, paidAmountText, refundText, refundUntilOf, mayCharge, assertMayCharge,
   checkedPrice, priceForNewPlan, priceChange, priceView, paidView, leaveBackCents, quoteFor, groupQuote, unitPriceNow, shortGroupPrice,
   groupRefund, groupRefunds, retryOwedRefunds, repriceAfterPartialRefund, repricedShare, basisOf, payingFields, paymentFor, paymentSheet,
-  finalize, confirmMine, onPaymentAuthorized, refund, onLeave, onBusinessEnds, releaseExpiredHolds, uuidFrom, CAPTURED, captureNow,
+  finalize, settleOrFail, confirmMine, onPaymentAuthorized, refund, onLeave, onBusinessEnds, releaseExpiredHolds, uuidFrom, CAPTURED, captureNow,
 };
