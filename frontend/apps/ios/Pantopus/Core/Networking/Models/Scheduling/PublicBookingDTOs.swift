@@ -113,6 +113,36 @@ public struct PublicBookView: Decodable, Sendable, Hashable {
     /// `active` | `paused` — render paused honestly (not an error).
     public let status: SchedulingStatus
     public let eventTypes: [PublicEventTypeView]
+    /// The session packages a business sells, lowest price first; missing from an older server.
+    public var packages: [PublicPackageView]?
+}
+
+/// A session package as a customer sees it: only one that can be bought now is listed.
+public struct PublicPackageView: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let sessionsCount: Int
+    public let priceCents: Int
+    public let currency: String?
+    /// The one service it is for; nil when it is good for any.
+    public let eventType: Service?
+
+    public struct Service: Decodable, Sendable, Hashable {
+        public let id: String
+        public let name: String
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, currency
+        case sessionsCount = "sessions_count"
+        case priceCents = "price_cents"
+        case eventType = "event_type"
+    }
+}
+
+/// `GET /api/public/book/:slug/packages/:packageId` → `{ package }`.
+public struct PublicPackageResponse: Decodable, Sendable {
+    public let package: PublicPackageView
 }
 
 /// `GET /api/public/book/:slug/:eventTypeSlug/slots` → event type + tz + status
