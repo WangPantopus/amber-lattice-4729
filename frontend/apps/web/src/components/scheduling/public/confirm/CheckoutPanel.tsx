@@ -1,5 +1,4 @@
-// W6 · D2 (paid) — the checkout panel. Behind webFeatureFlags.schedulingPaid +
-// Stripe TEST mode. Reuses the read-only components/payments/StripeProvider and
+// W6 · D2 (paid) — the checkout panel. Reuses the read-only components/payments/StripeProvider and
 // the Stripe PaymentElement (the web equivalent of the native PaymentSheet — we
 // never hand-draw a card form). The booking is created first (status pending
 // payment); this panel confirms the PaymentIntent with the returned
