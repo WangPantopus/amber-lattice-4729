@@ -62,6 +62,7 @@ data class OwnerReviewItem(
     val reply: String? = null,
     /** They paid the business through Pantopus before writing (Wave C). */
     val paidCustomer: Boolean = false,
+    val photos: List<String> = emptyList(),
 )
 
 /**

@@ -352,6 +352,14 @@ private fun MailboxList(
     val search by vault.search.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     ScrollAwayHeaderPage(listState)
+    // A link to the household's mail.
+    val homeMailAsked by MailboxRepository.homeMailAsked.collectAsStateWithLifecycle()
+    LaunchedEffect(homeMailAsked) {
+        if (homeMailAsked) {
+            viewModel.selectDrawer(MailboxDrawer.Home)
+            MailboxRepository.askForHomeMail(false)
+        }
+    }
     // "Your mail is here" or Mail tapped again: back up to the hero (Incoming for the morning's mail), even when the ask
     // came while another tab was showing and this list is coming back where it was left.
     val top by MailboxRepository.mailboxTop.collectAsStateWithLifecycle()

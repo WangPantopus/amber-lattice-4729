@@ -540,6 +540,7 @@ data class BusinessOwnerReviewDto(
     @Json(name = "gig_title") val gigTitle: String? = null,
     /** This person paid the business through Pantopus before writing (Wave C). */
     @Json(name = "paid_customer") val paidCustomer: Boolean? = null,
+    @Json(name = "media_urls") val mediaUrls: List<String>? = null,
 )
 
 /** `GET /api/businesses/:businessId/reviews` response (subset). */

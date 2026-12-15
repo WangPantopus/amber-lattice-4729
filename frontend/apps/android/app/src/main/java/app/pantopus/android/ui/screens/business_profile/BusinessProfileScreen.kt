@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.businesses.BusinessEndorsementsDto
 import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
 import app.pantopus.android.data.businesses.BusinessBeaconEvent
@@ -147,6 +148,7 @@ fun BusinessProfileScreen(
     viewModel: BusinessProfileViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     savedPlacesStore: SavedPlacesStoreViewModel = hiltViewModel(),
+    endorsements: BusinessEndorsementsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
@@ -162,6 +164,8 @@ fun BusinessProfileScreen(
     var showReportSheet by remember { mutableStateOf(false) }
     var reportedReview by remember { mutableStateOf<String?>(null) }
     var showsAllReviews by rememberSaveable { mutableStateOf(false) }
+    var showsEndorse by rememberSaveable { mutableStateOf(false) }
+    val endorsing by endorsements.ui.collectAsStateWithLifecycle()
     val actions by viewModel.actions.collectAsStateWithLifecycle()
     val reviewCheck by review.eligibility.collectAsStateWithLifecycle()
     var reviewOpened by rememberSaveable { mutableStateOf(false) }
@@ -178,6 +182,9 @@ fun BusinessProfileScreen(
         viewModel.load()
         savedPlacesStore.loadIfNeeded()
     }
+    // Its own team can't endorse it, and isn't shown what others do.
+    val endorsable = (state as? BusinessProfileUiState.Loaded)?.content?.takeUnless { it.viewerOnTeam }?.businessId
+    LaunchedEffect(endorsable) { endorsable?.let(endorsements::read) }
     LaunchedEffect(Unit) {
         viewModel.openChatEvents.collect { event -> onOpenMessages(event) }
     }
@@ -273,6 +280,7 @@ fun BusinessProfileScreen(
                         onReportReview = { reportedReview = it },
                         ownReviewId = reviewCheck?.myReview?.id,
                         onSeeAllReviews = { showsAllReviews = true },
+                        endorsements = endorsing.summary.takeUnless { current.content.viewerOnTeam },
                         actionPills = {
                             if (!current.content.viewerOnTeam) {
                                 ProfileActionPills(
@@ -289,6 +297,8 @@ fun BusinessProfileScreen(
                                                 onOpenWebsite(url)
                                             }
                                         },
+                                    endorsed = current.content.allCategories.count(endorsing::endorses),
+                                    onEndorse = { showsEndorse = true }.takeIf { current.content.allCategories.isNotEmpty() },
                                     modifier = Modifier.padding(bottom = Spacing.s1),
                                 )
                             }
@@ -348,6 +358,17 @@ fun BusinessProfileScreen(
                         showReportSheet = false
                         viewModel.showToast("Report received")
                     },
+                )
+            }
+        }
+
+        if (showsEndorse) {
+            (state as? BusinessProfileUiState.Loaded)?.content?.let { loaded ->
+                EndorseSheet(
+                    businessName = loaded.header.displayName,
+                    categories = loaded.allCategories,
+                    viewModel = endorsements,
+                    onDismiss = { showsEndorse = false },
                 )
             }
         }
@@ -475,6 +496,8 @@ internal fun BusinessProfileLoadedFrame(
     onDirectionsTapped: () -> Unit = {},
     // "See all" on the reviews; the owner preview lists what it has.
     onSeeAllReviews: (() -> Unit)? = null,
+    // What homes nearby endorse it for; null until read, and for its own team.
+    endorsements: BusinessEndorsementsDto? = null,
     // Follow, Pay and Website, under the stats; the owner preview has none.
     actionPills: @Composable () -> Unit = {},
 ) {
@@ -523,6 +546,7 @@ internal fun BusinessProfileLoadedFrame(
                     ownReviewId = ownReviewId,
                     onDirectionsTapped = onDirectionsTapped,
                     onSeeAllReviews = onSeeAllReviews,
+                    endorsements = endorsements,
                 )
             }
         }
@@ -586,6 +610,7 @@ private fun Sections(
     ownReviewId: String? = null,
     onDirectionsTapped: () -> Unit = {},
     onSeeAllReviews: (() -> Unit)? = null,
+    endorsements: BusinessEndorsementsDto? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -708,6 +733,12 @@ private fun Sections(
         )
     } else {
         GalleryStrip(tiles = content.gallery.map { galleryTile(it) })
+    }
+
+    // Endorsements
+    endorsements?.takeIf { it.show || it.count > 0 }?.let {
+        SectionHeader(title = "Local endorsements")
+        LocalEndorsementsCard(it)
     }
 
     // Reviews
@@ -1113,7 +1144,7 @@ internal fun ReviewCard(
 
 /** A review's photos; each opens full screen. */
 @Composable
-private fun ReviewPhotoStrip(
+internal fun ReviewPhotoStrip(
     urls: List<String>,
     reviewerName: String,
 ) {

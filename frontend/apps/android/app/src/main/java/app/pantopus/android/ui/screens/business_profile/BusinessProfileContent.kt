@@ -188,6 +188,8 @@ data class BusinessProfileContent(
     val header: BusinessProfileHeader,
     val stats: List<BusinessStatCell>,
     val categories: List<BusinessCategoryChip>,
+    /** Every category it named, as saved: what it can be endorsed for. */
+    val allCategories: List<String> = emptyList(),
     val about: String?,
     val aboutChips: List<BusinessAboutChip>,
     val status: BusinessOpenState?,

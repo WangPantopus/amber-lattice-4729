@@ -340,6 +340,9 @@ object DeepLinkRouter {
          */
         data object Mailbox : Destination
 
+        /** `/app/mailbox/home` — the Mail tab on the Home drawer, where the household's Local Offers and coupons are. */
+        data object HomeMail : Destination
+
         /** `/app/place/neighbor-message/:id` — a received neighbor message. */
         data class NeighborMessage(val messageId: String) : Destination
 
@@ -398,6 +401,11 @@ object DeepLinkRouter {
         /** `/pay/:token` — a business's payment link. The token opens the payment, so it never goes to a log. */
         data class PayLink(val token: String, val coupon: String? = null, val offer: String? = null) : Destination {
             override fun toString(): String = "PayLink(token=hidden)"
+        }
+
+        /** `/claim-receipt?t=` — saves what was paid without an account to the signed-in one. Kept through sign-in. */
+        data class ClaimReceipt(val token: String) : Destination {
+            override fun toString(): String = "ClaimReceipt(token=hidden)"
         }
 
         /** `/book/:slug` and `/book/:slug/:service` — a booking page, or straight to one service's times. */
@@ -774,7 +782,8 @@ object DeepLinkRouter {
             is Destination.MailTranslation, Destination.Earn -> setOf(LaunchFeature.MAIL_EXTRAS, LaunchFeature.MAILBOX)
             // Package unboxing is package tracking (#7), as on web.
             is Destination.Unboxing -> setOf(LaunchFeature.HOUSEHOLD_EXTRAS, LaunchFeature.MAILBOX)
-            Destination.Mailbox, is Destination.MailItem, Destination.MailDay, Destination.VacationHold, Destination.Stamps,
+            Destination.Mailbox, Destination.HomeMail, is Destination.MailItem, Destination.MailDay, Destination.VacationHold,
+            Destination.Stamps,
             is Destination.MailTask, is Destination.MailSentCard, is Destination.SendCard,
             -> setOf(LaunchFeature.MAILBOX)
             // A mailbox page the app has no route for (`/app/mailbox/vault`) is still the Mailbox.
@@ -971,6 +980,12 @@ object DeepLinkRouter {
             else -> RoutingKind.Content
         }
 
+    /** `/app/mailbox/home` is the Home drawer; `/app/mailbox/home/:mailId` a letter in it. */
+    private fun mailDrawer(segments: List<String>): Destination? {
+        val letter = segments.getOrNull(2) ?: return Destination.HomeMail
+        return Destination.MailItem(letter).takeIf { segments.size == 3 && MAIL_UUID.matches(letter) }
+    }
+
     /** `/pay/b/:username` or `/pay/:token`, with a mail offer's coupon when one came along. */
     private fun payPage(
         segments: List<String>,
@@ -1142,6 +1157,9 @@ object DeepLinkRouter {
                     else -> Destination.Unknown(raw)
                 }
             "pay" -> payPage(segments, queryPart) ?: Destination.Unknown(raw)
+            "claim-receipt" ->
+                Paths.queryParam(queryPart, "t")?.takeIf { segments.size == 1 && it.isNotBlank() }?.let(Destination::ClaimReceipt)
+                    ?: Destination.Unknown(raw)
             "book", "booking" -> bookingPage(segments, queryPart) ?: Destination.Unknown(raw)
             "connections" -> Destination.Connections(Paths.queryParam(queryPart, "tab"))
             "beacons", "beacon-updates", "beacon_updates" -> Destination.Beacons
@@ -1434,6 +1452,8 @@ object DeepLinkRouter {
                 // through to Unknown until they have routes.
                 when (val sub = segments.getOrNull(1)) {
                     null -> Destination.Mailbox
+                    // The web's home drawer, where a person's coupons are, and a letter in it.
+                    "home" -> mailDrawer(segments) ?: Destination.Unknown(raw)
                     "vacation" -> Destination.VacationHold
                     "mailday" -> Destination.MailDay
                     "stamps" -> Destination.Stamps

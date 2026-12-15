@@ -158,8 +158,11 @@ private fun Checkout(
             PurchaseNote(state.payState)
             OwnerCard(name = state.sellerName ?: state.pkg?.name ?: "Package", pillar = state.pillar)
             if (hasUpsell) UpsellBanner(remaining = state.creditsLeft, onUseCredit = onUseCredit)
-            SummaryCard(state)
-            if (declined == null && !hasUpsell) EligibleRow(state)
+            // None while a purchase is asked about without a connection.
+            if (state.pkg != null) {
+                SummaryCard(state)
+                if (declined == null && !hasUpsell) EligibleRow(state)
+            }
             if (state.isGuest) GuestEmailCard()
             PayMethodRow()
             Footnote()

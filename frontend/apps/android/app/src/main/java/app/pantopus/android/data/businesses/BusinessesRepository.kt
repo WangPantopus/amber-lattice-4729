@@ -3,6 +3,7 @@ package app.pantopus.android.data.businesses
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDashboardResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
+import app.pantopus.android.data.api.models.businesses.BusinessEndorsementsDto
 import app.pantopus.android.data.api.models.businesses.BusinessFollowResponse
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialDto
@@ -18,7 +19,9 @@ import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursRespo
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
+import app.pantopus.android.data.api.models.businesses.EndorseBusinessRequest
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
+import app.pantopus.android.data.api.models.businesses.MyEndorsementsDto
 import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryResponse
@@ -35,6 +38,7 @@ import app.pantopus.android.data.store.Stored
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -124,6 +128,30 @@ open class BusinessesRepository
         /** The same, with how many follow it. */
         open suspend fun followStatus(businessId: String): BusinessFollowResponse? =
             (safeApiCall { api.followStatus(businessId) } as? NetworkResult.Success)?.data
+
+        /** What homes near the viewer endorse the business for. */
+        open suspend fun endorsements(businessId: String): NetworkResult<BusinessEndorsementsDto> =
+            safeApiCall { api.endorsements(businessId) }
+
+        /** What the viewer's own home endorses it for, in lowercase as the server keeps them. */
+        open suspend fun myEndorsements(businessId: String): NetworkResult<MyEndorsementsDto> =
+            safeApiCall { api.myEndorsements(businessId) }
+
+        /** Endorses it for [category], or takes that back. */
+        open suspend fun setEndorsed(
+            businessId: String,
+            category: String,
+            endorsed: Boolean,
+        ): NetworkResult<Unit> =
+            safeApiCall {
+                val answer =
+                    if (endorsed) {
+                        api.endorse(businessId, EndorseBusinessRequest(category))
+                    } else {
+                        api.retractEndorsement(businessId, category)
+                    }
+                if (!answer.isSuccessful) throw HttpException(answer)
+            }
 
         /** Open (or resume) a direct inquiry chat with a business. */
         open suspend fun startInquiry(
