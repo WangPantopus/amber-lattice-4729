@@ -13,13 +13,13 @@ import UIKit
 @MainActor
 enum CheckoutLinks {
     /// Opens `url` in the app when it is one of our own checkout links. False for any other address, which is then the
-    /// caller's to open.
+    /// caller's to open. `onClosed` runs once the person is back on the screen below, which then stays in place under it.
     @discardableResult
-    static func open(_ url: URL) -> Bool {
+    static func open(_ url: URL, onClosed: (@MainActor () -> Void)? = nil) -> Bool {
         guard isOurs(url) else { return false }
         let destination = DeepLinkRouter.shared.resolve(url: url)
         guard isCheckout(destination), destination.isAvailableAtLaunch else { return false }
-        present(destination)
+        present(destination, onClosed: onClosed)
         return true
     }
 
@@ -35,13 +35,19 @@ enum CheckoutLinks {
         OpenURLAction { open($0) ? .handled : .systemAction }
     }
 
-    static func present(_ destination: DeepLinkRouter.Destination) {
-        guard let host = AppWindow.topViewController else { return }
-        let close: @MainActor () -> Void = { [weak host] in host?.dismiss(animated: true) }
+    static func present(_ destination: DeepLinkRouter.Destination, onClosed: (@MainActor () -> Void)? = nil) {
+        guard let host = AppWindow.topViewController else {
+            onClosed?()
+            return
+        }
+        let close: @MainActor () -> Void = { [weak host] in
+            host?.dismiss(animated: true)
+            onClosed?()
+        }
         guard let screen = screen(for: destination, onClose: close) else { return }
         let controller = UIHostingController(rootView: screen)
         // A payment is never swiped away half done; each of these has its own Close.
-        controller.modalPresentationStyle = .fullScreen
+        controller.modalPresentationStyle = onClosed == nil ? .fullScreen : .overFullScreen
         host.present(controller, animated: true)
     }
 
