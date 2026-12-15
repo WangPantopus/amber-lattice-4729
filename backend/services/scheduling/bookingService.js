@@ -1153,6 +1153,7 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
   await syncCohostSiblings(booking.id, { status: 'confirmed' });
   await payments.settleCardFee(booking.payment_id);
   void recordBookingContact(updated); // paid now: the customer record counts it
+  void require('../receipts/receiptEmails').sendFor('booking', booking.id); // the guest's email receipt, once
   await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'confirmed' });
   return { paid: true, booking: updated };
 }
