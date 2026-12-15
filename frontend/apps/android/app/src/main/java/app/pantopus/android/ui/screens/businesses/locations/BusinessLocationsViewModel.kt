@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
+import app.pantopus.android.data.api.models.businesses.BusinessLocationsResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
@@ -19,6 +20,7 @@ import app.pantopus.android.ui.screens.shared.list_of_rows.RowTrailing
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,15 +64,18 @@ class BusinessLocationsViewModel
         fun load() {
             if (_state.value !is ListOfRowsUiState.Loaded) _state.value = ListOfRowsUiState.Loading
             viewModelScope.launch {
-                (team.access(businessId) as? NetworkResult.Success)?.data?.let { _canAdd.value = it.allows("locations.manage") }
+                val access = async { (team.access(businessId) as? NetworkResult.Success)?.data }
+                val locations = async { businesses.locations(businessId) }
+                // First: an empty list offers adding one only to those who may.
+                access.await()?.let { _canAdd.value = it.allows("locations.manage") }
+                show(locations.await())
             }
-            viewModelScope.launch { fetch() }
         }
 
         fun refresh() = load()
 
-        private suspend fun fetch() {
-            when (val result = businesses.locations(businessId)) {
+        private fun show(result: NetworkResult<BusinessLocationsResponse>) {
+            when (result) {
                 is NetworkResult.Success -> rebuild(result.data.locations)
                 is NetworkResult.Failure -> {
                     _state.value = ListOfRowsUiState.Error("Couldn't load locations. Pull to retry.")

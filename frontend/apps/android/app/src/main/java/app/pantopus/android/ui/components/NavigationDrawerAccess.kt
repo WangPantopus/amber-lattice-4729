@@ -9,6 +9,7 @@ import app.pantopus.android.data.businesses.BusinessClaimRepository
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.BusinessSwitch
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.homes.HomeAdminRepository
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import kotlinx.coroutines.async
@@ -34,6 +35,8 @@ data class NavigationDrawerAccess(
     val businessFileOn: Boolean = false,
     /** Business: its team can send mail campaigns and redeem their coupons (`business_mail_campaigns`). */
     val mailOffersOn: Boolean = false,
+    /** Business: its Insights and the list of people it knows are on (the dashboard's own `insights_v2`). */
+    val insightsOn: Boolean = false,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
     fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
@@ -65,6 +68,7 @@ class NavigationDrawerAccessReader
         private val businessMoney: BusinessMoneyRepository,
         private val businessClaim: BusinessClaimRepository,
         private val mailOffers: MailOffersRepository,
+        private val businesses: BusinessesRepository,
     ) {
         /**
          * The person's access in [context]'s Home or Business; null for Personal, or when the read failed for a reason
@@ -86,14 +90,17 @@ class NavigationDrawerAccessReader
                 val money = async { businessMoney.hub(businessId) }
                 val file = async { businessClaim.isOn(BusinessSwitch.File) }
                 val offers = async { mailOffers.campaignsOn() == true }
+                val insights = async { (businesses.dashboard(businessId) as? NetworkResult.Success)?.data?.features?.insightsV2 == true }
                 when (val result = businessTeam.access(businessId)) {
                     is NetworkResult.Failure -> {
                         money.cancel()
                         file.cancel()
                         offers.cancel()
+                        insights.cancel()
                         refusal(result.error)
                     }
-                    is NetworkResult.Success -> business(result.data, money.await(), file.await(), offers.await())
+                    is NetworkResult.Success ->
+                        business(result.data, money.await(), file.await(), offers.await()).copy(insightsOn = insights.await())
                 }
             }
 
