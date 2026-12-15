@@ -186,6 +186,13 @@ async function takePayment(payment) {
   return PAYMENT_STATES.CANCELED;
 }
 
+/** Whether the listing is still there to sell: a card is never charged for one that went to someone else meanwhile. */
+async function isStillForSale(listingId) {
+  const { data, error } = await supabaseAdmin.from('Listing').select('status').eq('id', listingId).maybeSingle();
+  if (error) throw PAYMENT_UNCHECKED();
+  return ['active', 'pending_pickup'].includes(data?.status);
+}
+
 /**
  * Settles the buyer's card payment before an offer's sale is marked done. Answers the captured payment, or null when
  * they never started paying in Pantopus (they settled it between them).
@@ -199,8 +206,12 @@ async function settleCheckout(offer, { paidAnotherWay = false, unpaidOk = false 
   if (taken || !payments.length) return taken || null;
   const open = payments.filter((p) => UNTAKEN.has(p.payment_status));
   if (!paidAnotherWay) {
+    const forSale = !open.length || await isStillForSale(offer.listing_id);
+    if (!forSale && !unpaidOk) {
+      throw refusal(409, 'LISTING_UNAVAILABLE', "This listing isn't for sale any more, so the buyer's card wasn't charged.");
+    }
     const amount = Math.round(Number(offer.amount) * 100);
-    for (const payment of open) {
+    for (const payment of forSale ? open : []) {
       // Only the payment the buyer approved for this offer, to this seller, at its agreed amount.
       if (payment.payer_id !== offer.buyer_id || payment.payee_id !== offer.seller_id || payment.amount_total !== amount) continue;
       payment.payment_status = await takePayment(payment);
@@ -215,19 +226,20 @@ async function settleCheckout(offer, { paidAnotherWay = false, unpaidOk = false 
   return null;
 }
 
-/** The listing's accepted offer, when its buyer started paying for it in Pantopus: { offer, payments }, else null. */
-async function offerBeingPaid(listingId) {
+/** The listing's accepted offers whose buyers started paying in Pantopus, newest first: [{ offer, payments }]. */
+async function offersBeingPaid(listingId) {
   const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').eq('listing_id', listingId).eq('status', 'accepted')
-    .order('updated_at', { ascending: false }).limit(5);
+    .order('updated_at', { ascending: false }).limit(20);
   if (error) {
     logger.error('Could not read the accepted offer of a listing', { listingId, error: error.message });
     throw PAYMENT_UNCHECKED();
   }
+  const found = [];
   for (const offer of data || []) {
     const payments = await checkoutPayments(offer);
-    if (payments.length) return { offer, payments };
+    if (payments.length) found.push({ offer, payments });
   }
-  return null;
+  return found;
 }
 
 /**
@@ -235,24 +247,35 @@ async function offerBeingPaid(listingId) {
  * captured and the offer completed. Answers true when that also marked the listing sold.
  */
 async function sellToPayingBuyer(listingId) {
-  const found = await offerBeingPaid(listingId);
-  if (!found) return false;
-  const payment = await settleCheckout(found.offer, { unpaidOk: true });
-  if (!payment) return false;
-  await markSaleDone(found.offer, payment);
-  return true;
+  for (const { offer } of await offersBeingPaid(listingId)) {
+    const payment = await settleCheckout(offer, { unpaidOk: true });
+    if (payment) {
+      await markSaleDone(offer, payment);
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
- * The seller took the listing back (on sale again, archived, deleted): a buyer's hold for it is let go. Never stops the
- * seller: nothing captures it any more, and a hold that couldn't be let go lapses at Stripe within seven days.
+ * The seller took the listing back (on sale again, archived, deleted), or sold it to someone else: every other buyer's
+ * hold for it is let go, and a payment captured for a sale that was never completed is refunded in full. Never stops the
+ * seller: a hold that couldn't be let go lapses at Stripe within seven days, and a refund that couldn't finish is loud.
  */
 async function releaseCheckouts(listingId) {
+  let found = [];
   try {
-    const found = await offerBeingPaid(listingId);
-    for (const payment of (found?.payments || []).filter((p) => UNTAKEN.has(p.payment_status))) await letGo(payment);
-  } catch (err) {
-    logger.warn('A hold for a listing taken back was not let go', { listingId, error: err.message });
+    found = await offersBeingPaid(listingId);
+  } catch (_) { /* logged where it was read */ }
+  for (const payment of found.flatMap((f) => f.payments)) {
+    try {
+      if (UNTAKEN.has(payment.payment_status)) await letGo(payment);
+      else if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) {
+        await stripeService.createSmartRefund(payment.id, null, 'requested_by_customer', null, { description: 'Marketplace sale called off' });
+      }
+    } catch (err) {
+      logger.error('A payment for a listing taken back was not given back', { listingId, paymentId: payment.id, error: err.message });
+    }
   }
 }
 
@@ -774,6 +797,8 @@ async function markSaleDone(offer, payment = null) {
   }
 
   if (payment) await noteSaleOnPayment(payment, now);
+  // Anyone else who was paying for it isn't buying it any more.
+  await releaseCheckouts(offer.listing_id);
 
   // 3. Notify both parties to review
   const [buyerName, sellerName] = await Promise.all([

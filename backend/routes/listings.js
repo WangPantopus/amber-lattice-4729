@@ -1772,12 +1772,12 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       await releaseListingSlot(existing, 'status_change');
     }
     // Back on sale, or put away: a buyer's card hold for it is let go.
-    if (!['sold', 'pending_pickup'].includes(status)) await listingOfferService.releaseCheckouts(id);
+    if (status !== existing.status && !['sold', 'pending_pickup'].includes(status)) await listingOfferService.releaseCheckouts(id);
 
     res.json({ message: `Listing marked as ${status}`, listing });
   } catch (err) {
     logger.error('Listing status update error', { error: err.message });
-    if (err.status && err.code) return res.status(err.status).json({ error: err.message, code: err.code });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     res.status(500).json({ error: 'Failed to update listing status' });
   }
 });

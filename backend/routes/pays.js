@@ -445,11 +445,13 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
     throw paymentRouteError(409, `Checkout already has a payment in ${status} state`);
   }
 
-  if (RETRYABLE_CHECKOUT_PAYMENT_STATUSES.has(status)) {
+  // A listing's declined card is replaced on its own open intent, below.
+  const retryable = RETRYABLE_CHECKOUT_PAYMENT_STATUSES.has(status);
+  if (retryable && !checkout.listingId) {
     return { existingPaymentId: payment.id };
   }
 
-  if (REUSABLE_CHECKOUT_PAYMENT_STATUSES.has(status) && payment.stripe_payment_intent_id) {
+  if ((retryable || REUSABLE_CHECKOUT_PAYMENT_STATUSES.has(status)) && payment.stripe_payment_intent_id) {
     let clientSecret;
     if (checkout.listingId) {
       let intent;
