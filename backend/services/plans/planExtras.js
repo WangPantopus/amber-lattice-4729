@@ -92,7 +92,7 @@ async function keysIn(plan) {
     actions().activeRequests(plan.post_id),
     guests().guestRows([plan.post_id]),
   ]);
-  const accounts = requests.filter((r) => r.status === 'accepted' && String(r.user_id) !== String(plan.host_user_id))
+  const accounts = requests.filter((r) => r.status === 'accepted' && r.user_id && String(r.user_id) !== String(plan.host_user_id))
     .sort((a, b) => new Date(a.decided_at || a.created_at) - new Date(b.decided_at || b.created_at))
     .map((r) => personKey(r.user_id));
   const guestsIn = (rows.get(plan.post_id) || []).filter((r) => r.status === 'accepted' && !r.needs_host_ok)

@@ -230,6 +230,9 @@ function isPayerOf(payment, viewer) {
 const paymentGuest = (viewer) => (viewer?.guest
   ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email) } : null);
 
+/** Text for an email's HTML. */
+const escapeText = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
 /** A guest as the business reads them: "Ana R.", or "A guest" when they gave no name. */
 function guestShortName(name) {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -377,6 +380,24 @@ kindOf.package = {
   review: (row, name, payment) => reviewOf({ userId: row.buyer_user_id, businessId: kindOf.package.businessId(row, payment), id: row.id, name }),
 };
 
+kindOf.plan = {
+  businessId: (_row, payment) => payment.metadata?.business_user_id || payment.payee_id,
+  async paidScreen(row, payment) {
+    const post = await read('Post', row.post_id, 'title');
+    const people = (row.party_size || 1) + (row.kids_count || 0);
+    return screenOf({ row, payment, businessId: kindOf.plan.businessId(row, payment), payer: guestShortName(row.guest_name),
+      lines: [{ key: 'subtotal', label: `${post?.title || 'Plan'}, ${people} ${people === 1 ? 'spot' : 'spots'}`, cents: payment.amount_total }] });
+  },
+  link: (row) => `/plans/${row.post_id}`,
+  title: () => 'Plan',
+  async afterClaim(row, payment) {
+    await customerOf({ businessId: kindOf.plan.businessId(row, payment), payment, feature: 'plan', wayIn: row.way_in });
+    const plan = await read('Plan', row.post_id, 'chat_room_id, chat_closed_at');
+    if (row.status === 'accepted' && plan?.chat_room_id && !plan.chat_closed_at) await require('./plans/planChat').addMember(plan.chat_room_id, row.user_id);
+  },
+  review: (row, name, payment) => reviewOf({ userId: row.user_id, businessId: kindOf.plan.businessId(row, payment), id: row.id, name }),
+};
+
 const isPaid = (payment) => Boolean(payment?.captured_at);
 
 /** A guest's receipt reopened: { kind, id, claimed, paid_screen, claim_token?, claim_expires_at? }. Throws why not. */
@@ -423,10 +444,9 @@ async function tellGuestRefunded(payment, { businessName, amount }) {
     const purchase = await purchaseOf(payment);
     if (!purchase?.email) return;
     const { money } = require('./businessMoney/shared');
-    const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const words = `${businessName} refunded ${money(amount)} of your payment of ${money(payment.amount_total)}. Your bank can take a few days to show it.`;
     await require('./emailService').sendEmail({ to: purchase.email, subject: `${businessName} refunded ${money(amount)}`, text: words,
-      html: `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;color:#374151;">${escape(words)}</p>` });
+      html: `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;color:#374151;">${escapeText(words)}</p>` });
   } catch (err) {
     logger.warn('guestCheckout.refund_email_skipped', { paymentId: payment?.id, error: err.message });
   }
@@ -442,7 +462,7 @@ async function purchaseOf(payment) {
 }
 
 module.exports = {
-  openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
+  escapeText, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
   KINDS, available, receiptToken, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits,
   guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
 };
