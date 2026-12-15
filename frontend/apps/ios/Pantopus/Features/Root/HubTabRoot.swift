@@ -674,7 +674,13 @@ public struct HubTabRoot: View {
         opening: BusinessOwnerOpening? = nil,
         push: @escaping @MainActor @Sendable (HubRoute) -> Void
     ) -> some View {
-        BusinessOwnerView(
+        var openBookings: (@MainActor () -> Void)?
+        var openBookingSetup: (@MainActor () -> Void)?
+        if LaunchFeatures.publicScheduling {
+            openBookings = { push(.scheduling(.bookingsInbox(owner: .business(id: businessId)))) }
+            openBookingSetup = { push(.scheduling(.hub(owner: .business(id: businessId)))) }
+        }
+        return BusinessOwnerView(
             businessId: businessId,
             opening: opening,
             onBack: { Task { @MainActor in pop() } },
@@ -692,10 +698,8 @@ public struct HubTabRoot: View {
             onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
             onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
             onOpenLocations: { push(.businessLocations(businessId: businessId)) },
-            onOpenBookings: LaunchFeatures.publicScheduling
-                ? { push(.scheduling(.bookingsInbox(owner: .business(id: businessId)))) } : nil,
-            onOpenBookingSetup: LaunchFeatures.publicScheduling
-                ? { push(.scheduling(.hub(owner: .business(id: businessId)))) } : nil,
+            onOpenBookings: openBookings,
+            onOpenBookingSetup: openBookingSetup,
             onOpenChatRoom: { roomId, name, _ in
                 Task { @MainActor in
                     push(.chatConversation(InboxConversationDestination(
