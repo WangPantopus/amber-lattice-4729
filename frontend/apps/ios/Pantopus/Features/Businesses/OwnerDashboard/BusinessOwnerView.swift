@@ -149,9 +149,10 @@ public struct BusinessOwnerView: View {
             .task {
                 await viewModel.load()
                 // After the dashboard's cards are in, so nothing pushes the reviews away again.
-                await showOpening()
+                showOpeningOnceRead()
             }
             .task { await claimFlags.refreshCurrent() }
+            .task(id: isDashboardLoaded) { if isDashboardLoaded { await showMailOpening() } }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
@@ -252,14 +253,14 @@ public struct BusinessOwnerView: View {
                 headline: "Business not found",
                 subcopy: "This business may have moved or unpublished its page.",
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         case let .error(message):
             OwnerMessageLayout(
                 icon: .alertCircle,
                 headline: "Couldn't load your business",
                 subcopy: message,
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         }
     }
 
@@ -286,22 +287,38 @@ public struct BusinessOwnerView: View {
         )
     }
 
-    /// Shows what the notice was about once the dashboard has loaded: the reviews, or Mail & Offers for a member who
-    /// may see it (its switch may not have been read yet when a notice starts the app).
-    private func showOpening() async {
-        guard let opening, case let .loaded(payload) = viewModel.state else { return }
-        self.opening = nil
-        switch opening {
-        case .reviews:
+    private func retry() async {
+        await viewModel.refresh()
+        showOpeningOnceRead()
+    }
+
+    /// What needs the dashboard's own reads first: a review's notice scrolls to the reviews, and the menu's Insights
+    /// opens its frame. Neither happens when the person has gone somewhere else meanwhile.
+    private func showOpeningOnceRead() {
+        guard opening == .reviews || opening == .insights, case let .loaded(payload) = viewModel.state else { return }
+        let wanted = opening
+        opening = nil
+        guard mode == .owner else { return }
+        if wanted == .reviews {
             showsReviews = true
-        case .insights:
-            if payload.hasInsightsV2, payload.allows("insights.view") { mode = .insights }
-        case .mailOffers:
-            if !mailFlags.isOn { await mailFlags.recheck() }
-            if openMailOffers(payload) != nil { mode = .mailOffers }
-        case .scanCoupon:
-            if !mailFlags.isOn { await mailFlags.recheck() }
+        } else if payload.hasInsightsV2, payload.allows("insights.view") {
+            mode = .insights
+        }
+    }
+
+    /// A campaign's notice opens Mail & Offers, and the menu's Scan coupon the scanner, as soon as the dashboard is
+    /// there, for a member who may (their switch may not have been read yet when a notice starts the app), unless the
+    /// person has gone somewhere else meanwhile.
+    private func showMailOpening() async {
+        guard opening == .mailOffers || opening == .scanCoupon else { return }
+        if !mailFlags.isOn { await mailFlags.recheck() }
+        guard !Task.isCancelled, let wanted = opening, case let .loaded(payload) = viewModel.state else { return }
+        opening = nil
+        guard mode == .owner else { return }
+        if wanted == .scanCoupon {
             scanCoupon(payload)?()
+        } else if openMailOffers(payload) != nil {
+            mode = .mailOffers
         }
     }
 
