@@ -1420,7 +1420,6 @@ public struct HubTabRoot: View {
         }
     }
 
-    /// The Business rows: each opens its screen for the Business picked in the switcher.
     /// The screens a business notice's section opens, the last one on top.
     static func businessSectionRoutes(_ section: DeepLinkRouter.BusinessOwnerSection, businessId: String) -> [HubRoute] {
         let owner = HubRoute.businessOwner(businessId: businessId)
@@ -1435,6 +1434,7 @@ public struct HubTabRoot: View {
         }
     }
 
+    /// The Business rows: each opens its screen for the Business picked in the switcher.
     static func businessRoute(forDrawer destination: NavigationDrawerDestination, businessId: String) -> HubRoute? {
         guard !businessId.isEmpty else { return nil }
         return switch destination {
