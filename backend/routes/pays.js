@@ -252,11 +252,12 @@ function metadataMatches(metadata = {}, expected = {}) {
   return Object.entries(expected).every(([key, value]) => String(metadata?.[key] || '') === String(value));
 }
 
-function checkoutIdempotencyKey({ payerId, checkout }) {
+function checkoutIdempotencyKey({ payerId, checkout, letGo = 0 }) {
   if (checkout.gigId) {
     return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}`;
   }
-  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}`;
+  // Stripe answers the same key with the same intent: after a hold was let go, the next try needs one of its own.
+  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}${letGo ? `:${letGo}` : ''}`;
 }
 
 async function resolveAcceptedGigBid({ gigId, acceptedBy }) {
@@ -437,7 +438,7 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
   }
 
   const payment = activePayments.find((candidate) => paymentHasSameTerms(candidate, { payerId, checkout }));
-  if (!payment) return null;
+  if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length } : null;
 
   const status = paymentStatus(payment);
   if (BLOCKING_CHECKOUT_PAYMENT_STATUSES.has(status)) {
@@ -654,7 +655,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       existingPaymentId: existingIntent?.existingPaymentId,
       metadata: checkout.metadata,
       description: checkout.description,
-      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout }),
+      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo }),
     });
 
     await linkGigCheckoutPayment({ checkout, result });
