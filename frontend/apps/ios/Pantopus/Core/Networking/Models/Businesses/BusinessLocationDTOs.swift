@@ -54,13 +54,9 @@ public struct SaveBusinessLocationRequest: Encodable, Sendable, Equatable {
     /// How far the business travels; a nil radius clears it.
     public struct ServiceArea: Encodable, Sendable, Equatable {
         public let radiusMiles: Double?
-        public let centerLat: Double?
-        public let centerLng: Double?
 
         private enum CodingKeys: String, CodingKey {
             case radiusMiles = "radius_miles"
-            case centerLat = "center_lat"
-            case centerLng = "center_lng"
         }
     }
 
