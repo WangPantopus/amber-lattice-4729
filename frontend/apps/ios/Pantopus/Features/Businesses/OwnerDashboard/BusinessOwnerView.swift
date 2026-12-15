@@ -36,6 +36,10 @@ public struct BusinessOwnerView: View {
     @State private var mailFlags = MailCampaignFlags.shared
     @State private var scansCoupon = false
     @State private var momentComposer: MomentsComposerModel?
+    /// What a notice opened this view on, until the dashboard is there to show it.
+    @State private var opening: BusinessOwnerOpening?
+    /// The dashboard scrolls to its reviews when it shows.
+    @State private var showsReviews = false
     /// The inbox frame's first section: Mentions when it opens from a Pulse ask.
     @State private var inboxSection: BusinessInboxSection = .messages
     /// The server lists this business among those the person may post Moments for (verified, with a public storefront).
@@ -73,6 +77,7 @@ public struct BusinessOwnerView: View {
 
     public init(
         businessId: String,
+        opening: BusinessOwnerOpening? = nil,
         onBack: @escaping @MainActor () -> Void,
         onEditPage: @escaping @MainActor () -> Void = {},
         onOpenSettings: @escaping @MainActor () -> Void = {},
@@ -90,6 +95,7 @@ public struct BusinessOwnerView: View {
         content: BusinessOwnerContent? = nil
     ) {
         _viewModel = State(initialValue: BusinessOwnerViewModel(businessId: businessId, content: content))
+        _opening = State(initialValue: opening)
         self.businessId = businessId
         self.onBack = onBack
         self.onEditPage = onEditPage
@@ -128,7 +134,11 @@ public struct BusinessOwnerView: View {
             // returns to it; a swipe from the edge would close the dashboard too.
             .swipeBackDisabled(mode != .owner)
             .sheet(isPresented: $scansCoupon) { couponScanner }
-            .task { await viewModel.load() }
+            .task {
+                await viewModel.load()
+                // After the dashboard's cards are in, so nothing pushes the reviews away again.
+                await showOpening()
+            }
             .task { await claimFlags.refreshCurrent() }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
             .onAppear { isVisible = true }
@@ -160,6 +170,7 @@ public struct BusinessOwnerView: View {
                 case .owner:
                     OwnerEditFrame(
                         content: payload,
+                        startsAtReviews: $showsReviews,
                         onBack: onBack,
                         onEditPage: onEditPage,
                         // Wave F: Business Insights opens as a frame of the dashboard.
@@ -240,7 +251,7 @@ public struct BusinessOwnerView: View {
     /// Wave F — Business Insights, opened on the 7 days the dashboard already read. Back reads the dashboard again.
     private func insightsFrame(_ payload: BusinessOwnerContent) -> BusinessInsightsView {
         var openAsks: (@MainActor () -> Void)?
-        if payload.allows("mail.view") {
+        if payload.allows("inbox.reply") {
             openAsks = { openInbox(.mentions) }
         }
         let customers = payload.allows("insights.view") ? onOpenCustomers : nil
@@ -258,6 +269,20 @@ public struct BusinessOwnerView: View {
             onOpenCustomers: customers,
             onSendMailer: openMailOffers(payload)
         )
+    }
+
+    /// Shows what the notice was about once the dashboard has loaded: the reviews, or Mail & Offers for a member who
+    /// may see it (its switch may not have been read yet when a notice starts the app).
+    private func showOpening() async {
+        guard let opening, case let .loaded(payload) = viewModel.state else { return }
+        self.opening = nil
+        switch opening {
+        case .reviews:
+            showsReviews = true
+        case .mailOffers:
+            if !mailFlags.isOn { await mailFlags.recheck() }
+            if openMailOffers(payload) != nil { mode = .mailOffers }
+        }
     }
 
     private func openInbox(_ section: BusinessInboxSection) {
@@ -353,6 +378,14 @@ private extension BusinessOwnerView {
     }
 }
 
+/// What a business's notice opens the owner view on.
+public enum BusinessOwnerOpening: Hashable, Sendable {
+    /// Mail & Offers (a campaign closed or wasn't sent).
+    case mailOffers
+    /// The dashboard's reviews (a new one came).
+    case reviews
+}
+
 /// Which frame the owner dashboard is showing.
 enum OwnerViewMode: Hashable {
     case owner
@@ -373,6 +406,8 @@ enum OwnerViewMode: Hashable {
 @MainActor
 struct OwnerEditFrame: View {
     let content: BusinessOwnerContent
+    /// A new review's notice opened the dashboard: it scrolls to the reviews once and turns this off.
+    var startsAtReviews: Binding<Bool> = .constant(false)
     let onBack: @MainActor () -> Void
     let onEditPage: @MainActor () -> Void
     let onOpenInsights: (@MainActor () -> Void)?
@@ -452,6 +487,11 @@ struct OwnerEditFrame: View {
                         .padding(.horizontal, Spacing.s4)
                         .padding(.bottom, 130)
                     }
+                }
+                .task(id: startsAtReviews.wrappedValue) {
+                    guard startsAtReviews.wrappedValue else { return }
+                    startsAtReviews.wrappedValue = false
+                    withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(Self.reviewsAnchor, anchor: .top) }
                 }
             }
         }
@@ -536,7 +576,7 @@ struct OwnerEditFrame: View {
 
             shareMomentSection
 
-            if content.allows("mail.view") {
+            if content.allows("inbox.reply") {
                 OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
                 OwnerNavRow(
                     icon: .inbox,
@@ -666,7 +706,7 @@ private extension OwnerEditFrame {
         if let queue = content.liveInsights?.actionQueue {
             OwnerActionQueue(
                 queue: queue,
-                canOpenInbox: content.allows("mail.view"),
+                canOpenInbox: content.allows("inbox.reply"),
                 onOpenMessages: onOpenInbox,
                 onOpenMentions: onOpenMentions,
                 onOpenReviews: onOpenReviews
@@ -803,7 +843,8 @@ struct OwnerPreviewFrame: View {
                 onToggleSavedPlace: {},
                 onContact: {},
                 onBook: {},
-                onCall: {}
+                onCall: {},
+                links: BusinessProfileLinks(onFollow: {}, onWebsite: content.websiteURL == nil ? nil : {})
             )
         }
         .background(Theme.Color.appBg)

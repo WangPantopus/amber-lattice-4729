@@ -89,6 +89,16 @@ public struct BusinessStatCell: Sendable, Hashable, Identifiable {
     }
 }
 
+public extension BusinessStatCell {
+    /// "1.2K" over Followers.
+    static func followers(_ count: Int) -> BusinessStatCell {
+        let value = count >= 1000
+            ? String(format: "%.1fK", Double(count) / 1000).replacingOccurrences(of: ".0K", with: "K")
+            : "\(count)"
+        return BusinessStatCell(id: "followers", value: value, label: "Followers")
+    }
+}
+
 // MARK: - Category chips
 
 /// Per-category accent. The lead category is tinted; the rest are neutral.
@@ -412,7 +422,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let isNewlyClaimed: Bool
     /// Used by the "Call" dock action (`tel:` link).
     public let phoneNumber: String?
-    /// Surfaced for the overflow "Share" / external link.
+    /// The business's own site, which "Website" opens.
     public let websiteURL: URL?
     /// Surfaced so the host can switch chrome (Edit) when the viewer owns
     /// the business. B3.1 doesn't render owner chrome (that's B3.2 / A10.7).

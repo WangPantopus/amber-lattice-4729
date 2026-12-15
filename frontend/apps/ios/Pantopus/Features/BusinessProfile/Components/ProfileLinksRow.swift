@@ -1,0 +1,70 @@
+//
+//  ProfileLinksRow.swift
+//  Pantopus
+//
+//  The quiet buttons under a business's categories: Follow, and its website where it has one. They are pills like
+//  "Ask for a quote" on a service, so the dock keeps the page's one filled button.
+//
+
+import SwiftUI
+
+/// What the row offers. The default offers nothing, and the row isn't drawn.
+struct BusinessProfileLinks {
+    var isFollowing = false
+    /// Follows or unfollows; nil for the business's own team.
+    var onFollow: (@MainActor () -> Void)?
+    var onWebsite: (@MainActor () -> Void)?
+
+    var isEmpty: Bool {
+        onFollow == nil && onWebsite == nil
+    }
+}
+
+@MainActor
+struct ProfileLinksRow: View {
+    let links: BusinessProfileLinks
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.s2) {
+                if let onFollow = links.onFollow {
+                    pill(links.isFollowing ? "Following" : "Follow", icon: links.isFollowing ? .check : .plus, action: onFollow)
+                        .accessibilityAddTraits(links.isFollowing ? .isSelected : [])
+                        .accessibilityHint(links.isFollowing ? "Stops following this business" : "")
+                        .accessibilityIdentifier("businessProfile.follow")
+                }
+                if let onWebsite = links.onWebsite {
+                    pill("Website", icon: .globe, action: onWebsite)
+                        .accessibilityHint("Opens your browser")
+                        .accessibilityIdentifier("businessProfile.website")
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private func pill(_ title: String, icon: PantopusIcon, action: @escaping @MainActor () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s1) {
+                Icon(icon, size: 13, strokeWidth: 2.2, color: Theme.Color.business)
+                Text(title)
+                    .scaledFont(12.5, weight: .semibold)
+                    .foregroundStyle(Theme.Color.business)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 32)
+            .background(Theme.Color.businessBg, in: Capsule())
+            .hitArea(vertical: 6)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+#Preview("ProfileLinksRow") {
+    VStack(alignment: .leading, spacing: Spacing.s4) {
+        ProfileLinksRow(links: BusinessProfileLinks(onFollow: {}, onWebsite: {}))
+        ProfileLinksRow(links: BusinessProfileLinks(isFollowing: true, onFollow: {}))
+    }
+    .padding(Spacing.s4)
+    .background(Theme.Color.appBg)
+}

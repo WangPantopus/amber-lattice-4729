@@ -23,6 +23,7 @@ import SwiftUI
 public struct BusinessProfileView: View {
     @State private var viewModel: BusinessProfileViewModel
     @State private var savedStore = SavedPlacesStore()
+    @State private var following = BusinessFollowModel()
     @State private var showsReportSheet = false
     /// Writing, seeing and reporting reviews (business Wave C).
     @State private var reviewing = BusinessReviewPresenter()
@@ -102,6 +103,9 @@ public struct BusinessProfileView: View {
         .environment(\.businessPageTap, BusinessPageTap { viewModel.beacon($0) })
         .task { await viewModel.load() }
         .task { await savedStore.loadIfNeeded() }
+        .task(id: followableBusinessId) {
+            if let followableBusinessId { await following.read(businessId: followableBusinessId) }
+        }
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
@@ -133,6 +137,30 @@ public struct BusinessProfileView: View {
                 }
             )
         }
+    }
+
+    /// The loaded business's id for anyone who may follow it; its own team doesn't.
+    private var followableBusinessId: String? {
+        guard case let .loaded(payload) = viewModel.state, !payload.viewerOnTeam else { return nil }
+        return payload.businessId
+    }
+
+    private func links(for payload: BusinessProfileContent) -> BusinessProfileLinks {
+        var links = BusinessProfileLinks(isFollowing: following.isFollowing)
+        if let followableBusinessId {
+            links.onFollow = {
+                Task {
+                    if let problem = await following.toggle(businessId: followableBusinessId) { viewModel.toastMessage = problem }
+                }
+            }
+        }
+        if let website = payload.websiteURL {
+            links.onWebsite = {
+                viewModel.beacon(.website)
+                onOpenWebsite(website)
+            }
+        }
+        return links
     }
 
     /// The loaded business's id when the viewer owns it.
@@ -254,6 +282,8 @@ public struct BusinessProfileView: View {
                     bookingStart = .page(slug: $0)
                 },
                 reviews: reviewing.actions(for: payload, viewModel: viewModel),
+                links: links(for: payload),
+                followers: following.followers,
                 onRetryReviews: retryReviews
             )
         case .notFound:
@@ -326,6 +356,10 @@ struct BusinessProfileLoadedView: View {
     var onBookPage: @MainActor (String) -> Void = { _ in }
     /// Writing, seeing and reporting reviews (business Wave C). The owner preview offers none of it.
     var reviews = BusinessReviewActions()
+    /// Follow and Website, under the categories.
+    var links = BusinessProfileLinks()
+    /// The followers the server counted just now, in place of the page's own number.
+    var followers: Int?
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
     var onRetryReviews: (@MainActor () -> Void)?
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
@@ -350,7 +384,7 @@ struct BusinessProfileLoadedView: View {
                         chipIcon: content.header.isVerified ? .shieldCheck : nil,
                         topInset: topInset
                     )
-                    StatStrip(stats: content.stats)
+                    StatStrip(stats: stats)
                     BusinessProfileNamedPageSection(state: namedPage)
                         .padding(.horizontal, Spacing.s4)
                     BusinessProfileSections(
@@ -361,7 +395,8 @@ struct BusinessProfileLoadedView: View {
                         onRetryReviews: onRetryReviews,
                         onAskQuote: onAskQuote,
                         onBookService: onBookService,
-                        reviews: reviews
+                        reviews: reviews,
+                        links: links
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, 14)
@@ -400,6 +435,11 @@ struct BusinessProfileLoadedView: View {
         guard let status = content.status else { return nil }
         return status.isOpen ? .open(status.chipLabel) : .closed(status.chipLabel)
     }
+
+    private var stats: [BusinessStatCell] {
+        guard let followers else { return content.stats }
+        return content.stats.map { $0.id == "followers" ? .followers(followers) : $0 }
+    }
 }
 
 // MARK: - Sections
@@ -415,6 +455,12 @@ private struct BusinessProfileSections: View {
     let onAskQuote: @MainActor (BusinessServiceRow?) -> Void
     let onBookService: @MainActor (BusinessServiceBooking) -> Void
     let reviews: BusinessReviewActions
+    let links: BusinessProfileLinks
+    /// Every service shows, past the first few.
+    @State private var showsAllServices = false
+
+    /// How many services show before "See all".
+    private static let servicesShown = 5
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -425,6 +471,11 @@ private struct BusinessProfileSections: View {
 
             BizCategoryRow(categories: content.categories)
                 .padding(.top, content.isNewlyClaimed ? Spacing.s2 : Spacing.s0)
+
+            if !links.isEmpty {
+                ProfileLinksRow(links: links)
+                    .padding(.top, content.categories.isEmpty ? Spacing.s0 : Spacing.s3)
+            }
 
             // Plans with businesses (board B6): its upcoming plans, only when the server sends any.
             BusinessUpcomingPlansSection(businessId: content.businessId)
@@ -530,7 +581,12 @@ private struct BusinessProfileSections: View {
     // Services
 
     @ViewBuilder private var servicesSection: some View {
-        BizSectionHeader(title: "Services", seeAll: content.services.isEmpty ? nil : "See all")
+        let total = content.services.count
+        let hidesSome = total > Self.servicesShown
+        BizSectionHeader(
+            title: "Services",
+            seeAll: hidesSome ? (showsAllServices ? "Show fewer" : "See all \(total)") : nil
+        ) { withAnimation(.easeInOut(duration: 0.2)) { showsAllServices.toggle() } }
         if content.services.isEmpty {
             EmptyBlock(
                 icon: .tag,
@@ -538,14 +594,19 @@ private struct BusinessProfileSections: View {
                 message: "Services and prices show up here once they're listed."
             )
         } else {
-            ServicesList(services: content.services, onAskQuote: { onAskQuote($0) }, onBook: onBookService)
+            ServicesList(
+                services: hidesSome && !showsAllServices ? Array(content.services.prefix(Self.servicesShown)) : content.services,
+                onAskQuote: { onAskQuote($0) },
+                onBook: onBookService
+            )
         }
     }
 
     // Recent work
 
     @ViewBuilder private var recentWorkSection: some View {
-        BizSectionHeader(title: "Recent work", seeAll: content.gallery.isEmpty ? nil : "See all")
+        // The strip scrolls through every photo, so there is nothing more to see.
+        BizSectionHeader(title: "Recent work")
         if content.gallery.isEmpty {
             EmptyBlock(
                 icon: .image,

@@ -24,6 +24,8 @@ final class DeepLinkRouter {
         case payments, invoices, legal, money
         /// "Your business file" (F1): the F2 expiry notice opens it.
         case file
+        /// A mail campaign's notice opens Mail & Offers, a new review's the reviews.
+        case mail, reviews
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -226,8 +228,9 @@ final class DeepLinkRouter {
         /// the owner view, then the thread acting as the business; never the
         /// person's own Messages.
         case businessConversation(businessId: String, roomId: String)
-        /// `/app/businesses/:id/dashboard?tab=payments|invoices|legal` — a business's payment, invoice or
-        /// verification notice. Opens the owner view, then that section, as the web opens that tab.
+        /// `/app/businesses/:id/dashboard?tab=payments|invoices|legal|mail|reviews` — a business's payment, invoice,
+        /// verification, mail campaign or review notice. Opens the owner view, then that section, as the web opens
+        /// that tab.
         case businessOwnerSection(businessId: String, section: BusinessOwnerSection)
         /// `pantopus://identity/preview` — A18.5 "View as" identity preview.
         case viewAs
@@ -1076,7 +1079,7 @@ final class DeepLinkRouter {
         if trailing == ["file"] {
             return .businessOwnerSection(businessId: id, section: .file)
         }
-        // The server's payment, invoice and verification notices name the dashboard tab they're about.
+        // The server's notices (a payment, an invoice, a campaign, a review) name the dashboard tab they're about.
         if trailing.isEmpty || trailing == ["dashboard"],
            let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?
            .queryItems?.first(where: { $0.name == "tab" })?.value,

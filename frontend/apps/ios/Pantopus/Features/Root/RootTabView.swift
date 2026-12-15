@@ -379,6 +379,8 @@ public struct RootTabView: View {
             .task(id: signedInUserID) { await BusinessMapFlags.shared.refresh(account: signedInUserID) }
             // Wave E: `business_mail_campaigns` shows a business's "Mail & Offers" and "Scan coupon".
             .task(id: signedInUserID) { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
+            // The server's `public_scheduling`: whether bookings that take money are open.
+            .task(id: signedInUserID) { await PaidSchedulingFlag.shared.refresh(account: signedInUserID) }
             // The guidance cards for new accounts (founder, 2026-11-16): this account's, read on each sign-in.
             .task(id: signedInUserID) { await GuidanceCenter.shared.start(account: signedInUserID) }
             .onChange(of: model.showsNavigationMenu) { _, open in GuidanceCenter.shared.sideMenuOpen = open }
@@ -407,6 +409,7 @@ public struct RootTabView: View {
                 Task { await BusinessClaimFlags.shared.refresh(account: signedInUserID) }
                 Task { await BusinessMapFlags.shared.refresh(account: signedInUserID) }
                 Task { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
+                Task { await PaidSchedulingFlag.shared.refresh(account: signedInUserID) }
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()

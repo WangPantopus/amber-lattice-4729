@@ -128,10 +128,22 @@ public enum BusinessesEndpoints {
         )
     }
 
-    /// `POST /api/businesses/:businessId/follow` — save/follow a public
-    /// business. Route `backend/routes/businesses.js:3621`.
+    /// `POST /api/businesses/:businessId/follow` — follow a business.
+    /// Route `backend/routes/businesses.js:4247`.
     public static func follow(businessId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/follow")
+    }
+
+    /// `DELETE /api/businesses/:businessId/follow` — unfollow it.
+    /// Route `backend/routes/businesses.js:4281`.
+    public static func unfollow(businessId: String) -> Endpoint {
+        Endpoint(method: .delete, path: "/api/businesses/\(businessId)/follow")
+    }
+
+    /// `GET /api/businesses/:businessId/follow/status` — `{ following, follower_count }` for the person signed in.
+    /// Route `backend/routes/businesses.js:4302`.
+    public static func followStatus(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/businesses/\(businessId)/follow/status")
     }
 
     /// `POST /api/businesses/:businessId/inbox/start` — open (or resume) a

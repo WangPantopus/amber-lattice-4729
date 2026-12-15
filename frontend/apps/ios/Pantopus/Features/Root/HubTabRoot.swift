@@ -511,6 +511,8 @@ public enum HubRoute: Hashable {
     case earn
     /// A10.7 — Business owner view. `pantopus://businesses/:id`.
     case businessOwner(businessId: String)
+    /// The owner view, opened on one of its own frames (a campaign's or a review's notice).
+    case businessOwnerAt(businessId: String, opening: BusinessOwnerOpening)
     /// B2C — Business team & roles management. `pantopus://businesses/:id/team`.
     case businessTeam(businessId: String)
     /// C3 — Business Stripe Connect payouts.
@@ -664,6 +666,41 @@ public struct HubTabRoot: View {
         if !path.isEmpty { path.removeLast() }
     }
 
+    /// The single-business owner view (A10.7), on its dashboard or on the frame a notice is about.
+    private func businessOwnerScreen(businessId: String, opening: BusinessOwnerOpening? = nil) -> some View {
+        BusinessOwnerView(
+            businessId: businessId,
+            opening: opening,
+            onBack: { Task { @MainActor in pop() } },
+            onEditPage: { Task { @MainActor in push(.editBusinessPage(businessId: businessId)) } },
+            // Business settings are the page's profile fields, which the
+            // page editor edits (web `/app/business/[id]/settings/profile`).
+            onOpenSettings: { Task { @MainActor in push(.editBusinessPage(businessId: businessId)) } },
+            onOpenTeam: { Task { @MainActor in push(.businessTeam(businessId: businessId)) } },
+            onOpenPages: { Task { @MainActor in push(.businessPages(businessId: businessId)) } },
+            onOpenPayments: { Task { @MainActor in push(.businessPaymentsOwner(businessId: businessId)) } },
+            onOpenInvoices: { Task { @MainActor in push(.businessInvoicesOwner(businessId: businessId)) } },
+            onOpenLegal: { Task { @MainActor in push(.businessLegal(businessId: businessId)) } },
+            onOpenMoney: { Task { @MainActor in push(.businessMoney(businessId: businessId)) } },
+            onOpenCustomers: { Task { @MainActor in push(.businessCustomers(businessId: businessId, filter: "all")) } },
+            onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
+            onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
+            onOpenChatRoom: { roomId, name, _ in
+                Task { @MainActor in
+                    push(.chatConversation(InboxConversationDestination(
+                        mode: .room(id: roomId),
+                        displayName: name,
+                        initials: Self.initials(from: name),
+                        identityKind: nil,
+                        verified: false,
+                        asBusinessUserId: businessId
+                    )))
+                }
+            },
+            onOpenPost: { postId in Task { @MainActor in push(.pulsePost(postId: postId)) } }
+        )
+    }
+
     /// A closed business has no screens left: back to My businesses (which
     /// re-reads on `.businessClosed`), or onto it when the editor was opened another way.
     @MainActor
@@ -677,7 +714,7 @@ public struct HubTabRoot: View {
         path.removeAll { route in
             switch route {
             case let .editBusinessPage(id), let .businessOwner(id), let .businessProfile(id),
-                 let .businessProfilePage(id, _):
+                 let .businessProfilePage(id, _), let .businessOwnerAt(id, _):
                 id == businessId
             default:
                 false
@@ -1182,7 +1219,7 @@ public struct HubTabRoot: View {
              .supportTrainDetail, .manageTrain, .discoverHub, .chatConversation, .todayDetail,
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
-             .packageGig, .earn, .businessOwner, .businessCatalog, .businessInbox, .viewAs, .cancelClaim, .propertyCorrection,
+             .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .viewAs, .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
             true
@@ -1377,6 +1414,20 @@ public struct HubTabRoot: View {
     }
 
     /// The Business rows: each opens its screen for the Business picked in the switcher.
+    /// The screens a business notice's section opens, the last one on top.
+    static func businessSectionRoutes(_ section: DeepLinkRouter.BusinessOwnerSection, businessId: String) -> [HubRoute] {
+        let owner = HubRoute.businessOwner(businessId: businessId)
+        return switch section {
+        case .payments: [owner, .businessPaymentsOwner(businessId: businessId)]
+        case .invoices: [owner, .businessInvoicesOwner(businessId: businessId)]
+        case .legal: [owner, .businessLegal(businessId: businessId)]
+        case .money: [owner, .businessMoney(businessId: businessId)]
+        case .file: [owner, .businessFile(businessId: businessId)]
+        case .mail: [.businessOwnerAt(businessId: businessId, opening: .mailOffers)]
+        case .reviews: [.businessOwnerAt(businessId: businessId, opening: .reviews)]
+        }
+    }
+
     static func businessRoute(forDrawer destination: NavigationDrawerDestination, businessId: String) -> HubRoute? {
         guard !businessId.isEmpty else { return nil }
         return switch destination {
@@ -1665,15 +1716,9 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .businessOwnerSection(businessId, section):
             // A payment, invoice or verification notice: the owner view underneath, so Back lands on the
-            // business, then the section the notice is about (the web opens that dashboard tab).
-            path.append(.businessOwner(businessId: businessId))
-            switch section {
-            case .payments: path.append(.businessPaymentsOwner(businessId: businessId))
-            case .invoices: path.append(.businessInvoicesOwner(businessId: businessId))
-            case .legal: path.append(.businessLegal(businessId: businessId))
-            case .money: path.append(.businessMoney(businessId: businessId))
-            case .file: path.append(.businessFile(businessId: businessId))
-            }
+            // business, then the section the notice is about (the web opens that dashboard tab). Mail & Offers and
+            // the reviews are part of the owner view, which opens on them.
+            path.append(contentsOf: Self.businessSectionRoutes(section, businessId: businessId))
             _ = router.consume()
         case let .businessConversation(businessId, roomId):
             // A business inbox notice: the owner view underneath, so Back
@@ -4086,36 +4131,9 @@ public struct HubTabRoot: View {
                 onOpenTaxDocs: { Task { @MainActor in push(.placeholder(label: "Tax documents")) } }
             )
         case let .businessOwner(businessId):
-            BusinessOwnerView(
-                businessId: businessId,
-                onBack: { Task { @MainActor in pop() } },
-                onEditPage: { Task { @MainActor in push(.editBusinessPage(businessId: businessId)) } },
-                // Business settings are the page's profile fields, which the
-                // page editor edits (web `/app/business/[id]/settings/profile`).
-                onOpenSettings: { Task { @MainActor in push(.editBusinessPage(businessId: businessId)) } },
-                onOpenTeam: { Task { @MainActor in push(.businessTeam(businessId: businessId)) } },
-                onOpenPages: { Task { @MainActor in push(.businessPages(businessId: businessId)) } },
-                onOpenPayments: { Task { @MainActor in push(.businessPaymentsOwner(businessId: businessId)) } },
-                onOpenInvoices: { Task { @MainActor in push(.businessInvoicesOwner(businessId: businessId)) } },
-                onOpenLegal: { Task { @MainActor in push(.businessLegal(businessId: businessId)) } },
-                onOpenMoney: { Task { @MainActor in push(.businessMoney(businessId: businessId)) } },
-                onOpenCustomers: { Task { @MainActor in push(.businessCustomers(businessId: businessId, filter: "all")) } },
-                onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
-                onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
-                onOpenChatRoom: { roomId, name, _ in
-                    Task { @MainActor in
-                        push(.chatConversation(InboxConversationDestination(
-                            mode: .room(id: roomId),
-                            displayName: name,
-                            initials: Self.initials(from: name),
-                            identityKind: nil,
-                            verified: false,
-                            asBusinessUserId: businessId
-                        )))
-                    }
-                },
-                onOpenPost: { postId in Task { @MainActor in push(.pulsePost(postId: postId)) } }
-            )
+            businessOwnerScreen(businessId: businessId)
+        case let .businessOwnerAt(businessId, opening):
+            businessOwnerScreen(businessId: businessId, opening: opening)
         case let .businessTeam(businessId):
             BusinessTeamView(businessId: businessId) { push(.publicProfile(userId: $0)) }
         case let .businessPaymentsOwner(businessId):

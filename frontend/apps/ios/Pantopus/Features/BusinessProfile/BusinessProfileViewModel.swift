@@ -30,23 +30,12 @@ public enum BusinessProfileNamedPageState: Sendable, Equatable {
     case failed(title: String, message: String)
 }
 
-/// In-flight state for the Save action.
-public enum BusinessProfileActionState: Sendable, Equatable {
-    case idle
-    case inFlight
-    case saved
-    case failed(message: String)
-}
-
 /// View-model for the Business Profile screen.
 @MainActor
 @Observable
 public final class BusinessProfileViewModel {
     /// Render state.
     public private(set) var state: BusinessProfileState = .loading
-
-    /// In-flight state for the "Save" affordance.
-    public private(set) var saveState: BusinessProfileActionState = .idle
 
     /// Drives the kebab-overflow action sheet.
     public var showOverflow: Bool = false
@@ -135,27 +124,6 @@ public final class BusinessProfileViewModel {
     /// The Reviews section's retry; the rest of the page stays as it is.
     public func retryReviews() async {
         await readReviews()
-    }
-
-    /// Save/follow this business through the backend.
-    public func save() async {
-        guard saveState != .inFlight, saveState != .saved else { return }
-        saveState = .inFlight
-        do {
-            let response = try await client.request(
-                BusinessesEndpoints.follow(businessId: businessId),
-                as: BusinessFollowResponse.self
-            )
-            saveState = .saved
-            toastMessage = response.following ? "Saved" : "Updated"
-        } catch let error as APIError {
-            let message = friendlyMessage(for: error)
-            saveState = .failed(message: message)
-            toastMessage = message
-        } catch {
-            saveState = .failed(message: "Something went wrong. Try again.")
-            toastMessage = "Something went wrong. Try again."
-        }
     }
 
     /// The page shows once its own reads answer. The reviews and a named page then load on their own, so a slow
@@ -647,17 +615,9 @@ extension BusinessProfileViewModel {
 
         let thirdCell: BusinessStatCell = isNewlyClaimed
             ? BusinessStatCell(id: "new", value: "New", label: "On Pantopus", tint: .business)
-            : BusinessStatCell(id: "followers", value: formatStat(followers), label: "Followers")
+            : .followers(followers)
 
         return [ratingCell, jobsCell, thirdCell]
-    }
-
-    private func formatStat(_ value: Int) -> String {
-        if value >= 1000 {
-            let truncated = Double(value) / 1000
-            return String(format: "%.1fK", truncated).replacingOccurrences(of: ".0K", with: "K")
-        }
-        return "\(value)"
     }
 
     // MARK: Categories

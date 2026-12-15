@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 struct OwnerActionQueue: View {
     let queue: BusinessActionQueueDTO
-    /// The member may open the business inbox (`mail.view`): messages, quotes and asks are there.
+    /// The member may open the business inbox (`inbox.reply`): messages, quotes and asks are there.
     let canOpenInbox: Bool
     let onOpenMessages: @MainActor () -> Void
     let onOpenMentions: @MainActor () -> Void

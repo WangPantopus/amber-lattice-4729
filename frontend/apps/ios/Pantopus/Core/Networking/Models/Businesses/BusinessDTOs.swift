@@ -701,9 +701,20 @@ public struct BusinessOwnerReviewsResponse: Decodable, Sendable, Hashable {
     public let total: Int?
 }
 
-/// `POST /api/businesses/:businessId/follow` response.
+/// `POST` and `DELETE /api/businesses/:businessId/follow` response.
 public struct BusinessFollowResponse: Decodable, Sendable, Hashable {
     public let following: Bool
+}
+
+/// `GET /api/businesses/:businessId/follow/status` response.
+public struct BusinessFollowStatusResponse: Decodable, Sendable, Hashable {
+    public let following: Bool
+    public let followerCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case following
+        case followerCount = "follower_count"
+    }
 }
 
 /// Body for `POST /api/businesses/:businessId/inbox/start`.
