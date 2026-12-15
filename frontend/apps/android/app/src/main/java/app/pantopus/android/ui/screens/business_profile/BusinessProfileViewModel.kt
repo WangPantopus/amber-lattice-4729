@@ -160,6 +160,9 @@ class BusinessProfileViewModel
         private var actionsJob: Job? = null
         private var followJob: Job? = null
 
+        /** Taps on Follow so far: a read begun before the last one is too old to show. */
+        private var followTaps = 0
+
         /** How many follow it, as its follow read counts them; the stat keeps the profile's number until then. */
         private var followers: Int? = null
 
@@ -240,6 +243,7 @@ class BusinessProfileViewModel
         fun toggleFollow() {
             if (followJob?.isActive == true) return
             val stop = _actions.value.following ?: return
+            followTaps += 1
             followJob =
                 viewModelScope.launch {
                     when (val result = if (stop) businesses.unfollowBusiness(businessId) else businesses.followBusiness(businessId)) {
@@ -268,9 +272,12 @@ class BusinessProfileViewModel
             actionsJob =
                 viewModelScope.launch {
                     launch {
+                        // While one is being sent, this would count from before it.
+                        if (followJob?.isActive == true) return@launch
+                        val taps = followTaps
                         val status = businesses.followStatus(businessId) ?: return@launch
                         // A tap meanwhile has the last word.
-                        if (followJob?.isActive == true) return@launch
+                        if (taps != followTaps) return@launch
                         if (!onTeam) _actions.update { it.copy(following = status.following) }
                         followers = status.followerCount
                         publish()

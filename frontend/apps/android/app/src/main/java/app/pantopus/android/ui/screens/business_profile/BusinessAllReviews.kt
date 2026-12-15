@@ -150,7 +150,9 @@ internal fun BusinessAllReviewsSheet(
                         LaunchedEffect(ui.reviews.size) { viewModel.more() }
                         if (ui.reviews.isEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                                repeat(LOADING_CARDS) { Shimmer(width = 360.dp, height = 110.dp, cornerRadius = Radii.lg) }
+                                repeat(LOADING_CARDS) {
+                                    Shimmer(width = 328.dp, height = 110.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
+                                }
                             }
                         } else {
                             Box(modifier = Modifier.fillMaxWidth().padding(Spacing.s4), contentAlignment = Alignment.Center) {

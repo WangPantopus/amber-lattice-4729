@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
@@ -293,6 +295,7 @@ private fun SearchBar(
             textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
             cursorBrush = SolidColor(PantopusColors.primary600),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("myBookings.searchField"),
             decorationBox = { field ->
                 Box(
@@ -388,7 +391,11 @@ private fun Groups(
         }
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.s8)) {
+    val page = Modifier.fillMaxSize()
+    LazyColumn(
+        modifier = if (state.searching) page.firstTapClosesKeyboard() else page,
+        contentPadding = PaddingValues(bottom = Spacing.s8),
+    ) {
         if (state.toPay.isNotEmpty()) group(MyBookingGroup("To pay", state.toPay, attention = true))
         // A search looks in both tabs.
         if (!state.searching) stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab) }

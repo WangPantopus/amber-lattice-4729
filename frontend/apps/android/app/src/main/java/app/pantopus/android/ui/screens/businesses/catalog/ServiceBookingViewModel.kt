@@ -149,6 +149,7 @@ class ServiceBookingViewModel
                     staff = booking.staffUserIds.toSet(),
                     saving = false,
                     error = null,
+                    errorFix = null,
                 )
             }
 
@@ -194,7 +195,7 @@ class ServiceBookingViewModel
             val ui = _ui.value
             val code = ui.saved?.blocked?.code
             if (ui.saving || code == null) return
-            _ui.update { it.copy(saving = true, error = null) }
+            _ui.update { it.copy(saving = true, error = null, errorFix = null) }
             changeJob =
                 viewModelScope.launch {
                     val opened =
@@ -219,7 +220,7 @@ class ServiceBookingViewModel
             if (ui.saving || ui.saved?.canChange != true) return
             val deposit = MoneyText.centsFromDollars(ui.deposit.trim())?.takeIf { it > 0 }
             if (ui.on && ui.pay == PAY_DEPOSIT && deposit == null) {
-                _ui.update { it.copy(error = "Enter the deposit in dollars, like 50.00.") }
+                _ui.update { it.copy(error = "Enter the deposit in dollars, like 50.00.", errorFix = null) }
                 return
             }
             val request =
@@ -237,7 +238,7 @@ class ServiceBookingViewModel
                 } else {
                     ServiceBookingRequest(on = false)
                 }
-            _ui.update { it.copy(saving = true, error = null) }
+            _ui.update { it.copy(saving = true, error = null, errorFix = null) }
             changeJob =
                 viewModelScope.launch {
                     when (val result = bookings.change(businessId, ui.itemId, request)) {

@@ -282,7 +282,13 @@ fun BusinessProfileScreen(
                                         current.content.header.handle
                                             ?.takeIf { actions.canPay && it.isNotBlank() }
                                             ?.let { username -> { onPay(username) } },
-                                    onWebsite = current.content.websiteUrl?.let { url -> { onOpenWebsite(url) } },
+                                    onWebsite =
+                                        current.content.websiteUrl?.let { url ->
+                                            {
+                                                viewModel.tapped(BusinessBeaconEvent.Website)
+                                                onOpenWebsite(url)
+                                            }
+                                        },
                                     modifier = Modifier.padding(bottom = Spacing.s1),
                                 )
                             }
