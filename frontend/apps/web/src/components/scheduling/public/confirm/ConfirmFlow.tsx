@@ -557,7 +557,7 @@ export default function ConfirmFlow({
         )}
 
         <BookingSummaryCard
-          hostName={host?.name ? `${hostName} · ${host.name}` : hostName}
+          hostName={host?.name ? `${host.name} · ${hostName}` : hostName}
           eventName={eventName}
           pillar={pillar}
           startISO={slot.start}
