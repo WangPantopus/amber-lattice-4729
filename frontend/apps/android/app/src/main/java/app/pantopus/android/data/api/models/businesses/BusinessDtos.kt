@@ -164,6 +164,8 @@ data class BusinessLocationDto(
     /** The team's own rows carry the type and exact-location switch instead. */
     @Json(name = "location_type") val locationType: String? = null,
     @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    /** Public pages only: open at this moment, its holiday hours counted; null when that isn't known. */
+    @Json(name = "is_open_now") val isOpenNow: Boolean? = null,
 ) {
     /**
      * A home-based business's location that the public sees only approximately (the API's rule:
@@ -380,6 +382,7 @@ data class BusinessPublicResponse(
     @Json(name = "active_moments") val activeMoments: List<BusinessLiveMomentDto> = emptyList(),
     /** Its holiday hours over the next 30 days; none from an older server. */
     @Json(name = "special_hours") val specialHours: List<BusinessSpecialHoursDto> = emptyList(),
+    val locations: List<BusinessLocationDto> = emptyList(),
 )
 
 // ---------------------------------------------------------------------------

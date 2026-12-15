@@ -50,7 +50,8 @@ internal object BusinessHolidayHours {
                     when {
                         row.isClosed == true -> "Closed"
                         open != null && close != null -> "${formatTime(open)} – ${formatTime(close)}"
-                        else -> "Hours vary"
+                        // Only the day's name: the week's hours stand.
+                        else -> "Usual hours"
                     },
                 isClosed = row.isClosed == true,
                 isToday = date == today,
@@ -63,7 +64,7 @@ internal object BusinessHolidayHours {
         upcoming: List<Pair<LocalDate, BusinessSpecialHoursDto>>,
         today: LocalDate,
     ): List<BusinessHoursDto> {
-        val soon = upcoming.filter { (date, _) -> !date.isAfter(today.plusDays(DAYS_AHEAD)) }
+        val soon = upcoming.filter { (date, row) -> !date.isAfter(today.plusDays(DAYS_AHEAD)) && row.changesHours }
         if (soon.isEmpty() || week.isEmpty()) return week
         val days = soon.map { (date, _) -> date.dayOfWeek.value % DAYS_IN_WEEK }.toSet()
         return week.filterNot { it.dayOfWeek in days } +
@@ -78,6 +79,24 @@ internal object BusinessHolidayHours {
                 )
             }
     }
+
+    /** Closed, or hours of its own; a day with neither is only named. */
+    private val BusinessSpecialHoursDto.changesHours: Boolean
+        get() = isClosed == true || (openTime != null && closeTime != null)
+
+    /**
+     * Open or closed as the server says (`is_open_now`, holidays counted), where it says. What was worked out here keeps
+     * its words ("Closes 6 PM") while the two agree.
+     */
+    fun asServerSays(
+        status: BusinessOpenState?,
+        openNow: Boolean?,
+    ): BusinessOpenState? =
+        when {
+            status == null || openNow == null || status.isOpen == openNow -> status
+            openNow -> BusinessOpenState(true, "Open now", "See the hours below", "Open now")
+            else -> BusinessOpenState(false, "Closed now", "See the hours below", "Closed")
+        }
 
     private const val DAYS_IN_WEEK = 7
 

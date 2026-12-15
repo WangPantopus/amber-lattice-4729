@@ -80,7 +80,8 @@ object BusinessProfileMapper {
         val scoped = scopedHours(publicResponse?.hours.orEmpty(), primaryLocation?.id)
         val today = businessNow.toLocalDate()
         val holidays = BusinessHolidayHours.upcoming(publicResponse?.specialHours.orEmpty(), primaryLocation?.id, today)
-        val status = computeOpenState(BusinessHolidayHours.inWeek(scoped, holidays, today), businessNow)
+        val openNow = publicResponse?.locations?.firstOrNull { it.id == primaryLocation?.id }?.isOpenNow
+        val status = BusinessHolidayHours.asServerSays(computeOpenState(BusinessHolidayHours.inWeek(scoped, holidays, today), businessNow), openNow)
         val hours = buildHours(scoped, weekday)
 
         val about =
