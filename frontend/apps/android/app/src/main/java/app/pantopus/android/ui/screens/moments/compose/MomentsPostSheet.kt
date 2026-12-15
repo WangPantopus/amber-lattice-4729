@@ -1226,6 +1226,16 @@ private fun BusinessMomentActionPicker(
             tag = "moments.post.action.message",
             onClick = { onSelect(MomentBusinessActionRefBody(type = "message")) },
         )
+        // First: an offer ends, and a long list of services would hide it.
+        choices?.coupons.orEmpty().forEach { item ->
+            BusinessOptionChip(
+                label = item.label,
+                selected = selected?.type == "coupon" && selected.id == item.id,
+                isBusiness = true,
+                tag = "moments.post.action.coupon.${item.id}",
+                onClick = { onSelect(MomentBusinessActionRefBody(type = "coupon", id = item.id)) },
+            )
+        }
         choices?.catalogItems.orEmpty().forEach { item ->
             BusinessOptionChip(
                 label = item.label,
@@ -1260,15 +1270,6 @@ private fun BusinessMomentActionPicker(
                 isBusiness = true,
                 tag = "moments.post.action.booking.${item.id}",
                 onClick = { onSelect(MomentBusinessActionRefBody(type = "booking", id = item.id)) },
-            )
-        }
-        choices?.coupons.orEmpty().forEach { item ->
-            BusinessOptionChip(
-                label = item.label,
-                selected = selected?.type == "coupon" && selected.id == item.id,
-                isBusiness = true,
-                tag = "moments.post.action.coupon.${item.id}",
-                onClick = { onSelect(MomentBusinessActionRefBody(type = "coupon", id = item.id)) },
             )
         }
     }
