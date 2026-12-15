@@ -118,26 +118,40 @@ class BusinessQuotesListViewModel
             job = viewModelScope.launch { read(first = false) }
         }
 
+        /** The next page; or, from the [first], as many as are shown, so coming back to a long list keeps its place. */
         private suspend fun read(first: Boolean) {
-            when (val result = quotes.list(businessId, _filter.value.status, cursor.takeUnless { first })) {
-                is NetworkResult.Success -> {
-                    cards = ((if (first) emptyList() else cards) + result.data.quotes).distinctBy { it.id }
-                    cursor = result.data.nextCursor
-                    show(null)
-                }
-                is NetworkResult.Failure ->
-                    if (cards.isEmpty()) {
-                        _state.value =
-                            ListOfRowsUiState.Error(
-                                if (result.error is NetworkError.Forbidden) {
-                                    "You don't have permission to see this business's quotes."
-                                } else {
-                                    "Couldn't load the quotes. Check your connection and try again."
-                                },
-                            )
-                    } else if (!first) {
-                        show("Couldn't load more.")
+            val wanted = if (first) cards.size else cards.size + 1
+            var found = if (first) emptyList() else cards
+            var next = cursor.takeUnless { first }
+            do {
+                when (val result = quotes.list(businessId, _filter.value.status, next)) {
+                    is NetworkResult.Success -> {
+                        found = (found + result.data.quotes).distinctBy { it.id }
+                        next = result.data.nextCursor
                     }
+                    is NetworkResult.Failure -> return failed(result.error, first)
+                }
+            } while (next != null && found.size < wanted)
+            cards = found
+            cursor = next
+            show(null)
+        }
+
+        private fun failed(
+            error: NetworkError,
+            first: Boolean,
+        ) {
+            if (cards.isEmpty()) {
+                _state.value =
+                    ListOfRowsUiState.Error(
+                        if (error is NetworkError.Forbidden) {
+                            "You don't have permission to see this business's quotes."
+                        } else {
+                            "Couldn't load the quotes. Check your connection and try again."
+                        },
+                    )
+            } else if (!first) {
+                show("Couldn't load more.")
             }
         }
 
