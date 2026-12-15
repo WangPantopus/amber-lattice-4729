@@ -669,8 +669,6 @@ extension AuthManager {
         MomentPinsStore.shared.signedOut()
         ReinventedMapAsk.shared.signedOut()
         ReinventedPulseFilterStore.shared.signedOut()
-        // Where this account left the business map.
-        BusinessMapModel.signedOut()
         // And the Moments this account had waiting to be shared later, the guess spots it was shown, a sound still
         // playing, and a viewer left open.
         MomentsScheduled.shared.moments = []
@@ -703,8 +701,10 @@ extension AuthManager {
     /// What the last account left open or waiting in memory, which the next one on this phone would be shown: a
     /// viewer or the Studio left open (their presenters outlive the tabs), a share's cover with the photos read for
     /// it, a shared photo waiting for a card or for the Moments composer, the layers read for posts, and the replies
-    /// open over a Moment. A session the server ends can go while any of these is up.
+    /// open over a Moment. A session the server ends can go while any of these is up. And one thing kept on the phone:
+    /// where the business map was left.
     private func closeWhatWasLeftOpen() {
+        BusinessMapModel.signedOut()
         ReinventedViewerPresenter.shared.close()
         ReinventedStudioPresenter.shared.close()
         ShareInCoordinator.shared.presented = nil
