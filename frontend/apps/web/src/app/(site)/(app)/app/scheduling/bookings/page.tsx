@@ -7,10 +7,13 @@
 // group under day buckets; pending rows offer inline approve/decline. Every
 // fetchable surface ships loading / empty / loaded / error+Retry.
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQueries } from "@tanstack/react-query";
 import {
   CalendarClock,
+  ChevronLeft,
   History,
   Inbox as InboxIcon,
   Link2,
@@ -25,6 +28,7 @@ import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { businessDashboardPath } from "@/components/business/workspaceTabs";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
   pillarForOwner,
@@ -42,6 +46,7 @@ import { useScopeOwners } from "@/components/scheduling/bookings/useScopeOwners"
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import {
   availablePillars,
+  ownerFromQuery,
   ownerQueryString,
   ownersForScope,
   type Scope,
@@ -91,10 +96,26 @@ interface Row extends InboxRow {
 }
 
 export default function BookingsInboxPage() {
-  const { owners } = useScopeOwners();
+  const { owners, loading: ownersLoading } = useScopeOwners();
   const tz = useMemo(() => viewerTz(), []);
 
-  const [scope, setScope] = useState<Scope>("all");
+  // A business's workspace opens this page on that business alone (?ot=business&oid=); choosing a scope lets it go.
+  const searchParams = useSearchParams();
+  const [focusId, setFocusId] = useState<string | null>(
+    () => ownerFromQuery((key) => searchParams.get(key)).ownerId ?? null,
+  );
+  const [chosenScope, setScope] = useState<Scope>("all");
+  const focus = focusId
+    ? ownersForScope("business", owners).find((t) => t.owner.ownerId === focusId)
+    : undefined;
+  const scope: Scope = focus ? "business" : chosenScope;
+  const targets = useMemo(
+    () => (focus ? [focus] : ownersForScope(scope, owners)),
+    // `focus` is rebuilt on every render: its id and the list it comes from say when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focus?.owner.ownerId, scope, owners],
+  );
+  const waitingForFocus = Boolean(focusId) && ownersLoading;
   const [tab, setTab] = useState<Tab>("upcoming");
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
@@ -145,8 +166,7 @@ export default function BookingsInboxPage() {
   // Owner-scoped meta: event-type names (for row subtitles) + pending badge.
   useEffect(() => {
     let alive = true;
-    const targets = ownersForScope(scope, owners);
-    if (targets.length === 0) return;
+    if (waitingForFocus || targets.length === 0) return;
     Promise.allSettled(
       targets.map((t) => api.scheduling.listEventTypes(t.owner)),
     ).then((results) => {
@@ -176,18 +196,18 @@ export default function BookingsInboxPage() {
     return () => {
       alive = false;
     };
-  }, [owners, scope, reloadKey]);
+  }, [targets, waitingForFocus, reloadKey]);
 
   // Bookings for the active scope + tab + search.
   useEffect(() => {
     let alive = true;
     // Another tab, scope or search asked for in the same moment is a different list: it loads as usual.
-    const list = [owners, scope, tab, debouncedQ];
+    const list = [targets, tab, debouncedQ];
     const quiet = quietly.current && list.every((v, i) => v === lastRead.current[i]);
     quietly.current = false;
     lastRead.current = list;
     if (!quiet) setPhase("loading");
-    const targets = ownersForScope(scope, owners);
+    if (waitingForFocus) return;
     if (targets.length === 0) {
       setRows([]);
       setPhase("ready");
@@ -228,7 +248,7 @@ export default function BookingsInboxPage() {
     // eventNames intentionally excluded — it only enriches subtitles and would
     // otherwise refetch the list; rows re-render with names as they arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [owners, scope, tab, debouncedQ, reloadKey]);
+  }, [targets, waitingForFocus, tab, debouncedQ, reloadKey]);
 
   // Re-map subtitles when names resolve without refetching bookings.
   const displayRows = useMemo(
@@ -295,11 +315,23 @@ export default function BookingsInboxPage() {
   return (
     <div className="pb-24">
       <header className="mb-4">
+        {focus && (
+          <Link
+            href={businessDashboardPath(focus.owner.ownerId!)}
+            className="mb-2 inline-flex items-center gap-1 text-sm font-medium text-violet-600 hover:underline"
+            data-testid="bookings-back-to-business"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+            {focus.name}
+          </Link>
+        )}
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-app-text">Bookings</h1>
             <p className="mt-0.5 text-sm text-app-text-secondary">
-              Every booking across your spaces, organized by lifecycle.
+              {focus
+                ? `Every booking with ${focus.name}, organized by lifecycle.`
+                : "Every booking across your spaces, organized by lifecycle."}
             </p>
           </div>
           <button
@@ -336,7 +368,14 @@ export default function BookingsInboxPage() {
 
         {multiOwner && (
           <div className="mt-4">
-            <ScopePills scope={scope} onScope={setScope} owners={owners} />
+            <ScopePills
+              scope={scope}
+              onScope={(next) => {
+                setFocusId(null);
+                setScope(next);
+              }}
+              owners={owners}
+            />
           </div>
         )}
 
@@ -438,7 +477,7 @@ export default function BookingsInboxPage() {
       <ShareBookingSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}
-        owner={ownersForScope(scope, owners)[0]?.owner ?? { ownerType: "user" }}
+        owner={targets[0]?.owner ?? { ownerType: "user" }}
         pillar={activePillar ?? "personal"}
       />
     </div>
