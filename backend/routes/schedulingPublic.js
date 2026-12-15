@@ -28,6 +28,7 @@ const { DateTime } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
+const { chosenHost, withHosts } = require('../services/scheduling/hostChoice');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
@@ -248,12 +249,12 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
     }),
     publicEventType(eventType),
   ]);
-  // Redact host identity from the public payload (eligibility set is internal).
+  // Who could host is internal. A service shared out among several people names them, by an id of this service's own.
   res.json({
     eventType: await withQuestions(view, eventType.id),
     timezone: tz,
     status: 'active',
-    slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal })),
+    ...await withHosts(eventType, slots),
   });
 }));
 
@@ -270,6 +271,26 @@ const createSchema = Joi.object({
   address: Joi.string().allow('', null), // where a business should come to, when its event type says address_needed
   // A clipped mail coupon to take off a business's service paid for when it is booked (Wave E).
   offer_redemption_id: Joi.string().uuid().allow(null),
+  // One session of a package the signed-in customer bought: nothing is charged.
+  credit_id: Joi.string().uuid().allow(null),
+  // Who they want to do it: an id from `hosts` (GET .../slots).
+  requested_host_id: Joi.string().uuid().allow(null),
+});
+
+/**
+ * Whose booking it is. A free one belongs to the signed-in account only when the email typed is its own, as always. One
+ * that is paid for, or that uses their package, is theirs whatever contact email they typed: it is their card, or theirs.
+ */
+function inviteeUserIdFor(eventType, req) {
+  if (!req.user?.id) return null;
+  if (payments.isPriced(eventType) || req.body.credit_id) return req.user.id;
+  return normalizeEmail(req.user.email) === normalizeEmail(req.body.email) ? req.user.id : null;
+}
+
+/** What the answer says besides the booking: who was chosen, and what is left of the package used. */
+const extrasOf = (result) => ({
+  ...(result.booking.policy_snapshot?.requested_host_name ? { host_name: result.booking.policy_snapshot.requested_host_name } : {}),
+  ...(result.credit ? { credit: result.credit } : {}),
 });
 
 /** The customer's address, or null when this isn't done at theirs; undefined when it was needed and the refusal is sent. */
@@ -295,8 +316,10 @@ function takenWords(err, eventType, inviteeUserId) {
 }
 
 /** What a customer sent to book with. Throws { statusCode, code, message } when its address won't do. */
-function bookingDetails(eventType, req, inviteeUserId) {
+function bookingDetails(eventType, req, inviteeUserId, host = null) {
   return {
+    chosenHost: host,
+    creditId: req.body.credit_id || null,
     durationMin: req.body.duration_min,
     invitee: { user_id: inviteeUserId, name: req.body.name, email: normalizeEmail(req.body.email), phone: req.body.phone, timezone: req.body.timezone },
     intakeAnswers: req.body.answers,
@@ -325,12 +348,12 @@ async function bookedWhere(booking, eventType) {
   return { where_text: bookingWhere(booking, eventType, await placesFor([booking]), 'customer') };
 }
 
-async function nearestAlternatives(eventType, aroundIso, tz) {
+async function nearestAlternatives(eventType, aroundIso, tz, host = null) {
   try {
     const from = new Date(Date.parse(aroundIso)).toISOString();
     const to = new Date(Date.parse(aroundIso) + 3 * 24 * 60 * 60 * 1000).toISOString();
     const slots = await availabilityService.computeSlots({ ownerType: eventType.owner_type, ownerId: eventType.owner_id, eventType, from, to, viewerTimezone: tz });
-    return slots.slice(0, 4).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal }));
+    return slots.filter((s) => !host || s.eligibleHosts.includes(host.userId)).slice(0, 4).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal }));
   } catch (_e) {
     return [];
   }
@@ -371,9 +394,12 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
     const from = req.query.from || new Date().toISOString();
     const to = req.query.to || new Date(Date.now() + (eventType.max_horizon_days || 60) * 24 * 60 * 60 * 1000).toISOString();
     const computed = await availabilityService.computeSlots({ ownerType: eventType.owner_type, ownerId: eventType.owner_id, eventType, from, to, viewerTimezone: tz });
-    slots = computed.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal }));
+    slots = computed;
   }
-  res.json({ eventType: await withQuestions(await publicEventType(eventType), eventType.id), single_use: tok.single_use, slots });
+  const offered = Boolean(tok.offered_slots && tok.offered_slots.length);
+  res.json({ eventType: await withQuestions(await publicEventType(eventType), eventType.id), single_use: tok.single_use,
+    // Times the business picked itself say nothing of who is free, so there is nobody to choose.
+    ...(offered ? { hosts: [], slots } : await withHosts(eventType, slots)) });
 }));
 
 // optionalAuth must run BEFORE bookingWriteLimiter on these write chains: the limiter keys on
@@ -385,17 +411,20 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
   const inviteeEmail = normalizeEmail(req.body.email);
-  const inviteeUserId = req.user && req.user.id && normalizeEmail(req.user.email) === inviteeEmail ? req.user.id : null;
+  const inviteeUserId = inviteeUserIdFor(eventType, req);
   const answer = async (result) => res.status(result.again ? 200 : 201).json({
     booking: { id: result.booking.id, status: result.booking.status, start_at: result.booking.start_at, end_at: result.booking.end_at },
     ...await bookedWhere(result.booking, eventType),
     eventType: await publicEventType(eventType),
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
+    ...extrasOf(result),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
+  let host = null;
   try {
     await bookingService.assertMayBook(eventType, req.user);
+    host = await chosenHost(eventType, req.body.requested_host_id);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
@@ -447,6 +476,8 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       offerRedemptionId: req.body.offer_redemption_id || null,
       actorUserId: inviteeUserId,
       address,
+      chosenHost: host,
+      creditId: req.body.credit_id || null,
     }, req.user);
     booked = !result.again;
     // They had this booking before they opened the link: it is still good for another.
@@ -469,12 +500,12 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   const address = addressOr422(eventType, req, res);
   if (address === undefined) return undefined;
   const inviteeEmail = normalizeEmail(req.body.email);
-  // Identity binding: only attribute to a user if the signed-in user's email matches (anti-spoof).
-  const inviteeUserId =
-    req.user && req.user.id && normalizeEmail(req.user.email) === inviteeEmail ? req.user.id : null;
+  const inviteeUserId = inviteeUserIdFor(eventType, req);
 
+  let host = null;
   try {
     await bookingService.assertMayBook(eventType, req.user);
+    host = await chosenHost(eventType, req.body.requested_host_id);
     const result = await bookingService.bookOnce({
       eventType,
       page,
@@ -492,6 +523,8 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       actorUserId: inviteeUserId,
       address,
       offerRedemptionId: req.body.offer_redemption_id || null,
+      chosenHost: host,
+      creditId: req.body.credit_id || null,
     }, req.user);
     res.status(result.again ? 200 : 201).json({
       booking: {
@@ -507,11 +540,12 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
+      ...extrasOf(result),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
-    if (err.statusCode === 409 && ['SLOT_TAKEN', 'SLOT_UNAVAILABLE', 'SLOT_FULL'].includes(err.code)) {
-      const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone);
+    if (err.statusCode === 409 && ['SLOT_TAKEN', 'SLOT_UNAVAILABLE', 'SLOT_FULL', 'HOST_UNAVAILABLE'].includes(err.code)) {
+      const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone, host);
       return res.status(409).json({ error: err.code, message: takenWords(err, eventType, inviteeUserId), alternatives });
     }
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
