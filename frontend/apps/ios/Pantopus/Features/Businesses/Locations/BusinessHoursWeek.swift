@@ -17,12 +17,17 @@ struct BusinessHoursWeek: Equatable {
     /// As many open times as the server takes in a day.
     static let maxRanges = 3
 
-    init(rows: [BusinessHoursDTO] = []) {
+    /// `shown` is the week on screen: a day the server kept as it is there stays the same day, so nothing on screen moves.
+    init(rows: [BusinessHoursDTO] = [], shown: BusinessHoursWeek? = nil) {
         self.rows = rows
         let byDay = Dictionary(grouping: rows, by: \.dayOfWeek)
         let days = Weekday.displayOrder.map { weekday -> DayHours in
             let ranges = (byDay[weekday] ?? []).compactMap(Self.range).sorted { $0.start < $1.start }
-            return DayHours(weekday: weekday, isEnabled: !ranges.isEmpty, ranges: ranges)
+            let day = DayHours(weekday: weekday, isEnabled: !ranges.isEmpty, ranges: ranges)
+            guard let before = shown?.days.first(where: { $0.weekday == weekday }), before.isEnabled == day.isEnabled,
+                  before.ranges.map(\.start) == ranges.map(\.start), before.ranges.map(\.end) == ranges.map(\.end)
+            else { return day }
+            return before
         }
         self.days = days
         saved = days

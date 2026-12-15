@@ -281,7 +281,7 @@ final class BusinessLocationEditorViewModel {
             let answer: BusinessLocationHoursResponse = try await api.request(
                 BusinessesEndpoints.setLocationHours(businessId: businessId, locationId: locationId, body: week.request)
             )
-            week = BusinessHoursWeek(rows: answer.hours)
+            week = BusinessHoursWeek(rows: answer.hours, shown: week)
             toast = ToastMessage(text: "Hours saved.", kind: .success)
             onChanged()
         } catch {
