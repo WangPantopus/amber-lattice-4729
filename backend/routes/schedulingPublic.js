@@ -189,6 +189,25 @@ async function bookingActionState(booking, eventType, payment) {
   return state;
 }
 
+const PUBLIC_PACKAGE = 'id, name, sessions_count, price_cents, currency, event_type:event_type_id(id, name, slug)';
+const publicPackage = (pkg) => ({ ...pkg, price_cents: pkg.price_cents || 0, currency: pkg.currency || 'USD', event_type: pkg.event_type || null });
+
+/**
+ * The session packages a business's page has on sale, lowest price first: for any of its services, or for one it lists.
+ * A priced one shows only while its payment can be taken. Extra to the page: a failed read leaves them out.
+ */
+async function packagesOnSale(page, listed) {
+  if (page.owner_type !== 'business' || !schedulingOn()) return [];
+  const { data, error } = await supabaseAdmin.from('BookingPackage').select(PUBLIC_PACKAGE)
+    .eq('owner_type', 'business').eq('owner_id', page.owner_id).eq('is_active', true).order('price_cents').order('created_at').limit(50);
+  if (error) logger.warn('[schedulingPublic] packages read failed', { pageId: page.id, error: error.message });
+  const services = new Set(listed.map((et) => et.id));
+  const shown = (data || []).map(publicPackage).filter((p) => !p.event_type || services.has(p.event_type.id));
+  if (!shown.some((p) => p.price_cents > 0)) return shown;
+  const ready = await require('../services/businessMoney/shared').payoutAccountReady(page.owner_id).catch(() => false);
+  return shown.filter((p) => !p.price_cents || (ready && p.currency.toUpperCase() === 'USD'));
+}
+
 // ---------- GET /book/:slug ----------
 
 router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
@@ -213,6 +232,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
       ...(page.owner_type === 'business' ? { guest_checkout: { available: guestCheckout.available() } } : {}) },
     status: page.is_paused ? 'paused' : 'active',
     eventTypes: await publicEventTypeViews(eventTypes || []),
+    packages: await packagesOnSale(page, eventTypes || []),
   });
 }));
 
@@ -222,12 +242,12 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
 router.get('/book/:slug/packages/:packageId', previewLimiter, asyncHandler(async (req, res) => {
   const page = await loadLivePage(req.params.slug);
   const { data: pkg, error } = page && UUID.test(req.params.packageId) ? await supabaseAdmin.from('BookingPackage')
-    .select('id, name, sessions_count, price_cents, currency, event_type:event_type_id(id, name, slug)')
+    .select(PUBLIC_PACKAGE)
     .eq('id', req.params.packageId).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id).eq('is_active', true).maybeSingle() : { data: null };
   if (error) return res.status(503).json({ error: 'UNAVAILABLE', message: "We couldn't load this package. Please try again." });
   if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: "This package isn't available." });
   res.set('Cache-Control', 'no-store');
-  res.json({ package: { ...pkg, price_cents: pkg.price_cents || 0, currency: pkg.currency || 'USD', event_type: pkg.event_type || null } });
+  res.json({ package: publicPackage(pkg) });
 }));
 
 async function loadPageEventType(slug, eventTypeSlug) {

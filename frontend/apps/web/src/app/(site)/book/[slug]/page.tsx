@@ -19,11 +19,13 @@ import {
   readFailed,
   summarizeText,
 } from "@/lib/publicShare";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import { UnavailableView, pillarForOwner } from "@/components/scheduling";
 import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
 import {
   BookerProfileHeader,
   EventTypeMenu,
+  PackageMenu,
   ProfileStateCard,
   PublicBookingFooter,
   PublicErrorState,
@@ -99,6 +101,7 @@ export default async function PublicBookingLandingPage({
   const eventTypes = Array.isArray(data.eventTypes) ? data.eventTypes : [];
   // What is paid to book is offered while the server takes the payment.
   const bookable = eventTypes.filter((et) => bookableHere(et, page.owner_type));
+  const packages = webFeatureFlags.schedulingPaid ? (data.packages ?? []) : [];
   const isPaused = data.status === "paused";
   const isEmpty = !isPaused && eventTypes.length === 0;
 
@@ -129,6 +132,8 @@ export default async function PublicBookingLandingPage({
       ) : (
         <EventTypeMenu slug={slug} eventTypes={bookable} pillar={pillar} />
       )}
+
+      {!isPaused && packages.length > 0 && <PackageMenu slug={slug} packages={packages} />}
 
       <PublicBookingFooter />
     </div>
