@@ -218,7 +218,7 @@ enum PaymentProblemChat {
                 BusinessesEndpoints.startInquiry(businessId: businessId, subject: "About a payment"),
                 as: StartBusinessInquiryResponse.self
             ) else { return }
-            if let words = problem.prefill { ChatComposerStart.request(words, for: answer.roomId) }
+            if let words = problem.prefill { ChatComposerStart.request(words, for: answer.roomId, or: businessId) }
             DeepLinkRouter.shared.handle(path: "/chat/\(answer.roomId)")
         }
     }
