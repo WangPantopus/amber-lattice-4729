@@ -42,6 +42,7 @@ import {
   type Pillar,
 } from "@/components/scheduling";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { creditProgress } from "@/components/scheduling/packages/credits";
 import {
   formatCents,
   perSessionLabel,
@@ -100,12 +101,12 @@ export default function BuyPackage(props: BuyPackageProps) {
       .then((res) => {
         if (!alive) return;
         const credits = (res.credits ?? []).filter(
-          (c) => c.package_id === packageId && Number(c.remaining_sessions) > 0,
+          (c) => c.package_id === packageId && creditProgress(c).left > 0,
         );
         if (credits.length > 0) {
           setExistingCredits(
             credits.reduce(
-              (sum, c) => sum + Math.max(0, Number(c.remaining_sessions) || 0),
+              (sum, c) => sum + creditProgress(c).left,
               0,
             ),
           );
@@ -128,9 +129,8 @@ export default function BuyPackage(props: BuyPackageProps) {
     try {
       purchaseRequestId.current ??= crypto.randomUUID();
       const res = await api.scheduling.buyPackage(packageId, ownerRef, purchaseRequestId.current);
-      if (res.credit?.remaining_sessions != null) {
-        setGrantedSessions(res.credit.remaining_sessions);
-      }
+      const granted = res.credit?.remaining ?? res.credit?.remaining_sessions;
+      if (granted != null) setGrantedSessions(granted);
       if (res.clientSecret) {
         setClientSecret(res.clientSecret);
         setPhase("checkout");
