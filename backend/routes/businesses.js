@@ -70,6 +70,8 @@ const {
   validateBusinessAddress, verifiedNameTakenAtOwnLocations, PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation,
 } = require('../services/businessAddressService');
 const { sameBusinessName } = require('../utils/businessNameMatch');
+const { HOME_PRIVATE, intentOf, visibilityChange, nearbyPoint, settleMainLocation } = require('../services/businessLocations');
+const { weeklyHoursProblem, specialDayProblem, datesBetween, publicHours, MAX_TIMES_A_DAY, MAX_SPECIAL_DAYS } = require('../services/scheduling/businessHours');
 const { computeAddressHash } = require('../utils/normalizeAddress');
 const { isPublicStorageUrl } = require('../services/s3Service');
 const { POST_READ_SELECT, readablePosts, postScopeAccess } = require('../services/pulse/readAccess');
@@ -202,6 +204,17 @@ function quotedFilterValue(value) {
 // before this read as they are.
 const websiteUrl = () => Joi.string().uri().pattern(/^https?:\/\//i);
 
+// When a pop-up is there (businessDiscovery lists one only between the two); null clears it.
+const popupWindow = () => ({ active_from: Joi.date().iso().allow(null), active_until: Joi.date().iso().allow(null) });
+
+/** Why a pop-up's dates can't be saved, or null. One end alone is fine: it has started, or it has no end yet. */
+function popupWindowProblem(from, until) {
+  if (!from || !until) return null;
+  const length = new Date(until).getTime() - new Date(from).getTime();
+  if (length <= 0) return 'active_until must be after active_from';
+  return length > 90 * 24 * 60 * 60 * 1000 ? 'Pop-up duration cannot exceed 90 days' : null;
+}
+
 const createBusinessSchema = Joi.object({
   username: Joi.string().pattern(/^[a-z0-9_]+$/).min(3).max(30).required()
     .messages({ 'string.pattern.base': 'Username may only contain lowercase letters, numbers, and underscores' }),
@@ -212,6 +225,7 @@ const createBusinessSchema = Joi.object({
   description: Joi.string().max(5000).optional().allow('', null),
   public_phone: Joi.string().max(20).optional().allow('', null),
   website: websiteUrl().max(500).optional().allow('', null),
+  ...popupWindow(),
 });
 
 const updateBusinessSchema = Joi.object({
@@ -229,6 +243,7 @@ const updateBusinessSchema = Joi.object({
   theme: Joi.object(),
   attributes: Joi.object(),
   is_published: Joi.boolean(),
+  ...popupWindow(),
   tagline: Joi.string().max(255).allow('', null),
   bio: Joi.string().max(5000).allow('', null),
 }).min(1);
@@ -258,6 +273,19 @@ const validateAddressSchema = Joi.object({
   force_manual: Joi.boolean().optional(),
 });
 
+// Where a location's point came from. Never its geocode_mode: 'verified' is the server's word, and keeps a later edit
+// from moving the point.
+const geocodeSource = () => ({
+  geocode_provider: Joi.string().max(50).allow('', null),
+  geocode_accuracy: Joi.string().max(50).allow('', null),
+  geocode_place_id: Joi.string().max(255).allow('', null),
+});
+const serviceArea = () => Joi.object({
+  radius_miles: Joi.number().min(0).max(500).optional(),
+  center_lat: Joi.number().min(-90).max(90).optional(),
+  center_lng: Joi.number().min(-180).max(180).optional(),
+}).allow(null);
+
 const createLocationSchema = Joi.object({
   label: Joi.string().max(100).optional(),
   is_primary: Joi.boolean().optional(),
@@ -276,12 +304,10 @@ const createLocationSchema = Joi.object({
   is_customer_facing: Joi.boolean().optional(),
   location_intent: Joi.string().valid(...LOCATION_INTENTS).optional(),
   decision_id: Joi.string().uuid().optional().allow('', null),
-  service_area: Joi.object({
-    radius_miles: Joi.number().min(0).max(500).optional(),
-    center_lat: Joi.number().min(-90).max(90).optional(),
-    center_lng: Joi.number().min(-180).max(180).optional(),
-  }).optional().allow(null),
+  service_area: serviceArea().optional(),
+  show_exact_location: Joi.boolean().optional(),
   place_id: Joi.string().max(255).optional().allow('', null),
+  ...geocodeSource(),
 });
 
 const createMailingAddressSchema = Joi.object({
@@ -308,6 +334,13 @@ const updateLocationSchema = Joi.object({
   phone: Joi.string().max(20).allow('', null),
   email: Joi.string().email().allow('', null),
   is_active: Joi.boolean(),
+  location_intent: Joi.string().valid(...LOCATION_INTENTS),
+  location_type: Joi.string().valid(...BUSINESS_LOCATION_TYPES),
+  is_customer_facing: Joi.boolean(),
+  show_exact_location: Joi.boolean(),
+  service_area: serviceArea(),
+  place_id: Joi.string().max(255).allow('', null),
+  ...geocodeSource(),
 }).min(1);
 
 const weeklyHoursSchema = Joi.object({
@@ -317,17 +350,25 @@ const weeklyHoursSchema = Joi.object({
     close_time: Joi.string().pattern(/^\d{2}:\d{2}(:\d{2})?$/).allow(null),
     is_closed: Joi.boolean().required(),
     notes: Joi.string().max(200).optional().allow('', null),
-  })).min(1).max(7).required(),
+  })).min(1).max(7 * MAX_TIMES_A_DAY).required(),
 });
 
-const specialHoursSchema = Joi.object({
-  date: Joi.string().isoDate().required(),
-  label: Joi.string().max(100).optional().allow('', null),
+const specialDayFields = {
+  date: Joi.string().isoDate(),
+  label: Joi.string().max(100).allow('', null),
   open_time: Joi.string().pattern(/^\d{2}:\d{2}(:\d{2})?$/).allow(null),
   close_time: Joi.string().pattern(/^\d{2}:\d{2}(:\d{2})?$/).allow(null),
-  is_closed: Joi.boolean().required(),
-  notes: Joi.string().max(200).optional().allow('', null),
+  is_closed: Joi.boolean(),
+  notes: Joi.string().max(200).allow('', null),
+};
+const specialHoursSchema = Joi.object({
+  ...specialDayFields,
+  date: specialDayFields.date.required(),
+  is_closed: specialDayFields.is_closed.required(),
+  // The last day of a run of days ("closed December 24 to 26"), saved as one row a day.
+  end_date: Joi.string().isoDate().allow(null),
 });
+const updateSpecialHoursSchema = Joi.object(specialDayFields).min(1);
 
 const createCategorySchema = Joi.object({
   name: Joi.string().min(1).max(100).required(),
@@ -653,6 +694,14 @@ async function adoptPublicEmail(businessUserId, email) {
   if (error) logger.warn('Business internal email not renamed after create', { businessUserId, error: error.message });
 }
 
+/** A new pop-up's dates. The business is already made, so a failure is logged and its owner can set them again. */
+async function savePopupWindow(businessUserId, { active_from: from, active_until: until }) {
+  if (!from && !until) return;
+  const { error } = await supabaseAdmin.from('BusinessProfile')
+    .update({ active_from: from || null, active_until: until || null }).eq('business_user_id', businessUserId);
+  if (error) logger.error('Pop-up dates not saved after create', { businessUserId, error: error.message });
+}
+
 // An identical create that started at the same moment can win the username (23505 from the RPC); its rows are
 // committed within moments.
 const REPEAT_CREATE_SETTLE_MS = 500;
@@ -676,6 +725,8 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
   try {
     const actorId = req.user.id;
     const { username, name, email, business_type, categories, description, public_phone, website } = req.body;
+    const windowProblem = popupWindowProblem(req.body.active_from, req.body.active_until);
+    if (windowProblem) return res.status(400).json({ error: windowProblem });
 
     // 1) Reserved username check — before any DB operations
     if (RESERVED_USERNAMES.has(username.toLowerCase())) {
@@ -759,6 +810,7 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
 
     const businessUserId = data.business_user_id;
     if (emailStep.personal) await adoptPublicEmail(businessUserId, email);
+    await savePopupWindow(businessUserId, req.body);
     await bootstrapOwnerSeat(businessUserId, actorId);
 
     // 6a) Apply entity-type side effects (fee override, nonprofit flags)
@@ -807,6 +859,7 @@ const createBusinessFullSchema = Joi.object({
   description: Joi.string().max(2000).allow('', null).optional(),
   public_phone: Joi.string().max(30).allow('', null).optional(),
   website: websiteUrl().max(200).allow('', null).optional(),
+  ...popupWindow(),
   // Optional location
   location: Joi.object({
     label: Joi.string().max(100).optional(),
@@ -822,13 +875,15 @@ const createBusinessFullSchema = Joi.object({
     open_time: Joi.string().max(10).allow('', null).optional(),
     close_time: Joi.string().max(10).allow('', null).optional(),
     is_closed: Joi.boolean().optional(),
-  })).max(7).optional().allow(null),
+  })).max(7 * MAX_TIMES_A_DAY).optional().allow(null),
 });
 
 router.post('/create-full', verifyToken, validate(createBusinessFullSchema), async (req, res) => {
   try {
     const actorId = req.user.id;
     const { username, name, email, business_type, categories, description, public_phone, website, location, hours } = req.body;
+    const createProblem = popupWindowProblem(req.body.active_from, req.body.active_until) || weeklyHoursProblem(hours);
+    if (createProblem) return res.status(400).json({ error: createProblem });
 
     // 1) Reserved username check
     if (RESERVED_USERNAMES.has(username.toLowerCase())) {
@@ -934,6 +989,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
 
     const businessUserId = data.business_user_id;
     if (emailStep.personal) await adoptPublicEmail(businessUserId, email);
+    await savePopupWindow(businessUserId, req.body);
     await bootstrapOwnerSeat(businessUserId, actorId);
 
     // 7) Post-creation side effects (fire-and-forget)
@@ -1081,7 +1137,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
     // ── Per-business signals for the My businesses cards ────────────────
     //   team             → active seat count + up to 3 member chips
     //   stats.open_chats → the business's own unread, active conversations
-    //   stats.bookings_this_week → incoming BusinessBooking rows (last 7d)
+    //   stats.bookings_this_week → bookings made in the last 7 days, called-off ones left out
     const initialsFrom = (name) => {
       if (!name || typeof name !== 'string') return '?';
       const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -1095,7 +1151,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
     const bookingMap = {};
     if (businessIds.length > 0) {
       const weekAgoISO = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const [seatRows, chatRows, bookingRows] = await Promise.all([
+      const [seatRows, chatRows] = await Promise.all([
         supabaseAdmin
           .from('BusinessSeat')
           .select('business_user_id, display_name, display_avatar_file_id')
@@ -1108,11 +1164,20 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
           .in('user_id', businessIds)
           .eq('is_active', true)
           .gt('unread_count', 0),
-        supabaseAdmin
-          .from('BusinessBooking')
-          .select('business_user_id')
-          .in('business_user_id', businessIds)
-          .gte('created_at', weekAgoISO),
+        // Counted per business: reading the rows stops at the Data API's 1,000. A booking with several hosts has a row
+        // for each; only its own is counted.
+        ...businessIds.map(async (id) => {
+          const { count, error: countError } = await supabaseAdmin
+            .from('Booking')
+            .select('id', { count: 'exact', head: true })
+            .eq('owner_type', 'business')
+            .eq('owner_id', id)
+            .is('cohost_of_booking_id', null)
+            .not('status', 'in', '(cancelled,declined)')
+            .gte('created_at', weekAgoISO);
+          if (countError) logger.warn('My businesses: bookings not counted', { businessId: id, error: countError.message });
+          bookingMap[id] = count || 0;
+        }),
       ]);
 
       for (const seat of (seatRows.data || [])) {
@@ -1129,9 +1194,6 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       }
       for (const row of (chatRows.data || [])) {
         chatMap[row.user_id] = (chatMap[row.user_id] || 0) + 1;
-      }
-      for (const row of (bookingRows.data || [])) {
-        bookingMap[row.business_user_id] = (bookingMap[row.business_user_id] || 0) + 1;
       }
     }
 
@@ -1584,19 +1646,17 @@ router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async 
       if (body[key] !== undefined) profileFields[key] = body[key];
     }
 
-    // Validate pop-up date range
-    if (profileFields.active_from || profileFields.active_until) {
-      const from = profileFields.active_from ? new Date(profileFields.active_from) : null;
-      const until = profileFields.active_until ? new Date(profileFields.active_until) : null;
-      if (from && until) {
-        if (until <= from) {
-          return res.status(400).json({ error: 'active_until must be after active_from' });
-        }
-        const maxDuration = 90 * 24 * 60 * 60 * 1000; // 90 days
-        if (until.getTime() - from.getTime() > maxDuration) {
-          return res.status(400).json({ error: 'Pop-up duration cannot exceed 90 days' });
-        }
+    // A pop-up's dates, with the one that isn't being changed as it is saved.
+    if (profileFields.active_from !== undefined || profileFields.active_until !== undefined) {
+      const { data: saved, error: savedError } = await supabaseAdmin.from('BusinessProfile')
+        .select('active_from, active_until').eq('business_user_id', businessId).maybeSingle();
+      if (savedError) {
+        logger.error('Error reading pop-up dates', { error: savedError.message });
+        return res.status(500).json({ error: 'Failed to update profile' });
       }
+      const dates = { ...saved, ...profileFields };
+      const problem = popupWindowProblem(dates.active_from, dates.active_until);
+      if (problem) return res.status(400).json({ error: problem });
     }
 
     // Publishing through this route follows POST /:businessId/publish, the door every app's Publish button uses: no
@@ -1907,7 +1967,7 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
       zipcode: body.zipcode || '',
       country: body.country || 'US',
       place_id: body.place_id || null,
-      location_intent: body.location_intent || null,
+      location_intent: intentOf(body),
       business_user_id: businessId,
     });
 
@@ -1969,6 +2029,7 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
       required_verification: verdict.decision.required_verification || [],
       location_verification_tier: status === 'ok' ? 'bl1_deliverable' : 'bl0_none',
       service_area: body.service_area || null,
+      show_exact_location: body.show_exact_location === true,
     };
 
     // Use coordinates from decision engine, or fall back to client-provided / geocoded
@@ -2004,14 +2065,8 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
     locationData.geocode_source_flow = 'business_onboarding';
     locationData.geocode_created_at = new Date().toISOString();
 
-    // If marking as primary, unset any existing primary
-    if (locationData.is_primary) {
-      await supabaseAdmin
-        .from('BusinessLocation')
-        .update({ is_primary: false })
-        .eq('business_user_id', businessId)
-        .eq('is_primary', true);
-    }
+    // A private home-based business is shown at a point nearby, never its own.
+    if (locationData.location_type === HOME_PRIVATE && coords) locationData.display_location = nearbyPoint(coords);
 
     const { data: location, error } = await supabaseAdmin
       .from('BusinessLocation')
@@ -2024,36 +2079,9 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
       return res.status(500).json({ error: 'Failed to create location' });
     }
 
-    // Generate fuzzy display_location for home_based_private (non-blocking)
-    if (locationData.location_type === 'home_based_private' && locationData.location) {
-      try {
-        const parsed = parsePostGISPoint(locationData.location);
-        if (parsed && parsed.latitude && parsed.longitude) {
-          const { generateFuzzyCoordinates } = require('../utils/fuzzyCoordinates');
-          const fuzzy = generateFuzzyCoordinates(parsed.latitude, parsed.longitude);
-          await supabaseAdmin
-            .from('BusinessLocation')
-            .update({ display_location: formatLocationForDB(fuzzy.lat, fuzzy.lng) })
-            .eq('id', location.id);
-        }
-      } catch (fuzzyErr) {
-        logger.error('Failed to generate fuzzy coordinates', { error: fuzzyErr.message, locationId: location.id });
-      }
-    }
-
-    // Set as primary_location_id on profile if first location
-    const { data: existingLocs } = await supabaseAdmin
-      .from('BusinessLocation')
-      .select('id')
-      .eq('business_user_id', businessId)
-      .eq('is_active', true);
-
-    if ((existingLocs || []).length === 1) {
-      await supabaseAdmin
-        .from('BusinessProfile')
-        .update({ primary_location_id: location.id })
-        .eq('business_user_id', businessId);
-    }
+    // The first location is the main one, and one marked main takes the place of the last.
+    const mainId = await settleMainLocation(businessId, locationData.is_primary ? location.id : null);
+    if (mainId !== undefined) location.is_primary = location.id === mainId;
 
     if (location.location) {
       location.location = parsePostGISPoint(location.location);
@@ -2119,34 +2147,48 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     }
 
     const body = req.body;
-    const updateData = { ...body, updated_at: new Date().toISOString() };
 
-    // Fetch existing geocode_mode to guard verified coordinates — and the
-    // stored address, so an address edit is re-validated below.
-    const { data: existingLoc } = await supabaseAdmin
+    // As it is saved: to see what changes, to check a changed address again, and its geocode_mode, which guards
+    // verified coordinates.
+    const { data: existingLoc, error: existingError } = await supabaseAdmin
       .from('BusinessLocation')
-      .select('geocode_mode, address, address2, city, state, zipcode, location, timezone')
+      .select('id, is_active, geocode_mode, address, address2, city, state, zipcode, country, location, display_location, timezone, '
+        + 'location_type, show_exact_location')
       .eq('id', locationId)
       .eq('business_user_id', businessId)
-      .single();
+      .maybeSingle();
+    if (existingError) {
+      logger.error('Error reading location to update', { error: existingError.message });
+      return res.status(500).json({ error: 'Failed to update location' });
+    }
+    if (!existingLoc) return res.status(404).json({ error: 'Location not found' });
+
+    const updateData = { updated_at: new Date().toISOString() };
+    for (const key of ['label', 'is_primary', 'address', 'address2', 'city', 'state', 'zipcode', 'country', 'timezone', 'phone',
+      'email', 'is_active', 'is_customer_facing', 'show_exact_location', 'service_area']) {
+      if (body[key] !== undefined) updateData[key] = body[key];
+    }
 
     // CRIT-01, the edit half: creating a location ran the address decision
     // engine (household conflict included), but PATCH persisted whatever
     // address it was handed. Create a storefront at your own address, then
     // edit it to a stranger's verified home — two requests, no probe, and
     // their address published with an exact map pin. Any address-field change
-    // now takes the same gate as create.
+    // now takes the same gate as create, and so does an edit that would show an
+    // address that was hidden (another type, the exact point, a removed one back).
     const addressFieldChanged = ['address', 'address2', 'city', 'state', 'zipcode']
-      .some((f) => f in body && (body[f] ?? '') !== (existingLoc?.[f] ?? ''));
-    if (addressFieldChanged) {
-      const verdict = await validateBusinessAddress({
-        address: body.address ?? existingLoc?.address ?? '',
-        address2: body.address2 ?? existingLoc?.address2 ?? '',
-        city: body.city ?? existingLoc?.city ?? '',
-        state: body.state ?? existingLoc?.state ?? '',
-        zipcode: body.zipcode ?? existingLoc?.zipcode ?? '',
-        country: body.country || 'US',
-        location_intent: body.location_intent || null,
+      .some((f) => f in body && (body[f] ?? '') !== (existingLoc[f] ?? ''));
+    const { type: newType, morePublic } = visibilityChange(existingLoc, body);
+    // A field sent empty (a suite taken off) is empty, not the saved one.
+    const full = Object.fromEntries(['address', 'address2', 'city', 'state', 'zipcode'].map((f) => [f, (f in body ? body[f] : existingLoc[f]) ?? '']));
+    const country = body.country || existingLoc.country || 'US';
+    let verdict = null;
+    if (addressFieldChanged || morePublic) {
+      verdict = await validateBusinessAddress({
+        ...full,
+        country,
+        place_id: body.place_id || null,
+        location_intent: intentOf(body) || intentOf(existingLoc),
         business_user_id: businessId,
       });
       const verdictStatus = verdict?.decision?.status;
@@ -2161,75 +2203,73 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
           reason: verdictStatus,
         });
       }
+      updateData.decision_status = verdictStatus;
+      updateData.decision_reasons = verdict.decision.reasons || [];
+      updateData.capabilities = verdict.decision.allowed_capabilities;
+      updateData.required_verification = verdict.decision.required_verification || [];
     }
-
-    let locationChanging = false;
-
-    // Handle coordinates
-    if (body.latitude != null && body.longitude != null) {
-      const incomingMode = body.geocode_mode || 'permanent';
-      const block = shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: incomingMode }, 'PATCH /api/businesses/:id/locations/:locationId');
-      if (!block.blocked) {
-        updateData.location = formatLocationForDB(body.latitude, body.longitude);
-        updateData.geocode_provider = body.geocode_provider || 'mapbox';
-        updateData.geocode_accuracy = body.geocode_accuracy || 'address';
-        locationChanging = true;
-      } else {
-        logger.warn('BusinessLocation coordinate overwrite blocked', { businessId, locationId, reason: block.reason });
-      }
-      delete updateData.latitude;
-      delete updateData.longitude;
-    } else if (body.address || body.city || body.state || body.zipcode) {
-      // Address fields changed but no explicit coordinates — geocode server-side
-      const block = shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId (geocode)');
-      if (!block.blocked) {
-        const geo = await geocodeAddress(
-          body.address || undefined,
-          body.city || undefined,
-          body.state || undefined,
-          body.zipcode || undefined,
-          body.country || undefined
-        );
-        if (geo) {
-          updateData.location = formatLocationForDB(geo.latitude, geo.longitude);
-          updateData.geocode_provider = 'mapbox';
-          updateData.geocode_accuracy = 'address';
-          locationChanging = true;
-          logger.info('Server-side geocoding succeeded for location update', { businessId, locationId, lat: geo.latitude, lon: geo.longitude });
-        } else {
-          logger.warn('Geocoding returned no result on location update', { businessId, locationId });
+    if (addressFieldChanged) {
+      // What was proved about the old address says nothing about the new one.
+      updateData.address_id = verdict.canonical_address_id || null;
+      updateData.address_hash = computeAddressHash(full.address, full.address2, full.city, full.state, full.zipcode, country);
+      updateData.location_verification_tier = verdict.decision.status === 'ok' ? 'bl1_deliverable' : 'bl0_none';
+      updateData.verified_at = null;
+    }
+    if (newType) {
+      updateData.location_type = newType;
+      if (body.is_customer_facing === undefined) updateData.is_customer_facing = newType === 'storefront';
+      // Hiding a home-based address never waits for a check, and hides the exact point unless the owner asks for it.
+      if (newType === HOME_PRIVATE) {
+        if (body.show_exact_location === undefined) updateData.show_exact_location = false;
+        if (!verdict) {
+          updateData.capabilities = { map_pin: false, show_in_nearby: false, receive_mail: true, enable_payouts: false };
+          updateData.required_verification = ['PHONE'];
         }
-      } else {
-        logger.warn('BusinessLocation geocode overwrite blocked (verified)', { businessId, locationId });
       }
     }
 
-    // Geocode provenance (update when location changes)
-    if (locationChanging) {
-      updateData.geocode_mode = 'permanent';
-      updateData.geocode_place_id = body.geocode_place_id || null;
-      updateData.geocode_source_flow = 'business_location_edit';
-      updateData.geocode_created_at = new Date().toISOString();
+    // A new address moves the point: to where the address check found it, else the sent one. A point sent without a
+    // new address moves it too. Neither moves verified coordinates. The create wizard's location has no point until its
+    // owner says what it is (it may be a home), and then gets the one the check found.
+    const sent = body.latitude != null && body.longitude != null ? { latitude: body.latitude, longitude: body.longitude } : null;
+    const checked = verdict?.coordinates && (addressFieldChanged || (!existingLoc.location && !sent))
+      ? { latitude: verdict.coordinates.lat, longitude: verdict.coordinates.lng } : null;
+    let moved = checked || sent;
+    // A place that has no point yet gets one when its address is sent again as it is.
+    if (!moved && !existingLoc.location && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
+      moved = await geocodeAddress(full.address, full.city, full.state, full.zipcode, country);
+    }
+    let locationChanging = false;
+    if (moved) {
+      const block = shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId');
+      if (block.blocked) {
+        logger.warn('BusinessLocation coordinate overwrite blocked', { businessId, locationId, reason: block.reason });
+      } else {
+        locationChanging = true;
+        updateData.location = formatLocationForDB(moved.latitude, moved.longitude);
+        updateData.geocode_provider = (checked ? verdict.validation_provider : body.geocode_provider) || 'mapbox';
+        updateData.geocode_accuracy = (checked ? verdict.geocode_accuracy : body.geocode_accuracy) || 'address';
+        updateData.geocode_mode = 'permanent';
+        updateData.geocode_place_id = body.geocode_place_id || null;
+        updateData.geocode_source_flow = 'business_location_edit';
+        updateData.geocode_created_at = new Date().toISOString();
+      }
+    }
+    const point = locationChanging ? moved : parsePostGISPoint(existingLoc.location);
+
+    // The nearby point a private home-based business is shown at: a new one only when it moved or has none, since
+    // several points around one home would give the home away.
+    if ((newType || existingLoc.location_type) === HOME_PRIVATE && point && (locationChanging || !existingLoc.display_location)) {
+      updateData.display_location = nearbyPoint(point);
     }
 
     // A missing time zone is filled from the coordinates, and a moved location's zone follows its new coordinates
     // unless the saved zone still applies there. A zone sent in the body is left as sent.
     if (!('timezone' in body)) {
-      const savedZone = validTimezone(existingLoc?.timezone);
-      let coords = null;
-      if (locationChanging) coords = parsePostGISPoint(updateData.location);
-      else if (!savedZone) coords = parsePostGISPoint(existingLoc?.location);
+      const savedZone = validTimezone(existingLoc.timezone);
+      const coords = locationChanging || !savedZone ? point : null;
       const zone = coords && timezoneFromCoordinates(coords.latitude, coords.longitude, savedZone);
-      if (zone && zone !== existingLoc?.timezone) updateData.timezone = zone;
-    }
-
-    // Handle primary flag
-    if (updateData.is_primary) {
-      await supabaseAdmin
-        .from('BusinessLocation')
-        .update({ is_primary: false })
-        .eq('business_user_id', businessId)
-        .eq('is_primary', true);
+      if (zone && zone !== existingLoc.timezone) updateData.timezone = zone;
     }
 
     const { data: location, error } = await supabaseAdmin
@@ -2245,26 +2285,19 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
       return res.status(500).json({ error: 'Failed to update location' });
     }
 
-    // Regenerate fuzzy display_location when coordinates change for home_based_private
-    if (locationChanging && location?.location_type === 'home_based_private' && !location?.show_exact_location) {
-      try {
-        const coords = parsePostGISPoint(location.location);
-        if (coords && coords.latitude && coords.longitude) {
-          const { generateFuzzyCoordinates } = require('../utils/fuzzyCoordinates');
-          const fuzzy = generateFuzzyCoordinates(coords.latitude, coords.longitude);
-          await supabaseAdmin
-            .from('BusinessLocation')
-            .update({ display_location: formatLocationForDB(fuzzy.lat, fuzzy.lng) })
-            .eq('id', locationId);
-        }
-      } catch (fuzzyErr) {
-        logger.error('Failed to regenerate fuzzy coordinates', { error: fuzzyErr.message, locationId });
-      }
+    if (body.is_primary !== undefined || body.is_active !== undefined) {
+      const mainId = await settleMainLocation(businessId, body.is_primary ? locationId : null);
+      if (mainId !== undefined) location.is_primary = location.id === mainId;
     }
 
     if (location?.location) {
       location.location = parsePostGISPoint(location.location);
     }
+
+    // Which fields changed, never what they say.
+    await writeAuditLog(businessId, userId, 'update_location', 'BusinessLocation', locationId, {
+      label: location.label, fields: Object.keys(body),
+    });
 
     // Recalculate profile completeness after location mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
@@ -2290,18 +2323,26 @@ router.delete('/:businessId/locations/:locationId', verifyToken, async (req, res
     }
 
     // Soft-delete
-    const { error } = await supabaseAdmin
+    const { data: removed, error } = await supabaseAdmin
       .from('BusinessLocation')
       .update({ is_active: false, updated_at: new Date().toISOString() })
       .eq('id', locationId)
-      .eq('business_user_id', businessId);
+      .eq('business_user_id', businessId)
+      .select('id, label')
+      .maybeSingle();
 
     if (error) {
       logger.error('Error deleting location', { error: error.message });
       return res.status(500).json({ error: 'Failed to delete location' });
     }
+    if (!removed) return res.status(404).json({ error: 'Location not found' });
 
-    await writeAuditLog(businessId, userId, 'delete_location', 'BusinessLocation', locationId, {});
+    // When it was the main one, the next takes its place.
+    await settleMainLocation(businessId);
+    calculateAndStoreCompleteness(businessId).catch((err) => {
+      logger.error('Post-location-delete completeness calculation failed', { businessId, error: err.message });
+    });
+    await writeAuditLog(businessId, userId, 'delete_location', 'BusinessLocation', locationId, { label: removed.label });
     res.json({ message: 'Location deleted' });
   } catch (err) {
     logger.error('Delete location error', { error: err.message });
@@ -2415,6 +2456,9 @@ router.put('/:businessId/locations/:locationId/hours', verifyToken, validate(wee
       return res.status(403).json({ error: 'No permission to edit hours' });
     }
 
+    const problem = weeklyHoursProblem(req.body.hours);
+    if (problem) return res.status(400).json({ error: problem });
+
     // Verify and lock the location, then replace the week in one transaction.
     // A failed insert keeps the old schedule; an identical retry keeps row IDs.
     const { data: hours, error } = await supabaseAdmin
@@ -2505,35 +2549,96 @@ router.get('/:businessId/locations/:locationId/hours', verifyToken, async (req, 
 });
 
 
+/** The saved fields of a special day: closed, or named only, it keeps no times. */
+const specialDayRow = (day) => ({
+  label: day.label || null,
+  open_time: day.is_closed ? null : (day.open_time || null),
+  close_time: day.is_closed ? null : (day.close_time || null),
+  is_closed: day.is_closed,
+  notes: day.notes || null,
+});
+
+/** 409 for a date that already has special hours, with the dates, so the owner edits those instead. */
+async function answerSpecialDayTaken(res, locationId, dates) {
+  const { data } = await supabaseAdmin.from('BusinessSpecialHours').select('date').eq('location_id', locationId).in('date', dates).order('date');
+  const taken = (data || []).map((row) => row.date);
+  return res.status(409).json({
+    error: taken.length > 1 ? 'Some of these days already have special hours. Change those instead.'
+      : 'This day already has special hours. Change those instead.',
+    code: 'SPECIAL_HOURS_EXIST',
+    dates: taken,
+  });
+}
+
+/**
+ * POST /:businessId/locations/:locationId/special-hours — a holiday, or (with end_date) a run of days, one row a day and
+ * all or none saved. Answers { specialHour, specialHours }: the first day, and every day.
+ */
 router.post('/:businessId/locations/:locationId/special-hours', verifyToken, validate(specialHoursSchema), async (req, res) => {
   try {
-    const { locationId } = req.params;
+    const { businessId, locationId } = req.params;
     if (!await requireHoursLocation(req, res, 'hours.edit')) return;
 
     const body = req.body;
-    const { data: specialHour, error } = await supabaseAdmin
+    const problem = specialDayProblem(body);
+    if (problem) return res.status(400).json({ error: problem });
+    const dates = datesBetween(body.date.slice(0, 10), body.end_date ? body.end_date.slice(0, 10) : null);
+    if (!dates) return res.status(400).json({ error: `Choose an end date on or after the first day, up to ${MAX_SPECIAL_DAYS} days.` });
+
+    const { data: saved, error } = await supabaseAdmin
       .from('BusinessSpecialHours')
-      .insert({
-        location_id: locationId,
-        date: body.date,
-        label: body.label || null,
-        open_time: body.is_closed ? null : body.open_time,
-        close_time: body.is_closed ? null : body.close_time,
-        is_closed: body.is_closed,
-        notes: body.notes || null,
-      })
-      .select()
-      .single();
+      .insert(dates.map((date) => ({ location_id: locationId, date, ...specialDayRow(body) })))
+      .select();
 
     if (error) {
+      if (error.code === '23505') return answerSpecialDayTaken(res, locationId, dates);
       logger.error('Error creating special hours', { error: error.message });
       return res.status(500).json({ error: 'Failed to create special hours' });
     }
 
-    res.status(201).json({ specialHour });
+    const specialHours = [...(saved || [])].sort((x, y) => String(x.date).localeCompare(String(y.date)));
+    await writeAuditLog(businessId, req.user.id, 'create_special_hours', 'BusinessLocation', locationId, {
+      from: dates[0], to: dates[dates.length - 1], label: body.label || null, is_closed: body.is_closed,
+    });
+    res.status(201).json({ specialHour: specialHours[0], specialHours });
   } catch (err) {
     logger.error('Create special hours error', { error: err.message });
     res.status(err.statusCode === 503 ? 503 : 500).json({ error: 'Failed to create special hours. Please try again.' });
+  }
+});
+
+/** PATCH /:businessId/locations/:locationId/special-hours/:shId — change one special day; what isn't sent stays. */
+router.patch('/:businessId/locations/:locationId/special-hours/:shId', verifyToken, validate(updateSpecialHoursSchema), async (req, res) => {
+  try {
+    const { businessId, locationId, shId } = req.params;
+    if (!await requireHoursLocation(req, res, 'hours.edit')) return;
+    if (Joi.string().uuid().validate(shId).error) return res.status(404).json({ error: 'Special hours not found' });
+
+    const { data: existing, error: readError } = await supabaseAdmin.from('BusinessSpecialHours')
+      .select('id, date, label, open_time, close_time, is_closed, notes').eq('id', shId).eq('location_id', locationId).maybeSingle();
+    if (readError) throw readError;
+    if (!existing) return res.status(404).json({ error: 'Special hours not found' });
+
+    const day = { ...existing, ...req.body };
+    const problem = specialDayProblem(day);
+    if (problem) return res.status(400).json({ error: problem });
+    const [date] = datesBetween(String(day.date).slice(0, 10)) || [];
+    if (!date) return res.status(400).json({ error: 'Choose a date.' });
+
+    const { data: specialHour, error } = await supabaseAdmin.from('BusinessSpecialHours')
+      .update({ date, ...specialDayRow(day) }).eq('id', shId).eq('location_id', locationId).select().maybeSingle();
+    if (error) {
+      if (error.code === '23505') return answerSpecialDayTaken(res, locationId, [date]);
+      logger.error('Error updating special hours', { error: error.message });
+      return res.status(500).json({ error: 'Failed to update special hours' });
+    }
+    if (!specialHour) return res.status(404).json({ error: 'Special hours not found' });
+
+    await writeAuditLog(businessId, req.user.id, 'update_special_hours', 'BusinessLocation', locationId, { date, label: specialHour.label });
+    res.json({ specialHour });
+  } catch (err) {
+    logger.error('Update special hours error', { error: err.message });
+    res.status(err.statusCode === 503 ? 503 : 500).json({ error: 'Failed to update special hours. Please try again.' });
   }
 });
 
@@ -3271,10 +3376,9 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
 });
 
 /**
- * GET /:businessId/bookings — Incoming booking requests for a business.
- * Owner read path for the bookings pipeline. Any team member with access can
- * read; results newest-first.
- * Query: ?status=pending|accepted|declined|cancelled|completed (optional)
+ * GET /:businessId/bookings — a business's bookings, newest first, for any active member of its team (as the bookings
+ * list at /api/scheduling/bookings). A booking with several hosts is one booking here.
+ * Query: ?status=pending|accepted|declined|cancelled|completed (optional; accepted is a confirmed booking)
  *        ?limit (default 50, max 100)
  */
 router.get('/:businessId/bookings', verifyToken, async (req, res) => {
@@ -3287,18 +3391,19 @@ router.get('/:businessId/bookings', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'You do not have access to this business' });
     }
 
-    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
     let query = supabaseAdmin
-      .from('BusinessBooking')
-      .select('id, requester_id, catalog_item_id, item_name, price_cents, note, status, created_at')
-      .eq('business_user_id', businessId)
+      .from('Booking')
+      .select('id, invitee_user_id, invitee_name, start_at, end_at, status, created_at, event_type:event_type_id(name, catalog_item_id, price_cents)')
+      .eq('owner_type', 'business')
+      .eq('owner_id', businessId)
+      .is('cohost_of_booking_id', null)
       .order('created_at', { ascending: false })
       .limit(limit);
 
-    const validStatuses = ['pending', 'accepted', 'declined', 'cancelled', 'completed'];
-    if (req.query.status && validStatuses.includes(req.query.status)) {
-      query = query.eq('status', req.query.status);
-    }
+    const STATUSES = { pending: 'pending', accepted: 'confirmed', declined: 'declined', cancelled: 'cancelled', completed: 'completed' };
+    const status = Object.hasOwn(STATUSES, req.query.status) ? STATUSES[req.query.status] : null;
+    if (status) query = query.eq('status', status);
 
     const { data: bookings, error } = await query;
     if (error) {
@@ -3306,7 +3411,20 @@ router.get('/:businessId/bookings', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch bookings' });
     }
 
-    res.json({ bookings: bookings || [] });
+    res.json({
+      bookings: (bookings || []).map((b) => ({
+        id: b.id,
+        requester_id: b.invitee_user_id,
+        requester_name: b.invitee_name,
+        catalog_item_id: b.event_type?.catalog_item_id || null,
+        item_name: b.event_type?.name || null,
+        price_cents: b.event_type?.price_cents ?? null,
+        status: b.status === 'confirmed' ? 'accepted' : b.status,
+        start_at: b.start_at,
+        end_at: b.end_at,
+        created_at: b.created_at,
+      })),
+    });
   } catch (err) {
     logger.error('Business bookings error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch bookings' });
@@ -3971,19 +4089,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       .eq('business_user_id', bizUser.id)
       .eq('is_active', true)
       .order('sort_order');
-    const locations = (locationRows || []).map(toPublicBusinessLocation);
-
-    // Get hours for all locations
-    const locationIds = (locations || []).map(l => l.id);
-    let allHours = [];
-    if (locationIds.length > 0) {
-      const { data: hours } = await supabaseAdmin
-        .from('BusinessHours')
-        .select('*')
-        .in('location_id', locationIds)
-        .order('day_of_week');
-      allHours = hours || [];
-    }
+    // Their weekly hours, the holidays of the next 30 days, and whether each is open now.
+    const { locations, hours: allHours, special_hours: specialHours } = await publicHours((locationRows || []).map(toPublicBusinessLocation));
 
     // Get published pages
     const { data: pages } = await supabaseAdmin
@@ -4054,6 +4161,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       profile,
       locations: locations || [],
       hours: allHours,
+      special_hours: specialHours,
       pages: pages || [],
       defaultPage: defaultPage ? {
         ...defaultPage,

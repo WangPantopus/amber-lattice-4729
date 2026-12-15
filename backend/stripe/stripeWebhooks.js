@@ -1006,9 +1006,12 @@ function isBusinessBooking(payment) {
   return payment?.payment_type === 'booking_payment' && Boolean(payment.metadata?.business_user_id);
 }
 
-/** A business's invoice or booking is paid at a card form: after a declined card, the next one goes on the same PaymentIntent. */
+/**
+ * A business's invoice or booking, or a marketplace listing, is paid at a card form: after a declined card, the next one
+ * goes on the same PaymentIntent.
+ */
 function takesAnotherCard(payment) {
-  return isInvoicePayment(payment) || isBusinessBooking(payment);
+  return isInvoicePayment(payment) || isBusinessBooking(payment) || payment?.metadata?.type === 'listing_offer_checkout';
 }
 
 /**

@@ -15,6 +15,7 @@ import type {
   IntakeQuestionFieldType,
   PublicBookingInput,
   PublicEventType,
+  SchedulingOwnerType,
 } from "@pantopus/types";
 import type { Pillar } from "@/components/scheduling";
 
@@ -205,6 +206,14 @@ export function priceMode(et: Priced): PriceMode {
   const deposit = et.deposit_cents ?? 0;
   if (deposit > 0 && deposit < price) return "deposit";
   return "full";
+}
+
+/**
+ * Whether the server takes what booking this costs. It says `pay_now_cents` on a business's services only while it takes
+ * bookings, so a price without it can't be paid here; a person's event type never says it, and its price is charged.
+ */
+export function bookableHere(et: Priced, ownerType: SchedulingOwnerType | null | undefined): boolean {
+  return priceMode(et) === "free" || ownerType !== "business" || et.pay_now_cents !== undefined;
 }
 
 /** What the invitee pays now (full price, or deposit when deposit < price). */

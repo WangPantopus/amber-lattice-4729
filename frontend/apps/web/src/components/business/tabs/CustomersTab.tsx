@@ -1,16 +1,14 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import * as api from '@pantopus/api';
 import type { businessMoney } from '@pantopus/api';
 import CustomersView, { type CustomerActions } from '@/components/business/money/CustomersView';
 import PaymentPanel from '@/components/business/money/PaymentPanel';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
+import { useOpenCustomerChat } from '@/components/business/money/useOpenCustomerChat';
 import { invoiceFromChatHref } from '@/components/business/money/invoiceFromChat';
 import { businessTabHref } from '@/components/business/workspaceTabs';
-import { apiError } from '@/components/money/money';
-import { toast } from '@/components/ui/toast-store';
 
 export interface CustomerAccess {
   isOwner: boolean;
@@ -23,23 +21,11 @@ export interface CustomerAccess {
 /** Message, Send Quote and a quote's conversation, for the roles that may do them (the server checks each again). */
 export function useCustomerActions(businessId: string, access: CustomerAccess): CustomerActions {
   const router = useRouter();
-  const [opening, setOpening] = useState(false);
-  const openChat = useCallback(async (customer: businessMoney.Customer, compose?: 'quote') => {
-    if (opening) return;
-    setOpening(true);
-    try {
-      const { roomId } = await api.chat.createDirectChat(customer.user_id, { asBusinessUserId: businessId });
-      router.push(`/app/businesses/${businessId}/chat/${roomId}${compose ? `?compose=${compose}` : ''}`);
-    } catch (e) {
-      toast.error(apiError(e).message || 'Couldn’t open the conversation. Please try again.');
-    } finally {
-      setOpening(false);
-    }
-  }, [businessId, opening, router]);
+  const { openChat } = useOpenCustomerChat(businessId);
   const canReply = access.can('inbox.reply');
   return {
-    onMessage: canReply ? (c) => void openChat(c) : undefined,
-    onQuote: canReply && access.can('quotes.manage') ? (c) => void openChat(c, 'quote') : undefined,
+    onMessage: canReply ? (c) => void openChat(c.user_id) : undefined,
+    onQuote: canReply && access.can('quotes.manage') ? (c) => void openChat(c.user_id, 'quote') : undefined,
     onOpenChat: canReply ? (roomId) => router.push(`/app/businesses/${businessId}/chat/${roomId}`) : undefined,
   };
 }
