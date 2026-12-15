@@ -384,9 +384,6 @@ export default function BuyPackage(props: BuyPackageProps) {
             <p className="mt-0.5 text-[11px] leading-4 text-app-text-secondary">
               {eligibleLabel}
             </p>
-            <p className="mt-1 text-[10.5px] text-app-text-muted">
-              Credits expire 1 year after purchase
-            </p>
           </div>
         </div>
       )}
