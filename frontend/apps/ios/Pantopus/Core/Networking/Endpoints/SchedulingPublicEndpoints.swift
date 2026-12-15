@@ -24,6 +24,7 @@ public enum SchedulingPublicEndpoints {
     // MARK: - Discovery (book page + slots)
 
     /// `GET /api/public/book/:slug/packages/:packageId` — one package a business sells. 404 `PACKAGE_NOT_FOUND`.
+    /// Route `backend/routes/schedulingPublic.js:242`.
     public static func package(slug: String, packageId: String) -> Endpoint {
         Endpoint(
             method: .get,

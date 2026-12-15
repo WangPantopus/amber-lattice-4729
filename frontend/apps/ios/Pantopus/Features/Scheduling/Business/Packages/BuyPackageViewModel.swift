@@ -57,6 +57,8 @@ final class BuyPackageViewModel {
     private(set) var existingCredit: PackageCreditDTO?
     /// What is left on every pack of it they bought.
     private(set) var creditsLeft = 0
+    /// The server said it isn't sold any more, which a read that failed doesn't say.
+    private var isGone = false
     /// Who sells it, where its page says.
     private(set) var sellerName: String?
     /// True when no signed-in user is resolved — drives the guest-email card
@@ -121,7 +123,7 @@ final class BuyPackageViewModel {
         await readPackage()
         // Nobody pays without seeing what it costs.
         guard package != nil else {
-            phase = .error("This package isn't for sale right now.")
+            phase = .error(isGone ? "This package isn't for sale right now." : "Couldn't open this package. Try again.")
             return
         }
         // Detect an existing credit on this package for the upsell.
@@ -138,11 +140,18 @@ final class BuyPackageViewModel {
         guard let pageSlug else {
             if let mine: PackagesResponse = try? await client.request(SchedulingEndpoints.getPackages(owner: owner)) {
                 package = mine.packages.first { $0.id == packageId }
+                isGone = package == nil
             }
             return
         }
         let endpoint = SchedulingPublicEndpoints.package(slug: pageSlug, packageId: packageId)
-        guard let answer: PublicPackageResponse = try? await client.request(endpoint) else { return }
+        let answer: PublicPackageResponse
+        do {
+            answer = try await client.request(endpoint)
+        } catch {
+            if case .notFound? = error as? SchedulingError { isGone = true }
+            return
+        }
         if sellerName == nil {
             let page: PublicBookView? = try? await client.request(SchedulingPublicEndpoints.bookPage(slug: pageSlug))
             sellerName = page?.page.title
