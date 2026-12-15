@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { businessMoney, getAuthToken, guestCheckout, mailCoupons } from '@pantopus/api';
+import CouponField from '@/components/money/CouponField';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import QuoteLines from '@/components/money/QuoteLines';
@@ -41,7 +42,7 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [claimToken, setClaimToken] = useState<string | undefined>();
   // A mail coupon brought from a Local Offer (Wave E): the server takes it off the sale in its own lines.
   const [couponId, setCouponId] = useState<string | null>(() => searchParams.get('coupon'));
-  const offerId = searchParams.get('offer');
+  const [offerId, setOfferId] = useState<string | null>(() => searchParams.get('offer'));
   const couponQuery = couponId ? `?coupon=${encodeURIComponent(couponId)}${offerId ? `&offer=${encodeURIComponent(offerId)}` : ''}` : '';
 
   // Signed in as the server sees it (a stale browser flag never hides the sign-in button).
@@ -211,9 +212,23 @@ export default function PayLinkClient({ token }: { token: string }) {
                     setChoice({ key: 'custom', tipCents: cents });
                   } catch (error) { setMessage(apiError(error).message); }
                 }} />
+              {!guest && !quote.coupon && preview.business.username && (
+                <CouponField username={preview.business.username} disabled={busy}
+                  onUse={async (taken) => {
+                    const { pay } = await businessMoney.quotePayLink(token, 0, taken.redemptionId);
+                    setQuote(pay); setCouponId(taken.redemptionId); setOfferId(taken.deliveryId); setChoice(null); setMessage('');
+                  }} />
+              )}
               {quote.coupon && (
-                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="coupon-attached">
-                  <strong>{quote.coupon.label}</strong> coupon applied · −{quote.coupon.discount_text.replace(/^[−-]/, '')}
+                <p className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="coupon-attached">
+                  <span><strong>{quote.coupon.label}</strong> coupon applied · −{quote.coupon.discount_text.replace(/^[−-]/, '')}</span>
+                  <button type="button" disabled={busy} className="flex-shrink-0 text-xs font-semibold underline disabled:opacity-50"
+                    onClick={async () => {
+                      try {
+                        setQuote((await businessMoney.quotePayLink(token, 0, null)).pay);
+                        setCouponId(null); setChoice(null); setMessage('');
+                      } catch (error) { setMessage(apiError(error).message); }
+                    }}>Remove</button>
                 </p>
               )}
               <QuoteLines lines={quote.lines.filter((l) => l.key !== 'total')} />

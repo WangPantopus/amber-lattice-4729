@@ -17,6 +17,7 @@ import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
 import { refreshMoney } from '@/components/money/useToPay';
 import { safeRedirectPath } from '@/lib/auth-utils';
 import HowWasIt from '@/components/reviews/HowWasIt';
+import CouponField from '@/components/money/CouponField';
 import PdfButton from '@/components/money/PdfButton';
 import Link from 'next/link';
 
@@ -48,6 +49,8 @@ function InvoiceContent() {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const finishingReturn = useRef(false);
+  // A mail coupon taken off this bill, and the offer it is from (which lets it go when they back out of the card form).
+  const [coupon, setCoupon] = useState<{ redemptionId: string; deliveryId: string } | null>(null);
   // A payment changes "To pay" and the card in the conversation: both are read again.
   const queryClient = useQueryClient();
 
@@ -65,7 +68,12 @@ function InvoiceContent() {
         refreshMoney(queryClient, invoiceId);
         toast.success('Payment received');
       })
-      .catch((e: unknown) => toast.error(e instanceof Error && e.message ? e.message : "This payment hasn't gone through yet."))
+      .catch((e: unknown) => {
+        toast.error(e instanceof Error && e.message ? e.message : "This payment hasn't gone through yet.");
+        // The bank's check didn't go through: its coupon can be used on the next try.
+        const offer = searchParams.get('offer');
+        if (offer && apiError(e).code === 'PAYMENT_NOT_COMPLETE') void api.mailCoupons.releaseOffer(offer).catch(() => {});
+      })
       // Paid from a conversation (a quote's deposit): back to it. Only our own pages, whatever the link says.
       .finally(() => router.replace(safeRedirectPath(searchParams.get('back'), `/app/invoice/${invoiceId}`)));
   }, [invoiceId, searchParams, router, queryClient]);
@@ -92,14 +100,16 @@ function InvoiceContent() {
     if (!invoice || !quote || !chosen) return;
     setPaying(true);
     try {
-      const result = await api.businessMoney.payInvoice(invoice.id, tip && tip.tipCents > 0 ? tip.tipCents : 0, chosen.cents);
+      const result = await api.businessMoney.payInvoice(invoice.id, tip && tip.tipCents > 0 ? tip.tipCents : 0, chosen.cents, coupon?.redemptionId);
       if (!result.client_secret) throw new Error('Payment could not be started. Please try again.');
       setClientSecret(result.client_secret);
     } catch (e: unknown) {
       const problem = apiError(e);
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as api.businessMoney.Quote);
       toast.error(problem.message || 'Payment failed. Please try again.');
-      // A refused Pay (say, the invoice turned out to be paid already) re-reads the invoice.
+      // A refused Pay (say, the invoice turned out to be paid already, or its coupon was used elsewhere) re-reads the
+      // invoice, at its own price: a coupon is picked again.
+      setCoupon(null);
       api.businessMoney.getInvoiceToPay(invoice.id).then((result) => { setInvoice(result.invoice); setQuote(result.pay); }).catch(() => {});
     } finally {
       setPaying(false);
@@ -211,7 +221,7 @@ function InvoiceContent() {
             </div>
           ))}
         </div>
-        {quote && (quote.tax_cents > 0 || quote.tip_cents > 0)
+        {quote && (quote.tax_cents > 0 || quote.tip_cents > 0 || quote.coupon)
           ? <QuoteLines lines={quote.lines} className="pt-2 mt-2 border-t border-app-border" />
           : (
             <div className="flex items-center justify-between pt-3 mt-2 border-t border-app-border">
@@ -221,13 +231,36 @@ function InvoiceContent() {
           )}
       </div>
 
+      {/* A coupon of theirs: what it takes off is the server's, in the lines above. */}
+      {canPay && !clientSecret && fromBusiness && !coupon && (
+        <div className="mb-4">
+          <CouponField businessId={fromBusiness.id} disabled={paying}
+            onUse={async (taken) => {
+              const { pay } = await api.businessMoney.quoteInvoice(invoice.id, 0, taken.redemptionId);
+              setQuote(pay); setCoupon(taken); setTip(null);
+            }} />
+        </div>
+      )}
+      {canPay && !clientSecret && coupon && quote?.coupon && (
+        <p className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="coupon-attached">
+          <span><strong>{quote.coupon.label}</strong> coupon applied · −{quote.coupon.discount_text.replace(/^[−-]/, '')}</span>
+          <button type="button" disabled={paying} className="flex-shrink-0 text-xs font-semibold underline disabled:opacity-50"
+            onClick={async () => {
+              try {
+                const { pay } = await api.businessMoney.quoteInvoice(invoice.id, 0);
+                setQuote(pay); setCoupon(null); setTip(null);
+              } catch (e) { toast.error(apiError(e).message); }
+            }}>Remove</button>
+        </p>
+      )}
+
       {/* A tip, when the business takes them: the server's choices, none picked until the payer taps one. */}
       {canPay && !clientSecret && quote?.tips_on && (
         <div className="bg-app-surface border border-app-border rounded-xl p-5 mb-4">
           <TipPicker quote={quote} choice={tip} onChoose={setTip} disabled={paying}
             onCustom={async (cents) => {
               try {
-                const { pay } = await api.businessMoney.quoteInvoice(invoice.id, cents);
+                const { pay } = await api.businessMoney.quoteInvoice(invoice.id, cents, coupon?.redemptionId);
                 setQuote(pay);
                 setTip({ key: 'custom', tipCents: cents });
               } catch (e) { toast.error(apiError(e).message); }
@@ -273,7 +306,12 @@ function InvoiceContent() {
                 refreshMoney(queryClient, invoice.id);
                 toast.success(`Payment of ${formatCents(paid.total_cents)} received`);
               }}
-              onCancel={() => setClientSecret(null)}
+              offerId={coupon?.deliveryId}
+              onCancel={() => {
+                setClientSecret(null);
+                // Backing out lets the coupon go, so it can be used in store or on another try.
+                if (coupon) void api.mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
+              }}
             />
           </StripeProvider>
         </div>
@@ -317,8 +355,10 @@ function InvoiceContent() {
   );
 }
 
-function InvoicePaymentForm({ invoiceId, amountLabel, onPaid, onCancel }: {
+function InvoicePaymentForm({ invoiceId, amountLabel, offerId, onPaid, onCancel }: {
   invoiceId: string;
+  /** The offer whose coupon this payment uses. */
+  offerId?: string;
   amountLabel: string;
   onPaid: (invoice: Awaited<ReturnType<typeof api.businesses.confirmInvoicePayment>>['invoice']) => void;
   onCancel: () => void;
@@ -344,7 +384,7 @@ function InvoicePaymentForm({ invoiceId, amountLabel, onPaid, onCancel }: {
       if (!accepted) {
         const { error } = await stripe.confirmPayment({
           elements,
-          confirmParams: { return_url: `${window.location.origin}/app/invoice/${encodeURIComponent(invoiceId)}?payment=complete` },
+          confirmParams: { return_url: `${window.location.origin}/app/invoice/${encodeURIComponent(invoiceId)}?payment=complete${offerId ? `&offer=${encodeURIComponent(offerId)}` : ''}` },
           redirect: 'if_required',
         });
         if (error) {
