@@ -21,6 +21,7 @@ struct BusinessMapBusinessCard: View {
     let map: BusinessMapModel
     let actions: BusinessMapActions
     @State private var page: BusinessProfileViewModel
+    @State private var following = BusinessFollowModel()
     @State private var bookingStart: ServiceBookingStart?
     /// Where the live Moment plays when the tabs' stage can't show it (as a profile picture's ring does).
     @State private var ownStage = MomentsRingStage()
@@ -73,6 +74,7 @@ struct BusinessMapBusinessCard: View {
             }
         }
         .task(id: marker.businessUserId) { await page.load() }
+        .task(id: marker.businessUserId) { await following.read(businessId: marker.businessUserId) }
         // Back from the viewer: read the card again, so a Moment that ended or was muted there leaves it.
         .onChange(of: watching) { was, now in
             if was, !now { Task { await page.refresh() } }
@@ -303,12 +305,12 @@ extension BusinessMapBusinessCard {
     private func follow(_ content: BusinessProfileContent) -> BusinessMapCardButton? {
         guard !content.viewerOnTeam else { return nil }
         let name = content.header.displayName
-        let following = page.saveState == .saved
+        let follows = following.isFollowing
         return .init(
             id: "follow",
-            title: following ? "Following" : "Follow",
+            title: follows ? "Following" : "Follow",
             icon: .userPlus,
-            spoken: following ? "Following \(name)" : "Follow \(name)"
+            spoken: follows ? "Following \(name)" : "Follow \(name)"
         ) { followBusiness() }
     }
 
@@ -322,20 +324,20 @@ extension BusinessMapBusinessCard {
 
 extension BusinessMapBusinessCard {
     private func followMini(_ content: BusinessProfileContent) -> some View {
-        let following = page.saveState == .saved
+        let follows = following.isFollowing
         return Button { followBusiness() } label: {
-            Text(following ? "Following" : "Follow")
+            Text(follows ? "Following" : "Follow")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryInk)
                 .padding(.horizontal, Spacing.s3)
                 .frame(minHeight: 32)
-                .background(Capsule().fill(following ? Theme.Color.primary50 : Theme.Color.appSurface))
+                .background(Capsule().fill(follows ? Theme.Color.primary50 : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(Theme.Color.primarySolid, lineWidth: 1))
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(following ? "Following \(content.header.displayName)" : "Follow \(content.header.displayName)")
+        .accessibilityLabel(follows ? "Following \(content.header.displayName)" : "Follow \(content.header.displayName)")
         .accessibilityIdentifier("businessMap.card.follow")
     }
 
@@ -361,8 +363,7 @@ extension BusinessMapBusinessCard {
     private func followBusiness() {
         tapFailure = nil
         Task {
-            await page.save()
-            if case let .failed(message) = page.saveState { tapFailure = message }
+            tapFailure = await following.toggle(businessId: marker.businessUserId)
         }
     }
 
