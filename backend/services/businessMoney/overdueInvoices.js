@@ -15,7 +15,8 @@
  * database with old unpaid invoices marks them and stays quiet, and so does a run after the job was off for long.
  *
  * Nothing is sent across a block, to an address that stopped this business's requests, or while the business can't take a
- * card payment. An invoice whose payment is going through right now is left for tomorrow.
+ * card payment. Left for tomorrow: an invoice whose payment is going through right now, one sent since the due day's end (it
+ * was late when it went out), and a pay-link whose address has had enough payment emails today.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -57,14 +58,16 @@ async function beingPaid(invoice) {
   return result.outcome !== 'not_paid' || ['authorized', 'capture_pending'].includes(result.paymentStatus);
 }
 
-/** Whoever can be reminded of it: { account } or { email }, or null. Throws when a block can't be checked. */
+/** Whoever can be reminded of it: { account } or { email }, null for nobody, or { later: true }. Throws when a block can't be checked. */
 async function whoToRemind(invoice) {
   if (invoice.recipient_user_id) {
     const blocked = await require('../blockService').isBlocked(invoice.recipient_user_id, invoice.business_user_id);
     return blocked ? null : { account: invoice.recipient_user_id };
   }
   if (!invoice.pay_link_token || !invoice.recipient_email) return null;
-  return (await require('./payLinks').emailHeld(invoice.recipient_email, invoice.business_user_id)) ? null : { email: invoice.recipient_email };
+  const held = await require('./payLinks').emailHeld(invoice.recipient_email, invoice.business_user_id);
+  if (held === 'too_many') return { later: true };
+  return held ? null : { email: invoice.recipient_email };
 }
 
 /** The customer's one reminder. Answers true when it reached them by the app or by email. */
@@ -114,6 +117,7 @@ async function tell(invoice) {
   if (!(await shared.payoutAccountReady(invoice.business_user_id))) return null;
   if (await beingPaid(invoice)) return null;
   const who = await whoToRemind(invoice);
+  if (who?.later) return null;
   const { data: claimed, error } = await supabaseAdmin.from('BusinessInvoice').update({ overdue_notified_at: new Date().toISOString() })
     .eq('id', invoice.id).eq('status', 'overdue').is('overdue_notified_at', null).select('id');
   if (error) throw new Error(error.message);
@@ -137,7 +141,7 @@ async function sweep({ now = new Date() } = {}) {
   let after = null;
   for (;;) {
     let query = sentByBusiness(supabaseAdmin.from('BusinessInvoice').select(COLUMNS).eq('status', 'overdue').is('overdue_notified_at', null)
-      .gte('due_date', since).lt('due_date', before.toISOString())).order('id').limit(PAGE);
+      .gte('due_date', since).lt('due_date', before.toISOString()).lt('created_at', before.toISOString())).order('id').limit(PAGE);
     if (after) query = query.gt('id', after);
     const { data, error } = await query;
     if (error) throw new Error(`Failed to read overdue invoices: ${error.message}`);
