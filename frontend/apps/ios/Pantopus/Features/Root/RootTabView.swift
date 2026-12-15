@@ -501,14 +501,7 @@ public struct RootTabView: View {
     // swiftlint:disable:next cyclomatic_complexity
     private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == router.pending else { return }
-        // First-launch scope: a link (URL, push tap, in-app) into a feature
-        // hidden for the first launch is dropped; the app stays where it is.
-        guard pending.isAvailableAtLaunch else {
-            _ = router.consume()
-            // A booking page while booking isn't in this build: the web has it.
-            CheckoutLinks.openOnWeb(pending)
-            return
-        }
+        guard isInThisBuild(pending) else { return }
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -617,6 +610,15 @@ public struct RootTabView: View {
         case .resetPassword, .verifyEmail, .unknown:
             _ = router.consume()
         }
+    }
+
+    /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
+    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it.
+    private func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
+        guard !pending.isAvailableAtLaunch else { return true }
+        _ = router.consume()
+        CheckoutLinks.openOnWeb(pending)
+        return false
     }
 
     /// Hands a Plans link to the Plans tab's stack (`route` nil: the composer).
