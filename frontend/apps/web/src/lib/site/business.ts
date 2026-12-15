@@ -104,6 +104,8 @@ export interface PublicBusinessPayload {
   };
   locations: PublicBusinessLocation[];
   hours: PublicBusinessHours[];
+  /** Holidays in the next 30 days, soonest first (absent from an older server). */
+  special_hours?: { id: string; location_id: string; date: string; label?: string | null; open_time?: string | null; close_time?: string | null; is_closed?: boolean }[];
   catalog: PublicBusinessCatalogItem[];
   review_summary?: {
     average_rating?: number | null;

@@ -25,6 +25,11 @@ const counterOfferSchema = Joi.object({
   counterMessage: Joi.string().max(500).allow('', null),
 });
 
+const completeSchema = Joi.object({
+  // The seller was paid outside Pantopus: the buyer's card hold is let go, never captured.
+  paid_another_way: Joi.boolean(),
+});
+
 // ============ MIDDLEWARE ============
 
 /**
@@ -207,18 +212,23 @@ router.post('/:listingId/offers/:offerId/withdraw', verifyToken, verifyOfferBelo
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/complete
- * Either party confirms the transaction is complete.
+ * Either party confirms the transaction is complete. When the buyer paid by card in Pantopus, their hold is captured
+ * first: 409 PAYMENT_NOT_READY while it hasn't gone through (the seller may send `paid_another_way: true`), 503
+ * PAYMENT_CHECK_FAILED when Stripe can't be asked. Answers { offer, payment: { state, amount_cents } | null }.
  */
-router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelongsToListing, async (req, res) => {
+router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelongsToListing, validate(completeSchema), async (req, res) => {
   try {
-    const { offer } = await listingOfferService.completeTransaction({
+    const { offer, payment } = await listingOfferService.completeTransaction({
       offerId: req.params.offerId,
       completedBy: req.user.id,
+      paidAnotherWay: req.body?.paid_another_way === true,
     });
-    return res.json({ offer });
+    return res.json({ offer, payment });
   } catch (err) {
     logger.error('Complete transaction failed', { error: err.message, offerId: req.params.offerId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to complete transaction' });
+    return res.status(err.status || 500).json({
+      error: err.status ? err.message : 'Failed to complete transaction', ...(err.status && err.code ? { code: err.code } : {}),
+    });
   }
 });
 
