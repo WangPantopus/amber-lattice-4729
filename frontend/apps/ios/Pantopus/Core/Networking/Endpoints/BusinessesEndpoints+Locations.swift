@@ -37,7 +37,7 @@ public extension BusinessesEndpoints {
         Endpoint(method: .post, path: specialHoursPath(businessId, locationId), body: body)
     }
 
-    /// `PATCH …/special-hours/:specialHoursId` (`hours.edit`). Route `backend/routes/businesses.js`.
+    /// `PATCH …/special-hours/:specialHoursId` (`hours.edit`). Route `backend/routes/businesses.js:2642`.
     static func saveSpecialHours(
         businessId: String,
         locationId: String,
