@@ -11,7 +11,7 @@ import Image from 'next/image';
 import { formatTime } from '@/components/scheduling/business/weeklyHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import { ServiceAction } from './public/AskForQuote';
+import { ServiceAction, businessBookPath } from './public/AskForQuote';
 import type { InquirySource } from '@pantopus/api';
 
 interface BlockData {
@@ -120,12 +120,13 @@ export function videoEmbedUrl(value: unknown): string | null {
   return null;
 }
 
-type CtaTarget = { href: string; external?: boolean } | { onClick: () => void | Promise<void> };
+type CtaTarget = { href: string; external?: boolean; cta?: string } | { onClick: () => void | Promise<void> };
 
 /**
  * Where a hero or CTA-block button goes, from the action picked in the page editor. A button whose target
- * is missing (no public phone, no mappable location, no valid link) isn't shown. Message, and any other
- * action (Book among them: public scheduling is not offered), opens the inquiry chat, as the CTA block did.
+ * is missing (no public phone, no mappable location, no valid link) isn't shown. Book opens the business's
+ * booking page, the one the header's Book opens; while nothing can be booked online it opens the inquiry
+ * chat, as Message and any other action do.
  */
 function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | null {
   const action = (c?.action as string) || (c?.url ? 'link' : 'message');
@@ -145,6 +146,10 @@ function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | nu
     const href = safeHttpUrl(c?.url);
     return href ? { href, external: true } : null;
   }
+  if (action === 'book') {
+    const href = businessBookPath(ctx.catalog as Parameters<typeof businessBookPath>[0]);
+    if (href) return { href, cta: 'cta_book' };
+  }
   return ctx.onContact ? { onClick: ctx.onContact } : null;
 }
 
@@ -154,6 +159,7 @@ function CtaButton({ target, className, children }: { target: CtaTarget; classNa
       <a
         href={target.href}
         className={`${className} text-center`}
+        data-cta={target.cta}
         {...(target.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       >
         {children}

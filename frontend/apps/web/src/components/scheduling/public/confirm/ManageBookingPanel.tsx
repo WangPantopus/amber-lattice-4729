@@ -52,7 +52,6 @@ import ErrorState from "@/components/ui/ErrorState";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import CancelJobButton from "@/components/quotes/CancelJobButton";
-import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { confirmedPath } from "./bookingPayment";
 import MessageBusiness from "./MessageBusiness";
@@ -395,7 +394,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
 
         {view.money && <BookingMoneyLine money={view.money} canPay />}
 
-        {view.money?.pay_now_text && webFeatureFlags.schedulingPaid && (
+        {view.money?.pay_now_text && (
           <Link href={confirmedPath(token)} data-testid="finish-paying" className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
             Pay {view.money.pay_now_text}
           </Link>

@@ -112,6 +112,16 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     retry: false,
   });
 
+  // Pay: the business takes payments at its counter now (the counter page's own answer), and this viewer isn't its team.
+  const counter = useQuery({
+    queryKey: ['business', 'counter-pay', username, currentUser?.id ?? null],
+    queryFn: () => api.businessMoney.getCounterPage(username),
+    enabled: !!business?.id,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const canPayHere = counter.data?.open === true && !counter.data.checkout && currentUser?.id !== business?.id;
+
   // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
   // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
   // The page's origin is read from the address once (and taken out of it); the visit's count and every conversation
@@ -464,6 +474,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               ) : canAskQuote && (
                 <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk} getSource={inquirySource}
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
+              )}
+              {canPayHere && (
+                <Link href={`/pay/b/${encodeURIComponent(username)}`} data-testid="business-pay"
+                  className="px-4 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text-strong hover:bg-app-hover transition text-center">
+                  Pay
+                </Link>
               )}
               {currentUser?.id !== business.id && (
                 <button
