@@ -612,15 +612,6 @@ public struct RootTabView: View {
         }
     }
 
-    /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
-    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it.
-    private func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
-        guard !pending.isAvailableAtLaunch else { return true }
-        _ = router.consume()
-        CheckoutLinks.openOnWeb(pending)
-        return false
-    }
-
     /// Hands a Plans link to the Plans tab's stack (`route` nil: the composer).
     /// Right after a first sign-in the switch isn't known yet: wait for it rather
     /// than dropping the plan someone was sent.
@@ -733,6 +724,17 @@ public struct RootTabView: View {
         case .today: true
         default: false
         }
+    }
+}
+
+private extension RootTabView {
+    /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
+    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it.
+    func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
+        guard !pending.isAvailableAtLaunch else { return true }
+        _ = router.consume()
+        CheckoutLinks.openOnWeb(pending)
+        return false
     }
 }
 
