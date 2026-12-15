@@ -77,6 +77,21 @@ fun HoursTable(
     }
 }
 
+/** The coming holidays of a place whose week nobody set. */
+@Composable
+internal fun HolidayHoursCard(holidays: List<BusinessHolidayRow>) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurface),
+    ) {
+        HolidayRows(holidays)
+    }
+}
+
 /** "Holiday hours": the days ahead that don't follow the week above. */
 @Composable
 private fun HolidayRows(holidays: List<BusinessHolidayRow>) {

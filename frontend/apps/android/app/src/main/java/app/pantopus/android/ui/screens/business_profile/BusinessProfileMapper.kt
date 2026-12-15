@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
 import app.pantopus.android.data.api.models.businesses.BusinessProfileDetailDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
+import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursDto
 import app.pantopus.android.data.api.models.businesses.BusinessUserDetailDto
 import app.pantopus.android.data.api.models.profile.GigReviewDto
 import app.pantopus.android.data.api.models.profile.GigReviewsResponse
@@ -53,7 +54,6 @@ object BusinessProfileMapper {
         val primaryLocation = primaryLocation(detail)
 
         val businessNow = now ?: businessTime(primaryLocation)
-        val weekday = businessNow.dayOfWeek.value % 7
 
         // Newly claimed = no track record yet (no reviews, no jobs).
         val reviewCount = business.reviewCount ?: reviewsResponse?.reviewCount ?: 0
@@ -78,12 +78,9 @@ object BusinessProfileMapper {
             )
 
         val scoped = scopedHours(publicResponse?.hours.orEmpty(), primaryLocation?.id)
-        val today = businessNow.toLocalDate()
-        val holidays = BusinessHolidayHours.upcoming(publicResponse?.specialHours.orEmpty(), primaryLocation?.id, today)
         val openNow = publicResponse?.locations?.firstOrNull { it.id == primaryLocation?.id }?.isOpenNow
-        val week = BusinessHolidayHours.inWeek(scoped, holidays, today)
-        val status = BusinessHolidayHours.asServerSays(computeOpenState(week, businessNow), openNow)
-        val hours = buildHours(scoped, weekday)
+        val opening = openingOf(scoped, publicResponse?.specialHours.orEmpty(), primaryLocation?.id, openNow, businessNow)
+        val status = opening.status
 
         val about =
             profile?.description?.takeIf { it.isNotEmpty() }
@@ -103,9 +100,10 @@ object BusinessProfileMapper {
             about = about,
             aboutChips = buildAboutChips(profile),
             status = status,
-            hours = hours,
-            holidayHours = BusinessHolidayHours.rows(holidays, today, ::formatTime),
+            hours = opening.hours,
+            holidayHours = opening.holidays,
             serviceArea = serviceArea,
+            otherLocations = otherLocations(publicResponse, primaryLocation?.id, now),
             services = services,
             gallery = emptyList(),
             reviewSummary = buildReviewSummary(business, reviewsResponse),
@@ -277,13 +275,63 @@ object BusinessProfileMapper {
 
     // MARK: Hours + open/closed
 
+    /** The main location's hours: never another location's in their place. */
     private fun scopedHours(
         rows: List<BusinessHoursDto>,
         primaryLocationId: String?,
-    ): List<BusinessHoursDto> {
-        if (primaryLocationId == null) return rows
-        val scoped = rows.filter { it.locationId == primaryLocationId }
-        return scoped.ifEmpty { rows }
+    ): List<BusinessHoursDto> = rows.filter { primaryLocationId == null || it.locationId == null || it.locationId == primaryLocationId }
+
+    private class Opening(
+        val status: BusinessOpenState?,
+        val hours: List<BusinessHoursRow>,
+        val holidays: List<BusinessHolidayRow>,
+    )
+
+    /** One place's week, its coming holidays, and whether it is open at [now], its own clock. */
+    private fun openingOf(
+        week: List<BusinessHoursDto>,
+        special: List<BusinessSpecialHoursDto>,
+        locationId: String?,
+        openNow: Boolean?,
+        now: LocalDateTime,
+    ): Opening {
+        val today = now.toLocalDate()
+        val holidays = BusinessHolidayHours.upcoming(special, locationId, today)
+        val state = computeOpenState(BusinessHolidayHours.inWeek(week, holidays, today), now)
+        return Opening(
+            status = BusinessHolidayHours.asServerSays(state, openNow),
+            hours = buildHours(week, now.dayOfWeek.value % 7),
+            holidays = BusinessHolidayHours.rows(holidays, today, ::formatTime),
+        )
+    }
+
+    /** Where else the business is: each place as the public page gives it, with its own hours, holidays and clock. */
+    private fun otherLocations(
+        answer: BusinessPublicResponse?,
+        mainId: String?,
+        now: LocalDateTime?,
+    ): List<BusinessOtherLocation> {
+        if (answer == null || mainId == null) return emptyList()
+        return answer.locations.filter { it.id != mainId }.mapNotNull { location ->
+            val place = buildServiceArea(location, profile = null) ?: return@mapNotNull null
+            val opening =
+                openingOf(
+                    week = answer.hours.filter { it.locationId == location.id },
+                    special = answer.specialHours.filter { it.locationId == location.id },
+                    locationId = location.id,
+                    openNow = location.isOpenNow,
+                    now = now ?: businessTime(location),
+                )
+            BusinessOtherLocation(
+                id = location.id,
+                name = location.label?.takeIf { it.isNotBlank() } ?: place.title,
+                place = place,
+                phoneNumber = location.phone?.takeIf { it.isNotBlank() },
+                status = opening.status,
+                hours = opening.hours,
+                holidayHours = opening.holidays,
+            )
+        }
     }
 
     /** One row a day, its hours in the order they open: lunch and dinner go under each other. */
