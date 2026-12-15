@@ -527,7 +527,6 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     location_detail: (whereOf(eventType) === 'customer' ? address : address || eventType.location_detail) || null,
     intake_answers: intakeAnswers || {},
     policy_snapshot: { ...buildPolicySnapshot(eventType),
-      ...(chosenHost ? { requested_host_name: chosenHost.name } : {}),
       // What the coupon took off: the prices above are already less it, so what is left to bill after a deposit is too.
       ...(coupon ? { coupon: { redemption_id: coupon.redemption.id, discount_cents: coupon.discountCents, label: coupon.label, list_price_cents: coupon.netSaleCents + coupon.discountCents } } : {}) },
     buffer_before_min: eventType.buffer_before_min || 0,
@@ -720,6 +719,24 @@ async function freeBookingId(eventType, startMs, user) {
   return ids.find((next) => !used.has(next)) || null;
 }
 
+/**
+ * Priced bookings whose payment, or package session, was never begun because the process stopped just after they were
+ * saved: nobody can finish them, so each gives its time back. Run with the unpaid sweep. Answers how many.
+ */
+async function sweepUnstarted({ limit = 100 } = {}) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('*')
+    .eq('owner_type', 'business').eq('status', 'pending').is('payment_id', null).is('package_credit_id', null).is('cohost_of_booking_id', null)
+    .gt('policy_snapshot->price_cents', 0).lte('created_at', new Date(Date.now() - 10 * MIN_MS).toISOString())
+    .gte('start_at', new Date(Date.now() - DAY_MS).toISOString()).order('created_at').limit(limit);
+  if (error) {
+    logger.warn('[bookingService] unstarted bookings unread', { error: error.message });
+    return 0;
+  }
+  const left = (data || []).filter(isUnstarted);
+  for (const booking of left) await giveBackTime(booking, 'Payment was not started.');
+  return left.length;
+}
+
 /** A booking with no payment left to make or give back is let go, quietly. */
 async function giveBackTime(booking, reason) {
   const closed = await transitionBooking(booking.id, ['pending'], { status: 'cancelled', cancel_reason: reason, ics_sequence: (booking.ics_sequence || 0) + 1 });
@@ -855,6 +872,8 @@ async function alreadyBooked(eventType, startMs, user, details = null) {
       // So is one they now pay for with their package, or want someone else to do.
       const { creditId, chosenHost } = details?.() || {};
       const otherHost = chosenHost && chosenHost.userId !== booking.host_user_id;
+      // Their time is kept until the package is known to be good.
+      if (clientSecret && creditId) await assertCreditPays(eventType, details());
       if (clientSecret && (creditId || otherHost || (asked && (booking.policy_snapshot?.coupon?.redemption_id || null) !== asked))) {
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
         return null;
@@ -1205,6 +1224,7 @@ async function heldForApproval(rows) {
  */
 async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100, maxPages = 10 } = {}) {
   if (schedulingOn()) await bookingMoney.sweepCancelledBills();
+  await sweepUnstarted();
   // All of them, a page at a time and before any is changed: the first page alone could be bookings that are rightly
   // waiting for the business, with the unpaid ones behind them never looked at.
   const since = new Date(Date.now() - DAY_MS).toISOString();

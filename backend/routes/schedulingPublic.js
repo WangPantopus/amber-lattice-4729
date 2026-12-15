@@ -287,9 +287,9 @@ function inviteeUserIdFor(eventType, req) {
   return normalizeEmail(req.user.email) === normalizeEmail(req.body.email) ? req.user.id : null;
 }
 
-/** What the answer says besides the booking: who was chosen, and what is left of the package used. */
-const extrasOf = (result) => ({
-  ...(result.booking.policy_snapshot?.requested_host_name ? { host_name: result.booking.policy_snapshot.requested_host_name } : {}),
+/** What the answer says besides the booking: who was chosen (while they still do it), and what is left of the package used. */
+const extrasOf = (result, host) => ({
+  ...(host && result.booking.host_user_id === host.userId ? { host_name: host.name } : {}),
   ...(result.credit ? { credit: result.credit } : {}),
 });
 
@@ -412,16 +412,16 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   const { tok, eventType } = ctx;
   const inviteeEmail = normalizeEmail(req.body.email);
   const inviteeUserId = inviteeUserIdFor(eventType, req);
+  let host = null;
   const answer = async (result) => res.status(result.again ? 200 : 201).json({
     booking: { id: result.booking.id, status: result.booking.status, start_at: result.booking.start_at, end_at: result.booking.end_at },
     ...await bookedWhere(result.booking, eventType),
     eventType: await publicEventType(eventType),
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
-    ...extrasOf(result),
+    ...extrasOf(result, host),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
-  let host = null;
   try {
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
@@ -540,7 +540,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
-      ...extrasOf(result),
+      ...extrasOf(result, host),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.

@@ -8,6 +8,7 @@
  */
 
 const crypto = require('crypto');
+const logger = require('../../utils/logger');
 const { businessHosts } = require('./availabilityService');
 const { loadChatPeople } = require('../chatPeople');
 
@@ -36,9 +37,15 @@ async function hostChoices(eventType) {
   });
 }
 
-/** The choices and the times as a customer gets them: `hosts`, and on each slot who is free then (`host_ids`). */
+/**
+ * The choices and the times as a customer gets them: `hosts`, and on each slot who is free then (`host_ids`). Times are
+ * still answered, with nobody to choose, when the names can't be read.
+ */
 async function withHosts(eventType, slots) {
-  const choices = await hostChoices(eventType);
+  const choices = await hostChoices(eventType).catch((err) => {
+    logger.warn('hostChoice.unread', { eventTypeId: eventType.id, error: err.message });
+    return [];
+  });
   const idOf = new Map(choices.map((c) => [c.userId, c.view.id]));
   return {
     hosts: choices.map((c) => c.view),
