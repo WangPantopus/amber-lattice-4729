@@ -352,6 +352,53 @@ async function creditRefusal({ creditId, userId, target }) {
   return null;
 }
 
+/**
+ * Where a person's packages can be used, for their list of them (each already known to be paid for): `usable` (sessions
+ * left and not expired, as creditRefusal asks), and for a business's package `owner_name`, `page_slug` (its live booking
+ * page; null when there is none, the business isn't published or booking is off) and `event_type_slug` (when the package
+ * is for one service that is still offered). Never throws: what couldn't be read is null.
+ */
+async function describeCredits(credits) {
+  const ofBusiness = (credit) => (credit.BookingPackage?.owner_type === 'business' ? credit.BookingPackage.owner_id : null);
+  const owners = [...new Set(credits.map(ofBusiness).filter(Boolean))];
+  const services = [...new Set(credits.map((credit) => ofBusiness(credit) && credit.BookingPackage.event_type_id).filter(Boolean))];
+  const names = new Map();
+  const pages = new Map();
+  const offered = new Map();
+  try {
+    const { schedulingOn } = require('./schedulingShared');
+    const { isUnpublishedBusiness } = require('../../utils/visibilityPolicy');
+    const none = { data: [], error: null };
+    const [users, live, types, hidden] = await Promise.all([
+      owners.length ? supabaseAdmin.from('User').select('id, name').in('id', owners) : none,
+      owners.length && schedulingOn() ? supabaseAdmin.from('BookingPage').select('id, slug, owner_id').eq('owner_type', 'business').eq('is_live', true)
+        .in('owner_id', owners).order('created_at', { ascending: true }) : none,
+      services.length ? supabaseAdmin.from('EventType').select('id, slug, page_id').eq('is_active', true).in('id', services) : none,
+      Promise.all(owners.map(async (id) => ((await isUnpublishedBusiness(id)) ? id : null))),
+    ]);
+    for (const { error } of [users, live, types]) if (error) throw error;
+    for (const user of users.data) names.set(user.id, user.name || null);
+    for (const page of live.data) if (!hidden.includes(page.owner_id)) pages.set(page.owner_id, [...(pages.get(page.owner_id) || []), page]);
+    for (const type of types.data) offered.set(type.id, type);
+  } catch (err) {
+    logger.warn('packages.where_used_unread', { error: err.message });
+  }
+  return credits.map((credit) => {
+    const owner = ofBusiness(credit);
+    const service = owner ? offered.get(credit.BookingPackage.event_type_id) : null;
+    const open = pages.get(owner) || [];
+    // A package for one service opens the page that service is on.
+    const page = service ? open.find((p) => p.id === service.page_id) : open[0];
+    return {
+      ...credit,
+      usable: credit.remaining > 0 && !(credit.expires_at && Date.parse(credit.expires_at) <= Date.now()),
+      owner_name: names.get(owner) || null,
+      page_slug: page?.slug || null,
+      event_type_slug: page && service ? service.slug : null,
+    };
+  });
+}
+
 /** Redeem one session credit against a booking (atomic optimistic decrement). */
 async function redeemForBooking({ bookingId, creditId, userId }) {
   const { data: credit } = await supabaseAdmin.from('PackageCredit').select('*').eq('id', creditId).maybeSingle();
@@ -415,6 +462,7 @@ async function restoreForBooking(booking) {
 module.exports = {
   purchasePackage,
   creditRefusal,
+  describeCredits,
   redeemForBooking,
   restoreForBooking,
   verifyCreditPayment,
