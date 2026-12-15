@@ -285,32 +285,30 @@ object BusinessProfileMapper {
         return scoped.ifEmpty { rows }
     }
 
-    /** By day, then by opening time: the hours reads order by day only. */
+    /** One row a day, its hours in the order they open: lunch and dinner go under each other. */
     private fun buildHours(
         rows: List<BusinessHoursDto>,
         weekday: Int,
     ): List<BusinessHoursRow> =
-        rows.sortedWith(compareBy<BusinessHoursDto> { it.dayOfWeek }.thenBy { minutes(it.openTime) ?: -1 }).map { row ->
-            val dayIndex = row.dayOfWeek.coerceIn(0, 6)
-            val isClosed = row.isClosed == true
-            val overnight =
-                minutes(row.closeTime)?.let { close -> minutes(row.openTime)?.let { open -> close < open } } == true
-            val time =
-                when {
-                    isClosed -> "Closed"
-                    isAllDay(row) -> "Open 24 hours"
-                    row.openTime != null && row.closeTime != null ->
-                        "${formatTime(row.openTime)} – ${formatTime(row.closeTime)}" + if (overnight) " (next day)" else ""
-                    else -> "—"
-                }
+        rows.groupBy { it.dayOfWeek.coerceIn(0, 6) }.toSortedMap().map { (day, stretches) ->
+            val open = stretches.filter { it.isClosed != true }.sortedBy { minutes(it.openTime) ?: -1 }
             BusinessHoursRow(
-                id = row.id ?: "${row.locationId.orEmpty()}-${row.dayOfWeek}",
-                dayLabel = fullDayName(dayIndex),
-                timeLabel = time,
-                isClosed = isClosed,
-                isToday = dayIndex == weekday,
+                id = stretches.first().id ?: "${stretches.first().locationId.orEmpty()}-$day",
+                dayLabel = fullDayName(day),
+                timeLabel = if (open.isEmpty()) "Closed" else open.joinToString("\n", transform = ::stretchLabel),
+                isClosed = open.isEmpty(),
+                isToday = day == weekday,
             )
         }
+
+    private fun stretchLabel(row: BusinessHoursDto): String {
+        if (isAllDay(row)) return "Open 24 hours"
+        val opens = minutes(row.openTime)
+        val closes = minutes(row.closeTime)
+        if (row.openTime == null || row.closeTime == null) return "—"
+        val overnight = opens != null && closes != null && closes < opens
+        return "${formatTime(row.openTime)} – ${formatTime(row.closeTime)}" + if (overnight) " (next day)" else ""
+    }
 
     /** Pure, testable open/closed projection — `now` is injected. */
     fun computeOpenState(
