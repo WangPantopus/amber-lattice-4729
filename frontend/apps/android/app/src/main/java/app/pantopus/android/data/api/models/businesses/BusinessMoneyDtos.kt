@@ -238,6 +238,32 @@ data class BusinessStatementDto(
     @Json(name = "by_channel") val byChannel: List<StatementChannelDto> = emptyList(),
     @Json(name = "new_from_pantopus") val newFromPantopus: List<StatementNewCustomerDto> = emptyList(),
     val payouts: List<StatementPayoutDto> = emptyList(),
+    /** What the business paid Pantopus to send mail, in none of the totals. Null from an older server. */
+    @Json(name = "marketing_spend") val mailSpend: StatementMailSpendDto? = null,
+    /** "Yours" less the month's mail campaigns; may be negative. Null from an older server. */
+    @Json(name = "net_after_marketing_cents") val netAfterMailCents: Int? = null,
+)
+
+/** The month's mail campaigns: those whose money moved in it. */
+@JsonClass(generateAdapter = true)
+data class StatementMailSpendDto(
+    @Json(name = "net_cents") val netCents: Int = 0,
+    val campaigns: List<StatementCampaignDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class StatementCampaignDto(
+    @Json(name = "campaign_id") val id: String,
+    val name: String? = null,
+    @Json(name = "paid_cents") val paidCents: Int = 0,
+    /** Unspent budget sent back to the business's card. */
+    @Json(name = "refunded_cents") val refundedCents: Int = 0,
+    /** A budget its bank took back; below zero when the bank returned one. */
+    @Json(name = "disputed_cents") val disputedCents: Int = 0,
+    @Json(name = "net_cents") val netCents: Int = 0,
+    /** What the month's reads used, whenever their campaign was paid for. */
+    @Json(name = "used_cents") val usedCents: Int = 0,
+    val reads: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)

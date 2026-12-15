@@ -182,6 +182,19 @@ data class BusinessActionDock(
     enum class Secondary { Book, Call }
 }
 
+/** One of a business's places besides its main one. */
+data class BusinessOtherLocation(
+    val id: String,
+    /** "Eastside shop". */
+    val name: String,
+    val place: BusinessServiceArea,
+    /** Its own number; the main place's is on the dock's Call. */
+    val phoneNumber: String?,
+    val status: BusinessOpenState?,
+    val hours: List<BusinessHoursRow>,
+    val holidayHours: List<BusinessHolidayRow>,
+)
+
 /** Render-ready payload emitted by [BusinessProfileViewModel]. */
 data class BusinessProfileContent(
     val businessId: String,
@@ -197,6 +210,8 @@ data class BusinessProfileContent(
     /** The coming days whose hours aren't the week's (30 days ahead), soonest first. */
     val holidayHours: List<BusinessHolidayRow> = emptyList(),
     val serviceArea: BusinessServiceArea?,
+    /** Where else it is, under its main place; empty with one location. */
+    val otherLocations: List<BusinessOtherLocation> = emptyList(),
     val services: List<BusinessServiceRow>,
     val gallery: List<BusinessGalleryItem>,
     val reviewSummary: BusinessReviewSummary?,

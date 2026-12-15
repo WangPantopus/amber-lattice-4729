@@ -36,7 +36,9 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.businesses.BusinessStatementDto
+import app.pantopus.android.data.api.models.businesses.StatementCampaignDto
 import app.pantopus.android.data.api.models.businesses.StatementChannelDto
+import app.pantopus.android.data.api.models.businesses.StatementMailSpendDto
 import app.pantopus.android.data.api.models.businesses.StatementTotalsDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
@@ -226,6 +228,9 @@ private fun StatementBody(
 
         Payouts(statement)
 
+        // A month with no sales can still have had a campaign.
+        statement.mailSpend?.takeIf { it.campaigns.isNotEmpty() }?.let { MailCampaigns(it, statement.netAfterMailCents) }
+
         val newCount = statement.headline.pantopusNew
         if (onOpenNewCustomers != null && newCount > 0) {
             Box(
@@ -330,6 +335,41 @@ private fun Payouts(statement: BusinessStatementDto) {
         }
     }
 }
+
+/** "Mail campaigns": what the business paid Pantopus to send mail, apart from its sales, and what is left after it. */
+@Composable
+private fun MailCampaigns(
+    spend: StatementMailSpendDto,
+    netAfterCents: Int?,
+) {
+    MoneySectionHeader(title = "Mail campaigns")
+    Text("What you paid Pantopus to send mail. Not part of the totals above.", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+    MoneyCard(modifier = Modifier.testTag("businessStatement.mail")) {
+        spend.campaigns.forEachIndexed { index, campaign ->
+            if (index > 0) HorizontalDivider(color = PantopusColors.appBorderSubtle)
+            MoneyValueRow(campaign.name ?: "Campaign", MoneyText.money(campaign.netCents), sub = movedIn(campaign))
+        }
+        if (spend.campaigns.size > 1) {
+            HorizontalDivider(color = PantopusColors.appBorderSubtle)
+            MoneyValueRow("All campaigns", MoneyText.money(spend.netCents))
+        }
+        netAfterCents?.let {
+            HorizontalDivider(color = PantopusColors.appBorderSubtle)
+            MoneyValueRow("Yours, less mail campaigns", MoneyText.money(it), bold = true)
+        }
+    }
+}
+
+/** "$50.00 paid · $12.40 unspent, sent back · 31 reads used $37.60": what moved in the month. */
+private fun movedIn(campaign: StatementCampaignDto): String? =
+    listOfNotNull(
+        "${MoneyText.money(campaign.paidCents)} paid".takeIf { campaign.paidCents != 0 },
+        "${MoneyText.money(campaign.refundedCents)} unspent, sent back".takeIf { campaign.refundedCents != 0 },
+        "${MoneyText.money(campaign.disputedCents)} taken back by your bank".takeIf { campaign.disputedCents > 0 },
+        "${MoneyText.money(-campaign.disputedCents)} of a dispute returned".takeIf { campaign.disputedCents < 0 },
+        "${campaign.reads} ${if (campaign.reads == 1) "read" else "reads"} used ${MoneyText.money(campaign.usedCents)}"
+            .takeIf { campaign.reads > 0 },
+    ).joinToString(" · ").ifEmpty { null }
 
 @Composable
 private fun Banner(statement: BusinessStatementDto) {

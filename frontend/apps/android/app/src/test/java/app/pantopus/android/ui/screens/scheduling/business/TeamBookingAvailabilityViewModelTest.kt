@@ -96,7 +96,7 @@ class TeamBookingAvailabilityViewModelTest {
             val marcus = content.rows.first { it.id == "u2" }
             assertTrue(dana.bookable)
             assertFalse(marcus.bookable)
-            assertEquals("No hours of their own this week", marcus.summary)
+            assertEquals("Not taking bookings", marcus.summary)
             assertFalse(content.gated)
             assertEquals(1, content.assignable.size)
             assertFalse(content.assignable.first().collective)

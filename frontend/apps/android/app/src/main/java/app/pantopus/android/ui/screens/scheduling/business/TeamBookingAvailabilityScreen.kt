@@ -208,11 +208,6 @@ private fun MemberRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (row.usesPersonalHours) {
-                    BizChip(text = "Personal hours", tone = BizChipTone.Biz, icon = PantopusIcon.User)
-                } else {
-                    BizChip(text = "Business hours", tone = BizChipTone.Neutral, icon = PantopusIcon.Building2)
-                }
             }
             if (!gated) {
                 BizToggle(on = row.bookable, onToggle = { onClick() })
