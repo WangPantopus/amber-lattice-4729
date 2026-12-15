@@ -41,9 +41,10 @@ function ownerTypeOf(account) {
 }
 
 /**
- * Emails the payer that `invoice` arrived. `senderName` is how the card names the sender. Answers { sent, reason? }.
+ * Emails the payer that `invoice` arrived (or, with `wasDueText`, the one reminder that its due day has passed).
+ * `senderName` is how the card names the sender. Answers { sent, reason? }.
  */
-async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBase()}/app/invoice/${invoice?.id}`, isQuote = false, acrossBlock = false }) {
+async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBase()}/app/invoice/${invoice?.id}`, isQuote = false, acrossBlock = false, wasDueText = null }) {
   try {
     const payerId = invoice.recipient_user_id;
     const senderId = senderOf(invoice);
@@ -70,6 +71,7 @@ async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBas
       isQuote,
       whatFor,
       amountText: money(invoice.total_cents),
+      wasDueText,
       link,
       stopLink: `${webBase()}/api/money/emails/stop${stop}`,
       oneClickStopLink: `${webBase()}/api/money/emails/stop${stop}`,
