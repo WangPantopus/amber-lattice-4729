@@ -549,6 +549,7 @@ export type {
   PublicEventType,
   PublicPageView,
   PublicBookingPage,
+  PublicPackage,
   PublicSlotsResponse,
   PublicOneOff,
   PublicBookingHost,

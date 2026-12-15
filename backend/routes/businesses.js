@@ -2969,6 +2969,8 @@ router.get('/:businessId/catalog/items', verifyToken, async (req, res) => {
       .select('*, category:category_id (id, name, slug)')
       .eq('business_user_id', businessId)
       .order('sort_order')
+      // Items never put in order share a place: without a second key a page could repeat one and miss another.
+      .order('id')
       .range(Number(offset), Number(offset) + Number(limit) - 1);
 
     if (kind) query = query.eq('kind', kind);

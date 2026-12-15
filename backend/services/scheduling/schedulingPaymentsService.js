@@ -354,6 +354,15 @@ function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
 }
 
 /**
+ * Until when cancelling gives back all that was paid: when free cancellation ends, or the start where the policy gives
+ * all of it back after that too. The date beside what refundText says before they pay.
+ */
+function fullRefundUntilMs(policy, startAtMs, amountTotal) {
+  const always = amountTotal > 0 && computeRefundCents({ policy, amountTotal, startAtMs, nowMs: startAtMs }) >= amountTotal;
+  return always ? startAtMs : freeCancelUntilMs(policy, startAtMs);
+}
+
+/**
  * Refund (or release) a booking's payment per policy. Safe to call for free bookings (no-op).
  * @returns {Promise<{ refunded: boolean, amount?: number }>}
  */
@@ -600,6 +609,7 @@ module.exports = {
   computeRefundCents,
   cancelRefundCents,
   freeCancelUntilMs,
+  fullRefundUntilMs,
   spanText,
   refundText,
   cancelPaidBooking,

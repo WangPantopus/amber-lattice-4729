@@ -377,9 +377,10 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
       }
     : null;
 
+  // The business's own profiles elsewhere. `booking` is where the phone apps keep its booking link: not another profile.
   const sameAs = [
     safeHttpUrl(profile.website),
-    ...Object.values(profile.social_links || {}).map((url) => safeHttpUrl(url)),
+    ...Object.entries(profile.social_links || {}).filter(([key]) => key !== 'booking').map(([, url]) => safeHttpUrl(url)),
   ].filter((url): url is string => Boolean(url));
 
   const images = [
