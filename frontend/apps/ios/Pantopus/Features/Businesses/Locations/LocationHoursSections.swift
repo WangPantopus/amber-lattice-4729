@@ -131,6 +131,7 @@ struct LocationHolidaySection: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             ForEach(viewModel.holidays) { day in
                 Button { if let draft = HolidayDraft(day) { onEdit(draft) } } label: { row(day) }
