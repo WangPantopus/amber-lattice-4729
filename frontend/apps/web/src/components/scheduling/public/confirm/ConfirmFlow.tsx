@@ -645,7 +645,10 @@ export default function ConfirmFlow({
               <CouponField
                 disabled={submitting}
                 // The booking page doesn't name its business: the server says which of their coupons fit this service.
-                fits={(saved) => mailCoupons.previewOffer(saved.delivery_id, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug }).then((answer) => Boolean(answer.booking))}
+                fits={{
+                  what: `${slug}/${eventTypeSlug}`,
+                  check: (saved) => mailCoupons.previewOffer(saved.delivery_id, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug }).then((answer) => Boolean(answer.booking)),
+                }}
                 onUse={(taken) => { setErrorMsg(null); setCoupon({ redemptionId: taken.redemptionId, deliveryId: taken.deliveryId }); }}
               />
             ) : null}

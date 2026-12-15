@@ -25,8 +25,8 @@ export default function CouponField({ businessId, username, fits, onUse, disable
   /** Which business: its id, or its username where the page has no id. */
   businessId?: string;
   username?: string | null;
-  /** Where the page knows neither: whether a coupon can be used here, asked of the server. */
-  fits?: (coupon: mailCoupons.SavedCoupon) => Promise<boolean>;
+  /** Where the page knows neither: what is being paid for, and whether a coupon can be used on it, asked of the server. */
+  fits?: { what: string; check: (coupon: mailCoupons.SavedCoupon) => Promise<boolean> };
   /** Takes it to the checkout. A rejection's words are shown and nothing is taken. */
   onUse: (coupon: TakenCoupon) => Promise<void> | void;
   disabled?: boolean;
@@ -37,17 +37,18 @@ export default function CouponField({ businessId, username, fits, onUse, disable
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const saved = useQuery({
-    queryKey: ['coupons', 'saved', businessId ?? username ?? 'booking', fits ? 'fits' : ''],
+    queryKey: ['coupons', 'saved', businessId ?? username ?? fits?.what ?? ''],
     queryFn: async () => {
       const { coupons } = await mailCoupons.listSaved({ ...(businessId ? { business_id: businessId } : {}), usable: 1 });
       const here = businessId ? coupons : username ? coupons.filter((c) => c.business.username?.toLowerCase() === username.toLowerCase()) : coupons;
       if (!fits) return here;
-      const answers = await Promise.all(here.slice(0, 12).map((c) => fits(c).catch(() => false)));
+      const answers = await Promise.all(here.slice(0, 12).map((c) => fits.check(c).catch(() => false)));
       return here.filter((_, i) => answers[i]);
     },
     enabled: getAuthToken() !== null,
     retry: false,
-    staleTime: 60_000,
+    // One just used, or let go, is read again each time a checkout opens.
+    staleTime: 0,
   });
   const coupons = saved.data ?? [];
   if (coupons.length === 0) return null;
