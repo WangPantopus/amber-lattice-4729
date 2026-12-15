@@ -104,6 +104,10 @@ class MyPackagesViewModel
 
         // ─── Actions ─────────────────────────────────────────────────────────────
 
+        /** Where a session of [credit] is booked: the review step there offers it. Null when the server names no page. */
+        fun bookRoute(credit: PackageCreditDto): String? =
+            credit.pageSlug?.takeIf { it.isNotBlank() }?.let { SchedulingRoutes.publicBooking(it, credit.eventTypeSlug) }
+
         fun useCredit(credit: PackageCreditDto) {
             _creditForUse.value = credit
         }
