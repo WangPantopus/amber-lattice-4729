@@ -268,26 +268,6 @@ public final class BusinessTeamViewModel {
         applyState()
     }
 
-    /// Hands the business to a teammate: they own it and the viewer stays as an admin. Returns whether it went
-    /// through; only the server's answer changes the roster.
-    func transferOwnership(to row: BusinessTeamMemberRow) async -> Bool {
-        guard !isMutating else { return false }
-        isMutating = true
-        mutationError = nil
-        defer { isMutating = false }
-        do {
-            _ = try await api.request(
-                BusinessTeamEndpoints.transferOwnership(businessId: businessId, toUserId: row.userId),
-                as: EmptyResponse.self
-            )
-        } catch {
-            mutationError = MoneyErrorBody.message(for: error, fallback: "Couldn't transfer ownership. Try again.")
-            return false
-        }
-        await fetch()
-        return true
-    }
-
     /// Withdraw an invitation only after the server confirms it.
     public func cancelInvite(seatId: String) async {
         guard await mutate(
@@ -453,6 +433,30 @@ public final class BusinessTeamViewModel {
             return nil
         }
         return "Invited \(relative)"
+    }
+}
+
+// MARK: - Handing the business over
+
+extension BusinessTeamViewModel {
+    /// Hands the business to a teammate: they own it and the viewer stays as an admin. Returns whether it went
+    /// through; only the server's answer changes the roster.
+    func transferOwnership(to row: BusinessTeamMemberRow) async -> Bool {
+        guard !isMutating else { return false }
+        isMutating = true
+        mutationError = nil
+        defer { isMutating = false }
+        do {
+            _ = try await api.request(
+                BusinessTeamEndpoints.transferOwnership(businessId: businessId, toUserId: row.userId),
+                as: EmptyResponse.self
+            )
+        } catch {
+            mutationError = MoneyErrorBody.message(for: error, fallback: "Couldn't transfer ownership. Try again.")
+            return false
+        }
+        await fetch()
+        return true
     }
 }
 

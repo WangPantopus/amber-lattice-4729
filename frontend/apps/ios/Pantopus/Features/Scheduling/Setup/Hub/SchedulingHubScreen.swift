@@ -292,39 +292,6 @@ struct SchedulingHubScreen: View {
         return [base] + members
     }
 
-    // MARK: Error
-
-    private func errorBody(_ message: String) -> some View {
-        VStack(spacing: Spacing.s4) {
-            Spacer()
-            ZStack {
-                Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 64, height: 64)
-                Icon(.cloudOff, size: 28, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
-            }
-            Text(model.accessDenied ? "Scheduling access needed" : "Couldn't load scheduling")
-                .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.Color.appText)
-            Text(message)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-            Button { Task { await model.load() } } label: {
-                HStack(spacing: 6) {
-                    Icon(.refreshCw, size: 14, color: Theme.Color.appTextStrong)
-                    Text("Try again").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appTextStrong)
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, 10)
-                .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-            }
-            .accessibilityIdentifier("schedulingHubRetry")
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, Spacing.s8)
-        .background(Theme.Color.appBg)
-    }
-
     // MARK: Copy / share
 
     private var copyToast: some View {
@@ -456,6 +423,39 @@ private struct HubShareSheet: UIViewControllerRepresentable {
 }
 
 private extension SchedulingHubScreen {
+    // MARK: Error
+
+    func errorBody(_ message: String) -> some View {
+        VStack(spacing: Spacing.s4) {
+            Spacer()
+            ZStack {
+                Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 64, height: 64)
+                Icon(.cloudOff, size: 28, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
+            }
+            Text(model.accessDenied ? "Scheduling access needed" : "Couldn't load scheduling")
+                .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.Color.appText)
+            Text(message)
+                .font(.system(size: 13.5))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 260)
+            Button { Task { await model.load() } } label: {
+                HStack(spacing: 6) {
+                    Icon(.refreshCw, size: 14, color: Theme.Color.appTextStrong)
+                    Text("Try again").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appTextStrong)
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.vertical, 10)
+                .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+            }
+            .accessibilityIdentifier("schedulingHubRetry")
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, Spacing.s8)
+        .background(Theme.Color.appBg)
+    }
+
     var statusFooter: some View {
         VStack(spacing: Spacing.s0) {
             if let message = model.pauseError {
