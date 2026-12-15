@@ -44,7 +44,7 @@ public enum BusinessQuotesEndpoints {
     // MARK: The business
 
     /// `GET /api/businesses/:businessId/quotes?status=&cursor=` → `{ quotes, next_cursor }` (`quotes.manage` or
-    /// `finance.view`), newest first — route `backend/routes/quotes.js`.
+    /// `finance.view`), newest first — route `backend/routes/quotes.js:126`.
     public static func list(businessId: String, status: String?, cursor: String?) -> Endpoint {
         var query: [String: String] = [:]
         if let status { query["status"] = status }
