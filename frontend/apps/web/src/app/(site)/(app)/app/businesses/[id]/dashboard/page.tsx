@@ -276,6 +276,7 @@ export default function BusinessDashboardPage() {
             locations={locations}
             businessId={businessId}
             canManage={can('locations.manage')}
+            canEdit={can('locations.edit')}
             canEditHours={can('hours.edit')}
             onUpdate={refresh}
           />

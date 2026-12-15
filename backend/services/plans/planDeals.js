@@ -594,7 +594,7 @@ async function runDealTick({ now = new Date() } = {}) {
         closeSent += 1;
         const left = deal.group_size - going;
         const closes = planNotify.timeText(by, rules.timezoneForPlan(plan));
-        const inIds = new Set(accepted.map((r) => String(r.user_id)));
+        const inIds = new Set(accepted.filter((r) => r.user_id).map((r) => String(r.user_id)));
         const recipients = [...inIds, ...(await lookedButDidNotJoin(plan, inIds))];
         for (const userId of recipients) {
           await planNotify.notify({

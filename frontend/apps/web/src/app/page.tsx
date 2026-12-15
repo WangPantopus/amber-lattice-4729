@@ -18,6 +18,7 @@ import { IBM_Plex_Mono } from 'next/font/google';
 import localFont from 'next/font/local';
 import { IOS_APP_STORE_APP_ID } from '@pantopus/utils';
 import { PantopusMark } from '@/components/brand/PantopusMark';
+import { fetchBusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, siteLd } from '@/lib/site/jsonLd';
 import HomeStage from './_components/HomeStage';
 import HomeHero from './_components/HomeHero';
@@ -88,7 +89,8 @@ export const metadata: Metadata = {
 // Re-rendered hourly, as before.
 export const revalidate = 3600;
 
-export default function HomePage() {
+export default async function HomePage() {
+  const fees = await fetchBusinessFees();
   return (
     <div className={`${styles.page} ${serif.variable} ${mono.variable}`}>
       <IconSprite />
@@ -124,7 +126,7 @@ export default function HomePage() {
       </nav>
 
       <main id="top" className={styles.main}>
-        <HomeHero />
+        <HomeHero foundingText={fees?.summary.founding} />
         <Dive />
         <LevelOne />
         <LevelTwo />

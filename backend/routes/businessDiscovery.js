@@ -23,7 +23,7 @@ const businessGroups = require('../services/businessCatalog/groups');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
-const { VERIFICATION_MULTIPLIERS, PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
+const { VERIFICATION_MULTIPLIERS, PANTOPUS_VERIFIED_STATUSES, HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
 const { checkBusinessPermission, getActiveMembership } = require('../utils/businessPermissions');
 const { getSeatForUser } = require('../utils/seatPermissions');
 const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
@@ -444,14 +444,14 @@ router.get('/map', readCallerForListings, async (req, res) => {
       const { readByIds } = require('../services/businessMoney/shared');
       let verifiedRows;
       try {
-        // And which are home-based and keep their address private: their point is near them, not at them, so the apps
+        // And which keep their address private (nobody comes to them): their point is near them, not at them, so the apps
         // give no directions to it.
         let homeRows;
         [verifiedRows, homeRows] = await Promise.all([
           readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessProfile')
             .select('business_user_id, verification_status').in('business_user_id', ids)),
           listingsOn ? readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessLocation')
-            .select('business_user_id').eq('is_active', true).eq('is_primary', true).eq('location_type', 'home_based_private')
+            .select('business_user_id').eq('is_active', true).eq('is_primary', true).in('location_type', [...HIDDEN_ADDRESS_TYPES])
             .not('show_exact_location', 'is', true).in('business_user_id', ids)) : [],
         ]);
         homeBasedSet = new Set(homeRows.map(r => r.business_user_id));

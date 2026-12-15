@@ -421,7 +421,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isSettingsRoute = pathname.startsWith('/app/profile/settings') || pathname.startsWith('/app/settings');
   const isMyPostsRoute = pathname.startsWith('/app/my-pulse');
   const isConnectionsRoute = pathname.startsWith('/app/connections');
-  // "To pay" (money loop, founder 2026-12-03): what the person owes, at the top of the menu, with the number owed.
+  // "Orders & payments" (Phase A; "To pay" until then, money loop, founder 2026-12-03): everything the person has with
+  // businesses, at the top of the menu, with the number owed.
   const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/');
   const toPayCount = useToPayCount(Boolean(user?.id));
 
@@ -601,8 +602,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         </form>
 
         {/* Search icon (mobile) */}
-        {/* While the business map is on, /app/discover alone is the map: this search keeps opening today's search. */}
-        <button onClick={() => router.push(businessMapOn ? '/app/discover?scope=all' : '/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        {/* While the business map is on this opens the map, with its own search box; otherwise today's search. */}
+        <button onClick={() => router.push('/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
@@ -671,7 +672,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
-            <SidebarItem icon={NavIcons.toPay} label="To pay" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
+            <SidebarItem icon={NavIcons.toPay} label="Orders & payments" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
             {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
 
             {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
@@ -730,7 +731,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <div className="border-t border-app px-2 py-1">
               <SidebarItem
                 icon={NavIcons.toPay}
-                label="To pay"
+                label="Orders & payments"
                 active={isToPayRoute}
                 onClick={() => {
                   router.push('/app/invoices');

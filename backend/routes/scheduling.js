@@ -40,8 +40,11 @@ const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
+const guestCheckout = require('../services/guestCheckout');
 
-router.use(verifyToken);
+// Buying a business's package can be done without an account (services/guestCheckout.js); everything else here is signed in.
+const GUEST_PATHS = /^\/packages\/(?:[^/]+\/buy|credits\/[^/]+\/confirm)\/?$/;
+router.use((req, res, next) => (req.method === 'POST' && GUEST_PATHS.test(req.path) ? guestCheckout.payerOrGuest : verifyToken)(req, res, next));
 
 // ---------- owner context middleware ----------
 function withOwner(level) {
@@ -1642,19 +1645,38 @@ const buyPackageSchema = Joi.object({
   client_request_id: Joi.string().uuid(),
   // How the buyer found it: the business's own package link (default) or Pantopus's directory.
   way_in: Joi.string().valid('package_link', 'directory'),
+  // The price they were shown; another one now answers 409 PRICE_CHANGED and charges nothing.
+  expected_price_cents: Joi.number().integer().min(0),
+  // Without an account: where the receipt goes, and who it is from.
+  guest_email: Joi.string().max(320),
+  guest_name: Joi.string().trim().max(200).allow('', null),
 });
-router.post('/packages/:id/buy', validate(buyPackageSchema), asyncHandler(async (req, res) => {
+/** A guest's credit as its buyer may read it. */
+const guestCredit = (credit) => ({ id: credit.id, package_id: credit.package_id, total: credit.total, remaining: credit.remaining });
+router.post('/packages/:id/buy', guestCheckout.guestStartLimiter, validate(buyPackageSchema), asyncHandler(async (req, res) => {
   const { data: pkg } = await supabaseAdmin.from('BookingPackage').select('*').eq('id', req.params.id).eq('is_active', true).maybeSingle();
   // A draft or closed business sells nothing (as its booking page takes no bookings).
   if (!pkg || (pkg.owner_type === 'business' && await isUnpublishedBusiness(pkg.owner_id))) {
     return res.status(404).json({ error: 'PACKAGE_NOT_FOUND' });
   }
-  const result = await packages.purchasePackage({ pkg, buyerUserId: req.user.id, clientRequestId: req.body?.client_request_id,
-    wayIn: req.body?.way_in || null });
-  if (!result.success) {
-    const status = result.error === 'BUSINESS_CANNOT_RECEIVE' ? 409 : 400;
-    return res.status(status).json({ error: result.error, message: result.message });
+  let guest = null;
+  let receipt = null;
+  if (!req.user) {
+    try {
+      guest = guestCheckout.guestFrom(req.body);
+    } catch (err) {
+      return res.status(err.statusCode).json({ error: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) });
+    }
+    receipt = guestCheckout.receiptToken('package', pkg.id, guest.requestId);
   }
+  const result = await packages.purchasePackage({ pkg, buyerUserId: req.user?.id || null, clientRequestId: guest?.requestId || req.body?.client_request_id,
+    wayIn: req.body?.way_in || null, guest: guest ? guestCheckout.guestPayer(guest, receipt).guest : null,
+    expectedPriceCents: req.body?.expected_price_cents ?? null });
+  if (!result.success) {
+    const status = result.status || (result.error === 'BUSINESS_CANNOT_RECEIVE' ? 409 : 400);
+    return res.status(status).json({ error: result.error, message: result.message, ...(result.price_cents === undefined ? {} : { price_cents: result.price_cents }) });
+  }
+  if (guest) return res.status(201).json({ credit: guestCredit(result.credit), clientSecret: result.clientSecret || null, guest_receipt_token: receipt.token });
   res.status(201).json({ credit: result.credit, clientSecret: result.clientSecret || null });
 }));
 // The buyer's payment sheet closed: the pack is paid once Stripe says its hold was placed (captured here, or by the
@@ -1664,7 +1686,7 @@ router.post('/packages/credits/:creditId/confirm', asyncHandler(async (req, res)
     && !/^[0-9a-f]{32}$/i.test(String(req.params.creditId))) return res.status(404).json({ error: 'CREDIT_NOT_FOUND' });
   let result;
   try {
-    result = await packages.confirmPurchase({ creditId: req.params.creditId, buyerUserId: req.user.id });
+    result = await packages.confirmPurchase({ creditId: req.params.creditId, buyerUserId: req.user?.id || null, guestToken: req.body?.guest_receipt_token });
   } catch (err) {
     logger.warn('[scheduling] package confirm failed', { creditId: req.params.creditId, error: err.message });
     return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
@@ -1673,6 +1695,7 @@ router.post('/packages/credits/:creditId/confirm', asyncHandler(async (req, res)
   if (!result.paid) {
     return res.status(409).json({ error: 'PAYMENT_NOT_COMPLETE', message: "This payment hasn't gone through yet.", payment_status: result.payment_status });
   }
+  if (!req.user) return res.json({ credit: guestCredit(result.credit), paid: true, ...guestCheckout.claimTokenFor({ kind: 'package', row: result.credit }) });
   res.json({ credit: result.credit, paid: true });
 }));
 // Customer's remaining paid (or free) credits — excludes abandoned unpaid checkouts and refunded/disputed packs.
@@ -1700,7 +1723,7 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
     }
     return null;
   }));
-  res.json({ credits: shown.filter(Boolean) });
+  res.json({ credits: await packages.describeCredits(shown.filter(Boolean)) });
 }));
 
 // ============================================================

@@ -51,7 +51,7 @@ function claimHref(c: api.businesses.PublicBusinessSearchCandidate): string {
   return api.hasActiveSession() ? dest : `/register?redirectTo=${encodeURIComponent(dest)}`;
 }
 
-export default function HeroLookup() {
+export default function HeroLookup({ foundingText }: { foundingText?: string }) {
   const router = useRouter();
   const [door, setDoor] = useState<DoorKey>('address');
 
@@ -299,7 +299,7 @@ export default function HeroLookup() {
                 </span>
               ) : (
                 <span>
-                  30.9M businesses &amp; 50 public registries. Zero ads. 0% invoicing fee for a year for the first 50 founding businesses.{' '}
+                  30.9M businesses &amp; 50 public registries. Zero ads.{foundingText ? ` ${foundingText}` : ''}{' '}
                   <Link href="/businesses" className={styles.textBtn}>Full search →</Link>
                 </span>
               )}

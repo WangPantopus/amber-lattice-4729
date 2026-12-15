@@ -98,6 +98,8 @@ export interface BusinessMomentActionChoices {
   pay_links: { id: string; total_cents: number; label: string }[];
   catalog_items: { id: string; name: string; price_cents: number | null; label: string }[];
   bookings: { id: string; name: string; default_duration: number; label: string }[];
+  /** The business's mail coupons still running ("20% OFF · Winter tune-up"). Absent from older servers. */
+  coupons?: { id: string; label: string; ends_at: string | null }[];
 }
 export interface BusinessPlacePreview {
   post_as: 'business';

@@ -54,14 +54,15 @@ async function readCredit(creditId) {
 }
 
 /** The answer for a purchase whose credit already exists: the first attempt's credit. */
-async function answerRetry(credit, pkg, buyerUserId) {
-  if (credit.package_id !== pkg.id || credit.buyer_user_id !== buyerUserId) {
+async function answerRetry(credit, pkg, buyerUserId, guest = null, expectedPriceCents = null) {
+  const theirs = guest ? credit.guest_token_hash === guest.hash : credit.buyer_user_id === buyerUserId;
+  if (credit.package_id !== pkg.id || !theirs) {
     return { success: false, error: 'PURCHASE_REQUEST_REUSED', message: 'This purchase request was already used. Open the package again to buy it.' };
   }
   if (!credit.payment_id) return { success: true, credit, clientSecret: null };
   const { data: payment, error } = await supabaseAdmin
     .from('Payment')
-    .select('payment_status, stripe_payment_intent_id')
+    .select('payment_status, stripe_payment_intent_id, amount_total')
     .eq('id', credit.payment_id)
     .maybeSingle();
   if (error || !payment) return { success: false, error: 'PAYMENT_UNAVAILABLE', message: 'Could not load this purchase. Please try again.' };
@@ -71,38 +72,54 @@ async function answerRetry(credit, pkg, buyerUserId) {
   if (!OWED_PAYMENT_STATES.includes(payment.payment_status)) {
     return { success: false, error: 'PURCHASE_CLOSED', message: "This purchase didn't go through. Open the package again to buy it." };
   }
+  // Started at another price than the one the buyer sees now: not this purchase. They start it again.
+  if (expectedPriceCents !== null && payment.amount_total !== expectedPriceCents) return priceChanged(pkg);
   const clientSecret = await stripeService.getPaymentIntentClientSecret(payment.stripe_payment_intent_id);
   return { success: true, credit, clientSecret, paymentId: credit.payment_id };
 }
 
+/** Nothing is charged at a price the buyer wasn't shown. */
+function priceChanged(pkg) {
+  const { money } = require('../businessMoney/shared');
+  return { success: false, status: 409, error: 'PRICE_CHANGED', price_cents: pkg.price_cents || 0,
+    message: `This package is ${pkg.price_cents > 0 ? `${money(pkg.price_cents)} now` : 'free now'}. Check it and try again.` };
+}
+
 /**
  * Buy a package: grant credits immediately for free packages, else create a PaymentIntent and
- * grant credits tied to that Payment. Requires a signed-in buyer (Stripe customer).
+ * grant credits tied to that Payment. Bought by an account, or a business's priced one by a guest (`guest`,
+ * guestCheckout.guestPayer's): theirs by its token's hash, and used once they save it to an account.
  * A purchase keeps its identity through an uncertain reply: a retry with the same
  * `clientRequestId` answers with the credit the first attempt granted (and a priced pack's
  * unpaid checkout) instead of granting another pack. Scoped to the package and the buyer,
  * using the existing primary key for races.
+ * `expectedPriceCents` is the price the buyer was shown: another one answers PRICE_CHANGED and nothing starts.
  * @returns {Promise<{ success, credit?, clientSecret?, paymentId?, error?, message? }>}
  */
-async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null }) {
-  if (!buyerUserId) return { success: false, error: 'SIGNIN_REQUIRED', message: 'Sign in to buy a package.' };
+async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null, guest = null, expectedPriceCents = null }) {
+  if (!buyerUserId && !guest) return { success: false, error: 'SIGNIN_REQUIRED', message: 'Sign in to buy a package.' };
   if (!pkg || !pkg.is_active) return { success: false, error: 'PACKAGE_UNAVAILABLE' };
   const businessMoney = require('../businessMoney/shared');
   const businessId = pkg.owner_type === 'business' ? pkg.owner_user_id || pkg.owner_id : null;
+  if (guest && !(businessId && pkg.price_cents > 0)) {
+    return { success: false, status: 403, error: 'PACKAGE_NEEDS_ACCOUNT', message: 'Sign in to get this package.' };
+  }
   // Nobody buys from their own business (its team and seats included).
-  if (businessId && await businessMoney.isBusinessInsider(businessId, buyerUserId)) {
+  if (businessId && buyerUserId && await businessMoney.isBusinessInsider(businessId, buyerUserId)) {
     return { success: false, error: businessMoney.OWN_BUSINESS.code, message: businessMoney.OWN_BUSINESS.error };
   }
 
   const creditId = clientRequestId ? createHash('sha256')
-    .update(`pantopus:package-credit:v1:${pkg.id.toLowerCase()}:${buyerUserId.toLowerCase()}:${clientRequestId.toLowerCase()}`)
+    .update(`pantopus:package-credit:v1:${pkg.id.toLowerCase()}:${guest ? `guest-${guest.ref}` : buyerUserId.toLowerCase()}:${clientRequestId.toLowerCase()}`)
     .digest('hex').slice(0, 32) : null;
   if (creditId) {
     const existing = await readCredit(creditId);
-    if (existing) return answerRetry(existing, pkg, buyerUserId);
+    if (existing) return answerRetry(existing, pkg, buyerUserId, guest, expectedPriceCents);
   }
+  if (expectedPriceCents !== null && expectedPriceCents !== (pkg.price_cents || 0)) return priceChanged(pkg);
   const grantCredit = (paymentId) => {
-    const row = { package_id: pkg.id, buyer_user_id: buyerUserId, total: pkg.sessions_count, remaining: pkg.sessions_count };
+    const row = { package_id: pkg.id, buyer_user_id: buyerUserId || null, total: pkg.sessions_count, remaining: pkg.sessions_count,
+      ...(guest ? { guest_email: guest.email, guest_name: guest.name, guest_token_hash: guest.hash } : {}) };
     if (paymentId) row.payment_id = paymentId;
     return (creditId
       ? supabaseAdmin.from('PackageCredit').upsert({ ...row, id: creditId }, { onConflict: 'id', ignoreDuplicates: true })
@@ -113,7 +130,7 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
   // No row back: a concurrent retry of the same purchase granted it first.
   const answerConcurrentRetry = async () => {
     const existing = creditId ? await readCredit(creditId) : null;
-    if (existing) return answerRetry(existing, pkg, buyerUserId);
+    if (existing) return answerRetry(existing, pkg, buyerUserId, guest, expectedPriceCents);
     return { success: false, error: 'GRANT_FAILED', message: 'Could not grant the package.' };
   };
 
@@ -140,8 +157,17 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
     ? await businessMoney.feeBasisFor({ businessUserId: businessId, customerUserId: buyerUserId, discovered: way === 'directory' })
     : 'pantopus';
 
+  const guestCheckout = require('../guestCheckout');
+  if (guest) {
+    try {
+      await guestCheckout.checkLimits({ email: guest.email, businessId });
+    } catch (err) {
+      return { success: false, status: err.statusCode, error: err.code, message: err.message };
+    }
+  }
   const res = await stripeService.createPaymentIntentForGig({
-    payerId: buyerUserId,
+    payerId: buyerUserId || null,
+    guest: guest ? guestCheckout.paymentGuest({ guest }) : null,
     payeeId,
     gigId: null,
     amount: pkg.price_cents,
@@ -178,30 +204,23 @@ async function readPackagePayment(paymentId) {
   return data;
 }
 
+// Not captured yet, and still may be.
+const UNSETTLED_PAYMENT_STATES = [
+  PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING,
+];
+
 /**
- * Only Stripe says a pack is paid: sync its payment with the intent and capture a placed hold (the buyer approved it).
- * Answers the payment as it now stands. Throws when Stripe can't be read.
+ * Only Stripe says a pack is paid: its payment is synced with the intent and a placed hold captured (the buyer approved
+ * it), as every business payment is (invoicePayments.captureAndSettle): the buyer's confirm and the webhook can both be
+ * here at once, and both answer where the payment stands. Throws when Stripe can't be read.
  */
 async function captureHeld(paymentId) {
-  let payment = await readPackagePayment(paymentId);
-  if (!payment) return null;
-  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status) && payment.stripe_payment_intent_id) {
-    // The payment state machine's own step (hold expiry and charge recorded, the intent checked against the row).
-    await stripeService.syncPaymentAuthorizationStatus(payment.id);
-    payment = await readPackagePayment(paymentId);
-  }
-  if (payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
-    await stripeService.capturePayment(payment.id);
-    payment = await readPackagePayment(paymentId);
-    await onCaptured(payment);
-  } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
-    // A capture that began and never finished is taken up again (recorded if Stripe took it, tried again once it has
-    // stood a while, let go when the hold is gone): nothing else moves a payment on from 'capture_pending'.
-    await stripeService.resumeStalledCapture(payment.id);
-    payment = await readPackagePayment(paymentId);
-    await onCaptured(payment);
-  }
-  return payment;
+  const payment = await readPackagePayment(paymentId);
+  if (!payment || !UNSETTLED_PAYMENT_STATES.includes(payment.payment_status)) return payment;
+  await require('../businessMoney/invoicePayments').captureAndSettle(paymentId);
+  const now = await readPackagePayment(paymentId);
+  await onCaptured(now); // each step once, whoever gets here first
+  return now;
 }
 
 /**
@@ -214,6 +233,9 @@ async function onCaptured(payment) {
     await stripeService.settleCardFeeShare(payment.id).catch(() => null);
     const businessId = payment.metadata?.business_user_id;
     if (!businessId) return;
+    // The buyer's email receipt, once, whoever gets here first.
+    const { data: credit } = await supabaseAdmin.from('PackageCredit').select('id').eq('payment_id', payment.id).maybeSingle();
+    if (credit) void require('../receipts/receiptEmails').sendFor('package', credit.id);
     const { data: full } = await supabaseAdmin.from('Payment').select('fee_basis').eq('id', payment.id).maybeSingle();
     await require('../businessCustomers').recordBusinessContact({
       businessUserId: businessId, userId: payment.payer_id, feature: 'package',
@@ -244,8 +266,7 @@ async function verifyCreditPayment(credit) {
   if (payment.dispute_id || (payment.refunded_amount || 0) > 0) {
     return { paid: false, error: 'PAYMENT_NOT_CONFIRMED', message: 'This package payment is no longer active.' };
   }
-  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED,
-    PAYMENT_STATES.CAPTURE_PENDING].includes(payment.payment_status)) {
+  if (UNSETTLED_PAYMENT_STATES.includes(payment.payment_status)) {
     try {
       const now = await captureHeld(payment.id);
       if (paymentCoversCredit(now)) return { paid: true };
@@ -268,14 +289,16 @@ async function verifyCreditPayment(credit) {
  * POST /api/scheduling/packages/credits/:creditId/confirm — the buyer's payment sheet closed: the hold is captured
  * once Stripe says it was placed. Answers { credit, paid, payment_status } or { error }.
  */
-async function confirmPurchase({ creditId, buyerUserId }) {
+async function confirmPurchase({ creditId, buyerUserId, guestToken = null }) {
   const credit = await readCredit(creditId);
-  if (!credit || credit.buyer_user_id !== buyerUserId) return { success: false, error: 'CREDIT_NOT_FOUND' };
+  const theirs = credit && (buyerUserId ? credit.buyer_user_id === buyerUserId : require('../guestCheckout').opens('package', credit, guestToken));
+  if (!theirs) return { success: false, error: 'CREDIT_NOT_FOUND' };
   if (!credit.payment_id) return { success: true, credit, paid: true, payment_status: null };
   let payment;
+  // Stripe can take a moment to place the hold once the sheet has closed.
   for (let check = 0; check < 5; check++) {
     payment = await captureHeld(credit.payment_id);
-    if (!payment || !['authorize_pending', 'capture_pending'].includes(payment.payment_status)) break;
+    if (payment?.payment_status !== PAYMENT_STATES.AUTHORIZE_PENDING) break;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return { success: true, credit, paid: paymentCoversCredit(payment), payment_status: payment?.payment_status || null };
@@ -331,6 +354,53 @@ async function creditRefusal({ creditId, userId, target }) {
   }
   if (credit.remaining <= 0) return { status: 409, error: 'NO_CREDIT_REMAINING', message: 'This package has no sessions left.' };
   return null;
+}
+
+/**
+ * Where a person's packages can be used, for their list of them (each already known to be paid for): `usable` (sessions
+ * left and not expired, as creditRefusal asks), and for a business's package `owner_name`, `page_slug` (its live booking
+ * page; null when there is none, the business isn't published or booking is off) and `event_type_slug` (when the package
+ * is for one service that is still offered). Never throws: what couldn't be read is null.
+ */
+async function describeCredits(credits) {
+  const ofBusiness = (credit) => (credit.BookingPackage?.owner_type === 'business' ? credit.BookingPackage.owner_id : null);
+  const owners = [...new Set(credits.map(ofBusiness).filter(Boolean))];
+  const services = [...new Set(credits.map((credit) => ofBusiness(credit) && credit.BookingPackage.event_type_id).filter(Boolean))];
+  const names = new Map();
+  const pages = new Map();
+  const offered = new Map();
+  try {
+    const { schedulingOn } = require('./schedulingShared');
+    const { isUnpublishedBusiness } = require('../../utils/visibilityPolicy');
+    const none = { data: [], error: null };
+    const [users, live, types, hidden] = await Promise.all([
+      owners.length ? supabaseAdmin.from('User').select('id, name').in('id', owners) : none,
+      owners.length && schedulingOn() ? supabaseAdmin.from('BookingPage').select('id, slug, owner_id').eq('owner_type', 'business').eq('is_live', true)
+        .in('owner_id', owners).order('created_at', { ascending: true }) : none,
+      services.length ? supabaseAdmin.from('EventType').select('id, slug, page_id').eq('is_active', true).in('id', services) : none,
+      Promise.all(owners.map(async (id) => ((await isUnpublishedBusiness(id)) ? id : null))),
+    ]);
+    for (const { error } of [users, live, types]) if (error) throw error;
+    for (const user of users.data) names.set(user.id, user.name || null);
+    for (const page of live.data) if (!hidden.includes(page.owner_id)) pages.set(page.owner_id, [...(pages.get(page.owner_id) || []), page]);
+    for (const type of types.data) offered.set(type.id, type);
+  } catch (err) {
+    logger.warn('packages.where_used_unread', { error: err.message });
+  }
+  return credits.map((credit) => {
+    const owner = ofBusiness(credit);
+    const service = owner ? offered.get(credit.BookingPackage.event_type_id) : null;
+    const open = pages.get(owner) || [];
+    // A package for one service opens the page that service is on.
+    const page = service ? open.find((p) => p.id === service.page_id) : open[0];
+    return {
+      ...credit,
+      usable: credit.remaining > 0 && !(credit.expires_at && Date.parse(credit.expires_at) <= Date.now()),
+      owner_name: names.get(owner) || null,
+      page_slug: page?.slug || null,
+      event_type_slug: page && service ? service.slug : null,
+    };
+  });
 }
 
 /** Redeem one session credit against a booking (atomic optimistic decrement). */
@@ -396,6 +466,7 @@ async function restoreForBooking(booking) {
 module.exports = {
   purchasePackage,
   creditRefusal,
+  describeCredits,
   redeemForBooking,
   restoreForBooking,
   verifyCreditPayment,

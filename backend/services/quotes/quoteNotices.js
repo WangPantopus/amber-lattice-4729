@@ -135,6 +135,19 @@ async function visitNotBooked(quote, reason) {
   });
 }
 
+/** The customer said where a visit to them is: the people who run bookings hear, never the address itself in a notice. */
+async function visitAddressAdded(quote, visit, { changed }) {
+  const name = await customerName(quote).catch(() => 'The customer');
+  await tellTeam(quote, {
+    type: 'quote_visit_address',
+    title: `${name} ${changed ? 'changed' : 'added'} their address`,
+    body: `${quote.title}. It's on the visit in your bookings.`,
+    permissions: [BOOKINGS],
+    key: `${visit.id}:${changed ? new Date().toISOString().slice(0, 16) : 'first'}`,
+    metadata: { booking_id: visit.id },
+  });
+}
+
 /** The customer's Cancel job & get refund on a notice: what it does, its words, and its confirmation (as on the card). */
 const cancelJobButton = (heldCents) => ({ action: 'cancel_job', cancel_job_text: 'Cancel job & get refund', cancel_text: `You get ${money(heldCents)} back.` });
 
@@ -269,4 +282,4 @@ async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
   }) && told;
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };
+module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitAddressAdded, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };
