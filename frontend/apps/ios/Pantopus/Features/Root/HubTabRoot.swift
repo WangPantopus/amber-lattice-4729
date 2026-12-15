@@ -1723,7 +1723,9 @@ public struct HubTabRoot: View {
             // A payment, invoice or verification notice: the owner view underneath, so Back lands on the
             // business, then the section the notice is about (the web opens that dashboard tab). Mail & Offers and
             // the reviews are part of the owner view, which opens on them.
-            for route in Self.businessSectionRoutes(section, businessId: businessId) { path.append(route) }
+            for route in Self.businessSectionRoutes(section, businessId: businessId) {
+                path.append(route)
+            }
             _ = router.consume()
         case let .businessConversation(businessId, roomId):
             // A business inbox notice: the owner view underneath, so Back
