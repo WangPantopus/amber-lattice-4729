@@ -3,6 +3,7 @@
 
 export { default as BookerProfileHeader } from "./BookerProfileHeader";
 export { default as EventTypeMenu } from "./EventTypeMenu";
+export { default as PackageMenu } from "./PackageMenu";
 export { default as ProfileStateCard } from "./ProfileStateCard";
 export { default as PublicBookingFooter } from "./PublicBookingFooter";
 export { default as PublicErrorState } from "./PublicErrorState";
