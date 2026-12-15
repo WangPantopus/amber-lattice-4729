@@ -46,7 +46,7 @@ async function followVisits(rows) {
   const visits = new Map();
   // A hundred at a time, as their quotes are read: the ids go in the request's address.
   for (let i = 0; i < booked.length; i += 100) {
-    const { data, error } = await supabaseAdmin.from('Booking').select('id, start_at, status').in('id', booked.slice(i, i + 100).map((row) => row.quote.booking_id));
+    const { data, error } = await supabaseAdmin.from('Booking').select('id, start_at, end_at, status, owner_type, location_mode, location_detail').in('id', booked.slice(i, i + 100).map((row) => row.quote.booking_id));
     if (error) {
       logger.warn('quoteCards.visits_unread', { error: error.message });
       return;
@@ -57,7 +57,7 @@ async function followVisits(rows) {
     const { quote } = row;
     const visit = visits.get(quote.booking_id);
     if (!visit) continue;
-    row.visit = { id: visit.id, status: visit.status };
+    row.visit = visit;
     if (['cancelled', 'declined'].includes(visit.status)) quote.start_at = null; // its length stays: a new visit takes it
     else quote.start_at = visit.start_at;
   }
@@ -68,6 +68,12 @@ const unscheduled = (row) => row.quote.status === 'accepted' && ['cancelled', 'd
 
 /** An accepted job with a visit on the calendar now. */
 const visitBooked = (row) => ['pending', 'confirmed'].includes(row.visit?.status);
+
+/** For a coming visit at the customer's: { address } as they gave it, null until they do. Null for any other visit. */
+function visitAddressOf(row, now = Date.now()) {
+  const comesToThem = visitBooked(row) && Date.parse(row.visit.end_at) > now && require('../scheduling/bookingPlace').whereOf(row.visit) === 'customer';
+  return comesToThem ? { address: row.visit.location_detail || null } : null;
+}
 
 // How long after its visit was unscheduled a job's held deposit comes back by itself (the founder, Dec 9).
 const DEADLINE_DAYS = 14;
@@ -291,6 +297,8 @@ function cardFromRow(row, role, now = Date.now()) {
       review: role === 'customer' && state === 'done' && row.can_review === true,
       book_visit: bookVisit,
       cancel_job: cancelJob,
+      // The business comes to them and doesn't know where yet. The address itself is never on a card.
+      add_address: role === 'customer' && visitAddressOf(row, now)?.address === null,
     },
   };
 }

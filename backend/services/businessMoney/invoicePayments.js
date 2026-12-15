@@ -314,7 +314,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
         // moment: what became of the quote and of their money, as confirming answers.
         if (err.captureRefused) {
           await undoPayment(existing.id, 'refused');
-          throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice) : err;
+          throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice, err) : err;
         }
         logger.warn('invoicePayments.pay_check_failed', { invoiceId: invoice.id, error: err.message });
         throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
@@ -689,7 +689,8 @@ async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}
     return { outcome: 'refused', invoice, error: err };
   }
   if (!PAID_STATES.has(status)) {
-    const gone = await letGoForCoupon(pid);
+    const gone = !isDeposit(invoice) ? await letGoForCoupon(pid)
+      : status === PAYMENT_STATES.CANCELED ? await quotes().letGoForVisit(invoice) : null;
     return gone ? { outcome: 'refused', invoice, error: gone } : { outcome: 'not_paid', invoice, paymentStatus: status };
   }
   return markPaid(invoice, pid, source);

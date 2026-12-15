@@ -2,7 +2,8 @@
 
 // ============================================================
 // An accepted quote that names a time, on the business's calendar (Wave C). Quotes call bookQuoteVisit when one is
-// accepted; whether the visit fits never decides whether the quote, or its deposit, stands.
+// accepted; whether the visit fits never decides whether an accepted quote stands. A quote with a deposit has its time
+// held before the deposit is taken (holdQuoteVisit): with the time gone, nothing is charged.
 // ============================================================
 
 const { DateTime } = require('luxon');
@@ -16,7 +17,7 @@ const availability = require('./availabilityService');
 const notify = require('./bookingNotifyService');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
 const { MODE_OF_WHERE, whereChoices } = require('./bookingPlace');
-const { BOOKINGS_PERMISSION, ownerColumns, schedulingOn } = require('./schedulingShared');
+const { BOOKINGS_PERMISSION, heldForDeposit, ownerColumns, schedulingOn } = require('./schedulingShared');
 
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 
@@ -66,8 +67,11 @@ async function visitPlace(quote, types) {
   return { location_mode: starts === 'customer' ? MODE_OF_WHERE.customer : null };
 }
 
-/** The business's people who run bookings hear that the time is gone and the quote stands. Once for a quote. */
-async function tellTeamItIsTaken(quote) {
+/**
+ * The business's people who run bookings hear that the time is gone: the quote stands, or (`unpaid`) its customer couldn't
+ * pay the deposit and so hasn't accepted. Once each for a quote.
+ */
+async function tellTeamItIsTaken(quote, { unpaid = false } = {}) {
   try {
     const [zone, who, people] = await Promise.all([
       businessTimeZone(quote.business_user_id), payerShortName(quote.customer_user_id),
@@ -80,12 +84,13 @@ async function tellTeamItIsTaken(quote) {
       userId,
       type: 'quote_visit_taken',
       title: `Pick another time with ${who}`,
-      body: `They accepted your quote, but ${when} is already booked.`,
+      body: unpaid ? `They wanted to accept your quote, but ${when} is already booked, so their deposit wasn't taken. Change the quote to another time.`
+        : `They accepted your quote, but ${when} is already booked.`,
       icon: '📅',
       link: quote.room_id ? `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}` : `/app/businesses/${quote.business_user_id}/dashboard`,
       metadata: { quote_id: quote.id, room_id: quote.room_id || null, business_id: quote.business_user_id },
       context: 'personal',
-      idempotencyKey: `quote-visit-taken:${quote.id}:${userId}`,
+      idempotencyKey: `quote-visit-${unpaid ? 'unpaid' : 'taken'}:${quote.id}:${userId}`,
     })));
   } catch (err) {
     logger.warn('quoteVisits.notice_skipped', { quoteId: quote.id, error: err.message });
@@ -111,23 +116,44 @@ async function holdOthers(bookingId, row, others) {
   }
 }
 
+// What a co-host's copy of a visit takes from it.
+const COPIED = ['owner_type', 'owner_id', 'owner_user_id', 'home_id', 'event_type_id', 'page_id', 'invitee_name', 'invitee_timezone', 'start_at', 'end_at',
+  'status', 'location_mode', 'location_detail', 'policy_snapshot', 'created_via', 'created_by'];
+
+/** The time held while the deposit was paid is the visit now: whoever confirms it tells everyone. Null when another did. */
+async function confirmHeld({ id, policy_snapshot: { held_for_deposit: _held, ...policy } }, businessId) {
+  const { data: booking, error } = await supabaseAdmin.from('Booking').update({ status: 'confirmed', policy_snapshot: policy, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'pending').eq('policy_snapshot->>held_for_deposit', 'true').select('*').maybeSingle();
+  if (error) throw error;
+  if (!booking) return null;
+  const { data: eventType } = await supabaseAdmin.from('EventType').select('*').eq('id', booking.event_type_id).maybeSingle();
+  if (eventType?.assignment_mode === 'collective') {
+    const hosts = await availability.businessHosts(businessId, eventType).catch(() => []);
+    await holdOthers(id, Object.fromEntries(COPIED.map((key) => [key, booking[key]])), hosts.filter((other) => other !== booking.host_user_id));
+  }
+  await notify.notifyBookingEvent({ booking, eventType, kind: 'confirmed' });
+  return { booked: true, booking_id: id };
+}
+
 /**
  * Books the visit an accepted quote names. Never throws, and the same quote always gives the same booking.
  * @param {object} quote  a BusinessQuote row: id, business_user_id, customer_user_id, start_at, and where it has them
  *   duration_min, catalog_item_id, title, room_id, created_by_user_id
- * @param {{ id?: string, tellTeam?: boolean }} [options]  id: the booking's (a new visit the business books for the job
- *   has its own; the first is visitIdOf's); tellTeam false: nobody is told that the time is taken (the one booking asks)
+ * @param {{ id?: string, tellTeam?: boolean, hold?: boolean }} [options]  id: the booking's (a new visit the business books for the job
+ *   has its own; the first is visitIdOf's); tellTeam false: nobody is told that the time is taken (the one booking asks);
+ *   hold: the time is only kept, for a deposit about to be taken: nobody hears, and booking it later confirms it
  * @returns {Promise<{ booked: true, booking_id: string } | { booked: false, reason: 'off'|'no_time'|'past'|'taken'|'cancelled'|'unavailable' }>}
  */
-async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true } = {}) {
+async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true, hold = false } = {}) {
   try {
     if (!schedulingOn()) return { booked: false, reason: 'off' };
     const startMs = Date.parse(quote.start_at || '');
     if (!Number.isFinite(startMs)) return { booked: false, reason: 'no_time' };
     const id = visitId || visitIdOf(quote.id);
     const already = async () => {
-      const { data, error } = await supabaseAdmin.from('Booking').select('status').eq('id', id).maybeSingle();
+      const { data, error } = await supabaseAdmin.from('Booking').select('id, status, policy_snapshot').eq('id', id).maybeSingle();
       if (error) throw error;
+      if (!hold && heldForDeposit(data)) return (await confirmHeld(data, quote.business_user_id)) || { booked: true, booking_id: id };
       return data && (['cancelled', 'declined'].includes(data.status) ? { booked: false, reason: 'cancelled' } : { booked: true, booking_id: id });
     };
     const before = await already();
@@ -150,14 +176,15 @@ async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true } = {
           invitee_timezone: zone,
           start_at: new Date(startMs).toISOString(),
           end_at: end,
-          status: 'confirmed',
+          status: hold ? 'pending' : 'confirmed',
           ...place,
-          policy_snapshot: { quote_id: quote.id, ...(title ? { title } : {}) }, // its money is the quote's, and so is what it's called
+          policy_snapshot: { quote_id: quote.id, ...(title ? { title } : {}), ...(hold ? { held_for_deposit: true } : {}) }, // its money is the quote's, and so is what it's called
           created_via: 'manual',
           created_by: quote.created_by_user_id || null,
         };
         const { data: booking, error } = await supabaseAdmin.from('Booking')
           .insert({ id, ...row, host_user_id: hostId, invitee_user_id: quote.customer_user_id }).select('*').single();
+        if (!error && hold) return { booked: true, booking_id: id };
         if (!error) {
           if (eventType.assignment_mode === 'collective') await holdOthers(id, row, hosts.filter((other) => other !== hostId));
           await notify.notifyBookingEvent({ booking, eventType, kind: 'confirmed' });
@@ -171,7 +198,9 @@ async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true } = {
     // What is in the way may be this same visit, booked by the other of two taps.
     const meanwhile = await already();
     if (meanwhile) return meanwhile;
-    if (tellTeam) await tellTeamItIsTaken(quote);
+    // Nobody to do it isn't a time that is gone: it never stops a deposit.
+    if (hold && hosts.length === 0) return { booked: false, reason: 'unavailable' };
+    if (tellTeam) await tellTeamItIsTaken(quote, { unpaid: hold });
     return { booked: false, reason: 'taken' };
   } catch (err) {
     logger.error('quoteVisits.failed', { quoteId: quote?.id, error: err.message });
@@ -179,4 +208,52 @@ async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true } = {
   }
 }
 
-module.exports = { bookQuoteVisit, isVisitType, visitIdOf };
+/**
+ * Keeps the time of a quote whose deposit is about to be taken, so the customer never pays for a time that is gone.
+ * Answers as bookQuoteVisit does: only 'taken' is a reason not to take the deposit. Once the deposit is paid,
+ * bookQuoteVisit confirms it; one never paid is let go (letGoHeld). Never throws.
+ */
+const holdQuoteVisit = (quote) => bookQuoteVisit(quote, { hold: true });
+
+/**
+ * Whether someone who does this visit is free then, asked before the customer types a card: nothing is kept, and
+ * holdQuoteVisit has the last word. True too when it can't be read. Never throws.
+ */
+async function visitTimeFree(quote) {
+  try {
+    const startMs = Date.parse(quote.start_at || '');
+    if (!schedulingOn() || !(startMs > Date.now())) return true;
+    const { data: own, error } = await supabaseAdmin.from('Booking').select('id').eq('id', visitIdOf(quote.id)).maybeSingle();
+    if (error) throw error;
+    if (own) return true;
+    const types = await visitTypes(quote);
+    const hosts = await availability.businessHosts(quote.business_user_id, types[0]);
+    const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
+    for (const hostId of hosts) {
+      const { data: busy, error: unread } = await supabaseAdmin.from('Booking').select('id').eq('host_user_id', hostId).in('status', ['pending', 'confirmed'])
+        .lt('guard_start', end).gt('guard_end', new Date(startMs).toISOString()).limit(1);
+      if (unread) throw unread;
+      if (!busy.length) return true;
+    }
+    return hosts.length === 0;
+  } catch (err) {
+    logger.warn('quoteVisits.time_unread', { quoteId: quote?.id, error: err.message });
+    return true;
+  }
+}
+
+/** A time held for a deposit that wasn't paid is free again: it was never a visit, so nothing of it is kept. Never throws. */
+async function letGoHeld(quoteId) {
+  const { error } = await supabaseAdmin.from('Booking').delete().eq('id', visitIdOf(quoteId)).eq('status', 'pending').eq('policy_snapshot->>held_for_deposit', 'true');
+  if (error) logger.warn('quoteVisits.hold_not_let_go', { quoteId, error: error.message });
+}
+
+/** The quotes whose time has been held for a deposit since before `before`. Throws when they can't be read. */
+async function heldSince(before, limit) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('policy_snapshot').eq('owner_type', 'business').eq('status', 'pending')
+    .eq('policy_snapshot->>held_for_deposit', 'true').lte('updated_at', before.toISOString()).order('created_at').limit(limit);
+  if (error) throw error;
+  return data.map((booking) => booking.policy_snapshot.quote_id);
+}
+
+module.exports = { bookQuoteVisit, holdQuoteVisit, visitTimeFree, letGoHeld, heldSince, tellTeamItIsTaken, isVisitType, visitIdOf };
