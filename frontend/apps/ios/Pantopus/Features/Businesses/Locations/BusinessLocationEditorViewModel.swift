@@ -245,7 +245,9 @@ final class BusinessLocationEditorViewModel {
         if form.kind == .home, isNew || form.showsStreet != saved.showsStreet || form.kind != saved.kind {
             body.showExactLocation = form.showsStreet
         }
-        if isNew ? !form.miles.isEmpty : form.miles != saved.miles {
+        // Only these two kinds have the miles box; a number typed before another kind was picked isn't sent.
+        let asksMiles = form.kind == .home || form.kind == .travels
+        if isNew ? asksMiles && !form.miles.isEmpty : form.miles != saved.miles {
             body.serviceArea = .init(radiusMiles: Double(form.miles))
         }
         return body
