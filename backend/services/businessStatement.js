@@ -215,11 +215,12 @@ async function monthPayouts(businessId, range) {
 /**
  * What the business paid Pantopus for its mail campaigns in the month, from the campaigns' own ledger
  * (CampaignLedgerEntry, append-only), each amount in the month its money moved: budgets charged to its card, and unspent
- * budget sent back to it. `net_cents` is what left the business for good or is still with a running campaign;
- * `used_cents` is the reads that were settled in the month, whenever their campaign was paid for.
+ * budget sent back to it. `disputed_cents` is a budget its bank took back (less one the bank returned to Pantopus).
+ * `net_cents` is what left the business for good or is still with a running campaign; `used_cents` is the reads that were settled in the month, whenever their campaign was paid for.
  */
 async function marketingSpend(businessId, range) {
-  const types = { funded: 'paid_cents', unspent_refunded: 'refunded_cents', read_settled: 'used_cents' };
+  const types = { funded: 'paid_cents', unspent_refunded: 'refunded_cents', read_settled: 'used_cents', dispute_hold: 'disputed_cents',
+    dispute_reversed: 'disputed_cents' };
   let campaigns;
   try {
     campaigns = await readAllRows((from, to) => supabaseAdmin.from('AdCampaign').select('id, name', { count: 'exact' })
@@ -239,19 +240,19 @@ async function marketingSpend(businessId, range) {
       throw new Error(`Failed to read the month's mail campaigns: ${err.message}`);
     }
     for (const entry of entries) {
-      const row = rows.get(entry.campaign_id) || { paid_cents: 0, refunded_cents: 0, used_cents: 0, reads: 0 };
-      row[types[entry.entry_type]] += Number(entry.amount_cents);
+      const row = rows.get(entry.campaign_id) || { paid_cents: 0, refunded_cents: 0, disputed_cents: 0, used_cents: 0, reads: 0 };
+      row[types[entry.entry_type]] += Number(entry.amount_cents) * (entry.entry_type === 'dispute_reversed' ? -1 : 1);
       if (entry.entry_type === 'read_settled') row.reads += 1;
       rows.set(entry.campaign_id, row);
     }
   }
   const list = campaigns.filter((c) => rows.has(c.id)).map((c) => {
     const row = rows.get(c.id);
-    return { campaign_id: c.id, name: c.name, paid_cents: row.paid_cents, refunded_cents: row.refunded_cents,
-      net_cents: row.paid_cents - row.refunded_cents, used_cents: row.used_cents, reads: row.reads };
+    return { campaign_id: c.id, name: c.name, paid_cents: row.paid_cents, refunded_cents: row.refunded_cents, disputed_cents: row.disputed_cents,
+      net_cents: row.paid_cents - row.refunded_cents - row.disputed_cents, used_cents: row.used_cents, reads: row.reads };
   }).sort((a, b) => b.paid_cents - a.paid_cents || String(a.name).localeCompare(String(b.name)));
   const sum = (key) => list.reduce((total, row) => total + row[key], 0);
-  return { paid_cents: sum('paid_cents'), refunded_cents: sum('refunded_cents'), net_cents: sum('net_cents'), used_cents: sum('used_cents'),
+  return { paid_cents: sum('paid_cents'), refunded_cents: sum('refunded_cents'), disputed_cents: sum('disputed_cents'), net_cents: sum('net_cents'), used_cents: sum('used_cents'),
     reads: sum('reads'), campaigns: list };
 }
 
@@ -433,7 +434,8 @@ async function statementFor(businessId, monthParam) {
 /** A cell a spreadsheet won't run as a formula (=, +, -, @, tab, carriage return get a leading '), quoted. */
 function csvCell(value) {
   let text = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  // An amount below zero is a number, not a formula.
+  if (/^[=+\-@\t\r]/.test(text) && !/^-\d+(\.\d+)?$/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) || text.startsWith("'") ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -463,9 +465,9 @@ function statementCsv(statement) {
   const m = statement.marketing_spend;
   if (m.campaigns.length) {
     rows.push([]);
-    rows.push(['Mail campaigns (not in the totals above)', 'Paid', 'Unspent refunded', 'Net', 'Verified reads', 'Used']);
-    for (const c of m.campaigns) rows.push([c.name, dollars(c.paid_cents), dollars(c.refunded_cents), dollars(c.net_cents), c.reads, dollars(c.used_cents)]);
-    rows.push(['All campaigns', dollars(m.paid_cents), dollars(m.refunded_cents), dollars(m.net_cents), m.reads, dollars(m.used_cents)]);
+    rows.push(['Mail campaigns (not in the totals above)', 'Paid', 'Unspent refunded', 'Disputed', 'Net', 'Verified reads', 'Used']);
+    for (const c of m.campaigns) rows.push([c.name, dollars(c.paid_cents), dollars(c.refunded_cents), dollars(c.disputed_cents), dollars(c.net_cents), c.reads, dollars(c.used_cents)]);
+    rows.push(['All campaigns', dollars(m.paid_cents), dollars(m.refunded_cents), dollars(m.disputed_cents), dollars(m.net_cents), m.reads, dollars(m.used_cents)]);
     rows.push(['Yours, less mail campaigns', dollars(statement.net_after_marketing_cents)]);
   }
   return `${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;

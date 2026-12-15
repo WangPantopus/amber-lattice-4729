@@ -646,12 +646,14 @@ async function afterBurn({ redemption, loaded = null, where, payerId = null, at 
  */
 async function giveBackFor(payment) {
   const redemptionId = payment?.metadata?.offer_redemption_id;
-  if (!redemptionId || payment.payment_status !== 'refunded_full') return false;
+  // Money the bank took back in a dispute is no refund of the business's: the coupon stays used.
+  if (!redemptionId || payment.payment_status !== 'refunded_full' || payment.dispute_id) return false;
   try {
     const row = await readRedemption(redemptionId);
     if (!row) return false;
     if (row.status === 'reserved') return await release({ redemptionId, paymentIntentId: payment.stripe_payment_intent_id });
     if (row.status !== 'redeemed' || row.payment_id !== payment.id) return false;
+    if (await onlyADepositBack(payment)) return false;
     const loaded = row.delivery_id ? await deliveries.loadDelivery(row.delivery_id) : null;
     if (!loaded || deliveries.isExpired(loaded.delivery)) return false;
     const { data: offer, error: offerError } = await supabaseAdmin.from('EarnOffer').select('expires_at').eq('id', row.offer_id).maybeSingle();
@@ -680,6 +682,19 @@ async function giveBackFor(payment) {
   }
 }
 
+/**
+ * True when what came back is only the deposit of a booking that is still on: its customer still has the coupon's price
+ * (the rest is billed at it), so the coupon is still in use. Throws when the booking can't be read.
+ */
+async function onlyADepositBack(payment) {
+  const bookingId = payment.booking_id || payment.metadata?.booking_id;
+  if (!bookingId) return false;
+  const { data: booking, error } = await supabaseAdmin.from('Booking').select('status, policy_snapshot').eq('id', bookingId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!booking || !['pending', 'confirmed', 'completed'].includes(booking.status)) return false;
+  return Number(booking.policy_snapshot?.total_cents ?? booking.policy_snapshot?.price_cents ?? 0) > payment.amount_total;
+}
+
 /** "Your 20% off coupon is yours to use again": once for each refunded payment, in the app only (the refund has its own push). */
 async function tellGivenBack(payment, redemption, loaded) {
   const label = deliveries.creativeOf(loaded).discount_label;
@@ -690,7 +705,8 @@ async function tellGivenBack(payment, redemption, loaded) {
     title: `Your ${label ? `${label} ` : ''}coupon is yours to use again`,
     body: `${business.name} refunded the purchase it was used on. It's good through ${dayOf(loaded.delivery.expires_at, loaded, { month: 'short', day: 'numeric' })}.`,
     icon: '🎟',
-    link: loaded.delivery.vault_mail_id ? `/app/mailbox/${loaded.delivery.vault_mail_id}` : `/b/${business.username}`,
+    link: loaded.delivery.vault_mail_id ? `/app/mailbox/${loaded.delivery.vault_mail_id}`
+      : business.username ? `/b/${business.username}` : '/app/mailbox',
     metadata: { delivery_id: loaded.delivery.id, business_user_id: loaded.campaign.business_user_id, payment_id: payment.id },
     context: 'personal',
     idempotencyKey: `mail-coupon-returned:${payment.id}`,
