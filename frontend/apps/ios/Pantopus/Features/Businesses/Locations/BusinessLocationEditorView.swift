@@ -152,6 +152,12 @@ struct BusinessLocationEditorView: View {
 
     private var kind: some View {
         FormFieldGroup("What customers see") {
+            if viewModel.form.kind == nil {
+                Text("Pick one. It decides whether your street shows on your page.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(BusinessPlaceKind.offered) { kind in
                 kindRow(kind)
             }
