@@ -68,16 +68,26 @@ public struct PackageCreditDTO: Decodable, Sendable, Hashable, Identifiable {
     public let purchasedAt: String?
     /// When its sessions run out; nil for never.
     public let expiresAt: String?
+    /// It has sessions left and hasn't run out: one can be used now.
+    public let usable: Bool?
+    /// The business's name; nil for a person's or a home's package.
+    public let ownerName: String?
+    /// The business's live booking page, and the one service the package is for; nil when it can't be booked there now.
+    public let pageSlug: String?
+    public let eventTypeSlug: String?
     /// Nested package metadata, keyed `BookingPackage` in the response.
     public let bookingPackage: PackageMetaDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case id, remaining
+        case id, remaining, usable
         case buyerUserId = "buyer_user_id"
         case packageId = "package_id"
         case remainingSessions = "remaining_sessions"
         case purchasedAt = "purchased_at"
         case expiresAt = "expires_at"
+        case ownerName = "owner_name"
+        case pageSlug = "page_slug"
+        case eventTypeSlug = "event_type_slug"
         case bookingPackage = "BookingPackage"
     }
 
@@ -90,6 +100,10 @@ public struct PackageCreditDTO: Decodable, Sendable, Hashable, Identifiable {
             ?? c.decodeIfPresent(Int.self, forKey: .remainingSessions)
         purchasedAt = try c.decodeIfPresent(String.self, forKey: .purchasedAt)
         expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt)
+        usable = try c.decodeIfPresent(Bool.self, forKey: .usable)
+        ownerName = try c.decodeIfPresent(String.self, forKey: .ownerName)
+        pageSlug = try c.decodeIfPresent(String.self, forKey: .pageSlug)
+        eventTypeSlug = try c.decodeIfPresent(String.self, forKey: .eventTypeSlug)
         bookingPackage = try c.decodeIfPresent(PackageMetaDTO.self, forKey: .bookingPackage)
     }
 }
