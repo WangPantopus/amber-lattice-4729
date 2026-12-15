@@ -85,7 +85,7 @@ struct NavigationDrawerAccess: Equatable {
             }
         case let .business(id, _, _):
             async let money = BusinessMoneyViewModel.canView(businessId: id, client: api)
-            async let insights = try? api.request(PlansEndpoints.flag("business_insights_v2"), as: FeatureFlagDTO.self)
+            async let insightsFlag = try? api.request(PlansEndpoints.flag("business_insights_v2"), as: FeatureFlagDTO.self)
             // `business_file` (reused for 30 seconds, so usually at once).
             await BusinessClaimFlags.shared.refreshCurrent()
             let dto: BusinessTeamAccessDTO
@@ -95,7 +95,7 @@ struct NavigationDrawerAccess: Equatable {
                 return refusal(error)
             }
             let moneyRead = await money
-            let insights = await insights
+            let insights = await insightsFlag
             return NavigationDrawerAccess(
                 hasAccess: dto.hasAccess,
                 isOwner: dto.isOwner == true,
