@@ -26,6 +26,7 @@ const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
+const { publicServiceArea } = require('../utils/publicServiceArea');
 const logger = require('../utils/logger');
 const businessReviews = require('../services/businessReviews');
 const { canViewProfessionalProfile, isBlocked, isScopedBlocked, canViewProfileField } = require('../utils/visibilityPolicy');
@@ -335,7 +336,7 @@ router.get('/discover', async (req, res) => {
 
     // Each professional goes by their Local Profile's name, handle and photo, as neighbors see them elsewhere, without
     // the account's first and last name (services/chatPeople.js reviewerRow). Anyone without one keeps the account row.
-    res.json({ professionals: filtered.map(p => ({ ...p, user: reviewerRow(p.user, people) })) });
+    res.json({ professionals: filtered.map(p => ({ ...p, service_area: publicServiceArea(p.service_area), user: reviewerRow(p.user, people) })) });
   } catch (err) {
     logger.error('Discover professionals error', { error: err.message });
     res.status(500).json({ error: 'Failed to discover professionals' });
@@ -520,7 +521,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
         headline: profile.headline,
         bio: profile.bio,
         categories: profile.categories,
-        service_area: profile.service_area,
+        service_area: publicServiceArea(profile.service_area),
         pricing_meta: profile.pricing_meta,
         verification_tier: profile.verification_tier,
         verification_status: profile.verification_status,
