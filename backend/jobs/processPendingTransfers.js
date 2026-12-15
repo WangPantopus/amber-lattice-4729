@@ -290,6 +290,13 @@ async function captureMissedHolds() {
   } catch (err) {
     logger.warn('processPendingTransfers: package hold sweep failed', { error: err.message });
   }
+  // Email receipts of the last day that the payment's own steps didn't send.
+  try {
+    const tried = await require('../services/receipts/receiptEmails').sweep();
+    if (tried > 0) logger.info('processPendingTransfers: email receipts sent late', { count: tried });
+  } catch (err) {
+    logger.warn('processPendingTransfers: email receipt sweep failed', { error: err.message });
+  }
 }
 
 /**

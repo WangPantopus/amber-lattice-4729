@@ -1,6 +1,7 @@
 // ============================================================
 // Calendarly — booking notification fan-out.
-// Channel is invitee-type-aware (the core fix from the review): app users get in-app + push;
+// Channel is invitee-type-aware (the core fix from the review): app users get in-app + push, and an email with the
+// .ics at their account's address unless they turned email off (Phase A);
 // non-user invitees (invitee_user_id NULL — the common public-link case) get transactional email
 // with an .ics attachment, since user-keyed channels cannot reach them.
 // ============================================================
@@ -100,6 +101,21 @@ function notifyAppUser(userId, { type, title, body, link, metadata }) {
     metadata: metadata || {},
     context: 'personal',
   });
+}
+
+/**
+ * The email a signed-in booker gets about their own booking, beside the notice in the app: their account's address, or
+ * null when they turned email off, host the booking themselves, or it can't be told (an opt-out we couldn't read is not a
+ * yes). Only while scheduling is on, as a guest's.
+ */
+async function bookerEmail(booking) {
+  if (!booking.invitee_user_id || booking.invitee_user_id === booking.host_user_id || !schedulingOn()) return null;
+  const [user, prefs] = await Promise.all([
+    supabaseAdmin.from('User').select('email').eq('id', booking.invitee_user_id).maybeSingle(),
+    supabaseAdmin.from('MailPreferences').select('email_notifications').eq('user_id', booking.invitee_user_id).maybeSingle(),
+  ]);
+  if (user.error || prefs.error || prefs.data?.email_notifications === false) return null;
+  return user.data?.email || null;
 }
 
 function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, manageUrl, footerNote }) {
@@ -315,25 +331,29 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
         link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
         metadata: { booking_id: booking.id, kind },
       });
-    } else if (booking.invitee_email && schedulingOn()) {
-      // Non-user invitee -> transactional email (sent for these lifecycle events while public scheduling is on; with
-      // it off nobody outside Pantopus is written to about a booking).
+    }
+    const accountEmail = await bookerEmail(booking);
+    const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+    if (emailTo && schedulingOn()) {
+      // A guest, or someone signed in who takes email (sent for these lifecycle events while public scheduling is on;
+      // with it off nobody is written to about a booking).
       let attachments;
       const place = await placeForGuest(booking, eventType);
       if (copy.attachIcs) {
         const organizer = await inviteOrganizer(booking);
-        attachments = [await buildBookingIcs({ booking, eventType, method: copy.icsMethod, organizer, location: place.calendar })];
+        attachments = [await buildBookingIcs({ booking: { ...booking, invitee_email: emailTo }, eventType, method: copy.icsMethod, organizer, location: place.calendar })];
       }
       const html = bookingEmailHtml({
         heading: copy.invHeading,
         intro: words ? escapeHtml(`${words.title.replace(/\.$/, '')}. ${words.more}`.trim()) : copy.invIntro,
         whenLabel: whenInvitee,
         locationLabel: place.text,
-        manageUrl,
-        footerNote: "If you didn't make this booking, you can ignore this email.",
+        manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : manageUrl,
+        footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.'
+          : "If you didn't make this booking, you can ignore this email.",
       });
       await emailService.sendEmail({
-        to: booking.invitee_email,
+        to: emailTo,
         subject: words ? words.title : copy.invSubject,
         html,
         attachments,
@@ -461,19 +481,22 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
       link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
       metadata: { booking_id: booking.id, kind },
     });
-  } else if (booking.invitee_email && schedulingOn()) {
-    if (await isEmailSuppressed(booking.invitee_email, booking.owner_type, booking.owner_id)) return;
+  }
+  const accountEmail = await bookerEmail(booking);
+  const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+  if (emailTo && schedulingOn()) {
+    if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
-    const attachments = [await buildBookingIcs({ booking, eventType, method: 'REQUEST', organizer, location: place.calendar })];
+    const attachments = [await buildBookingIcs({ booking: { ...booking, invitee_email: emailTo }, eventType, method: 'REQUEST', organizer, location: place.calendar })];
     const html = bookingEmailHtml({
       heading: `Reminder: ${what}`,
       intro: `This is a reminder for your upcoming <strong>${escapeHtml(what)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: place.text,
-      manageUrl: null,
-      footerNote: 'You are receiving this because you have an upcoming booking.',
+      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : null,
+      footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.' : 'You are receiving this because you have an upcoming booking.',
     });
-    const delivery = await emailService.sendEmail({ to: booking.invitee_email, subject: `Reminder: ${what} ${label}`, html, attachments });
+    const delivery = await emailService.sendEmail({ to: emailTo, subject: `Reminder: ${what} ${label}`, html, attachments });
     // sendEmail reports provider rejection/unavailability as a value. The worker
     // must see failure so its existing catch releases the claim for a later retry.
     if (delivery?.success !== true) throw new Error('BOOKING_REMINDER_EMAIL_UNAVAILABLE');

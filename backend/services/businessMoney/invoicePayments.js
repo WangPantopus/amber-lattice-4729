@@ -758,6 +758,8 @@ async function afterPaid(invoice, payment, source) {
     // has no bill, so its receipt is filed in the payer's Receipts instead.
     if (wayOf(invoice) === 'invoice' && !isDeposit(invoice)) await invoiceBills.onInvoicePaid(invoice.id);
     else await fileReceipt(invoice, payment);
+    // The payer's email receipt, once; one that can't go now goes with the hourly job (receiptEmails.sweep).
+    void require('../receipts/receiptEmails').sendFor('invoice', invoice.id);
     // The customer record sets what the business pays on this customer's next sale (who brought them, first sale). A
     // quote's invoice came by the quote: its way in is where the customer opened that conversation, when they said.
     const quoteWay = invoice.quote_id ? await quotes().wayInOf(invoice.quote_id).catch(() => null) : null;

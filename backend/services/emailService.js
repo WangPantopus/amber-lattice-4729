@@ -1970,7 +1970,68 @@ Don’t email me requests from ${name}: ${stopLink}
   });
 }
 
+/**
+ * A receipt for one payment to a business, its PDF attached (services/receipts/receiptEmails). `link` opens it in
+ * Pantopus; `saveLink`, for someone who paid without an account, keeps it there.
+ * @param {Object} opts - { toEmail, sellerName, amountText, dayText, title?, items, lines, refundedText?, reference, link?, saveLink?, attachment }
+ */
+async function sendReceiptEmail({ toEmail, sellerName, amountText, dayText, title = null, items, lines, refundedText = null, reference, link = null, saveLink = null, attachment }) {
+  const name = String(sellerName || 'the business').slice(0, 120);
+  const subject = `Your receipt from ${name}: ${amountText}`;
+  const lead = `You paid ${name} ${amountText} on ${dayText}.${title ? ` This was the ${title.toLowerCase()}.` : ''}`;
+  const shown = items.slice(0, 12);
+  const rows = [...shown.map((item) => [item.text, item.amount, false]),
+    ...(items.length > shown.length ? [[`and ${items.length - shown.length} more, in the attached receipt`, '', false]] : []),
+    ...lines.map((line) => [line.label, line.text, line.strong === true])];
+  const button = saveLink ? ['Save to Pantopus', saveLink] : link ? ['See it in Pantopus', link] : null;
+  const why = saveLink ? 'Keep this receipt, book again and leave a review with a free account.' : null;
+  const closing = `${name} is the seller. Pantopus took the payment for ${name}. Reference ${reference}.`;
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+</head>
+<body style="margin:0; padding:0; background-color:#f9fafb; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px; margin:40px auto; background:#ffffff; border-radius:16px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+    <div style="background:#111827; padding:28px 32px 22px; text-align:center;">
+      <h1 style="color:#ffffff; font-size:20px; font-weight:600; margin:0;">${escapeHtml(name)}</h1>
+      <p style="color:#93c5fd; font-size:13px; margin:6px 0 0;">Receipt</p>
+    </div>
+    <div style="padding:32px;">
+      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>
+      <table role="presentation" width="100%" style="border-collapse:collapse; border:1px solid #e5e7eb; border-radius:12px;">
+        ${rows.map(([label, value, strong]) => `<tr><td style="padding:8px 16px; color:${strong ? '#111827' : '#4b5563'}; font-size:14px; font-weight:${strong ? 600 : 400};">${escapeHtml(label)}</td><td style="padding:8px 16px; color:#111827; font-size:14px; font-weight:${strong ? 600 : 400}; text-align:right; white-space:nowrap; vertical-align:top;">${escapeHtml(value)}</td></tr>`).join('\n        ')}
+      </table>
+      ${refundedText ? `<p style="color:#b45309; font-size:14px; margin:14px 0 0;">${escapeHtml(refundedText)}</p>` : ''}
+      ${button ? `<div style="text-align:center; margin:28px 0 0;">
+        <a href="${escapeHtml(button[1])}" style="display:inline-block; background:#111827; color:#ffffff; font-size:15px; font-weight:600; padding:14px 32px; border-radius:10px; text-decoration:none;">${button[0]}</a>
+      </div>` : ''}
+      ${why ? `<p style="color:#9ca3af; font-size:12px; text-align:center; margin:12px 0 0;">${why}</p>` : ''}
+      <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">The receipt is attached as a PDF.</p>
+    </div>
+    <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
+      <p style="color:#9ca3af; font-size:11px; margin:0;">${escapeHtml(closing)}</p>
+    </div>
+  </div>
+</body>
+</html>`;
+  const text = `
+${lead}
+
+${rows.map(([label, value]) => (value ? `${label}: ${value}` : label)).join('\n')}
+${refundedText ? `\n${refundedText}\n` : ''}
+${button ? `${button[0]}: ${button[1]}\n` : ''}${why ? `${why}\n` : ''}
+The receipt is attached as a PDF.
+${closing}
+`;
+  return sendEmail({ to: toEmail, subject, html, text, attachments: [attachment] });
+}
+
 module.exports = {
+  sendReceiptEmail,
   checkDeliveryAvailability,
   sendPayLinkEmail,
   sendMoneyRequestEmail,
