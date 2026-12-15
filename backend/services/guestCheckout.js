@@ -303,6 +303,80 @@ const kindOf = {
   },
 };
 
+/**
+ * The paid screen of a purchase that has no invoice, in the pay-link's shape: `lines` [{ key, label, cents }] end with
+ * what was paid; `reference` is the purchase's own.
+ */
+async function screenOf({ row, payment, businessId, payer, lines }) {
+  const { money, businessTimeZone } = require('./businessMoney/shared');
+  const { problemMailto } = require('./businessMoney/payLinks');
+  const [business, zone] = await Promise.all([businessOf(businessId), businessTimeZone(businessId)]);
+  const name = business?.name || 'the business';
+  const when = new Date(payment.captured_at);
+  const options = { timeZone: zone === 'UTC' ? 'America/Los_Angeles' : zone };
+  const paidText = `${new Intl.DateTimeFormat('en-US', { ...options, weekday: 'short', month: 'short', day: 'numeric' }).format(when)} · ${
+    new Intl.DateTimeFormat('en-US', { ...options, hour: 'numeric', minute: '2-digit' }).format(when)}`;
+  const reference = String(row.id).slice(0, 8).toUpperCase();
+  const refunded = payment.refunded_amount || 0;
+  const { amount_total: amount } = payment;
+  return {
+    state: payment.payment_status === 'refunded_full' ? 'refunded' : 'paid',
+    amount_cents: amount, amount_text: `Paid ${money(amount)}`, payer, paid_text: paidText, business_name: name,
+    method_text: payment.metadata?.method_text || 'Card',
+    lines: [...lines, { key: 'total', label: 'Paid', cents: amount }].map((line) => ({ ...line, text: line.text || money(line.cents) })),
+    show_staff_text: 'Show this to your staff',
+    receipt: null,
+    ...(refunded ? { refunded_cents: refunded, refunded_text: `${name} refunded ${money(refunded)}` } : {}),
+    problem: { text: "Something's wrong with this payment", business_user_id: businessId, business_username: business?.username || null,
+      mailto: await problemMailto(businessId, name, reference),
+      prefill: `Hi, about my payment of ${money(amount)} on ${paidText} (reference ${reference}): ` },
+    reference,
+  };
+}
+
+/** Whether the person may review the business for this purchase: the review card, as the paid screen draws it, or null. */
+async function reviewOf({ userId, businessId, id, name }) {
+  const found = await require('./businessReviews').eligible({ userId, businessUserId: businessId });
+  const opening = found?.status === 200 && (found.body?.eligible || []).find((item) => Object.values(item?.post || {}).some((value) => String(value) === String(id)));
+  return opening ? { eligible: true, post: opening.post, prompt: opening.prompt || `How was ${name || 'this business'}?`,
+    detail_text: opening.detail_text || null, paid_customer: Boolean(opening.paid_customer), already_reviewed: false } : null;
+}
+
+const read = async (table, id, columns) => (id ? (await supabaseAdmin.from(table).select(columns).eq('id', id).maybeSingle()).data : null);
+const customerOf = ({ businessId, payment, feature, wayIn }) => require('./businessCustomers').recordBusinessContact({
+  businessUserId: businessId, userId: payment.payer_id, feature, wayIn, basis: payment.fee_basis || 'own', at: payment.captured_at,
+});
+
+kindOf.booking = {
+  businessId: (row) => row.owner_user_id || row.owner_id,
+  async paidScreen(row, payment) {
+    const eventType = await read('EventType', row.event_type_id, 'name');
+    const price = row.policy_snapshot?.total_cents ?? payment.amount_total;
+    const later = Math.max(0, price - payment.amount_total);
+    return screenOf({ row, payment, businessId: kindOf.booking.businessId(row), payer: guestShortName(row.invitee_name), lines: [
+      { key: 'subtotal', label: `${eventType?.name || 'Booking'}${later ? ', deposit' : ''}`, cents: payment.amount_total },
+      ...(later && !['cancelled', 'declined'].includes(row.status) ? [{ key: 'later', label: 'To pay after', cents: later }] : []),
+    ] });
+  },
+  link: () => '/app/scheduling/my-bookings',
+  title: () => 'Booking',
+  afterClaim: (row, payment) => customerOf({ businessId: kindOf.booking.businessId(row), payment, feature: 'booking', wayIn: payment.metadata?.way_in || 'booking_link' }),
+  review: (row, name) => reviewOf({ userId: row.invitee_user_id, businessId: kindOf.booking.businessId(row), id: row.id, name }),
+};
+
+kindOf.package = {
+  businessId: (_row, payment) => payment.metadata?.business_user_id || payment.payee_id,
+  async paidScreen(row, payment) {
+    const pkg = await read('BookingPackage', row.package_id, 'name');
+    return screenOf({ row, payment, businessId: kindOf.package.businessId(row, payment), payer: guestShortName(row.guest_name),
+      lines: [{ key: 'subtotal', label: `${pkg?.name || 'Package'}, ${row.total} ${row.total === 1 ? 'session' : 'sessions'}`, cents: payment.amount_total }] });
+  },
+  link: () => '/app/scheduling/my-packages',
+  title: () => 'Package',
+  afterClaim: (row, payment) => customerOf({ businessId: kindOf.package.businessId(row, payment), payment, feature: 'package', wayIn: payment.metadata?.way_in || 'package_link' }),
+  review: (row, name, payment) => reviewOf({ userId: row.buyer_user_id, businessId: kindOf.package.businessId(row, payment), id: row.id, name }),
+};
+
 const isPaid = (payment) => Boolean(payment?.captured_at);
 
 /** A guest's receipt reopened: { kind, id, claimed, paid_screen, claim_token?, claim_expires_at? }. Throws why not. */
@@ -311,12 +385,12 @@ async function openReceipt(token) {
   if (!found || !kindOf[found.kind]) throw fail(404, 'RECEIPT_NOT_FOUND', "We couldn't find this receipt.");
   const { kind, row, payment } = found;
   if (!isPaid(payment)) throw fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
-  return { kind, id: row.id, claimed: Boolean(row.claimed_by_user_id), paid_screen: await guestScreen(kind, row), ...claimTokenFor({ kind, row }) };
+  return { kind, id: row.id, claimed: Boolean(row.claimed_by_user_id), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row }) };
 }
 
 /** The paid screen by its token alone: never what an account adds to it (a review, a filed receipt). */
-async function guestScreen(kind, row) {
-  const { review: _review, ...screen } = await kindOf[kind].paidScreen(row);
+async function guestScreen(kind, row, payment) {
+  const { review: _review, ...screen } = await kindOf[kind].paidScreen(row, payment);
   return row.claimed_by_user_id ? { ...screen, receipt: null } : screen;
 }
 
@@ -324,8 +398,8 @@ async function guestScreen(kind, row) {
 async function claimPreview(token) {
   const { kind, row, payment } = await claimed(token);
   if (!isPaid(payment)) throw claimRefusal('PAYMENT_NOT_COMPLETE');
-  const [business, screen] = await Promise.all([businessOf(kindOf[kind].businessId(row)), kindOf[kind].paidScreen(row)]);
-  return { status: row.claimed_by_user_id ? 'claimed' : 'open', kind, title: kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
+  const [business, screen] = await Promise.all([businessOf(kindOf[kind].businessId(row, payment)), kindOf[kind].paidScreen(row, payment)]);
+  return { status: row.claimed_by_user_id ? 'claimed' : 'open', kind, title: kind === 'invoice' ? kindOf.invoice.title(row) : screen.lines[0]?.label || kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
     business: business ? { name: business.name, username: business.username, logo_url: business.logo_url } : null };
 }
 
@@ -337,8 +411,8 @@ async function saveToAccount(token, userId) {
   const { kind, row, payment, already } = await claim(token, userId);
   const rules = kindOf[kind];
   await Promise.resolve(rules.afterClaim(row, payment)).catch((err) => logger.warn('guestCheckout.after_claim_later', { kind, id: row.id, error: err.message }));
-  const business = await businessOf(rules.businessId(row));
-  const review = await Promise.resolve(rules.review(row, business?.name)).catch(() => null);
+  const business = await businessOf(rules.businessId(row, payment));
+  const review = await Promise.resolve(rules.review(row, business?.name, payment)).catch(() => null);
   return { ok: true, kind, id: row.id, already, text: 'Saved to Pantopus.', link: rules.link(row), review: review || null,
     business: business ? { id: business.id, name: business.name, username: business.username } : null };
 }
