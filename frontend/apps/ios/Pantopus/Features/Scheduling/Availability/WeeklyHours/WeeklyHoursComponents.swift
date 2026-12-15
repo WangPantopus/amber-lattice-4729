@@ -129,6 +129,12 @@ private struct DayCopyPopover: View {
 struct WeekdayHoursRow: View {
     let day: DayHours
     var disabled: Bool = false
+    /// What a day that is off says: a business is "Closed".
+    var offLabel = "Unavailable"
+    /// A business may close after midnight, so an end before the start is the next morning.
+    var allowsPastMidnight = false
+    /// How many blocks a day can have.
+    var maxRanges = Int.max
     let onToggle: (Bool) -> Void
     let onAddRange: () -> Void
     let onCopy: ([Int]) -> Void
@@ -165,7 +171,7 @@ struct WeekdayHoursRow: View {
                 if day.isEnabled {
                     copyIconButton
                 } else {
-                    Text("Unavailable")
+                    Text(offLabel)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
@@ -175,19 +181,19 @@ struct WeekdayHoursRow: View {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     ForEach(day.ranges) { range in
                         AvailabilityTimeRangeButton(
-                            label: range.display,
-                            isValid: range.isValid,
+                            label: allowsPastMidnight && range.isAllDay ? "Open 24 hours" : range.display,
+                            isValid: isValid(range),
                             disabled: disabled,
                             onTap: { onEditRange(range) },
                             onRemove: day.ranges.count > 1 ? { onRemoveRange(range.id) } : nil
                         )
-                        if !range.isValid {
-                            Text("End must be after start")
+                        if !isValid(range) {
+                            Text(allowsPastMidnight ? "Opening and closing times must be different" : "End must be after start")
                                 .pantopusTextStyle(.caption)
                                 .foregroundStyle(Theme.Color.error)
                         }
                     }
-                    if !disabled {
+                    if !disabled, day.ranges.count < maxRanges {
                         addBlockButton
                     }
                 }
@@ -196,6 +202,10 @@ struct WeekdayHoursRow: View {
         }
         .padding(.vertical, Spacing.s1)
         .opacity(disabled ? 0.7 : 1)
+    }
+
+    private func isValid(_ range: TimeRange) -> Bool {
+        allowsPastMidnight ? range.start != range.end : range.isValid
     }
 
     /// Icon button that opens the per-day checkbox copy popover (JSX `copy` glyph).

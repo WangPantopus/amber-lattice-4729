@@ -4,8 +4,8 @@
 //
 //  The statement on a phone (board M2): the month with ← →, who Pantopus
 //  brought and what it kept, four tiles, "What you sold" folded into cards,
-//  "How it adds up", the payouts, and "See the N new customers". The
-//  download button shares the month's CSV. Every amount is the server's
+//  "How it adds up", the payouts, the month's mail campaigns, and "See the
+//  N new customers". The download button shares the month's CSV. Every amount is the server's
 //  cents, formatted.
 //
 
@@ -138,6 +138,10 @@ public struct BusinessStatementView: View {
             StatementSoldSection(channels: statement.byChannel, refunded: statement.totals.refundedCents > 0)
             StatementAddsUpSection(totals: statement.totals)
             StatementPayoutsSection(payouts: statement.payouts, waitingCents: statement.totals.waitingCents)
+        }
+        // A month with no sales can still have had a campaign.
+        if let spend = statement.mailSpend, !spend.campaigns.isEmpty {
+            StatementMailSection(spend: spend, netAfterCents: statement.netAfterMailCents)
         }
         if !statement.newFromPantopus.isEmpty {
             let count = statement.newFromPantopus.count

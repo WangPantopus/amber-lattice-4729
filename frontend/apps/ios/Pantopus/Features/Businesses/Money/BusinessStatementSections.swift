@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  The statement's cards (board M2): the four tiles, "What you sold" folded
-//  into one card per channel, "How it adds up", and the payouts. Each shows
-//  the server's cents, formatted; a deduction is the server's figure with a
+//  into one card per channel, "How it adds up", the payouts, and the mail
+//  campaigns. Each shows the server's cents, formatted; a deduction is the server's figure with a
 //  minus sign in front.
 //
 
@@ -297,5 +297,83 @@ struct StatementPayoutsSection: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, 14)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Mail campaigns": what the business paid Pantopus to send mail, apart from its sales, and what is left after it.
+@MainActor
+struct StatementMailSection: View {
+    let spend: BusinessStatementDTO.MailSpend
+    let netAfterCents: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            overline("Mail campaigns")
+            Text("What you paid Pantopus to send mail. Not part of the totals above.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            card {
+                ForEach(Array(spend.campaigns.enumerated()), id: \.element.id) { index, campaign in
+                    if index > 0 { divider }
+                    row(campaign.name, sub: Self.details(campaign), cents: campaign.netCents)
+                        .accessibilityIdentifier("statement.mail.\(campaign.id)")
+                }
+                if spend.campaigns.count > 1 {
+                    divider
+                    row("All campaigns", cents: spend.netCents)
+                        .accessibilityIdentifier("statement.mail.all")
+                }
+                if let netAfterCents {
+                    divider
+                    row("Yours, less mail campaigns", cents: netAfterCents, bold: true)
+                        .accessibilityIdentifier("statement.mail.net")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("statement.mail")
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+    }
+
+    private func row(_ title: String, sub: String = "", cents: Int, bold: Bool = false) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 16, weight: bold ? .bold : .regular))
+                    .foregroundStyle(Theme.Color.appText)
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(.system(size: 13))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: Spacing.s2)
+            Text(cents < 0 ? "− \(money(-cents))" : money(cents))
+                .font(.system(size: 16, weight: bold ? .bold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appText)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "$50.00 paid · $12.40 unspent, sent back · 31 reads used $37.60": what moved in the month.
+    private static func details(_ campaign: BusinessStatementDTO.MailSpend.Campaign) -> String {
+        var parts: [String] = []
+        if campaign.paidCents != 0 { parts.append("\(money(campaign.paidCents)) paid") }
+        if campaign.refundedCents != 0 { parts.append("\(money(campaign.refundedCents)) unspent, sent back") }
+        if campaign.disputedCents > 0 { parts.append("\(money(campaign.disputedCents)) taken back by your bank") }
+        if campaign.disputedCents < 0 { parts.append("\(money(-campaign.disputedCents)) of a dispute returned") }
+        if campaign.reads > 0 {
+            parts.append("\(campaign.reads) \(campaign.reads == 1 ? "read" : "reads") used \(money(campaign.usedCents))")
+        }
+        return parts.joined(separator: " · ")
     }
 }

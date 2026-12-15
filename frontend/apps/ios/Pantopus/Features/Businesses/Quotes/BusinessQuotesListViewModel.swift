@@ -1,0 +1,211 @@
+//
+//  BusinessQuotesListViewModel.swift
+//  Pantopus
+//
+//  `GET /api/businesses/:businessId/quotes?status=&cursor=`, projected into the shared ListOfRows shell. Every state,
+//  price and word is the server's.
+//
+
+import Foundation
+import Observation
+
+/// Where a business's quotes stand, in its own words.
+enum BusinessQuoteFilter: String, CaseIterable {
+    case pending = "Pending"
+    case accepted = "Accepted"
+    case done = "Done"
+    case expired = "Expired"
+    case all = "All"
+
+    /// The server's word for it; nil for all of them.
+    var status: String? {
+        switch self {
+        case .pending: "sent"
+        case .accepted: "accepted"
+        case .done: "done"
+        case .expired: "expired"
+        case .all: nil
+        }
+    }
+
+    var emptyWords: String {
+        switch self {
+        case .pending: "No quotes are waiting for an answer"
+        case .accepted: "No accepted quotes to finish"
+        case .done: "No finished quotes yet"
+        case .expired: "No expired quotes"
+        case .all: "No quotes yet"
+        }
+    }
+}
+
+@Observable
+@MainActor
+public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
+    public var title: String {
+        "Quotes"
+    }
+
+    public var topBarAction: TopBarAction? {
+        nil
+    }
+
+    public var tabs: [ListOfRowsTab] {
+        []
+    }
+
+    public var selectedTab: String = ""
+
+    public var fab: FABAction? {
+        nil
+    }
+
+    public var chipStrip: ChipStripConfig? {
+        ChipStripConfig(
+            chips: BusinessQuoteFilter.allCases.map { .init(id: $0.rawValue, label: $0.rawValue) },
+            selectedId: filter.rawValue
+        ) { [weak self] id in
+            Task { @MainActor in self?.select(BusinessQuoteFilter(rawValue: id) ?? .pending) }
+        }
+    }
+
+    public private(set) var state: ListOfRowsState = .loading
+    public private(set) var loadMoreError: String?
+    var toast: ToastMessage?
+
+    private var filter: BusinessQuoteFilter = .pending
+    private var cards: [BusinessQuoteCardDTO] = []
+    private var cursor: String?
+    /// Which read is the latest, so an older one that answers late changes nothing.
+    private var readNumber = 0
+    private var isOpeningChat = false
+    private let businessId: String
+    private let api: APIClient
+    private let onOpenChat: @MainActor (InboxConversationDestination) -> Void
+
+    init(
+        businessId: String,
+        api: APIClient = .shared,
+        onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void
+    ) {
+        self.businessId = businessId
+        self.api = api
+        self.onOpenChat = onOpenChat
+    }
+
+    public func load() async {
+        await refresh()
+    }
+
+    public func refresh() async {
+        await read(after: nil)
+    }
+
+    public func loadMoreIfNeeded() async {
+        guard let cursor else { return }
+        await read(after: cursor)
+    }
+
+    private func select(_ picked: BusinessQuoteFilter) {
+        guard picked != filter else { return }
+        filter = picked
+        cards = []
+        cursor = nil
+        state = .loading
+        Task { await refresh() }
+    }
+
+    private func read(after start: String?) async {
+        readNumber += 1
+        let number = readNumber
+        do {
+            let answer: BusinessQuotesResponse = try await api.request(
+                BusinessQuotesEndpoints.list(businessId: businessId, status: filter.status, cursor: start)
+            )
+            guard number == readNumber else { return }
+            var seen = Set<String>()
+            cards = ((start == nil ? [] : cards) + answer.quotes).filter { seen.insert($0.id).inserted }
+            cursor = answer.nextCursor
+            loadMoreError = nil
+            show()
+        } catch {
+            guard number == readNumber, !Task.isCancelled else { return }
+            if cards.isEmpty {
+                if case .forbidden? = error as? APIError {
+                    state = .error(message: "You don't have permission to see this business's quotes.")
+                } else {
+                    state = .error(message: "Couldn't load the quotes. Check your connection and try again.")
+                }
+            } else if start != nil {
+                loadMoreError = "Couldn't load more."
+            }
+        }
+    }
+
+    private func show() {
+        guard !cards.isEmpty else {
+            state = .empty(.init(
+                icon: .fileText,
+                headline: filter.emptyWords,
+                subcopy: "Send a quote from your conversation with a customer.",
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            ))
+            return
+        }
+        state = .loaded(sections: [RowSection(id: "quotes", rows: cards.map(row))], hasMore: cursor != nil)
+    }
+
+    private func row(_ card: BusinessQuoteCardDTO) -> RowModel {
+        let lines = card.linesText == card.title ? nil : card.linesText
+        let more = [card.whenText, card.detailText, card.visitText].compactMap { $0 }.filter { !$0.isEmpty }
+        return RowModel(
+            id: card.id,
+            title: card.customer?.name ?? "Your customer",
+            subtitle: [card.title, lines].compactMap { $0 }.joined(separator: " \u{00B7} "),
+            template: .fileChevron,
+            leading: .typeIcon(.fileText, background: Theme.Color.businessBg, foreground: Theme.Color.business),
+            trailing: .amountWithChip(
+                amount: card.totalText,
+                chipText: card.label,
+                chipVariant: Self.variant(card.state)
+            ),
+            onTap: { [weak self] in Task { @MainActor in await self?.open(card) } },
+            body: more.isEmpty ? nil : more.joined(separator: " \u{00B7} ")
+        )
+    }
+
+    private static func variant(_ state: String) -> StatusChipVariant {
+        switch state {
+        case "accepted", "done": .success
+        case "sent": .warning
+        default: .neutral
+        }
+    }
+
+    /// The customer's conversation, written as the business: the quote's card and everything it can do are there.
+    private func open(_ card: BusinessQuoteCardDTO) async {
+        guard let customer = card.customer, let customerId = customer.id, !isOpeningChat else { return }
+        isOpeningChat = true
+        defer { isOpeningChat = false }
+        do {
+            let made: CreateDirectChatResponse = try await api.request(
+                ChatEndpoints.createDirectChat(otherUserId: customerId, asBusinessUserId: businessId)
+            )
+            let name = customer.name ?? "Customer"
+            onOpenChat(InboxConversationDestination(
+                mode: .room(id: made.roomId),
+                displayName: name,
+                initials: String(name.prefix(1)).uppercased(),
+                identityKind: nil,
+                verified: false,
+                asBusinessUserId: businessId
+            ))
+        } catch {
+            toast = ToastMessage(
+                text: MoneyErrorBody.message(for: error, fallback: "Couldn't open the conversation. Try again."),
+                kind: .error
+            )
+        }
+    }
+}

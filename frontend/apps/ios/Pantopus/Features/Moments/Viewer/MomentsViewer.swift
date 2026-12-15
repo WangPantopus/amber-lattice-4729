@@ -213,7 +213,7 @@ struct MomentsViewer: View {
     /// Paused by a menu, a sheet or a dialog over the viewer, or on a table by its pause button. Beside the card and on a
     /// table, Seen by covers nothing: your Moment keeps playing next to the list (board O6).
     private var covered: Bool {
-        showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil
+        showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
             || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || editing != nil
             || model.guessCovers
     }

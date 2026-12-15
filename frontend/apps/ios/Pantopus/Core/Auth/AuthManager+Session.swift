@@ -712,6 +712,8 @@ extension AuthManager {
         MomentsNavigator.shared.pendingShare = nil
         ReinventedPostLayersStore.shared.signedOut()
         MomentRepliesPrompt.shared.signedOut()
+        CustomerPapers.clear()
+        CheckoutWindow.shared.closeAll()
     }
 
     // MARK: - Helpers

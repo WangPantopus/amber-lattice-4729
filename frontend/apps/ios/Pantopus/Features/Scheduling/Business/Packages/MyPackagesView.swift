@@ -146,11 +146,9 @@ private struct CreditCard: View {
         .opacity(spent ? 0.7 : 1)
     }
 
-    /// Displayed owner label. The `my-packages` contract carries no owner display
-    /// name, so we fall back to the pillar label ("Business provider"); the real
-    /// owner name + per-owner accent badge is a backend follow-up.
+    /// The business's name; a person's or a home's package has none to show, so its kind stands in.
     private var ownerName: String {
-        "\(ownerTheme.title) provider"
+        credit.ownerName ?? "\(ownerTheme.title) provider"
     }
 
     /// First letter of the owner label for the gradient initial-disc (JSX `name[0]`).
@@ -167,7 +165,6 @@ private struct CreditCard: View {
                 .background(SchedulingGradient.linear(for: ownerTheme.title.lowercased()))
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             Text(ownerName).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.appText)
-            Icon(.badgeCheck, size: 13, color: ownerTheme.accent)
         }
     }
 

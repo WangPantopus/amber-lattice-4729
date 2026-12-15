@@ -106,7 +106,7 @@ struct TeamBookingAvailabilityView: View {
                 BizNote(
                     tone: .info,
                     icon: .info,
-                    text: "Bookings use each member's personal availability. Edit a member's hours to change when they can be booked."
+                    text: "Customers can book while you're open. Someone with hours of their own is booked only when those are free too."
                 )
 
                 VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -153,13 +153,6 @@ struct TeamBookingAvailabilityView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(1)
-                    if row.usesPersonalHours {
-                        BizChip(tone: .biz, icon: .user, text: "Personal hours")
-                            .padding(.top, 5)
-                    } else {
-                        BizChip(tone: .neutral, icon: .building2, text: "Business hours")
-                            .padding(.top, 5)
-                    }
                 }
                 Spacer(minLength: Spacing.s2)
                 if !model.isGated {
@@ -212,7 +205,7 @@ struct TeamBookingAvailabilityView: View {
                 BizNote(
                     tone: .info,
                     icon: .info,
-                    text: "Bookings use each member's personal availability. Edit a member's hours to change when they can be booked."
+                    text: "Customers can book while you're open. Someone with hours of their own is booked only when those are free too."
                 )
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     BizOverline(text: "Team")

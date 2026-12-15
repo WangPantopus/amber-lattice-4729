@@ -2,9 +2,9 @@
 //  BusinessLocationsViewModel.swift
 //  Pantopus
 //
-//  Owner/staff Locations & Hours list MVP. Reads
+//  Owner/staff Locations & Hours list. Reads
 //  `GET /api/businesses/:businessId/locations` and projects rows into the
-//  shared ListOfRows shell. Add-location form is a follow-up.
+//  shared ListOfRows shell; a row opens the location's editor.
 //
 
 import Foundation
@@ -27,22 +27,54 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
 
     public var selectedTab: String = ""
 
+    /// Adding one takes `locations.manage`, as the server's route does.
     public var fab: FABAction? {
-        nil
+        guard canAdd else { return nil }
+        return FABAction(icon: .plus, accessibilityLabel: "Add a location", variant: .secondaryCreate, tint: .business) { [weak self] in
+            Task { @MainActor in self?.editing = .new }
+        }
     }
 
     public private(set) var state: ListOfRowsState = .loading
 
+    /// The location whose editor is open.
+    enum Target: Identifiable, Hashable {
+        case new
+        case saved(BusinessLocationDTO)
+
+        var id: String {
+            switch self {
+            case .new: "new"
+            case let .saved(location): location.id
+            }
+        }
+    }
+
+    var editing: Target?
+
     private let businessId: String
     private let api: APIClient
+    private var access: BusinessAccessDTO?
 
     init(businessId: String, api: APIClient = .shared) {
         self.businessId = businessId
         self.api = api
     }
 
+    private var canAdd: Bool {
+        access?.isOwner == true || (access?.hasAccess == true && access?.permissions?.contains("locations.manage") == true)
+    }
+
+    func editor(for target: Target) -> BusinessLocationEditorViewModel {
+        var location: BusinessLocationDTO?
+        if case let .saved(row) = target { location = row }
+        return BusinessLocationEditorViewModel(businessId: businessId, location: location, access: access, api: api) { [weak self] in
+            Task { await self?.refresh() }
+        }
+    }
+
     public func load() async {
-        state = .loading
+        if case .loaded = state {} else { state = .loading }
         await fetch()
     }
 
@@ -53,13 +85,24 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
     public func loadMoreIfNeeded() async {}
 
     private func fetch() async {
+        // Read beside the list: what this member may change. Unread, the list shows as before and nothing can be changed.
+        async let mayDo = try? api.request(BusinessTeamEndpoints.access(businessId: businessId), as: BusinessAccessDTO.self)
         do {
             let response: BusinessLocationsResponse = try await api.request(
                 BusinessesEndpoints.locations(businessId: businessId)
             )
+            if let answer = await mayDo { access = answer }
             rebuild(locations: response.locations)
         } catch {
+            // A refresh that failed keeps the list it had.
+            if case .loaded = state { return }
             state = .error(message: "Couldn't load locations. Pull to retry.")
+        }
+    }
+
+    private var addOne: @Sendable () -> Void {
+        { [weak self] in
+            Task { @MainActor in self?.editing = .new }
         }
     }
 
@@ -69,6 +112,8 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
                 icon: .mapPin,
                 headline: "No locations yet",
                 subcopy: "Add a storefront or service area so people know where to find you.",
+                ctaTitle: canAdd ? "Add a location" : nil,
+                onCTA: canAdd ? addOne : nil,
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             ))
@@ -91,7 +136,7 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
                 trailing: isPrimary
                     ? .statusChip(text: "Primary", variant: .business)
                     : .chevron
-            ) {}
+            ) { [weak self] in Task { @MainActor in self?.editing = .saved(location) } }
         }
         state = .loaded(
             sections: [RowSection(id: "locations", header: "Locations · \(locations.count)", rows: rows)],

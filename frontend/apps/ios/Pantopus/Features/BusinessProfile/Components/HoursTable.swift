@@ -63,13 +63,14 @@ struct HoursTable: View {
     private var dayRows: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     Text(row.isToday ? "\(row.dayLabel)  ·  Today" : row.dayLabel)
                         .font(.system(size: 12.5, weight: row.isToday ? .bold : .medium))
                         .foregroundStyle(row.isToday ? Theme.Color.appText : Theme.Color.appTextStrong)
                     Spacer()
                     Text(row.timeLabel)
                         .font(.system(size: 12.5, weight: row.isToday ? .bold : .medium))
+                        .multilineTextAlignment(.trailing)
                         .foregroundStyle(timeColor(row))
                 }
                 .padding(.vertical, 6)
@@ -88,6 +89,53 @@ struct HoursTable: View {
             return Theme.Color.appTextMuted
         }
         return row.isToday ? Theme.Color.appText : Theme.Color.appTextStrong
+    }
+}
+
+/// "Holiday hours" under the weekly ones: each special day, what it is and when the business is open.
+@MainActor
+struct HolidayHoursTable: View {
+    let rows: [BusinessHolidayRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            Text("Holiday hours")
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.vertical, Spacing.s2)
+            ForEach(rows) { row in
+                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.dayLabel)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.Color.appTextStrong)
+                        if let name = row.name {
+                            Text(name)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                    }
+                    Spacer(minLength: Spacing.s2)
+                    Text(row.timeLabel)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(row.isClosed ? Theme.Color.warning : Theme.Color.appTextStrong)
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("businessProfile.holidayHours")
     }
 }
 

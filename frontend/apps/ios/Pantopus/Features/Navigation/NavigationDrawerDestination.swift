@@ -18,6 +18,8 @@ enum NavigationDrawerDestination: Hashable {
     /// Personal
     /// "To pay": the invoices and requests the person was sent (the received list).
     case toPay
+    /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses.
+    case ordersAndReceipts
     /// What the person has booked, while online booking is on (founder, 2026-12-08).
     case myBookings
     case myHomes
@@ -66,8 +68,10 @@ enum NavigationDrawerDestination: Hashable {
     case homePolls
     case homeSettings
 
-    // Business (the active business id is read from `NavigationDrawerContext`)
+    /// Business (the active business id is read from `NavigationDrawerContext`)
     case businessOverview
+    /// Business Insights, while the server answers in the Wave F shape.
+    case businessInsights
     case businessProfileRow
     /// "Your business file" (`business_file`).
     case businessFile
@@ -76,14 +80,26 @@ enum NavigationDrawerDestination: Hashable {
     case businessPages
     /// The business's inbox: its conversations and the posts that mention it.
     case businessInbox
+    /// Every quote the business sent, by where it stands.
+    case businessQuotes
     /// The business's bookings, while online booking is on (founder, 2026-12-08).
     case businessBookings
+    /// The booking page, its services and the team's times, for whoever runs its bookings.
+    case businessBookingSetup
     case businessPostTask
+    /// "People you know": the business's customers.
+    case businessCustomers
+    case businessReviews
+    /// Mail & Offers and the coupon scanner, while `business_mail_campaigns` is on.
+    case businessMailOffers
+    case businessScanCoupon
     case businessTeam
     /// The Money hub, while one of its switches is on (it gathers invoices, the statement and payouts).
     case businessMoney
     case businessInvoices
     case businessPayments
+    /// Who on the team did what.
+    case businessActivity
     case businessLegal
     /// The page editor: the profile's fields, publishing and closing the business.
     case businessSettings
@@ -111,7 +127,7 @@ enum NavigationDrawerDestination: Hashable {
         // polls and the home calendar.
         case .homeBills, .homePackages, .homePets, .homePolls, .homeCalendar: LaunchFeatures.householdExtras
         // Launch cut #5 (Public scheduling).
-        case .myBookings, .businessBookings: LaunchFeatures.publicScheduling
+        case .myBookings, .businessBookings, .businessBookingSetup: LaunchFeatures.publicScheduling
         // Launch cut #10 (Mailbox).
         case .mailbox, .homeMailbox: LaunchFeatures.mailbox
         default: true
@@ -123,6 +139,7 @@ enum NavigationDrawerDestination: Hashable {
     @MainActor var isSwitchedOn: Bool {
         switch self {
         case .discoverBusinesses: BusinessMapFlags.shared.isOn
+        case .businessMailOffers, .businessScanCoupon: MailCampaignFlags.shared.isOn
         default: true
         }
     }
@@ -132,7 +149,7 @@ enum NavigationDrawerDestination: Hashable {
     /// menu has read it, which shows only the rows every member may open).
     func isAllowed(by access: NavigationDrawerAccess?) -> Bool {
         if let anyOf = Self.homePermissions[self] { return anyOf.contains { access?.home($0) == true } }
-        if let anyOf = Self.businessPermissions[self] { return anyOf.contains { access?.business($0) == true } }
+        if let anyOf = Self.businessPermissions[self], !anyOf.contains(where: { access?.business($0) == true }) { return false }
         switch self {
         case .homeRecord:
             return access?.hasAccess == true
@@ -141,6 +158,9 @@ enum NavigationDrawerDestination: Hashable {
             return access?.hasAccess == true
         case .businessFile:
             return access?.business("profile.edit") == true && access?.businessFileOn == true
+        // Their screens are the Wave F ones.
+        case .businessInsights, .businessCustomers:
+            return access?.insightsOn == true
         // Money gathers invoices and payouts while it is on; Invoices and Payments give way to it.
         case .businessMoney:
             return access?.business("finance.view") == true && access?.moneyHubOn == true
@@ -181,6 +201,16 @@ enum NavigationDrawerDestination: Hashable {
         // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
         // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
         .businessInbox: ["inbox.reply"],
+        // Either reads `GET …/quotes`.
+        .businessQuotes: ["quotes.manage", "finance.view"],
+        .businessBookingSetup: ["bookings.manage"],
+        .businessInsights: ["insights.view"],
+        .businessCustomers: ["insights.view"],
+        .businessReviews: ["reviews.view", "reviews.respond"],
+        .businessMailOffers: ["ads.view"],
+        // Anyone who serves customers, as the server's scan route takes it.
+        .businessScanCoupon: ["ads.view", "finance.view", "inbox.reply"],
+        .businessActivity: ["team.manage"],
         .businessPostTask: ["gigs.post"],
         .businessTeam: ["team.view"],
         .businessLegal: ["sensitive.view"],

@@ -2,9 +2,8 @@
 //  BusinessLocationsView.swift
 //  Pantopus
 //
-//  Locations & Hours list MVP — thin ListOfRows wrapper. Add/edit forms
-//  are a follow-up; this screen lists active locations from
-//  `GET /api/businesses/:id/locations`.
+//  Locations & Hours: the business's places from `GET /api/businesses/:id/locations`. Tapping one opens it
+//  (`BusinessLocationEditorView`), and the add button adds another, for whoever may.
 //
 
 import SwiftUI
@@ -21,5 +20,8 @@ public struct BusinessLocationsView: View {
             .accessibilityIdentifier("businessLocations")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
+            .sheet(item: $viewModel.editing) { target in
+                BusinessLocationEditorView(viewModel: viewModel.editor(for: target))
+            }
     }
 }

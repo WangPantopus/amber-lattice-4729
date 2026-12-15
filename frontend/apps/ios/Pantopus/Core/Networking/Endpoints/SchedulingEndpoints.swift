@@ -657,13 +657,21 @@ public enum SchedulingEndpoints {
 
     /// `POST /packages/:id/buy` — customer purchase. `{ credit, clientSecret }`.
     /// Not owner-gated. A retry with the same `clientRequestId` answers with
-    /// the first attempt's credit.
-    public static func buyPackage(id: String, clientRequestId: String? = nil) -> Endpoint {
+    /// the first attempt's credit. 409 `PRICE_CHANGED` when it no longer costs
+    /// `expectedPriceCents`: nothing was started.
+    public static func buyPackage(id: String, clientRequestId: String, expectedPriceCents: Int?) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/scheduling/packages/\(id)/buy",
-            body: clientRequestId.map { BuyPackageRequest(clientRequestId: $0) }
+            body: BuyPackageRequest(clientRequestId: clientRequestId, expectedPriceCents: expectedPriceCents)
         )
+    }
+
+    /// `POST /packages/credits/:creditId/confirm` — the buyer's payment sheet
+    /// closed: the sessions can be used once the server has seen the payment.
+    /// 409 `PAYMENT_NOT_COMPLETE` while it hasn't. Route `backend/routes/scheduling.js:1684`.
+    public static func confirmPackage(creditId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/scheduling/packages/credits/\(creditId)/confirm")
     }
 
     /// `GET /my-packages` — credits owned by the signed-in user. Not

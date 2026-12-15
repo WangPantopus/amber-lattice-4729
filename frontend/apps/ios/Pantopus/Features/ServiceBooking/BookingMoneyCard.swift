@@ -95,11 +95,12 @@ struct BookingPayFooter: View {
         }
     }
 
-    /// The invoice opens in the app; a payment link in the browser.
+    /// The invoice and a payment link both open in the app.
     private func pay() {
         if let payNow { return payNow() }
         if let bill = money.billToPay, let onBill { return onBill(bill) }
         guard let place = money.payPlace else { return }
+        if CheckoutLinks.open(place) { return }
         if place.scheme == "pantopus" {
             DeepLinkRouter.shared.handle(url: place)
         } else {

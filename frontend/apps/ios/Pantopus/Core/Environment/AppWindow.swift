@@ -19,4 +19,20 @@ enum AppWindow {
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         return scene?.coordinateSpace.bounds.height
     }
+
+    /// Whatever is on top now (a sheet over a cover over a tab), to present over.
+    @MainActor static var topViewController: UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes
+        let windowScene = (scenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)
+            ?? scenes.first as? UIWindowScene
+        let window = windowScene?.windows.first { $0.isKeyWindow } ?? windowScene?.windows.first
+        return window?.rootViewController.map(topMost)
+    }
+
+    @MainActor private static func topMost(of controller: UIViewController) -> UIViewController {
+        if let presented = controller.presentedViewController { return topMost(of: presented) }
+        if let nav = controller as? UINavigationController, let visible = nav.visibleViewController { return topMost(of: visible) }
+        if let tab = controller as? UITabBarController, let selected = tab.selectedViewController { return topMost(of: selected) }
+        return controller
+    }
 }

@@ -217,7 +217,7 @@ private struct BusinessFileOfficialCard: View {
                     Spacer(minLength: 0)
                 }
             }
-            if allConfirmed, let day = BusinessFileDates.short(lines.compactMap(\.at).max()) {
+            if allConfirmed, let day = ClaimDates.dayOf(lines.compactMap(\.at).max()) {
                 Text("You confirmed these on \(day).")
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -384,7 +384,7 @@ private struct BusinessFileLineCard: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
             if let said = line.sourceValue?.claimTrimmed {
-                let day = BusinessFileDates.short(line.at).map { " on \($0)" } ?? ""
+                let day = ClaimDates.dayOf(line.at).map { " on \($0)" } ?? ""
                 Text("You changed this\(day). The \(sourceNoun) said \(said).")
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -475,7 +475,7 @@ private struct BusinessFileSourceLine: View {
     var body: some View {
         let label = line.sourceLabel ?? "Your answer"
         let dated: String = {
-            guard let date = ClaimDates.date(line.checkedOn) else { return label }
+            guard let date = ClaimDates.checked(line.checkedOn) else { return label }
             let english = Locale(identifier: "en_US")
             return line.official
                 ? "\(label) · checked \(date.formatted(.dateTime.month(.abbreviated).day().year().locale(english)))"
@@ -721,13 +721,5 @@ private struct BusinessFileAnswerSheet: View {
                 }
             }
         }
-    }
-}
-
-enum BusinessFileDates {
-    /// "Nov 11".
-    static func short(_ iso: String?) -> String? {
-        guard let iso, let date = ClaimDates.date(iso) else { return nil }
-        return date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US")))
     }
 }
