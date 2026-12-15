@@ -844,7 +844,7 @@ struct OwnerPreviewFrame: View {
                 onContact: {},
                 onBook: {},
                 onCall: {},
-                links: BusinessProfileLinks(onFollow: {}, onWebsite: content.websiteURL == nil ? nil : {})
+                links: .preview(of: content)
             )
         }
         .background(Theme.Color.appBg)

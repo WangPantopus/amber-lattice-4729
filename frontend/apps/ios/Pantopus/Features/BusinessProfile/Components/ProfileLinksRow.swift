@@ -20,6 +20,13 @@ struct BusinessProfileLinks {
     var isEmpty: Bool {
         onFollow == nil && onPay == nil && onWebsite == nil
     }
+
+    /// The owner's preview of the page: what a customer is offered, doing nothing.
+    static func preview(of content: BusinessProfileContent) -> BusinessProfileLinks {
+        var links = BusinessProfileLinks(onFollow: {})
+        if content.websiteURL != nil { links.onWebsite = {} }
+        return links
+    }
 }
 
 @MainActor
