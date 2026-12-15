@@ -5,6 +5,7 @@ import type { BusinessLocation } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import LocationEditor, { locationUse, type OwnLocation } from '../shared/LocationEditor';
+import MailingAddress from '../shared/MailingAddress';
 import { streetLine } from '../shared/streetLine';
 
 interface LocationsTabProps {
@@ -103,6 +104,7 @@ export default function LocationsTab({ locations, businessId, onUpdate, canManag
           ))}
         </div>
       )}
+      {canManage && <MailingAddress businessId={businessId} />}
       {editing && (
         <LocationEditor key={editing.location?.id || 'new'} businessId={businessId} location={editing.location} first={locations.length === 0}
           onClose={() => setEditing(null)} onSaved={onUpdate} />
