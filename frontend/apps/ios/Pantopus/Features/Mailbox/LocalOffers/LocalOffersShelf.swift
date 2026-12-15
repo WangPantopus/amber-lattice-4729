@@ -340,5 +340,10 @@ struct MailLocalOffersNavigation: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .localOffersChanged)) { _ in
                 Task { await viewModel.reloadLocalOffers() }
             }
+            // A coupon on a business's Moment: the Home drawer, where the offers are.
+            .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
+                viewModel.showOffersIfPending()
+            }
+            .onAppear { viewModel.showOffersIfPending() }
     }
 }
