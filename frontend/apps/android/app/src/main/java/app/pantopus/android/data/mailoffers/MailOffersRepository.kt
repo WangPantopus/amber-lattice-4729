@@ -20,6 +20,8 @@ import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissDto
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadBeatRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReadCloseDto
@@ -260,6 +262,15 @@ class MailOffersRepository
         fun clearBookingCoupon() {
             bookingCoupon = null
         }
+
+        /** What the coupon takes off that service's price, and what booking it then charges and gives back. */
+        suspend fun previewBookingCoupon(
+            deliveryId: String,
+            priceCents: Int,
+            pageSlug: String,
+            eventTypeSlug: String,
+        ): NetworkResult<OfferPreviewDto> =
+            safeApiCall { api.preview(deliveryId, OfferPreviewRequest(priceCents, pageSlug, eventTypeSlug)) }
 
         private data class BookingCoupon(
             val pageSlug: String,

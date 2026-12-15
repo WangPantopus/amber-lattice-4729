@@ -104,6 +104,51 @@ class InviteeConfirmViewModel
                     tz = newArgs.tz.ifBlank { ConfirmUtils.deviceTimezone() },
                 )
             if (addressNeeded && _state.value.values.address.isBlank()) fillInHome()
+            previewCoupon(newArgs)
+        }
+
+        /**
+         * True when the review showed the price with a coupon that no longer rides along (it is carried for half an hour):
+         * the full price is put back on the review before anything is booked at it.
+         */
+        private fun couponLeft(coupon: MailOffersRepository.HeldBookingCoupon?): Boolean {
+            if (coupon != null || _state.value.couponNote == null) return false
+            _state.update { it.copy(submitting = false, couponNote = null, couponEventType = null, errorMessage = COUPON_LEFT) }
+            return true
+        }
+
+        /**
+         * A mail coupon riding along (the same one [submit] sends): the review says what it takes off, and shows what the
+         * booking then charges and gives back in place of the service's own amounts, which are for its full price.
+         */
+        private fun previewCoupon(a: InviteeConfirmArgs) {
+            val repo = offers ?: return
+            if (!signedIn || a.oneOffToken != null) return
+            val coupon = repo.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) ?: return
+            val price = a.eventType.priceCents?.takeIf { it > 0 && paysNow } ?: return
+            _state.update { it.copy(couponNote = COUPON_AT_PAYMENT) }
+            viewModelScope.launch {
+                val result = repo.previewBookingCoupon(coupon.deliveryId, price, a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
+                val preview = (result as? NetworkResult.Success)?.data ?: return@launch
+                if (args != a) return@launch
+                val terms = preview.booking
+                _state.update {
+                    it.copy(
+                        couponNote = "${preview.label} takes ${preview.discountText} off: ${preview.netText}",
+                        couponEventType =
+                            terms?.let { told ->
+                                a.eventType.copy(
+                                    priceCents = preview.netCents,
+                                    priceText = preview.netText,
+                                    payNowCents = told.payNowCents,
+                                    payNowText = told.payNowText,
+                                    balanceText = told.balanceText,
+                                    refundText = told.refundText,
+                                )
+                            },
+                    )
+                }
+            }
         }
 
         /** A service done at the customer's starts as their home, theirs to change. */
@@ -249,6 +294,7 @@ class InviteeConfirmViewModel
                 val oneOff = a.oneOffToken
                 // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
                 val coupon = offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())?.takeIf { signedIn && oneOff == null }
+                if (couponLeft(coupon)) return@launch
                 if (coupon != null) offers?.awaitRelease(coupon.deliveryId)
                 appliedCouponDeliveryId = coupon?.deliveryId
                 val result =
@@ -518,6 +564,8 @@ class InviteeConfirmViewModel
             val LET_GO_STATUSES = setOf("cancelled", "canceled", "declined")
             val PREFILLED_FIELDS = setOf("firstName", "email")
             const val OWN_EMAIL = "To pay when you book, use the email you signed in with."
+            const val COUPON_AT_PAYMENT = "Your coupon comes off when you pay."
+            const val COUPON_LEFT = "Your coupon is no longer on this booking, so this is the full price. Open the offer again to use it."
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
