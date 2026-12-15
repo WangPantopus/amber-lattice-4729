@@ -673,7 +673,11 @@ public struct HubTabRoot: View {
     }
 
     /// The single-business owner view (A10.7), on its dashboard or on the frame a notice is about.
-    private func businessOwnerScreen(businessId: String, opening: BusinessOwnerOpening? = nil) -> some View {
+    private func businessOwnerScreen(
+        businessId: String,
+        opening: BusinessOwnerOpening? = nil,
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> some View {
         BusinessOwnerView(
             businessId: businessId,
             opening: opening,
@@ -1740,7 +1744,7 @@ public struct HubTabRoot: View {
             // A payment, invoice or verification notice: the owner view underneath, so Back lands on the
             // business, then the section the notice is about (the web opens that dashboard tab). Mail & Offers and
             // the reviews are part of the owner view, which opens on them.
-            path.append(contentsOf: Self.businessSectionRoutes(section, businessId: businessId))
+            for route in Self.businessSectionRoutes(section, businessId: businessId) { path.append(route) }
             _ = router.consume()
         case let .businessConversation(businessId, roomId):
             // A business inbox notice: the owner view underneath, so Back
@@ -4159,9 +4163,9 @@ public struct HubTabRoot: View {
                 onOpenTaxDocs: { Task { @MainActor in push(.placeholder(label: "Tax documents")) } }
             )
         case let .businessOwner(businessId):
-            businessOwnerScreen(businessId: businessId)
+            businessOwnerScreen(businessId: businessId, push: push)
         case let .businessOwnerAt(businessId, opening):
-            businessOwnerScreen(businessId: businessId, opening: opening)
+            businessOwnerScreen(businessId: businessId, opening: opening, push: push)
         case let .businessTeam(businessId):
             BusinessTeamView(businessId: businessId) { push(.publicProfile(userId: $0)) }
         case let .businessPaymentsOwner(businessId):
