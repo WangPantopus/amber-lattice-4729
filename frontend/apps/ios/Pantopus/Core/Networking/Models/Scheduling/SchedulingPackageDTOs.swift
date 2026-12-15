@@ -148,8 +148,9 @@ public struct BuyPackageRequest: Encodable, Sendable {
         case expectedPriceCents = "expected_price_cents"
     }
 
-    public init(clientRequestId: String) {
+    public init(clientRequestId: String, expectedPriceCents: Int?) {
         self.clientRequestId = clientRequestId
+        self.expectedPriceCents = expectedPriceCents
     }
 }
 
