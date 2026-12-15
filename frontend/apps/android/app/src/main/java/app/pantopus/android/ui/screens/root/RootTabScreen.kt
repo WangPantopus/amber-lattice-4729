@@ -2507,14 +2507,13 @@ private fun NavHostController.leaveFor(
     leaving: Int,
 ) = navigate(route) { popUpTo(leaving) { inclusive = true } }
 
-/** Opens the customer's chat with the business they booked; [leaving] is the booking page it was booked on, which is done with. */
-
 /** Opens a payment page's address in the app's own payment screen; false for any other address. */
 private fun NavHostController.openPayment(url: String): Boolean {
     navigate(PayRoutes.forUrl(url) ?: return false)
     return true
 }
 
+/** Opens the customer's chat with the business they booked; [leaving] is the booking page it was booked on, which is done with. */
 private fun NavHostController.openBookedBusinessChat(
     business: BookedBusiness,
     leaving: Int? = null,

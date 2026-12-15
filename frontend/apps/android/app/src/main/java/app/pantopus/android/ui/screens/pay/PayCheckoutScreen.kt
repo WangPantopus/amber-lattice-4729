@@ -127,7 +127,7 @@ fun PayCheckoutScreen(
             paid != null -> {
                 PaidPage(
                     screen = paid,
-                    isCounter = ui.isCounter,
+                    ui = ui,
                     receipts = receipts,
                     review = { ReviewAsk(review, paid.problem?.businessUserId ?: ui.business?.id, paid.businessName, paid.review) },
                     onProblem = viewModel::reportProblem,
@@ -203,6 +203,9 @@ private fun PayPage(
                 QuoteCard(ui)
                 ui.error?.let {
                     Text(it, color = PantopusColors.error, fontSize = 13.5.sp, modifier = Modifier.testTag("payCheckout.error"))
+                    if (ui.quote == null && !ui.quoting) {
+                        GhostButton(title = "Try again", onClick = viewModel::priceAgain, modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
@@ -332,7 +335,7 @@ private fun UnheardPage(
 @Composable
 private fun PaidPage(
     screen: PaidScreenDto,
-    isCounter: Boolean,
+    ui: PayCheckoutUi,
     receipts: ReceiptShareViewModel,
     review: @Composable () -> Unit,
     onProblem: () -> Unit,
@@ -375,7 +378,7 @@ private fun PaidPage(
         review()
         screen.invoiceId?.let { id -> ReceiptButton(ReceiptPdfs.invoice(id), "receipt-${screen.reference ?: id.take(8)}", receipts) }
         PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("payCheckout.done"))
-        if (isCounter) {
+        if (ui.isCounter) {
             GhostButton(
                 title = "Pay again",
                 onClick = onPayAgain,
@@ -396,6 +399,7 @@ private fun PaidPage(
                         .testTag("payCheckout.problem"),
             )
         }
+        ui.error?.let { Text(it, color = PantopusColors.error, fontSize = 13.5.sp, modifier = Modifier.testTag("payCheckout.error")) }
     }
 }
 
