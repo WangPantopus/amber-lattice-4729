@@ -93,8 +93,13 @@ function paidParts(payment, seller, { paidAt = null } = {}) {
 async function forInvoice(id) {
   const invoice = await one(supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id));
   if (!invoice || ['person_request', 'person_pay'].includes(invoice.way_in)) return null;
-  const [payment, seller] = await Promise.all([readPayment(invoice.payment_id), sellerOf(invoice.business_user_id)]);
-  const paid = Boolean(invoice.paid_at) && isCaptured(payment);
+  const [saved, seller] = await Promise.all([readPayment(invoice.payment_id), sellerOf(invoice.business_user_id)]);
+  // paid_at is what says it was paid. One whose payment row is gone is read from the invoice itself.
+  const paid = Boolean(invoice.paid_at);
+  const payment = !paid || isCaptured(saved) ? saved : {
+    amount_total: invoice.total_cents, refunded_amount: invoice.status === 'void' ? invoice.total_cents : invoice.refunded_cents || 0,
+    payment_status: 'transferred', captured_at: invoice.paid_at, payer_id: invoice.recipient_user_id,
+  };
   const priced = require('../businessMoney/invoicePayments').quote(paid ? { ...invoice, status: 'paid' } : invoice, seller.name);
   const part = { deposit: 'Deposit', balance: 'Final bill' }[invoice.quote_part] || null;
   return {
@@ -103,7 +108,7 @@ async function forInvoice(id) {
     title: part,
     payer: await payerName(invoice.recipient_user_id || payment?.payer_id, invoice.guest_name),
     items: itemsOf(invoice.line_items),
-    lines: priced.lines.map((line) => ({ label: line.label === 'You pay' ? 'Amount due' : line.label, text: line.text, strong: line.key === 'total' })),
+    lines: [...(invoice.discount_cents > 0 ? [{ label: 'Deal', text: money(-invoice.discount_cents) }] : []), ...priced.lines.map((line) => ({ label: line.label === 'You pay' ? 'Amount due' : line.label, text: line.text, strong: line.key === 'total' }))],
     note: invoice.memo || null,
     ...(paid ? paidParts(payment, seller, { paidAt: invoice.paid_at }) : {
       document: 'Invoice', paid: false, state: invoice.status === 'void' ? 'cancelled' : 'due', total_cents: priced.total_cents,

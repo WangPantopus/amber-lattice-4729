@@ -58,7 +58,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
       FROM "BusinessInvoice" i
       LEFT JOIN my_quotes q ON q.id = i.quote_id
       LEFT JOIN my_bookings b ON b.balance_invoice_id = i.id
-     WHERE i.recipient_user_id = p_user_id AND (i.status IN ('sent', 'viewed', 'overdue', 'paid') OR (i.status = 'void' AND i.paid_at IS NOT NULL))
+     WHERE i.recipient_user_id = p_user_id AND (i.status IN ('sent', 'viewed', 'overdue') OR (i.status IN ('paid', 'void') AND i.paid_at IS NOT NULL))
        AND (i.paid_at IS NOT NULL OR (i.plan_post_id IS NULL AND i.quote_part IS DISTINCT FROM 'deposit' AND i.way_in IS DISTINCT FROM 'counter_qr'))
        AND i.way_in IS DISTINCT FROM 'person_pay'
     UNION ALL
