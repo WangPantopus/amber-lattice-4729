@@ -44,7 +44,7 @@ struct PaidScreenView: View {
                         .foregroundStyle(Theme.Color.appText)
                 }
                 if let receipt = paid.receipt { quiet(receipt.text) }
-                if let invoiceId = paid.review?.invoiceId { paperRow(invoiceId: invoiceId) }
+                if let invoiceId = paid.invoiceId { paperRow(invoiceId: invoiceId) }
                 if let problem = paid.problem, let onProblem {
                     Button { onProblem(problem) } label: {
                         Text(problem.text)

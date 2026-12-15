@@ -27,6 +27,8 @@ public struct PaidScreenDTO: Decodable, Sendable, Hashable {
     public let refundedText: String?
     public let problem: Problem?
     public let reference: String?
+    /// The invoice that was paid, for the payer's own PDF receipt.
+    public let invoiceId: String?
 
     /// "Receipt saved in Pantopus Mail"; none while the Mailbox is off.
     public struct Receipt: Decodable, Sendable, Hashable {
@@ -52,6 +54,7 @@ public struct PaidScreenDTO: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case state, payer, lines, receipt, review, problem, reference
+        case invoiceId = "invoice_id"
         case amountText = "amount_text"
         case paidText = "paid_text"
         case businessName = "business_name"
@@ -75,5 +78,6 @@ public struct PaidScreenDTO: Decodable, Sendable, Hashable {
         refundedText = c.lenient(String.self, forKey: .refundedText)
         problem = c.lenient(Problem.self, forKey: .problem)
         reference = c.lenient(String.self, forKey: .reference)
+        invoiceId = c.lenient(String.self, forKey: .invoiceId)
     }
 }
