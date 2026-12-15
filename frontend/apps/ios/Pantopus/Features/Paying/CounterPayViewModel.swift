@@ -153,6 +153,9 @@ extension CounterPayViewModel {
     /// The receipt of an earlier payment was read: a new payment can start.
     func payAgain() async {
         closed()
+        // What was typed was for the payment just read: its amount isn't left one tap from being paid again.
+        amountText = ""
+        memo = ""
         phase = .checking
         await readCounter()
     }
