@@ -136,8 +136,9 @@ private fun DayEditor(
                     LocationLink("Add hours", "locationEditor.addShift.${day.day}", onClick = { viewModel.addShift(day.day) })
                 }
                 if (day.day == 1) {
-                    LocationLink("Copy to weekdays", "locationEditor.copyWeekdays", onClick = { viewModel.copyTo(day.day, MONDAY_TO_FRIDAY) })
-                    LocationLink("Copy to every day", "locationEditor.copyAll", onClick = { viewModel.copyTo(day.day, EVERY_DAY) })
+                    val copyTo = { days: List<Int> -> viewModel.copyTo(day.day, days) }
+                    LocationLink("Copy to weekdays", "locationEditor.copyWeekdays", onClick = { copyTo(MONDAY_TO_FRIDAY) })
+                    LocationLink("Copy to every day", "locationEditor.copyAll", onClick = { copyTo(EVERY_DAY) })
                 }
             }
         }

@@ -319,7 +319,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
         // moment: what became of the quote and of their money, as confirming answers.
         if (err.captureRefused) {
           await undoPayment(existing.id, 'refused');
-          throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice) : err;
+          throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice, err) : err;
         }
         logger.warn('invoicePayments.pay_check_failed', { invoiceId: invoice.id, error: err.message });
         throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
@@ -488,6 +488,7 @@ async function sheetFor(payment, clientSecret, priced, invoice) {
  * step (authorize_pending → authorized → capture_pending → captured_hold); the others' step is refused. A caller whose
  * step was taken by another answers where the payment stands now (being captured, or captured) instead of failing, so
  * a payer never sees an error for a payment that went through. An error with the payment still where it was is thrown.
+ * `beforeCapture` runs once the hold is there and before the money moves; when it answers false the hold is left as it is.
  */
 async function captureNow(paymentId, { beforeCapture = null } = {}) {
   const svc = stripeService();
@@ -505,7 +506,7 @@ async function captureNow(paymentId, { beforeCapture = null } = {}) {
   }
   if (status === PAYMENT_STATES.AUTHORIZED) {
     // What must hold before the money is taken (a person's totals): a refusal is thrown to the caller, hold untouched.
-    if (beforeCapture) await beforeCapture();
+    if (beforeCapture && (await beforeCapture()) === false) return status;
     try {
       await svc.capturePayment(paymentId);
     } catch (err) {
@@ -526,6 +527,23 @@ async function captureNow(paymentId, { beforeCapture = null } = {}) {
     }
   }
   return statusNow();
+}
+
+// A capture another caller has under way is usually saved within a second: how long to wait for it, in all under four.
+const SETTLE_WAITS_MS = [250, 500, 1000, 2000];
+
+/**
+ * captureNow, then, while another caller has the capture under way, what came of it: a payer whose confirm and whose
+ * webhook arrive together is told it went through. Still 'capture_pending' only when that capture takes longer.
+ */
+async function captureAndSettle(paymentId, options = {}) {
+  let status = await captureNow(paymentId, options);
+  for (const wait of SETTLE_WAITS_MS) {
+    if (status !== PAYMENT_STATES.CAPTURE_PENDING) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    status = await captureNow(paymentId, options);
+  }
+  return status;
 }
 
 /**
@@ -703,7 +721,8 @@ async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}
     return { outcome: 'refused', invoice, error: err };
   }
   if (!PAID_STATES.has(status)) {
-    const gone = await letGoForCoupon(pid);
+    const gone = !isDeposit(invoice) ? await letGoForCoupon(pid)
+      : status === PAYMENT_STATES.CANCELED ? await quotes().letGoForVisit(invoice) : null;
     return gone ? { outcome: 'refused', invoice, error: gone } : { outcome: 'not_paid', invoice, paymentStatus: status };
   }
   return markPaid(invoice, pid, source);
@@ -772,6 +791,8 @@ async function afterPaid(invoice, payment, source) {
     // has no bill, so its receipt is filed in the payer's Receipts instead.
     if (wayOf(invoice) === 'invoice' && !isDeposit(invoice)) await invoiceBills.onInvoicePaid(invoice.id);
     else if (payment.payer_id) await fileReceipt(invoice, payment);
+    // The payer's email receipt, once; one that can't go now goes with the hourly job (receiptEmails.sweep).
+    void require('../receipts/receiptEmails').sendFor('invoice', invoice.id);
     // The customer record sets what the business pays on this customer's next sale (who brought them, first sale). A
     // quote's invoice came by the quote: its way in is where the customer opened that conversation, when they said.
     const quoteWay = invoice.quote_id ? await quotes().wayInOf(invoice.quote_id).catch(() => null) : null;
@@ -1053,6 +1074,6 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
   wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
-  startPayment, captureNow, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
+  startPayment, captureNow, captureAndSettle, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
   readInvoice, readPayment, uuidFrom,
 };

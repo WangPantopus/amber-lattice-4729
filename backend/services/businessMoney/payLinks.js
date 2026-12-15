@@ -245,6 +245,8 @@ async function paidScreen(invoice, business = null) {
       prefill: `Hi, about my payment of ${shared.money(invoice.total_cents)} on ${paidText} (reference ${reference}): `,
     },
     reference,
+    // What the signed-in payer opens its receipt with.
+    ...(guest ? {} : { invoice_id: invoice.id }),
   };
 }
 
@@ -573,6 +575,6 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
-  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
+  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
   counterPage, counterOpen, counterQuote, startCounter, businessByUsername, emailHeld,
 };

@@ -8,7 +8,13 @@ import QuoteLines from './QuoteLines';
 import { apiError } from './money';
 
 /** C2, the green paid screen a customer shows the staff: what was paid, by whom, when, the receipt, and a 1-tap verified review. */
-export default function PaidScreen({ paid }: { paid: businessMoney.PaidScreen }) {
+export default function PaidScreen({ paid, guest = false, invoiceId = paid.review?.invoice_id }: {
+  paid: businessMoney.PaidScreen;
+  /** What was paid, for its receipt as a PDF. */
+  invoiceId?: string;
+  /** Paid without an account: nothing here may lead to a page that needs one. */
+  guest?: boolean;
+}) {
   const refunded = paid.state === 'refunded';
   // Opens the payer's chat with the business, its first message already written with the payment's reference.
   const chat = `/app/chat/conversation/${encodeURIComponent(paid.problem.business_user_id)}?start=${encodeURIComponent(paid.problem.prefill)}`;
@@ -19,7 +25,7 @@ export default function PaidScreen({ paid }: { paid: businessMoney.PaidScreen })
   const [reviewError, setReviewError] = useState('');
   const [submitted, setSubmitted] = useState(Boolean(paid.review?.already_reviewed));
 
-  const canReview = !refunded && Boolean(paid.review?.eligible) && !submitted;
+  const canReview = !guest && !refunded && Boolean(paid.review?.eligible) && !submitted;
 
   const submitReview = async () => {
     const postPayload = paid.review?.post || (paid.review?.invoice_id ? { invoice_id: paid.review.invoice_id } : null);
@@ -108,10 +114,18 @@ export default function PaidScreen({ paid }: { paid: businessMoney.PaidScreen })
         <QuoteLines lines={paid.lines} />
         <p className="text-xs text-app-text-secondary">Paid with {paid.method_text} · Ref {paid.reference}</p>
         {paid.refunded_text && <p className="text-sm text-app-text">{paid.refunded_text}</p>}
-        {paid.receipt && (paid.receipt.link
+        {!guest && paid.receipt && (paid.receipt.link
           ? <Link href={paid.receipt.link} className="block text-sm font-medium text-emerald-700 hover:underline">{paid.receipt.text}</Link>
           : <p className="text-sm text-app-text-secondary">{paid.receipt.text}</p>)}
-        <Link href={chat} className="block text-sm text-app-text-secondary underline">{paid.problem.text}</Link>
+        {!guest && invoiceId && (
+          <a href={`/api/invoices/${encodeURIComponent(invoiceId)}/receipt.pdf?download=1`} download className="block text-sm font-medium text-emerald-700 hover:underline" data-testid="receipt-pdf">
+            Download receipt (PDF)
+          </a>
+        )}
+        {/* A guest has no chat: the business's own address, where it has one. */}
+        {paid.problem.mailto
+          ? <a href={paid.problem.mailto} className="block text-sm text-app-text-secondary underline">{paid.problem.text}</a>
+          : !guest && <Link href={chat} className="block text-sm text-app-text-secondary underline">{paid.problem.text}</Link>}
       </div>
     </section>
   );

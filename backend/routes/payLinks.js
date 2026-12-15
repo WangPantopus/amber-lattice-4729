@@ -32,6 +32,7 @@ const payLinks = require('../services/businessMoney/payLinks');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const guestCheckout = require('../services/guestCheckout');
+const { couponFrom } = require('../services/coupons/savedCoupons');
 
 const { payerOrGuest, guestStartLimiter, guestTokenLimiter } = guestCheckout;
 /** Confirming: as any payment write for a signed-in payer, by their token for a guest. */
@@ -116,6 +117,8 @@ const tipSchema = Joi.object({
   expected_total_cents: Joi.number().integer().min(0).allow(null),
   // A clipped mail coupon to take off this payment (Wave E).
   offer_redemption_id: Joi.string().uuid().allow(null),
+  // The same coupon by the code printed on it (services/coupons/savedCoupons.couponFrom).
+  offer_code: Joi.string().trim().max(40).allow('', null),
 });
 const guestFields = {
   guest_email: Joi.string().trim().max(320),
@@ -135,8 +138,8 @@ router.post('/:token/quote', optionalAuth, validate(tipSchema), async (req, res)
     if (!invoice) return;
     if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) return res.status(409).json({ error: 'This is no longer payable.', code: invoice.status });
     const business = await payLinks.publicBusiness(invoice.business_user_id);
-    if (!req.user && req.body.offer_redemption_id) return res.status(403).json({ error: 'Sign in to use a coupon.', code: 'SIGNIN_FOR_COUPON' });
-    const coupon = await invoicePayments.couponFor(invoice, req.user?.id || null, req.body.offer_redemption_id || null);
+    const buyerId = req.user?.id || null;
+    const coupon = await invoicePayments.couponFor(invoice, buyerId, await couponFrom(req.body, { businessUserId: invoice.business_user_id, buyerId }));
     const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(invoice, coupon), req.body.tip_cents);
     res.json({ pay: invoicePayments.quote(invoice, business?.name, { tipCents: tip, coupon }) });
   } catch (err) {
@@ -155,7 +158,7 @@ router.post('/:token/pay', payerOrGuest, financialWriteLimiter, guestStartLimite
     const held = await payLinks.claim(invoice.id, viewer);
     const sheet = await invoicePayments.startPayment(held, viewer, {
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null,
-      offerRedemptionId: req.body.offer_redemption_id || null,
+      offerRedemptionId: guest ? null : await couponFrom(req.body, { businessUserId: invoice.business_user_id, buyerId: req.user.id }),
     });
     res.json(receipt ? { ...sheet, guest_receipt_token: receipt.token, hold_until: held.checkout_hold_until } : sheet);
   } catch (err) {
@@ -244,7 +247,7 @@ router.post('/b/:username/guest-counter-pay/quote', optionalAuth, validate(tipSc
   try {
     const businessId = await guestCounter(req, res);
     if (!businessId) return;
-    if (req.body.offer_redemption_id) return res.status(403).json({ error: 'Sign in to use a coupon.', code: 'SIGNIN_FOR_COUPON' });
+    if (req.body.offer_redemption_id || req.body.offer_code) return res.status(403).json({ error: 'Sign in to use a coupon.', code: 'SIGNIN_FOR_COUPON' });
     res.json({ pay: await payLinks.counterQuote(businessId, { amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0 }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Guest counter quote error');

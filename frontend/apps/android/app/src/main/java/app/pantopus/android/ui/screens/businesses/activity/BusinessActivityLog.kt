@@ -223,7 +223,8 @@ internal object BusinessActivityWords {
         metadata: Map<String, Any?>,
     ): String {
         val words = WORDS[action] ?: action.replace('_', ' ').replace('.', ' ').replaceFirstChar { it.uppercase() }
-        val detail = listOf("label", "name", "title", "display_name").firstNotNullOfOrNull { (metadata[it] as? String)?.takeIf(String::isNotBlank) }
+        val names = listOf("label", "name", "title", "display_name")
+        val detail = names.firstNotNullOfOrNull { (metadata[it] as? String)?.takeIf(String::isNotBlank) }
         return if (detail == null) words else "$words: $detail"
     }
 

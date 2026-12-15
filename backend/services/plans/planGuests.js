@@ -250,7 +250,7 @@ async function goingNames(plan, exceptInviteId) {
     .filter((r) => r.status === 'accepted' && !r.needs_host_ok && r.id !== exceptInviteId)
     .sort((a, b) => new Date(a.answered_at || 0) - new Date(b.answered_at || 0));
   return [
-    ...requests.map((r) => firstOf(names.get(String(r.user_id)))),
+    ...requests.map((r) => firstOf(r.user_id ? names.get(String(r.user_id)) : r.guest_name)),
     ...rows.map((r) => firstOf(r.guest_name)),
   ];
 }

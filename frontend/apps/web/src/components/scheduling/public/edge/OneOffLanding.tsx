@@ -12,6 +12,7 @@ import { ChevronLeft, Ticket, ArrowLeft } from "lucide-react";
 import type {
   BookingSlot,
   PublicEventType,
+  PublicBookingHost,
   SlotConflict,
 } from "@pantopus/types";
 import { getAuthToken, publicBooking } from "@pantopus/api";
@@ -23,8 +24,11 @@ import {
 } from "@/components/scheduling";
 import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
+import HostChoice from "../HostChoice";
 import ConflictView from "./ConflictView";
-import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "../confirm/bookingPayment";
+import { requestId } from "@/components/money/money";
+import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import {
   buildBookingInput,
   emptyIntake,
@@ -98,15 +102,24 @@ export default function OneOffLanding({
     if (homeAddress) setValues((v) => (v.address ? v : { ...v, address: homeAddress }));
   }, [homeAddress]);
   const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
-  const mustSignIn = priced && signedIn === false;
+  // Paying to book without an account, where the server takes it.
+  const [guestsOff, setGuestsOff] = useState(false);
+  const asGuest = priced && signedIn === false && !guestsOff && eventType.guest_checkout?.available === true;
+  const guestScope = `book:o/${token}`;
+  const mustSignIn = priced && signedIn === false && !asGuest;
   const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
+  // Who does it, where the customer may choose: the times are then the ones that person is free.
+  const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
+  const [hostId, setHostId] = useState<string | null>(null);
   const fetchSlots = useMemo(
     () => async (range: { from: string; to: string; tz: string }) => {
       const res = await publicBooking.getOneOff(token, range);
-      return res.slots ?? [];
+      setHosts(res.hosts ?? []);
+      const slots = res.slots ?? [];
+      return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
     },
-    [token],
+    [token, hostId],
   );
 
   const create = async (slot: BookingSlot) => {
@@ -116,9 +129,17 @@ export default function OneOffLanding({
     setTryAgain(false);
     setConflict(null);
     try {
-      await renewSignIn();
-      const body = buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded });
-      const res = await publicBooking.createOneOffBooking(token, priced && me?.email ? { ...body, email: me.email } : body);
+      const renewed = await renewSignIn();
+      const body = { ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
+      // One checkout per time, person and email in this tab: a retry, or the same again after a refresh, is the same booking.
+      const guest = asGuest && !renewed;
+      const what = JSON.stringify([slot.start, hostId, body.email.toLowerCase()]);
+      const kept = keptPurchase(guestScope);
+      const guestRequestId = kept?.what === what ? kept.requestId : requestId();
+      if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
+      const res = await publicBooking.createOneOffBooking(token, guest ? { ...body, guest_email: body.email, client_request_id: guestRequestId }
+        : priced && me?.email ? { ...body, email: me.email } : body);
+      if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
       if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
         setCreated({ manageToken: res.manageToken, clientSecret: res.clientSecret });
@@ -148,8 +169,9 @@ export default function OneOffLanding({
         setErrors({ address: d.message });
         return;
       }
-      if (d.kind === "error" && d.code === "PAYMENT_REQUIRES_SIGNIN") {
+      if (d.kind === "error" && (d.code === "PAYMENT_REQUIRES_SIGNIN" || d.code === "GUEST_CHECKOUT_OFF")) {
         setSignedIn(false);
+        setGuestsOff(true);
         return;
       }
       setSubmitError(d.message);
@@ -196,6 +218,7 @@ export default function OneOffLanding({
             onPaid={async () => {
               const check = await checkPayment(created.manageToken);
               if (check.state === "unpaid" || check.state === "unknown") throw new Error(check.message);
+              dropPurchase(guestScope);
               router.push(confirmedPath(created.manageToken));
             }}
           />
@@ -329,6 +352,8 @@ export default function OneOffLanding({
             </button>
           </div>
         ) : (
+          <>
+          <HostChoice hosts={hosts} value={hostId} onChange={setHostId} pillar={pillar} />
           <SlotPicker
             fetchSlots={fetchSlots}
             pillar={pillar}
@@ -340,6 +365,7 @@ export default function OneOffLanding({
               setStep("intake");
             }}
           />
+          </>
         )}
       </div>
     </div>

@@ -60,6 +60,9 @@ function resolveOwner(req) {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A time kept on the calendar while a quote's deposit is taken (quoteVisits.holdQuoteVisit): not a visit yet. */
+const heldForDeposit = (booking) => booking?.status === 'pending' && booking.policy_snapshot?.held_for_deposit === true;
+
 // Who runs a business's bookings.
 const BOOKINGS_PERMISSION = 'bookings.manage';
 
@@ -172,6 +175,7 @@ module.exports = {
   ownerColumns,
   resolveOwner,
   BOOKINGS_PERMISSION,
+  heldForDeposit,
   canManageOwner,
   assertCanManageOwner,
   generateToken,

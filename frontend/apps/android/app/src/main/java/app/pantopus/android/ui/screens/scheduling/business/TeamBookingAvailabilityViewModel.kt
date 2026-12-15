@@ -167,7 +167,8 @@ class TeamBookingAvailabilityViewModel
 
         fun memberRoute(memberId: String): String = SchedulingRoutes.memberWorkingHours(memberId, businessOwner()?.businessUserId)
 
-        fun collectiveRoute(eventTypeId: String): String = SchedulingRoutes.collectiveEventSetup(eventTypeId, businessOwner()?.businessUserId)
+        fun collectiveRoute(eventTypeId: String): String =
+            SchedulingRoutes.collectiveEventSetup(eventTypeId, businessOwner()?.businessUserId)
 
         private fun signedInUserId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
