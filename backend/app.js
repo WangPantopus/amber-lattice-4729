@@ -458,6 +458,8 @@ app.use('/api', (req, res, next) => dbTiming.resume(req.dbLedger, next));
 app.use('/api/public', require('./routes/postcardReport'));
 app.use('/api/public', require('./routes/schedulingPublic'));
 
+// What Pantopus charges a business, for the pricing pages (public, the same for everyone).
+app.use('/api/public/business-fees', require('./routes/publicFees'));
 // County pages' answers (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/county-guide', require('./routes/countyGuide'));
 // Around you's public news pages (public, the same for everyone; their own limiter), before the generic public router.

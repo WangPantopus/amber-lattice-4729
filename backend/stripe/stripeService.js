@@ -47,6 +47,11 @@ function percentOfCents(cents, pct) {
   return Math.floor((cents * Math.round(Number(pct) * 100)) / 10000);
 }
 
+// What Pantopus takes on a sale to the business's own customer, and on one to a customer Pantopus brought where that is
+// not the business's full rate. The public fee table (services/businessMoney/publicFees) is made from these.
+const OWN_PCT = Object.freeze({ plan_spot: 5, plan_bill: 1, invoice: 2, pay_link: 1, booking: 5, package: 5 });
+const PANTOPUS_CEILING_PCT = Object.freeze({ plan_bill: 5, pay_link: 5 });
+
 class StripeService {
   async _getGigInfo(gigId) {
     if (!gigId) return null;
@@ -790,6 +795,19 @@ class StripeService {
   }
 
   /**
+   * The rate in priceSale's table below for one kind of sale, and who pays its card fee. Pure: `businessRate` is the
+   * business's own full rate (getEffectiveFeeRate), `founding` whether it is in its founding year.
+   * @returns {{ feePct: number, cardFeeBorneBy: 'pantopus'|'business' }}
+   */
+  saleRate({ soldType, basis, businessRate, founding = false }) {
+    const cap = basis === 'own' ? OWN_PCT[soldType] : PANTOPUS_CEILING_PCT[soldType];
+    // Pantopus brought the customer (or this isn't a business sale): the full rate, card fee included.
+    if (cap === undefined) return { feePct: businessRate, cardFeeBorneBy: 'pantopus' };
+    if (basis === 'own' && founding) return { feePct: 0, cardFeeBorneBy: 'business' };
+    return { feePct: Math.min(cap, businessRate), cardFeeBorneBy: 'business' };
+  }
+
+  /**
    * One way to price a sale (the business graph's shared piece 4, as Plans for the holidays' contract 10.1 and Wave A,
    * spec section 3, change it). `basis` is who brought the customer: 'pantopus' or 'own'.
    *
@@ -834,18 +852,8 @@ class StripeService {
       feePct = 0;
     } else {
       const businessRate = await this.getEffectiveFeeRate(businessUserId);
-      // What Pantopus takes on the business's own customer, and on one Pantopus brought where that is not the full rate.
-      const own = { plan_spot: 5, plan_bill: 1, invoice: 2, pay_link: 1, booking: 5, package: 5 }[soldType];
-      const pantopusCeiling = { plan_bill: 5, pay_link: 5 }[soldType];
-      if (!priced || (feeBasis === 'pantopus' && pantopusCeiling === undefined)) {
-        // Pantopus brought the customer (or this isn't a business sale): the full rate, card fee included.
-        feePct = businessRate;
-        cardFeeBorneBy = 'pantopus';
-      } else if (feeBasis === 'own' && await this._inFoundingYear(businessUserId)) {
-        feePct = 0;
-      } else {
-        feePct = Math.min(feeBasis === 'own' ? own : pantopusCeiling, businessRate);
-      }
+      const founding = feeBasis === 'own' && priced && await this._inFoundingYear(businessUserId);
+      ({ feePct, cardFeeBorneBy } = this.saleRate({ soldType, basis: feeBasis, businessRate, founding }));
     }
 
     const chargeCents = amountCents + taxCents + tipCents;

@@ -78,10 +78,12 @@ async function senderQuote({ payeeUserId, amountCents, taxCents = 0, basis = 'ow
 async function feeRule(businessUserId) {
   const svc = stripeService();
   const [rate, founding] = await Promise.all([svc.getEffectiveFeeRate(businessUserId), svc._inFoundingYear(businessUserId)]);
-  const ownPct = founding ? 0 : Math.min(2, Number(rate));
+  const ownRate = (soldType) => svc.saleRate({ soldType, basis: 'own', businessRate: Number(rate), founding }).feePct;
+  const ownPct = ownRate('invoice');
+  const bookingPct = ownRate('booking');
   const pantopusPct = Number(rate);
   const own = ownPct === 0 ? 'Your own customers: 0% in your founding year, then 2% plus the card fee.'
-    : `Your own customers: ${ownPct}% plus the card fee.`;
+    : `Your own customers: ${ownPct}% plus the card fee${bookingPct === ownPct ? '' : ` (${bookingPct}% on paid bookings, packages and plan spots)`}.`;
   const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
   return {
     own_pct: ownPct,
