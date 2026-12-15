@@ -137,9 +137,10 @@ public struct BusinessOwnerView: View {
             .task {
                 await viewModel.load()
                 // After the dashboard's cards are in, so nothing pushes the reviews away again.
-                await showOpening()
+                showReviewsNotice()
             }
             .task { await claimFlags.refreshCurrent() }
+            .task(id: isDashboardLoaded) { if isDashboardLoaded { await showMailNotice() } }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
@@ -237,14 +238,14 @@ public struct BusinessOwnerView: View {
                 headline: "Business not found",
                 subcopy: "This business may have moved or unpublished its page.",
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         case let .error(message):
             OwnerMessageLayout(
                 icon: .alertCircle,
                 headline: "Couldn't load your business",
                 subcopy: message,
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         }
     }
 
@@ -271,18 +272,26 @@ public struct BusinessOwnerView: View {
         )
     }
 
-    /// Shows what the notice was about once the dashboard has loaded: the reviews, or Mail & Offers for a member who
-    /// may see it (its switch may not have been read yet when a notice starts the app).
-    private func showOpening() async {
-        guard let opening, case let .loaded(payload) = viewModel.state else { return }
-        self.opening = nil
-        switch opening {
-        case .reviews:
-            showsReviews = true
-        case .mailOffers:
-            if !mailFlags.isOn { await mailFlags.recheck() }
-            if openMailOffers(payload) != nil { mode = .mailOffers }
-        }
+    private func retry() async {
+        await viewModel.refresh()
+        showReviewsNotice()
+    }
+
+    /// A review's notice: the dashboard scrolls to the reviews, unless the person has gone somewhere else meanwhile.
+    private func showReviewsNotice() {
+        guard opening == .reviews, isDashboardLoaded else { return }
+        opening = nil
+        if mode == .owner { showsReviews = true }
+    }
+
+    /// A campaign's notice: Mail & Offers as soon as the dashboard is there, for a member who may see it (its switch
+    /// may not have been read yet when a notice starts the app), unless the person has gone somewhere else meanwhile.
+    private func showMailNotice() async {
+        guard opening == .mailOffers else { return }
+        if !mailFlags.isOn { await mailFlags.recheck() }
+        guard !Task.isCancelled, opening == .mailOffers, case let .loaded(payload) = viewModel.state else { return }
+        opening = nil
+        if mode == .owner, openMailOffers(payload) != nil { mode = .mailOffers }
     }
 
     private func openInbox(_ section: BusinessInboxSection) {
