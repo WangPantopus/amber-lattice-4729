@@ -109,6 +109,7 @@ extension MomentsViewer {
         case "pay_link": .creditCard
         case "booking": .calendarCheck
         case "catalog_item": .shoppingBag
+        case "coupon": .ticket
         default: .building2
         }
     }
@@ -147,6 +148,12 @@ extension MomentsViewer {
                 session.isPaying = false
                 UIApplication.shared.open(url)
             }
+        // A coupon is clipped from the person's own offers, in their home's mail. Its own people see the page.
+        case "coupon" where !model.isMine && LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
+            model.close()
+            MailboxRootViewModel.pendingShowOffers = true
+            NotificationCenter.default.post(name: .mailboxShowOffers, object: nil)
+            DeepLinkRouter.shared.handle(path: "/mailbox")
         default:
             session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
         }

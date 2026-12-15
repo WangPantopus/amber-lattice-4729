@@ -16,6 +16,8 @@ public extension Notification.Name {
     static let mailboxOpenSent = Notification.Name("mailboxOpenSent")
     /// Posted when a link opens a sent card's page (a card notice): the Mailbox under it shows Sent.
     static let mailboxShowSent = Notification.Name("mailboxShowSent")
+    /// A coupon on a business's Moment opened Mail: the Home drawer, where the household's offers are.
+    static let mailboxShowOffers = Notification.Name("mailboxShowOffers")
 }
 
 /// The four mailbox drawers. `business` carries the "Biz" short label
@@ -870,6 +872,18 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         Self.pendingShowSent = false
         openedCardFlow = false
         if LaunchFeatures.mailbox { selectSent() }
+    }
+
+    /// Set when a coupon opens a Mailbox that may not be open yet.
+    static var pendingShowOffers = false
+
+    /// The incoming mail of the Home drawer, once, with the offers under it.
+    func showOffersIfPending() {
+        guard Self.pendingShowOffers else { return }
+        Self.pendingShowOffers = false
+        guard LaunchFeatures.mailbox else { return }
+        selectDrawer(.home)
+        selectTab(.incoming)
     }
 
     /// "See it in Sent" from the card flow this Mailbox opened: Sent, then the card.
