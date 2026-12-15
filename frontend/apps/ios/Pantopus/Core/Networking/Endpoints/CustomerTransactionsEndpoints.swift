@@ -9,7 +9,7 @@
 import Foundation
 
 public enum CustomerTransactionsEndpoints {
-    /// `GET /api/me/transactions?filter=&kind=&cursor=` — one page. Route `backend/routes/customerTransactions.js`.
+    /// `GET /api/me/transactions?filter=&kind=&cursor=` — one page. Route `backend/routes/customerTransactions.js:35`.
     public static func list(filter: String, kinds: [String], cursor: String?) -> Endpoint {
         var query = ["filter": filter]
         if !kinds.isEmpty { query["kind"] = kinds.joined(separator: ",") }
@@ -22,7 +22,8 @@ public enum CustomerTransactionsEndpoints {
         "/api/me/transactions/invoice/\(Endpoint.pathSegment(invoiceId))/receipt.pdf"
     }
 
-    /// A receipt's or a quote's PDF, at the path the server named in the list.
+    /// A receipt's or a quote's PDF, at the path the server named in the list. Route
+    /// `backend/routes/customerTransactions.js:46`.
     public static func paper(path: String) -> Endpoint {
         Endpoint(method: .get, path: path, cachePolicy: .reloadIgnoringLocalCacheData)
     }
