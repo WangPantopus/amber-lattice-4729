@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQueries } from "@tanstack/react-query";
 import {
   CalendarClock,
@@ -100,10 +100,9 @@ export default function BookingsInboxPage() {
   const tz = useMemo(() => viewerTz(), []);
 
   // A business's workspace opens this page on that business alone (?ot=business&oid=); choosing a scope lets it go.
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const [focusId, setFocusId] = useState<string | null>(
-    () => ownerFromQuery((key) => searchParams.get(key)).ownerId ?? null,
-  );
+  const focusId = ownerFromQuery((key) => searchParams.get(key)).ownerId ?? null;
   const [chosenScope, setScope] = useState<Scope>("all");
   const focus = focusId
     ? ownersForScope("business", owners).find((t) => t.owner.ownerId === focusId)
@@ -371,8 +370,8 @@ export default function BookingsInboxPage() {
             <ScopePills
               scope={scope}
               onScope={(next) => {
-                setFocusId(null);
                 setScope(next);
+                if (focusId) router.replace("/app/scheduling/bookings");
               }}
               owners={owners}
             />
