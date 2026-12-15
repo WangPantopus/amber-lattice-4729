@@ -21,6 +21,7 @@
  *     POST /:quoteId/accept { expected_total_cents }  the customer accepts; with a deposit, the invoice to pay
  *     POST /:quoteId/decline { reason? }            the customer says no
  *     POST /:quoteId/cancel                         the customer calls off a job whose visit was unscheduled
+ *     POST /:quoteId/visit-address { address }      the customer says where a visit to them is
  */
 
 const express = require('express');
@@ -241,6 +242,18 @@ router.post('/:quoteId/cancel', verifyToken, financialWriteLimiter, async (req, 
     res.json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'customer') });
   } catch (err) {
     await sendError(req, res, err, 'customer', "Couldn't cancel this job");
+  }
+});
+
+// The address is checked by the service, not by Joi, whose refusals are logged with what was typed.
+router.post('/:quoteId/visit-address', verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    const address = typeof req.body?.address === 'string' ? req.body.address : '';
+    await quotes.setVisitAddress({ quoteId: req.params.quoteId, customerId: req.user.id, address });
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await quotes.detail(req.params.quoteId, req.user.id));
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't save your address");
   }
 });
 
