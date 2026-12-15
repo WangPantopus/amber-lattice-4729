@@ -100,7 +100,8 @@ async function tellBusiness(invoice, reminded) {
     permissions: ['finance.view'],
     type: 'invoice_overdue',
     title: who ? `${who}'s ${amount} invoice is overdue` : `A ${amount} payment link is overdue`,
-    body: `It was due ${dueDay(invoice)}. ${reminded ? 'We sent them one reminder.' : "We didn't send a reminder."}`,
+    body: `It was due ${dueDay(invoice)}. ${reminded ? 'We sent them one reminder.'
+      : who || invoice.recipient_email ? "We didn't send a reminder." : 'Share the link with them again.'}`,
     icon: '🧾',
     link: `/app/businesses/${invoice.business_user_id}/dashboard?tab=money`,
     metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: invoice.total_cents },
