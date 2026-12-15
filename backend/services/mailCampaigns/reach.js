@@ -119,16 +119,21 @@ async function knownPeople(businessUserId) {
 async function ownCustomerIds(businessUserId) {
   const ids = await knownPeople(businessUserId);
   if (ids.length === 0) return [];
-  // The person's own opt-outs: ads off, this business stopped, or a block either way.
-  const [prefs, blocks] = await Promise.all([
+  // The person's own opt-outs: ads off, this business stopped, or a block either way. In chunks, so a long list of ids
+  // never makes the request too long (readByIds), and a block each way on its own for the same reason.
+  const blocks = (theirs, ours) => readByIds(ids, (some) => supabaseAdmin.from('UserBlock').select(theirs)
+    .eq(ours, businessUserId).in(theirs, some));
+  const [prefs, blocked, blockers] = await Promise.all([
     readByIds(ids, (some) => supabaseAdmin.from('MailPreferences').select('user_id, receive_ads, blocked_senders').in('user_id', some)),
-    readByIds(ids, (some) => supabaseAdmin.from('UserBlock').select('blocker_user_id, blocked_user_id')
-      .or(`and(blocker_user_id.eq.${businessUserId},blocked_user_id.in.(${some.join(',')})),`
-        + `and(blocked_user_id.eq.${businessUserId},blocker_user_id.in.(${some.join(',')}))`)),
+    blocks('blocked_user_id', 'blocker_user_id'),
+    blocks('blocker_user_id', 'blocked_user_id'),
   ]);
-  const out = new Set(prefs.filter((row) => row.receive_ads === false
-    || (row.blocked_senders || []).map(String).includes(String(businessUserId))).map((row) => row.user_id));
-  for (const row of blocks) out.add(row.blocker_user_id === businessUserId ? row.blocked_user_id : row.blocker_user_id);
+  const out = new Set([
+    ...prefs.filter((row) => row.receive_ads === false || (row.blocked_senders || []).map(String).includes(String(businessUserId)))
+      .map((row) => row.user_id),
+    ...blocked.map((row) => row.blocked_user_id),
+    ...blockers.map((row) => row.blocker_user_id),
+  ]);
   return ids.filter((id) => !out.has(id));
 }
 

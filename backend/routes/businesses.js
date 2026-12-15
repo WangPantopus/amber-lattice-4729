@@ -4429,14 +4429,37 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
 
 // ============ PROFILE VIEWS ============
 
+const profileViewLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `business-view:${clientIpKey(req)}:${req.user?.id || ''}`,
+  message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMITED' },
+});
+
+const inboxStartLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `business-inbox-start:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMITED' },
+});
+
+const BUSINESS_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * POST /:businessId/views — Log a profile view
  * No auth required — accepts optional viewer context. `source` is one of the allowlisted sources
  * (services/businessInsights/sources.js); any other is stored as direct_link.
  */
-router.post('/:businessId/views', optionalAuth, async (req, res) => {
+router.post('/:businessId/views', optionalAuth, profileViewLimiter, async (req, res) => {
   try {
-    const { businessId } = req.params;
+    const businessId = String(req.params.businessId || '').toLowerCase();
+    if (!BUSINESS_UUID_RE.test(businessId)) {
+      return res.json({ logged: false });
+    }
     const userId = req.user?.id || null;
     const source = insightSources.viewSourceOr(req.body?.source, 'direct_link');
     const viewerHomeId = req.body.viewer_home_id || null;
@@ -4449,6 +4472,15 @@ router.post('/:businessId/views', optionalAuth, async (req, res) => {
     if (userId) {
       const insider = await require('../services/businessMoney/shared').isBusinessInsider(businessId, userId).catch(() => true);
       if (insider) return res.json({ logged: false });
+    }
+
+    const funnel = require('../services/businessInsights/funnel');
+    if (!(await funnel.isCountableBusiness(businessId).catch(() => false))) {
+      return res.json({ logged: false });
+    }
+    const readerKey = userId || clientIpKey(req);
+    if (funnel.seenRecently(`view|${readerKey}|${businessId}|${source}`)) {
+      return res.json({ logged: false });
     }
 
     const { error } = await supabaseAdmin
@@ -4476,11 +4508,24 @@ router.post('/:businessId/views', optionalAuth, async (req, res) => {
  * for a quote is noted as 'inbox.started' (its way in only, never counted as a request). Not for its own team. Never
  * throws.
  */
-async function recordQuoteAsk(businessId, userId, itemId, source = null, action = 'quote.asked') {
+async function recordQuoteAsk(businessId, userId, itemId, source = null, action = 'quote.asked', { allowSource = true } = {}) {
   try {
-    if (await require('../services/businessMoney/shared').isBusinessInsider(businessId, userId)) return;
-    await writeAuditLog(businessId, userId, action, itemId ? 'BusinessCatalogItem' : null, itemId || null,
-      { ...(itemId ? { item_id: itemId } : {}), ...(source ? { source } : {}) });
+    const normalizedBusinessId = String(businessId || '').toLowerCase();
+    const normalizedItemId = itemId ? String(itemId).toLowerCase() : '';
+    if (await require('../services/businessMoney/shared').isBusinessInsider(normalizedBusinessId, userId)) return;
+    let effectiveSource = allowSource ? source : null;
+    if (allowSource) {
+      const quotes = require('../services/quotes/quotes');
+      if (!quotes.DISCOVERED_SOURCES.has(effectiveSource)) {
+        const discoveredView = await quotes.firstDiscoveryViewSource(normalizedBusinessId, userId);
+        if (discoveredView) effectiveSource = discoveredView;
+      }
+    }
+    if (action === 'inbox.started' && !effectiveSource) return;
+    const funnel = require('../services/businessInsights/funnel');
+    if (funnel.seenRecently(`inbox_audit|${userId}|${normalizedBusinessId}|${action}|${normalizedItemId}`)) return;
+    await writeAuditLog(normalizedBusinessId, userId, action, itemId ? 'BusinessCatalogItem' : null, itemId || null,
+      { ...(itemId ? { item_id: itemId } : {}), ...(effectiveSource ? { source: effectiveSource } : {}) });
   } catch (err) {
     logger.warn('Quote ask not recorded', { businessId, error: err.message });
   }
@@ -4492,9 +4537,9 @@ async function recordQuoteAsk(businessId, userId, itemId, source = null, action 
  * is one of services/businessInsights/sources.js INQUIRY_SOURCES. Answers { roomId, existing, draft_text }: draft_text is what "Ask for a quote"
  * puts in the message box, unsent, naming the service when there is one.
  */
-router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
+router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (req, res) => {
   try {
-    const { businessId } = req.params;
+    const businessId = String(req.params.businessId || '').toLowerCase();
     const userId = req.user.id;
     const { subject, catalog_item_id: itemId } = req.body || {};
 
@@ -4547,8 +4592,13 @@ router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
     // and where the person opened the conversation from (`source`, allowlisted) becomes their way in if they become a
     // customer (quotes.recordQuoteCustomer).
     const source = insightSources.INQUIRY_SOURCES.includes(req.body?.source) ? req.body.source : null;
-    if (req.body?.intent === 'quote' || item) void recordQuoteAsk(businessId, userId, item ? itemId : null, source);
-    else if (source) void recordQuoteAsk(businessId, userId, null, source, 'inbox.started');
+    // Only record an initial attribution source when opening a new conversation; reopening an existing room
+    // cannot retroactively inject a different attribution source for commission pricing.
+    if (req.body?.intent === 'quote' || item) {
+      void recordQuoteAsk(businessId, userId, item ? itemId : null, source, 'quote.asked', { allowSource: !existing });
+    } else if (!existing) {
+      void recordQuoteAsk(businessId, userId, null, source, 'inbox.started', { allowSource: true });
+    }
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Business inbox start error', { error: err.message });

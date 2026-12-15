@@ -10,7 +10,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -135,26 +135,40 @@ export default function ConfirmFlow({
   const [couponOff, setCouponOff] = useState<mailCoupons.OfferPreview | null>(null);
   const [couponNote, setCouponNote] = useState<string | null>(null);
   const couponDelivery = coupon?.deliveryId ?? null;
+  const needsCouponPreview = Boolean(couponDelivery && signedIn === true && paidEnabled && !eventType.requires_approval);
+  const [couponPreviewPending, setCouponPreviewPending] = useState(false);
   useEffect(() => {
-    if (!couponDelivery || signedIn !== true) return;
+    if (!couponDelivery || signedIn !== true) { setCouponPreviewPending(false); return; }
     // The server takes a coupon only on a business's service paid for when it is booked.
-    if (!paidEnabled) { setCouponNote("Your coupon can't be used on this booking: it isn't paid for here. Use it on the bill, or in store."); return; }
-    if (eventType.requires_approval) { setCouponNote("This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."); return; }
+    if (!paidEnabled) { setCouponPreviewPending(false); setCouponNote("Your coupon can't be used on this booking: it isn't paid for here. Use it on the bill, or in store."); return; }
+    if (eventType.requires_approval) { setCouponPreviewPending(false); setCouponNote("This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."); return; }
     let cancelled = false;
-    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents, event_type_id: eventType.id })
-      .then((answer) => { if (!cancelled) { setCouponOff(answer); setCouponNote(null); } })
-      .catch((err) => { if (!cancelled) { setCouponOff(null); setCouponNote(`Your coupon wasn't taken off: ${decodeError(err).message}`); } });
+    setCouponPreviewPending(true);
+    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug })
+      .then((answer) => { if (!cancelled) { setCouponOff(answer); setCouponNote(null); setCouponPreviewPending(false); } })
+      .catch((err) => { if (!cancelled) { setCouponOff(null); setCouponNote(`Your coupon wasn't taken off: ${decodeError(err).message}`); setCouponPreviewPending(false); } });
     return () => { cancelled = true; };
-  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, eventType.id]);
+  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, slug, eventTypeSlug]);
+  const waitingForCoupon = Boolean(couponDelivery && (signedIn === null || (needsCouponPreview && (couponPreviewPending || (!couponOff && !couponNote)))));
   // The service at its price less the coupon, as the server will book it (a deposit stays a deposit while both
   // parts can still be put on a card).
   const priced = useMemo(() => {
     if (!couponOff) return eventType;
     const net = couponOff.net_cents;
+    // The server says what this booking charges and gives back with the coupon on it: the refund line names what is
+    // paid now and what a late cancel returns, and both change with the price.
+    const told = couponOff.booking;
+    if (told) {
+      return {
+        ...eventType, price_cents: net, pay_now_cents: told.pay_now_cents ?? net, pay_now_text: told.pay_now_text ?? undefined,
+        balance_cents: told.balance_cents ?? 0, balance_text: told.balance_text ?? undefined, refund_text: told.refund_text,
+      };
+    }
+    // A server that doesn't say: worked out here, and the refund line with the price in it reads the price less the coupon.
     const deposit = eventType.deposit_cents ?? 0;
     const now = deposit >= MIN_CARD_CENTS && net - deposit >= MIN_CARD_CENTS ? deposit : net;
-    // What cancelling gives back is said at the price less the coupon, by the server.
-    const refund_text = couponOff.refund_text ?? eventType.refund_text;
+    const list = formatCents(eventType.price_cents, eventType.currency);
+    const refund_text = eventType.refund_text ? eventType.refund_text.split(list).join(formatCents(net, eventType.currency)) : eventType.refund_text;
     return { ...eventType, price_cents: net, pay_now_cents: now, pay_now_text: undefined, balance_cents: net - now, balance_text: undefined, refund_text };
   }, [eventType, couponOff]);
 
@@ -212,26 +226,44 @@ export default function ConfirmFlow({
   const signIn = () =>
     router.push(authPageHref("/login", `${window.location.pathname}${window.location.search}`));
 
+  // Tracks whether THIS booking checkout actually attached/held the coupon (not another tab's checkout),
+  // so backing out releases our hold even after payment -> Edit -> details -> Back, without touching unrelated checkouts.
+  const couponHeldRef = useRef(false);
+  const releasingRef = useRef(false);
+
   // Stripe has the card; the server says whether the booking is paid.
   const confirmPaid = async () => {
     if (!manageToken) return;
     const check = await checkPayment(manageToken);
     if (check.state === "closed") {
+      couponHeldRef.current = false;
       setLetGo(check.message);
       return;
     }
     if (check.state !== "paid") throw new Error(check.message);
+    couponHeldRef.current = false;
     router.push(confirmedPath(manageToken));
   };
 
-  // The coupon goes along, as it came.
-  const couponQuery = coupon
-    ? `?coupon=${encodeURIComponent(coupon.redemptionId)}&offer=${encodeURIComponent(coupon.deliveryId)}`
-    : "";
   const goBackToPicker = async () => {
-    // Leaving the payment: this unfinished checkout lets the coupon go first, or the next time would find it in use.
-    if (step === "payment" && coupon && couponOff) await mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
-    router.push(`${buildBookingEventPath(slug, eventTypeSlug)}${couponQuery}`);
+    if (releasingRef.current) return;
+    // Await release before navigating back so the slot and coupon are free by the time the picker / next confirm loads.
+    if (couponHeldRef.current && coupon?.deliveryId) {
+      releasingRef.current = true;
+      couponHeldRef.current = false;
+      try {
+        await mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
+      } finally {
+        releasingRef.current = false;
+      }
+    }
+    const base = buildBookingEventPath(slug, eventTypeSlug);
+    if (!coupon) {
+      router.push(base);
+      return;
+    }
+    const qs = new URLSearchParams({ coupon: coupon.redemptionId, offer: coupon.deliveryId });
+    router.push(`${base}?${qs.toString()}`);
   };
 
   const answersSummary: SummaryAnswer[] = useMemo(
@@ -256,6 +288,7 @@ export default function ConfirmFlow({
 
   const submit = useCallback(
     async (overrideSlot?: { start: string; end: string }) => {
+      if (waitingForCoupon) return;
       const useSlot = overrideSlot ?? slot;
       setSubmitting(true);
       setErrorMsg(null);
@@ -295,12 +328,14 @@ export default function ConfirmFlow({
         }
 
         if (paidEnabled && res.clientSecret) {
+          couponHeldRef.current = Boolean(couponOff);
           keepPayment(res.manageToken, res.clientSecret);
           setClientSecret(res.clientSecret);
           setStep("payment");
           setSubmitting(false);
           return;
         }
+        couponHeldRef.current = false;
         router.push(confirmedPath(res.manageToken));
       } catch (err) {
         const decoded = decodeError(err);
@@ -340,6 +375,7 @@ export default function ConfirmFlow({
       me?.email,
       router,
       couponOff,
+      waitingForCoupon,
     ],
   );
 
@@ -573,19 +609,20 @@ export default function ConfirmFlow({
             <button
               type="button"
               onClick={handlePrimary}
-              disabled={step === "details" && !isValid}
+              disabled={(step === "details" && !isValid) || (step === "review" && waitingForCoupon)}
               className={clsx(
                 "flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[14px] font-bold transition",
-                step === "details" && !isValid
+                (step === "details" && !isValid) || (step === "review" && waitingForCoupon)
                   ? "cursor-not-allowed bg-app-surface-sunken text-app-text-muted"
                   : clsx(tk.bg, tk.textOn, "shadow-sm hover:opacity-95"),
               )}
             >
               {step === "review" &&
+                !waitingForCoupon &&
                 priceMode(eventType) === "free" && (
                   <Check className="h-4 w-4" aria-hidden />
                 )}
-              {ctaLabel}
+              {step === "review" && waitingForCoupon ? "Checking coupon…" : ctaLabel}
             </button>
           )}
         </div>

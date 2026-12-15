@@ -110,8 +110,9 @@ function suppressionCase(ctx, p) {
         WHERE hr.home_id = h.id AND ${provenResident('hr')}
         AND mp.receive_ads IS DISTINCT FROM false
         AND NOT (${business}::text = ANY(COALESCE(mp.blocked_senders, '{}'::text[])))
-        AND NOT EXISTS (SELECT 1 FROM "UserBlock" ub WHERE (ub.blocker_user_id = hr.user_id AND ub.blocked_user_id = ${business}::uuid)
-          OR (ub.blocker_user_id = ${business}::uuid AND ub.blocked_user_id = hr.user_id))) THEN 'personal_off'
+        AND NOT EXISTS (SELECT 1 FROM "UserBlock" ub
+          WHERE (ub.blocker_user_id = hr.user_id AND ub.blocked_user_id = ${business}::uuid)
+             OR (ub.blocker_user_id = ${business}::uuid AND ub.blocked_user_id = hr.user_id))) THEN 'personal_off'
       ELSE NULL
     END`;
 }

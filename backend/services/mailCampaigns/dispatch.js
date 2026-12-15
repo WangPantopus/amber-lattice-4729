@@ -105,9 +105,12 @@ async function switchedOn() {
 
 // ---- planning ----
 
-function chunkJob(campaignId, afterHomeId) {
-  return [C.QUEUE_CHUNK, { campaignId, afterHomeId: afterHomeId || null, batchSize: C.CHUNK_SIZE },
-    { singletonKey: `deliver:${campaignId}:${afterHomeId || 'start'}` }];
+const MIN_ADAPTIVE_CHUNK = 50;
+
+function chunkJob(campaignId, afterHomeId, batchSize = C.CHUNK_SIZE) {
+  const suffix = batchSize < C.CHUNK_SIZE ? `:b${batchSize}` : '';
+  return [C.QUEUE_CHUNK, { campaignId, afterHomeId: afterHomeId || null, batchSize },
+    { singletonKey: `deliver:${campaignId}:${afterHomeId || 'start'}${suffix}` }];
 }
 
 /** 'scheduled' → 'dispatching' and the first chunk's job. Answers whether a chunk job is now queued. */
@@ -130,7 +133,7 @@ async function planBatches({ deps = queueDeps(), now = new Date() } = {}) {
   const due = await deps.sql(`
     SELECT id, status, dispatch_cursor_home_id FROM "AdCampaign"
     WHERE (status = 'scheduled' AND starts_at <= $1)
-       OR (status = 'dispatching' AND dispatch_completed_at IS NULL AND updated_at < now() - interval '10 minutes')
+       OR (status = 'dispatching' AND dispatch_completed_at IS NULL AND ends_at > now() AND updated_at < now() - interval '10 minutes')
     ORDER BY starts_at LIMIT 100`, [horizon]);
   let planned = 0;
   let resumed = 0;
@@ -138,9 +141,8 @@ async function planBatches({ deps = queueDeps(), now = new Date() } = {}) {
     if (row.status === 'scheduled') {
       if (await planCampaign(row.id, deps)) planned += 1;
     } else {
-      // Its chunk job was lost (a worker died past its retries). The job's key keeps a second one from queueing
-      // while one is still waiting or running.
-      await deps.send(...chunkJob(row.id, row.dispatch_cursor_home_id));
+      // Its chunk job was lost or timed out on a dense chunk: resume with a smaller batch size so it clears the 5s limit.
+      await deps.send(...chunkJob(row.id, row.dispatch_cursor_home_id, Math.min(100, C.CHUNK_SIZE)));
       resumed += 1;
     }
   }
@@ -190,13 +192,24 @@ async function scheduleCampaignDispatch(campaignId, { now = new Date() } = {}) {
 async function loadForDispatch(campaignId, deps) {
   const rows = await deps.sql(`
     SELECT c.id, c.business_user_id, c.status, c.audience_mode, c.audience_segment, c.target_zipcodes,
-      c.target_radius_meters, c.starts_at, c.ends_at, c.creative_payload->>'time_zone' AS time_zone,
+      c.target_radius_meters, c.starts_at, c.ends_at, c.dispatch_completed_at, c.dispatch_cursor_home_id,
+      c.creative_payload->>'time_zone' AS time_zone,
       ST_Y(c.target_location::geometry) AS lat, ST_X(c.target_location::geometry) AS lng,
       COALESCE(bp.categories, '{}'::text[]) AS categories
     FROM "AdCampaign" c
     LEFT JOIN "BusinessProfile" bp ON bp.business_user_id = c.business_user_id
     WHERE c.id = $1`, [campaignId]);
   return rows[0] || null;
+}
+
+async function finalizeExhausted(campaignId, deps) {
+  const rows = await deps.sql(`
+    UPDATE "AdCampaign" SET dispatch_completed_at = COALESCE(dispatch_completed_at, now()),
+      delivered_count = (SELECT count(*) FROM "CampaignDelivery" d WHERE d.campaign_id = $1 AND d.status <> 'suppressed'),
+      metrics_dirty = true, updated_at = now()
+    WHERE id = $1 AND status = 'budget_exhausted' AND dispatch_completed_at IS NULL
+    RETURNING delivered_count`, [campaignId]);
+  return rows[0]?.delivered_count ?? null;
 }
 
 async function finish(campaign, lastHomeId, deps) {
@@ -207,7 +220,11 @@ async function finish(campaign, lastHomeId, deps) {
       metrics_dirty = true, updated_at = now()
     WHERE id = $1 AND status = 'dispatching'
     RETURNING delivered_count`, [campaign.id, lastHomeId || null]);
-  const delivered = rows[0]?.delivered_count ?? null;
+  let delivered = rows[0]?.delivered_count ?? null;
+  if (rows.length === 0) {
+    // If early reads flipped dispatching -> budget_exhausted while this final chunk was mid-flight, still finalize stats.
+    delivered = await finalizeExhausted(campaign.id, deps);
+  }
   logger.info('mailCampaigns.dispatch.completed', { campaignId: campaign.id, delivered });
   return delivered;
 }
@@ -239,9 +256,20 @@ async function deliverChunk(job, { deps = queueDeps(), now = new Date() } = {}) 
   const { campaignId } = job || {};
   const timings = {};
   const campaign = await timed(timings, 'campaign_ms', () => loadForDispatch(campaignId, deps));
+  // If early reads exhausted the budget mid-dispatch, stop delivering more pieces while still finalizing stats.
+  if (campaign?.status === 'budget_exhausted' && !campaign.dispatch_completed_at) {
+    const delivered = await timed(timings, 'finish_ms', () => finalizeExhausted(campaign.id, deps));
+    return { skipped: true, status: campaign.status, delivered, timings };
+  }
   // A campaign that was stopped or already finished leaves the rest of its run undone.
   if (!campaign || campaign.status !== 'dispatching') return { skipped: true, status: campaign?.status || null };
   if (campaign.audience_mode === 'own_customers') return deliverNotes(campaign, deps, now, timings);
+  // Skip stale/forked chunk retries if the dispatch cursor has already advanced past this job's starting cursor.
+  const currentCursor = campaign.dispatch_cursor_home_id || null;
+  const jobCursor = job.afterHomeId || null;
+  if (currentCursor && (!jobCursor || String(currentCursor) > String(jobCursor))) {
+    return { skipped: true, reason: 'cursor_advanced', currentCursor };
+  }
 
   const limit = Math.min(Math.max(parseInt(job.batchSize, 10) || C.CHUNK_SIZE, 1), C.CHUNK_SIZE);
   const startsAt = new Date(campaign.starts_at);
@@ -252,12 +280,12 @@ async function deliverChunk(job, { deps = queueDeps(), now = new Date() } = {}) 
     audience_segment: campaign.audience_segment, business_user_id: campaign.business_user_id,
   };
   // The audience may have shrunk under the 25-home floor since it was paid for: then nothing is delivered, and the
-  // campaign ends with its budget refunded.
+  // campaign ends with its budget refunded in full as a system abort (never charged the untouched-campaign fee).
   // eslint-disable-next-line global-require
   if (!job.afterHomeId && await timed(timings, 'floor_ms', () => require('./reach').belowFloor(target, deps.sql))) {
     logger.warn('mailCampaigns.dispatch.below_floor', { campaignId });
     // eslint-disable-next-line global-require
-    await require('../campaignMoney/settlement').end(campaign, { tooSmall: true });
+    await require('../campaignMoney/settlement').end(campaign, { reason: 'below_floor' });
     return { done: true, page: 0, inserted: 0, suppressed: {}, below_floor: true, timings };
   }
   const where = audienceWhere(target, p);
@@ -267,16 +295,36 @@ async function deliverChunk(job, { deps = queueDeps(), now = new Date() } = {}) 
     cooldown_window_start: new Date(startsAt.getTime() - C.BUSINESS_COOLDOWN_DAYS * DAY_MS).toISOString(),
   }, p);
   const after = p.add(job.afterHomeId || null);
-  const page = await timed(timings, 'page_ms', () => deps.sql(`
-    SELECT h.id, left(h.zipcode, 5) AS zip,
-      ST_Y(h.location::geometry) AS lat, ST_X(h.location::geometry) AS lng,
-      ${reason} AS suppress_reason
-    FROM "Home" h
-    LEFT JOIN "HomeMailPreferences" p ON p.home_id = h.id
-    WHERE ${where}
-      AND (${after}::uuid IS NULL OR h.id > ${after}::uuid)
-    ORDER BY h.id
-    LIMIT ${p.add(limit)}`, p.values));
+  let page;
+  try {
+    // Materialize the bounded candidate page first so suppression subqueries run only on the exact `limit` rows.
+    page = await timed(timings, 'page_ms', () => deps.sql(`
+      WITH candidates AS MATERIALIZED (
+        SELECT h.id, left(h.zipcode, 5) AS zip,
+          ST_Y(h.location::geometry) AS lat, ST_X(h.location::geometry) AS lng
+        FROM "Home" h
+        WHERE ${where}
+          AND (${after}::uuid IS NULL OR h.id > ${after}::uuid)
+        ORDER BY h.id
+        LIMIT ${p.add(limit)}
+      )
+      SELECT h.id, h.zip, h.lat, h.lng,
+        ${reason} AS suppress_reason
+      FROM candidates h
+      LEFT JOIN "HomeMailPreferences" p ON p.home_id = h.id
+      ORDER BY h.id`, p.values));
+  } catch (err) {
+    const isTimeout = err?.code === '57014' || /statement timeout/i.test(String(err?.message || ''));
+    if (isTimeout && limit > MIN_ADAPTIVE_CHUNK) {
+      const smaller = Math.max(MIN_ADAPTIVE_CHUNK, Math.floor(limit / 2));
+      logger.warn('mailCampaigns.dispatch.chunk_shrunk', { campaignId, from: limit, to: smaller });
+      // Keep updated_at fresh so planBatches doesn't treat an actively shrinking chunk as stalled and fork a parallel chain.
+      await deps.sql('UPDATE "AdCampaign" SET updated_at = now() WHERE id = $1 AND status = \'dispatching\'', [campaign.id]);
+      await deps.send(...chunkJob(campaign.id, job.afterHomeId || null, smaller));
+      return { done: false, shrunk_to: smaller, timings };
+    }
+    throw err;
+  }
 
   const suppressed = {};
   const homeIds = [];
@@ -322,11 +370,16 @@ async function deliverChunk(job, { deps = queueDeps(), now = new Date() } = {}) 
 
   const lastHomeId = page.length > 0 ? page[page.length - 1].id : null;
   if (page.length === limit) {
-    await timed(timings, 'checkpoint_ms', () => deps.sql(`
+    // Advance dispatch_cursor_home_id monotonically so a slower duplicate/forked chunk can never rewind it or spawn a parallel chain.
+    const moved = await timed(timings, 'checkpoint_ms', () => deps.sql(`
       UPDATE "AdCampaign" SET dispatch_cursor_home_id = $2, updated_at = now()
-      WHERE id = $1 AND status = 'dispatching'`, [campaign.id, lastHomeId]));
-    await timed(timings, 'enqueue_ms', () => deps.send(...chunkJob(campaign.id, lastHomeId)));
-    logger.info('mailCampaigns.dispatch.chunk', { campaignId, page: page.length, inserted, suppressed, timings });
+      WHERE id = $1 AND status = 'dispatching'
+        AND (dispatch_cursor_home_id IS NULL OR dispatch_cursor_home_id < $2::uuid)
+      RETURNING id`, [campaign.id, lastHomeId]));
+    if (moved.length > 0) {
+      await timed(timings, 'enqueue_ms', () => deps.send(...chunkJob(campaign.id, lastHomeId)));
+    }
+    logger.info('mailCampaigns.dispatch.chunk', { campaignId, page: page.length, inserted, suppressed, timings, advanced: moved.length > 0 });
     return { done: false, page: page.length, inserted, suppressed, lastHomeId, timings };
   }
   const delivered = await timed(timings, 'finish_ms', () => finish(campaign, lastHomeId, deps));

@@ -19,6 +19,9 @@ const PINS_ZOOM = 13;
 const MAX_PINS = 400;
 const PIN_ROUGH_MOST = 60000;
 const READ_MOST = 25000;
+// As the catalog's own sliced reads: look at the clock every 250 rows, and yield once 12 ms have gone by.
+const SLICE_MS = 12;
+const SLICE_CHECK_EVERY = 250;
 const COUNT_MOST = 30000;
 // Bubbles worked out row by row (open now, or a file without counts) only from zoom 10 and for at most this many rows
 // in the view's cells; past that the answer is at once "zoom in".
@@ -116,10 +119,16 @@ function empty(mode, release) {
  *   now?: Date, ex? }} params  `view` from catalog.viewOf; `ex` stands in for the exclusions (measurements)
  * @returns {Promise<object>} the fields §5 adds to the map's answer
  */
-async function listingsForMap({ view, zoom, groups = null, openNow = false, onPantopus = false, verified = false,
-  now = new Date(), ex: given = null }) {
+async function listingsForMap(params) {
   const map = catalog.mapHandle();
   if (!map) return empty('pins', null);
+  // The file stays open until the answer is ready: the reads below yield, and a new file swapped in meanwhile would
+  // otherwise close this one between two of them.
+  return catalog.withReader(map.handle, () => listingsFrom(map, params));
+}
+
+async function listingsFrom(map, { view, zoom, groups = null, openNow = false, onPantopus = false, verified = false,
+  now = new Date(), ex: given = null }) {
   const { handle, release } = map;
   // Listings are never on Pantopus and never verified.
   if (onPantopus || verified) return empty('pins', release);
@@ -129,10 +138,19 @@ async function listingsForMap({ view, zoom, groups = null, openNow = false, onPa
 
   const rough = z >= PINS_ZOOM ? catalog.roughCount(handle, view, PIN_ROUGH_MOST) : Infinity;
   if (z >= PINS_ZOOM && rough <= PIN_ROUGH_MOST) {
-    const { rows, more } = catalog.rowsInView(handle, view, { groups, most: READ_MOST, withHours: openNow });
+    const { rows, more } = await catalog.rowsInViewAsync(handle, view, { groups, most: READ_MOST, withHours: openNow });
     if (!more) {
       const kept = [];
+      // Working out open now for every row read is the slow part of this answer (about 125 ms in one piece on a wide
+      // view), so it gives way to other requests between slices, as the reads do.
+      let sliceStart = performance.now();
+      let seen = 0;
       for (const entry of rows) {
+        seen += 1;
+        if (openNow && seen % SLICE_CHECK_EVERY === 0 && performance.now() - sliceStart >= SLICE_MS) {
+          await new Promise((resolve) => setImmediate(resolve));
+          sliceStart = performance.now();
+        }
         if (exclusions.hides(ex, entry.row.pantopus_id)) continue;
         // Open now is worked out for every row only when it filters; otherwise for the pins sent.
         const open = openNow ? openNowOf(entry.row) : null;
@@ -169,19 +187,19 @@ async function listingsForMap({ view, zoom, groups = null, openNow = false, onPa
   const countable = () => z >= COUNT_ZOOM
     && (rough !== Infinity ? rough : catalog.roughCount(handle, view, COUNT_ROUGH_MOST)) <= COUNT_ROUGH_MOST;
   if (openNow) {
-    // Open now can't come from stored counts: worked out row by row, within the budget.
-    cells = countable() && catalog.countsByRows(handle, view, precision, {
+    // Open now can't come from stored counts: worked out row by row, within the budget, yielding between slices.
+    cells = countable() ? await catalog.countsByRowsAsync(handle, view, precision, {
       groups, most: COUNT_MOST, withHours: true,
       keep: (row) => !exclusions.hides(ex, row.pantopus_id) && openNowOf(row).open_now === true,
-    });
+    }) : null;
   } else {
     // The file's stored counts; a file without them: row by row, within the budget.
     const counted = catalog.countsInView(handle, view, precision, { groups });
     cells = counted
       ? subtractHidden(counted)
-      : countable() && catalog.countsByRows(handle, view, precision, {
+      : (countable() ? await catalog.countsByRowsAsync(handle, view, precision, {
         groups, most: COUNT_MOST, keep: (row) => !exclusions.hides(ex, row.pantopus_id),
-      });
+      }) : null);
   }
   if (!cells) return empty('zoom_in', release);
   cells.sort((a, b) => b.count - a.count);

@@ -14,6 +14,7 @@ const { validTimezone } = require('../../utils/timezone');
 const campaigns = require('./campaigns');
 const reach = require('./reach');
 const dispatch = require('./dispatch');
+const moderation = require('../campaignMoney/moderation');
 const C = require('./constants');
 
 const { CampaignError } = campaigns;
@@ -32,14 +33,14 @@ async function sendNote(business, campaignId, now = new Date()) {
   if (recipients.length === 0) {
     throw new CampaignError(400, 'NOTE_NO_RECIPIENTS', 'No customers or followers to send to yet.');
   }
-  // The same check of its words and pictures as a paid campaign's, before anyone gets it.
-  // eslint-disable-next-line global-require
-  const verdict = await require('../campaignMoney/moderation').checkCreative(saved);
+
+  // Content gate (EG3): free customer notes pass the same words/picture check as funded campaigns before going out.
+  const verdict = await moderation.checkCreative(saved);
   if (verdict.status === 'rejected') {
-    throw new CampaignError(422, 'NOTE_REFUSED', "This note didn't pass our content check. Change its words or its photo and try again.");
+    throw new CampaignError(422, 'CAMPAIGN_CREATIVE_REJECTED', "This note didn't pass our content check. Change its words or its photo and try again.");
   }
   if (verdict.status === 'unchecked') {
-    throw new CampaignError(503, 'NOTE_CHECK_UNAVAILABLE', "We couldn't check this note right now. Please try again in a few minutes.");
+    throw new CampaignError(503, 'MODERATION_UNAVAILABLE', "We couldn't check this note right now. Please try again in a few minutes.");
   }
 
   // A draft whose morning has passed goes out on the next one, and stays valid for as long as it was going to.

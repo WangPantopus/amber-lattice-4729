@@ -85,8 +85,9 @@ const ALLOWLIST_LINE_KEYS = new Set([
   // a separate audit item. Line moved 305 → 306 with the authRedirect
   // import, then 306 → 313 with the personalUsername import, then 313 → 314
   // with the clientIpKey import; the compatibility mapping itself is unchanged.
-  // The search batching repair moves the same unchanged mapping to line 312.
-  'backend/routes/users.js:312',
+  // The search batching repair moves the same unchanged mapping to line 312, and the mail-preferences race repair
+  // (a first sign-in's parallel profile reads) to line 325.
+  'backend/routes/users.js:325',
 ]);
 
 const ALLOWLIST_LINE_PATTERNS = [

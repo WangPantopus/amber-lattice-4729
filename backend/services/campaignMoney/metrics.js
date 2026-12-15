@@ -77,7 +77,7 @@ async function rollupCampaign(campaignId) {
   return fields;
 }
 
-/** The 60-second job: every campaign marked dirty. */
+/** The 60-second job: every campaign marked dirty (funded campaigns and free customer notes alike). */
 async function rollupDirty() {
   const dirty = must(await supabaseAdmin.from('AdCampaign').select('id').eq('metrics_dirty', true)
     .or(shared.OURS).limit(200), 'rollup.dirty') || [];

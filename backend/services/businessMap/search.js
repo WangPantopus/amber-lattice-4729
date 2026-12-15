@@ -15,7 +15,7 @@ const MAX_PAGE_SIZE = 50;
 // the nearest part of the box around the centre is read.
 const ROUGH_MOST = 40000;
 const READ_MOST = 20000;
-// The box around the centre stops growing once its cells hold this many rows, whatever is found in them.
+// The box around the centre stops growing once its cells hold this many rows, whatever a filtered search finds in them.
 const GROW_ROUGH_MOST = 300000;
 
 /** A typed word as the start of a word in a listing's folded name, brand and kind ('plumber' finds 'Plumbing'). */
@@ -48,32 +48,47 @@ function boxAround(center, halfM, within) {
  *   now?: Date, ex? }} params  `ex`: the exclusions, when the caller has them (readsWorker)
  * @returns {Promise<{ listings, listings_total, listings_page, listings_has_more }>}
  */
-async function listingsForSearch({ q = '', view, center, groups = null, page = 1, pageSize = 20, openNow = false,
-  onPantopus = false, verified = false, now = new Date(), ex: given = null }) {
-  const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
+async function listingsForSearch(params) {
+  const { view, page = 1, onPantopus = false, verified = false } = params;
   const pageNo = Math.max(1, Number(page) || 1);
-  const none = { listings: [], listings_total: 0, listings_page: pageNo, listings_has_more: false };
   const map = catalog.mapHandle();
   // The chips (CONTRACT.md §3): a listing is never on Pantopus and never verified.
-  if (!map || !view || onPantopus || verified) return none;
-  const { handle } = map;
+  if (!map || !view || onPantopus || verified) return { listings: [], listings_total: 0, listings_page: pageNo, listings_has_more: false };
+  // The file stays open until the answer is ready: the reads below yield, and a new file swapped in meanwhile would
+  // otherwise close this one between two of them.
+  return catalog.withReader(map.handle, () => listingsFrom(map.handle, params));
+}
+
+async function listingsFrom(handle, { q = '', view, center, groups = null, page = 1, pageSize = 20, openNow = false,
+  now = new Date(), ex: given = null }) {
+  const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
+  const pageNo = Math.max(1, Number(page) || 1);
   const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
   const ex = given || await exclusions.current();
   const want = pageNo * size;
 
   // Read the box whole when its cells are small enough (an index-only count first); otherwise, or when it holds more
-  // than can be read in time, the nearest part of it, growing from the centre until the page is full.
+  // than can be read in time, the nearest part of it, growing from the centre until the page is full. Yield between
+  // slices and cap total scanned rows so dense searches never block the event loop.
   let read = catalog.roughCount(handle, view, ROUGH_MOST) <= ROUGH_MOST
-    ? catalog.listRows(handle, view, { stems, groups, most: READ_MOST, withHours: openNow })
+    ? await catalog.listRowsAsync(handle, view, { stems, groups, most: READ_MOST, withHours: openNow })
     : { rows: [], more: true };
   const complete = !read.more;
   let radius = Infinity;
   if (!complete) {
     let best = null;
+    let totalScanned = 0;
+    const MAX_TOTAL_SCANNED = 30000;
+    const filtered = stems.length > 0 || Boolean(groups && groups.length) || openNow;
     for (let half = 400; half < 200000; half *= 2) {
       const box = boxAround(center, half, view);
-      if (!box || (best && catalog.roughCount(handle, box, GROW_ROUGH_MOST) > GROW_ROUGH_MOST)) break;
-      const next = catalog.listRows(handle, box, { stems, groups, most: READ_MOST, withHours: openNow });
+      if (!box) break;
+      // Only bail out on roughCount or total scan budget once we already have a usable ring (best !== null), and never
+      // let unfiltered cell density abort a selective filtered query on the innermost ring.
+      const roughMost = filtered ? GROW_ROUGH_MOST : ROUGH_MOST;
+      if (best && (totalScanned >= MAX_TOTAL_SCANNED || catalog.roughCount(handle, box, roughMost) > roughMost)) break;
+      const next = await catalog.listRowsAsync(handle, box, { stems, groups, most: READ_MOST, withHours: openNow });
+      totalScanned += next.rows.length;
       if (next.more) break; // denser than can be read in time: keep the last whole read
       best = { read: next, half };
       const inside = next.rows.filter((r) => metres(center.lat, center.lng, r.row.lat, r.row.lng) <= half);

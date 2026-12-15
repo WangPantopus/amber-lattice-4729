@@ -68,6 +68,10 @@ class InviteeConfirmViewModel
         }
 
         private var args: InviteeConfirmArgs? = null
+        private var appliedCouponDeliveryId: String? = null
+
+        /** The review says a coupon comes off this booking ([previewCoupon]); false once the server has refused it. */
+        private var couponOnReview = false
 
         val questions: List<IntakeQuestion> get() = args?.questions.orEmpty()
 
@@ -90,6 +94,7 @@ class InviteeConfirmViewModel
         /** A time was picked. Another one (or this one again, once it was let go) keeps what the person already typed. */
         fun start(newArgs: InviteeConfirmArgs) {
             if (args == newArgs && !_state.value.timeLetGo) return
+            if (!_state.value.paymentTaken) releaseAppliedCoupon()
             val typed = _state.value.values.takeIf { args != null }
             args = newArgs
             _checkout.value = null
@@ -102,6 +107,73 @@ class InviteeConfirmViewModel
                     tz = newArgs.tz.ifBlank { ConfirmUtils.deviceTimezone() },
                 )
             if (addressNeeded && _state.value.values.address.isBlank()) fillInHome()
+            previewCoupon(newArgs)
+        }
+
+        /**
+         * The server won't take this coupon (it expired, was used, or is in someone's checkout): the review says why, and
+         * the booking goes ahead at the full price it shows, as on the web. A call that never got there changes nothing:
+         * the booking itself then says.
+         */
+        private fun couponRefused(error: NetworkError) {
+            val code = error.code ?: return
+            if (code !in COUPON_REFUSALS) return
+            couponOnReview = false
+            offers?.clearBookingCoupon()
+            _state.update { it.copy(couponNote = "Your coupon wasn't taken off: ${error.message}", couponEventType = null) }
+        }
+
+        /**
+         * True when the review showed the price with a coupon that no longer rides along (it is carried for half an hour):
+         * the full price is put back on the review before anything is booked at it.
+         */
+        private fun couponLeft(coupon: MailOffersRepository.HeldBookingCoupon?): Boolean {
+            if (coupon != null || !couponOnReview) return false
+            couponOnReview = false
+            _state.update { it.copy(submitting = false, couponNote = null, couponEventType = null, errorMessage = COUPON_LEFT) }
+            return true
+        }
+
+        /**
+         * A mail coupon riding along (the same one [submit] sends): the review says what it takes off, and shows what the
+         * booking then charges and gives back in place of the service's own amounts, which are for its full price.
+         */
+        private fun previewCoupon(a: InviteeConfirmArgs) {
+            couponOnReview = false
+            val repo = offers ?: return
+            if (!signedIn || a.oneOffToken != null) return
+            val coupon = repo.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) ?: return
+            val price = a.eventType.priceCents?.takeIf { it > 0 && paysNow } ?: return
+            couponOnReview = true
+            _state.update { it.copy(couponNote = COUPON_AT_PAYMENT) }
+            viewModelScope.launch {
+                // A checkout of this same coupon that was just let go (another time picked) is gone first.
+                repo.awaitRelease(coupon.deliveryId)
+                val result = repo.previewBookingCoupon(coupon.deliveryId, price, a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
+                if (args != a) return@launch
+                if (result is NetworkResult.Failure) {
+                    couponRefused(result.error)
+                    return@launch
+                }
+                val preview = (result as? NetworkResult.Success)?.data ?: return@launch
+                val terms = preview.booking
+                _state.update {
+                    it.copy(
+                        couponNote = "${preview.label} takes ${preview.discountText} off: ${preview.netText}",
+                        couponEventType =
+                            terms?.let { told ->
+                                a.eventType.copy(
+                                    priceCents = preview.netCents,
+                                    priceText = preview.netText,
+                                    payNowCents = told.payNowCents,
+                                    payNowText = told.payNowText,
+                                    balanceText = told.balanceText,
+                                    refundText = told.refundText,
+                                )
+                            },
+                    )
+                }
+            }
         }
 
         /** A service done at the customer's starts as their home, theirs to change. */
@@ -193,6 +265,7 @@ class InviteeConfirmViewModel
         /** To what was typed, to put it right. While it isn't paid for, booking it again keeps the time and takes the new details. */
         fun back() {
             _checkout.value = null
+            val wasPayment = _state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken
             _state.update { current ->
                 when (current.step) {
                     ConfirmStep.Review, ConfirmStep.Payment ->
@@ -200,6 +273,7 @@ class InviteeConfirmViewModel
                     else -> current
                 }
             }
+            if (wasPayment) releaseAppliedCoupon()
         }
 
         fun dismissConflict() {
@@ -245,18 +319,28 @@ class InviteeConfirmViewModel
                 val oneOff = a.oneOffToken
                 // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
                 val coupon = offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())?.takeIf { signedIn && oneOff == null }
+                if (couponLeft(coupon)) return@launch
+                if (coupon != null) offers?.awaitRelease(coupon.deliveryId)
+                appliedCouponDeliveryId = coupon?.deliveryId
                 val result =
                     when {
                         oneOff != null && signedIn -> repo.createOneOffBookingSignedIn(oneOff, body)
                         oneOff != null -> repo.publicCreateOneOffBooking(oneOff, body)
                         coupon != null ->
-                            repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body.copy(offerRedemptionId = coupon))
+                            repo.createBookingSignedIn(
+                                a.slug.orEmpty(),
+                                a.eventTypeSlug.orEmpty(),
+                                body.copy(offerRedemptionId = coupon.redemptionId),
+                            )
                         signedIn -> repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
                         else -> repo.publicCreateBooking(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
                     }
                 when (result) {
                     is NetworkResult.Success -> onCreated(result.data, a)
-                    is NetworkResult.Failure -> onCreateFailed(result.error, oneOff != null)
+                    is NetworkResult.Failure -> {
+                        appliedCouponDeliveryId = null
+                        onCreateFailed(result.error, oneOff != null)
+                    }
                 }
             }
         }
@@ -274,6 +358,7 @@ class InviteeConfirmViewModel
             _state.update { it.copy(whereText = data.whereText, confirmationMessage = data.page?.confirmationMessage) }
             if (data.clientSecret != null && !flags.paidSchedulingEnabled) {
                 // The page says what is paid when booking, so this shouldn't come up; the app still takes no money for it.
+                releaseAppliedCoupon()
                 _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
                 return
             }
@@ -292,6 +377,8 @@ class InviteeConfirmViewModel
                 presentCheckout()
                 return
             }
+            appliedCouponDeliveryId = null
+            offers?.clearBookingCoupon()
             _state.update {
                 it.copy(
                     step = ConfirmStep.Confirmed,
@@ -420,6 +507,7 @@ class InviteeConfirmViewModel
 
         /** They took too long and the time was let go: another one is picked. */
         private fun letGo(openBooking: String? = null) {
+            if (openBooking == null) releaseAppliedCoupon() else appliedCouponDeliveryId = null
             _checkout.value = null
             _state.update {
                 it.copy(
@@ -439,6 +527,8 @@ class InviteeConfirmViewModel
 
         private fun paymentConfirmed(pending: Boolean) {
             val eventType = args?.eventType ?: return
+            appliedCouponDeliveryId = null
+            offers?.clearBookingCoupon()
             _state.update {
                 val bookingId = it.createdBookingId.orEmpty()
                 it.copy(
@@ -469,6 +559,19 @@ class InviteeConfirmViewModel
             if (pending) readBusiness()
         }
 
+        private fun releaseAppliedCoupon() {
+            val deliveryId = appliedCouponDeliveryId ?: return
+            appliedCouponDeliveryId = null
+            offers?.releaseDetached(deliveryId)
+        }
+
+        override fun onCleared() {
+            if (_state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken) {
+                releaseAppliedCoupon()
+            }
+            super.onCleared()
+        }
+
         private fun mapValidation(validation: SchedulingError.Validation): Map<String, String> =
             validation.details.mapNotNull { detail ->
                 val field = detail.field ?: return@mapNotNull null
@@ -486,6 +589,11 @@ class InviteeConfirmViewModel
             val LET_GO_STATUSES = setOf("cancelled", "canceled", "declined")
             val PREFILLED_FIELDS = setOf("firstName", "email")
             const val OWN_EMAIL = "To pay when you book, use the email you signed in with."
+            const val COUPON_AT_PAYMENT = "Your coupon comes off when you pay."
+
+            /** The coupon preview's refusals (routes/mailOfferCoupons.js): not clipped, used or held, expired, not for this sale. */
+            val COUPON_REFUSALS = setOf(404, 409, 410, 422)
+            const val COUPON_LEFT = "Your coupon is no longer on this booking, so this is the full price. Open the offer again to use it."
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")

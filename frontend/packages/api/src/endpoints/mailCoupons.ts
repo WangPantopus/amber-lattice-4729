@@ -209,17 +209,29 @@ export interface OfferPreview {
   tax_cents: number;
   total_cents: number;
   total_text: string;
-  /** With `event_type_id`: what cancelling that booking gives back, at the price less the coupon. */
-  refund_text?: string;
+  /**
+   * Sent when the request named a service (`page_slug`, `event_type_slug`) this coupon can book: what that booking
+   * charges now and after and gives back with the coupon on it, in place of the service's own for its full price.
+   */
+  booking?: {
+    pay_now_cents: number | null;
+    pay_now_text: string | null;
+    balance_cents: number | null;
+    balance_text: string | null;
+    refund_text: string | null;
+  };
 }
 
 /**
  * What the home's clipped coupon takes off a sale of `subtotal_cents`, for a checkout that has no quote of its own (a
- * booking: send the service's price, and its id for `refund_text`). Nothing is held. 404 COUPON_NOT_CLIPPED, and the checkout refusals:
+ * booking: send the service's price, and its page and service slugs for `booking`). Nothing is held. 404 COUPON_NOT_CLIPPED, and the checkout refusals:
  * 409 ALREADY_REDEEMED | COUPON_IN_USE | COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE |
  * COUPON_NOT_APPLICABLE | COUPON_COVERS_SALE.
  */
-export const previewOffer = (deliveryId: string, body: { subtotal_cents: number; tax_cents?: number; event_type_id?: string }) =>
+export const previewOffer = (
+  deliveryId: string,
+  body: { subtotal_cents: number; tax_cents?: number; page_slug?: string; event_type_slug?: string },
+) =>
   post<OfferPreview>(`/api/mailbox/v2/offers/${deliveryId}/preview`, body);
 
 // ---- The staff scanner (ads.view, finance.view or inbox.reply) ----
