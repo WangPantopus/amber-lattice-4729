@@ -420,7 +420,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
   return { invoice, email: emailResult };
 }
 
-async function sendPayLinkEmail(invoice) {
+async function sendPayLinkEmail(invoice, { isReminder = false } = {}) {
   try {
     const business = await publicBusiness(invoice.business_user_id);
     const link = payLinkUrl(invoice.pay_link_token);
@@ -431,6 +431,7 @@ async function sendPayLinkEmail(invoice) {
       amountText: shared.money(invoice.total_cents),
       memo: invoice.memo,
       dueText: invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : null,
+      isReminder,
       link,
       stopLink: `${link}?stop_emails=1`,
       oneClickStopLink: `${webBase()}/api/pay-links/${invoice.pay_link_token}/stop-emails`,
@@ -572,6 +573,6 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
-  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, reviewFor, byToken, claim, createPayLink, stopEmails,
+  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
   counterPage, counterOpen, counterQuote, startCounter, businessByUsername, emailHeld,
 };
