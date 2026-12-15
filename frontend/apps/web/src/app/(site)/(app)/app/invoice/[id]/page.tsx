@@ -107,7 +107,9 @@ function InvoiceContent() {
       const problem = apiError(e);
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as api.businessMoney.Quote);
       toast.error(problem.message || 'Payment failed. Please try again.');
-      // A refused Pay (say, the invoice turned out to be paid already) re-reads the invoice.
+      // A refused Pay (say, the invoice turned out to be paid already, or its coupon was used elsewhere) re-reads the
+      // invoice, at its own price: a coupon is picked again.
+      setCoupon(null);
       api.businessMoney.getInvoiceToPay(invoice.id).then((result) => { setInvoice(result.invoice); setQuote(result.pay); }).catch(() => {});
     } finally {
       setPaying(false);
