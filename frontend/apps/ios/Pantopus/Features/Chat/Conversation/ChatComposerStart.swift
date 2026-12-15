@@ -14,18 +14,19 @@ import Foundation
 @MainActor
 enum ChatComposerStart {
     private struct Pending {
-        let userId: String
+        let threads: Set<String>
         let text: String
         let at: Date
     }
 
     private static var pending: Pending?
 
-    /// Words for the next conversation opened with `userId` (a person's id, or a business thread's room id).
-    static func request(_ text: String, for userId: String) {
+    /// Words for the next conversation opened with `userId` (a person's id, or a business thread's room id). A chat
+    /// opened by its link shows the room or, for a direct one, the conversation with who is in it: `otherId` is the second.
+    static func request(_ text: String, for userId: String, or otherId: String? = nil) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !userId.isEmpty else { return }
-        pending = Pending(userId: userId, text: words, at: Date())
+        pending = Pending(threads: Set([userId, otherId].compactMap(\.self)), text: words, at: Date())
     }
 
     /// The words for this person's thread, once; stale ones (a minute old) are dropped.
@@ -34,7 +35,7 @@ enum ChatComposerStart {
             pending = nil
             return nil
         }
-        guard pending.userId == userId else { return nil }
+        guard pending.threads.contains(userId) else { return nil }
         self.pending = nil
         return pending.text
     }
