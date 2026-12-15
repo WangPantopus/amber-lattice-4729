@@ -78,6 +78,9 @@ class FinishPayingViewModel
         private var settleJob: Job? = null
         private var asked = false
 
+        /** The card sheet said it went through: "not complete yet" isn't a no. */
+        private var cardTaken = false
+
         /**
          * The page came up with something still to pay. The card may have gone through just before the app was closed, so
          * the server is asked once; until it says yes nothing here changes.
@@ -136,6 +139,7 @@ class FinishPayingViewModel
         ) {
             when (outcome) {
                 CheckoutOutcome.Paid -> {
+                    cardTaken = true
                     _ui.value = FinishPayingUi(busy = true)
                     settleJob = viewModelScope.launch { settle(manageToken) }
                 }
@@ -157,7 +161,11 @@ class FinishPayingViewModel
                 // No answer, the server couldn't check, or "hasn't gone through yet": it hasn't been heard of yet, and asking
                 // again is safe. A refusal (the time was let go…) says why.
                 is NetworkResult.Failure ->
-                    if (notHeardYet(result.error)) {
+                    if (!cardTaken && !result.error.mayPassLater) {
+                        // The sheet ended with an error and the server says nothing was taken: it can be paid again.
+                        _ui.value = FinishPayingUi()
+                        _changed.value = true
+                    } else if (notHeardYet(result.error)) {
                         _ui.value = FinishPayingUi(unheard = true)
                         _changed.value = true
                     } else {
