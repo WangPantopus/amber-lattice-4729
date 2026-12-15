@@ -18,6 +18,8 @@ enum NavigationDrawerDestination: Hashable {
     /// Personal
     /// "To pay": the invoices and requests the person was sent (the received list).
     case toPay
+    /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses.
+    case ordersAndReceipts
     /// What the person has booked, while online booking is on (founder, 2026-12-08).
     case myBookings
     case myHomes
@@ -78,6 +80,8 @@ enum NavigationDrawerDestination: Hashable {
     case businessPages
     /// The business's inbox: its conversations and the posts that mention it.
     case businessInbox
+    /// Every quote the business sent, by where it stands.
+    case businessQuotes
     /// The business's bookings, while online booking is on (founder, 2026-12-08).
     case businessBookings
     /// The booking page, its services and the team's times, for whoever runs its bookings.
@@ -197,6 +201,8 @@ enum NavigationDrawerDestination: Hashable {
         // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
         // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
         .businessInbox: ["inbox.reply"],
+        // Either reads `GET …/quotes`.
+        .businessQuotes: ["quotes.manage", "finance.view"],
         .businessBookingSetup: ["bookings.manage"],
         .businessInsights: ["insights.view"],
         .businessCustomers: ["insights.view"],

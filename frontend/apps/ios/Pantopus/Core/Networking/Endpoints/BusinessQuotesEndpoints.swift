@@ -43,6 +43,20 @@ public enum BusinessQuotesEndpoints {
 
     // MARK: The business
 
+    /// `GET /api/businesses/:businessId/quotes?status=&cursor=` → `{ quotes, next_cursor }` (`quotes.manage` or
+    /// `finance.view`), newest first — route `backend/routes/quotes.js`.
+    public static func list(businessId: String, status: String?, cursor: String?) -> Endpoint {
+        var query: [String: String] = [:]
+        if let status { query["status"] = status }
+        if let cursor { query["cursor"] = cursor }
+        return Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/quotes",
+            query: query,
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `POST /api/businesses/:businessId/quotes/preview` → `{ quote, payouts_ready }` — route `backend/routes/quotes.js`.
     public static func preview(businessId: String, body: BusinessQuotePreviewRequest) -> Endpoint {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/quotes/preview", body: body)

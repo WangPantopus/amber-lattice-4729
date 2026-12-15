@@ -269,6 +269,23 @@ public struct BusinessQuoteCardResponse: Decodable, Sendable, Hashable {
     public let card: BusinessQuoteCardDTO
 }
 
+/// `GET /api/businesses/:businessId/quotes`: a page of the quotes the business sent.
+public struct BusinessQuotesResponse: Decodable, Sendable {
+    public let quotes: [BusinessQuoteCardDTO]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case quotes
+        case nextCursor = "next_cursor"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        quotes = c.lossyList(BusinessQuoteCardDTO.self, forKey: .quotes)
+        nextCursor = c.lenient(String.self, forKey: .nextCursor)
+    }
+}
+
 /// A refusal that also says what the quote is now: `{ error, code, card }`; one that names Pantopus support says where
 /// that is (`support_url`).
 public struct BusinessQuoteRefusalBody: Decodable, Sendable, Hashable {

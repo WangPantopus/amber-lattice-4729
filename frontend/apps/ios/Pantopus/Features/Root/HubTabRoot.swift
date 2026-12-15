@@ -484,6 +484,8 @@ public enum HubRoute: Hashable {
     case walletActivityList
     /// Invoices businesses sent you (`GET /api/businesses/invoices/received`), from the Wallet's Invoices row.
     case receivedInvoices
+    /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses.
+    case customerHub
 
     // MARK: - B1.6 batch-2 routing seam
 
@@ -539,6 +541,8 @@ public enum HubRoute: Hashable {
     case businessLocations(businessId: String)
     /// Who on the business's team did what.
     case businessActivity(businessId: String)
+    /// Every quote the business sent, by where it stands.
+    case businessQuotes(businessId: String)
     /// C2 — the catalog manager, from the side menu's Catalog row (the owner
     /// screen draws the same view in place).
     case businessCatalog(businessId: String)
@@ -1365,6 +1369,7 @@ public struct HubTabRoot: View {
         switch destination {
         // Personal
         case .toPay: return .receivedInvoices
+        case .ordersAndReceipts: return .customerHub
         case .myBookings: return .scheduling(.customerMyBookings)
         case .myHomes: return .myHomes
         case .myBusinesses: return .myBusinesses
@@ -1429,6 +1434,7 @@ public struct HubTabRoot: View {
         case .invoices: [owner, .businessInvoicesOwner(businessId: businessId)]
         case .legal: [owner, .businessLegal(businessId: businessId)]
         case .money: [owner, .businessMoney(businessId: businessId)]
+        case .quotes: [owner, .businessQuotes(businessId: businessId)]
         case .file: [owner, .businessFile(businessId: businessId)]
         case .mail: [.businessOwnerAt(businessId: businessId, opening: .mailOffers)]
         case .reviews: [.businessOwnerAt(businessId: businessId, opening: .reviews)]
@@ -1453,6 +1459,7 @@ public struct HubTabRoot: View {
         // profile-field editor it used to alias.
         case .businessPages: .businessPages(businessId: businessId)
         case .businessInbox: .businessInbox(businessId: businessId)
+        case .businessQuotes: .businessQuotes(businessId: businessId)
         case .businessBookings: .scheduling(.bookingsInbox(owner: .business(id: businessId)))
         case .businessBookingSetup: .scheduling(.hub(owner: .business(id: businessId)))
         case .businessPostTask: .quickPostGig(category: GigsCategory.all.rawValue)
@@ -4057,6 +4064,12 @@ public struct HubTabRoot: View {
             ReceivedInvoicesView(viewModel: ReceivedInvoicesViewModel { invoiceId in
                 Task { @MainActor in push(.invoiceDetail(invoiceId: invoiceId)) }
             })
+        case .customerHub:
+            CustomerHubView(
+                onOpenLink: { DeepLinkRouter.shared.handle(path: $0) },
+                onOpenBooking: { push(.scheduling(.inviteeManageBooking(token: $0))) },
+                onOpenPackages: { push(.scheduling(.myPackages)) }
+            )
 
         // MARK: - B1.6 batch-2 routing seam
         // Placeholder destinations. Each screen prompt (B2–B5) swaps the one
@@ -4220,6 +4233,8 @@ public struct HubTabRoot: View {
             BusinessLocationsView(businessId: businessId)
         case let .businessActivity(businessId):
             BusinessActivityLogView(businessId: businessId)
+        case let .businessQuotes(businessId):
+            BusinessQuotesListView(businessId: businessId) { push(.chatConversation($0)) }
         case let .businessCatalog(businessId):
             BusinessCatalogView(businessId: businessId) { pop() }
         case let .businessInbox(businessId):

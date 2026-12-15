@@ -1,0 +1,24 @@
+//
+//  CustomerTransactionsEndpoints.swift
+//  Pantopus
+//
+//  Everything the person has with businesses, in one list, and the papers that go with it
+//  (`backend/routes/customerTransactions.js`).
+//
+
+import Foundation
+
+public enum CustomerTransactionsEndpoints {
+    /// `GET /api/me/transactions?filter=&kind=&cursor=` — one page. Route `backend/routes/customerTransactions.js`.
+    public static func list(filter: String, kinds: [String], cursor: String?) -> Endpoint {
+        var query = ["filter": filter]
+        if !kinds.isEmpty { query["kind"] = kinds.joined(separator: ",") }
+        if let cursor { query["cursor"] = cursor }
+        return Endpoint(method: .get, path: "/api/me/transactions", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// A receipt's or a quote's PDF, at the path the server named in the list.
+    public static func paper(path: String) -> Endpoint {
+        Endpoint(method: .get, path: path, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+}

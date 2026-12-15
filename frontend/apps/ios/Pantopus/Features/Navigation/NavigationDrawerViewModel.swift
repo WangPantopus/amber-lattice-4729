@@ -341,6 +341,7 @@ final class NavigationDrawerViewModel {
             // First, above Manage (founder, 2026-12-03): what the person was asked to pay.
             NavigationDrawerSection(id: "to-pay", overline: nil, items: [
                 item(.receiptText, "To pay", .toPay),
+                item(.shoppingBag, "Orders & receipts", .ordersAndReceipts),
                 item(.calendarCheck, "My bookings", .myBookings)
             ]),
             NavigationDrawerSection(id: "manage", overline: "Manage", items: [
