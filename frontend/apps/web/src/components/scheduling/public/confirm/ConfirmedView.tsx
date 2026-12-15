@@ -22,7 +22,8 @@ import {
   UserPlus,
 } from "lucide-react";
 import clsx from "clsx";
-import { getAuthToken, publicBooking } from "@pantopus/api";
+import { getAuthToken, guestCheckout, publicBooking } from "@pantopus/api";
+import GuestReceiptActions from "@/components/money/GuestReceiptActions";
 import type { BookingManageView } from "@pantopus/types";
 import { buildBookingEventPath, buildBookingManagePath, buildBookingPagePath } from "@pantopus/utils";
 import {
@@ -38,8 +39,9 @@ import { getPaymentStatusLabel } from "@/components/payments/PaymentStatusBadge"
 import { authPageHref } from "@/lib/auth-utils";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import BookingSummaryCard from "./BookingSummaryCard";
-import { bankReturnUrl, checkPayment, dropPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, dropPayment, guestBooking, keptPayment, type PaymentCheck } from "./bookingPayment";
 import { renewSignIn } from "./renewSignIn";
+import { dropPurchase } from "@/lib/guestPurchase";
 import CheckoutPanel from "./CheckoutPanel";
 import { formatCents, formatSlotRange, payNowText, reviewCtaLabel } from "./confirmUtils";
 
@@ -215,6 +217,8 @@ export default function ConfirmedView({ token }: { token: string }) {
   const [secret, setSecret] = useState<string | null>(null);
   // Why the payment couldn't be had just now.
   const [payProblem, setPayProblem] = useState<string | null>(null);
+  // Booked and paid without an account, in this tab: their receipt, and what saves it to one (null once it is saved).
+  const [guest, setGuest] = useState<{ receiptToken: string; email: string; claimToken?: string } | null>(null);
   // The card form on this page took a payment, and the booking hasn't been read since.
   const justPaid = useRef(false);
 
@@ -239,9 +243,10 @@ export default function ConfirmedView({ token }: { token: string }) {
         let problem: string | null = null;
         if (found?.state === "unpaid") {
           if (await renewSignIn().catch(() => false)) res = await publicBooking.getBookingByToken(token);
-          if (res.money?.pay_now_text) {
+          const asGuest = guestBooking(token);
+          if (res.money?.pay_now_text || asGuest) {
             try {
-              const pay = await publicBooking.payForBooking(token);
+              const pay = await publicBooking.payForBooking(token, asGuest?.receiptToken);
               payment = pay.clientSecret;
               if (pay.paid) found = null;
             } catch (err) {
@@ -257,8 +262,20 @@ export default function ConfirmedView({ token }: { token: string }) {
         }
         // Paid, closed, or no longer waiting: the payment this tab kept has nothing left to do.
         if (found?.state === "paid" || found?.state === "closed" || res.booking.status !== "pending") dropPayment(token);
+        // Not waiting to be paid any more: that checkout is finished with, so the same time again is a booking of its own.
+        if (res.page?.slug && res.eventType?.slug && (res.booking.status !== "pending" || found?.state === "paid")) {
+          dropPurchase(`book:${res.page.slug}/${res.eventType.slug}`);
+        }
+        // A guest who paid keeps the receipt here, after a reload too: the server says whether it is saved already.
+        const paidAsGuest = guestBooking(token);
+        let receipt: typeof guest = null;
+        if (paidAsGuest && found?.state !== "unpaid" && found?.state !== "unknown" && res.booking.status !== "pending") {
+          receipt = await guestCheckout.openReceipt(paidAsGuest.receiptToken)
+            .then((r) => ({ ...paidAsGuest, claimToken: r.claim_token }), () => null);
+        }
         if (active) {
           justPaid.current = false;
+          setGuest(receipt);
           setCheck(found);
           setSecret(payment);
           setPayProblem(problem);
@@ -505,7 +522,11 @@ export default function ConfirmedView({ token }: { token: string }) {
         </Link>
 
         {/* Create-account nudge, for someone without one */}
-        {getAuthToken() === null && <Link
+        {guest && (
+          <GuestReceiptActions receiptToken={guest.receiptToken} claimToken={guest.claimToken} email={guest.email}
+            saveText="See this booking in My bookings, keep the receipt, and review the business after your visit." />
+        )}
+        {!guest && getAuthToken() === null && <Link
           href={authPageHref("/register", "/app/scheduling/my-bookings")}
           className={clsx(
             "flex items-center gap-3 rounded-xl border px-3.5 py-3",
