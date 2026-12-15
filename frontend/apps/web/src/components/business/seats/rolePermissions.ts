@@ -1,7 +1,7 @@
 /**
  * What each role holds before an owner changes it for one person: the rows of "BusinessRolePermission" (migrations
  * 20261020210000, 20261113061000, 20261207100100 and 20261209100100). Owners hold every permission in code. The web
- * shows these read-only where a seat's role is picked; changing them for one person is on iPhone and Android.
+ * shows these where a seat's role is picked; SeatPermissions changes them for one person, as iPhone and Android do.
  *
  * `inbox.reply` is listed as the server lists it (`getUserAccess`): whoever may post or run the business's tasks.
  */
