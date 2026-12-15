@@ -147,23 +147,26 @@ class MyOrdersViewModel
             job = viewModelScope.launch { read(first = false) }
         }
 
+        /** The next page; or, from the [first], as many as are shown, so coming back to a long list keeps its place. */
         private suspend fun read(first: Boolean) {
-            val tab = _ui.value.tab
-            when (val result = transactions.page(tab.filter, cursor = cursor.takeUnless { first })) {
-                is NetworkResult.Success -> {
-                    cursor = result.data.nextCursor
-                    _ui.update { ui ->
-                        ui.copy(
-                            items = ((if (first) emptyList() else ui.items) + result.data.items).distinctBy { it.key },
-                            loading = false,
-                            refreshing = false,
-                            failed = false,
-                            hasMore = cursor != null,
-                            toDo = result.data.actionNeededCount ?: ui.toDo,
-                        )
+            val before = _ui.value
+            val wanted = if (first) before.items.size else before.items.size + 1
+            var items = if (first) emptyList() else before.items
+            var next = cursor.takeUnless { first }
+            var toDo = before.toDo
+            do {
+                when (val result = transactions.page(before.tab.filter, cursor = next)) {
+                    is NetworkResult.Success -> {
+                        items = (items + result.data.items).distinctBy { it.key }
+                        next = result.data.nextCursor
+                        toDo = result.data.actionNeededCount ?: toDo
                     }
+                    is NetworkResult.Failure -> return _ui.update { it.copy(loading = false, refreshing = false, failed = true) }
                 }
-                is NetworkResult.Failure -> _ui.update { it.copy(loading = false, refreshing = false, failed = true) }
+            } while (next != null && items.size < wanted)
+            cursor = next
+            _ui.update {
+                it.copy(items = items, loading = false, refreshing = false, failed = false, hasMore = next != null, toDo = toDo)
             }
         }
 
