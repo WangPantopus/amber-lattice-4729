@@ -436,7 +436,7 @@ internal fun ReviewAsk(
     }
 }
 
-/** Five stars; a tap opens the review with that many already given. */
+/** Five stars, none given yet; a tap opens the review with that many already given. */
 @Composable
 private fun StarsAsk(
     prompt: String,
@@ -455,7 +455,12 @@ private fun StarsAsk(
                             .testTag("payCheckout.star.$star"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PantopusIconImage(icon = PantopusIcon.Star, contentDescription = null, size = 28.dp, tint = PantopusColors.star)
+                    PantopusIconImage(
+                        icon = PantopusIcon.Star,
+                        contentDescription = null,
+                        size = 28.dp,
+                        tint = PantopusColors.appBorderStrong,
+                    )
                 }
             }
         }
