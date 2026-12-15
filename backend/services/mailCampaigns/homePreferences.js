@@ -118,21 +118,14 @@ async function update(homeId, actorUserId, changes) {
   return { preferences: { ...prefs, blocked_businesses: await blockedBusinesses(prefs.blocked_business_ids) }, removed_unopened: removed };
 }
 
-/** The one tap: stop this business for the Home. Idempotent. Answers how many unopened pieces left. */
+/** The one tap: stop this business for the Home. Idempotent and atomic across concurrent residents. */
 async function blockBusiness(homeId, actorUserId, businessUserId) {
-  const before = view(homeId, await readRow(homeId));
-  if (!before.blocked_business_ids.includes(businessUserId)) {
-    const { error } = await supabaseAdmin.from('HomeMailPreferences').upsert({
-      home_id: homeId,
-      allow_local_offers: before.allow_local_offers,
-      max_offers_per_week: before.max_offers_per_week,
-      preferred_categories: before.preferred_categories,
-      blocked_business_ids: [...before.blocked_business_ids, businessUserId],
-      updated_by: actorUserId,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'home_id' });
-    if (error) throw new Error(error.message);
-  }
+  const { error } = await supabaseAdmin.rpc('block_home_mail_business', {
+    p_home_id: homeId,
+    p_actor_user_id: actorUserId,
+    p_business_user_id: businessUserId,
+  });
+  if (error) throw new Error(error.message);
   return suppressUnopened(homeId, [businessUserId]);
 }
 

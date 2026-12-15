@@ -127,7 +127,7 @@ class LocalOfferViewModel
         savedStateHandle: SavedStateHandle,
         private val offers: MailOffersRepository,
         private val invoices: BusinessInvoicesRepository,
-        private val scheduling: SchedulingFeatureFlags = SchedulingFeatureFlags(),
+        private val schedulingFlags: SchedulingFeatureFlags,
     ) : ViewModel() {
         private val deliveryId: String = savedStateHandle.get<String>(DELIVERY_ID_KEY).orEmpty()
         private val homeId: String? = savedStateHandle.get<String>(HOME_ID_KEY)?.takeIf { it.isNotBlank() }
@@ -365,7 +365,7 @@ class LocalOfferViewModel
         ) {
             val target = offer.creative.orderTarget
             val booking = target?.booking?.takeIf { it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
-            if (booking != null && LaunchFeatures.publicScheduling && scheduling.paidSchedulingEnabled) {
+            if (booking != null && LaunchFeatures.publicScheduling && schedulingFlags.paidSchedulingEnabled) {
                 offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, deliveryId)
                 bookingOpened = true
                 return _events.emit(LocalOfferEvent.OpenBooking(booking.pageSlug, booking.eventTypeSlug))

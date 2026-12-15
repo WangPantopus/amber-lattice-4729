@@ -108,12 +108,27 @@ async function ownCustomerIds(businessUserId) {
   const ids = [...new Set([...(customers.data || []), ...(followers.data || [])].map((r) => r.user_id))]
     .filter((id) => id && id !== businessUserId).slice(0, C.NOTE_MAX_RECIPIENTS);
   if (ids.length === 0) return [];
-  // The person's own opt-outs: ads off, or this business blocked.
-  const { data: prefs, error } = await supabaseAdmin.from('MailPreferences')
-    .select('user_id, receive_ads, blocked_senders').in('user_id', ids);
-  if (error) throw new Error(error.message);
-  const out = new Set((prefs || []).filter((row) => row.receive_ads === false
-    || (row.blocked_senders || []).map(String).includes(String(businessUserId))).map((row) => row.user_id));
+  // Chunk MailPreferences and bidirectional UserBlock lookups so >220 UUIDs never hit HTTP 414 and blocks never hit the 1,000-row PostgREST cap.
+  const out = new Set();
+  const PREFS_CHUNK = 100;
+  for (let i = 0; i < ids.length; i += PREFS_CHUNK) {
+    const chunk = ids.slice(i, i + PREFS_CHUNK);
+    const [prefsRes, bizBlockedRes, userBlockedRes] = await Promise.all([
+      supabaseAdmin.from('MailPreferences').select('user_id, receive_ads, blocked_senders').in('user_id', chunk),
+      supabaseAdmin.from('UserBlock').select('blocked_user_id').eq('blocker_user_id', businessUserId).in('blocked_user_id', chunk),
+      supabaseAdmin.from('UserBlock').select('blocker_user_id').eq('blocked_user_id', businessUserId).in('blocker_user_id', chunk),
+    ]);
+    if (prefsRes.error) throw new Error(prefsRes.error.message);
+    if (bizBlockedRes.error) throw new Error(bizBlockedRes.error.message);
+    if (userBlockedRes.error) throw new Error(userBlockedRes.error.message);
+    for (const row of prefsRes.data || []) {
+      if (row.receive_ads === false || (row.blocked_senders || []).map(String).includes(String(businessUserId))) {
+        out.add(row.user_id);
+      }
+    }
+    for (const b of bizBlockedRes.data || []) out.add(b.blocked_user_id);
+    for (const b of userBlockedRes.data || []) out.add(b.blocker_user_id);
+  }
   return ids.filter((id) => !out.has(id));
 }
 

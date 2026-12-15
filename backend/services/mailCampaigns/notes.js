@@ -14,6 +14,7 @@ const { validTimezone } = require('../../utils/timezone');
 const campaigns = require('./campaigns');
 const reach = require('./reach');
 const dispatch = require('./dispatch');
+const moderation = require('../campaignMoney/moderation');
 const C = require('./constants');
 
 const { CampaignError } = campaigns;
@@ -32,6 +33,15 @@ async function sendNote(business, campaignId, now = new Date()) {
     throw new CampaignError(400, 'NOTE_NO_RECIPIENTS', 'No customers or followers to send to yet.');
   }
 
+  // Content gate (EG3): free customer notes pass the same words/picture check as funded campaigns before going out.
+  const verdict = await moderation.checkCreative(saved);
+  if (verdict.status === 'rejected') {
+    throw new CampaignError(422, 'CAMPAIGN_CREATIVE_REJECTED', "This note didn't pass our content check. Please edit it and try again.");
+  }
+  if (verdict.status === 'unchecked') {
+    throw new CampaignError(503, 'MODERATION_UNAVAILABLE', "We couldn't check this note's picture right now. Please try again in a moment.");
+  }
+
   // A draft whose morning has passed goes out on the next one, and stays valid for as long as it was going to.
   const fields = { status: 'scheduled', updated_at: now.toISOString() };
   if (new Date(saved.starts_at) <= now) {
@@ -42,10 +52,10 @@ async function sendNote(business, campaignId, now = new Date()) {
     fields.ends_at = new Date(startsAt.getTime() + Math.max(length, 24 * 60 * 60 * 1000)).toISOString();
   }
   const { data: locked, error } = await supabaseAdmin.from('AdCampaign').update(fields)
-    .eq('id', campaignId).eq('business_user_id', business.id).eq('status', 'draft')
+    .eq('id', campaignId).eq('business_user_id', business.id).eq('status', 'draft').eq('updated_at', saved.updated_at)
     .select(campaigns.CAMPAIGN_COLUMNS).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!locked) throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note was already sent.');
+  if (!locked) throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note changed while it was being checked. Please send it again.');
 
   // Two notes sent at the same moment could both have passed the check above: the later one goes back to a draft.
   if (await reach.noteSendsInWindow(business.id, now) > C.NOTE_SENDS_PER_WINDOW) {

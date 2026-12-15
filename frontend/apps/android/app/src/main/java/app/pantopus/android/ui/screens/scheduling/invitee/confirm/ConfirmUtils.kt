@@ -154,6 +154,17 @@ object ConfirmUtils {
     ): PublicEventTypeView {
         if (coupon == null) return eventType
         val net = coupon.netCents
+        // The server says what this booking charges and gives back with the coupon on it.
+        coupon.booking?.let { told ->
+            return eventType.copy(
+                priceCents = net,
+                priceText = coupon.netText.ifBlank { formatCents(net, eventType.currency) },
+                payNowCents = told.payNowCents,
+                payNowText = told.payNowText,
+                balanceText = told.balanceText,
+                refundText = told.refundText,
+            )
+        }
         val deposit = eventType.depositCents ?: 0
         val staysDeposit = deposit >= MIN_CARD_CENTS && net - deposit >= MIN_CARD_CENTS
         val netText = coupon.netText.ifBlank { formatCents(net, eventType.currency) }
@@ -163,8 +174,8 @@ object ConfirmUtils {
             payNowCents = if (staysDeposit) deposit else net,
             payNowText = if (staysDeposit) formatCents(deposit, eventType.currency) else netText,
             balanceText = if (staysDeposit) formatCents(net - deposit, eventType.currency) else null,
-            // What cancelling gives back is said at the price less the coupon, by the server.
-            refundText = coupon.refundText ?: eventType.refundText,
+            // Not said by the server: the service's own line is for its full price.
+            refundText = null,
         )
     }
 

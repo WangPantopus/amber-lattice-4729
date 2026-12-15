@@ -11,7 +11,6 @@ import app.pantopus.android.data.gigs.GigDraftQueue
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailEnclosureFiles
 import app.pantopus.android.data.mailbox.MailboxRepository
-import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.plans.PlansRepository
@@ -61,7 +60,6 @@ class AccountDeviceData
         private val momentsPosting: MomentsPosting,
         private val momentSignals: MomentSignalStore,
         private val postcards: PostcardWidgetStore,
-        private val mailOffers: MailOffersRepository,
     ) {
         /** Never throws: a part that fails is logged and the rest is still cleared. */
         @OptIn(ExperimentalCoilApi::class)
@@ -76,8 +74,6 @@ class AccountDeviceData
             // The next person must not see the last account's rings, nor send its photos and videos as theirs.
             moments.clearAccount()
             MailboxRepository.forgetAccount()
-            // Nor may a mail coupon on its way into a booking go along with the next person's.
-            mailOffers.clearBookingCoupon()
             HolidayCardsRepository.forgetAccount()
             // The city's Today read before an address (TABCARD §4); the area itself stays under the account's own id.
             TodayAreaStore.forgetAnswers()

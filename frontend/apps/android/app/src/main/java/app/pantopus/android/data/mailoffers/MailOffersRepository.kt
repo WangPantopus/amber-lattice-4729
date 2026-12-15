@@ -34,8 +34,12 @@ import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.MailOffersApi
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.auth.DeviceIdentity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -45,6 +49,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -59,6 +64,8 @@ class MailOffersRepository
     @Inject
     constructor(
         private val api: MailOffersApi,
+        private val deviceIdentity: DeviceIdentity,
+        private val auth: AuthRepository,
     ) {
         private val _shelfChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -77,7 +84,8 @@ class MailOffersRepository
         suspend fun offer(deliveryId: String): NetworkResult<LocalOfferDto> = safeApiCall { api.offer(deliveryId).offer }
 
         suspend fun startRead(deliveryId: String): NetworkResult<OfferReadStartDto> =
-            safeApiCall { api.startRead(deliveryId, OfferReadStartRequest()) }.also { noteShelfChanged() }
+            safeApiCall { api.startRead(deliveryId, OfferReadStartRequest(deviceId = deviceIdentity.deviceId())) }
+                .also { noteShelfChanged() }
 
         suspend fun heartbeatRead(
             deliveryId: String,
@@ -106,6 +114,7 @@ class MailOffersRepository
         }
 
         private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val pendingReleases = ConcurrentHashMap<String, Job>()
 
         suspend fun clip(
             deliveryId: String,
@@ -117,12 +126,28 @@ class MailOffersRepository
 
         suspend fun release(deliveryId: String): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId) }
 
-        /** What the home's clipped coupon takes off a booking of [eventTypeId] at [subtotalCents]; nothing is held by asking. */
-        suspend fun preview(
-            deliveryId: String,
-            subtotalCents: Int,
-            eventTypeId: String?,
-        ): NetworkResult<OfferPreviewDto> = safeApiCall { api.preview(deliveryId, OfferPreviewRequest(subtotalCents, eventTypeId)) }
+        /** Releases a held coupon on its own scope so backing out or leaving checkout frees it even after a ViewModel clears. */
+        fun releaseDetached(deliveryId: String) {
+            val previous = pendingReleases[deliveryId]
+            var job: Job? = null
+            val created =
+                detached.launch(start = CoroutineStart.LAZY) {
+                    previous?.join()
+                    try {
+                        release(deliveryId)
+                    } finally {
+                        job?.let { pendingReleases.remove(deliveryId, it) }
+                    }
+                }
+            job = created
+            pendingReleases[deliveryId] = created
+            created.start()
+        }
+
+        /** Waits for any in-flight detached release of [deliveryId] before creating a new checkout with the same coupon. */
+        suspend fun awaitRelease(deliveryId: String) {
+            pendingReleases[deliveryId]?.join()
+        }
 
         suspend fun dismiss(
             deliveryId: String,
@@ -203,33 +228,51 @@ class MailOffersRepository
 
         private var bookingCoupon: BookingCoupon? = null
 
+        private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+
         /** "Order with N% off" is opening [pageSlug]/[eventTypeSlug] in the booking flow with [deliveryId]'s coupon. */
         fun holdBookingCoupon(
             pageSlug: String,
             eventTypeSlug: String,
             deliveryId: String,
         ) {
-            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, deliveryId)
+            val userId = account() ?: return
+            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, deliveryId, userId)
         }
 
-        /** The offer whose coupon was just brought here for a booking of that service ([preview] prices it); else null. */
+        /**
+         * The offer whose coupon this account just brought here for a booking of that service ([previewBookingCoupon]
+         * prices it); else null.
+         */
         fun bookingCouponFor(
             pageSlug: String,
             eventTypeSlug: String,
-        ): String? =
-            bookingCoupon
-                ?.takeIf { it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
+        ): String? {
+            val userId = account() ?: return null
+            return bookingCoupon
+                ?.takeIf { it.userId == userId && it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
                 ?.deliveryId
+        }
 
         /** The coupon was used, can't be used, or its booking flow closed: no later booking takes it along. */
         fun clearBookingCoupon() {
             bookingCoupon = null
         }
 
+        /** What the coupon takes off that service's price, and what booking it then charges and gives back. */
+        suspend fun previewBookingCoupon(
+            deliveryId: String,
+            priceCents: Int,
+            pageSlug: String,
+            eventTypeSlug: String,
+        ): NetworkResult<OfferPreviewDto> =
+            safeApiCall { api.preview(deliveryId, OfferPreviewRequest(priceCents, pageSlug, eventTypeSlug)) }
+
         private data class BookingCoupon(
             val pageSlug: String,
             val eventTypeSlug: String,
             val deliveryId: String,
+            val userId: String,
         )
 
         suspend fun sendNote(

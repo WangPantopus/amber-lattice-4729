@@ -51,9 +51,25 @@ async function release(tx, reason) {
     await shared.rpc('release_campaign_read_slot', { p_delivery_id: tx.delivery_id, p_reason: reason });
     return true;
   } catch (err) {
-    // Nothing reserved (or the budget already went back to the card): there is no slot to return, only a reward to
-    // turn down.
-    if (['RPC_READ_NOT_RESERVED', 'RPC_CAMPAIGN_SETTLED', 'RPC_DELIVERY_NOT_FOUND'].includes(err.code)) {
+    // Nothing reserved (or the budget already went back to the card, or the read was already settled as ad revenue):
+    // there is no slot to return, only a reward to turn down so the campaign never deadlocks on a rejected reward.
+    if (['RPC_READ_NOT_RESERVED', 'RPC_CAMPAIGN_SETTLED', 'RPC_DELIVERY_NOT_FOUND', 'RPC_READ_ALREADY_SETTLED'].includes(err.code)) {
+      if (err.code === 'RPC_READ_ALREADY_SETTLED') {
+        // Guard against a crash between wallet_credit and updating EarnTransaction: if the wallet was already credited,
+        // reconcile EarnTransaction as 'paid' instead of wrongly flipping it to 'rejected'.
+        const { data: existingWalletTx, error: walletLookupErr } = await supabaseAdmin.from('WalletTransaction')
+          .select('id').eq('idempotency_key', `earn_read:${tx.id}`).maybeSingle();
+        if (walletLookupErr) {
+          logger.warn('campaignMoney.earn_release_wallet_lookup_failed', { earnTransactionId: tx.id, error: walletLookupErr.message });
+          return false;
+        }
+        if (existingWalletTx?.id) {
+          must(await supabaseAdmin.from('EarnTransaction')
+            .update({ status: 'paid', wallet_tx_id: existingWalletTx.id, reviewed_at: new Date().toISOString() })
+            .eq('id', tx.id).in('status', PENDING), 'earn.paid_reconcile');
+          return true;
+        }
+      }
       must(await supabaseAdmin.from('EarnTransaction')
         .update({ status: 'rejected', review_reason: reason, reviewed_at: new Date().toISOString() })
         .eq('id', tx.id).in('status', PENDING), 'earn.reject');
@@ -126,9 +142,24 @@ async function settleRows(rows) {
 
 /** Every pending reward of one campaign; `pending` is how many are still not settled afterwards. */
 async function settleCampaignRewards(campaignId) {
-  const rows = must(await supabaseAdmin.from('EarnTransaction').select(TX_COLUMNS)
-    .eq('campaign_id', campaignId).in('status', PENDING).order('clearing_ends_at', { ascending: true }).limit(1000), 'earn.campaign_rows') || [];
-  return settleRows(rows);
+  const out = { paid: 0, rejected: 0, pending: 0 };
+  const PAGE = 1000;
+  let afterId = null;
+  for (;;) {
+    let query = supabaseAdmin.from('EarnTransaction').select(TX_COLUMNS)
+      .eq('campaign_id', campaignId).in('status', PENDING)
+      .order('id', { ascending: true }).limit(PAGE);
+    if (afterId) query = query.gt('id', afterId);
+    const rows = must(await query, 'earn.campaign_rows') || [];
+    if (rows.length === 0) break;
+    const res = await settleRows(rows);
+    out.paid += res.paid;
+    out.rejected += res.rejected;
+    out.pending += res.pending;
+    if (rows.length < PAGE) break;
+    afterId = rows[rows.length - 1].id;
+  }
+  return out;
 }
 
 /** The hourly job: every reward whose 48 hours have passed. */
@@ -183,11 +214,27 @@ async function suspend(userId, score, flags) {
  */
 async function reviewRisk() {
   const out = { people: 0, held: 0, suspended: 0, released: 0 };
-  const rows = must(await supabaseAdmin.from('EarnTransaction').select(TX_COLUMNS)
-    .not('campaign_id', 'is', null).in('status', PENDING).order('created_at', { ascending: true }).limit(2000), 'earn.review_rows') || [];
+  const PAGE = 1000;
+  const MAX_ROWS = 25000;
+  const rows = [];
+  let afterId = null;
+  while (rows.length < MAX_ROWS) {
+    let query = supabaseAdmin.from('EarnTransaction').select(TX_COLUMNS)
+      .not('campaign_id', 'is', null).in('status', PENDING)
+      .order('id', { ascending: true }).limit(PAGE);
+    if (afterId) query = query.gt('id', afterId);
+    const page = must(await query, 'earn.review_rows') || [];
+    rows.push(...page);
+    if (page.length < PAGE) break;
+    afterId = page[page.length - 1].id;
+  }
   if (rows.length === 0) return out;
   const byUser = new Map();
-  for (const row of rows) byUser.set(row.user_id, [...(byUser.get(row.user_id) || []), row]);
+  for (const row of rows) {
+    const list = byUser.get(row.user_id);
+    if (list) list.push(row);
+    else byUser.set(row.user_id, [row]);
+  }
   const deliveryIds = rows.map((row) => row.delivery_id).filter(Boolean);
   const interacted = new Set();
   for (let i = 0; i < deliveryIds.length; i += 200) {
@@ -236,13 +283,37 @@ async function sumEarnCents(userId, sinceIso) {
   return total;
 }
 
+const taxInfoCache = new Map();
+const TAX_INFO_CACHE_MAX = 2000;
+const TAX_INFO_TRUE_TTL_MS = 5 * 60 * 1000;
+const TAX_INFO_FALSE_TTL_MS = 60 * 1000;
+const EARN_PAID_YEAR_TTL_MS = 5 * 60 * 1000;
+let earnPaidYearCache = { year: 0, value: false, until: 0 };
+
+/** True when any earn_ad_income payout has occurred in `year` (cached 5m so pausing Earn never bypasses 1099 holds). */
+async function anyEarnPaidThisYear(year) {
+  const now = Date.now();
+  if (earnPaidYearCache.year === year && earnPaidYearCache.until > now) return earnPaidYearCache.value;
+  const { data, error } = await supabaseAdmin.from('WalletTransaction').select('id')
+    .eq('type', 'earn_ad_income').gte('created_at', new Date(Date.UTC(year, 0, 1)).toISOString()).limit(1);
+  if (error) throw new Error(error.message);
+  const value = Array.isArray(data) && data.length > 0;
+  earnPaidYearCache = { year, value, until: now + EARN_PAID_YEAR_TTL_MS };
+  return value;
+}
+
 /** Whether the person's Stripe payout account has a tax ID on file. Null when it can't be told right now. */
-async function taxInfoOnFile(userId) {
+async function taxInfoOnFile(userId, { fresh = false } = {}) {
+  const hit = taxInfoCache.get(userId);
+  if (hit && hit.until > Date.now() && (hit.value === true || !fresh)) return hit.value;
   const { data: account } = await supabaseAdmin.from('StripeAccount').select('stripe_account_id').eq('user_id', userId).maybeSingle();
   if (!account?.stripe_account_id) return false;
   try {
     const stripeAccount = await shared.stripe().accounts.retrieve(account.stripe_account_id);
-    return Boolean(stripeAccount.individual?.id_number_provided || stripeAccount.company?.tax_id_provided);
+    const hasTax = Boolean(stripeAccount.individual?.id_number_provided || stripeAccount.company?.tax_id_provided);
+    if (taxInfoCache.size >= TAX_INFO_CACHE_MAX) taxInfoCache.delete(taxInfoCache.keys().next().value);
+    taxInfoCache.set(userId, { value: hasTax, until: Date.now() + (hasTax ? TAX_INFO_TRUE_TTL_MS : TAX_INFO_FALSE_TTL_MS) });
+    return hasTax;
   } catch (err) {
     logger.warn('campaignMoney.tax_info_unreadable', { error: err.message });
     return null;
@@ -250,11 +321,11 @@ async function taxInfoOnFile(userId) {
 }
 
 /** This calendar year's rewards against the $600 line. */
-async function taxStatus(userId) {
+async function taxStatus(userId, { fresh = false } = {}) {
   const year = new Date().getUTCFullYear();
   const ytd = await sumEarnCents(userId, new Date(Date.UTC(year, 0, 1)).toISOString());
   const reached = ytd >= TAX_THRESHOLD_CENTS;
-  const onFile = reached ? await taxInfoOnFile(userId) : null;
+  const onFile = reached ? await taxInfoOnFile(userId, { fresh }) : null;
   return {
     year,
     ytd_cents: ytd,
@@ -273,9 +344,9 @@ async function taxStatus(userId) {
 async function withdrawalHold(userId) {
   let status;
   try {
-    // eslint-disable-next-line global-require
-    if (!(await require('../featureFlagService').getFlag(shared.EARN_FLAG))) return null;
-    status = await taxStatus(userId);
+    const year = new Date().getUTCFullYear();
+    if (!(await earnGate.earnAnywhere()) && !(await anyEarnPaidThisYear(year))) return null;
+    status = await taxStatus(userId, { fresh: true });
   } catch (err) {
     // This year's rewards couldn't be added up. That must not stop everyone's withdrawals: the wallet's own rules
     // still apply, and the next withdrawal is checked again.

@@ -107,7 +107,7 @@ interface MailOffersApi {
         @Path("deliveryId") deliveryId: String,
     ): OfferReleaseDto
 
-    /** `POST …/preview`: what the home's clipped coupon takes off a sale; nothing is held. */
+    /** `POST …/preview`: what the coupon takes off a sale, and off a service's booking; nothing is held. */
     @POST("api/mailbox/v2/offers/{deliveryId}/preview")
     suspend fun preview(
         @Path("deliveryId") deliveryId: String,

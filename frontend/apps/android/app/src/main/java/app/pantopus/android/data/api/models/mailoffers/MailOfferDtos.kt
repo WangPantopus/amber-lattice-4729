@@ -201,6 +201,7 @@ data class LocalOfferResponse(
 @JsonClass(generateAdapter = true)
 data class OfferReadStartRequest(
     val platform: String = "android",
+    @Json(name = "device_id") val deviceId: String? = null,
 )
 
 /** `POST …/read/start`: the timed read's session. The nonce stays in memory only. */
@@ -267,29 +268,37 @@ data class OfferQrDto(
 )
 
 @JsonClass(generateAdapter = true)
-data class OfferPreviewRequest(
-    @Json(name = "subtotal_cents") val subtotalCents: Int,
-    /** The service being booked with it: the answer then has its [OfferPreviewDto.refundText]. */
-    @Json(name = "event_type_id") val eventTypeId: String? = null,
+data class OfferReleaseDto(
+    val released: Boolean = false,
 )
 
-/** `POST …/preview`: the coupon on a sale of that subtotal, as the checkout will take it off. */
+/** `POST …/preview`: the sale the coupon would come off; for a service's booking, that service too. */
+@JsonClass(generateAdapter = true)
+data class OfferPreviewRequest(
+    @Json(name = "subtotal_cents") val subtotalCents: Int,
+    @Json(name = "page_slug") val pageSlug: String? = null,
+    @Json(name = "event_type_slug") val eventTypeSlug: String? = null,
+)
+
+/** What the coupon takes off: "25% OFF", "$25.00", and what is left. Nothing is held. */
 @JsonClass(generateAdapter = true)
 data class OfferPreviewDto(
     /** Sent as `offer_redemption_id` with the booking. */
     @Json(name = "offer_redemption_id") val offerRedemptionId: String,
-    /** "25% OFF" */
     val label: String = "",
     @Json(name = "discount_text") val discountText: String = "",
     @Json(name = "net_cents") val netCents: Int,
     @Json(name = "net_text") val netText: String = "",
-    /** What cancelling the booking gives back, at the price less the coupon. */
-    @Json(name = "refund_text") val refundText: String? = null,
+    /** For a service's booking the coupon goes on: what that booking charges and gives back with it. */
+    val booking: OfferPreviewBookingDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
-data class OfferReleaseDto(
-    val released: Boolean = false,
+data class OfferPreviewBookingDto(
+    @Json(name = "pay_now_cents") val payNowCents: Int? = null,
+    @Json(name = "pay_now_text") val payNowText: String? = null,
+    @Json(name = "balance_text") val balanceText: String? = null,
+    @Json(name = "refund_text") val refundText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

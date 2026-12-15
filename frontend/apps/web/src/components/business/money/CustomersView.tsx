@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, FileText, Lock, MessageCircle, Package, Receipt, Repeat, Search, Send, X } from 'lucide-react';
 import { businessMoney } from '@pantopus/api';
@@ -330,11 +330,30 @@ function TeamNotes({ businessId, customer, canEdit, onSaved, onGone }: {
   const [error, setError] = useState('');
   const [noteError, setNoteError] = useState('');
   const [saveError, setSaveError] = useState('');
-  // A fresher answer for this person (their history arrived) replaces what hasn't been edited.
-  useEffect(() => { setTags(savedTags); }, [savedTags]);
-  useEffect(() => { setNote(savedNote); }, [savedNote]);
-
   const dirty = note.trim() !== savedNote.trim() || tags.join('\u0000') !== savedTags.join('\u0000');
+  const localRef = useRef({ tags, note });
+  localRef.current = { tags, note };
+  const prevSavedRef = useRef({ userId: customer.user_id, tagsKey: savedKey, note: savedNote });
+  // Compare current local state against the PREVIOUSLY synced server snapshot (not the newly arrived props) so
+  // untouched forms always accept fresher server data from history/refetches, while in-progress edits are preserved.
+  useEffect(() => {
+    const prev = prevSavedRef.current;
+    const switched = prev.userId !== customer.user_id;
+    const wasDirty =
+      localRef.current.note.trim() !== prev.note.trim() ||
+      localRef.current.tags.join('\u0000') !== prev.tagsKey;
+    prevSavedRef.current = { userId: customer.user_id, tagsKey: savedKey, note: savedNote };
+    if (switched || !wasDirty) {
+      setTags(savedTags);
+      setNote(savedNote);
+      if (switched) {
+        setDraft('');
+        setError('');
+        setNoteError('');
+        setSaveError('');
+      }
+    }
+  }, [customer.user_id, savedKey, savedTags, savedNote]);
   const full = tags.length >= businessMoney.CUSTOMER_TAG_LIMIT;
   const presets = businessMoney.CUSTOMER_TAG_PRESETS.filter((p) => !tags.some((t) => t.toLowerCase() === p.toLowerCase()));
 
@@ -355,7 +374,12 @@ function TeamNotes({ businessId, customer, canEdit, onSaved, onGone }: {
     try {
       const trimmed = note.trim();
       const meta = await businessMoney.updateCustomerMeta(businessId, customer.user_id, { tags, private_note: trimmed ? trimmed : null });
-      onSaved({ tags: meta.tags ?? tags, private_note: meta.private_note ?? (trimmed || null), note_updated_at: meta.note_updated_at ?? null });
+      const nextTags = meta.tags ?? tags;
+      const nextNote = meta.private_note ?? (trimmed || null);
+      setTags(nextTags);
+      setNote(nextNote || '');
+      prevSavedRef.current = { userId: customer.user_id, tagsKey: nextTags.join('\u0000'), note: nextNote || '' };
+      onSaved({ tags: nextTags, private_note: nextNote, note_updated_at: meta.note_updated_at ?? null });
       toast.success('Saved for your team');
     } catch (e) {
       const err = apiError(e);

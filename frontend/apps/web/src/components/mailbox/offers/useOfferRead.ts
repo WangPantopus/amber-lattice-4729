@@ -1,10 +1,27 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { mailCoupons } from '@pantopus/api';
+import { fetchAuthHeaders, getApiBaseUrl, mailCoupons } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 
 const TICK_MS = 250;
+const DEVICE_ID_KEY = 'pantopus.offerReadDeviceId';
+
+/** A stable, non-PII random identifier for this browser profile, used by server-side Earn read anti-fraud checks. */
+function webReadDeviceId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const existing = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (existing) return existing;
+    const next = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    window.localStorage.setItem(DEVICE_ID_KEY, next);
+    return next;
+  } catch {
+    return null;
+  }
+}
 
 export interface OfferReadState {
   /** The offer as the read's start answered it; null until then. */
@@ -50,11 +67,23 @@ export default function useOfferRead(deliveryId: string, onOffer?: (offer: mailC
     let closed = false;
     let timer: ReturnType<typeof setInterval> | null = null;
 
-    const close = () => {
+    const close = (unloading = false) => {
       if (closed || !session) return;
       closed = true;
       if (timer) clearInterval(timer);
       const body = { session_id: session.session_id, session_nonce: session.session_nonce, active_time_ms: Math.round(active) };
+      if (unloading && typeof fetch === 'function') {
+        // Use keepalive: true on pagehide so closing the tab or navigating away does not abort the verified read close.
+        const url = `${getApiBaseUrl()}/api/mailbox/v2/offers/${encodeURIComponent(deliveryId)}/read/close`;
+        void fetch(url, {
+          method: 'POST',
+          keepalive: true,
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...fetchAuthHeaders('POST') },
+          body: JSON.stringify(body),
+        }).catch(() => { /* best effort on unload */ });
+        return;
+      }
       mailCoupons.closeOfferRead(deliveryId, body)
         .then((result) => { if (!cancelled) setState((s) => ({ ...s, result })); })
         .catch(() => { /* the read simply didn't count */ });
@@ -89,7 +118,7 @@ export default function useOfferRead(deliveryId: string, onOffer?: (offer: mailC
 
     // Started a tick late so a development double-mount doesn't open two reads.
     const begin = setTimeout(() => {
-      mailCoupons.startOfferRead(deliveryId, { platform: 'web' })
+      mailCoupons.startOfferRead(deliveryId, { platform: 'web', device_id: webReadDeviceId() })
         .then((start) => {
           if (cancelled) {
             // Left before it opened: close the read we just opened.
@@ -124,14 +153,15 @@ export default function useOfferRead(deliveryId: string, onOffer?: (offer: mailC
     }, 0);
 
     const onHide = () => { if (document.visibilityState === 'hidden') last = performance.now(); };
+    const onPageHide = () => close(true);
     document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', close);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       cancelled = true;
       clearTimeout(begin);
       document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', close);
-      close();
+      window.removeEventListener('pagehide', onPageHide);
+      close(false);
       if (timer) clearInterval(timer);
     };
   }, [deliveryId]);

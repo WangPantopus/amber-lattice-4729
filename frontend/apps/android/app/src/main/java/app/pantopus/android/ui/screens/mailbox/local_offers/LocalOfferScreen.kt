@@ -242,11 +242,12 @@ private fun OfferBody(
                 }
             }
         }
-        if (live && !creative.ctaUrl.isNullOrBlank() && !creative.ctaLabel.isNullOrBlank()) {
+        val ctaUri = if (live && !creative.ctaLabel.isNullOrBlank()) ExternalLinks.webUri(creative.ctaUrl) else null
+        if (ctaUri != null && !creative.ctaLabel.isNullOrBlank()) {
             val context = LocalContext.current
             GhostButton(
                 title = creative.ctaLabel,
-                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(creative.ctaUrl))) } },
+                onClick = { ExternalLinks.open(context, creative.ctaUrl) },
                 modifier = Modifier.fillMaxWidth().testTag("localOffer.cta"),
             )
         }
