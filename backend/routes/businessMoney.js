@@ -488,7 +488,7 @@ async function businessRows(invoices) {
     delete out.after_paid_at;
     delete out.guest_token_hash;
     // Someone paying right now without an account is the business's to see only once they have paid.
-    if (inv.status !== 'paid' && inv.status !== 'void') { delete out.guest_email; delete out.guest_name; }
+    if (!inv.paid_at) { delete out.guest_email; delete out.guest_name; }
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
     else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' };
     else out.recipient = out.guest_email ? { id: null, name: guestShortName(inv.guest_name), guest: true } : null;
