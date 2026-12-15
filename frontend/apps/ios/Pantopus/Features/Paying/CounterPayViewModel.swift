@@ -157,7 +157,7 @@ extension CounterPayViewModel {
         await readCounter()
     }
 
-    /// The sheet closed. A payment whose end was shown isn't asked about again; any other still is.
+    /// The payer closed the sheet. A payment whose end they saw isn't asked about again; any other still is.
     func closed() {
         guard case let .paid(paid) = phase, paid.confirmed else { return }
         attempt = nil
