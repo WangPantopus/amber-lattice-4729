@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.business_profile
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,8 +32,10 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.components.GhostButton
+import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -138,13 +142,20 @@ internal fun BusinessAllReviewsSheet(
             items(ui.reviews, key = { it.id }) { review ->
                 ReviewCard(card = review, businessName = businessName, onReport = review.reportId?.let { id -> { onReport(id) } })
             }
-            item(key = "end") {
+            // No key: one would hold the list at its end while the first reviews come in above it.
+            item {
                 when {
                     ui.failed -> GhostButton(title = "Couldn't load more. Try again", onClick = viewModel::more)
                     ui.hasMore || ui.loading -> {
                         LaunchedEffect(ui.reviews.size) { viewModel.more() }
-                        Box(modifier = Modifier.fillMaxWidth().padding(Spacing.s4), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = PantopusColors.business)
+                        if (ui.reviews.isEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                                repeat(LOADING_CARDS) { Shimmer(width = 360.dp, height = 110.dp, cornerRadius = Radii.lg) }
+                            }
+                        } else {
+                            Box(modifier = Modifier.fillMaxWidth().padding(Spacing.s4), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = PantopusColors.business)
+                            }
                         }
                     }
                 }
@@ -152,3 +163,5 @@ internal fun BusinessAllReviewsSheet(
         }
     }
 }
+
+private const val LOADING_CARDS = 4

@@ -262,20 +262,20 @@ class BusinessProfileViewModel
         /** Whether the viewer follows it and whether its counter is open, behind the page; neither for its own team. */
         private fun readActions(payload: BusinessDetailResponse) {
             actionsJob?.cancel()
-            if (payload.access?.hasAccess == true) {
-                _actions.value = BusinessProfileActions()
-                return
-            }
+            // The business's own team sees how many follow it, without the buttons.
+            val onTeam = payload.access?.hasAccess == true
+            if (onTeam) _actions.value = BusinessProfileActions()
             actionsJob =
                 viewModelScope.launch {
                     launch {
                         val status = businesses.followStatus(businessId) ?: return@launch
                         // A tap meanwhile has the last word.
                         if (followJob?.isActive == true) return@launch
-                        _actions.update { it.copy(following = status.following) }
+                        if (!onTeam) _actions.update { it.copy(following = status.following) }
                         followers = status.followerCount
                         publish()
                     }
+                    if (onTeam) return@launch
                     launch {
                         val username = payload.business.username?.takeIf { it.isNotBlank() } ?: return@launch
                         val counter = payLinks?.counter(username) ?: return@launch
