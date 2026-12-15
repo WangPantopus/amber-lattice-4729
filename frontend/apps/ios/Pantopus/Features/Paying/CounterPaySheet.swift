@@ -63,8 +63,8 @@ struct CounterPaySheet: View {
             }
         }
         .task { await viewModel.load() }
-        // The server's answer to a payment is read on this sheet.
-        .interactiveDismissDisabled(viewModel.isPaying)
+        // The server's answer to a payment is read on this sheet, and its receipt is closed with Done.
+        .interactiveDismissDisabled(viewModel.isPaying || isPaid)
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("counterPay")
