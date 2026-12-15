@@ -7,6 +7,7 @@
  *   clipped ──► reserved   a checkout started with it: held for ten minutes for that checkout's PaymentIntent
  *   reserved ─► clipped    the checkout was cancelled, or its hold ran out
  *   reserved ─► redeemed   that checkout's payment was captured
+ *   redeemed ─► clipped    that payment was refunded in full, and the coupon hasn't ended (giveBackFor)
  *   clipped ──► redeemed   the business's staff scanned its QR (or typed its code)
  *
  * Every move is one database function that locks the row (reserve_offer_redemption, release_offer_redemption,
@@ -635,8 +636,70 @@ async function afterBurn({ redemption, loaded = null, where, payerId = null, at 
   }).then(() => true, () => false);
 }
 
+/**
+ * A payment made with a mail coupon was refunded in full: the coupon is its household's to use again, unless it has
+ * ended meanwhile. One conditional write, so only the coupon this very payment used up comes back, once: a repeat, or a
+ * coupon already spent on another purchase since, finds nothing to change. The campaign's numbers are due a recount
+ * (this sale came back), and whoever paid is told once, in the app. A coupon a payment never used up (it was refunded
+ * before that) only loses that payment's hold. Never throws. Answers whether this call gave it back.
+ * @param {object} payment  the refunded "Payment" row
+ */
+async function giveBackFor(payment) {
+  const redemptionId = payment?.metadata?.offer_redemption_id;
+  if (!redemptionId || payment.payment_status !== 'refunded_full') return false;
+  try {
+    const row = await readRedemption(redemptionId);
+    if (!row) return false;
+    if (row.status === 'reserved') return await release({ redemptionId, paymentIntentId: payment.stripe_payment_intent_id });
+    if (row.status !== 'redeemed' || row.payment_id !== payment.id) return false;
+    const loaded = row.delivery_id ? await deliveries.loadDelivery(row.delivery_id) : null;
+    if (!loaded || deliveries.isExpired(loaded.delivery)) return false;
+    const { data: offer, error: offerError } = await supabaseAdmin.from('EarnOffer').select('expires_at').eq('id', row.offer_id).maybeSingle();
+    if (offerError) throw new Error(offerError.message);
+    if (offer?.expires_at && Date.parse(offer.expires_at) <= Date.now()) return false;
+
+    const { data: back, error } = await supabaseAdmin.from('OfferRedemption').update({
+      status: 'clipped', redemption_type: 'save', redeemed_at: null, payment_id: null, order_total: null, order_total_cents: null,
+      discount_applied: null, discount_applied_cents: null, business_invoice_id: null, booking_id: null, listing_order_id: null,
+      reserved_until: null, reserved_payment_intent_id: null,
+    }).eq('id', row.id).eq('status', 'redeemed').eq('payment_id', payment.id).select('id');
+    if (error) throw new Error(error.message);
+    if (!back?.length) return false;
+
+    // The delivery says it was used: it doesn't any more. Only while nothing else (a dismissal) has moved it on.
+    const { error: deliveryError } = await supabaseAdmin.from('CampaignDelivery').update({ redeemed_at: null, status: 'clipped' })
+      .eq('id', loaded.delivery.id).eq('status', 'redeemed');
+    if (deliveryError) logger.warn('coupons.delivery_not_reopened', { redemptionId, error: deliveryError.message });
+    await require('./readSessions').markDirty(loaded.campaign.id);
+    await tellGivenBack(payment, row, loaded);
+    logger.info('coupons.given_back', { redemptionId, paymentId: payment.id });
+    return true;
+  } catch (err) {
+    logger.error('coupons.not_given_back', { redemptionId, paymentId: payment.id, error: err.message });
+    return false;
+  }
+}
+
+/** "Your 20% off coupon is yours to use again": once for each refunded payment, in the app only (the refund has its own push). */
+async function tellGivenBack(payment, redemption, loaded) {
+  const label = deliveries.creativeOf(loaded).discount_label;
+  const business = deliveries.businessCard(loaded);
+  await require('../notificationService').createNotification({
+    userId: payment.payer_id || redemption.user_id,
+    type: 'mail_coupon_returned',
+    title: `Your ${label ? `${label} ` : ''}coupon is yours to use again`,
+    body: `${business.name} refunded the purchase it was used on. It's good through ${dayOf(loaded.delivery.expires_at, loaded, { month: 'short', day: 'numeric' })}.`,
+    icon: '🎟',
+    link: loaded.delivery.vault_mail_id ? `/app/mailbox/${loaded.delivery.vault_mail_id}` : `/b/${business.username}`,
+    metadata: { delivery_id: loaded.delivery.id, business_user_id: loaded.campaign.business_user_id, payment_id: payment.id },
+    context: 'personal',
+    idempotencyKey: `mail-coupon-returned:${payment.id}`,
+    sendPush: false,
+  }).catch((err) => logger.warn('coupons.given_back_notice_skipped', { redemptionId: redemption.id, error: err.message }));
+}
+
 module.exports = {
   HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
-  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, uuidFrom,
+  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, uuidFrom,
   dayOf,
 };
