@@ -208,37 +208,29 @@ enum class NavigationDrawerDestination {
      */
     fun isAllowedBy(access: NavigationDrawerAccess?): Boolean {
         homePermissions[this]?.let { anyOf -> return anyOf.any { access?.home(it) == true } }
+        if (access != null && !isSwitchedOn(access)) return false
         businessPermissions[this]?.let { anyOf -> return anyOf.any { access?.business(it) == true } }
-        val known = access ?: return this !in pillarRowsNeedingAccess
         return when (this) {
-            HomeRecord -> known.hasAccess
-            BusinessFile -> known.business("profile.edit") && known.businessFileOn
-            // Money gathers invoices and payouts while it is on; Invoices and Payments give way to it.
-            BusinessMoney -> known.business("finance.view") && known.moneyHubOn
-            BusinessInvoices -> known.business("finance.view") && !known.moneyHubOn
-            BusinessPayments -> known.hasAccess && known.isOwner && !known.moneyHubOn
-            BusinessInsights, BusinessCustomers -> known.insightsOn && known.business("insights.view")
-            BusinessMailOffers, BusinessScanCoupon -> known.mailOffersOn && mailPermissions(this).any(known::business)
+            HomeRecord -> access?.hasAccess == true
+            BusinessPayments -> access?.hasAccess == true && access.isOwner
             // Personal rows, the overviews, Home Settings (it offers each member what they may change), and the
             // business rows every member may open.
             else -> true
         }
     }
-}
 
-/** The rows outside the permission maps that wait for the person's access. */
-private val pillarRowsNeedingAccess: Set<NavigationDrawerDestination> =
-    setOf(
-        NavigationDrawerDestination.HomeRecord,
-        NavigationDrawerDestination.BusinessFile,
-        NavigationDrawerDestination.BusinessMoney,
-        NavigationDrawerDestination.BusinessInvoices,
-        NavigationDrawerDestination.BusinessPayments,
-        NavigationDrawerDestination.BusinessInsights,
-        NavigationDrawerDestination.BusinessCustomers,
-        NavigationDrawerDestination.BusinessMailOffers,
-        NavigationDrawerDestination.BusinessScanCoupon,
-    )
+    /** The server's own switches for a Business row's screen. */
+    private fun isSwitchedOn(known: NavigationDrawerAccess): Boolean =
+        when (this) {
+            BusinessFile -> known.businessFileOn
+            // Money gathers invoices and payouts while it is on; Invoices and Payments give way to it.
+            BusinessMoney -> known.moneyHubOn
+            BusinessInvoices, BusinessPayments -> !known.moneyHubOn
+            BusinessInsights, BusinessCustomers -> known.insightsOn
+            BusinessMailOffers, BusinessScanCoupon -> known.mailOffersOn
+            else -> true
+        }
+}
 
 /** The Home rows a verified member sees while holding any one of these (the web's `shared && can(…)`). */
 private val homePermissions: Map<NavigationDrawerDestination, List<String>> =
@@ -274,11 +266,15 @@ private val businessPermissions: Map<NavigationDrawerDestination, List<String>> 
         NavigationDrawerDestination.BusinessBookingSetup to listOf("bookings.manage"),
         NavigationDrawerDestination.BusinessReviews to listOf("reviews.view", "reviews.respond"),
         NavigationDrawerDestination.BusinessActivity to listOf("team.manage"),
+        NavigationDrawerDestination.BusinessFile to listOf("profile.edit"),
+        NavigationDrawerDestination.BusinessMoney to listOf("finance.view"),
+        NavigationDrawerDestination.BusinessInvoices to listOf("finance.view"),
+        NavigationDrawerDestination.BusinessInsights to listOf("insights.view"),
+        NavigationDrawerDestination.BusinessCustomers to listOf("insights.view"),
+        NavigationDrawerDestination.BusinessMailOffers to listOf("ads.view"),
+        // Who may redeem a mail coupon at the counter, as the server lists them.
+        NavigationDrawerDestination.BusinessScanCoupon to listOf("ads.view", "finance.view", "inbox.reply"),
     )
-
-/** Who may see the mail campaigns, and who may redeem their coupons at the counter, as the server lists them. */
-private fun mailPermissions(row: NavigationDrawerDestination): List<String> =
-    if (row == NavigationDrawerDestination.BusinessMailOffers) listOf("ads.view") else listOf("ads.view", "finance.view", "inbox.reply")
 
 /** A Home or Business the switcher lists. */
 data class NavigationDrawerSwitchTarget(
