@@ -41,6 +41,7 @@ import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { bankReturnUrl, checkPayment, dropPayment, guestBooking, keptPayment, type PaymentCheck } from "./bookingPayment";
 import { renewSignIn } from "./renewSignIn";
+import { dropPurchase } from "@/lib/guestPurchase";
 import CheckoutPanel from "./CheckoutPanel";
 import { formatCents, formatSlotRange, payNowText, reviewCtaLabel } from "./confirmUtils";
 
@@ -261,6 +262,10 @@ export default function ConfirmedView({ token }: { token: string }) {
         }
         // Paid, closed, or no longer waiting: the payment this tab kept has nothing left to do.
         if (found?.state === "paid" || found?.state === "closed" || res.booking.status !== "pending") dropPayment(token);
+        // Not waiting to be paid any more: that checkout is finished with, so the same time again is a booking of its own.
+        if (res.page?.slug && res.eventType?.slug && (res.booking.status !== "pending" || found?.state === "paid")) {
+          dropPurchase(`book:${res.page.slug}/${res.eventType.slug}`);
+        }
         // A guest who paid keeps the receipt here, after a reload too: the server says whether it is saved already.
         const paidAsGuest = guestBooking(token);
         let receipt: typeof guest = null;

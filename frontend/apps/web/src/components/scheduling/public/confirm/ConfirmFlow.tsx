@@ -47,7 +47,7 @@ import CreditChoice from "./CreditChoice";
 import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
 import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
-import { keepPurchase, keptPurchase } from "@/lib/guestPurchase";
+import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import IntakeForm from "./IntakeForm";
 import RefundText from "./RefundText";
 import { renewSignIn } from "./renewSignIn";
@@ -269,6 +269,8 @@ export default function ConfirmFlow({
   const confirmPaid = async () => {
     if (!manageToken) return;
     const check = await checkPayment(manageToken);
+    // Paid, or let go: this checkout is finished with, so the same time booked again is a booking of its own.
+    if (check.state === "paid" || check.state === "closed") dropPurchase(guestScope);
     if (check.state === "closed") {
       couponHeldRef.current = false;
       setLetGo(check.message);

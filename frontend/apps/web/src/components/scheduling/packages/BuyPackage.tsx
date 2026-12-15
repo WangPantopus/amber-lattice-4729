@@ -48,7 +48,7 @@ import GuestReceiptActions from "@/components/money/GuestReceiptActions";
 import { apiError, requestId } from "@/components/money/money";
 import { renewSignIn } from "@/components/scheduling/public/confirm/renewSignIn";
 import { authPageHref } from "@/lib/auth-utils";
-import { keepPurchase, keptPurchase } from "@/lib/guestPurchase";
+import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import { creditProgress } from "@/components/scheduling/packages/credits";
 import {
   formatCents,
@@ -250,6 +250,21 @@ export default function BuyPackage(props: BuyPackageProps) {
         {guestBuy && (
           <GuestReceiptActions receiptToken={guestBuy.receiptToken} claimToken={claimToken} email={person.email}
             saveText="Save it to Pantopus to book your sessions." />
+        )}
+        {guestBuy && (
+          <button
+            type="button"
+            onClick={() => {
+              dropPurchase(scope);
+              setGuestBuy(null);
+              setClaimToken(undefined);
+              setClientSecret(null);
+              setPhase("summary");
+            }}
+            className="mx-auto mt-1 text-sm font-semibold text-app-text underline"
+          >
+            Buy it again
+          </button>
         )}
       </Shell>
     );

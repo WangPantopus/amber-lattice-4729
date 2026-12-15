@@ -28,7 +28,7 @@ import HostChoice from "../HostChoice";
 import ConflictView from "./ConflictView";
 import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "../confirm/bookingPayment";
 import { requestId } from "@/components/money/money";
-import { keepPurchase, keptPurchase } from "@/lib/guestPurchase";
+import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import {
   buildBookingInput,
   emptyIntake,
@@ -218,6 +218,7 @@ export default function OneOffLanding({
             onPaid={async () => {
               const check = await checkPayment(created.manageToken);
               if (check.state === "unpaid" || check.state === "unknown") throw new Error(check.message);
+              dropPurchase(guestScope);
               router.push(confirmedPath(created.manageToken));
             }}
           />
