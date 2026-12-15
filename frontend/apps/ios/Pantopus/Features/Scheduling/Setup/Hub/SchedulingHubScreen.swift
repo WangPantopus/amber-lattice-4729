@@ -260,9 +260,26 @@ struct SchedulingHubScreen: View {
                 alert: true
             ) { model.openBookings() })
         }
+        items += businessItems
         if model.canEdit {
             items.append(HubManageItem(id: "settings", icon: .settings, label: "Settings") { model.openSettings() })
         }
+        return items
+    }
+
+    /// What only a business has: booking someone in by hand, the team's times, its own rules and its packages.
+    private var businessItems: [HubManageItem] {
+        guard case .business = model.owner else { return [] }
+        var items = [
+            HubManageItem(id: "teamAvailability", icon: .usersRound, label: "Team availability") { model.openTeamAvailability() }
+        ]
+        guard model.canEdit else { return items }
+        items.insert(
+            HubManageItem(id: "manualBooking", icon: .calendarPlus, label: "Add a booking") { model.openManualBooking() },
+            at: 0
+        )
+        items.append(HubManageItem(id: "packages", icon: .package, label: "Packages") { model.openPackages() })
+        items.append(HubManageItem(id: "bookingRules", icon: .slidersHorizontal, label: "Booking rules") { model.openBookingRules() })
         return items
     }
 
@@ -273,39 +290,6 @@ struct SchedulingHubScreen: View {
         let base = setupInitials(model.displayName)
         let members = model.memberNames.values.sorted().prefix(2).map { setupInitials($0) }
         return [base] + members
-    }
-
-    // MARK: Error
-
-    private func errorBody(_ message: String) -> some View {
-        VStack(spacing: Spacing.s4) {
-            Spacer()
-            ZStack {
-                Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 64, height: 64)
-                Icon(.cloudOff, size: 28, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
-            }
-            Text(model.accessDenied ? "Scheduling access needed" : "Couldn't load scheduling")
-                .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.Color.appText)
-            Text(message)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-            Button { Task { await model.load() } } label: {
-                HStack(spacing: 6) {
-                    Icon(.refreshCw, size: 14, color: Theme.Color.appTextStrong)
-                    Text("Try again").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appTextStrong)
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, 10)
-                .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-            }
-            .accessibilityIdentifier("schedulingHubRetry")
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, Spacing.s8)
-        .background(Theme.Color.appBg)
     }
 
     // MARK: Copy / share
@@ -439,6 +423,39 @@ private struct HubShareSheet: UIViewControllerRepresentable {
 }
 
 private extension SchedulingHubScreen {
+    // MARK: Error
+
+    func errorBody(_ message: String) -> some View {
+        VStack(spacing: Spacing.s4) {
+            Spacer()
+            ZStack {
+                Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 64, height: 64)
+                Icon(.cloudOff, size: 28, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
+            }
+            Text(model.accessDenied ? "Scheduling access needed" : "Couldn't load scheduling")
+                .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.Color.appText)
+            Text(message)
+                .font(.system(size: 13.5))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 260)
+            Button { Task { await model.load() } } label: {
+                HStack(spacing: 6) {
+                    Icon(.refreshCw, size: 14, color: Theme.Color.appTextStrong)
+                    Text("Try again").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appTextStrong)
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.vertical, 10)
+                .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+            }
+            .accessibilityIdentifier("schedulingHubRetry")
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, Spacing.s8)
+        .background(Theme.Color.appBg)
+    }
+
     var statusFooter: some View {
         VStack(spacing: Spacing.s0) {
             if let message = model.pauseError {

@@ -21,6 +21,10 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
     public let byChannel: [Channel]
     public let newFromPantopus: [NewCustomer]
     public let payouts: [Payout]
+    /// What the business paid Pantopus to send mail, in none of the totals. Nil from an older server.
+    public let mailSpend: MailSpend?
+    /// "Yours" less the month's mail campaigns; may be negative. Nil from an older server.
+    public let netAfterMailCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case month
@@ -30,6 +34,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         case byChannel = "by_channel"
         case newFromPantopus = "new_from_pantopus"
         case payouts
+        case mailSpend = "marketing_spend"
+        case netAfterMailCents = "net_after_marketing_cents"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -41,6 +47,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         byChannel = (try? container.decodeIfPresent([Channel].self, forKey: .byChannel)) ?? []
         newFromPantopus = (try? container.decodeIfPresent([NewCustomer].self, forKey: .newFromPantopus)) ?? []
         payouts = (try? container.decodeIfPresent([Payout].self, forKey: .payouts)) ?? []
+        mailSpend = container.lenient(MailSpend.self, forKey: .mailSpend)
+        netAfterMailCents = container.lenient(Int.self, forKey: .netAfterMailCents)
     }
 
     public struct Headline: Decodable, Sendable, Hashable {
@@ -154,6 +162,42 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
             case sentOn = "sent_on"
             case cents
             case to
+        }
+    }
+
+    /// The month's mail campaigns: those whose money moved in it.
+    public struct MailSpend: Decodable, Sendable, Hashable {
+        public let netCents: Int
+        public let campaigns: [Campaign]
+
+        private enum CodingKeys: String, CodingKey {
+            case netCents = "net_cents"
+            case campaigns
+        }
+
+        public struct Campaign: Decodable, Sendable, Hashable, Identifiable {
+            public let id: String
+            public let name: String
+            public let paidCents: Int
+            /// Unspent budget sent back to the business's card.
+            public let refundedCents: Int
+            /// A budget its bank took back; below zero when the bank returned one.
+            public let disputedCents: Int
+            public let netCents: Int
+            /// What the month's reads used, whenever their campaign was paid for.
+            public let usedCents: Int
+            public let reads: Int
+
+            private enum CodingKeys: String, CodingKey {
+                case id = "campaign_id"
+                case name
+                case paidCents = "paid_cents"
+                case refundedCents = "refunded_cents"
+                case disputedCents = "disputed_cents"
+                case netCents = "net_cents"
+                case usedCents = "used_cents"
+                case reads
+            }
         }
     }
 }

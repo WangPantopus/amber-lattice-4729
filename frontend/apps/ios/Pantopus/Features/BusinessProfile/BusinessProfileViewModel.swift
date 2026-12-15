@@ -30,23 +30,12 @@ public enum BusinessProfileNamedPageState: Sendable, Equatable {
     case failed(title: String, message: String)
 }
 
-/// In-flight state for the Save action.
-public enum BusinessProfileActionState: Sendable, Equatable {
-    case idle
-    case inFlight
-    case saved
-    case failed(message: String)
-}
-
 /// View-model for the Business Profile screen.
 @MainActor
 @Observable
 public final class BusinessProfileViewModel {
     /// Render state.
     public private(set) var state: BusinessProfileState = .loading
-
-    /// In-flight state for the "Save" affordance.
-    public private(set) var saveState: BusinessProfileActionState = .idle
 
     /// Drives the kebab-overflow action sheet.
     public var showOverflow: Bool = false
@@ -135,27 +124,6 @@ public final class BusinessProfileViewModel {
     /// The Reviews section's retry; the rest of the page stays as it is.
     public func retryReviews() async {
         await readReviews()
-    }
-
-    /// Save/follow this business through the backend.
-    public func save() async {
-        guard saveState != .inFlight, saveState != .saved else { return }
-        saveState = .inFlight
-        do {
-            let response = try await client.request(
-                BusinessesEndpoints.follow(businessId: businessId),
-                as: BusinessFollowResponse.self
-            )
-            saveState = .saved
-            toastMessage = response.following ? "Saved" : "Updated"
-        } catch let error as APIError {
-            let message = friendlyMessage(for: error)
-            saveState = .failed(message: message)
-            toastMessage = message
-        } catch {
-            saveState = .failed(message: "Something went wrong. Try again.")
-            toastMessage = "Something went wrong. Try again."
-        }
     }
 
     /// The page shows once its own reads answer. The reviews and a named page then load on their own, so a slow
@@ -406,6 +374,13 @@ extension BusinessProfileViewModel {
         await openChat(quoteFor: nil, asksQuote: false)
     }
 
+    /// The same chat with `words` waiting unsent in the message box.
+    func resolveChatDestination(writing words: String?) async -> InboxConversationDestination? {
+        guard let destination = await openChat(quoteFor: nil, asksQuote: false) else { return nil }
+        if let words, case let .room(id) = destination.mode { ChatComposerStart.request(words, for: id) }
+        return destination
+    }
+
     /// "Ask for a quote", for one service or for the business: the same chat, with the server's words waiting unsent
     /// in the message box (a message already being written there stays as it was).
     public func resolveQuoteDestination(service: BusinessServiceRow?) async -> InboxConversationDestination? {
@@ -543,27 +518,22 @@ extension BusinessProfileViewModel {
             return "Business"
         }()
 
-        let header = BusinessProfileHeader(
-            displayName: resolvedDisplayName,
-            handle: business.username,
-            locality: localityString(business: business, location: primaryLocation),
-            // The business's own verification, as on My businesses and the owner
-            // header. `business.verified` is the account row's flag, not the
-            // business's verification, so it never earns the mark on its own.
-            isVerified: BusinessCardModel.isVerified(
-                status: profile?.verificationStatus,
-                tier: profile?.identityVerificationTier
-            ),
-            logoIcon: nil,
-            logoImageURL: business.profilePictureURL.flatMap(URL.init(string:)),
-            bannerImageURL: business.coverPhotoURL.flatMap(URL.init(string:))
-        )
+        let header = buildHeader(business: business, profile: profile, location: primaryLocation, name: resolvedDisplayName)
 
         let scopedHours = scopedHours(
             from: hours,
             primaryLocationId: primaryLocation?.id
         )
-        let status = computeOpenState(scopedHours, now: now, calendar: calendar)
+        let specialDays = (publicResponse?.specialHours ?? []).filter {
+            $0.locationId == nil || primaryLocation == nil || $0.locationId == primaryLocation?.id
+        }
+        let status = computeOpenState(
+            scopedHours,
+            special: specialDays,
+            openNow: primaryLocation.flatMap { publicResponse?.openNow[$0.id] },
+            now: now,
+            calendar: calendar
+        )
         let hours = buildHours(from: scopedHours, weekday: weekday)
 
         let about = aboutText(profile: profile, business: business)
@@ -587,11 +557,14 @@ extension BusinessProfileViewModel {
             header: header,
             stats: buildStats(business: business, reviewsResponse: reviewsResponse, isNewlyClaimed: isNewlyClaimed),
             categories: buildCategories(profile?.categories ?? []),
+            allCategories: profile?.categories ?? [],
             about: about,
             aboutChips: buildAboutChips(profile: profile),
             status: status,
             hours: hours,
+            holidayHours: BusinessHolidayRow.rows(specialDays, calendar: calendar),
             serviceArea: serviceArea,
+            otherLocations: publicResponse.map { otherLocations($0, mainId: primaryLocation?.id, now: now) } ?? [],
             services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) },
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
@@ -647,17 +620,34 @@ extension BusinessProfileViewModel {
 
         let thirdCell: BusinessStatCell = isNewlyClaimed
             ? BusinessStatCell(id: "new", value: "New", label: "On Pantopus", tint: .business)
-            : BusinessStatCell(id: "followers", value: formatStat(followers), label: "Followers")
+            : .followers(followers)
 
         return [ratingCell, jobsCell, thirdCell]
     }
 
-    private func formatStat(_ value: Int) -> String {
-        if value >= 1000 {
-            let truncated = Double(value) / 1000
-            return String(format: "%.1fK", truncated).replacingOccurrences(of: ".0K", with: "K")
-        }
-        return "\(value)"
+    // MARK: Header
+
+    private func buildHeader(
+        business: BusinessUserDetailDTO,
+        profile: BusinessProfileDetailDTO?,
+        location: BusinessLocationDTO?,
+        name: String
+    ) -> BusinessProfileHeader {
+        BusinessProfileHeader(
+            displayName: name,
+            handle: business.username,
+            locality: localityString(business: business, location: location),
+            // The business's own verification, as on My businesses and the owner
+            // header. `business.verified` is the account row's flag, not the
+            // business's verification, so it never earns the mark on its own.
+            isVerified: BusinessCardModel.isVerified(
+                status: profile?.verificationStatus,
+                tier: profile?.identityVerificationTier
+            ),
+            logoIcon: nil,
+            logoImageURL: business.profilePictureURL.flatMap(URL.init(string:)),
+            bannerImageURL: business.coverPhotoURL.flatMap(URL.init(string:))
+        )
     }
 
     // MARK: Categories
@@ -715,170 +705,9 @@ extension BusinessProfileViewModel {
         return chips
     }
 
-    // MARK: Hours + open/closed
-
-    private func scopedHours(
-        from rows: [BusinessHoursDTO],
-        primaryLocationId: String?
-    ) -> [BusinessHoursDTO] {
-        guard let primaryLocationId else { return rows }
-        let scoped = rows.filter { $0.locationId == primaryLocationId }
-        return scoped.isEmpty ? rows : scoped
-    }
-
-    /// By day, then by opening time: the hours reads order by day only.
-    private func buildHours(from rows: [BusinessHoursDTO], weekday: Int) -> [BusinessHoursRow] {
-        rows.sorted { ($0.dayOfWeek, minutes($0.openTime) ?? -1) < ($1.dayOfWeek, minutes($1.openTime) ?? -1) }.map { row in
-            let dayIndex = max(0, min(6, row.dayOfWeek))
-            let isClosed = row.isClosed == true
-            let time = if isClosed {
-                "Closed"
-            } else if isAllDay(row) {
-                "Open 24 hours"
-            } else if let open = row.openTime, let close = row.closeTime {
-                "\(formatTime(open)) – \(formatTime(close))"
-            } else {
-                "—"
-            }
-            return BusinessHoursRow(
-                id: row.id,
-                dayLabel: fullDayName(dayIndex),
-                timeLabel: time,
-                isClosed: isClosed,
-                isToday: dayIndex == weekday
-            )
-        }
-    }
-
-    /// Pure, testable open/closed projection. `now` + `calendar` are
-    /// injected so tests can pin a weekday + time.
-    func computeOpenState(
-        _ rows: [BusinessHoursDTO],
-        now: Date,
-        calendar: Calendar
-    ) -> BusinessOpenState? {
-        guard !rows.isEmpty else { return nil }
-        let weekday = calendar.component(.weekday, from: now) - 1
-        let minutesNow = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
-        let byDay = Dictionary(grouping: rows) { max(0, min(6, $0.dayOfWeek)) }
-        let today = byDay[weekday] ?? []
-
-        if today.contains(where: { isAllDay($0) }) {
-            return BusinessOpenState(isOpen: true, statusLabel: "Open now", statusDetail: "Open 24 hours", chipLabel: "Open now")
-        }
-        // Overnight hours belong to the day the business opened, even when
-        // the following day's own schedule is closed.
-        let intervals = openIntervals(byDay[(weekday + 6) % 7] ?? [], dayOffset: -1) + openIntervals(today, dayOffset: 0)
-        if let close = closingTime(of: intervals, at: minutesNow) {
-            return BusinessOpenState(
-                isOpen: true,
-                statusLabel: "Open now",
-                statusDetail: "Closes \(formatTime(close))",
-                chipLabel: "Open now"
-            )
-        }
-        if let next = intervals.filter({ $0.start > minutesNow }).min(by: { $0.start < $1.start }) {
-            return closedState(opening: "today", at: next.openTime)
-        }
-        if let next = nextOpening(byDay: byDay, weekday: weekday) {
-            return next
-        }
-        return BusinessOpenState(isOpen: false, statusLabel: "Closed", statusDetail: "Hours vary", chipLabel: "Closed")
-    }
-
-    /// One saved interval, in minutes from today's midnight: yesterday's start
-    /// below zero, and an overnight interval ends past 24 hours.
-    private struct OpenInterval {
-        let start: Int
-        let end: Int
-        let openTime: String
-        let closeTime: String
-    }
-
-    private func openIntervals(_ rows: [BusinessHoursDTO], dayOffset: Int) -> [OpenInterval] {
-        let day = 24 * 60
-        return rows.compactMap { row in
-            guard row.isClosed != true,
-                  let openTime = row.openTime, let open = minutes(openTime),
-                  let closeTime = row.closeTime, let close = minutes(closeTime) else { return nil }
-            return OpenInterval(
-                start: open + dayOffset * day,
-                end: (close < open ? close + day : close) + dayOffset * day,
-                openTime: openTime,
-                closeTime: closeTime
-            )
-        }
-    }
-
-    /// When the business next closes, or nil when no interval covers `minute`.
-    /// Intervals that overlap or touch count as one: 9–2 and 12–5 close at 5.
-    private func closingTime(of intervals: [OpenInterval], at minute: Int) -> String? {
-        let covering = intervals.filter { $0.start <= minute && minute < $0.end }
-        guard var last = covering.max(by: { $0.end < $1.end }) else { return nil }
-        for interval in intervals.sorted(by: { $0.start < $1.start })
-            where interval.start <= last.end && interval.end > last.end {
-            last = interval
-        }
-        return last.closeTime
-    }
-
-    private func closedState(opening whenLabel: String, at time: String) -> BusinessOpenState {
-        BusinessOpenState(
-            isOpen: false,
-            statusLabel: "Closed now",
-            statusDetail: "Opens \(whenLabel) at \(formatTime(time))",
-            chipLabel: "Closed · opens \(formatTime(time))"
-        )
-    }
-
-    private func nextOpening(byDay: [Int: [BusinessHoursDTO]], weekday: Int) -> BusinessOpenState? {
-        for offset in 1...7 {
-            let day = (weekday + offset) % 7
-            guard let open = earliestOpening(byDay[day] ?? []) else { continue }
-            return closedState(opening: offset == 1 ? "tomorrow" : fullDayName(day), at: open)
-        }
-        return nil
-    }
-
-    private func earliestOpening(_ rows: [BusinessHoursDTO]) -> String? {
-        let openings = rows.compactMap { row -> (minute: Int, time: String)? in
-            guard row.isClosed != true, let time = row.openTime, let minute = minutes(time) else { return nil }
-            return (minute, time)
-        }
-        return openings.min { $0.minute < $1.minute }?.time
-    }
-
-    /// 00:00–23:59, or a `24:00` close: the editor's "Open 24 hours".
-    private func isAllDay(_ row: BusinessHoursDTO) -> Bool {
-        row.isClosed != true && minutes(row.openTime) == 0 && (minutes(row.closeTime) ?? 0) >= 23 * 60 + 59
-    }
-
-    private func minutes(_ raw: String?) -> Int? {
-        guard let raw else { return nil }
-        let parts = raw.split(separator: ":")
-        guard parts.count >= 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
-        return hour * 60 + minute
-    }
-
-    private func formatTime(_ raw: String) -> String {
-        let parts = raw.split(separator: ":")
-        guard parts.count >= 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return raw }
-        let suffix = (12..<24).contains(hour) ? "PM" : "AM"
-        let normalisedHour = hour % 12 == 0 ? 12 : hour % 12
-        if minute == 0 {
-            return "\(normalisedHour) \(suffix)"
-        }
-        return String(format: "%d:%02d %@", normalisedHour, minute, suffix)
-    }
-
-    private func fullDayName(_ index: Int) -> String {
-        let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-        return names[max(0, min(6, index))]
-    }
-
     // MARK: Service area
 
-    private func buildServiceArea(
+    func buildServiceArea(
         location: BusinessLocationDTO?,
         profile: BusinessProfileDetailDTO?
     ) -> BusinessServiceArea? {

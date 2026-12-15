@@ -36,6 +36,10 @@ public struct BusinessOwnerView: View {
     @State private var mailFlags = MailCampaignFlags.shared
     @State private var scansCoupon = false
     @State private var momentComposer: MomentsComposerModel?
+    /// What a notice opened this view on, until the dashboard is there to show it.
+    @State private var opening: BusinessOwnerOpening?
+    /// The dashboard scrolls to its reviews when it shows.
+    @State private var showsReviews = false
     /// The inbox frame's first section: Mentions when it opens from a Pulse ask.
     @State private var inboxSection: BusinessInboxSection = .messages
     /// The server lists this business among those the person may post Moments for (verified, with a public storefront).
@@ -66,6 +70,12 @@ public struct BusinessOwnerView: View {
     private let onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" (`business_file`).
     private let onOpenFile: (@MainActor () -> Void)?
+    /// "Locations & Hours"; nil hides its row.
+    private let onOpenLocations: (@MainActor () -> Void)?
+    /// The business's bookings, and setting up what can be booked, while online booking is in this build; nil hides
+    /// the rows.
+    private let onOpenBookings: (@MainActor () -> Void)?
+    private let onOpenBookingSetup: (@MainActor () -> Void)?
     /// Business-inbox row taps — opens a chat room (`roomId`, counterpart
     /// name, counterpart handle) or a matched neighborhood post.
     private let onOpenChatRoom: @MainActor (String, String, String) -> Void
@@ -73,6 +83,7 @@ public struct BusinessOwnerView: View {
 
     public init(
         businessId: String,
+        opening: BusinessOwnerOpening? = nil,
         onBack: @escaping @MainActor () -> Void,
         onEditPage: @escaping @MainActor () -> Void = {},
         onOpenSettings: @escaping @MainActor () -> Void = {},
@@ -85,11 +96,15 @@ public struct BusinessOwnerView: View {
         onOpenCustomers: (@MainActor () -> Void)? = nil,
         onOpenClaim: (@MainActor () -> Void)? = nil,
         onOpenFile: (@MainActor () -> Void)? = nil,
+        onOpenLocations: (@MainActor () -> Void)? = nil,
+        onOpenBookings: (@MainActor () -> Void)? = nil,
+        onOpenBookingSetup: (@MainActor () -> Void)? = nil,
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
         content: BusinessOwnerContent? = nil
     ) {
         _viewModel = State(initialValue: BusinessOwnerViewModel(businessId: businessId, content: content))
+        _opening = State(initialValue: opening)
         self.businessId = businessId
         self.onBack = onBack
         self.onEditPage = onEditPage
@@ -103,6 +118,9 @@ public struct BusinessOwnerView: View {
         self.onOpenCustomers = onOpenCustomers
         self.onOpenClaim = onOpenClaim
         self.onOpenFile = onOpenFile
+        self.onOpenLocations = onOpenLocations
+        self.onOpenBookings = onOpenBookings
+        self.onOpenBookingSetup = onOpenBookingSetup
         self.onOpenChatRoom = onOpenChatRoom
         self.onOpenPost = onOpenPost
     }
@@ -128,8 +146,13 @@ public struct BusinessOwnerView: View {
             // returns to it; a swipe from the edge would close the dashboard too.
             .swipeBackDisabled(mode != .owner)
             .sheet(isPresented: $scansCoupon) { couponScanner }
-            .task { await viewModel.load() }
+            .task {
+                await viewModel.load()
+                // After the dashboard's cards are in, so nothing pushes the reviews away again.
+                showOpeningOnceRead()
+            }
             .task { await claimFlags.refreshCurrent() }
+            .task(id: isDashboardLoaded) { if isDashboardLoaded { await showMailOpening() } }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
@@ -160,6 +183,7 @@ public struct BusinessOwnerView: View {
                 case .owner:
                     OwnerEditFrame(
                         content: payload,
+                        startsAtReviews: $showsReviews,
                         onBack: onBack,
                         onEditPage: onEditPage,
                         // Wave F: Business Insights opens as a frame of the dashboard.
@@ -177,6 +201,9 @@ public struct BusinessOwnerView: View {
                         onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
                             ? onOpenClaim : nil,
                         onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
+                        onOpenLocations: onOpenLocations,
+                        onOpenBookings: onOpenBookings,
+                        onOpenBookingSetup: payload.allows("bookings.manage") ? onOpenBookingSetup : nil,
                         onOpenMailOffers: openMailOffers(payload),
                         onScanCoupon: scanCoupon(payload),
                         onPreview: { mode = .preview },
@@ -226,21 +253,21 @@ public struct BusinessOwnerView: View {
                 headline: "Business not found",
                 subcopy: "This business may have moved or unpublished its page.",
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         case let .error(message):
             OwnerMessageLayout(
                 icon: .alertCircle,
                 headline: "Couldn't load your business",
                 subcopy: message,
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         }
     }
 
     /// Wave F — Business Insights, opened on the 7 days the dashboard already read. Back reads the dashboard again.
     private func insightsFrame(_ payload: BusinessOwnerContent) -> BusinessInsightsView {
         var openAsks: (@MainActor () -> Void)?
-        if payload.allows("mail.view") {
+        if payload.allows("inbox.reply") {
             openAsks = { openInbox(.mentions) }
         }
         let customers = payload.allows("insights.view") ? onOpenCustomers : nil
@@ -258,6 +285,41 @@ public struct BusinessOwnerView: View {
             onOpenCustomers: customers,
             onSendMailer: openMailOffers(payload)
         )
+    }
+
+    private func retry() async {
+        await viewModel.refresh()
+        showOpeningOnceRead()
+    }
+
+    /// What needs the dashboard's own reads first: a review's notice scrolls to the reviews, and the menu's Insights
+    /// opens its frame. Neither happens when the person has gone somewhere else meanwhile.
+    private func showOpeningOnceRead() {
+        guard opening == .reviews || opening == .insights, case let .loaded(payload) = viewModel.state else { return }
+        let wanted = opening
+        opening = nil
+        guard mode == .owner else { return }
+        if wanted == .reviews {
+            showsReviews = true
+        } else if payload.hasInsightsV2, payload.allows("insights.view") {
+            mode = .insights
+        }
+    }
+
+    /// A campaign's notice opens Mail & Offers, and the menu's Scan coupon the scanner, as soon as the dashboard is
+    /// there, for a member who may (their switch may not have been read yet when a notice starts the app), unless the
+    /// person has gone somewhere else meanwhile.
+    private func showMailOpening() async {
+        guard opening == .mailOffers || opening == .scanCoupon else { return }
+        if !mailFlags.isOn { await mailFlags.recheck() }
+        guard !Task.isCancelled, let wanted = opening, case let .loaded(payload) = viewModel.state else { return }
+        opening = nil
+        guard mode == .owner else { return }
+        if wanted == .scanCoupon {
+            scanCoupon(payload)?()
+        } else if openMailOffers(payload) != nil {
+            mode = .mailOffers
+        }
     }
 
     private func openInbox(_ section: BusinessInboxSection) {
@@ -353,6 +415,18 @@ private extension BusinessOwnerView {
     }
 }
 
+/// What a business's notice, or the side menu, opens the owner view on.
+public enum BusinessOwnerOpening: Hashable, Sendable {
+    /// Mail & Offers (a campaign closed or wasn't sent).
+    case mailOffers
+    /// The dashboard's reviews (a new one came).
+    case reviews
+    /// Business Insights.
+    case insights
+    /// The staff's coupon scanner.
+    case scanCoupon
+}
+
 /// Which frame the owner dashboard is showing.
 enum OwnerViewMode: Hashable {
     case owner
@@ -373,6 +447,8 @@ enum OwnerViewMode: Hashable {
 @MainActor
 struct OwnerEditFrame: View {
     let content: BusinessOwnerContent
+    /// A new review's notice opened the dashboard: it scrolls to the reviews once and turns this off.
+    var startsAtReviews: Binding<Bool> = .constant(false)
     let onBack: @MainActor () -> Void
     let onEditPage: @MainActor () -> Void
     let onOpenInsights: (@MainActor () -> Void)?
@@ -394,6 +470,11 @@ struct OwnerEditFrame: View {
     var onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" while `business_file` is on; nil hides its row.
     var onOpenFile: (@MainActor () -> Void)?
+    /// "Locations & Hours"; nil hides its row.
+    var onOpenLocations: (@MainActor () -> Void)?
+    /// The business's bookings and their setup, while online booking is in this build; nil hides each row.
+    var onOpenBookings: (@MainActor () -> Void)?
+    var onOpenBookingSetup: (@MainActor () -> Void)?
     /// Wave E — "Mail & Offers" while `business_mail_campaigns` is on, for a member with `ads.view`; nil hides it.
     var onOpenMailOffers: (@MainActor () -> Void)?
     /// Wave E — "Scan coupon" in the top bar; nil hides it.
@@ -453,6 +534,11 @@ struct OwnerEditFrame: View {
                         .padding(.bottom, 130)
                     }
                 }
+                .task(id: startsAtReviews.wrappedValue) {
+                    guard startsAtReviews.wrappedValue else { return }
+                    startsAtReviews.wrappedValue = false
+                    withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(Self.reviewsAnchor, anchor: .top) }
+                }
             }
         }
         .background(Theme.Color.appBg)
@@ -501,6 +587,8 @@ struct OwnerEditFrame: View {
             hoursSection
                 .disabled(!content.allows("profile.edit"))
 
+            locationsSection
+
             OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
                 .disabled(!content.allows("profile.edit"))
             serviceAreaSection
@@ -536,7 +624,7 @@ struct OwnerEditFrame: View {
 
             shareMomentSection
 
-            if content.allows("mail.view") {
+            if content.allows("inbox.reply") {
                 OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
                 OwnerNavRow(
                     icon: .inbox,
@@ -546,6 +634,8 @@ struct OwnerEditFrame: View {
                     onOpen: onOpenInbox
                 )
             }
+
+            bookingsSection
 
             mailOffersSection
 
@@ -666,7 +756,7 @@ private extension OwnerEditFrame {
         if let queue = content.liveInsights?.actionQueue {
             OwnerActionQueue(
                 queue: queue,
-                canOpenInbox: content.allows("mail.view"),
+                canOpenInbox: content.allows("inbox.reply"),
                 onOpenMessages: onOpenInbox,
                 onOpenMentions: onOpenMentions,
                 onOpenReviews: onOpenReviews
@@ -679,6 +769,46 @@ private extension OwnerEditFrame {
             title: content.hasInsightsV2 ? "Last 7 days" : "This week"
         )
         .padding(.top, 14)
+    }
+
+    /// Every location with its own hours and holidays (Hours above is the main one's).
+    @ViewBuilder var locationsSection: some View {
+        if let onOpenLocations {
+            OwnerNavRow(
+                icon: .mapPin,
+                title: "Locations & Hours",
+                subtitle: "Other locations, split hours and holidays",
+                identifier: "businessOwner.locationsRow",
+                onOpen: onOpenLocations
+            )
+            .padding(.top, Spacing.s2)
+        }
+    }
+
+    @ViewBuilder var bookingsSection: some View {
+        if onOpenBookings != nil || onOpenBookingSetup != nil {
+            OwnerSectionHeader(title: "Bookings")
+            VStack(spacing: Spacing.s2) {
+                if let onOpenBookings {
+                    OwnerNavRow(
+                        icon: .calendarCheck,
+                        title: "Bookings",
+                        subtitle: "Requests, upcoming and past",
+                        identifier: "businessOwner.bookingsRow",
+                        onOpen: onOpenBookings
+                    )
+                }
+                if let onOpenBookingSetup {
+                    OwnerNavRow(
+                        icon: .calendarClock,
+                        title: "Booking setup",
+                        subtitle: "Your booking page, services and the team\u{2019}s times",
+                        identifier: "businessOwner.bookingSetupRow",
+                        onOpen: onOpenBookingSetup
+                    )
+                }
+            }
+        }
     }
 
     /// Wave E: mail to verified homes nearby, coupons and their numbers. Nothing is drawn while the switch is off.
@@ -803,7 +933,8 @@ struct OwnerPreviewFrame: View {
                 onToggleSavedPlace: {},
                 onContact: {},
                 onBook: {},
-                onCall: {}
+                onCall: {},
+                links: .preview(of: content)
             )
         }
         .background(Theme.Color.appBg)
@@ -942,11 +1073,10 @@ struct OwnerServiceAreaCard: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            MapPreview(
-                identity: .business,
-                serviceAreaRadius: area.hasCoordinates ? 56 : nil,
-                pinGlyph: .building2
-            )
+            // A place nobody comes to has no point: its city is said, with no map or pin.
+            if area.hasCoordinates {
+                MapPreview(identity: .business, serviceAreaRadius: 56, pinGlyph: .building2)
+            }
             HStack(alignment: .top, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(area.title)

@@ -43,16 +43,26 @@ public struct BusinessServiceBooking: Sendable, Hashable, Identifiable {
 }
 
 /// Where picking a time starts on a business's page: one service's times, or the business's booking page (the dock's
-/// "Book").
+/// "Book"). From a link, also a link made for one booking, and a booking already made.
 enum ServiceBookingStart: Hashable, Identifiable {
     case service(BusinessServiceBooking)
     case page(slug: String)
+    case once(token: String)
+    case booked(token: String)
 
     var id: String {
         switch self {
         case let .service(service): "service/\(service.id)"
         case let .page(slug): "page/\(slug)"
+        case let .once(token): "once/\(token)"
+        case let .booked(token): "booked/\(token)"
         }
+    }
+
+    /// Nothing is being booked: the first screen is closed, not cancelled.
+    fileprivate var isBooked: Bool {
+        if case .booked = self { return true }
+        return false
     }
 
     fileprivate var route: SchedulingRoute {
@@ -66,8 +76,24 @@ enum ServiceBookingStart: Hashable, Identifiable {
             )
         case let .page(slug):
             .inviteeLanding(slug: slug)
+        case let .once(token):
+            // Its address is `/book/o/<token>`: "o" stands where a page's name does, and the token where the service's is.
+            .inviteeSlotPicker(
+                slug: OneOffBooking.slug,
+                eventTypeSlug: token,
+                tz: TimeZone.current.identifier,
+                oneOffToken: token
+            )
+        case let .booked(token):
+            .inviteeManageBooking(token: token)
         }
     }
+}
+
+/// A link made for one booking (`/book/o/<token>`). It goes through the same screens and the same booking call as a
+/// page's service, with the token in the service's place; only what it offers is read from the link itself.
+enum OneOffBooking {
+    static let slug = "o"
 }
 
 struct ServiceBookingFlow: View {
@@ -81,7 +107,7 @@ struct ServiceBookingFlow: View {
             screen(start.route)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Cancel", action: onClose)
+                        Button(start.isBooked ? "Close" : "Cancel", action: onClose)
                             .accessibilityIdentifier("serviceBooking.cancel")
                     }
                 }

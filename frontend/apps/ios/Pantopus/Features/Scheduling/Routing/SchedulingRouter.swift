@@ -187,8 +187,8 @@ enum SchedulingRouter {
             PackagesListStubView(viewModel: PackagesListStubViewModel(owner: owner, push: push))
         case let .packageEditor(owner, packageId):
             PackageEditorStubView(viewModel: PackageEditorStubViewModel(owner: owner, packageId: packageId, push: push))
-        case let .buyPackage(owner, packageId):
-            BuyPackageStubView(viewModel: BuyPackageStubViewModel(owner: owner, packageId: packageId, push: push))
+        case let .buyPackage(owner, packageId, pageSlug):
+            BuyPackageStubView(viewModel: BuyPackageStubViewModel(owner: owner, packageId: packageId, pageSlug: pageSlug, push: push))
         case .myPackages:
             MyPackagesStubView(viewModel: MyPackagesStubViewModel(push: push))
         case let .invoicesList(owner):

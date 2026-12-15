@@ -656,7 +656,7 @@ struct BusinessTrustLinesList: View {
         let label = source ?? lines.first?.sourceLabel
         let checked = checkedOn ?? lines.first?.checkedOn
         guard let label else { return nil }
-        guard let date = ClaimDates.date(checked) else { return label }
+        guard let date = ClaimDates.checked(checked) else { return label }
         return "\(label) · checked \(date.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))))"
     }
 

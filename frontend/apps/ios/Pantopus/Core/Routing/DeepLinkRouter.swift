@@ -21,9 +21,11 @@ import Logging
 final class DeepLinkRouter {
     /// A business owner view's section a link can name (`?tab=` on `/app/businesses/:id/dashboard`).
     enum BusinessOwnerSection: String, Equatable {
-        case payments, invoices, legal, money
+        case payments, invoices, legal, money, quotes
         /// "Your business file" (F1): the F2 expiry notice opens it.
         case file
+        /// A mail campaign's notice opens Mail & Offers, a new review's the reviews.
+        case mail, reviews
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -226,8 +228,9 @@ final class DeepLinkRouter {
         /// the owner view, then the thread acting as the business; never the
         /// person's own Messages.
         case businessConversation(businessId: String, roomId: String)
-        /// `/app/businesses/:id/dashboard?tab=payments|invoices|legal` — a business's payment, invoice or
-        /// verification notice. Opens the owner view, then that section, as the web opens that tab.
+        /// `/app/businesses/:id/dashboard?tab=payments|invoices|legal|mail|reviews` — a business's payment, invoice,
+        /// verification, mail campaign or review notice. Opens the owner view, then that section, as the web opens
+        /// that tab.
         case businessOwnerSection(businessId: String, section: BusinessOwnerSection)
         /// `pantopus://identity/preview` — A18.5 "View as" identity preview.
         case viewAs
@@ -291,7 +294,26 @@ final class DeepLinkRouter {
         case planCheck(id: String)
         /// `/plans/new` — the host composer (H1).
         case planNew
+        /// `/pay/:token`: a business's payment link. `stopsEmails` from its email's "Don't send me payment requests".
+        case payLink(token: String, coupon: LinkCoupon? = nil, stopsEmails: Bool = false)
+        /// `/pay/b/:username`: a business's counter (its QR).
+        case counterPay(username: String, coupon: LinkCoupon? = nil)
+        /// `/book/:slug`: a booking page, and `/book/:slug/:service`: one of its services' times.
+        case bookPage(slug: String)
+        case bookService(slug: String, eventTypeSlug: String, coupon: LinkCoupon? = nil)
+        /// `/book/o/:token`: a link made for one booking.
+        case bookOnce(token: String)
+        /// `/booking/:token`: one booking, for whoever made it.
+        case manageBooking(token: String)
+        /// `/claim-receipt?t=`: saves what was paid without an account to this one.
+        case claimReceipt(token: String)
         case unknown(URL)
+    }
+
+    /// The clipped mail coupon a pay or booking link carries (`?coupon=&offer=`), as the web's own "Order" link does.
+    struct LinkCoupon: Hashable {
+        let redemptionId: String
+        let deliveryId: String
     }
 
     /// How a resolved destination should be handled relative to auth.
@@ -816,6 +838,11 @@ final class DeepLinkRouter {
                 return .bookingDetail(bookingId: segments[2].lowercased(), owner: owner)
             }
             return .unknown(url)
+        case "claim-receipt":
+            guard segments.count == 1, let token = queryValue("t", in: comps), !token.isEmpty else { return .unknown(url) }
+            return .claimReceipt(token: token)
+        case "pay", "book", "booking":
+            return checkoutDestination(segments, comps: comps) ?? .unknown(url)
         case "connections":
             return .connections(tab: tabQuery)
         case "beacons", "beacon-updates", "beacon_updates":
@@ -1076,7 +1103,7 @@ final class DeepLinkRouter {
         if trailing == ["file"] {
             return .businessOwnerSection(businessId: id, section: .file)
         }
-        // The server's payment, invoice and verification notices name the dashboard tab they're about.
+        // The server's notices (a payment, an invoice, a campaign, a review) name the dashboard tab they're about.
         if trailing.isEmpty || trailing == ["dashboard"],
            let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?
            .queryItems?.first(where: { $0.name == "tab" })?.value,
@@ -1084,6 +1111,35 @@ final class DeepLinkRouter {
             return .businessOwnerSection(businessId: id, section: section)
         }
         return .businessOwner(businessId: id)
+    }
+
+    /// Paying a business and booking with one: the web's `/pay/*`, `/book/*` and `/booking/*` pages.
+    private func checkoutDestination(_ segments: [String], comps: URLComponents?) -> Destination? {
+        let rest = segments.dropFirst().filter { !$0.isEmpty }
+        // Back from the payer's bank: the page that started the payment finishes it, in the browser.
+        guard let first = rest.first, queryValue("payment_intent", in: comps) == nil else { return nil }
+        let second = rest.dropFirst().first
+        var coupon: LinkCoupon?
+        if let redemption = queryValue("coupon", in: comps).flatMap(UUID.init(uuidString:)),
+           let offer = queryValue("offer", in: comps).flatMap(UUID.init(uuidString:)) {
+            coupon = LinkCoupon(redemptionId: redemption.uuidString.lowercased(), deliveryId: offer.uuidString.lowercased())
+        }
+        switch segments.first {
+        case "pay":
+            if first == "b" { return second.map { .counterPay(username: $0, coupon: coupon) } }
+            return .payLink(token: first, coupon: coupon, stopsEmails: queryValue("stop_emails", in: comps) == "1")
+        case "book":
+            if first == "o" { return second.map { .bookOnce(token: $0) } }
+            // `/book/:slug/embed` is the same page, drawn inside someone's own site.
+            guard let second, second != "embed" else { return .bookPage(slug: first) }
+            // `/book/:slug/packages/:id`: buying a package has no screen here yet, so it stays on the web.
+            if second == "packages", rest.count > 2 { return nil }
+            return .bookService(slug: first, eventTypeSlug: second, coupon: coupon)
+        case "booking":
+            return .manageBooking(token: first)
+        default:
+            return nil
+        }
     }
 
     /// The group-detail slugs the Place stack understands (mirrors
@@ -1239,7 +1295,7 @@ extension DeepLinkRouter.Destination {
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
         // Launch cut #5 (Public scheduling).
-        case .bookingDetail, .myBookings:
+        case .bookingDetail, .myBookings, .bookPage, .bookService, .bookOnce, .manageBooking:
             LaunchFeatures.publicScheduling
         // Launch cuts #6 + #4 + #3: the Discover hub rails businesses, open
         // tasks and listings, so it needs all three switched on.

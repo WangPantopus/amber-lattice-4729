@@ -108,18 +108,26 @@ public struct HomeMailPreferencesPatch: Encodable, Sendable {
 
 /// `GET /api/pay-links/b/:username`: the business's counter and whether it takes payments here now.
 public struct CounterPageResponse: Decodable, Sendable, Hashable {
+    public let business: Business?
     public let open: Bool
     public let minCents: Int
     public let maxCents: Int
 
+    public struct Business: Decodable, Sendable, Hashable {
+        public let id: String
+        public let name: String
+        public let username: String?
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case open
+        case open, business
         case minCents = "min_cents"
         case maxCents = "max_cents"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        business = c.lenient(Business.self, forKey: .business)
         open = try (c.decodeIfPresent(Bool.self, forKey: .open)) ?? false
         minCents = try (c.decodeIfPresent(Int.self, forKey: .minCents)) ?? 100
         maxCents = try (c.decodeIfPresent(Int.self, forKey: .maxCents)) ?? 500_000
@@ -130,6 +138,8 @@ public struct CounterPageResponse: Decodable, Sendable, Hashable {
 public struct CounterPayRequest: Encodable, Sendable {
     public let amountCents: Int
     public let tipCents: Int
+    /// "What's it for?", on the payment the business sees.
+    public let memo: String?
     public let expectedTotalCents: Int?
     public let clientRequestId: String?
     public let offerRedemptionId: String?
@@ -137,6 +147,7 @@ public struct CounterPayRequest: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case amountCents = "amount_cents"
         case tipCents = "tip_cents"
+        case memo
         case expectedTotalCents = "expected_total_cents"
         case clientRequestId = "client_request_id"
         case offerRedemptionId = "offer_redemption_id"
@@ -145,12 +156,14 @@ public struct CounterPayRequest: Encodable, Sendable {
     public init(
         amountCents: Int,
         tipCents: Int = 0,
+        memo: String? = nil,
         expectedTotalCents: Int? = nil,
         clientRequestId: String? = nil,
         offerRedemptionId: String?
     ) {
         self.amountCents = amountCents
         self.tipCents = tipCents
+        self.memo = memo?.isEmpty == true ? nil : memo
         self.expectedTotalCents = expectedTotalCents
         self.clientRequestId = clientRequestId
         self.offerRedemptionId = offerRedemptionId

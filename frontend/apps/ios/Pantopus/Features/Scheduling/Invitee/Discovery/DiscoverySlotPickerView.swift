@@ -93,6 +93,7 @@ struct DiscoverySlotPickerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 summaryHeader
+                if !viewModel.hosts.isEmpty { hostPicker }
                 SlotPicker(
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
@@ -114,6 +115,42 @@ struct DiscoverySlotPickerView: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s4)
         }
+    }
+
+    /// "Who would you like?": anyone first, then each person who does this service.
+    private var hostPicker: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("Who would you like?")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) {
+                    hostChip("Anyone", isOn: viewModel.host == nil, id: "anyone") { viewModel.pickHost(nil) }
+                    ForEach(viewModel.hosts) { host in
+                        hostChip(host.name, isOn: viewModel.host == host, id: host.id) { viewModel.pickHost(host) }
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scheduling.slotPicker.hosts")
+    }
+
+    private func hostChip(_ name: String, isOn: Bool, id: String, pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appText)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .background(isOn ? viewModel.accent : Theme.Color.appSurface, in: Capsule())
+                .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("scheduling.slotPicker.host.\(id)")
     }
 
     private var pausedScroll: some View {

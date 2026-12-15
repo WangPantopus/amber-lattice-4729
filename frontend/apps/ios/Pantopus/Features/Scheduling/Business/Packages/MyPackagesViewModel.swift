@@ -64,8 +64,17 @@ final class MyPackagesViewModel {
 
     // MARK: Actions
 
+    /// Picks a time with the business, whose review offers the session. A package with no page to book on now takes a
+    /// session off a booking already made.
     func useCredit(_ credit: PackageCreditDTO) {
-        creditForUse = credit
+        guard let page = credit.pageSlug, credit.bookingPackage?.eventTypeId == nil || credit.eventTypeSlug != nil else {
+            creditForUse = credit
+            return
+        }
+        let place = credit.eventTypeSlug.map { DeepLinkRouter.Destination.bookService(slug: page, eventTypeSlug: $0) }
+        CheckoutLinks.present(place ?? .bookPage(slug: page)) { [weak self] in
+            Task { await self?.load() }
+        }
     }
 
     func browseServices() {
@@ -74,7 +83,7 @@ final class MyPackagesViewModel {
 
     func buyAgain(_ credit: PackageCreditDTO) {
         guard let packageId = credit.packageId else { return }
-        push(.buyPackage(owner: owner(for: credit.bookingPackage), packageId: packageId))
+        push(.buyPackage(owner: owner(for: credit.bookingPackage), packageId: packageId, pageSlug: credit.pageSlug))
     }
 
     /// Called when the apply-credit sheet succeeds — reload so the meter reflects

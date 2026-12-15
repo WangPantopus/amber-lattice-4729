@@ -15,6 +15,8 @@ struct PostLinkText: View {
             .tint(Theme.Color.primary600)
             .environment(\.openURL, OpenURLAction { url in
                 guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return .discarded }
+                // Our own pay and booking links open in the app.
+                if CheckoutLinks.open(url) { return .handled }
                 // A Pantopus story opens in Today's Story Reader.
                 if TodayStoryLinks.openInApp(url, other: { openedLink = BrowserLink(url: $0) }) { return .handled }
                 openedLink = BrowserLink(url: url)

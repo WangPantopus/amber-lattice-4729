@@ -37,6 +37,9 @@ final class DiscoverySlotPickerViewModel {
     private(set) var selectedSlotStart: String?
     /// All slots fetched for the visible month range.
     private(set) var rangeSlots: [SlotDTO] = []
+    /// Who can do it, when the customer can choose, and whom they picked; nil is anyone.
+    private(set) var hosts: [BookingHostDTO] = []
+    private(set) var host: BookingHostDTO?
 
     /// Set when a race condition takes a previously selected slot (Frame 6).
     /// The slot-picker toast "That time was just taken" is shown while this is non-nil.
@@ -88,11 +91,17 @@ final class DiscoverySlotPickerViewModel {
     }
 
     var availableDays: Set<Date> {
-        DiscoveryCalendar.availableDays(rangeSlots, tz: timezoneId)
+        DiscoveryCalendar.availableDays(offeredSlots, tz: timezoneId)
     }
 
     var daySlots: [SlotDTO] {
-        DiscoveryCalendar.slots(rangeSlots, on: selectedDate, tz: timezoneId)
+        DiscoveryCalendar.slots(offeredSlots, on: selectedDate, tz: timezoneId)
+    }
+
+    /// The times of whoever is picked; everyone's for anyone.
+    private var offeredSlots: [SlotDTO] {
+        guard let host else { return rangeSlots }
+        return rangeSlots.filter { $0.hostIds?.contains(host.id) == true }
     }
 
     var dstHint: String? {
@@ -142,7 +151,7 @@ final class DiscoverySlotPickerViewModel {
     /// Best-effort fetch of the booking page for the host name + pillar. Failures
     /// are silent — the picker still works, just without the host name/accent.
     private func loadHostInfo() async {
-        guard hostName == nil, ownerType == nil, !slug.isEmpty else { return }
+        guard hostName == nil, ownerType == nil, !slug.isEmpty, oneOffToken == nil else { return }
         let view: PublicBookView? = try? await client.request(SchedulingPublicEndpoints.bookPage(slug: slug))
         guard let view else { return }
         hostName = view.page.title
@@ -165,7 +174,9 @@ final class DiscoverySlotPickerViewModel {
                 )
                 guard generation == fetchGeneration else { return }
                 eventType = view.eventType
+                InviteeBookingDraftStore.shared.keep(view.eventType, slug: slug, eventTypeSlug: eventTypeSlug)
                 rangeSlots = view.slots
+                offer(view.hosts)
                 phase = .ready
             } else {
                 let response: PublicSlotsResponse = try await client.request(
@@ -177,6 +188,7 @@ final class DiscoverySlotPickerViewModel {
                 eventType = response.eventType
                 InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
                 rangeSlots = response.slots
+                offer(response.hosts)
                 switch response.status {
                 case .paused:
                     phase = .paused
@@ -198,6 +210,20 @@ final class DiscoverySlotPickerViewModel {
 
     // MARK: - Interaction
 
+    /// Picks who does it; nil is anyone. A day they aren't free moves to their first one.
+    func pickHost(_ picked: BookingHostDTO?) {
+        host = picked
+        selectedSlotStart = nil
+        takenSlotStart = nil
+        selectFirstAvailableDayIfNeeded()
+    }
+
+    /// Someone picked before who isn't offered any more makes way for anyone.
+    private func offer(_ answer: [BookingHostDTO]?) {
+        hosts = answer ?? []
+        if let host, !hosts.contains(host) { self.host = hosts.first { $0.id == host.id } }
+    }
+
     func selectDate(_ date: Date) {
         selectedDate = date
         selectedSlotStart = nil
@@ -207,11 +233,7 @@ final class DiscoverySlotPickerViewModel {
     func selectSlot(_ slot: SlotDTO) {
         selectedSlotStart = slot.start
         takenSlotStart = nil
-        // FOUNDATION GAP: `.inviteeIntakeForm` (frozen I0b route) carries no
-        // `oneOffToken`, so one-off-link bookings (oneOffToken != nil) cannot
-        // commit via POST /book/o/:token in I6. Latent today — no in-app path
-        // reaches the picker with a non-nil token — but I6/Foundation must thread
-        // `oneOffToken` through the intake route before one-off entry ships.
+        InviteeBookingDraftStore.shared.pick(host, slug: slug, eventTypeSlug: eventTypeSlug)
         push(.inviteeIntakeForm(
             slug: slug,
             eventTypeSlug: eventTypeSlug,

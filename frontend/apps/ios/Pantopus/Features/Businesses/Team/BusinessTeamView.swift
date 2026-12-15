@@ -28,6 +28,9 @@ public struct BusinessTeamView: View {
     @State private var overflowTarget: BusinessTeamMemberRow?
     @State private var removeTarget: BusinessTeamMemberRow?
     @State private var cancelTarget: BusinessTeamPendingRow?
+    /// The teammate the owner may hand the business to, and what they typed to say so.
+    @State private var transferTarget: BusinessTeamMemberRow?
+    @State private var transferWord = ""
     /// A short confirmation over the list (after an invite link is copied).
     @State private var toast: String?
 
@@ -96,6 +99,13 @@ public struct BusinessTeamView: View {
                 .accessibilityIdentifier("businessTeam.changeRole")
             Button("Manage permissions") { activeSheet = .permissions(row) }
                 .accessibilityIdentifier("businessTeam.managePermissions")
+            if row.canBecomeOwner {
+                Button("Make owner") {
+                    transferWord = ""
+                    transferTarget = row
+                }
+                .accessibilityIdentifier("businessTeam.transfer")
+            }
             Button("Remove from team", role: .destructive) { removeTarget = row }
                 .accessibilityIdentifier("businessTeam.remove")
             Button("Cancel", role: .cancel) {}
@@ -113,6 +123,22 @@ public struct BusinessTeamView: View {
             Button("Cancel", role: .cancel) { removeTarget = nil }
         } message: { row in
             Text("\(row.name) will lose access to this business. They can be re-invited later.")
+        }
+        .alert(
+            transferTarget.map { "Make \($0.name) the owner?" } ?? "",
+            isPresented: transferBinding,
+            presenting: transferTarget
+        ) { row in
+            TextField("Type transfer to go ahead", text: $transferWord)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("businessTeam.transfer.word")
+            Button("Transfer", role: .destructive) { transfer(to: row) }
+                .accessibilityIdentifier("businessTeam.transfer.confirm")
+            Button("Cancel", role: .cancel) { transferTarget = nil }
+        } message: { row in
+            Text("\(row.name) will own this business: its payouts, its team and closing it. You stay as an admin, and only "
+                + "they can give it back. Type \u{201C}transfer\u{201D} to go ahead.")
         }
         .alert(
             "Cancel invite?",
@@ -253,6 +279,22 @@ public struct BusinessTeamView: View {
 
     private var removeBinding: Binding<Bool> {
         Binding(get: { removeTarget != nil }, set: { if !$0 { removeTarget = nil } })
+    }
+
+    private var transferBinding: Binding<Bool> {
+        Binding(get: { transferTarget != nil }, set: { if !$0 { transferTarget = nil } })
+    }
+
+    /// It can't be undone by the person who does it, so it takes the typed word.
+    private func transfer(to row: BusinessTeamMemberRow) {
+        transferTarget = nil
+        guard transferWord.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "transfer" else {
+            viewModel.mutationError = "Nothing was changed. To hand the business over, type \u{201C}transfer\u{201D} and try again."
+            return
+        }
+        Task {
+            if await viewModel.transferOwnership(to: row) { toast = "\(row.name) owns this business now. You're an admin." }
+        }
     }
 
     private var cancelBinding: Binding<Bool> {

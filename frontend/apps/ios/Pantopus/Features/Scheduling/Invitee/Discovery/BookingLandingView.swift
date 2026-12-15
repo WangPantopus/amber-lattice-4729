@@ -35,7 +35,10 @@ struct BookingLandingView: View {
         case .loading:
             loadingScroll
         case let .loaded(view):
-            landing(view.page) { eventTypeSection(view.eventTypes) }
+            landing(view.page) {
+                eventTypeSection(view.eventTypes)
+                packageSection(view)
+            }
         case let .paused(view):
             landing(view.page) { pausedCard(hostFirstName(view.page)) }
         case let .empty(view):
@@ -120,6 +123,19 @@ struct BookingLandingView: View {
             sectionLabel("Book a time")
             ForEach(eventTypes) { eventType in
                 EventTypeCardRow(eventType: eventType) { viewModel.selectEventType(eventType) }
+            }
+        }
+    }
+
+    /// What a business sells by the pack, under its services.
+    @ViewBuilder
+    private func packageSection(_ view: PublicBookView) -> some View {
+        if let packages = view.packages, !packages.isEmpty, view.page.ownerId != nil {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                sectionLabel("Packages")
+                ForEach(packages) { package in
+                    PackageCardRow(package: package) { viewModel.selectPackage(package, page: view.page) }
+                }
             }
         }
     }

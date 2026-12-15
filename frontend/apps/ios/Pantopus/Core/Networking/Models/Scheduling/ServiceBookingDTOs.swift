@@ -208,7 +208,7 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         balanceState == "billed" ? balanceInvoiceId : nil
     }
 
-    /// Where the bill is paid: the invoice in the app, or a payment link in the browser. Nil when nothing waits.
+    /// Where the bill is paid: the invoice, or a payment link. Both open in the app. Nil when nothing waits.
     public var payPlace: URL? {
         if let bill = billToPay { return URL(string: "pantopus://invoices/\(bill)") }
         return payUrl.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }

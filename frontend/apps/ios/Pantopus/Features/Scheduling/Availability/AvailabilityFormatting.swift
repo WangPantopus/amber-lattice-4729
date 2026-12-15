@@ -100,6 +100,11 @@ public struct TimeRange: Sendable, Hashable, Identifiable {
     }
 
     public static let nineToFive = TimeRange(start: .nineAM, end: .fivePM)
+
+    /// Midnight to the last minute: "Open 24 hours".
+    public var isAllDay: Bool {
+        start.minutesSinceMidnight == 0 && end.minutesSinceMidnight == 24 * 60 - 1
+    }
 }
 
 /// Weekday helpers. The Calendarly backend uses **0 = Sunday … 6 = Saturday**

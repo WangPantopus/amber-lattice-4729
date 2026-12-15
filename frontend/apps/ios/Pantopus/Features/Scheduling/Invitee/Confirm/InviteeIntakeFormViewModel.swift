@@ -174,6 +174,12 @@ final class InviteeIntakeFormViewModel {
         isFetching = true
         defer { isFetching = false }
         state = .loading
+        if let event = InviteeBookingDraftStore.shared.oneOff(slug: slug, eventTypeSlug: eventTypeSlug) {
+            eventType = event
+            applyPrefill()
+            state = .ready
+            return
+        }
         do {
             let view: PublicBookView = try await client.request(
                 SchedulingPublicEndpoints.bookPage(slug: slug)
@@ -399,7 +405,8 @@ final class InviteeIntakeFormViewModel {
 
     /// Build the draft, stash it for D2, and push the review route.
     func reviewBooking() {
-        guard isValid, let event = eventType, let page else { return }
+        // A link made for one booking has no page of its own.
+        guard isValid, let event = eventType, page != nil || slug == OneOffBooking.slug else { return }
         var draft = InviteeBookingDraft(
             firstName: firstName.trimmingCharacters(in: .whitespaces),
             lastName: lastName.trimmingCharacters(in: .whitespaces),
