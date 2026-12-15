@@ -14,8 +14,7 @@ import {
 } from "@/components/scheduling";
 import { ConfirmFlow } from "@/components/scheduling/public/confirm";
 import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
-import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
-import { webFeatureFlags } from "@/lib/featureFlags";
+import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
@@ -110,8 +109,8 @@ export default async function ConfirmPage({
     );
   }
 
-  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
-  if (priceMode(et) !== "free" && !webFeatureFlags.schedulingPaid) {
+  // Nobody holds a time here that the server won't take the payment for.
+  if (!bookableHere(et, page.owner_type)) {
     return (
       <UnavailableView
         title="This can't be booked here yet"

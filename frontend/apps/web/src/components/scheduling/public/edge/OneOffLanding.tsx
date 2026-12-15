@@ -3,7 +3,7 @@
 // One-off / single-use link landing (/book/o/:token). Reuses the W0 SlotPicker
 // (slots fetched via getOneOff — offered slots or computed availability), then a
 // the booking form → create. Single-use/expired links and 409 conflicts surface
-// here (D5/D7). Paid one-offs (TEST, behind schedulingPaid) hand off to the
+// here (D5/D7). Paid one-offs (what the server says is paid) hand off to the
 // Stripe CheckoutPanel. The confirmed page says how it went: booked, or a request.
 
 import { useEffect, useMemo, useState } from "react";
@@ -20,10 +20,8 @@ import {
   decodeError,
   asSlotConflict,
   type Pillar,
-  UnavailableView,
 } from "@/components/scheduling";
 import { authPageHref } from "@/lib/auth-utils";
-import { webFeatureFlags } from "@/lib/featureFlags";
 import { useMe } from "@/lib/me";
 import ConflictView from "./ConflictView";
 import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
@@ -83,7 +81,6 @@ export default function OneOffLanding({
 
   const LocationIcon = locationIcon(eventType.location_mode);
   const priced = priceMode(eventType) !== "free";
-  const paidEnabled = webFeatureFlags.schedulingPaid;
   const questions = useMemo(() => readQuestions(eventType), [eventType]);
   const addressNeeded = Boolean(eventType.address_needed);
 
@@ -101,7 +98,7 @@ export default function OneOffLanding({
     if (homeAddress) setValues((v) => (v.address ? v : { ...v, address: homeAddress }));
   }, [homeAddress]);
   const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
-  const mustSignIn = priced && paidEnabled && signedIn === false;
+  const mustSignIn = priced && signedIn === false;
   const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
   const fetchSlots = useMemo(
@@ -122,7 +119,7 @@ export default function OneOffLanding({
       await renewSignIn();
       const body = buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded });
       const res = await publicBooking.createOneOffBooking(token, priced && me?.email ? { ...body, email: me.email } : body);
-      if (res.clientSecret && priced && paidEnabled) {
+      if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
         setCreated({ manageToken: res.manageToken, clientSecret: res.clientSecret });
         setStep("checkout");
@@ -167,13 +164,6 @@ export default function OneOffLanding({
     if (Object.keys(next).length || !picked) return;
     create(picked);
   };
-
-  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
-  if (priced && !paidEnabled) {
-    return (
-      <UnavailableView title="This can't be booked here yet" message="Ask your host for a time instead." pillar={pillar} />
-    );
-  }
 
   if (step === "used") {
     return (
@@ -262,13 +252,6 @@ export default function OneOffLanding({
       <div className="space-y-4 px-4 py-4">
         {summary}
 
-        {priced && !paidEnabled && (
-          <div className="rounded-xl border border-app-warning-light bg-app-warning-bg p-3 text-xs font-semibold text-app-warning">
-            Online payment isn’t available right now. Reach out to your host to
-            book this paid time.
-          </div>
-        )}
-
         {mustSignIn ? (
           <div className="rounded-xl border border-app-border bg-app-surface px-4 py-4 text-center" data-testid="booking-sign-in">
             <p className="text-sm font-semibold text-app-text">Sign in to book</p>
@@ -333,14 +316,14 @@ export default function OneOffLanding({
             <button
               type="button"
               onClick={submitIntake}
-              disabled={submitting || (priced && !paidEnabled)}
+              disabled={submitting}
               className="w-full rounded-xl bg-app-personal-solid px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
             >
               {submitting
                 ? "Booking…"
                 : tryAgain
                   ? "Try again"
-                : priced && paidEnabled
+                : priced
                   ? `Continue to payment`
                   : "Confirm booking"}
             </button>

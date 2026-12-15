@@ -20,8 +20,7 @@ import {
   summarizeText,
 } from "@/lib/publicShare";
 import { UnavailableView, pillarForOwner } from "@/components/scheduling";
-import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
-import { webFeatureFlags } from "@/lib/featureFlags";
+import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
 import {
   BookerProfileHeader,
   EventTypeMenu,
@@ -98,8 +97,8 @@ export default async function PublicBookingLandingPage({
   }
 
   const eventTypes = Array.isArray(data.eventTypes) ? data.eventTypes : [];
-  // Paying to book has its own switch: until it is on, what is paid to book isn't offered here.
-  const bookable = eventTypes.filter((et) => priceMode(et) === "free" || webFeatureFlags.schedulingPaid);
+  // What is paid to book is offered while the server takes the payment.
+  const bookable = eventTypes.filter((et) => bookableHere(et, page.owner_type));
   const isPaused = data.status === "paused";
   const isEmpty = !isPaused && eventTypes.length === 0;
 

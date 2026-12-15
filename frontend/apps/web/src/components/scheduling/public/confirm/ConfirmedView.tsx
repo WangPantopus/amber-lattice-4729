@@ -37,7 +37,6 @@ import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { getPaymentStatusLabel } from "@/components/payments/PaymentStatusBadge";
 import { authPageHref } from "@/lib/auth-utils";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
-import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { bankReturnUrl, checkPayment, dropPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
 import { renewSignIn } from "./renewSignIn";
@@ -238,7 +237,7 @@ export default function ConfirmedView({ token }: { token: string }) {
         // Theirs to finish paying: the payment is the one the server answers now, since the one this tab kept can be an old one.
         let payment: string | null = null;
         let problem: string | null = null;
-        if (found?.state === "unpaid" && webFeatureFlags.schedulingPaid) {
+        if (found?.state === "unpaid") {
           if (await renewSignIn().catch(() => false)) res = await publicBooking.getBookingByToken(token);
           if (res.money?.pay_now_text) {
             try {
@@ -347,7 +346,7 @@ export default function ConfirmedView({ token }: { token: string }) {
         : pending ? "requested" : "booked";
   const isPending = outcome === "requested";
   const isBooked = outcome === "booked";
-  const canPay = outcome === "unpaid" && Boolean(secret && eventType) && webFeatureFlags.schedulingPaid;
+  const canPay = outcome === "unpaid" && Boolean(secret && eventType);
   // What this booking takes now is its own, from when it was made; the service's is read only where the server doesn't say.
   const payNow = view.money?.pay_now_text || (eventType ? payNowText(eventType) : "");
   const pickAgain = page ? (eventType?.slug ? buildBookingEventPath(page.slug, eventType.slug) : buildBookingPagePath(page.slug)) : null;
