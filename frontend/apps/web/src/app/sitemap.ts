@@ -3,6 +3,7 @@ import { API_BASE_URL } from '@pantopus/utils';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { fetchPublicCardDesigns, openThankYou, publicShelvesOn } from '@/lib/publicShare';
 import { businessPath, fetchBusinessSitemap } from '@/lib/site/business';
+import { EXPLORE_PATH, fetchDirectoryPlaces, placePath } from '@/lib/site/directory';
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
 import { GUIDES } from '@/lib/site/guides';
 import {
@@ -26,7 +27,7 @@ const SITE_URL = 'https://pantopus.com';
 
 // Public pages anyone can read, signed in or not (robots.ts keeps the private paths out).
 const PUBLIC_PAGES = [
-  '/', '/start', '/tax-check', '/cards', '/news', '/businesses', '/download', '/pricing', '/help', '/register', '/login',
+  '/', '/start', '/tax-check', '/cards', '/news', '/businesses', '/businesses/explore', '/list-your-business', '/download', '/pricing', '/help', '/register', '/login',
   '/verify-claim', '/verify-residency',
   '/about', '/about/data-sources', '/contact', '/privacy', '/terms', '/child-safety', '/delete-account',
 ];
@@ -167,12 +168,24 @@ async function businessPages(): Promise<{ paths: string[]; changed: Map<string, 
   return { paths, changed, pictures };
 }
 
+// The directory's place pages (/businesses/explore/portland-or, and one per kind of business there), only where enough
+// businesses fill them: from one cached answer, and none at all while the directory is switched off.
+async function directoryPages(): Promise<string[]> {
+  if (isLaunchCutPath(EXPLORE_PATH)) return [];
+  const { data } = await fetchDirectoryPlaces();
+  return (data?.places ?? []).flatMap((place) => [
+    placePath(place.slug),
+    ...place.categories.map((category) => placePath(place.slug, category.key)),
+  ]);
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [cards, counties, news, businesses] = await Promise.all([
+  const [cards, counties, news, businesses, directory] = await Promise.all([
     cardPages(),
     countyPages(),
     newsPages(),
     businessPages(),
+    directoryPages(),
   ]);
   const pages = [
     ...PUBLIC_PAGES,
@@ -182,6 +195,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...counties,
     ...news.paths,
     ...businesses.paths,
+    ...directory,
   ];
   // A page listed twice (a pillar page also named in PUBLIC_PAGES) is listed once; a switched-off feature's pages,
   // which redirect home, not at all.

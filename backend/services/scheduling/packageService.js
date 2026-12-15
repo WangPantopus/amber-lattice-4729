@@ -54,8 +54,9 @@ async function readCredit(creditId) {
 }
 
 /** The answer for a purchase whose credit already exists: the first attempt's credit. */
-async function answerRetry(credit, pkg, buyerUserId) {
-  if (credit.package_id !== pkg.id || credit.buyer_user_id !== buyerUserId) {
+async function answerRetry(credit, pkg, buyerUserId, guest = null) {
+  const theirs = guest ? credit.guest_token_hash === guest.hash : credit.buyer_user_id === buyerUserId;
+  if (credit.package_id !== pkg.id || !theirs) {
     return { success: false, error: 'PURCHASE_REQUEST_REUSED', message: 'This purchase request was already used. Open the package again to buy it.' };
   }
   if (!credit.payment_id) return { success: true, credit, clientSecret: null };
@@ -77,32 +78,37 @@ async function answerRetry(credit, pkg, buyerUserId) {
 
 /**
  * Buy a package: grant credits immediately for free packages, else create a PaymentIntent and
- * grant credits tied to that Payment. Requires a signed-in buyer (Stripe customer).
+ * grant credits tied to that Payment. Bought by an account, or a business's priced one by a guest (`guest`,
+ * guestCheckout.guestPayer's): theirs by its token's hash, and used once they save it to an account.
  * A purchase keeps its identity through an uncertain reply: a retry with the same
  * `clientRequestId` answers with the credit the first attempt granted (and a priced pack's
  * unpaid checkout) instead of granting another pack. Scoped to the package and the buyer,
  * using the existing primary key for races.
  * @returns {Promise<{ success, credit?, clientSecret?, paymentId?, error?, message? }>}
  */
-async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null }) {
-  if (!buyerUserId) return { success: false, error: 'SIGNIN_REQUIRED', message: 'Sign in to buy a package.' };
+async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null, guest = null }) {
+  if (!buyerUserId && !guest) return { success: false, error: 'SIGNIN_REQUIRED', message: 'Sign in to buy a package.' };
   if (!pkg || !pkg.is_active) return { success: false, error: 'PACKAGE_UNAVAILABLE' };
   const businessMoney = require('../businessMoney/shared');
   const businessId = pkg.owner_type === 'business' ? pkg.owner_user_id || pkg.owner_id : null;
+  if (guest && !(businessId && pkg.price_cents > 0)) {
+    return { success: false, status: 403, error: 'PACKAGE_NEEDS_ACCOUNT', message: 'Sign in to get this package.' };
+  }
   // Nobody buys from their own business (its team and seats included).
-  if (businessId && await businessMoney.isBusinessInsider(businessId, buyerUserId)) {
+  if (businessId && buyerUserId && await businessMoney.isBusinessInsider(businessId, buyerUserId)) {
     return { success: false, error: businessMoney.OWN_BUSINESS.code, message: businessMoney.OWN_BUSINESS.error };
   }
 
   const creditId = clientRequestId ? createHash('sha256')
-    .update(`pantopus:package-credit:v1:${pkg.id.toLowerCase()}:${buyerUserId.toLowerCase()}:${clientRequestId.toLowerCase()}`)
+    .update(`pantopus:package-credit:v1:${pkg.id.toLowerCase()}:${guest ? `guest-${guest.ref}` : buyerUserId.toLowerCase()}:${clientRequestId.toLowerCase()}`)
     .digest('hex').slice(0, 32) : null;
   if (creditId) {
     const existing = await readCredit(creditId);
-    if (existing) return answerRetry(existing, pkg, buyerUserId);
+    if (existing) return answerRetry(existing, pkg, buyerUserId, guest);
   }
   const grantCredit = (paymentId) => {
-    const row = { package_id: pkg.id, buyer_user_id: buyerUserId, total: pkg.sessions_count, remaining: pkg.sessions_count };
+    const row = { package_id: pkg.id, buyer_user_id: buyerUserId || null, total: pkg.sessions_count, remaining: pkg.sessions_count,
+      ...(guest ? { guest_email: guest.email, guest_name: guest.name, guest_token_hash: guest.hash } : {}) };
     if (paymentId) row.payment_id = paymentId;
     return (creditId
       ? supabaseAdmin.from('PackageCredit').upsert({ ...row, id: creditId }, { onConflict: 'id', ignoreDuplicates: true })
@@ -113,7 +119,7 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
   // No row back: a concurrent retry of the same purchase granted it first.
   const answerConcurrentRetry = async () => {
     const existing = creditId ? await readCredit(creditId) : null;
-    if (existing) return answerRetry(existing, pkg, buyerUserId);
+    if (existing) return answerRetry(existing, pkg, buyerUserId, guest);
     return { success: false, error: 'GRANT_FAILED', message: 'Could not grant the package.' };
   };
 
@@ -140,8 +146,17 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
     ? await businessMoney.feeBasisFor({ businessUserId: businessId, customerUserId: buyerUserId, discovered: way === 'directory' })
     : 'pantopus';
 
+  const guestCheckout = require('../guestCheckout');
+  if (guest) {
+    try {
+      await guestCheckout.checkLimits({ email: guest.email, businessId });
+    } catch (err) {
+      return { success: false, status: err.statusCode, error: err.code, message: err.message };
+    }
+  }
   const res = await stripeService.createPaymentIntentForGig({
-    payerId: buyerUserId,
+    payerId: buyerUserId || null,
+    guest: guest ? guestCheckout.paymentGuest({ guest }) : null,
     payeeId,
     gigId: null,
     amount: pkg.price_cents,
@@ -271,9 +286,10 @@ async function verifyCreditPayment(credit) {
  * POST /api/scheduling/packages/credits/:creditId/confirm — the buyer's payment sheet closed: the hold is captured
  * once Stripe says it was placed. Answers { credit, paid, payment_status } or { error }.
  */
-async function confirmPurchase({ creditId, buyerUserId }) {
+async function confirmPurchase({ creditId, buyerUserId, guestToken = null }) {
   const credit = await readCredit(creditId);
-  if (!credit || credit.buyer_user_id !== buyerUserId) return { success: false, error: 'CREDIT_NOT_FOUND' };
+  const theirs = credit && (buyerUserId ? credit.buyer_user_id === buyerUserId : require('../guestCheckout').opens('package', credit, guestToken));
+  if (!theirs) return { success: false, error: 'CREDIT_NOT_FOUND' };
   if (!credit.payment_id) return { success: true, credit, paid: true, payment_status: null };
   let payment;
   for (let check = 0; check < 5; check++) {
