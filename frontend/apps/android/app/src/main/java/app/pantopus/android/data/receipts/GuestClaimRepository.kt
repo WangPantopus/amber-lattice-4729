@@ -16,8 +16,7 @@ open class GuestClaimRepository
     constructor(
         private val api: GuestClaimApi,
     ) {
-        open suspend fun preview(token: String): NetworkResult<GuestClaimPreviewDto> =
-            safeApiCall { api.preview(GuestClaimRequest(token)) }
+        open suspend fun preview(token: String): NetworkResult<GuestClaimPreviewDto> = safeApiCall { api.preview(GuestClaimRequest(token)) }
 
         open suspend fun claim(token: String): NetworkResult<GuestClaimDto> = safeApiCall { api.claim(GuestClaimRequest(token)) }
     }

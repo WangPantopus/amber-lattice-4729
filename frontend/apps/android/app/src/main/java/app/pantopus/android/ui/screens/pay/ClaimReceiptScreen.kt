@@ -200,7 +200,12 @@ fun ClaimReceiptScreen(
                 }
                 is ClaimReceiptPhase.Saved -> Saved(phase.answer, review, onOpenLink)
                 is ClaimReceiptPhase.Refused -> {
-                    PantopusIconImage(icon = PantopusIcon.AlertCircle, contentDescription = null, size = 44.dp, tint = PantopusColors.warning)
+                    PantopusIconImage(
+                        icon = PantopusIcon.AlertCircle,
+                        contentDescription = null,
+                        size = 44.dp,
+                        tint = PantopusColors.warning,
+                    )
                     Words(phase.message, modifier = Modifier.testTag("claimReceipt.refused"))
                     if (phase.canRetry) PrimaryButton(title = "Try again", onClick = viewModel::load, modifier = Modifier.fillMaxWidth())
                 }
