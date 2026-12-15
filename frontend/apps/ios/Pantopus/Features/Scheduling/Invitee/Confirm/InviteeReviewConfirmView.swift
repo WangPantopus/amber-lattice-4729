@@ -118,32 +118,6 @@ struct InviteeReviewConfirmView: View {
             .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
     }
 
-    /// A package they bought pays for it, unless they would rather pay and keep the session.
-    private var creditChoice: some View {
-        Toggle(isOn: $viewModel.usesCredit) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(viewModel.creditTitle ?? "")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text([viewModel.credit?.bookingPackage?.name, "nothing to pay now"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-        }
-        .tint(viewModel.accent)
-        .disabled(viewModel.unpaidToken != nil)
-        .padding(13)
-        .background(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .fill(Theme.Color.appSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                )
-        )
-        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.credit")
-    }
-
     private var approvalLine: some View {
         noteLine("\(viewModel.page?.businessName ?? "The host") confirms each booking", icon: .clock)
             .accessibilityIdentifier("scheduling.inviteeReviewConfirm.approval")
@@ -355,6 +329,34 @@ struct InviteeReviewConfirmView: View {
             .padding(.vertical, Spacing.s3)
         }
         .accessibilityLabel("Loading review")
+    }
+}
+
+private extension InviteeReviewConfirmView {
+    /// A package they bought pays for it, unless they would rather pay and keep the session.
+    var creditChoice: some View {
+        Toggle(isOn: $viewModel.usesCredit) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(viewModel.creditTitle ?? "")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text([viewModel.credit?.bookingPackage?.name, "nothing to pay now"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .tint(viewModel.accent)
+        .disabled(viewModel.unpaidToken != nil)
+        .padding(13)
+        .background(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .fill(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                )
+        )
+        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.credit")
     }
 }
 
