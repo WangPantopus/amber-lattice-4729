@@ -163,7 +163,7 @@ fun InviteeConfirmFlow(
                     ConfirmStep.Review, ConfirmStep.Payment ->
                         ReviewConfirmBody(
                             state = state,
-                            args = args,
+                            args = state.couponEventType?.let { args.copy(eventType = it) } ?: args,
                             pillar = pillar,
                             paidEnabled = paidEnabled,
                             questions = args.questions,
@@ -197,7 +197,11 @@ fun InviteeConfirmFlow(
                     state.step == ConfirmStep.Details -> "Review booking"
                     else ->
                         // The card sheet took it: only the server's word is missing.
-                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.chargedNowText, paidEnabled)
+                        if (state.paymentTaken) {
+                            "Check again"
+                        } else {
+                            ConfirmUtils.reviewCtaLabel((state.couponEventType ?: args.eventType).chargedNowText, paidEnabled)
+                        }
                 },
             note =
                 when {

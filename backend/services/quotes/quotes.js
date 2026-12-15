@@ -693,10 +693,10 @@ const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
  * somewhere else. A quote reads it up to when it was sent (`created_at`), so nothing a customer taps afterwards moves
  * its fee or its way in between the preview, the deposit and the bill.
  */
-async function firstInquirySource(businessUserId, customerUserId, until = null) {
+async function firstInquirySourceRow(businessUserId, customerUserId, until = null) {
   if (!businessUserId || !customerUserId) return null;
   const end = Date.parse(until || '') || Date.now();
-  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata')
+  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata, created_at')
     .eq('business_user_id', businessUserId).eq('actor_user_id', customerUserId)
     .in('action', ['quote.asked', 'inbox.started']).not('metadata->>source', 'is', null)
     .gte('created_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', new Date(end).toISOString())
@@ -705,18 +705,8 @@ async function firstInquirySource(businessUserId, customerUserId, until = null) 
     logger.warn('quotes.inquiry_source_unread', { businessUserId, error: error.message });
     return null;
   }
-  return data?.[0]?.metadata?.source || null;
-}
-
-/** The way in an accepted quote's customer came by: the first conversation they opened with a source, or null. */
-async function quoteWayIn(quote) {
-  return WAY_IN_OF_SOURCE[await firstInquirySource(quote.business_user_id, quote.customer_user_id, quote.created_at)] || null;
-}
-
-/** quoteWayIn by the quote's id (for its invoices' customer record); null when there is none to tell. */
-async function wayInOf(quoteId) {
-  const quote = await readQuote(quoteId);
-  return quote ? quoteWayIn(quote) : null;
+  const row = data?.[0];
+  return row?.metadata?.source ? { source: row.metadata.source, createdAt: row.created_at || null } : null;
 }
 
 // The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
@@ -726,14 +716,61 @@ async function wayInOf(quoteId) {
 const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'business_moment', 'pulse_reply']);
 
 /**
+ * Server-side discovery cross-check: reads the customer's earliest BusinessProfileView of this business in the 30-day
+ * lookback window up to `until` and returns its source only if it is one of DISCOVERED_SOURCES. Prevents a direct API
+ * caller from downgrading a Pantopus-discovered business to `direct_link` (or bypassing `inbox/start` via `/api/chat/direct`)
+ * while never overcharging a business whose customer first arrived via `direct_link`, `mail_coupon`, or `plan`.
+ */
+async function firstDiscoveryViewSource(businessUserId, customerUserId, until = null) {
+  if (!businessUserId || !customerUserId) return null;
+  const end = Date.parse(until || '') || Date.now();
+  const { data, error } = await supabaseAdmin.from('BusinessProfileView').select('source')
+    .eq('business_user_id', businessUserId).eq('viewer_user_id', customerUserId)
+    .gte('viewed_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('viewed_at', new Date(end).toISOString())
+    .order('viewed_at', { ascending: true }).limit(1);
+  if (error) {
+    logger.warn('quotes.discovery_view_unread', { businessUserId, error: error.message });
+    return null;
+  }
+  const source = data?.[0]?.source || null;
+  return DISCOVERED_SOURCES.has(source) ? source : null;
+}
+
+/**
+ * Reconciled first-touch attribution source for a customer/business pair: keeps a discovered inquiry source as-is,
+ * otherwise checks whether the customer's earliest recent BusinessProfileView (at or before the first inquiry, or up
+ * to `until` if there was no `inbox/start`) was from a Pantopus discovery surface. Bounding by `inquiry.createdAt`
+ * ensures a later map view never overrides an earlier `mail_coupon` / `direct_link` / `business_page` first contact.
+ */
+async function resolveAttributionSource(businessUserId, customerUserId, until = null) {
+  const inquiry = await firstInquirySourceRow(businessUserId, customerUserId, until);
+  if (inquiry && DISCOVERED_SOURCES.has(inquiry.source)) return inquiry.source;
+  const viewUpperBound = inquiry?.createdAt || until;
+  const discoveredView = await firstDiscoveryViewSource(businessUserId, customerUserId, viewUpperBound);
+  return discoveredView || inquiry?.source || null;
+}
+
+/** The way in an accepted quote's customer came by: the first conversation or discovery view with a source, or null. */
+async function quoteWayIn(quote) {
+  return WAY_IN_OF_SOURCE[await resolveAttributionSource(quote.business_user_id, quote.customer_user_id, quote.created_at)] || null;
+}
+
+/** quoteWayIn by the quote's id (for its invoices' customer record); null when there is none to tell. */
+async function wayInOf(quoteId) {
+  const quote = await readQuote(quoteId);
+  return quote ? quoteWayIn(quote) : null;
+}
+
+/**
  * Who brought a quote's customer, for its price, its deposit, its final bill and its customer record alike:
- * feeBasisFor, with `discovered` when they opened the conversation from one of DISCOVERED_SOURCES. feeBasisFor's own
- * order decides the rest, so this only ever reaches someone the business has no record of: an existing customer keeps
- * their record's basis. A source that can't be read counts as none ('own'): nobody pays a newcomer's rate on a guess.
- * `at` is when the quote was sent (its `created_at`; now for a preview of one about to be).
+ * feeBasisFor, with `discovered` when they opened the conversation (or first viewed the business) from one of
+ * DISCOVERED_SOURCES. feeBasisFor's own order decides the rest, so this only ever reaches someone the business has no
+ * record of: an existing customer keeps their record's basis. A source that can't be read counts as none ('own'):
+ * nobody pays a newcomer's rate on a guess. `at` is when the quote was sent (its `created_at`; now for a preview of
+ * one about to be).
  */
 async function quoteFeeBasis({ businessUserId, customerUserId, at = null }) {
-  const source = customerUserId ? await firstInquirySource(businessUserId, customerUserId, at) : null;
+  const source = customerUserId ? await resolveAttributionSource(businessUserId, customerUserId, at) : null;
   return shared.feeBasisFor({ businessUserId, customerUserId, discovered: DISCOVERED_SOURCES.has(source) });
 }
 
@@ -839,17 +876,41 @@ async function cancelVisit(quote, actorId) {
 /**
  * The payments of a job whose visit was unscheduled wait (payout_after 'infinity') until a new visit is booked (then 48
  * hours after it: schedulingPaymentsService.movePayout), the customer pays the final bill (then 48 hours after that:
- * onInvoicePaid), or the job is called off (then it is refunded). Never throws.
+ * onInvoicePaid), or the job is called off (then it is refunded).
+ * Returns { ok, previous } so unscheduleVisit can fail closed if the hold fails and roll back if cancelBooking throws.
  */
 async function holdPayouts(quoteId) {
   try {
-    const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
-    if (!ids.length) return;
-    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).in('id', ids).is('transfer_completed_at', null)
+    const ids = (await Promise.all([
+      depositPaymentOf(quoteId, { strict: true }),
+      billPaymentOf(quoteId, { strict: true }),
+    ])).filter(Boolean);
+    if (!ids.length) return { ok: true, previous: [] };
+    const { data: before, error: readErr } = await supabaseAdmin.from('Payment')
+      .select('id, payout_after').in('id', ids).is('transfer_completed_at', null);
+    if (readErr) throw readErr;
+    const toHold = (before || []).filter((p) => p.payout_after !== 'infinity');
+    if (!toHold.length) return { ok: true, previous: [] };
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' })
+      .in('id', toHold.map((p) => p.id)).is('transfer_completed_at', null)
       .or('payout_after.is.null,payout_after.neq.infinity');
     if (error) throw error;
+    return { ok: true, previous: toHold };
   } catch (err) {
     logger.error('quotes.payout_not_held', { quoteId, error: err.message });
+    return { ok: false, previous: [] };
+  }
+}
+
+async function restorePayouts(previous) {
+  for (const row of previous || []) {
+    try {
+      const { error } = await supabaseAdmin.from('Payment').update({ payout_after: row.payout_after })
+        .eq('id', row.id).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+      if (error) logger.error('quotes.payout_not_restored', { paymentId: row.id, error: error.message });
+    } catch (err) {
+      logger.error('quotes.payout_not_restored', { paymentId: row.id, error: err.message });
+    }
   }
 }
 
@@ -866,15 +927,21 @@ async function unscheduleVisit({ row, booking, actorId, reason }) {
   const held = row.quote.status === 'accepted' ? quoteCards.heldCents(row) : 0;
   const clock = held > 0 ? await startClock(row.quote.id) : null;
   if (held > 0 && !clock) throw fail(503, 'UNAVAILABLE', "We couldn't unschedule this visit. Please try again.");
+  // Hold payouts BEFORE cancelling the visit so a DB failure cannot leave a visit unscheduled with payouts releasing.
+  const payoutHold = await holdPayouts(row.quote.id);
+  if (!payoutHold.ok) {
+    if (clock) await stopClock(row.quote.id);
+    throw fail(503, 'UNAVAILABLE', "We couldn't unschedule this visit. Please try again.");
+  }
   let cancelled;
   try {
     cancelled = await bookings().cancelBooking(booking.id, actorId, reason, 'host', { quiet: true });
   } catch (err) {
     if (clock) await stopClock(row.quote.id);
+    await restorePayouts(payoutHold.previous);
     throw err;
   }
   if (cancelled.status !== 'cancelled' || !same(cancelled.cancelled_by, actorId)) return cancelled; // someone else's cancel, told by them
-  await holdPayouts(row.quote.id);
   const businessName = await invoicePayments.businessNameOf(row.quote.business_user_id);
   await Promise.all([
     require('../scheduling/bookingNotifyService').notifyBookingEvent({
@@ -1174,22 +1241,28 @@ function depositPayoutAfter(quote) {
   return new Date(Date.parse(quote.start_at) + (quote.duration_min || 0) * 60 * 1000 + PAYOUT_AFTER_MS).toISOString();
 }
 
-/** The payment of a quote's paid deposit, whose payout moves when its visit does; null without one. Never throws. */
-async function depositPaymentOf(quoteId) {
+/** The payment of a quote's paid deposit, whose payout moves when its visit does; null without one. Never throws unless strict. */
+async function depositPaymentOf(quoteId, { strict = false } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('quote_id', quoteId).eq('quote_part', 'deposit')
     .eq('status', 'paid').maybeSingle();
-  if (error) logger.error('quotes.deposit_unread', { quoteId, error: error.message });
+  if (error) {
+    logger.error('quotes.deposit_unread', { quoteId, error: error.message });
+    if (strict) throw error;
+  }
   return data?.payment_id || null;
 }
 
 /**
  * The payment of a quote's final bill, paid or being paid, whose payout moves with the visit when it was paid before it;
- * null without one. Never throws.
+ * null without one. Never throws unless strict.
  */
-async function billPaymentOf(quoteId) {
+async function billPaymentOf(quoteId, { strict = false } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('quote_id', quoteId).eq('quote_part', 'balance')
     .neq('status', 'void').not('payment_id', 'is', null).maybeSingle();
-  if (error) logger.error('quotes.bill_unread', { quoteId, error: error.message });
+  if (error) {
+    logger.error('quotes.bill_unread', { quoteId, error: error.message });
+    if (strict) throw error;
+  }
   return data?.payment_id || null;
 }
 
@@ -1319,15 +1392,28 @@ async function onInvoicePaid(invoice) {
 }
 
 /**
- * One of a quote's invoices was refunded in full. A job that was done because it was paid, with no payment left and its
- * visit still ahead, is an accepted job again: its visit can be cancelled, and the job called off or billed again. One
- * whose visit has passed stays done. Never throws.
+ * One of a quote's invoices was refunded in full. A job that was done because it was paid, with no payment left and
+ * either its visit still ahead OR its visit already unscheduled (cancelled), is an accepted job again: its visit can
+ * be cancelled/rebooked, and the job called off or billed again. One whose completed/confirmed visit has passed stays
+ * done. Never throws.
  */
 async function onInvoiceRefunded(quoteId) {
   try {
     const { data: paid, error } = await supabaseAdmin.from('BusinessInvoice').select('id').eq('quote_id', quoteId).eq('status', 'paid').limit(1);
     if (error) throw error;
-    if (paid.length || !(await jobEndsAt(quoteId))) return;
+    if (paid.length) return;
+    let reopen = Boolean(await jobEndsAt(quoteId));
+    if (!reopen) {
+      // A paid-in-full job whose visit was unscheduled first has a cancelled Booking (so jobEndsAt returns null);
+      // once all its payments are refunded, reopen it to 'accepted' so it isn't trapped in 'done'.
+      const quote = await readQuote(quoteId);
+      if (quote?.status === 'done' && quote.booking_id) {
+        const { data: visit, error: visitErr } = await supabaseAdmin.from('Booking').select('status').eq('id', quote.booking_id).maybeSingle();
+        if (visitErr) throw visitErr;
+        if (visit?.status === 'cancelled') reopen = true;
+      }
+    }
+    if (!reopen) return;
     const { error: saveError } = await supabaseAdmin.from('BusinessQuote')
       .update({ status: 'accepted', closed_at: null, updated_at: new Date().toISOString() }).eq('id', quoteId).eq('status', 'done');
     if (saveError) throw saveError;
@@ -1494,5 +1580,5 @@ module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
-  quoteFeeBasis, wayInOf, DISCOVERED_SOURCES,
+  quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
 };

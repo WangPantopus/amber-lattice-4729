@@ -36,7 +36,8 @@ const SESSION_GONE = () => fail(404, 'READ_SESSION_NOT_FOUND', "This reading ses
 async function earnSuspended(userId) {
   const now = new Date().toISOString();
   const [{ data: suspensions, error }, { data: user, error: userError }] = await Promise.all([
-    supabaseAdmin.from('EarnSuspension').select('id').eq('user_id', userId).eq('resolved', false).gt('expires_at', now).limit(1),
+    supabaseAdmin.from('EarnSuspension').select('id').eq('user_id', userId).eq('resolved', false)
+      .or(`expires_at.is.null,expires_at.gt.${now}`).limit(1),
     supabaseAdmin.from('User').select('earn_suspended_until').eq('id', userId).maybeSingle(),
   ]);
   // Unread: treated as barred, so a reward is never promised on a guess.

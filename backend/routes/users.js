@@ -53,10 +53,23 @@ async function getOrCreateMailPreferences(userId) {
       .select('*')
       .single();
 
-    if (createError) {
+    if (!createError) {
+      return created;
+    }
+    // A first sign-in reads the profile several times at once: another of those reads made the row between this
+    // one's look and its insert (23505 is the primary key refusing the second row). Answer with that row.
+    if (createError.code !== '23505') {
       throw createError;
     }
-    prefs = created;
+    const { data: existing, error: readError } = await supabaseAdmin
+      .from('MailPreferences')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (readError || !existing) {
+      throw readError || createError;
+    }
+    prefs = existing;
   }
 
   return prefs;

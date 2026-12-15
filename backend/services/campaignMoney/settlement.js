@@ -48,6 +48,11 @@ async function resume(campaign) {
  */
 async function withdrawUnclipped(campaignId) {
   const nowIso = new Date().toISOString();
+  const { data: live, error: checkError } = await supabaseAdmin.from('CampaignDelivery').select('id')
+    .eq('campaign_id', campaignId).in('status', ['scheduled', 'delivered', 'opened', 'verified_read'])
+    .is('clipped_at', null).gt('expires_at', nowIso).limit(1);
+  if (checkError) must({ error: checkError }, 'withdraw.check');
+  if (!live || live.length === 0) return;
   const pieces = (fields) => supabaseAdmin.from('CampaignDelivery').update(fields).eq('campaign_id', campaignId)
     .in('status', ['scheduled', 'delivered', 'opened', 'verified_read']).is('clipped_at', null);
   must(await pieces({ status: 'suppressed', dismissed_at: nowIso }).gt('deliver_at', nowIso), 'withdraw.waiting');
@@ -58,11 +63,12 @@ async function withdrawUnclipped(campaignId) {
  * Ends a campaign now. Its reads stop being billed at once and its mail leaves the shelves, but for coupons already
  * clipped; what is unspent goes back to the card 48 hours later.
  */
-async function end(campaign) {
-  if (['settling', 'completed'].includes(campaign.status)) return campaign;
+async function end(campaign, { reason = null } = {}) {
+  if (['settling', 'completed', 'cancelled'].includes(campaign.status)) return campaign;
   const now = new Date();
   const endsAt = campaign.ends_at && new Date(campaign.ends_at) < now ? campaign.ends_at : now.toISOString();
-  const row = await shared.moveCampaign(campaign.id, ENDABLE, 'settling', { ends_at: endsAt });
+  const fields = { ends_at: endsAt, ...(reason ? { close_reason: reason } : {}) };
+  const row = await shared.moveCampaign(campaign.id, ENDABLE, 'settling', fields);
   if (!row) throw fail(409, 'CAMPAIGN_NOT_RUNNING', "This campaign isn't running, so there is nothing to end.");
   // Not now, then at the next settlement run (sweepSettlements), which also catches a delivery chunk still being written.
   await withdrawUnclipped(row.id).catch((err) => logger.warn('campaignMoney.mail_not_withdrawn', { campaignId: row.id, error: err.message }));
@@ -209,52 +215,104 @@ async function untouchedRefundTerms(campaign, cents, reason, at) {
     : { fee_cents: 0, free_untouched_refund: true };
 }
 
+const MAX_REFUND_RETRIES = 2;
+const refundExhaustedAlerted = new Map();
+const REFUND_ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
 /**
  * The Stripe refund of the unspent budget (deterministic idempotency key), less the refund-floor fee if one applies.
  * Nothing to send answers done.
  */
 async function refundUnspent(campaign, cents, reason) {
-  if (cents <= 0) return { refund: null, done: true, fee: 0 };
+  if (cents <= 0) return { refund: null, done: true, fee: 0, reason };
   const terms = await untouchedRefundTerms(campaign, cents, reason, campaign.settled_at);
   const amount = cents - terms.fee_cents;
-  const entry = (refundId) => shared.writeLedger({
-    campaign_id: campaign.id, entry_type: 'unspent_refunded', amount_cents: Math.max(1, amount), direction: 'debit',
-    stripe_ref: refundId, idempotency_key: `unspent_refunded:${campaign.id}`,
-    metadata: { reason, cancellation_fee_cents: terms.fee_cents, free_untouched_refund: terms.free_untouched_refund },
-  });
-  let refund = null;
-  if (campaign.stripe_unspent_refund_id) {
-    refund = await stripe().refunds.retrieve(campaign.stripe_unspent_refund_id);
-  } else {
-    refund = await stripe().refunds.create({
+  const createRefund = async (attempt, retryOf) => {
+    const idempotencyKey = retryOf
+      ? `campaign_unspent_refund:${campaign.id}:retry:${retryOf}`
+      : `campaign_unspent_refund:${campaign.id}`;
+    const created = await stripe().refunds.create({
       payment_intent: campaign.stripe_payment_intent_id,
       amount,
       reason: 'requested_by_customer',
-      metadata: { type: 'mail_campaign_unspent', campaign_id: campaign.id, why: reason },
-    }, { idempotencyKey: `campaign_unspent_refund:${campaign.id}` });
-    must(await supabaseAdmin.from('AdCampaign').update({ stripe_unspent_refund_id: refund.id })
+      metadata: {
+        type: 'mail_campaign_unspent',
+        campaign_id: campaign.id,
+        why: reason,
+        fee_cents: String(terms.fee_cents),
+        free_untouched_refund: String(terms.free_untouched_refund),
+        attempt: String(attempt),
+      },
+    }, { idempotencyKey });
+    must(await supabaseAdmin.from('AdCampaign').update({ stripe_unspent_refund_id: created.id })
       .eq('id', campaign.id), 'campaign.refund_id');
+    return created;
+  };
+
+  let refund = null;
+  if (campaign.stripe_unspent_refund_id) {
+    refund = await stripe().refunds.retrieve(campaign.stripe_unspent_refund_id);
+    if (refund.status === 'failed' || refund.status === 'canceled') {
+      const attempt = Number(refund.metadata?.attempt) || 0;
+      logger.error('campaignMoney.unspent_refund_failed', { campaignId: campaign.id, refundId: refund.id, status: refund.status, attempt });
+      if (attempt < MAX_REFUND_RETRIES) {
+        refund = await createRefund(attempt + 1, refund.id);
+      } else {
+        const lastAlertAt = refundExhaustedAlerted.get(campaign.id) || 0;
+        if (Date.now() - lastAlertAt >= REFUND_ALERT_COOLDOWN_MS) {
+          refundExhaustedAlerted.set(campaign.id, Date.now());
+          if (refundExhaustedAlerted.size > 500) refundExhaustedAlerted.delete(refundExhaustedAlerted.keys().next().value);
+          // eslint-disable-next-line global-require
+          const { sendAlert, SEVERITY } = require('../alertingService');
+          await sendAlert({
+            severity: SEVERITY.CRITICAL,
+            title: 'Campaign unspent budget refund failed repeatedly',
+            message: `Campaign ${campaign.id} unspent refund ${refund.id} ended as ${refund.status} after ${attempt + 1} attempts.`,
+            metadata: { campaignId: campaign.id, refundId: refund.id, status: refund.status, cents },
+            dedup_key: `campaign-refund-failed:${campaign.id}`,
+          }).catch(() => {});
+        }
+        return { refund, done: false, fee: terms.fee_cents, reason };
+      }
+    }
+  } else {
+    refund = await createRefund(0, null);
   }
   if (refund.status === 'failed' || refund.status === 'canceled') {
     logger.error('campaignMoney.unspent_refund_failed', { campaignId: campaign.id, refundId: refund.id, status: refund.status });
-    return { refund, done: false, fee: terms.fee_cents };
+    return { refund, done: false, fee: terms.fee_cents, reason };
   }
   // A card refund is `succeeded` at once; a bank debit's can be `pending` for days. Either way it is on its way.
-  if (refund.status !== 'succeeded') return { refund, done: false, fee: terms.fee_cents };
-  await entry(refund.id);
-  return { refund, done: true, fee: terms.fee_cents };
+  if (refund.status !== 'succeeded') return { refund, done: false, fee: terms.fee_cents, reason };
+  // Record the exact amount and terms Stripe refunded (even if retrieved on a later retry).
+  const refundedAmount = Number(refund.amount) > 0 ? Number(refund.amount) : amount;
+  const actualReason = refund.metadata?.why || reason;
+  const actualFee = refund.metadata?.fee_cents != null
+    ? Number(refund.metadata.fee_cents)
+    : Math.max(0, cents - refundedAmount);
+  const actualFree = refund.metadata?.free_untouched_refund != null
+    ? refund.metadata.free_untouched_refund === 'true'
+    : terms.free_untouched_refund;
+  await shared.writeLedger({
+    campaign_id: campaign.id, entry_type: 'unspent_refunded', amount_cents: Math.max(1, refundedAmount), direction: 'debit',
+    stripe_ref: refund.id, idempotency_key: `unspent_refunded:${campaign.id}`,
+    metadata: { reason: actualReason, cancellation_fee_cents: actualFee, free_untouched_refund: actualFree },
+  });
+  return { refund, done: true, fee: actualFee, reason: actualReason };
 }
 
 /**
  * Closes a `settling` campaign: resident rewards cleared, the remaining reads settled, the unspent budget refunded,
- * then `completed` (or `cancelled` after a content-gate refund). Safe to repeat; a step that can't finish leaves the
- * campaign `settling` for the next run.
+ * then `completed` (or `cancelled` after a content-gate or below-floor refund). Safe to repeat; a step that can't
+ * finish leaves the campaign `settling` for the next run.
  */
-async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'campaign_closed', reasons = [] } = {}) {
+async function settleCampaign(campaign, { finalStatus = null, reason = null, reasons = [] } = {}) {
   if (campaign.status !== 'settling') return campaign;
+  const effectiveReason = reason || campaign.close_reason || 'campaign_closed';
+  let targetStatus = finalStatus || (['moderation_rejected', 'below_floor'].includes(effectiveReason) ? 'cancelled' : 'completed');
   // A free note was never paid for: there is no budget to settle or refund, so it just closes.
   if (!campaign.funded_at) {
-    return (await shared.moveCampaign(campaign.id, 'settling', 'completed', { settled_at: new Date().toISOString() }))
+    return (await shared.moveCampaign(campaign.id, 'settling', targetStatus, { settled_at: new Date().toISOString() }))
       || (await shared.loadCampaign(campaign.id)) || campaign;
   }
   // eslint-disable-next-line global-require
@@ -264,20 +322,32 @@ async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'c
     logger.info('campaignMoney.settle_waits_for_rewards', { campaignId: campaign.id, pending: rewards.pending });
     return campaign;
   }
-  await settleReservedReads(campaign);
+  // Confirm zero pending rewards remain before settling reserved reads as ad revenue.
+  const { count: stillPending, error: pendingErr } = await supabaseAdmin.from('EarnTransaction')
+    .select('id', { count: 'exact', head: true })
+    .eq('campaign_id', campaign.id).in('status', ['pending', 'verified', 'under_review']);
+  if (pendingErr) must({ error: pendingErr }, 'settlement.pending_check');
+  if ((stillPending || 0) > 0) {
+    logger.info('campaignMoney.settle_waits_for_rewards', { campaignId: campaign.id, pending: stillPending });
+    return campaign;
+  }
+  // Run unspentCents (which acquires FOR UPDATE on AdCampaign and stamps settled_at) BEFORE settleReservedReads so no
+  // in-flight read holding FOR KEY SHARE can commit a new read_reserved after settleReservedReads has finished.
   const cents = await unspentCents(campaign);
+  await settleReservedReads(campaign);
   // Reloaded: the RPC stamped settled_at, which anchors the refund-floor decision.
   const closing = (await shared.loadCampaign(campaign.id)) || campaign;
-  const { refund, done, fee } = await refundUnspent(closing, cents, reason);
+  const { refund, done, fee, reason: refundReason } = await refundUnspent(closing, cents, effectiveReason);
   if (!done) return (await shared.loadCampaign(campaign.id)) || campaign;
-  // A content-gate refund that was still pending when it was first tried closes as `cancelled` here too.
-  if (refund?.metadata?.why === 'moderation_rejected') finalStatus = 'cancelled';
+  // A content-gate or below-floor refund that was still pending when first tried closes as `cancelled` here too.
+  const finalReason = refund?.metadata?.why || refundReason || effectiveReason;
+  if (['moderation_rejected', 'below_floor'].includes(finalReason)) targetStatus = 'cancelled';
   // eslint-disable-next-line global-require
   await require('./metrics').rollupCampaign(campaign.id).catch(() => {});
-  const closed = await shared.moveCampaign(campaign.id, 'settling', finalStatus, { settled_at: new Date().toISOString() });
+  const closed = await shared.moveCampaign(campaign.id, 'settling', targetStatus, { settled_at: new Date().toISOString() });
   if (closed) {
-    logger.info('campaignMoney.settled', { campaignId: campaign.id, refundCents: cents - fee, feeCents: fee, refundId: refund?.id || null, finalStatus, reasons });
-    notifyClosed(closed, cents - fee, finalStatus, fee).catch(() => {});
+    logger.info('campaignMoney.settled', { campaignId: campaign.id, refundCents: cents - fee, feeCents: fee, refundId: refund?.id || null, finalStatus: targetStatus, reason: finalReason, reasons });
+    notifyClosed(closed, cents - fee, targetStatus, fee, finalReason).catch(() => {});
     // eslint-disable-next-line global-require
     await require('./statement').fileStatement(closed);
   }
@@ -285,23 +355,26 @@ async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'c
 }
 
 /** Tells the business's primary owner the campaign closed and what went back to the card. Best effort. */
-async function notifyClosed(campaign, refundCents, finalStatus, feeCents = 0) {
+async function notifyClosed(campaign, refundCents, finalStatus, feeCents = 0, reason = 'campaign_closed') {
   // eslint-disable-next-line global-require
   const ownerId = await require('../../utils/businessPermissions').getBusinessPrimaryOwnerId(campaign.business_user_id);
   if (!ownerId) return;
   // eslint-disable-next-line global-require
   const { createNotification } = require('../notificationService');
   const rejected = finalStatus === 'cancelled';
+  const belowFloor = reason === 'below_floor';
   await createNotification({
     userId: ownerId,
     type: 'business_mail_campaign',
     title: rejected ? "Your mail campaign wasn't sent" : 'Your mail campaign is closed',
-    body: rejected
-      ? `"${campaign.name}" didn't pass our content check, so nothing was sent. ${shared.money(refundCents)} is on its way back to your card.`
-      : (refundCents > 0
-        ? `"${campaign.name}" has closed. ${shared.money(refundCents)} of unspent budget is on its way back to your card.`
-          + (feeCents > 0 ? ` ${shared.money(feeCents)} was kept: it was ended within an hour of funding with nothing spent, and one such refund in full is free every 30 days.` : '')
-        : `"${campaign.name}" has closed. Its whole budget was used.`),
+    body: belowFloor
+      ? `"${campaign.name}" wasn't sent because the area dropped below 25 verified homes before delivery. ${shared.money(refundCents)} is on its way back to your card.`
+      : (rejected
+        ? `"${campaign.name}" didn't pass our content check, so nothing was sent. ${shared.money(refundCents)} is on its way back to your card.`
+        : (refundCents > 0
+          ? `"${campaign.name}" has closed. ${shared.money(refundCents)} of unspent budget is on its way back to your card.`
+            + (feeCents > 0 ? ` ${shared.money(feeCents)} was kept: it was ended within an hour of funding with nothing spent, and one such refund in full is free every 30 days.` : '')
+          : `"${campaign.name}" has closed. Its whole budget was used.`)),
     icon: '✉️',
     link: `/app/businesses/${campaign.business_user_id}/dashboard?tab=mail`,
     metadata: { campaign_id: campaign.id, business_id: campaign.business_user_id, refund_cents: refundCents },
@@ -418,12 +491,27 @@ async function stripeDisputeCreated(dispute, connectedAccount) {
     direction: 'debit', stripe_ref: dispute.id, idempotency_key: `dispute_hold:${dispute.id}`,
     metadata: { previous_status: campaign.status, reason: dispute.reason || null },
   });
-  await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
-  logger.warn('campaignMoney.disputed', { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount });
+  const moved = await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
+  logger.warn('campaignMoney.disputed', { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount, status: campaign.status });
+  if (!moved) {
+    // Reload to distinguish a concurrent duplicate dispute webhook (already 'disputed') from a genuine post-settlement chargeback.
+    const current = await shared.loadCampaign(campaign.id);
+    if (current && current.status !== 'disputed') {
+      // eslint-disable-next-line global-require
+      const { sendAlert, SEVERITY } = require('../alertingService');
+      await sendAlert({
+        severity: SEVERITY.CRITICAL,
+        title: 'Post-settlement campaign chargeback received',
+        message: `Dispute ${dispute.id} (${shared.money(dispute.amount)}) opened on ${current.status} campaign ${campaign.id}.`,
+        metadata: { campaignId: campaign.id, disputeId: dispute.id, previousStatus: current.status, cents: dispute.amount },
+        dedup_key: `campaign-post-settlement-dispute:${dispute.id}`,
+      }).catch(() => {});
+    }
+  }
   return true;
 }
 
-/** charge.dispute.closed: won puts the campaign back where it was; lost ends it and rejects what was pending. */
+/** charge.dispute.closed: won puts the campaign back where it was; lost ends it, zeroes shards, and rejects what was pending. */
 async function stripeDisputeClosed(dispute, connectedAccount) {
   if (connectedAccount) return false;
   const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
@@ -440,8 +528,25 @@ async function stripeDisputeClosed(dispute, connectedAccount) {
     const back = !before || ended || !shared.HOLDING.includes(before) ? 'settling' : before;
     await shared.moveCampaign(campaign.id, 'disputed', back);
   } else if (dispute.status === 'lost') {
+    // Guard against out-of-order webhooks where dispute.closed arrives before dispute.created moved the campaign out of HOLDING.
+    await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
     // eslint-disable-next-line global-require
     await require('./earn').rejectPendingForCampaign(campaign.id, 'campaign_disputed');
+    must(await supabaseAdmin.from('CampaignBudgetShard')
+      .update({ remaining_slots: 0, remaining_cents: 0, updated_at: new Date().toISOString() })
+      .eq('campaign_id', campaign.id), 'dispute.zero_shards');
+    await withdrawUnclipped(campaign.id).catch((err) => logger.warn('campaignMoney.dispute_withdraw_failed', {
+      campaignId: campaign.id, error: err.message,
+    }));
+    // eslint-disable-next-line global-require
+    const { sendAlert, SEVERITY } = require('../alertingService');
+    await sendAlert({
+      severity: SEVERITY.WARNING,
+      title: 'Campaign funding dispute lost',
+      message: `Dispute ${dispute.id} (${shared.money(dispute.amount)}) lost for campaign ${campaign.id}; remaining shards zeroed and pending rewards rejected.`,
+      metadata: { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount },
+      dedup_key: `campaign-dispute-lost:${dispute.id}`,
+    }).catch(() => {});
   }
   return true;
 }
@@ -451,8 +556,9 @@ async function stripeRefundChanged(refund) {
   if (refund?.metadata?.type !== 'mail_campaign_unspent' || !refund.metadata.campaign_id) return false;
   const campaign = await shared.loadCampaign(refund.metadata.campaign_id);
   if (campaign?.status === 'settling') {
-    const rejected = refund.metadata.why === 'moderation_rejected';
-    await settleCampaign(campaign, rejected ? { finalStatus: 'cancelled', reason: 'moderation_rejected' } : {});
+    const why = refund.metadata.why || campaign.close_reason || null;
+    const cancelled = ['moderation_rejected', 'below_floor'].includes(why);
+    await settleCampaign(campaign, cancelled ? { finalStatus: 'cancelled', reason: why } : {});
   }
   return true;
 }

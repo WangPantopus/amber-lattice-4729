@@ -69,8 +69,8 @@ function applyCoupon(terms, { subtotalCents, taxCents = 0, lineItems = [] }) {
   if (!(discount > 0)) return { ok: false, code: 'COUPON_NOT_APPLICABLE' };
 
   let net = subtotal - discount;
-  // Nothing left to pay: a card can't be charged nothing, so this sale isn't one to pay here.
-  if (net === 0 && tax === 0) return { ok: false, code: 'COUPON_COVERS_SALE' };
+  // Nothing left to pay: pro-rata tax on a $0 net sale is also $0, and a card can't be charged nothing.
+  if (net === 0) return { ok: false, code: 'COUPON_COVERS_SALE' };
   if (net > 0 && net < MIN_NET_CENTS) {
     if (subtotal < MIN_NET_CENTS) return { ok: false, code: 'COUPON_NOT_APPLICABLE' };
     net = MIN_NET_CENTS;

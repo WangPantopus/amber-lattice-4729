@@ -269,7 +269,33 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
 
 /** The chips' numbers and the team's tags in use (most used first, up to 20), over every visible customer. */
 async function customerSummary(businessId, blocked) {
-  // Every customer, however many (read in ranges: the database's API answers at most 1,000 rows at a time).
+  const since = monthStart();
+  // Prefer single-round-trip SQL aggregation so paginated customer pages do not stream every BusinessCustomer row.
+  // Only fall back to full-table scan when the RPC is absent (pre-migration deploy or unmocked unit test); never
+  // amplify real DB errors/timeouts into a full-table PostgREST scan.
+  if (typeof supabaseAdmin.rpc === 'function') {
+    const { data: agg, error: rpcError } = await supabaseAdmin.rpc('business_customer_summary', {
+      p_business_user_id: businessId,
+      p_since: since,
+    });
+    if (!rpcError && agg?.counts) {
+      return {
+        counts: {
+          all: Number(agg.counts.all) || 0,
+          new: Number(agg.counts.new) || 0,
+          pantopus: Number(agg.counts.pantopus) || 0,
+          own: Number(agg.counts.own) || 0,
+          repeat: Number(agg.counts.repeat) || 0,
+        },
+        tagsUsed: Array.isArray(agg.tags_used) ? agg.tags_used.filter(Boolean) : [],
+      };
+    }
+    if (rpcError && rpcError.code !== 'PGRST202' && rpcError.code !== '42883') {
+      logger.warn('businessCustomers.summary_rpc_failed', { businessId, code: rpcError.code, error: rpcError.message });
+      throw new Error(`Failed to count customers: ${rpcError.message}`);
+    }
+  }
+  // Fallback only while the RPC has not yet been rolled out or when mocked unit tests omit supabaseAdmin.rpc.
   let data;
   try {
     data = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer')
@@ -279,7 +305,6 @@ async function customerSummary(businessId, blocked) {
     throw new Error(`Failed to count customers: ${err.message}`);
   }
   const rows = data.filter((r) => !blocked.has(String(r.user_id)));
-  const since = monthStart();
   const tagUse = new Map();
   for (const r of rows) {
     for (const t of r.tags || []) {

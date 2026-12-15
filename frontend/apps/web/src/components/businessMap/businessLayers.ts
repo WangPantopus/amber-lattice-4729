@@ -311,9 +311,11 @@ function flatLayers(map: L.Map, onListing: (id: string) => void, onCell: (cell: 
   const dots = L.layerGroup().addTo(map);
   const icons = L.layerGroup().addTo(map);
   const bubbles = L.layerGroup().addTo(map);
+  let gone = false;
   let latest: LayerData = { listings: [], cells: [], chosen: null };
   let images: PinImages | null = null;
   void pinImages().then((p) => {
+    if (gone) return;
     images = p;
     draw();
   });
@@ -333,6 +335,7 @@ function flatLayers(map: L.Map, onListing: (id: string) => void, onCell: (cell: 
   };
 
   const draw = () => {
+    if (gone) return;
     dots.clearLayers();
     icons.clearLayers();
     bubbles.clearLayers();
@@ -419,11 +422,13 @@ function flatLayers(map: L.Map, onListing: (id: string) => void, onCell: (cell: 
 
   return {
     set(data) {
+      if (gone) return;
       latest = data;
       lastZoomBand = map.getZoom() >= NAME_ZOOM ? 2 : map.getZoom() >= ICON_ZOOM ? 1 : 0;
       draw();
     },
     remove() {
+      gone = true;
       map.off('zoomend', onZoom);
       dots.remove();
       icons.remove();

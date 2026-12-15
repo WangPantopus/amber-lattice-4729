@@ -150,6 +150,10 @@ data class ConfirmFlowState(
     val business: BookedBusiness? = null,
     /** A booking to open on its own page: it was paid for and let go all the same, and the page says what became of the money. */
     val openBooking: String? = null,
+    /** A mail coupon on this booking, under its price: "25% OFF takes $25.00 off: $75.00". */
+    val couponNote: String? = null,
+    /** The service as that coupon books it: what is charged now and after, and what cancelling gives back. */
+    val couponEventType: PublicEventTypeView? = null,
     /** What the host says to someone who has booked. */
     val confirmationMessage: String? = null,
     /**

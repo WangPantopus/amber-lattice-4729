@@ -647,10 +647,12 @@ const BUSINESS_CAPTION = "A person's plan still shows only its area here.";
 /** A private plan's link without a live invitation: nothing about the plan is read, so there is no card. */
 const isPrivateOnly = (plan: PublicPlan) => plan.private === true && !plan.kind;
 
-function planOgImageUrl(id: string, open: string | null, token: string | null): string {
+/**
+ * OpenGraph image URL for a plan. Never embeds live `?open=` or `?invite=` bearer tokens so third-party link
+ * unfurlers and image proxies (Slack, Discord, iMessage, X) cannot log or re-host capability URLs.
+ */
+function planOgImageUrl(id: string): string {
   const qs = new URLSearchParams({ id });
-  if (open) qs.set('open', open);
-  else if (token) qs.set('invite', token);
   return `/api/og/plan?${qs.toString()}`;
 }
 
@@ -663,7 +665,11 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
   if (!plan) {
     return { ...base, title: 'Plan not available | Pantopus', description: "This plan isn't available." };
   }
-  const ogImage = planOgImageUrl(id, open, token);
+  // Ended/cancelled/removed private plans return 404 without a live token on /api/og/plan, so omit og:image rather than emitting a broken image.
+  const ogImage =
+    plan.removed || (plan.private && (plan.state === 'ended' || plan.state === 'cancelled'))
+      ? undefined
+      : planOgImageUrl(id);
   if (isPrivateOnly(plan)) {
     return {
       ...base,

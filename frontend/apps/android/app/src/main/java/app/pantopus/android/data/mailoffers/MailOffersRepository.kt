@@ -20,6 +20,8 @@ import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissDto
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadBeatRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReadCloseDto
@@ -32,8 +34,12 @@ import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.MailOffersApi
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.auth.DeviceIdentity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,6 +49,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -57,6 +64,8 @@ class MailOffersRepository
     @Inject
     constructor(
         private val api: MailOffersApi,
+        private val deviceIdentity: DeviceIdentity,
+        private val auth: AuthRepository,
     ) {
         private val _shelfChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -75,7 +84,8 @@ class MailOffersRepository
         suspend fun offer(deliveryId: String): NetworkResult<LocalOfferDto> = safeApiCall { api.offer(deliveryId).offer }
 
         suspend fun startRead(deliveryId: String): NetworkResult<OfferReadStartDto> =
-            safeApiCall { api.startRead(deliveryId, OfferReadStartRequest()) }.also { noteShelfChanged() }
+            safeApiCall { api.startRead(deliveryId, OfferReadStartRequest(deviceId = deviceIdentity.deviceId())) }
+                .also { noteShelfChanged() }
 
         suspend fun heartbeatRead(
             deliveryId: String,
@@ -104,6 +114,7 @@ class MailOffersRepository
         }
 
         private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val pendingReleases = ConcurrentHashMap<String, Job>()
 
         suspend fun clip(
             deliveryId: String,
@@ -114,6 +125,29 @@ class MailOffersRepository
         suspend fun qr(deliveryId: String): NetworkResult<OfferQrDto> = safeApiCall { api.qr(deliveryId) }
 
         suspend fun release(deliveryId: String): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId) }
+
+        /** Releases a held coupon on its own scope so backing out or leaving checkout frees it even after a ViewModel clears. */
+        fun releaseDetached(deliveryId: String) {
+            val previous = pendingReleases[deliveryId]
+            var job: Job? = null
+            val created =
+                detached.launch(start = CoroutineStart.LAZY) {
+                    previous?.join()
+                    try {
+                        release(deliveryId)
+                    } finally {
+                        job?.let { pendingReleases.remove(deliveryId, it) }
+                    }
+                }
+            job = created
+            pendingReleases[deliveryId] = created
+            created.start()
+        }
+
+        /** Waits for any in-flight detached release of [deliveryId] before creating a new checkout with the same coupon. */
+        suspend fun awaitRelease(deliveryId: String) {
+            pendingReleases[deliveryId]?.join()
+        }
 
         suspend fun dismiss(
             deliveryId: String,
@@ -192,35 +226,58 @@ class MailOffersRepository
 
         // ---- a coupon on its way into the booking flow ----
 
+        /** A coupon carried from a Local Offer into the booking flow for the currently signed-in account. */
+        data class HeldBookingCoupon(
+            val redemptionId: String,
+            val deliveryId: String,
+        )
+
         private var bookingCoupon: BookingCoupon? = null
+
+        private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         /** "Order with N% off" is opening [pageSlug]/[eventTypeSlug] in the booking flow with the home's coupon. */
         fun holdBookingCoupon(
             pageSlug: String,
             eventTypeSlug: String,
             redemptionId: String,
+            deliveryId: String,
         ) {
-            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, redemptionId, System.currentTimeMillis())
+            val userId = account() ?: return
+            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, redemptionId, deliveryId, userId, System.currentTimeMillis())
         }
 
-        /** The coupon to send with a booking of that service, if one was just brought here for it; else null. */
+        /** The coupon to send with a booking of that service, if one was just brought here for it by this account; else null. */
         fun bookingCouponFor(
             pageSlug: String,
             eventTypeSlug: String,
-        ): String? =
-            bookingCoupon
-                ?.takeIf { it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
+        ): HeldBookingCoupon? {
+            val userId = account() ?: return null
+            return bookingCoupon
+                ?.takeIf { it.userId == userId && it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
                 ?.takeIf { System.currentTimeMillis() - it.at < BOOKING_COUPON_MS }
-                ?.redemptionId
+                ?.let { HeldBookingCoupon(it.redemptionId, it.deliveryId) }
+        }
 
         fun clearBookingCoupon() {
             bookingCoupon = null
         }
 
+        /** What the coupon takes off that service's price, and what booking it then charges and gives back. */
+        suspend fun previewBookingCoupon(
+            deliveryId: String,
+            priceCents: Int,
+            pageSlug: String,
+            eventTypeSlug: String,
+        ): NetworkResult<OfferPreviewDto> =
+            safeApiCall { api.preview(deliveryId, OfferPreviewRequest(priceCents, pageSlug, eventTypeSlug)) }
+
         private data class BookingCoupon(
             val pageSlug: String,
             val eventTypeSlug: String,
             val redemptionId: String,
+            val deliveryId: String,
+            val userId: String,
             val at: Long,
         )
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +80,22 @@ fun ReviewConfirmBody(
             Column {
                 ConfirmOverline("Price")
                 PriceBreakdown(et = et, accent = pillar.accent)
+                state.couponNote?.let { note ->
+                    Text(
+                        text = note,
+                        style = PantopusTextStyle.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.warningStrong,
+                        modifier =
+                            Modifier
+                                .padding(top = Spacing.s2)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(Radii.lg))
+                                .background(PantopusColors.warningBg)
+                                .padding(Spacing.s3)
+                                .testTag("bookingCoupon.note"),
+                    )
+                }
                 et.refundText?.takeIf { it.isNotBlank() }?.let { refund ->
                     Text(
                         text = refund,

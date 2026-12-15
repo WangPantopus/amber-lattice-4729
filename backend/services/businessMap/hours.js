@@ -33,11 +33,25 @@ const minutesOf = (hhmm) => {
 const WEEKDAY = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+// Cache Intl.DateTimeFormat per IANA timezone (~400 max worldwide) so scanning thousands of map rows never allocates
+// a new formatter per row.
+const formatters = new Map();
+const FORMATTERS_MAX = 500;
+function formatterFor(zone) {
+  let fmt = formatters.get(zone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    if (formatters.size >= FORMATTERS_MAX) formatters.delete(formatters.keys().next().value);
+    formatters.set(zone, fmt);
+  }
+  return fmt;
+}
+
 /** The day of the week (0 = Sunday) and minutes past midnight at `now` in `zone`. */
 function localNow(zone, now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now).map((p) => [p.type, p.value]));
+  const parts = Object.fromEntries(formatterFor(zone).formatToParts(now).map((p) => [p.type, p.value]));
   return { day: WEEKDAY[parts.weekday], minutes: (Number(parts.hour) % 24) * 60 + Number(parts.minute) };
 }
 
@@ -58,8 +72,29 @@ function weekSpans(hours) {
 
 const WEEK = 7 * 1440;
 
-/** Is `t` (minutes into the week) inside a span, counting a span that runs past Saturday night into Sunday. */
-const inside = (spans, t) => spans.some((s) => (t >= s.from && t < s.to) || (s.to > WEEK && t + WEEK < s.to));
+/** Split week-wrapping spans into [0, WEEK] and merge overlapping/touching intervals. */
+function mergeSpans(spans) {
+  const pieces = [];
+  for (const s of spans) {
+    if (s.to > WEEK) {
+      pieces.push([s.from, WEEK], [0, Math.min(WEEK, s.to - WEEK)]);
+    } else {
+      pieces.push([s.from, s.to]);
+    }
+  }
+  pieces.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [from, to] of pieces) {
+    if (to <= from) continue;
+    const last = merged[merged.length - 1];
+    if (!last || from > last[1]) {
+      merged.push([from, to]);
+    } else if (to > last[1]) {
+      last[1] = to;
+    }
+  }
+  return merged;
+}
 
 function clockWords(minutes) {
   const m = ((minutes % 1440) + 1440) % 1440;
@@ -79,27 +114,22 @@ function openState(hours, lat, lng, now = new Date()) {
   if (!zone) return { open_now: null, open_line: null };
   const { day, minutes } = localNow(zone, now);
   const t = day * 1440 + minutes;
-  // Whole days merged: is it open around the clock?
-  const covered = spans.reduce((sum, s) => sum + (s.to - s.from), 0);
+  const merged = mergeSpans(spans);
+  // Whole days merged without double-counting overlapping entries: is it truly open around the clock?
+  const covered = merged.reduce((sum, [from, to]) => sum + (to - from), 0);
   if (covered >= WEEK) return { open_now: true, open_line: 'Open 24 hours' };
-  if (inside(spans, t)) {
-    // When it closes: the end of the span holding now, followed through spans that start where it ends.
-    let end = null;
-    for (const s of spans) {
-      if (t >= s.from && t < s.to) end = s.to;
-      else if (s.to > WEEK && t + WEEK < s.to) end = s.to - WEEK;
-    }
-    for (let changed = true; changed;) {
-      changed = false;
-      for (const s of spans) if (s.from === end % WEEK && s.to > end) { end = s.to; changed = true; }
-    }
+  const current = merged.find(([from, to]) => t >= from && t < to);
+  if (current) {
+    let end = current[1];
+    // Wrap seamlessly across Saturday midnight into Sunday morning when touching at 0 / WEEK.
+    if (end === WEEK && merged[0]?.[0] === 0) end = WEEK + merged[0][1];
     if (end - t >= 1440) return { open_now: true, open_line: 'Open 24 hours' };
     return { open_now: true, open_line: `Open · closes ${clockWords(end)}` };
   }
   // When it opens next, within the week.
   let next = null;
-  for (const s of spans) {
-    const from = s.from > t ? s.from : s.from + WEEK;
+  for (const [sFrom] of merged) {
+    const from = sFrom > t ? sFrom : sFrom + WEEK;
     if (next == null || from < next) next = from;
   }
   if (next == null) return { open_now: false, open_line: 'Closed' };

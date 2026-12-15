@@ -40,6 +40,20 @@ const JOBS = {
   settleCampaigns: job('settlement', () => require('../services/campaignMoney/settlement').sweepSettlements()),
   reconcileCampaignBudgets: job('reconciliation', async () => {
     const { checked, drifted } = await require('../services/campaignMoney/settlement').reconcile();
+    if (drifted.length > 0) {
+      const { sendAlert, SEVERITY } = require('../services/alertingService');
+      await sendAlert({
+        severity: SEVERITY.CRITICAL,
+        title: 'Campaign budget conservation drift detected',
+        message: `${drifted.length} of ${checked} checked campaigns failed budget conservation reconciliation.`,
+        metadata: {
+          checked,
+          drifted_count: drifted.length,
+          campaign_ids: drifted.slice(0, 10).map((d) => d.campaign_id),
+        },
+        dedup_key: 'campaign-budget-conservation-drift',
+      }).catch((err) => logger.error('[CampaignMoney] drift alert failed', { error: err.message }));
+    }
     return { drifted: drifted.length, checked: drifted.length ? checked : 0 };
   }),
   settleVerifiedEarnRewards: job('earn settlement', () => require('../services/campaignMoney/earn').settleVerifiedEarnRewards()),

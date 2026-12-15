@@ -30,10 +30,19 @@ const DELIVERY_COLUMNS = 'id, campaign_id, business_user_id, home_id, target_use
   + 'opened_at, verified_read_at, clipped_at, redeemed_at, dismissed_at';
 
 async function personalPrefs(userId) {
-  const { data, error } = await supabaseAdmin.from('MailPreferences')
-    .select('receive_ads, blocked_senders').eq('user_id', userId).maybeSingle();
+  const [{ data, error }, { data: blocks, error: blockError }] = await Promise.all([
+    supabaseAdmin.from('MailPreferences').select('receive_ads, blocked_senders').eq('user_id', userId).maybeSingle(),
+    supabaseAdmin.from('UserBlock').select('blocker_user_id, blocked_user_id')
+      .or(`blocker_user_id.eq.${userId},blocked_user_id.eq.${userId}`),
+  ]);
   if (error) throw new Error(error.message);
-  return { receiveAds: data ? data.receive_ads !== false : true, blocked: new Set((data?.blocked_senders || []).map(String)) };
+  if (blockError) throw new Error(blockError.message);
+  const blocked = new Set((data?.blocked_senders || []).map(String));
+  for (const b of blocks || []) {
+    if (String(b.blocker_user_id) === String(userId)) blocked.add(String(b.blocked_user_id));
+    if (String(b.blocked_user_id) === String(userId)) blocked.add(String(b.blocker_user_id));
+  }
+  return { receiveAds: data ? data.receive_ads !== false : true, blocked };
 }
 
 async function homePoints(homeIds) {
@@ -216,15 +225,11 @@ async function dismiss(deliveryId, userId, { stopBusiness = false } = {}) {
     if (delivery.home_id) {
       removed = await homePreferences.blockBusiness(delivery.home_id, userId, businessId);
     } else {
-      const { data: prefs, error: readError } = await supabaseAdmin.from('MailPreferences')
-        .select('blocked_senders').eq('user_id', userId).maybeSingle();
-      if (readError) throw new Error(readError.message);
-      const blocked = new Set((prefs?.blocked_senders || []).map(String));
-      if (!blocked.has(String(businessId))) {
-        const { error } = await supabaseAdmin.from('MailPreferences')
-          .upsert({ user_id: userId, blocked_senders: [...blocked, businessId], updated_at: now }, { onConflict: 'user_id' });
-        if (error) throw new Error(error.message);
-      }
+      const { error: blockError } = await supabaseAdmin.rpc('block_personal_mail_sender', {
+        p_user_id: userId,
+        p_sender_id: String(businessId),
+      });
+      if (blockError) throw new Error(blockError.message);
       const { data: gone, error } = await supabaseAdmin.from('CampaignDelivery')
         .update({ status: 'suppressed', dismissed_at: now })
         .eq('target_user_id', userId).eq('business_user_id', businessId)

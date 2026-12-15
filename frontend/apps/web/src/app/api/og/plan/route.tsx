@@ -1,12 +1,13 @@
 // ============================================================
-// /api/og/plan?id=<planId>[&open=<token>|&invite=<token>]
+// /api/og/plan?id=<planId>
 // Dynamic 1200x630 OpenGraph preview card for shared Plans and /plan-link invites.
 //
 // Privacy invariants:
 // - Never reads a guest's personal HttpOnly cookie key.
+// - Never accepts or forwards live ?open= / ?invite= bearer tokens (third-party unfurlers log/proxy image URLs).
 // - Never prints a person's home street address or exact coordinates.
 // - A person's playdate renders only its kind and city (no title, time, or host).
-// - A private plan without a live open/invite token renders only that it is private.
+// - A private plan renders only that it is private.
 // ============================================================
 
 import { ImageResponse } from 'next/og';
@@ -16,9 +17,15 @@ import { lockup, markDataUri } from '../_mark';
 
 export const runtime = 'edge';
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const RAW_API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8000')
+).replace(/\/+$/, '');
+const API_BASE =
+  process.env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(RAW_API_BASE)
+    ? ''
+    : RAW_API_BASE;
+const FETCH_TIMEOUT_MS = 4000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 type PlanKind =
   | 'watch_party'
@@ -203,30 +210,23 @@ function headers(): Record<string, string> {
 
 export async function GET(req: NextRequest) {
   const id = (req.nextUrl.searchParams.get('id') || '').trim();
-  const rawOpen = (req.nextUrl.searchParams.get('open') || '').trim();
-  const rawInvite = (req.nextUrl.searchParams.get('invite') || '').trim();
-  const open = TOKEN.test(rawOpen) ? rawOpen : null;
-  const invite = TOKEN.test(rawInvite) ? rawInvite : null;
 
-  if (!UUID.test(id)) return new Response('Not found', { status: 404, headers: headers() });
+  if (!UUID.test(id) || !API_BASE) return new Response('Not found', { status: 404, headers: headers() });
 
   let plan: PublicPlanPreview | null = null;
   try {
-    const qs = new URLSearchParams();
-    if (open) qs.set('open', open);
-    else if (invite) qs.set('invite', invite);
-    const query = qs.toString() ? `?${qs.toString()}` : '';
     // As the profile's picture: for whoever fetched it (a link-preview crawler), with the edge secret, so each keeps its
     // own limit, and marked as a picture, so it doesn't count as someone opening the plan.
     const edgeSecret = process.env.EDGE_PROXY_SECRET;
     const address = visitorAddress(req.headers);
-    const res = await fetch(`${API_BASE}/api/public/plans/${encodeURIComponent(id)}${query}`, {
+    const res = await fetch(`${API_BASE}/api/public/plans/${encodeURIComponent(id)}`, {
       headers: {
         Accept: 'application/json',
         'x-pantopus-share-card': '1',
         ...(edgeSecret ? { 'x-pantopus-edge': edgeSecret, ...(address ? { 'x-forwarded-for': address } : {}) } : {}),
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (res.ok) plan = (await res.json()) as PublicPlanPreview;
   } catch {
