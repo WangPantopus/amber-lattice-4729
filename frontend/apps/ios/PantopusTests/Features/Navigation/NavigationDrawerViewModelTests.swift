@@ -132,18 +132,22 @@ final class NavigationDrawerViewModelTests: XCTestCase {
 
         // The owner, with the business file on and Money off: Invoices and Payments.
         vm.accessByContext["business:b1"] = NavigationDrawerAccess(hasAccess: true, isOwner: true, businessFileOn: true)
-        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage", "Settings"])
+        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Customers", "Manage", "Settings"])
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "post-task",
-            "team", "invoices", "payments",
+            "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox",
+            "bookings", "booking-setup", "post-task",
+            "reviews",
+            "team", "invoices", "payments", "activity-log",
             "legal", "settings"
         ])
 
         // Money on: it takes Invoices and Payments in.
         vm.accessByContext["business:b1"] = NavigationDrawerAccess(hasAccess: true, isOwner: true, moneyHubOn: true)
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "post-task",
-            "team", "money",
+            "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox",
+            "bookings", "booking-setup", "post-task",
+            "reviews",
+            "team", "money", "activity-log",
             "legal", "settings"
         ])
     }
