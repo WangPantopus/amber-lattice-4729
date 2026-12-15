@@ -136,8 +136,12 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
       };
       let businessId = createdBusinessId;
       if (!businessId) {
-        const result = await api.businesses.createBusiness({
+        // It takes shorter texts than the update below, which saves them whole.
+        const result = await api.businesses.createBusinessFull({
           ...profile,
+          name: profile.name.slice(0, 100),
+          description: profile.description.slice(0, 2000),
+          website: profile.website.length > 200 ? undefined : profile.website,
           username: username.trim(),
           email: email.trim(),
         });
