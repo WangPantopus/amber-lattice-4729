@@ -420,8 +420,6 @@ extension InviteeReviewConfirmViewModel {
     }
 }
 
-private 
-
 #if DEBUG
 extension InviteeReviewConfirmViewModel {
     static func previewFree() -> InviteeReviewConfirmViewModel {
