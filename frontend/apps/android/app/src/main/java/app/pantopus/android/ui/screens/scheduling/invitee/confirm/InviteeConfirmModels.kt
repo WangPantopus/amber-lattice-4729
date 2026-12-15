@@ -96,7 +96,7 @@ data class ConfirmedData(
     val sentToEmail: String,
     val requiresApproval: Boolean,
     val confirmationMessage: String?,
-    /** Non-null for priced bookings (paid flag + Stripe test mode). */
+    /** Non-null for priced bookings (behind the paid flag). */
     val paid: PaidConfirmInfo? = null,
     /** Where it is, in the server's words (Wave C). */
     val whereText: String? = null,

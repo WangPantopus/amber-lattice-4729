@@ -52,7 +52,7 @@ sealed interface PackagesListUiState {
  * G8 Packages List (owner) — Stream A15. Lists the owner's session packages
  * (`GET /packages`), split Active / Archived (soft-delete = `is_active=false`),
  * with the Stripe-not-connected payouts gate driven by `GET /payments/status`.
- * Behind [SchedulingFeatureFlags] (paid flag + Stripe TEST mode). Mirrors iOS
+ * Behind [SchedulingFeatureFlags] (the paid flag). Mirrors iOS
  * `PackagesListViewModel` and `packageslist-frames.jsx` (active / empty /
  * payouts-gate / archived / loading).
  */

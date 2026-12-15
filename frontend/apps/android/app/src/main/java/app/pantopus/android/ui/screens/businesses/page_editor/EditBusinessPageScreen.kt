@@ -112,6 +112,8 @@ fun EditBusinessPageScreen(
     onBack: () -> Unit,
     onPreview: () -> Unit = {},
     onBusinessClosed: () -> Unit = onBack,
+    /** The business's payouts, when the catalog says a service needs them to be booked online. */
+    onOpenPayments: () -> Unit = {},
     viewModel: EditBusinessPageViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -150,7 +152,11 @@ fun EditBusinessPageScreen(
     }
     if (showsCatalog) {
         BackHandler(onBack = viewModel::closeCatalog)
-        BusinessCatalogScreen(onBack = viewModel::closeCatalog)
+        BusinessCatalogScreen(
+            onBack = viewModel::closeCatalog,
+            // Hours and the address are edited on this page, under the catalog.
+            onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else viewModel.closeCatalog() },
+        )
         return
     }
 

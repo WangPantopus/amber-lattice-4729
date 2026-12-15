@@ -54,6 +54,7 @@ interface ReviewsApi {
     suspend fun userReviews(
         @Path("userId") userId: String,
         @Query("limit") limit: Int = 50,
+        @Query("page") page: Int? = null,
     ): GigReviewsResponse
 
     /** `GET /api/reviews/eligible` — what the signed-in person can review at a business now (Wave C). */

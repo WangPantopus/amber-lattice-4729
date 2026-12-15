@@ -39,7 +39,7 @@ class InvoiceDetailViewModelTest {
     private val repo: SchedulingRepository = mockk(relaxed = true)
     private val auth: AuthRepository = mockk()
     private val errors = SchedulingErrorDecoder(Moshi.Builder().build())
-    private val flags = SchedulingFeatureFlags().apply { environment = "local" }
+    private val flags = SchedulingFeatureFlags().apply { paidForTesting = true }
 
     @Before
     fun setup() {
@@ -69,7 +69,7 @@ class InvoiceDetailViewModelTest {
     @Test
     fun `paid flag off shows coming soon`() =
         runTest(dispatcher) {
-            flags.environment = "production"
+            flags.paidForTesting = false
             val model = vm()
             model.start()
             advanceUntilIdle()

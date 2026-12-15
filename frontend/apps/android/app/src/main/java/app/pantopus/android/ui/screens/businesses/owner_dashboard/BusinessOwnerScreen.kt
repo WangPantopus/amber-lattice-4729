@@ -210,6 +210,7 @@ fun BusinessOwnerScreen(
                                 mode = OwnerViewMode.Owner
                                 viewModel.refresh()
                             },
+                            onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else onEditPage() },
                         )
                     OwnerViewMode.Inbox ->
                         BusinessInboxScreen(

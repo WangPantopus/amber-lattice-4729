@@ -41,7 +41,7 @@ class EventTypeEditorViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val repo: SchedulingRepository = mockk(relaxed = true)
     private val errors = SchedulingErrorDecoder(Moshi.Builder().build())
-    private val flags = SchedulingFeatureFlags().apply { environment = "local" }
+    private val flags = SchedulingFeatureFlags().apply { paidForTesting = true }
     private val relay = SchedulingEditorOwnerRelay()
 
     @Before fun setup() = Dispatchers.setMain(dispatcher)

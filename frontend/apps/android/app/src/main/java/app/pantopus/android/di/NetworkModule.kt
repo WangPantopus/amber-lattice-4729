@@ -133,6 +133,7 @@ import app.pantopus.android.data.api.services.NeighborhoodApi
 import app.pantopus.android.data.api.services.NotificationPreferencesApi
 import app.pantopus.android.data.api.services.NotificationsApi
 import app.pantopus.android.data.api.services.OffersApi
+import app.pantopus.android.data.api.services.PayLinksApi
 import app.pantopus.android.data.api.services.PaymentHistoryApi
 import app.pantopus.android.data.api.services.PaymentsApi
 import app.pantopus.android.data.api.services.PenNamesApi
@@ -564,6 +565,10 @@ object NetworkModule {
     /** Wave A business money: the Money hub, pay-links, refunds, statement, people you know, businesses that know me. */
     @Provides @Singleton
     fun provideBusinessMoneyApi(retrofit: Retrofit): BusinessMoneyApi = retrofit.create(BusinessMoneyApi::class.java)
+
+    /** Paying a business by link or at its counter. */
+    @Provides @Singleton
+    fun providePayLinksApi(retrofit: Retrofit): PayLinksApi = retrofit.create(PayLinksApi::class.java)
 
     /** Wave E: a business's mail campaigns and coupon scanner, and a resident's Local Offers. */
     @Provides @Singleton

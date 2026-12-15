@@ -38,6 +38,7 @@ import app.pantopus.android.data.plans.PlansFeature
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.saved_places.TodayAreaStore
+import app.pantopus.android.data.scheduling.PublicSchedulingSwitch
 import app.pantopus.android.data.store.SavedCopyReadAhead
 import app.pantopus.android.data.store.StoreSync
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
@@ -122,6 +123,9 @@ class MainActivity : FragmentActivity() {
     /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
     @Inject lateinit var businessMap: BusinessMapFeature
 
+    /** Whether the server takes bookings (`public_scheduling`), which is what opens paying for them here. */
+    @Inject lateinit var publicScheduling: PublicSchedulingSwitch
+
     /** "Pulse, reinvented"'s postcard widget (CONTRACT 8j): follows the switch above; reads nothing unless one is placed. */
     @Inject lateinit var postcardWidget: PostcardWidgetSync
 
@@ -159,6 +163,7 @@ class MainActivity : FragmentActivity() {
         momentsFeature.start()
         pulseReinvented.start()
         businessMap.start()
+        publicScheduling.start()
         postcardWidget.start()
         guidance.start()
         observeAppLockPrivacyHold()
@@ -243,6 +248,7 @@ class MainActivity : FragmentActivity() {
         momentsFeature.foregrounded()
         pulseReinvented.foregrounded()
         businessMap.foregrounded()
+        publicScheduling.foregrounded()
         postcardWidget.foregrounded()
         guidance.foregrounded()
         launchPushTokenSync()

@@ -114,8 +114,11 @@ open class BusinessesRepository
             safeApiCall { api.unfollow(businessId) }
 
         /** Whether the signed-in person follows the business; null when it couldn't be read. */
-        open suspend fun followsBusiness(businessId: String): Boolean? =
-            (safeApiCall { api.followStatus(businessId) } as? NetworkResult.Success)?.data?.following
+        open suspend fun followsBusiness(businessId: String): Boolean? = followStatus(businessId)?.following
+
+        /** The same, with how many follow it. */
+        open suspend fun followStatus(businessId: String): BusinessFollowResponse? =
+            (safeApiCall { api.followStatus(businessId) } as? NetworkResult.Success)?.data
 
         /** Open (or resume) a direct inquiry chat with a business. */
         open suspend fun startInquiry(

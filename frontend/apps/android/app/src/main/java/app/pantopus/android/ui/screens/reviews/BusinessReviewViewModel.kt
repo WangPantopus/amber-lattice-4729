@@ -140,6 +140,16 @@ class BusinessReviewViewModel
             }
         }
 
+        /** Opens the review of one visit from a list of them (My bookings), where no single business was asked about. */
+        fun open(
+            businessId: String,
+            about: ReviewableDto,
+        ) {
+            checkJob?.cancel()
+            _eligibility.value = ReviewEligibilityDto(businessId = businessId, eligible = listOf(about))
+            open(about)
+        }
+
         fun open(
             about: ReviewableDto,
             stars: Int = 0,
