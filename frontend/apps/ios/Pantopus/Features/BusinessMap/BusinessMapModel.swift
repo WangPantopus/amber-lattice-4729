@@ -70,8 +70,11 @@ final class BusinessMapModel {
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var glidingUntil: Date?
     @ObservationIgnored private var started = false
+    /// True once `start()` has said where a first visit opens; nothing is kept as "where the map was left" before.
+    @ObservationIgnored private var opened = false
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let accountId: String?
 
     /// The whole of the lower 48, for a first visit with no home and no location.
     static let country = MKCoordinateRegion(
@@ -82,10 +85,25 @@ final class BusinessMapModel {
     /// A town's few streets: listing pins from the first frame.
     static let townSpan = MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
 
-    init(api: APIClient = .shared, defaults: UserDefaults = .standard) {
+    convenience init(api: APIClient = .shared, defaults: UserDefaults = .standard) {
+        self.init(api: api, defaults: defaults, accountId: Self.activeAccountId())
+    }
+
+    init(api: APIClient = .shared, defaults: UserDefaults = .standard, accountId: String?) {
         self.api = api
         self.defaults = defaults
-        position = .region(Self.kept(defaults) ?? Self.country)
+        self.accountId = accountId
+        // Clear any legacy unscoped viewport key once so another account's last location is never inherited.
+        if defaults.object(forKey: Self.legacyKeptKey) != nil {
+            defaults.removeObject(forKey: Self.legacyKeptKey)
+        }
+        position = .region(Self.kept(defaults, accountId: accountId) ?? Self.country)
+    }
+
+    /// Reads the in-memory signed-in account id without blocking @MainActor on Keychain IPC during SwiftUI redraws.
+    private static func activeAccountId() -> String? {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        return user.id
     }
 
     // MARK: - Where it opens
@@ -94,7 +112,8 @@ final class BusinessMapModel {
     func start() async {
         guard !started else { return }
         started = true
-        let kept = Self.kept(defaults) != nil
+        defer { opened = true }
+        let kept = Self.kept(defaults, accountId: accountId) != nil
         if let home = await AddressSuggestions.anyHomePoint() {
             let point = CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
             origin = (point, true)
@@ -108,11 +127,24 @@ final class BusinessMapModel {
         }
     }
 
-    private static let keptKey = "pantopus.businessMap.region"
+    private static let legacyKeptKey = "pantopus.businessMap.region"
 
-    /// Where the map was left on this phone, so it opens there again.
-    private static func kept(_ defaults: UserDefaults) -> MKCoordinateRegion? {
-        guard let values = defaults.array(forKey: keptKey) as? [Double], values.count == 4 else { return nil }
+    private static func keptKey(for accountId: String?) -> String? {
+        guard let accountId, !accountId.isEmpty else { return nil }
+        return "\(legacyKeptKey).\(accountId)"
+    }
+
+    /// Signing out removes what Pantopus saved on this phone: every account's last place on this map goes too.
+    static func signedOut(defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(legacyKeptKey) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    /// Where the map was left on this phone for this signed-in account, without leaking across users.
+    private static func kept(_ defaults: UserDefaults, accountId: String?) -> MKCoordinateRegion? {
+        guard let key = keptKey(for: accountId),
+              let values = defaults.array(forKey: key) as? [Double], values.count == 4 else { return nil }
         return MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: values[0], longitude: values[1]),
             span: MKCoordinateSpan(latitudeDelta: values[2], longitudeDelta: values[3])
@@ -134,10 +166,14 @@ final class BusinessMapModel {
         }
         rests += 1
         restedBox = ReinventedMapBox(region)
-        defaults.set(
-            [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
-            forKey: Self.keptKey
-        )
+        // The whole-country view the map is drawn with while a first visit looks for the person's home is not where
+        // they left it: kept, it would be opened again in place of their home.
+        if opened, let key = Self.keptKey(for: accountId) {
+            defaults.set(
+                [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
+                forKey: key
+            )
+        }
         regroup()
         readTask?.cancel()
         readTask = Task { [weak self] in
