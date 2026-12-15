@@ -420,43 +420,43 @@ extension InviteeReviewConfirmViewModel {
     }
 }
 
-private extension InviteeReviewConfirmViewModel {
-    // MARK: - Helpers
+private 
 
-    func answerPairs() -> [(question: String, answer: String)] {
-        let questions = (eventType?.questions ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
-        return questions.compactMap { question -> (String, String)? in
-            let key = question.id ?? question.label
-            guard let value = draft.answers[key], value.isAnswered else { return nil }
-            switch value {
-            case let .text(text): return (question.label, text)
-            case let .choices(values): return (question.label, values.joined(separator: ", "))
-            case let .flag(flag): return (question.label, flag ? "Yes" : "No")
-            }
-        }
+#if DEBUG
+extension InviteeReviewConfirmViewModel {
+    static func previewFree() -> InviteeReviewConfirmViewModel {
+        make(priceCents: nil)
     }
 
-    func phoneQuestionKey() -> String? {
-        guard let phone = (eventType?.questions ?? []).first(where: { ($0.fieldType ?? "").lowercased() == "phone" }) else {
-            return nil
-        }
-        return phone.id ?? phone.label
+    static func previewPaid() -> InviteeReviewConfirmViewModel {
+        SchedulingFeatureFlags.paidEnabled = true
+        return make(priceCents: 4800)
     }
 
-    func refundCopy(for policy: String?) -> String? {
-        switch (policy ?? "").lowercased() {
-        case "full": "Full refund before the cutoff"
-        case "partial": "Partial refund before the cutoff"
-        case "none": "Non-refundable after booking"
-        case "deposit_only": "Deposit is non-refundable"
-        default: nil
+    private static func make(priceCents: Int?) -> InviteeReviewConfirmViewModel {
+        let viewModel = InviteeReviewConfirmViewModel(
+            slug: "ada",
+            eventTypeSlug: "intro",
+            start: "2026-06-17T16:30:00Z",
+            tz: "America/Los_Angeles",
+            push: { _ in },
+            client: .shared
+        )
+        let priceJSON = priceCents.map { ", \"price_cents\": \($0), \"currency\": \"usd\"" } ?? ""
+        let json = """
+        {"page":{"slug":"ada","title":"Maria Kessler","owner_type":"user"},
+        "status":"active",
+        "eventTypes":[{"id":"et1","name":"Intro call","slug":"intro",
+        "default_duration":30,"location_mode":"video",
+        "cancellation_window_min":1440\(priceJSON)}]}
+        """
+        if let data = json.data(using: .utf8), let view = try? JSONDecoder().decode(PublicBookView.self, from: data) {
+            viewModel.page = view.page
+            viewModel.eventType = view.eventTypes.first
         }
-    }
-
-    func endISO(for start: Date, durationMin: Int) -> String {
-        let end = start.addingTimeInterval(TimeInterval(durationMin * 60))
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: end)
+        viewModel.draft = InviteeBookingDraft(firstName: "Maya", lastName: "Chen", email: "maya.chen@gmail.com")
+        viewModel.state = .ready
+        return viewModel
     }
 }
+#endif
