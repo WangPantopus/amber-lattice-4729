@@ -24,12 +24,13 @@ enum BusinessMoneyFormat {
     /// point), by the rule the three apps share: trim and drop a leading "$";
     /// `1,234` / `1,234.50` use commas as thousands separators; `12,50` uses
     /// the comma as the decimal point; any other comma is refused; then 1–9
-    /// digits with at most two decimals. Nil for anything else, and for zero.
+    /// digits with at most two decimals (".50" is "0.50"). Nil for anything else, and for zero.
     /// "12,50" → 1250, "1,234" → 123400, "12,500" → 1250000, "0.1" → 10;
     /// "1,23,4", "12,", "-5", "" and "1.234" are refused.
     static func cents(fromDollars text: String) -> Int? {
         var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("$") { cleaned.removeFirst() }
+        if cleaned.hasPrefix(".") { cleaned = "0" + cleaned }
         if matches(cleaned, #"^\d{1,3}(,\d{3})+(\.\d{1,2})?$"#) {
             cleaned = cleaned.replacingOccurrences(of: ",", with: "")
         } else if matches(cleaned, #"^\d+,\d{1,2}$"#) {

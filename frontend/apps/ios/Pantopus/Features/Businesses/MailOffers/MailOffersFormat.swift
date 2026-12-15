@@ -108,9 +108,8 @@ enum MailOffersFormat {
     /// What was typed as dollars ("24.50", "$1,200", "12,50") in cents, by the rule the app's money screens share; nil
     /// when it isn't an amount. Zero is one here ("0" for no minimum purchase).
     static func cents(fromDollars text: String) -> Int? {
-        var typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if typed.contains("0"), typed.allSatisfy({ ["0", ".", ",", "$"].contains($0) }) { return 0 }
-        if typed.hasPrefix(".") { typed = "0" + typed }
         guard let value = BusinessMoneyFormat.cents(fromDollars: typed) else { return nil }
         return value <= 100_000_000 ? value : nil
     }

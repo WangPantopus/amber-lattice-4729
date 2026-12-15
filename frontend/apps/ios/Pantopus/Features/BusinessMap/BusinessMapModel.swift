@@ -69,6 +69,8 @@ final class BusinessMapModel {
 
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var glidingUntil: Date?
+    /// Something the person tapped moved the map (a pin, a count, the rail): MapKit's `positionedByUser` is only for fingers.
+    @ObservationIgnored private var flew = false
     @ObservationIgnored private var started = false
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let defaults: UserDefaults
@@ -112,8 +114,8 @@ final class BusinessMapModel {
 
     /// Never once the person has moved the map themselves: their home can take a while to read.
     private func open(at point: CLLocationCoordinate2D) {
-        guard !position.positionedByUser else { return }
-        fly(MKCoordinateRegion(center: point, span: Self.townSpan), seconds: 0)
+        guard !position.positionedByUser, !flew else { return }
+        position = .region(MKCoordinateRegion(center: point, span: Self.townSpan))
     }
 
     private static let keptKeyStem = "pantopus.businessMap.region"
@@ -308,12 +310,10 @@ final class BusinessMapModel {
 
     // MARK: - Moving the map
 
-    /// The map's own flight, as the Pulse map's.
+    /// The map's own flight, as the Pulse map's. It ends a glide still under way: the place it goes to is read.
     func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6) {
-        guard seconds > 0 else {
-            position = .region(target)
-            return
-        }
+        flew = true
+        glidingUntil = nil
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
     }
 
@@ -346,8 +346,8 @@ final class BusinessMapModel {
         let latitude = coordinate.latitude - (0.5 - middle) * region.span.latitudeDelta
         let centre = CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: coordinate.longitude)
         if ReinventedMapBox.near(centre, region.center) { return }
-        glidingUntil = Date().addingTimeInterval(1.2)
         fly(MKCoordinateRegion(center: centre, span: region.span), seconds: 0.45)
+        glidingUntil = Date().addingTimeInterval(1.2)
     }
 
     /// The rail's + and −.

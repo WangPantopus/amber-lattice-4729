@@ -190,7 +190,12 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// Tier E3: the Earn summary, only where the server answers it. Nil draws nothing and says nothing.
     private(set) var earnSummary: MailEarnSummaryDTO?
     /// The offer open over the Mailbox.
-    var openOffer: LocalOfferOpen?
+    var openOffer: LocalOfferOpen? {
+        didSet { isOrderingWithOffer = false }
+    }
+
+    /// That offer is being paid for or booked with.
+    var isOrderingWithOffer = false
     /// The Home whose offer settings sheet is up.
     var offerSettingsHome: LocalOfferHome?
     var showsEarnWallet = false
@@ -201,11 +206,12 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     }
 
     /// Where the shelf would be when nothing is on it: what to say beside the way to the household's settings, so a
-    /// Home that turned local offers off can turn them on again. Nil while mail campaigns are off for this person.
+    /// Home that turned local offers off can turn them on again. Never why: no shelf can also mean it couldn't be read,
+    /// or that this person turned offers off for themselves. Nil while mail campaigns are off for this person.
     var emptyShelfLine: String? {
-        guard isAtTheShelf, localOffers?.items.isEmpty != false, homes.contains(where: \.isOpen) else { return nil }
-        if localOffers != nil { return "No local offers right now." }
-        return MailCampaignFlags.shared.isOn ? "Local offers are off." : nil
+        guard isAtTheShelf, localOffers?.items.isEmpty != false, homes.contains(where: \.isOpen),
+              localOffers != nil || MailCampaignFlags.shared.isOn else { return nil }
+        return "No local offers right now."
     }
 
     private var isAtTheShelf: Bool {
@@ -594,8 +600,10 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         offerSettingsHome = LocalOfferHome(id: homeId, homes: choices)
     }
 
-    /// Another screen opens beside the Mailbox (an iPad, the open Duo): the offer or wallet shown there gives way.
+    /// Another screen opens beside the Mailbox (an iPad, the open Duo): the offer or wallet shown there gives way, but
+    /// never while the offer is being paid for, which would take the payment off the screen.
     func closeOfferScreens() {
+        guard openOffer == nil || !isOrderingWithOffer else { return }
         if openOffer != nil { openOffer = nil }
         if showsEarnWallet { showsEarnWallet = false }
     }

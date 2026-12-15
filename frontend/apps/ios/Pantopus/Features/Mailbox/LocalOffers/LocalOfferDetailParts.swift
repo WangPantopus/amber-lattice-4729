@@ -130,3 +130,44 @@ struct LocalOfferReadRing: View {
         }
     }
 }
+
+/// The server's lines in its order: the coupon's line in green, the total bold.
+@MainActor
+struct OfferQuoteLines: View {
+    let lines: [MoneyLineDTO]
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                HStack {
+                    Text(line.label)
+                    Spacer(minLength: Spacing.s2)
+                    Text(line.text)
+                        .monospacedDigit()
+                }
+                .font(.system(size: 14, weight: weight(line)))
+                .foregroundStyle(line.key == "coupon" ? Theme.Color.success : Theme.Color.appText)
+                .padding(.horizontal, Spacing.s4)
+                .padding(.vertical, Spacing.s3)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("offerCheckout.line.\(line.key)")
+                if index < lines.count - 1 {
+                    Rectangle()
+                        .fill(Theme.Color.appBorderSubtle)
+                        .frame(height: 1)
+                        .padding(.horizontal, Spacing.s4)
+                }
+            }
+        }
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+    }
+
+    private func weight(_ line: MoneyLineDTO) -> Font.Weight {
+        line.key == "total" || line.key == "coupon" ? .semibold : .regular
+    }
+}

@@ -39,7 +39,7 @@ final class OfferCheckoutViewModel {
     private(set) var message: String?
     /// The tip picked, where the business takes tips; none until the payer picks.
     private(set) var tipKey: String?
-    /// The coupon was used on another purchase while this one was being paid: the amount is priced without it now.
+    /// The coupon was used on another purchase, or ran out, meanwhile: the amount is priced without it now.
     private(set) var couponIsGone = false
 
     let request: OfferCheckoutRequest
@@ -120,6 +120,7 @@ final class OfferCheckoutViewModel {
     }
 
     func pickTip(_ choice: InvoicePayQuoteDTO.TipChoice?) {
+        guard !isPaying else { return }
         tipKey = choice?.key ?? "none"
         tipCents = choice?.tipCents ?? 0
         guard let cents = amountCents else { return }
@@ -142,8 +143,25 @@ final class OfferCheckoutViewModel {
         } catch {
             guard !Task.isCancelled, amountCents == cents else { return }
             quote = nil
-            message = MoneyErrorBody.message(for: error, fallback: "Couldn't price this payment. Try again.")
+            let text = MoneyErrorBody.message(for: error, fallback: "Couldn't price this payment. Try again.")
+            if dropsCoupon(for: error) {
+                await price(cents, saying: text)
+            } else {
+                message = text
+            }
         }
+    }
+
+    /// The coupon can't be used any more: used on another purchase, before Pay or while this one was being paid, or over.
+    /// From here the payment goes without it and its tip, so paying the full price is a new choice. False for any other
+    /// refusal, or when it had gone already.
+    private func dropsCoupon(for error: any Error) -> Bool {
+        let over: Set<String> = [MoneyErrorBody.couponGone, "ALREADY_REDEEMED", "COUPON_EXPIRED"]
+        guard !couponIsGone, let code = MoneyErrorBody.from(error)?.code, over.contains(code) else { return false }
+        couponIsGone = true
+        tipKey = nil
+        tipCents = 0
+        return true
     }
 
     /// Pay → PaymentSheet → confirm. The server's total is what is charged; a changed one is refused and re-priced.
@@ -213,17 +231,10 @@ final class OfferCheckoutViewModel {
         return id
     }
 
-    /// Nothing was taken. A total that changed is priced again; so is one whose coupon had gone, without it and its
-    /// tip, so paying the full price is a new choice.
+    /// Nothing was taken. A total that changed is priced again; so is one whose coupon had gone, without it.
     private func refused(_ text: String, by error: any Error, cents: Int) async {
         message = text
-        let code = MoneyErrorBody.from(error)?.code
-        guard code == MoneyErrorBody.couponGone || code == "QUOTE_CHANGED" else { return }
-        if code == MoneyErrorBody.couponGone {
-            couponIsGone = true
-            tipKey = nil
-            tipCents = 0
-        }
+        guard dropsCoupon(for: error) || MoneyErrorBody.from(error)?.code == "QUOTE_CHANGED" else { return }
         quote = nil
         isQuoting = true
         await price(cents, saying: text)
@@ -248,11 +259,9 @@ struct OfferCheckoutSheet: View {
     @State private var viewModel: OfferCheckoutViewModel
     @FocusState private var amountFocused: Bool
     @Environment(\.dismiss) private var dismiss
-    private let onFinished: @MainActor () -> Void
 
-    init(request: OfferCheckoutRequest, onFinished: @escaping @MainActor () -> Void) {
+    init(request: OfferCheckoutRequest) {
         _viewModel = State(initialValue: OfferCheckoutViewModel(request: request))
-        self.onFinished = onFinished
     }
 
     var body: some View {
@@ -279,7 +288,7 @@ struct OfferCheckoutSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isPaid ? "Done" : "Cancel") { close() }
+                    Button(isPaid ? "Done" : "Cancel") { dismiss() }
                         .disabled(viewModel.isPaying)
                         .accessibilityIdentifier("offerCheckout.close")
                 }
@@ -296,11 +305,6 @@ struct OfferCheckoutSheet: View {
     private var isPaid: Bool {
         if case .paid = viewModel.phase { return true }
         return false
-    }
-
-    private func close() {
-        if isPaid || viewModel.couponIsGone { onFinished() }
-        dismiss()
     }
 
     @ViewBuilder private var ready: some View {
@@ -335,6 +339,7 @@ struct OfferCheckoutSheet: View {
                     .monospacedDigit()
                     .keyboardType(.decimalPad)
                     .focused($amountFocused)
+                    .disabled(viewModel.isPaying)
                     .accessibilityIdentifier("offerCheckout.amount")
             }
             .padding(.horizontal, 14)
@@ -430,7 +435,7 @@ struct OfferCheckoutSheet: View {
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
-            PrimaryButton(title: "Done") { close() }
+            PrimaryButton(title: "Done") { dismiss() }
                 .padding(.top, Spacing.s2)
         }
         .frame(maxWidth: .infinity)
@@ -455,46 +460,5 @@ struct OfferCheckoutSheet: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
-    }
-}
-
-/// The server's lines in its order: the coupon's line in green, the total bold.
-@MainActor
-private struct OfferQuoteLines: View {
-    let lines: [MoneyLineDTO]
-
-    var body: some View {
-        VStack(spacing: Spacing.s0) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                HStack {
-                    Text(line.label)
-                    Spacer(minLength: Spacing.s2)
-                    Text(line.text)
-                        .monospacedDigit()
-                }
-                .font(.system(size: 14, weight: weight(line)))
-                .foregroundStyle(line.key == "coupon" ? Theme.Color.success : Theme.Color.appText)
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s3)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("offerCheckout.line.\(line.key)")
-                if index < lines.count - 1 {
-                    Rectangle()
-                        .fill(Theme.Color.appBorderSubtle)
-                        .frame(height: 1)
-                        .padding(.horizontal, Spacing.s4)
-                }
-            }
-        }
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-    }
-
-    private func weight(_ line: MoneyLineDTO) -> Font.Weight {
-        line.key == "total" || line.key == "coupon" ? .semibold : .regular
     }
 }
