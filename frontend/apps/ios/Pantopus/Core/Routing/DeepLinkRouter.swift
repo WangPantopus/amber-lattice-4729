@@ -1116,7 +1116,8 @@ final class DeepLinkRouter {
     /// Paying a business and booking with one: the web's `/pay/*`, `/book/*` and `/booking/*` pages.
     private func checkoutDestination(_ segments: [String], comps: URLComponents?) -> Destination? {
         let rest = segments.dropFirst().filter { !$0.isEmpty }
-        guard let first = rest.first else { return nil }
+        // Back from the payer's bank: the page that started the payment finishes it, in the browser.
+        guard let first = rest.first, queryValue("payment_intent", in: comps) == nil else { return nil }
         let second = rest.dropFirst().first
         var coupon: LinkCoupon?
         if let redemption = queryValue("coupon", in: comps).flatMap(UUID.init(uuidString:)),
@@ -1131,6 +1132,8 @@ final class DeepLinkRouter {
             if first == "o" { return second.map { .bookOnce(token: $0) } }
             // `/book/:slug/embed` is the same page, drawn inside someone's own site.
             guard let second, second != "embed" else { return .bookPage(slug: first) }
+            // `/book/:slug/packages/:id`: buying a package has no screen here yet, so it stays on the web.
+            if second == "packages", rest.count > 2 { return nil }
             return .bookService(slug: first, eventTypeSlug: second, coupon: coupon)
         case "booking":
             return .manageBooking(token: first)
