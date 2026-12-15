@@ -23,24 +23,35 @@ import SwiftUI
 @MainActor
 final class BuyPackageViewModel {
     enum Phase: Equatable { case loading, ready, error(String), comingSoon }
-    enum PayState: Equatable { case idle, paying, paid, declined(String) }
+    enum PayState: Equatable {
+        case idle, paying, paid, declined(String)
+        /// The business changed the price meanwhile: the new one is on screen and nothing was started.
+        case priceChanged(String)
+    }
 
     // MARK: Inputs
 
     let owner: SchedulingOwner
     let packageId: String
+    /// The business's booking page: where a customer, who isn't on its team, reads the package.
+    let pageSlug: String?
     let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
     private let presenter: any PaymentSheetPresenting
     /// One purchase per visit: a retry (a lost reply, a second tap) reuses this
-    /// id, so the server answers with the pack it already granted.
-    private let purchaseRequestId = UUID().uuidString
+    /// id, so the server answers with the pack it already granted. Another price
+    /// is another purchase.
+    private var purchaseRequestId = UUID().uuidString
 
     // MARK: State
 
     private(set) var phase: Phase = .loading
     private(set) var payState: PayState = .idle
     private(set) var package: SchedulingPackageDTO?
+    /// The one service it is for, by name, where the page says.
+    private var serviceName: String?
+    /// The server has seen the payment: the sessions can be used.
+    private(set) var isConfirmed = true
     /// An existing live credit on this package — drives the "use a credit
     /// instead" upsell (buypackage frame 4).
     private(set) var existingCredit: PackageCreditDTO?
@@ -69,6 +80,10 @@ final class BuyPackageViewModel {
         SchedulingMoney.perSession(totalCents: package?.priceCents, sessions: package?.sessionsCount, currency: package?.currency)
     }
 
+    var serviceLabel: String {
+        serviceName ?? (package?.eventTypeId == nil ? "All of this provider's services" : "The selected service")
+    }
+
     var payButtonLabel: String {
         if case .declined = payState { return "Try payment again" }
         return package?.priceCents.map { $0 > 0 } == true ? "Pay \(totalLabel)" : "Get package"
@@ -77,12 +92,14 @@ final class BuyPackageViewModel {
     init(
         owner: SchedulingOwner,
         packageId: String,
+        pageSlug: String?,
         push: @escaping @MainActor (SchedulingRoute) -> Void,
         client: SchedulingClient,
         presenter: any PaymentSheetPresenting
     ) {
         self.owner = owner
         self.packageId = packageId
+        self.pageSlug = pageSlug
         self.push = push
         self.client = client
         self.presenter = presenter
@@ -97,9 +114,11 @@ final class BuyPackageViewModel {
         phase = .loading
         // Signed-out viewers see the guest-email card (buypackage frame 2).
         if case .signedOut = AuthManager.shared.state { isGuest = true }
-        // Best-effort package summary (owner-scoped list).
-        if let result: PackagesResponse = try? await client.request(SchedulingEndpoints.getPackages(owner: owner)) {
-            package = result.packages.first { $0.id == packageId }
+        await readPackage()
+        // Nobody pays without seeing what it costs.
+        guard package != nil else {
+            phase = .error("This package isn't for sale right now.")
+            return
         }
         // Detect an existing credit on this package for the upsell.
         if let mine: MyPackagesResponse = try? await client.request(SchedulingEndpoints.getMyPackages()) {
@@ -108,13 +127,45 @@ final class BuyPackageViewModel {
         phase = .ready
     }
 
+    /// What it is and costs: from the business's page for a customer, else the owner's own list.
+    private func readPackage() async {
+        guard let pageSlug else {
+            if let mine: PackagesResponse = try? await client.request(SchedulingEndpoints.getPackages(owner: owner)) {
+                package = mine.packages.first { $0.id == packageId }
+            }
+            return
+        }
+        let endpoint = SchedulingPublicEndpoints.package(slug: pageSlug, packageId: packageId)
+        guard let answer: PublicPackageResponse = try? await client.request(endpoint) else { return }
+        let sold = answer.package
+        serviceName = sold.eventType?.name
+        package = SchedulingPackageDTO(
+            id: sold.id,
+            ownerType: nil,
+            ownerId: owner.businessIdValue,
+            name: sold.name,
+            sessionsCount: sold.sessionsCount,
+            priceCents: sold.priceCents,
+            currency: sold.currency,
+            eventTypeId: sold.eventType?.id,
+            isActive: true,
+            createdAt: nil,
+            soldCount: nil
+        )
+    }
+
     // MARK: Purchase
 
     func pay() async {
+        guard payState != .paying else { return }
         payState = .paying
         do {
             let result: BuyPackageResponse = try await client.request(
-                SchedulingEndpoints.buyPackage(id: packageId, clientRequestId: purchaseRequestId)
+                SchedulingEndpoints.buyPackage(
+                    id: packageId,
+                    clientRequestId: purchaseRequestId,
+                    expectedPriceCents: package?.priceCents
+                )
             )
             guard let secret = result.clientSecret, !secret.isEmpty else {
                 // Free package — credit granted, no charge.
@@ -129,15 +180,32 @@ final class BuyPackageViewModel {
                 publishableKey: nil
             )
             switch outcome {
-            case .completed: payState = .paid
-            case .canceled: payState = .idle
-            case let .failed(message): payState = .declined(message)
+            case .completed:
+                isConfirmed = await confirm(result.credit)
+                payState = .paid
+            case .canceled:
+                payState = .idle
+            case let .failed(message):
+                // The answer to a charge may have been lost on the way, so the server is asked before it can be tried again.
+                let wentThrough = await confirm(result.credit)
+                payState = wentThrough ? .paid : .declined(message)
             }
+        } catch let error as SchedulingError where error.code == "PRICE_CHANGED" {
+            purchaseRequestId = UUID().uuidString
+            await readPackage()
+            payState = .priceChanged(error.userMessage ?? "The price changed. Check it and try again.")
         } catch let error as SchedulingError {
             payState = .declined(error.userMessage ?? "That payment didn't go through. Try another card.")
         } catch {
             payState = .declined("That payment didn't go through. Try another card.")
         }
+    }
+
+    /// Has the server look at the payment, which is what lets a session be used.
+    private func confirm(_ credit: PackageCreditDTO) async -> Bool {
+        let endpoint = SchedulingEndpoints.confirmPackage(creditId: credit.id)
+        guard let answer: ConfirmPackageResponse = try? await client.request(endpoint) else { return false }
+        return answer.paid
     }
 
     /// Upsell action — go back to manage existing credits instead of buying more.

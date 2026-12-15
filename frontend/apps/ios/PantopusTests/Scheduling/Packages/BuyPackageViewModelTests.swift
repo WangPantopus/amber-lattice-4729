@@ -52,6 +52,7 @@ final class BuyPackageViewModelTests: XCTestCase {
         BuyPackageViewModel(
             owner: .business(id: "biz1"),
             packageId: "pk1",
+            pageSlug: nil,
             push: { _ in },
             client: SchedulingClient(client: APIClient(
                 session: SequencedURLProtocol.makeSession(routeResponses: routes),

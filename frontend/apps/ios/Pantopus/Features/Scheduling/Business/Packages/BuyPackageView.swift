@@ -17,6 +17,7 @@ struct BuyPackageView: View {
     init(
         owner: SchedulingOwner,
         packageId: String,
+        pageSlug: String? = nil,
         push: @escaping @MainActor (SchedulingRoute) -> Void,
         client: SchedulingClient = .shared
     ) {
@@ -25,6 +26,7 @@ struct BuyPackageView: View {
         _model = State(wrappedValue: BuyPackageViewModel(
             owner: owner,
             packageId: packageId,
+            pageSlug: pageSlug,
             push: push,
             client: client,
             presenter: StripePaymentSheetPresenter()
@@ -74,6 +76,10 @@ struct BuyPackageView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if case let .declined(message) = model.payState { declinedBanner(message) }
+                    if case let .priceChanged(message) = model.payState {
+                        PkgNote(tone: .info, icon: .info, text: message)
+                            .accessibilityIdentifier("scheduling.buyPackage.priceChanged")
+                    }
                     ownerCard
                     if let credit = model.existingCredit { upsellBanner(credit) }
                     summaryCard
@@ -161,13 +167,9 @@ struct BuyPackageView: View {
                 Text("Use credits on")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(model.package?.eventTypeId == nil ? "All of this provider's services" : "The selected service")
+                Text(model.serviceLabel)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextStrong)
-                Text("Credits expire 1 year after purchase")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.top, 2)
             }
             Spacer()
         }
@@ -224,7 +226,7 @@ struct BuyPackageView: View {
     }
 
     private var footnote: some View {
-        Text("Free cancellation up to 24 hours before. After that, no refund. Use your credits any time before they expire.")
+        Text("You pay for the sessions now and book each one when you like.")
             .font(.system(size: 10.5))
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -264,10 +266,12 @@ struct BuyPackageView: View {
                 Circle().fill(Theme.Color.successBg).frame(width: 72, height: 72)
                 Icon(.checkCircle, size: 34, color: Theme.Color.success)
             }
-            Text("Credits added")
+            Text(model.isConfirmed ? "Credits added" : "Confirming your payment")
                 .pantopusTextStyle(.h3)
                 .foregroundStyle(Theme.Color.appText)
-            Text("Your package credits are ready. Book a session any time before they expire.")
+            Text(model.isConfirmed
+                ? "Your package credits are ready. Book a session when you like."
+                : "Your credits show in My packages as soon as the payment goes through.")
                 .font(.system(size: 13.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

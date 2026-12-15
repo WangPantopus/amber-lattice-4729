@@ -23,6 +23,15 @@ public enum SchedulingPublicEndpoints {
 
     // MARK: - Discovery (book page + slots)
 
+    /// `GET /api/public/book/:slug/packages/:packageId` — one package a business sells. 404 `PACKAGE_NOT_FOUND`.
+    public static func package(slug: String, packageId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/public/book/\(Endpoint.pathSegment(slug))/packages/\(Endpoint.pathSegment(packageId))",
+            authenticated: false
+        )
+    }
+
     /// `GET /api/public/book/:slug` — page + status + event types.
     public static func bookPage(slug: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/public/book/\(Endpoint.pathSegment(slug))", authenticated: false)

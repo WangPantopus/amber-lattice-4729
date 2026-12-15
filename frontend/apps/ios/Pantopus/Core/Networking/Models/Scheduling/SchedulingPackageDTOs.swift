@@ -130,14 +130,22 @@ public struct BuyPackageResponse: Decodable, Sendable, Hashable {
     public let clientSecret: String?
 }
 
+/// `POST /packages/credits/:creditId/confirm` → `{ credit, paid }`.
+public struct ConfirmPackageResponse: Decodable, Sendable {
+    public let paid: Bool
+}
+
 /// Body for `POST /packages/:id/buy`. `clientRequestId`, kept across retries
 /// of one purchase, makes a retry answer with the credit the first attempt
 /// granted instead of granting another pack.
 public struct BuyPackageRequest: Encodable, Sendable {
     public let clientRequestId: String
+    /// The price on the screen, so another one is never charged.
+    public let expectedPriceCents: Int?
 
     enum CodingKeys: String, CodingKey {
         case clientRequestId = "client_request_id"
+        case expectedPriceCents = "expected_price_cents"
     }
 
     public init(clientRequestId: String) {

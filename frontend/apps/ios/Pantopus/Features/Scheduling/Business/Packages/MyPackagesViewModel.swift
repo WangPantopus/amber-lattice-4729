@@ -83,7 +83,7 @@ final class MyPackagesViewModel {
 
     func buyAgain(_ credit: PackageCreditDTO) {
         guard let packageId = credit.packageId else { return }
-        push(.buyPackage(owner: owner(for: credit.bookingPackage), packageId: packageId))
+        push(.buyPackage(owner: owner(for: credit.bookingPackage), packageId: packageId, pageSlug: credit.pageSlug))
     }
 
     /// Called when the apply-credit sheet succeeds — reload so the meter reflects
