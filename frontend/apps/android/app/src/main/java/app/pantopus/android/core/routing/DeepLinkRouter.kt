@@ -37,7 +37,14 @@ object DeepLinkRouter {
     private const val BUSINESS_CONVERSATION_SEGMENTS = 4
 
     /** The owner-view sections a business link's `?tab=` can name ([Destination.BusinessOwner.section]). */
-    private val BUSINESS_OWNER_SECTIONS = setOf("payments", "invoices", "legal", "file")
+    private val BUSINESS_OWNER_SECTIONS =
+        setOf(
+            "payments", "invoices", "legal", "file", "insights", "customers", "mail-offers", "money", "statement", "quotes",
+            "catalog", "team", "reviews", "locations", "bookings", "inbox", "pages", "activity",
+        )
+
+    /** Other names a link uses for those: the web's tab keys and paths. */
+    private val BUSINESS_SECTION_ALIASES = mapOf("mail" to "mail-offers", "mail_offers" to "mail-offers", "settings" to "profile")
 
     /**
      * How a resolved destination should be handled relative to auth.
@@ -66,6 +73,9 @@ object DeepLinkRouter {
 
     /** A mail or message id in a notification link (a UUID). */
     private val MAIL_UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+    /** A payment link's token, as the server makes them. */
+    private val PAY_LINK_TOKEN = Regex("^[A-Za-z0-9_-]{32,128}$")
 
     /** A mailed postcard code as the card's link carries it (`#c=`): 6 to 8 letters and digits. */
     private val POSTCARD_CODE = Regex("^[A-Za-z0-9]{6,8}$")
@@ -341,9 +351,9 @@ object DeepLinkRouter {
         data class BusinessOwner(
             val businessId: String,
             /**
-             * `payments`, `invoices` or `legal` from `/app/businesses/:id/dashboard?tab=`: a payment, invoice or
-             * verification notice opens that section over the owner view, as the web opens that tab. Mirrors iOS
-             * `businessOwnerSection`.
+             * One of [BUSINESS_OWNER_SECTIONS], from `/app/businesses/:id/dashboard?tab=` (a payment, invoice, campaign or
+             * review notice) or `/app/businesses/:id/<section>`: it opens over the owner view, as the web opens that tab.
+             * Mirrors iOS `businessOwnerSection`.
              */
             val section: String? = null,
         ) : Destination
@@ -381,6 +391,27 @@ object DeepLinkRouter {
          * (owner-only). Mirrors iOS `editBusinessPage`.
          */
         data class EditBusinessPage(val businessId: String) : Destination
+
+        /** `/pay/b/:username` — paying a business at its counter; a mail offer's coupon comes along. */
+        data class PayCounter(val username: String, val coupon: String? = null, val offer: String? = null) : Destination
+
+        /** `/pay/:token` — a business's payment link. The token opens the payment, so it never goes to a log. */
+        data class PayLink(val token: String, val coupon: String? = null, val offer: String? = null) : Destination {
+            override fun toString(): String = "PayLink(token=hidden)"
+        }
+
+        /** `/book/:slug` and `/book/:slug/:service` — a booking page, or straight to one service's times. */
+        data class BookPage(val slug: String, val service: String? = null) : Destination
+
+        /** `/book/o/:token` — a booking link made for one person. */
+        data class BookOneOff(val token: String) : Destination {
+            override fun toString(): String = "BookOneOff(token=hidden)"
+        }
+
+        /** `/booking/:token` — a booking's own page, for whoever holds its link. */
+        data class ManageBooking(val token: String) : Destination {
+            override fun toString(): String = "ManageBooking(token=hidden)"
+        }
 
         /** `pantopus://identity/preview` — A18.5 "View as" identity preview. */
         data object ViewAs : Destination
@@ -614,9 +645,21 @@ object DeepLinkRouter {
             is Destination.Plan -> (destination.open ?: destination.spot) != null
             is Destination.PostcardVerification -> destination.code != null
             is Destination.AroundStory -> uri.pathSegments.firstOrNull() == "news"
-            else -> false
+            // Signed out, the web takes a payment or a booking without an account.
+            else -> isPaymentOrBookingPage(destination)
         }
     }
+
+    /** A page for paying a business or booking one, which the web serves to anyone. */
+    private fun isPaymentOrBookingPage(destination: Destination): Boolean =
+        destination is Destination.PayCounter || destination is Destination.PayLink || isBookingPage(destination)
+
+    private fun isBookingPage(destination: Destination): Boolean =
+        destination is Destination.BookPage || destination is Destination.BookOneOff || destination is Destination.ManageBooking
+
+    /** This build has no screen for [destination], so the web's page serves it: an unknown page, or booking while it is cut. */
+    internal fun opensOnWeb(destination: Destination): Boolean =
+        destination is Destination.Unknown || (isBookingPage(destination) && !LaunchFeatures.publicScheduling)
 
     /**
      * A Plans notice whose metadata says `opens: whos_coming` (Plans for the holidays: a guest is in, wants to come, or
@@ -721,7 +764,9 @@ object DeepLinkRouter {
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
-            is Destination.BookingDetail, Destination.MyBookings -> setOf(LaunchFeature.PUBLIC_SCHEDULING)
+            is Destination.BookingDetail, Destination.MyBookings, is Destination.BookPage, is Destination.BookOneOff,
+            is Destination.ManageBooking,
+            -> setOf(LaunchFeature.PUBLIC_SCHEDULING)
             // Every mailbox page is the Mailbox (#10); some are also a cut of their own.
             is Destination.MailTranslation, Destination.Earn -> setOf(LaunchFeature.MAIL_EXTRAS, LaunchFeature.MAILBOX)
             // Package unboxing is package tracking (#7), as on web.
@@ -923,6 +968,46 @@ object DeepLinkRouter {
             else -> RoutingKind.Content
         }
 
+    /** `/pay/b/:username` or `/pay/:token`, with a mail offer's coupon when one came along. */
+    private fun payPage(
+        segments: List<String>,
+        query: String,
+    ): Destination? {
+        val coupon = Paths.queryParam(query, "coupon")?.takeIf(MAIL_UUID::matches)
+        val offer = Paths.queryParam(query, "offer")?.takeIf(MAIL_UUID::matches)
+        return when {
+            segments.size == 3 && segments[1] == "b" -> Destination.PayCounter(segments[2], coupon, offer)
+            segments.size == 2 && PAY_LINK_TOKEN.matches(segments[1]) -> Destination.PayLink(segments[1], coupon, offer)
+            else -> null
+        }
+    }
+
+    /** `/book/:slug[/:service]`, `/book/o/:token` or `/booking/:token`. One carrying a coupon is the web's, which takes it off. */
+    private fun bookingPage(
+        segments: List<String>,
+        query: String,
+    ): Destination? =
+        when {
+            Paths.queryParam(query, "coupon") != null -> null
+            segments[0] == "booking" -> segments.getOrNull(1)?.takeIf { segments.size == 2 }?.let(Destination::ManageBooking)
+            segments.size == 3 && segments[1] == "o" -> Destination.BookOneOff(segments[2])
+            segments.size == 2 -> Destination.BookPage(segments[1])
+            segments.size == 3 -> Destination.BookPage(segments[1], service = segments[2])
+            else -> null
+        }
+
+    /** The owner view, on the section the path ([trailing]) or `?tab=` names. */
+    private fun businessSection(
+        id: String,
+        trailing: String?,
+        query: String,
+    ): Destination {
+        val named = (if (trailing == null || trailing == "dashboard") Paths.queryParam(query, "tab") else trailing)?.lowercase()
+        val section = named?.let { BUSINESS_SECTION_ALIASES[it] ?: it }
+        if (section == "profile") return Destination.EditBusinessPage(id)
+        return Destination.BusinessOwner(id, section?.takeIf { it in BUSINESS_OWNER_SECTIONS })
+    }
+
     private fun retainsArrival(destination: Destination): Boolean =
         destination is Destination.Post || destination is Destination.Conversation || destination is Destination.HomeTask
 
@@ -1052,6 +1137,8 @@ object DeepLinkRouter {
                         ) ?: Destination.Unknown(raw)
                     else -> Destination.Unknown(raw)
                 }
+            "pay" -> payPage(segments, queryPart) ?: Destination.Unknown(raw)
+            "book", "booking" -> bookingPage(segments, queryPart) ?: Destination.Unknown(raw)
             "connections" -> Destination.Connections(Paths.queryParam(queryPart, "tab"))
             "beacons", "beacon-updates", "beacon_updates" -> Destination.Beacons
             "discover-hub", "discover_hub", "discoverhub" -> Destination.DiscoverHub
@@ -1232,14 +1319,7 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
-                    // F2: a licence, bond or insurance notice opens "Your business file" over the owner view.
-                    trailing == "file" -> Destination.BusinessOwner(id, "file")
-                    else ->
-                        Destination.BusinessOwner(
-                            id,
-                            Paths.queryParam(queryPart, "tab")?.lowercase()
-                                ?.takeIf { (trailing == null || trailing == "dashboard") && it in BUSINESS_OWNER_SECTIONS },
-                        )
+                    else -> businessSection(id, trailing, queryPart)
                 }
             }
             "business" -> {
@@ -1250,6 +1330,8 @@ object DeepLinkRouter {
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
+                    // The web's owner pages are `/app/business/<id>/insights` and the like, by the business's id.
+                    segments.size > 2 && MAIL_UUID.matches(id) -> businessSection(id, segments[2], queryPart)
                     else -> Destination.BusinessProfile(id)
                 }
             }
