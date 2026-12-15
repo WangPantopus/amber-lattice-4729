@@ -52,6 +52,7 @@ import ErrorState from "@/components/ui/ErrorState";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import CancelJobButton from "@/components/quotes/CancelJobButton";
+import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { confirmedPath } from "./bookingPayment";
 import MessageBusiness from "./MessageBusiness";
@@ -401,6 +402,12 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         )}
 
         {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
+
+        {/* Only who booked is told of the business here: the receipts and the review are theirs. */}
+        {view.business && (
+          <BookingAfterVisit bookingId={booking.id} businessId={view.business.id} businessName={view.business.name} money={view.money}
+            paidToBook={Boolean(view.payment)} past={isPast && !isCancelled} className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3" />
+        )}
 
         {isCancelled ? (
           <div className="flex items-start gap-2.5 rounded-xl border border-app-error-light bg-app-error-bg px-3.5 py-3">
