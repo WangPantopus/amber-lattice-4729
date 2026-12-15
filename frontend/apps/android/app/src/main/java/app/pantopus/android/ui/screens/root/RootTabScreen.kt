@@ -3577,6 +3577,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 MailboxRepository.announceMailboxTop(incoming = true)
                 DeepLinkRouter.consume()
             }
+            DeepLinkRouter.Destination.HomeMail -> {
+                navController.openTabRoot(PantopusRoute.Mail)
+                MailboxRepository.askForHomeMail(true)
+                MailboxRepository.announceMailboxTop(incoming = true)
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.NeighborMessage -> {
                 navController.navigate(ChildRoutes.neighborMessage(pending.messageId))
                 DeepLinkRouter.consume()

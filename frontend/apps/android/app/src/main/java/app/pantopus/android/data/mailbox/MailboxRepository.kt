@@ -342,6 +342,15 @@ class MailboxRepository
                 mailboxTopFlow.value = MailboxTop(mailboxTopFlow.value.id + 1, incoming)
             }
 
+            private val homeMailAskedFlow = MutableStateFlow(false)
+
+            /** A link asked for the Home drawer; true until the Mailbox has shown it. */
+            val homeMailAsked: StateFlow<Boolean> = homeMailAskedFlow.asStateFlow()
+
+            fun askForHomeMail(asked: Boolean) {
+                homeMailAskedFlow.value = asked
+            }
+
             private val latestDrawersFlow = MutableStateFlow<DrawerListResponse?>(null)
 
             /**
