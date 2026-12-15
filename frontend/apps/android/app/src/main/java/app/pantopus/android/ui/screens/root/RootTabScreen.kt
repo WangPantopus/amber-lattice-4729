@@ -9800,7 +9800,10 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         is DeepLinkRouter.Destination.Listing -> "Marketplace"
         is DeepLinkRouter.Destination.Gig -> "Posting tasks"
         DeepLinkRouter.Destination.DiscoverHub -> "Discover"
-        is DeepLinkRouter.Destination.BookingDetail, DeepLinkRouter.Destination.MyBookings, DeepLinkRouter.Destination.MyPackages -> "Bookings"
+        is DeepLinkRouter.Destination.BookingDetail,
+        DeepLinkRouter.Destination.MyBookings,
+        DeepLinkRouter.Destination.MyPackages,
+        -> "Bookings"
         is DeepLinkRouter.Destination.MailTranslation -> "Mail translation"
         DeepLinkRouter.Destination.Earn -> "Earn"
         is DeepLinkRouter.Destination.Unboxing -> "Package unboxing"
