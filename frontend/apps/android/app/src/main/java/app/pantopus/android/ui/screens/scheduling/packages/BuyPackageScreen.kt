@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.BuildConfig
-import app.pantopus.android.data.api.models.scheduling.PackageCreditDto
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -156,8 +155,9 @@ private fun Checkout(
             declined?.let {
                 PkgNote(tone = PkgNoteTone.Error, icon = PantopusIcon.CreditCard, text = it.message)
             }
-            OwnerCard(name = state.pkg?.name ?: "Package", pillar = state.pillar)
-            state.existingCredit?.let { UpsellBanner(credit = it, onUseCredit = onUseCredit) }
+            PurchaseNote(state.payState)
+            OwnerCard(name = state.sellerName ?: state.pkg?.name ?: "Package", pillar = state.pillar)
+            if (hasUpsell) UpsellBanner(remaining = state.creditsLeft, onUseCredit = onUseCredit)
             SummaryCard(state)
             if (declined == null && !hasUpsell) EligibleRow(state)
             if (state.isGuest) GuestEmailCard()
@@ -173,6 +173,22 @@ private fun Checkout(
                 onClick = onPay,
             )
         }
+    }
+}
+
+/** The price moved, or the bank hasn't answered; nothing while there is nothing to say. */
+@Composable
+private fun PurchaseNote(payState: PayState) {
+    when (payState) {
+        is PayState.PriceChanged -> PkgNote(tone = PkgNoteTone.Warning, icon = PantopusIcon.Tag, text = payState.message)
+        PayState.Unheard ->
+            PkgNote(
+                tone = PkgNoteTone.Info,
+                icon = PantopusIcon.Clock,
+                text =
+                    "We're checking your payment. Please don't pay again: your credits show in My packages as soon as it goes through.",
+            )
+        else -> Unit
     }
 }
 
@@ -207,24 +223,13 @@ private fun OwnerCard(
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    text = name,
-                    color = PantopusColors.appText,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-                PantopusIconImage(
-                    icon = PantopusIcon.BadgeCheck,
-                    contentDescription = null,
-                    size = 14.dp,
-                    tint = pillar.accent,
-                )
-            }
+            Text(
+                text = name,
+                color = PantopusColors.appText,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
             Text(
                 text = "${pillar.providerLabel()} provider",
                 color = PantopusColors.appTextSecondary,
@@ -305,14 +310,11 @@ private fun EligibleRow(state: BuyPackageUiState.Ready) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = if (state.pkg?.eventTypeId == null) "All of this provider's services" else "The selected service",
+                text =
+                    state.pkg?.service?.name
+                        ?: if (state.pkg?.eventTypeId == null) "All of this provider's services" else "The selected service",
                 color = PantopusColors.appTextStrong,
                 fontSize = 11.sp,
-            )
-            Text(
-                text = "Credits expire 1 year after purchase",
-                color = PantopusColors.appTextSecondary,
-                fontSize = 10.5.sp,
             )
         }
     }
@@ -347,17 +349,11 @@ private fun PayMethodRow() {
             )
         }
         Text(
-            text = "Add a payment method",
+            text = "You choose how to pay on the next step.",
             color = PantopusColors.appText,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
-        )
-        PantopusIconImage(
-            icon = PantopusIcon.ChevronRight,
-            contentDescription = null,
-            size = 16.dp,
-            tint = PantopusColors.appTextMuted,
         )
     }
 }
@@ -403,7 +399,7 @@ private fun GuestEmailCard() {
 @Composable
 private fun Footnote() {
     Text(
-        text = "Free cancellation up to 24 hours before. After that, no refund. Use your credits any time before they expire.",
+        text = "You pay for the sessions now and book each one when you like.",
         color = PantopusColors.appTextSecondary,
         fontSize = 10.5.sp,
         lineHeight = 15.sp,
@@ -412,10 +408,9 @@ private fun Footnote() {
 
 @Composable
 private fun UpsellBanner(
-    credit: PackageCreditDto,
+    remaining: Int,
     onUseCredit: () -> Unit,
 ) {
-    val remaining = credit.remaining ?: 0
     Column(
         modifier =
             Modifier
@@ -481,7 +476,7 @@ private fun PaidBody(
         )
         Spacer(modifier = Modifier.height(Spacing.s2))
         Text(
-            text = "Your package credits are ready. Book a session any time before they expire.",
+            text = "Your package credits are ready. Book a session when you like.",
             color = PantopusColors.appTextSecondary,
             fontSize = 13.5.sp,
             lineHeight = 19.sp,

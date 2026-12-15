@@ -64,6 +64,14 @@ data class SlotSelection(
     val host: BookableHostDto? = null,
 )
 
+/** A package a business's booking page sells. */
+data class PackageRowUi(
+    val id: String,
+    val name: String,
+    /** "3 sessions · $150 · Haircut". */
+    val detail: String,
+)
+
 /** Map a public page `owner_type` to its identity pillar (accent source). */
 fun pillarForOwnerType(ownerType: String?): SchedulingPillar =
     when (ownerType?.lowercase()) {

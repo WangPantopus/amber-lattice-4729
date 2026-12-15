@@ -317,14 +317,18 @@ object SchedulingRoutes {
     fun packagesList(businessId: String) = "scheduling/packages" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
 
     const val PACKAGE_EDITOR = "scheduling/packages/{$ARG_PACKAGE_ID}/edit"
-    const val BUY_PACKAGE = "scheduling/packages/{$ARG_PACKAGE_ID}/buy"
+    const val BUY_PACKAGE = "scheduling/packages/{$ARG_PACKAGE_ID}/buy?$ARG_SLUG={$ARG_SLUG}"
     const val MY_PACKAGES = "scheduling/my-packages"
     const val INVOICES_LIST = "scheduling/invoices"
     const val INVOICE_DETAIL = "scheduling/invoices/{$ARG_INVOICE_ID}"
 
     fun packageEditor(packageId: String) = "scheduling/packages/$packageId/edit"
 
-    fun buyPackage(packageId: String) = "scheduling/packages/$packageId/buy"
+    /** Buying a package; [pageSlug] is the booking page that sells it, where a customer reads what it is and costs. */
+    fun buyPackage(
+        packageId: String,
+        pageSlug: String? = null,
+    ) = "scheduling/packages/$packageId/buy" + if (pageSlug.isNullOrBlank()) "" else "?$ARG_SLUG=$pageSlug"
 
     fun invoiceDetail(invoiceId: String) = "scheduling/invoices/$invoiceId"
 
