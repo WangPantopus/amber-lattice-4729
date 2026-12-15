@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -569,8 +570,11 @@ private fun OwnerSections(
     val scope = rememberCoroutineScope()
     LaunchedEffect(opensReviews) {
         if (!opensReviews) return@LaunchedEffect
-        delay(REVIEWS_SCROLL_MS)
-        reviewsRequester.bringIntoView()
+        // Once for the place they have now, and again when the sections above have come in and moved them.
+        repeat(2) {
+            delay(REVIEWS_SCROLL_MS)
+            reviewsRequester.bringIntoView(REVIEWS_TOP)
+        }
         onReviewsOpened()
     }
     content.foundingOffer?.let { offer ->
@@ -592,7 +596,7 @@ private fun OwnerSections(
     if (content.allows(BusinessPermission.INSIGHTS_VIEW)) {
         // Wave F: what waits on the business, only counts above zero, so an empty queue draws nothing at all.
         content.actionQueue?.takeIf { content.insightsV2 && it.hasPending }?.let { queue ->
-            val openReviews: () -> Unit = { scope.launch { reviewsRequester.bringIntoView() } }
+            val openReviews: () -> Unit = { scope.launch { reviewsRequester.bringIntoView(REVIEWS_TOP) } }
             OwnerActionQueuePills(
                 queue = queue,
                 onOpenInbox = onOpenInboxSection.takeIf { content.allows(BusinessPermission.MAIL_VIEW) },
@@ -1360,5 +1364,8 @@ private const val MAIL_ADS_VIEW = "ads.view"
 private const val BOOKINGS_MANAGE = "bookings.manage"
 
 /** Lets the page above the reviews be laid out before it scrolls down to them. */
-private const val REVIEWS_SCROLL_MS = 350L
+private const val REVIEWS_SCROLL_MS = 700L
+
+/** The reviews' heading with a screen's worth under it, so it comes up to the top and not just into view. */
+private val REVIEWS_TOP = Rect(0f, 0f, 1f, 4_000f)
 private val MAIL_SCAN_PERMISSIONS = listOf("ads.view", "finance.view", "inbox.reply")
