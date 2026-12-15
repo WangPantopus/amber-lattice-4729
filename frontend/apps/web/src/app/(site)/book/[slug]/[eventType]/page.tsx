@@ -23,8 +23,7 @@ import {
   UnavailableView,
   pillarForOwner,
 } from "@/components/scheduling";
-import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
-import { webFeatureFlags } from "@/lib/featureFlags";
+import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
 import {
   PublicErrorState,
   PublicSlotPicker,
@@ -119,8 +118,8 @@ export default async function PublicSlotPickerPage({
     );
   }
 
-  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
-  if (priceMode(et) !== "free" && !webFeatureFlags.schedulingPaid) {
+  // Nobody holds a time here that the server won't take the payment for.
+  if (!bookableHere(et, page.owner_type)) {
     return (
       <UnavailableView
         title="This can't be booked here yet"
