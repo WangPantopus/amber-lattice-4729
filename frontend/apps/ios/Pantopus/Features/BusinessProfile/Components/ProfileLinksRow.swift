@@ -2,8 +2,8 @@
 //  ProfileLinksRow.swift
 //  Pantopus
 //
-//  The quiet buttons under a business's categories: Follow, and its website where it has one. They are pills like
-//  "Ask for a quote" on a service, so the dock keeps the page's one filled button.
+//  The quiet buttons under a business's categories: Follow, Pay where it takes payments on Pantopus, and its website
+//  where it has one. They are pills like "Ask for a quote" on a service, so the dock keeps the page's one filled button.
 //
 
 import SwiftUI
@@ -13,10 +13,12 @@ struct BusinessProfileLinks {
     var isFollowing = false
     /// Follows or unfollows; nil for the business's own team.
     var onFollow: (@MainActor () -> Void)?
+    /// Pays the business at its counter; nil while it takes no payments here, and for its own team.
+    var onPay: (@MainActor () -> Void)?
     var onWebsite: (@MainActor () -> Void)?
 
     var isEmpty: Bool {
-        onFollow == nil && onWebsite == nil
+        onFollow == nil && onPay == nil && onWebsite == nil
     }
 }
 
@@ -32,6 +34,10 @@ struct ProfileLinksRow: View {
                         .accessibilityAddTraits(links.isFollowing ? .isSelected : [])
                         .accessibilityHint(links.isFollowing ? "Stops following this business" : "")
                         .accessibilityIdentifier("businessProfile.follow")
+                }
+                if let onPay = links.onPay {
+                    pill("Pay", icon: .creditCard, action: onPay)
+                        .accessibilityIdentifier("businessProfile.pay")
                 }
                 if let onWebsite = links.onWebsite {
                     pill("Website", icon: .globe, action: onWebsite)
@@ -62,7 +68,7 @@ struct ProfileLinksRow: View {
 
 #Preview("ProfileLinksRow") {
     VStack(alignment: .leading, spacing: Spacing.s4) {
-        ProfileLinksRow(links: BusinessProfileLinks(onFollow: {}, onWebsite: {}))
+        ProfileLinksRow(links: BusinessProfileLinks(onFollow: {}, onPay: {}, onWebsite: {}))
         ProfileLinksRow(links: BusinessProfileLinks(isFollowing: true, onFollow: {}))
     }
     .padding(Spacing.s4)

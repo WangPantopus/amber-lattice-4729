@@ -62,7 +62,7 @@ final class LocalOfferDetailViewModel {
     private(set) var closed = false
     var toast: ToastMessage?
     /// The checkout to present ("Order with 25% off") when the order target is the business's counter.
-    var checkout: OfferCheckoutRequest?
+    var checkout: CounterPayTarget?
     /// The business's booking flow to present, when the order target is a service booked and paid online.
     var booking: ServiceBookingStart?
 
@@ -303,13 +303,16 @@ extension LocalOfferDetailViewModel {
             openBooking(service, target: target, redemption: redemption, offer: offer)
             return
         }
-        checkout = OfferCheckoutRequest(
-            deliveryId: deliveryId,
-            redemptionId: redemption.id,
-            business: offer.business,
-            counterUsername: target?.username ?? offer.business.username,
-            discountLabel: offer.creative.discountLabel,
-            minPurchaseCents: offer.creative.minPurchaseCents
+        checkout = CounterPayTarget(
+            businessId: offer.business.id,
+            businessName: offer.business.name,
+            username: target?.username ?? offer.business.username,
+            coupon: CounterPayTarget.Coupon(
+                deliveryId: deliveryId,
+                redemptionId: redemption.id,
+                label: offer.creative.discountLabel,
+                minPurchaseCents: offer.creative.minPurchaseCents
+            )
         )
     }
 
@@ -475,20 +478,5 @@ extension LocalOfferDetailViewModel {
             return text
         }
         return (error as? APIError)?.errorDescription ?? fallback
-    }
-}
-
-/// What "Order with 25% off" hands the checkout.
-struct OfferCheckoutRequest: Identifiable, Hashable {
-    let deliveryId: String
-    let redemptionId: String
-    let business: LocalOfferBusinessDTO
-    /// The counter's business username, from the order target.
-    let counterUsername: String?
-    let discountLabel: String?
-    let minPurchaseCents: Int
-
-    var id: String {
-        redemptionId
     }
 }

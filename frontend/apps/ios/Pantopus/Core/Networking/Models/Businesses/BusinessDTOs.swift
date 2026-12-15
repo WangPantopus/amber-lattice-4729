@@ -489,6 +489,46 @@ public struct BusinessHoursDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// One special (holiday) day of a location: closed, open other hours, or only named (no times and not closed: the
+/// weekly hours stand). On the public page (`special_hours`, the next 30 days) and the owner's own list.
+public struct BusinessSpecialHourDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let locationId: String?
+    /// "2026-12-24", a day in the location's own time zone.
+    public let date: String
+    public let label: String?
+    public let openTime: String?
+    public let closeTime: String?
+    public let isClosed: Bool
+    /// The team's own note; never on the public page.
+    public let notes: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, date, label, notes
+        case locationId = "location_id"
+        case openTime = "open_time"
+        case closeTime = "close_time"
+        case isClosed = "is_closed"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        date = try String(c.decode(String.self, forKey: .date).prefix(10))
+        locationId = c.lenient(String.self, forKey: .locationId)
+        label = c.lenient(String.self, forKey: .label)
+        openTime = c.lenient(String.self, forKey: .openTime)
+        closeTime = c.lenient(String.self, forKey: .closeTime)
+        isClosed = c.lenient(Bool.self, forKey: .isClosed) ?? false
+        notes = c.lenient(String.self, forKey: .notes)
+    }
+
+    /// Its own hours stand in for the weekly ones that day.
+    public var replacesWeeklyHours: Bool {
+        isClosed || (openTime != nil && closeTime != nil)
+    }
+}
+
 /// `BusinessCatalogItem` row. Used by the Services tab. Donation /
 /// product items pass through too — the renderer just shows the kind
 /// label and the price (or "Variable" when prices aren't set).
@@ -547,6 +587,10 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let businessId: String?
     public let hours: [BusinessHoursDTO]
     public let catalog: [BusinessCatalogItemDTO]
+    /// Its holidays and other special days, the next 30 days, soonest first; empty from an older server.
+    public let specialHours: [BusinessSpecialHourDTO]
+    /// Whether each location is open now, holidays counted, by its id; none where the server doesn't know.
+    public let openNow: [String: Bool]
     /// Licence, bond and insurance lines from a linked official record (`business_claim`); empty when absent.
     public let trustLines: [BusinessTrustLine]
     public let trustSource: String?
@@ -559,7 +603,8 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let activeMoments: [BusinessLiveMoment]
 
     private enum CodingKeys: String, CodingKey {
-        case business, hours, catalog, booking
+        case business, hours, catalog, booking, locations
+        case specialHours = "special_hours"
         case canAskQuote = "can_ask_quote"
         case trustLines = "trust_lines"
         case trustSource = "trust_source"
@@ -571,12 +616,25 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         case id
     }
 
+    private struct OpenLocation: Decodable {
+        let id: String
+        let isOpenNow: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case isOpenNow = "is_open_now"
+        }
+    }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let business = try? c.nestedContainer(keyedBy: BusinessKeys.self, forKey: .business)
         businessId = try business?.decodeIfPresent(String.self, forKey: .id)
         hours = try c.decodeIfPresent([BusinessHoursDTO].self, forKey: .hours) ?? []
         catalog = try c.decodeIfPresent([BusinessCatalogItemDTO].self, forKey: .catalog) ?? []
+        specialHours = c.lossyList(BusinessSpecialHourDTO.self, forKey: .specialHours)
+        let locations = c.lossyList(OpenLocation.self, forKey: .locations)
+        openNow = Dictionary(locations.compactMap { row in row.isOpenNow.map { (row.id, $0) } }) { first, _ in first }
         trustLines = c.lossyList(BusinessTrustLine.self, forKey: .trustLines)
         trustSource = c.lenient(String.self, forKey: .trustSource)
         trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)

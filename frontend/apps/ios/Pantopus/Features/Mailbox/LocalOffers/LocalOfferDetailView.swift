@@ -74,8 +74,8 @@ struct LocalOfferDetailView: View {
         }
         .onChange(of: viewModel.closed) { _, closed in if closed { dismiss() } }
         // Paid, or the coupon used elsewhere: the offer says so however the sheet was closed.
-        .sheet(item: $viewModel.checkout, onDismiss: { Task { await viewModel.reread() } }, content: { request in
-            OfferCheckoutSheet(request: request)
+        .sheet(item: $viewModel.checkout, onDismiss: { Task { await viewModel.reread() } }, content: { target in
+            CounterPaySheet(target: target)
         })
         .sheet(item: $viewModel.booking) { start in
             // The business's own booking flow; the coupon rides along (`BookingCoupon`) and comes off at payment.
@@ -265,7 +265,7 @@ private extension LocalOfferDetailView {
         var foot: [String] = []
         if creative.isCoupon {
             foot.append(creative.minPurchaseCents > 0
-                ? "\(OfferCheckoutViewModel.dollars(creative.minPurchaseCents)) minimum"
+                ? "\(CounterPayViewModel.dollars(creative.minPurchaseCents)) minimum"
                 : "No minimum")
             foot.append(viewModel.homeId == nil ? "Single use" : "1 per home")
         }
@@ -299,7 +299,7 @@ private extension LocalOfferDetailView {
     func redeemedLine(_ offer: LocalOfferDTO) -> String {
         var line = "Redeemed at \(offer.business.name)"
         if let cents = offer.redemption?.discountAppliedCents, cents > 0 {
-            line += " \u{00B7} Saved \(OfferCheckoutViewModel.dollars(cents))"
+            line += " \u{00B7} Saved \(CounterPayViewModel.dollars(cents))"
         }
         return line
     }

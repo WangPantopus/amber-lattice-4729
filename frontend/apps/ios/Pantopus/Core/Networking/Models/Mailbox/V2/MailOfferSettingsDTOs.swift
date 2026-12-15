@@ -130,6 +130,8 @@ public struct CounterPageResponse: Decodable, Sendable, Hashable {
 public struct CounterPayRequest: Encodable, Sendable {
     public let amountCents: Int
     public let tipCents: Int
+    /// "What's it for?", on the payment the business sees.
+    public let memo: String?
     public let expectedTotalCents: Int?
     public let clientRequestId: String?
     public let offerRedemptionId: String?
@@ -137,6 +139,7 @@ public struct CounterPayRequest: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case amountCents = "amount_cents"
         case tipCents = "tip_cents"
+        case memo
         case expectedTotalCents = "expected_total_cents"
         case clientRequestId = "client_request_id"
         case offerRedemptionId = "offer_redemption_id"
@@ -145,12 +148,14 @@ public struct CounterPayRequest: Encodable, Sendable {
     public init(
         amountCents: Int,
         tipCents: Int = 0,
+        memo: String? = nil,
         expectedTotalCents: Int? = nil,
         clientRequestId: String? = nil,
         offerRedemptionId: String?
     ) {
         self.amountCents = amountCents
         self.tipCents = tipCents
+        self.memo = memo?.isEmpty == true ? nil : memo
         self.expectedTotalCents = expectedTotalCents
         self.clientRequestId = clientRequestId
         self.offerRedemptionId = offerRedemptionId

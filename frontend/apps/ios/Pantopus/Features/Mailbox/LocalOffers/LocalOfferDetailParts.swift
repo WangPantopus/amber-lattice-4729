@@ -150,7 +150,7 @@ struct OfferQuoteLines: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("offerCheckout.line.\(line.key)")
+                .accessibilityIdentifier("counterPay.line.\(line.key)")
                 if index < lines.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)

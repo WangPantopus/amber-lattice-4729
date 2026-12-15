@@ -24,6 +24,9 @@ public struct BusinessProfileView: View {
     @State private var viewModel: BusinessProfileViewModel
     @State private var savedStore = SavedPlacesStore()
     @State private var following = BusinessFollowModel()
+    /// The business takes payments at its counter now: "Pay" shows.
+    @State private var takesPayments = false
+    @State private var paying: CounterPayTarget?
     @State private var showsReportSheet = false
     /// Writing, seeing and reporting reviews (business Wave C).
     @State private var reviewing = BusinessReviewPresenter()
@@ -106,12 +109,19 @@ public struct BusinessProfileView: View {
         .task(id: followableBusinessId) {
             if let followableBusinessId { await following.read(businessId: followableBusinessId) }
         }
+        .task(id: followableBusinessId) {
+            guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
+            takesPayments = await CounterPayViewModel.isOpen(username: payload.header.handle)
+        }
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
         .fullScreenCover(item: $bookingStart) { start in
             ServiceBookingFlow(start: start) { bookingStart = nil }
+        }
+        .sheet(item: $paying) { target in
+            CounterPaySheet(target: target) { problem in Task { await tellBusiness(problem) } }
         }
         .sheet(item: $savedBindable.pendingSave) { pending in
             SavePlaceSheet(
@@ -152,6 +162,15 @@ public struct BusinessProfileView: View {
                 Task {
                     if let problem = await following.toggle(businessId: followableBusinessId) { viewModel.toastMessage = problem }
                 }
+            }
+        }
+        if takesPayments, followableBusinessId != nil {
+            links.onPay = {
+                paying = CounterPayTarget(
+                    businessId: payload.businessId,
+                    businessName: payload.header.displayName,
+                    username: payload.header.handle
+                )
             }
         }
         if let website = payload.websiteURL {
@@ -314,6 +333,12 @@ public struct BusinessProfileView: View {
     /// "Ask for a quote" → the same chat, the service already in the message box.
     private func askQuote(_ service: BusinessServiceRow?) async {
         guard let destination = await viewModel.resolveQuoteDestination(service: service) else { return }
+        onOpenMessages(destination)
+    }
+
+    /// "Something's wrong with this payment": the same chat, with the payment's reference already written.
+    private func tellBusiness(_ problem: PaidScreenDTO.Problem) async {
+        guard let destination = await viewModel.resolveChatDestination(writing: problem.prefill) else { return }
         onOpenMessages(destination)
     }
 
@@ -560,6 +585,10 @@ private struct BusinessProfileSections: View {
                 title: "Hours not set",
                 message: "Opening hours haven't been published yet."
             )
+        }
+        if !content.holidayHours.isEmpty {
+            HolidayHoursTable(rows: content.holidayHours)
+                .padding(.top, Spacing.s2)
         }
     }
 

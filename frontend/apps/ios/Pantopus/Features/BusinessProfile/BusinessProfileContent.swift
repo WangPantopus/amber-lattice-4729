@@ -408,6 +408,8 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let aboutChips: [BusinessAboutChip]
     public let status: BusinessOpenState?
     public let hours: [BusinessHoursRow]
+    /// Its holidays in the next 30 days, under the weekly hours.
+    public let holidayHours: [BusinessHolidayRow]
     public let serviceArea: BusinessServiceArea?
     public let services: [BusinessServiceRow]
     public let gallery: [BusinessGalleryItem]
@@ -451,6 +453,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         aboutChips: [BusinessAboutChip],
         status: BusinessOpenState?,
         hours: [BusinessHoursRow],
+        holidayHours: [BusinessHolidayRow] = [],
         serviceArea: BusinessServiceArea?,
         services: [BusinessServiceRow],
         gallery: [BusinessGalleryItem],
@@ -479,6 +482,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.aboutChips = aboutChips
         self.status = status
         self.hours = hours
+        self.holidayHours = holidayHours
         self.serviceArea = serviceArea
         self.services = services
         self.gallery = gallery
