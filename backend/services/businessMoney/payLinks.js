@@ -245,6 +245,8 @@ async function paidScreen(invoice, business = null) {
       prefill: `Hi, about my payment of ${shared.money(invoice.total_cents)} on ${paidText} (reference ${reference}): `,
     },
     reference,
+    // What the signed-in payer opens its receipt with.
+    ...(guest ? {} : { invoice_id: invoice.id }),
   };
 }
 

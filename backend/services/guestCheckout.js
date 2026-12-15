@@ -411,7 +411,7 @@ async function openReceipt(token) {
 
 /** The paid screen by its token alone: never what an account adds to it (a review, a filed receipt). */
 async function guestScreen(kind, row, payment) {
-  const { review: _review, ...screen } = await kindOf[kind].paidScreen(row, payment);
+  const { review: _review, invoice_id: _invoiceId, ...screen } = await kindOf[kind].paidScreen(row, payment);
   return row.claimed_by_user_id ? { ...screen, receipt: null } : screen;
 }
 
