@@ -3,6 +3,7 @@ package app.pantopus.android.data.api.services
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDashboardResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
+import app.pantopus.android.data.api.models.businesses.BusinessEndorsementsDto
 import app.pantopus.android.data.api.models.businesses.BusinessFollowResponse
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialResponse
@@ -18,7 +19,9 @@ import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursRespo
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
+import app.pantopus.android.data.api.models.businesses.EndorseBusinessRequest
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
+import app.pantopus.android.data.api.models.businesses.MyEndorsementsDto
 import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryResponse
@@ -236,6 +239,34 @@ interface BusinessVisitorApi {
     suspend fun followStatus(
         @Path("businessId") businessId: String,
     ): BusinessFollowResponse
+
+    /** `GET /api/businesses/:businessId/endorsements`. Route `backend/routes/businessDiscovery.js:1161`. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/endorsements")
+    suspend fun endorsements(
+        @Path("businessId") businessId: String,
+    ): BusinessEndorsementsDto
+
+    /** `GET /api/businesses/:businessId/endorsements/mine`. Route `backend/routes/businessDiscovery.js:1377`. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/endorsements/mine")
+    suspend fun myEndorsements(
+        @Path("businessId") businessId: String,
+    ): MyEndorsementsDto
+
+    /** `POST /api/businesses/:businessId/endorsements`: once per home and category; the server says who may. */
+    @POST("api/businesses/{businessId}/endorsements")
+    suspend fun endorse(
+        @Path("businessId") businessId: String,
+        @Body body: EndorseBusinessRequest,
+    ): Response<Unit>
+
+    /** `DELETE /api/businesses/:businessId/endorsements/:category`: takes it back. */
+    @DELETE("api/businesses/{businessId}/endorsements/{category}")
+    suspend fun retractEndorsement(
+        @Path("businessId") businessId: String,
+        @Path("category") category: String,
+    ): Response<Unit>
 
     /**
      * `POST /api/businesses/:businessId/inbox/start` — open (or resume) a

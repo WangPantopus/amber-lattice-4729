@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.businesses
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,6 +109,7 @@ fun rememberBusinessActionOpener(
         { link ->
             val planId = link.id?.takeIf { link.type == "plan" && it.isNotBlank() && DeepLinkRouter.plansEnabled() }
             val payPath = link.href?.takeIf { link.type == "pay_link" && it.startsWith("/") }
+            val ownScreen = link.href?.takeIf { link.type in OWN_SCREEN_TYPES && it.startsWith("/") && opensInApp(it) }
             when {
                 link.type == "message" || link.type == "message_quote" -> viewModel.message(link)
                 planId != null -> to.openPlan(planId)
@@ -115,8 +117,15 @@ fun rememberBusinessActionOpener(
                     val url = InviteLinks.publicPageUrl(payPath)
                     if (!to.openPayment(url)) runCatching { web.openUri(url) }
                 }
+                ownScreen != null -> DeepLinkRouter.handle(ownScreen)
                 else -> to.openBusiness(link.businessId)
             }
         }
     }
 }
+
+/** Actions whose address is a screen of its own: a service's times, and where a person's coupons are. */
+private val OWN_SCREEN_TYPES = setOf("booking", "coupon")
+
+private fun opensInApp(path: String): Boolean =
+    !DeepLinkRouter.opensOnWeb(DeepLinkRouter.resolve(Uri.parse(InviteLinks.publicPageUrl(path))))

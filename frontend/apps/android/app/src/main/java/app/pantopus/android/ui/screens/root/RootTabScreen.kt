@@ -432,6 +432,7 @@ import app.pantopus.android.ui.screens.nearby.pulseQuietStateCard
 import app.pantopus.android.ui.screens.notifications.NotificationsScreen
 import app.pantopus.android.ui.screens.offers.OffersScreen
 import app.pantopus.android.ui.screens.orders.MyOrdersScreen
+import app.pantopus.android.ui.screens.pay.ClaimReceiptScreen
 import app.pantopus.android.ui.screens.pay.PayCheckoutScreen
 import app.pantopus.android.ui.screens.pay.PayRoutes
 import app.pantopus.android.ui.screens.persona_dm.FanInboxScreen
@@ -3577,6 +3578,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 MailboxRepository.announceMailboxTop(incoming = true)
                 DeepLinkRouter.consume()
             }
+            DeepLinkRouter.Destination.HomeMail -> {
+                navController.openTabRoot(PantopusRoute.Mail)
+                MailboxRepository.askForHomeMail(true)
+                MailboxRepository.announceMailboxTop(incoming = true)
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.NeighborMessage -> {
                 navController.navigate(ChildRoutes.neighborMessage(pending.messageId))
                 DeepLinkRouter.consume()
@@ -3600,6 +3607,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             is DeepLinkRouter.Destination.PayLink -> {
                 navController.navigate(PayRoutes.link(pending.token, pending.coupon, pending.offer))
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.ClaimReceipt -> {
+                navController.navigate(PayRoutes.claim(pending.token))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
@@ -8724,6 +8735,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     PayCheckoutScreen(
                         onBack = { navController.popBackStack() },
                         onOpenChat = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
+                    )
+                }
+                composable(
+                    route = PayRoutes.CLAIM,
+                    arguments = listOf(navArgument(PayRoutes.ARG_TOKEN) { type = NavType.StringType }),
+                ) {
+                    ClaimReceiptScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenLink = { link ->
+                            navController.popBackStack()
+                            DeepLinkRouter.handle(link)
+                        },
                     )
                 }
                 composable(ChildRoutes.MY_ORDERS) {

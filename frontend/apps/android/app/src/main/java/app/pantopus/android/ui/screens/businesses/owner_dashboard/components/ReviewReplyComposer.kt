@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.AvatarWithIdentityRing
 import app.pantopus.android.ui.components.IdentityPillar
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.business_profile.ReviewPhotoStrip
 import app.pantopus.android.ui.screens.business_profile.components.BizStarGlyph
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerReviewItem
 import app.pantopus.android.ui.screens.reviews.PaidCustomerPill
@@ -91,6 +92,7 @@ fun ReviewReplyComposer(
         if (review.body.isNotEmpty()) {
             Text(text = review.body, color = PantopusColors.appTextStrong, fontSize = 12.5.sp)
         }
+        if (review.photos.isNotEmpty()) ReviewPhotoStrip(urls = review.photos, reviewerName = review.reviewerName)
         when {
             review.reply != null -> RepliedBox(title = "$businessName replied", reply = review.reply)
             // Not allowed to answer: the review reads as it does, and a draft stays saved in case that changes.

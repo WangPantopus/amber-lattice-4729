@@ -34,8 +34,8 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /**
- * A customer's quick buttons under the business's stats: Follow (or Following), Pay while its counter takes payments,
- * and Website. Each shows only when it does something; with none, nothing is drawn.
+ * A customer's quick buttons under the business's stats: Follow (or Following), Endorse, Pay while its counter takes
+ * payments, and Website. Each shows only when it does something; with none, nothing is drawn.
  */
 @Composable
 fun ProfileActionPills(
@@ -44,9 +44,12 @@ fun ProfileActionPills(
     onFollow: (() -> Unit)? = null,
     onPay: (() -> Unit)? = null,
     onWebsite: (() -> Unit)? = null,
+    /** How many of its categories the viewer's home endorses. */
+    endorsed: Int = 0,
+    onEndorse: (() -> Unit)? = null,
 ) {
     val follow = onFollow.takeIf { following != null }
-    if (follow == null && onPay == null && onWebsite == null) return
+    if (listOf(follow, onPay, onWebsite, onEndorse).all { it == null }) return
     Row(
         modifier =
             modifier
@@ -62,6 +65,15 @@ fun ProfileActionPills(
                 icon = if (on) PantopusIcon.Check else PantopusIcon.Plus,
                 tag = "businessProfile.follow",
                 filled = on,
+                onClick = it,
+            )
+        }
+        onEndorse?.let {
+            ActionPill(
+                label = if (endorsed > 0) "Endorsed" else "Endorse",
+                icon = PantopusIcon.ThumbsUp,
+                tag = "businessProfile.endorse",
+                filled = endorsed > 0,
                 onClick = it,
             )
         }
