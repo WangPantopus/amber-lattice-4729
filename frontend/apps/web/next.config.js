@@ -293,6 +293,17 @@ const createNextConfig = (phase) => ({
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
+      // Saving a guest's receipt to an account: the email's link carries the claim token.
+      {
+        source: '/claim-receipt',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      // Paying a business: a payment link's address is its key. No page is told more than the site it came from.
+      { source: '/pay/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }] },
       // A letter's claim page: its link carries the claim token.
       {
         source: '/open/:path*',

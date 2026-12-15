@@ -36,10 +36,11 @@ export function PayShell({ business, children }: {
   );
 }
 
-export function SignInToPay({ returnPath, totalText }: { returnPath: string; totalText: string }) {
+export function SignInToPay({ returnPath, totalText, reason }: { returnPath: string; totalText: string; reason?: string }) {
   const redirect = encodeURIComponent(returnPath);
   return (
     <div className="space-y-3">
+      {reason && <p className="text-sm font-medium text-app-text">{reason}</p>}
       <p className="text-sm text-app-text-secondary">Sign in to pay {totalText}. You can use Apple, Google or your email; no app needed. Your receipt is saved to your account.</p>
       <Link href={`/login?redirectTo=${redirect}`} className="flex h-12 w-full items-center justify-center rounded-xl bg-emerald-600 font-semibold text-white hover:bg-emerald-700">Sign in to pay</Link>
       <Link href={`/register?redirectTo=${redirect}`} className="flex h-12 w-full items-center justify-center rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover">Create an account</Link>
