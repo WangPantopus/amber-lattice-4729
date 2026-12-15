@@ -56,6 +56,7 @@ const senderQuote = require('../services/businessMoney/senderQuote');
 const quoteCards = require('../services/quotes/quoteCards');
 const quotes = require('../services/quotes/quotes');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
+const { guestShortName } = require('../services/guestCheckout');
 const { hasPermission, canReplyInInbox } = require('../utils/businessPermissions');
 
 const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
@@ -92,7 +93,7 @@ function sendError(res, err, fallback, logLine) {
 // What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
 // secret, or who holds its checkout.
 const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at'];
+  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'guest_token_hash', 'claimed_by_user_id'];
 function payerView(invoice) {
   const out = { ...invoice };
   for (const key of PAYER_HIDDEN) delete out[key];
@@ -485,8 +486,12 @@ async function businessRows(invoices) {
     const out = { ...inv, kind: way };
     delete out.checkout_payer_id;
     delete out.after_paid_at;
+    delete out.guest_token_hash;
+    // Someone paying right now without an account is the business's to see only once they have paid.
+    if (inv.status !== 'paid' && inv.status !== 'void') { delete out.guest_email; delete out.guest_name; }
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
-    else out.recipient = inv.recipient_user_id ? { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' } : null;
+    else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' };
+    else out.recipient = out.guest_email ? { id: null, name: guestShortName(inv.guest_name), guest: true } : null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
     delete out.pay_link_token;
     return out;

@@ -728,6 +728,14 @@ class StripeService {
     return result.customer_id;
   }
 
+  /** A guest's own Stripe customer, the same one for the same purchase. No card is ever saved to it. */
+  async _guestCustomer({ ref, email, name }) {
+    const customer = await stripe.customers.create({ email, ...(name ? { name } : {}), metadata: { guest_ref: ref } },
+      { idempotencyKey: `guest-customer:${ref}:${require('node:crypto').createHash('sha256').update(`${email}|${name || ''}`).digest('hex').slice(0, 16)}` });
+    if (!customer?.id) throw new Error('Could not create payment customer');
+    return customer.id;
+  }
+
   // ============ FEE CALCULATION ============
 
   /**
@@ -1111,6 +1119,9 @@ class StripeService {
     paymentType = 'gig_payment',
     // The end of the payer's card statement line ("PANTOPUS* <suffix>"), for a business's own payments.
     statementDescriptorSuffix = null,
+    // Someone paying without an account (services/guestCheckout.js paymentGuest): { ref, email, name, emailHash }, with no
+    // payerId. They get a Stripe customer of their own, so a guest's payment is proven and refunded like any other.
+    guest = null,
   }) {
     try {
       // US dollars only: the wallet, every payout and every refund are in dollars, and nothing converts a currency.
@@ -1130,7 +1141,9 @@ class StripeService {
           ...(!result.authorizationReady && result.recoveryState === 'action_required' ? { error: 'authentication_required' } : {}) };
       }
       const payeeAccount = await this._getPayeeAccountOptional(payeeId);
-      const customerId = await this.getOrCreateCustomer(payerId);
+      if (!payerId && !guest) throw conflict('A payment needs its payer');
+      if (guest) metadata = { ...metadata, guest_ref: guest.ref };
+      const customerId = guest ? await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
       let fees;
       let saleColumns = {};
       if (sale) {
@@ -1166,7 +1179,7 @@ class StripeService {
       // Build PaymentIntent params — Separate Charges and Transfers
       // No transfer_data, no application_fee_amount
       const piMetadata = {
-        payer_id: payerId,
+        payer_id: guest ? `guest:${guest.ref}` : payerId,
         payee_id: payeeId,
         gig_id: gigId || '',
         platform_fee: String(fees.platformFee),
@@ -1189,6 +1202,7 @@ class StripeService {
         description: description || `Pantopus Gig Payment - ${gigId || 'unknown'}`,
       };
 
+      if (guest) piParams.receipt_email = guest.email;
       if (paymentMethodId) {
         piParams.payment_method = paymentMethodId;
       }
@@ -1228,7 +1242,7 @@ class StripeService {
         ? requireLiveAuthorization(await readGigAuthorizationDeadline(stripe, {
           stripe_payment_intent_id: paymentIntent.id, stripe_customer_id: customerId,
           amount_total: amount, currency: String(currency).toLowerCase(),
-          payer_id: payerId, payee_id: payeeId, gig_id: gigId, metadata,
+          payer_id: payerId, payee_id: payeeId, gig_id: gigId, metadata, is_guest: Boolean(guest),
         }, paymentIntent)) : null;
 
       {
@@ -1236,7 +1250,8 @@ class StripeService {
         const { data: payment, error: dbError } = await supabaseAdmin
           .from('Payment')
           .insert({
-            payer_id: payerId,
+            payer_id: payerId || null,
+            ...(guest ? { is_guest: true } : {}),
             payee_id: payeeId,
             gig_id: gigId,
             home_id: homeId || null,
@@ -1257,7 +1272,8 @@ class StripeService {
             payment_attempted_at: now,
             payment_succeeded_at: initialStatus === PAYMENT_STATES.AUTHORIZED ? now : null,
             description: description || null,
-            metadata,
+            // The guest's name, as the business sees who paid, and what counts their payments: kept here, never at Stripe.
+            metadata: guest ? { ...metadata, guest_name: guest.name || null, guest_email_hash: guest.emailHash } : metadata,
             ...saleColumns,
           })
           .select()
