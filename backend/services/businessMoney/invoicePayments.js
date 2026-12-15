@@ -488,6 +488,7 @@ async function sheetFor(payment, clientSecret, priced, invoice) {
  * step (authorize_pending → authorized → capture_pending → captured_hold); the others' step is refused. A caller whose
  * step was taken by another answers where the payment stands now (being captured, or captured) instead of failing, so
  * a payer never sees an error for a payment that went through. An error with the payment still where it was is thrown.
+ * `beforeCapture` runs once the hold is there and before the money moves; when it answers false the hold is left as it is.
  */
 async function captureNow(paymentId, { beforeCapture = null } = {}) {
   const svc = stripeService();
@@ -505,7 +506,7 @@ async function captureNow(paymentId, { beforeCapture = null } = {}) {
   }
   if (status === PAYMENT_STATES.AUTHORIZED) {
     // What must hold before the money is taken (a person's totals): a refusal is thrown to the caller, hold untouched.
-    if (beforeCapture) await beforeCapture();
+    if (beforeCapture && (await beforeCapture()) === false) return status;
     try {
       await svc.capturePayment(paymentId);
     } catch (err) {
@@ -526,6 +527,23 @@ async function captureNow(paymentId, { beforeCapture = null } = {}) {
     }
   }
   return statusNow();
+}
+
+// A capture another caller has under way is usually saved within a second: how long to wait for it, in all under four.
+const SETTLE_WAITS_MS = [250, 500, 1000, 2000];
+
+/**
+ * captureNow, then, while another caller has the capture under way, what came of it: a payer whose confirm and whose
+ * webhook arrive together is told it went through. Still 'capture_pending' only when that capture takes longer.
+ */
+async function captureAndSettle(paymentId, options = {}) {
+  let status = await captureNow(paymentId, options);
+  for (const wait of SETTLE_WAITS_MS) {
+    if (status !== PAYMENT_STATES.CAPTURE_PENDING) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    status = await captureNow(paymentId, options);
+  }
+  return status;
 }
 
 /**
@@ -1056,6 +1074,6 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
   wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
-  startPayment, captureNow, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
+  startPayment, captureNow, captureAndSettle, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
   readInvoice, readPayment, uuidFrom,
 };

@@ -348,23 +348,12 @@ async function paymentSheet(paymentId, amount, clientSecret) {
 }
 
 /**
- * Only the payment company can say a payment went through: sync it, capture a hold, answer its status. `beforeCapture`
- * runs once the hold is there and before the money moves; when it answers false the hold is left as it is.
+ * Only the payment company can say a payment went through: sync it, capture a hold, answer its status, as every business
+ * payment does (invoicePayments.captureAndSettle). The app's confirm and the webhook are often here at the same moment:
+ * both answer where the payment stands. `beforeCapture` runs once the hold is there and before the money moves; when it
+ * answers false the hold is left as it is.
  */
-async function captureNow(paymentId, { beforeCapture = null } = {}) {
-  const svc = stripeService();
-  const synced = await svc.syncPaymentAuthorizationStatus(paymentId);
-  if (synced?.payment_status === 'authorized' && (!beforeCapture || (await beforeCapture()) !== false)) await svc.capturePayment(paymentId);
-  // A capture that began and never finished is taken up again (recorded if Stripe took it, tried again once it has
-  // stood a while, let go when the hold is gone): nothing else moves a payment on from 'capture_pending'.
-  else if (synced?.payment_status === 'capture_pending') {
-    await svc.resumeStalledCapture(paymentId, { beforeCapture }).catch((err) => {
-      logger.warn('plans.paid.stalled_capture_not_resumed', { paymentId, error: err.message });
-    });
-  }
-  const { data } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
-  return data?.payment_status || null;
-}
+const captureNow = (paymentId, options = {}) => require('../businessMoney/invoicePayments').captureAndSettle(paymentId, options);
 
 /**
  * The guest paid: in, once. Called by the app's confirm and by the payment's webhook. A payment that arrives after
@@ -380,7 +369,8 @@ async function finalize(postId, requestId, { io = null } = {}) {
   if (!request || !request.payment_id) return 'gone';
   if (request.status === 'accepted') return 'in';
   let status = await captureNow(request.payment_id);
-  for (let check = 0; check < 4 && ['authorize_pending', 'capture_pending'].includes(status); check++) {
+  // Stripe can take a moment to place the hold once the sheet has closed.
+  for (let check = 0; check < 4 && status === 'authorize_pending'; check++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     status = await captureNow(request.payment_id);
   }

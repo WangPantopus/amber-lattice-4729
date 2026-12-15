@@ -193,30 +193,23 @@ async function readPackagePayment(paymentId) {
   return data;
 }
 
+// Not captured yet, and still may be.
+const UNSETTLED_PAYMENT_STATES = [
+  PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING,
+];
+
 /**
- * Only Stripe says a pack is paid: sync its payment with the intent and capture a placed hold (the buyer approved it).
- * Answers the payment as it now stands. Throws when Stripe can't be read.
+ * Only Stripe says a pack is paid: its payment is synced with the intent and a placed hold captured (the buyer approved
+ * it), as every business payment is (invoicePayments.captureAndSettle): the buyer's confirm and the webhook can both be
+ * here at once, and both answer where the payment stands. Throws when Stripe can't be read.
  */
 async function captureHeld(paymentId) {
-  let payment = await readPackagePayment(paymentId);
-  if (!payment) return null;
-  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status) && payment.stripe_payment_intent_id) {
-    // The payment state machine's own step (hold expiry and charge recorded, the intent checked against the row).
-    await stripeService.syncPaymentAuthorizationStatus(payment.id);
-    payment = await readPackagePayment(paymentId);
-  }
-  if (payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
-    await stripeService.capturePayment(payment.id);
-    payment = await readPackagePayment(paymentId);
-    await onCaptured(payment);
-  } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
-    // A capture that began and never finished is taken up again (recorded if Stripe took it, tried again once it has
-    // stood a while, let go when the hold is gone): nothing else moves a payment on from 'capture_pending'.
-    await stripeService.resumeStalledCapture(payment.id);
-    payment = await readPackagePayment(paymentId);
-    await onCaptured(payment);
-  }
-  return payment;
+  const payment = await readPackagePayment(paymentId);
+  if (!payment || !UNSETTLED_PAYMENT_STATES.includes(payment.payment_status)) return payment;
+  await require('../businessMoney/invoicePayments').captureAndSettle(paymentId);
+  const now = await readPackagePayment(paymentId);
+  await onCaptured(now); // each step once, whoever gets here first
+  return now;
 }
 
 /**
@@ -262,8 +255,7 @@ async function verifyCreditPayment(credit) {
   if (payment.dispute_id || (payment.refunded_amount || 0) > 0) {
     return { paid: false, error: 'PAYMENT_NOT_CONFIRMED', message: 'This package payment is no longer active.' };
   }
-  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED,
-    PAYMENT_STATES.CAPTURE_PENDING].includes(payment.payment_status)) {
+  if (UNSETTLED_PAYMENT_STATES.includes(payment.payment_status)) {
     try {
       const now = await captureHeld(payment.id);
       if (paymentCoversCredit(now)) return { paid: true };
@@ -292,9 +284,10 @@ async function confirmPurchase({ creditId, buyerUserId, guestToken = null }) {
   if (!theirs) return { success: false, error: 'CREDIT_NOT_FOUND' };
   if (!credit.payment_id) return { success: true, credit, paid: true, payment_status: null };
   let payment;
+  // Stripe can take a moment to place the hold once the sheet has closed.
   for (let check = 0; check < 5; check++) {
     payment = await captureHeld(credit.payment_id);
-    if (!payment || !['authorize_pending', 'capture_pending'].includes(payment.payment_status)) break;
+    if (payment?.payment_status !== PAYMENT_STATES.AUTHORIZE_PENDING) break;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return { success: true, credit, paid: paymentCoversCredit(payment), payment_status: payment?.payment_status || null };
