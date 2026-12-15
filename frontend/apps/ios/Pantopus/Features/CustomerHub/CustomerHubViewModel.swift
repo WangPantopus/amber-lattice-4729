@@ -302,13 +302,7 @@ extension CustomerHubViewModel {
         isOpening = true
         defer { isOpening = false }
         do {
-            let data = try await api.requestData(CustomerTransactionsEndpoints.paper(path: path))
-            let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>\n")).joined(separator: " ")
-            CustomerPapers.clear()
-            try FileManager.default.createDirectory(at: CustomerPapers.folder, withIntermediateDirectories: true)
-            let file = CustomerPapers.folder.appending(path: "\(safe.prefix(80)).pdf")
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
-            paper = file
+            paper = try await CustomerPapers.read(path: path, name: name, api: api)
         } catch {
             toast = ToastMessage(
                 text: MoneyErrorBody.message(for: error, fallback: "Couldn't open this. Try again."),
@@ -329,6 +323,18 @@ extension CustomerHubViewModel {
 enum CustomerPapers {
     static var folder: URL {
         FileManager.default.temporaryDirectory.appending(path: "receipts", directoryHint: .isDirectory)
+    }
+
+    /// The PDF at a path the server named, in a file called `name` for the system's own Share and Save.
+    @MainActor
+    static func read(path: String, name: String, api: APIClient) async throws -> URL {
+        let data = try await api.requestData(CustomerTransactionsEndpoints.paper(path: path))
+        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>\n")).joined(separator: " ")
+        clear()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "\(safe.prefix(80)).pdf")
+        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        return file
     }
 
     static func clear() {

@@ -6,6 +6,7 @@
 //  and reference, and the verified review it earns. Every word and amount is the server's.
 //
 
+import QuickLook
 import SwiftUI
 
 @MainActor
@@ -14,6 +15,11 @@ struct PaidScreenView: View {
     /// Opens the business's chat with the payment's reference written in; nil draws no row.
     var onProblem: (@MainActor (PaidScreenDTO.Problem) -> Void)?
     @State private var review: PaidInvoiceReviewOffer
+    /// The PDF receipt on screen, with the system's own Share and Save.
+    @State private var paper: URL?
+    @State private var isReadingPaper = false
+    @State private var paperProblem: String?
+    private let api: APIClient
 
     init(
         paid: PaidScreenDTO,
@@ -22,6 +28,7 @@ struct PaidScreenView: View {
     ) {
         self.paid = paid
         self.onProblem = onProblem
+        self.api = api
         _review = State(initialValue: Self.offer(paid, api: api))
     }
 
@@ -37,6 +44,7 @@ struct PaidScreenView: View {
                         .foregroundStyle(Theme.Color.appText)
                 }
                 if let receipt = paid.receipt { quiet(receipt.text) }
+                if let invoiceId = paid.review?.invoiceId { paperRow(invoiceId: invoiceId) }
                 if let problem = paid.problem, let onProblem {
                     Button { onProblem(problem) } label: {
                         Text(problem.text)
@@ -53,8 +61,40 @@ struct PaidScreenView: View {
             PaidInvoiceReviewSection(offer: review) { await postReview() }
                 .padding(.horizontal, -Spacing.s5)
         }
+        .quickLookPreview($paper)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("paidScreen")
+    }
+
+    @ViewBuilder
+    private func paperRow(invoiceId: String) -> some View {
+        Button {
+            Task { await readPaper(invoiceId: invoiceId) }
+        } label: {
+            HStack(spacing: Spacing.s1) {
+                Icon(.fileText, size: 14, color: Theme.Color.primary600)
+                Text(isReadingPaper ? "Opening\u{2026}" : "PDF receipt")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primary600)
+            }
+            .hitArea(vertical: Spacing.s3)
+        }
+        .buttonStyle(.plain)
+        .disabled(isReadingPaper)
+        .accessibilityIdentifier("paidScreen.pdf")
+        if let paperProblem { quiet(paperProblem) }
+    }
+
+    private func readPaper(invoiceId: String) async {
+        isReadingPaper = true
+        paperProblem = nil
+        defer { isReadingPaper = false }
+        do {
+            let path = CustomerTransactionsEndpoints.receiptPath(invoiceId: invoiceId)
+            paper = try await CustomerPapers.read(path: path, name: "Receipt from \(paid.businessName)", api: api)
+        } catch {
+            paperProblem = MoneyErrorBody.message(for: error, fallback: "Couldn't open the receipt. Try again.")
+        }
     }
 
     private var banner: some View {

@@ -17,6 +17,11 @@ public enum CustomerTransactionsEndpoints {
         return Endpoint(method: .get, path: "/api/me/transactions", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
+    /// The receipt of a paid invoice, a counter payment or a payment link, for `paper(path:)`.
+    public static func receiptPath(invoiceId: String) -> String {
+        "/api/me/transactions/invoice/\(Endpoint.pathSegment(invoiceId))/receipt.pdf"
+    }
+
     /// A receipt's or a quote's PDF, at the path the server named in the list.
     public static func paper(path: String) -> Endpoint {
         Endpoint(method: .get, path: path, cachePolicy: .reloadIgnoringLocalCacheData)
