@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
@@ -57,7 +56,6 @@ class TeamBookingAvailabilityViewModel
             val role: String?,
             val summary: String,
             val bookable: Boolean,
-            val usesPersonalHours: Boolean,
             val isSelf: Boolean,
         )
 
@@ -132,14 +130,13 @@ class TeamBookingAvailabilityViewModel
                                 val slots = freeByMember[user.id].orEmpty()
                                 val days = distinctDayCount(slots)
                                 val summary =
-                                    if (days > 0) "Open $days day${if (days == 1) "" else "s"} this week" else NO_HOURS_OF_THEIR_OWN
+                                    if (days > 0) "Open $days day${if (days == 1) "" else "s"} this week" else NOT_BOOKABLE
                                 MemberRowUi(
                                     id = user.id,
                                     name = user.name ?: user.username ?: "Member",
                                     role = member.title ?: member.roleBase?.replaceFirstChar { it.uppercase() },
                                     summary = summary,
                                     bookable = days > 0,
-                                    usesPersonalHours = true,
                                     isSelf = currentUserId != null && user.id == currentUserId,
                                 )
                             }
@@ -177,10 +174,12 @@ class TeamBookingAvailabilityViewModel
         private data class Window(val fromIso: String, val toIso: String, val days: List<String>)
 
         private fun weekWindow(): Window {
-            val today = LocalDate.now(ZoneOffset.UTC)
+            // The days of the zone the slots come in: by UTC's, this evening is already tomorrow.
+            val zone = ZoneId.of(tz)
+            val today = LocalDate.now(zone)
             val days = (0 until 7).map { today.plusDays(it.toLong()).toString() }
-            val from = today.atStartOfDay(ZoneOffset.UTC).toInstant()
-            val to = today.plusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant()
+            val from = today.atStartOfDay(zone).toInstant()
+            val to = today.plusDays(7).atStartOfDay(zone).toInstant()
             return Window(fromIso = ISO.format(from), toIso = ISO.format(to), days = days)
         }
 
@@ -191,8 +190,8 @@ class TeamBookingAvailabilityViewModel
             window: Window,
             freeByMember: Map<String, List<SlotDto>>,
         ): CoverageUi? {
-            // Nobody set hours of their own: the opening hours stand for everyone, and there's no gap to name.
-            if (freeByMember.values.all { it.isEmpty() }) return null
+            // Nobody's times were answered: there's no gap to name.
+            if (freeByMember.isEmpty()) return null
             val coveredDays =
                 freeByMember.values.flatten().mapNotNull { (it.startLocal ?: it.start).take(10).ifBlank { null } }.toSet()
             val uncovered = window.days.filter { it !in coveredDays }
@@ -218,8 +217,8 @@ class TeamBookingAvailabilityViewModel
             }
 
         private companion object {
-            /** Only hours a person set for themself are known here; without any, the opening hours are theirs. */
-            const val NO_HOURS_OF_THEIR_OWN = "No hours of their own this week"
+            /** The times are worked out as a booking does, the opening hours included: without any they can't be booked. */
+            const val NOT_BOOKABLE = "Not taking bookings"
             const val PERM_TEAM_MANAGE = "team.manage"
             const val CODE_BUSINESS_ONLY = "BUSINESS_ONLY"
             const val MODE_COLLECTIVE = "collective"

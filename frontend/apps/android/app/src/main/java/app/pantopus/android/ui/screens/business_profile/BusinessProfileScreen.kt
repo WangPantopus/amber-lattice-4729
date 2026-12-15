@@ -88,6 +88,7 @@ import app.pantopus.android.ui.screens.business_profile.components.BizStarGlyph
 import app.pantopus.android.ui.screens.business_profile.components.CategoryRow
 import app.pantopus.android.ui.screens.business_profile.components.EmptyBlock
 import app.pantopus.android.ui.screens.business_profile.components.HoursTable
+import app.pantopus.android.ui.screens.business_profile.components.OtherLocationCards
 import app.pantopus.android.ui.screens.business_profile.components.ProfileActionPills
 import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
@@ -254,6 +255,10 @@ fun BusinessProfileScreen(
                             telUri(current.content.phoneNumber)?.let(onOpenWebsite)
                         },
                         onDirectionsTapped = { viewModel.tapped(BusinessBeaconEvent.Directions) },
+                        onCallNumber = { number ->
+                            viewModel.tapped(BusinessBeaconEvent.Call)
+                            telUri(number)?.let(onOpenWebsite)
+                        },
                         namedPage = namedPage,
                         onReport = { showReportSheet = true },
                         onRetryReviews = viewModel::retryReviews,
@@ -494,6 +499,8 @@ internal fun BusinessProfileLoadedFrame(
     ownReviewId: String? = null,
     // Wave F: the service area's Directions was tapped (it opens Maps itself); the owner preview counts nothing.
     onDirectionsTapped: () -> Unit = {},
+    // Another location's own number; the main one is the dock's Call.
+    onCallNumber: (String) -> Unit = {},
     // "See all" on the reviews; the owner preview lists what it has.
     onSeeAllReviews: (() -> Unit)? = null,
     // What homes nearby endorse it for; null until read, and for its own team.
@@ -545,6 +552,7 @@ internal fun BusinessProfileLoadedFrame(
                     onReportReview = onReportReview,
                     ownReviewId = ownReviewId,
                     onDirectionsTapped = onDirectionsTapped,
+                    onCallNumber = onCallNumber,
                     onSeeAllReviews = onSeeAllReviews,
                     endorsements = endorsements,
                 )
@@ -609,6 +617,7 @@ private fun Sections(
     onReportReview: ((reviewId: String) -> Unit)? = null,
     ownReviewId: String? = null,
     onDirectionsTapped: () -> Unit = {},
+    onCallNumber: (String) -> Unit = {},
     onSeeAllReviews: (() -> Unit)? = null,
     endorsements: BusinessEndorsementsDto? = null,
 ) {
@@ -702,6 +711,16 @@ private fun Sections(
             title = "Service area not set",
             body = "This business hasn't shared where they work yet.",
         )
+    }
+
+    // Where else it is
+    if (content.otherLocations.isNotEmpty()) {
+        SectionHeader(title = if (content.otherLocations.size == 1) "Other location" else "Other locations")
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s5)) {
+            content.otherLocations.forEach {
+                OtherLocationCards(location = it, onDirectionsTapped = onDirectionsTapped, onCallNumber = onCallNumber)
+            }
+        }
     }
 
     // Services
@@ -967,9 +986,12 @@ private fun JustOpenedNote(
 }
 
 @Composable
-private fun ServiceAreaCard(
+internal fun ServiceAreaCard(
     area: BusinessServiceArea,
     onDirectionsTapped: () -> Unit = {},
+    /** Another location's own number; the main place's is on the dock. */
+    phoneNumber: String? = null,
+    onCallNumber: (String) -> Unit = {},
 ) {
     Column(
         modifier =
@@ -1018,6 +1040,20 @@ private fun ServiceAreaCard(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+                phoneNumber?.let { number ->
+                    Text(
+                        text = number,
+                        color = PantopusColors.business,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier =
+                            Modifier
+                                .clickable(role = Role.Button, onClickLabel = "Call") { onCallNumber(number) }
+                                .padding(vertical = Spacing.s2)
+                                .testTag("businessProfile.location.call")
+                                .semantics { contentDescription = "Call $number" },
+                    )
                 }
             }
             // Google Maps directions to the crew's exact point; none for a home-based crew's approximate one.
