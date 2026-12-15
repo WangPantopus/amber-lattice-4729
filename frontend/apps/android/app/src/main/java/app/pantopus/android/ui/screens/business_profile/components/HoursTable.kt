@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.business_profile.BusinessHolidayRow
@@ -184,6 +185,7 @@ private fun DayRow(row: BusinessHoursRow) {
             color = timeColor(row),
             fontSize = 12.5.sp,
             fontWeight = if (row.isToday) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.End,
         )
     }
 }
