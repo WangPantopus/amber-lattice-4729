@@ -183,7 +183,7 @@ private fun AddressSection(
             value = form.label,
             onValueChange = { text -> viewModel.edit { it.copy(label = text.take(100)) } },
             placeholder = "Main shop",
-            enabled = ui.canEdit,
+            enabled = ui.canType,
             fieldTestTag = "locationEditor.label",
         )
         PantopusTextField(
@@ -193,7 +193,7 @@ private fun AddressSection(
                 viewModel.edit { it.copy(street = text, placeId = null) }
                 suggestions?.onTextChanged(text)
             },
-            enabled = ui.canEdit,
+            enabled = ui.canType,
             isRequired = true,
             fieldTestTag = "locationEditor.street",
         )
@@ -202,7 +202,7 @@ private fun AddressSection(
             label = "Suite or unit",
             value = form.suite,
             onValueChange = { text -> viewModel.edit { it.copy(suite = text) } },
-            enabled = ui.canEdit,
+            enabled = ui.canType,
             fieldTestTag = "locationEditor.suite",
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -210,7 +210,7 @@ private fun AddressSection(
                 label = "City",
                 value = form.city,
                 onValueChange = { text -> viewModel.edit { it.copy(city = text) } },
-                enabled = ui.canEdit,
+                enabled = ui.canType,
                 isRequired = true,
                 fieldTestTag = "locationEditor.city",
                 modifier = Modifier.weight(2f),
@@ -219,7 +219,7 @@ private fun AddressSection(
                 label = "State",
                 value = form.state,
                 onValueChange = { text -> viewModel.edit { it.copy(state = text) } },
-                enabled = ui.canEdit,
+                enabled = ui.canType,
                 fieldTestTag = "locationEditor.state",
                 modifier = Modifier.weight(1f),
             )
@@ -227,7 +227,7 @@ private fun AddressSection(
                 label = "ZIP",
                 value = form.zip,
                 onValueChange = { text -> viewModel.edit { it.copy(zip = text) } },
-                enabled = ui.canEdit,
+                enabled = ui.canType,
                 keyboardType = KeyboardType.Number,
                 fieldTestTag = "locationEditor.zip",
                 modifier = Modifier.weight(1.2f),
@@ -237,7 +237,7 @@ private fun AddressSection(
             label = "Phone for this location",
             value = form.phone,
             onValueChange = { text -> viewModel.edit { it.copy(phone = text.take(20)) } },
-            enabled = ui.canEdit,
+            enabled = ui.canType,
             keyboardType = KeyboardType.Phone,
             fieldTestTag = "locationEditor.phone",
         )
@@ -248,7 +248,7 @@ private fun AddressSection(
             checked = form.isPrimary,
             onCheckedChange = { on -> viewModel.edit { it.copy(isPrimary = on) } },
             testTag = "locationEditor.primary",
-            enabled = ui.canEdit && !ui.saved.isPrimary,
+            enabled = ui.canType && !ui.saved.isPrimary,
         )
     }
 }
@@ -270,7 +270,7 @@ private fun KindSection(
                         .heightIn(min = 48.dp)
                         .selectable(
                             selected = form.kind == kind,
-                            enabled = ui.canEdit,
+                            enabled = ui.canType,
                             role = Role.RadioButton,
                             onClick = { viewModel.pickKind(kind) },
                         )
@@ -281,7 +281,7 @@ private fun KindSection(
                 RadioButton(
                     selected = form.kind == kind,
                     onClick = null,
-                    enabled = ui.canEdit,
+                    enabled = ui.canType,
                     colors = RadioButtonDefaults.colors(selectedColor = PantopusColors.business),
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -297,7 +297,7 @@ private fun KindSection(
                 checked = form.showExact,
                 onCheckedChange = { on -> if (on) confirmsExact = true else viewModel.edit { it.copy(showExact = false) } },
                 testTag = "locationEditor.showExact",
-                enabled = ui.canEdit,
+                enabled = ui.canType,
             )
         }
         if (form.kind == LocationKind.ServiceArea || form.kind == LocationKind.Home) {
@@ -306,7 +306,7 @@ private fun KindSection(
                 value = form.miles,
                 onValueChange = { text -> viewModel.edit { it.copy(miles = text.filter(Char::isDigit).take(3)) } },
                 placeholder = "15",
-                enabled = ui.canEdit,
+                enabled = ui.canType,
                 keyboardType = KeyboardType.Number,
                 fieldTestTag = "locationEditor.miles",
             )

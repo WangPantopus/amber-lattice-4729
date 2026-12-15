@@ -76,7 +76,7 @@ class BusinessActivityLogViewModel
                             hasMore = result.data.entries.size >= PAGE
                             // Something done meanwhile moves the pages: no line is listed twice.
                             entries = (entries + result.data.entries).distinctBy { it.id }
-                            show()
+                            show(moreError = null)
                         }
                         is NetworkResult.Failure ->
                             if (entries.isEmpty()) {
@@ -88,12 +88,14 @@ class BusinessActivityLogViewModel
                                             "Couldn't load the activity log. Pull to retry."
                                         },
                                     )
+                            } else {
+                                show(moreError = "Couldn't load more.")
                             }
                     }
                 }
         }
 
-        private fun show() {
+        private fun show(moreError: String?) {
             _state.value =
                 if (entries.isEmpty()) {
                     ListOfRowsUiState.Empty(
@@ -109,7 +111,9 @@ class BusinessActivityLogViewModel
                             entries.groupBy { dayOf(it) }.map { (day, rows) ->
                                 RowSection(id = day, header = day, rows = rows.map(::row))
                             },
-                        hasMore = hasMore,
+                        hasMore = hasMore && moreError == null,
+                        loadMoreError = moreError,
+                        onRetryLoadMore = ::more,
                     )
                 }
         }
