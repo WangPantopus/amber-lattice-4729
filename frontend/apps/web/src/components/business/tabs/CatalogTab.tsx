@@ -178,7 +178,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
       ) : (
         <div className="rounded-xl border border-app bg-surface divide-y divide-app">
           {shown.map((item, index) => (
-            <div key={item.id} className="p-4 flex items-center justify-between gap-3" data-testid={`catalog-item-${item.id}`}>
+            <div key={item.id} className={`p-4 flex gap-x-3 gap-y-2 ${order ? 'items-center justify-between' : 'flex-col sm:flex-row sm:items-center sm:justify-between'}`} data-testid={`catalog-item-${item.id}`}>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-app">{item.name}</span>
