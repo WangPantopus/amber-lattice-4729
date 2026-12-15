@@ -2,12 +2,14 @@
 // /businesses: public landing page for local businesses on Pantopus (claiming your business, official licence/bond/
 // insurance verification, your Business File, free public pages at pantopus.com/b/<name>, invoicing, Plans and Mail).
 // Describes ONLY live features (business_claim and business_file turned on globally Dec 4, 2026; business pages,
-// invoices, Plans and Mail live). Does not promise switched-off directory search.
+// invoices, Plans and Mail live). The directory (/businesses/explore) is linked only
+// while its launch key is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { Suspense } from 'react';
 import Link from 'next/link';
 import BusinessLookupHero from '@/components/business/BusinessLookupHero';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { feeAnswer, fetchBusinessFees, type BusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import { AppButtons, Breadcrumb, Close, Deeper, FeatureGroups, Kicker, MorePillars, Privacy, Questions, Section, Steps } from '../_components/parts';
@@ -113,6 +115,7 @@ const questions = (fees: BusinessFees | null) => [
 ];
 
 const DEEPER = [
+  ...(isLaunchCutPath('/businesses/explore') ? [] : [{ href: '/businesses/explore', label: 'Find a business', text: 'Businesses with a page on Pantopus, by place and kind, with hours and reviews.' }]),
   { href: '/pricing', label: 'Pricing', text: 'What is free on Pantopus and what costs money.' },
   { href: '/mail', label: 'Mail', text: 'Bills, notices and offers delivered to verified homes at 7 a.m.' },
   { href: '/plans', label: 'Plans', text: 'Host local events, classes and group plans.' },
@@ -180,6 +183,24 @@ export default async function BusinessesPage() {
               >
                 Not listed? Add your business free
               </Link>
+              {isLaunchCutPath('/businesses/explore') ? null : (
+                <Link
+                  href="/businesses/explore"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '10px 18px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(255,255,255,0.22)',
+                    color: 'inherit',
+                    fontWeight: 600,
+                    fontSize: '14px',
+                    textDecoration: 'none',
+                  }}
+                >
+                  Looking for a business?
+                </Link>
+              )}
               <Link
                 href="/pricing#businesses"
                 style={{
