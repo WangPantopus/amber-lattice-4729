@@ -41,6 +41,8 @@ export function safeRedirectPath(redirectTo: string | null | undefined, fallback
       /^\/book\/[a-zA-Z0-9_-]{1,128}(?:\/[a-zA-Z0-9_-]{1,128}(?:\/confirm)?)?$/.test(path) ||
       // "List your business": make an account from a customer's invitation and come back to it.
       path === '/list-your-business' ||
+      // Saving a guest's receipt to an account. Its token waits in the browser, never in this address.
+      (path === '/claim-receipt' && !suffix) ||
       /^\/@[a-zA-Z0-9_-]+$/.test(path) ||
       // A person's profile (pantopus.com/<username>, /u/<username>, or its posts): sign in or join from it and come
       // back to it. A username is 3 to 30 letters, numbers or underscores; a link for one purpose is never a target,
