@@ -289,7 +289,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'team' && (
           <TeamTab team={team} businessId={businessId} access={access} onUpdate={refresh} />
         )}
-        {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
+        {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} canRespond={can('reviews.respond')} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
         {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessUsername={business?.username} can={can} />}
         {tabAllowed && tab === 'mail' && business && (
@@ -312,6 +312,7 @@ export default function BusinessDashboardPage() {
             profile={profile}
             onUpdate={refresh}
             canClose={access.isOwner}
+            canSeeInsights={can('insights.view')}
           />
         )}
       </div>
