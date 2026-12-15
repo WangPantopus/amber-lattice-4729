@@ -48,19 +48,25 @@ struct CounterPaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isPaid ? "Done" : "Cancel") { dismiss() }
+                    Button(isPaid ? "Done" : "Cancel") { close() }
                         .disabled(viewModel.isPaying)
                         .accessibilityIdentifier("counterPay.close")
                 }
             }
         }
         .task { await viewModel.load() }
-        .onDisappear { viewModel.closed() }
         // The server's answer to a payment is read on this sheet.
         .interactiveDismissDisabled(viewModel.isPaying)
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("counterPay")
+    }
+
+    /// The payer closed it themselves, so a receipt on it has been seen. One that goes any other way is shown again the
+    /// next time this counter opens.
+    private func close() {
+        viewModel.closed()
+        dismiss()
     }
 
     private var isPaid: Bool {
@@ -232,7 +238,7 @@ struct CounterPaySheet: View {
         if let screen = paid.screen {
             PaidScreenView(paid: screen, onProblem: onProblem.map { open in
                 { problem in
-                    dismiss()
+                    close()
                     open(problem)
                 }
             })
@@ -240,7 +246,7 @@ struct CounterPaySheet: View {
             paidWords(paid)
         }
         VStack(spacing: Spacing.s3) {
-            PrimaryButton(title: "Done") { dismiss() }
+            PrimaryButton(title: "Done") { close() }
                 .accessibilityIdentifier("counterPay.done")
             if paid.isEarlier {
                 GhostButton(title: "Make another payment") { await viewModel.payAgain() }
