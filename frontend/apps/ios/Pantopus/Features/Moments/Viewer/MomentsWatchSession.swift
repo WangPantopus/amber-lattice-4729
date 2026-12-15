@@ -25,6 +25,8 @@ final class MomentsWatchSession: Identifiable {
     var showsSeenBy = false
     /// The profile opened from the header's face or name, or from a Seen by row: the Moment waits under it.
     var profile: MomentsViewerProfile?
+    /// The payment link its chip opened is over the Moment, which waits under it.
+    var isPaying = false
     /// On a table, the big pause button (board T1): it stays paused until it's tapped again. Off the table it plays on
     /// (the viewer clears it).
     var paused = false
