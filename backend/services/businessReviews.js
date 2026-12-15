@@ -2,7 +2,7 @@
 
 /**
  * Reviews of a business by the people it served (Wave C): after a paid invoice, pay-link or counter payment, a completed
- * booking, or a quote (whose deposit and final bill are reviewed only as the quote): once it's done, or when the business
+ * booking, a plan they paid for once it's over, a package they bought, or a quote (whose deposit and final bill are reviewed only as the quote): once it's done, or when the business
  * kept the deposit and the job is long overdue. A task's review is routes/reviews.js's own and unchanged.
  *
  *  - The database decides who may review what (reviewable_jobs) and is the one writer (create_business_review): one
@@ -21,7 +21,7 @@ const logger = require('../utils/logger');
 const { money } = require('./businessMoney/shared');
 
 // The sources a review can be posted for besides a task: the body's field → the source's name.
-const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote' };
+const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote', plan_request_id: 'plan', package_credit_id: 'package' };
 const FIELD_OF = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
 
 const REFUSALS = {
@@ -86,7 +86,7 @@ function detailText(job, timeZone) {
   const on = day(job.happened_at, timeZone);
   const paid = job.amount_cents > 0 ? money(job.amount_cents) : null;
   if (job.quote_done) return paid ? `Finished ${on}, you paid ${paid}` : `Finished ${on}`;
-  if (job.source === 'booking' && paid) return `Your visit on ${on}, you paid ${paid}`;
+  if (['booking', 'plan'].includes(job.source) && paid) return `Your visit on ${on}, you paid ${paid}`;
   return paid ? `You paid ${paid} on ${on}` : `Your visit on ${on}`;
 }
 
@@ -118,6 +118,49 @@ async function eligible({ userId, businessUserId }) {
       my_review: data.my_review || null,
     },
   };
+}
+
+/**
+ * What someone can review at businesses now, the newest job at each, as rows of GET /api/reviews/my-pending?include=business.
+ * Throws when unread.
+ */
+async function waiting(userId) {
+  const [{ data: jobs, error }, timeZone] = await Promise.all([
+    supabaseAdmin.rpc('reviews_waiting', { p_user_id: userId, p_limit: 20 }), timeZoneOf(userId).catch(() => null)]);
+  if (error) throw new Error(error.message);
+  const known = (jobs || []).filter((job) => FIELD_OF[job.source]);
+  if (known.length === 0) return [];
+  const { data: rows, error: readError } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url')
+    .in('id', known.map((job) => job.business_user_id));
+  if (readError) throw new Error(readError.message);
+  const businesses = new Map((rows || []).map((row) => [row.id, row]));
+  return known.filter((job) => businesses.has(job.business_user_id)).map((job) => {
+    const business = businesses.get(job.business_user_id);
+    const name = business.name || business.username;
+    return {
+      source: job.source, post: { [FIELD_OF[job.source]]: job.source_id }, role: 'customer', gig_id: null, gig_title: null,
+      reviewee_id: business.id, reviewee_name: name, reviewee_avatar: business.profile_picture_url || null, reviewee_username: business.username,
+      prompt: `How was ${name}?`, detail_text: detailText(job, timeZone), paid_customer: job.paid_customer === true,
+      happened_at: job.happened_at, closes_at: job.closes_at,
+    };
+  });
+}
+
+/**
+ * The business's reply, told once to the person who wrote the review: the first reply, never an edit of it. Never throws.
+ */
+async function notifyReplied({ reviewId, reviewerId, businessUserId }) {
+  try {
+    const { data: business } = await supabaseAdmin.from('User').select('name, username').eq('id', businessUserId).maybeSingle();
+    if (!business) return;
+    await require('./notificationService').createNotification({
+      userId: reviewerId, type: 'review_response', title: `${business.name || business.username} replied to your review`,
+      body: 'See what they said.', icon: '💬', link: `/b/${business.username}?reviews=1`,
+      metadata: { business_user_id: businessUserId, review_id: reviewId }, idempotencyKey: `review-response:${reviewId}`,
+    });
+  } catch (err) {
+    logger.warn('businessReviews.reply_notice_failed', { reviewId, error: err.message });
+  }
 }
 
 /**
@@ -292,4 +335,4 @@ async function report({ reviewId, reporterId, reason, details }) {
   };
 }
 
-module.exports = { SOURCES, create, eligible, notifyReceived, sendNudges, summary, listNumbers, report };
+module.exports = { SOURCES, create, eligible, waiting, notifyReceived, notifyReplied, sendNudges, summary, listNumbers, report };
