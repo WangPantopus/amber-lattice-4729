@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.mayPassLater
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
@@ -84,10 +85,8 @@ class FinishPayingViewModel
         fun askOnce(manageToken: String) {
             if (asked || !offered) return
             asked = true
-            viewModelScope.launch { if (wentThrough(manageToken)) _changed.value = true }
+            viewModelScope.launch { if (repo.confirmBookingPayment(manageToken) is NetworkResult.Success) _changed.value = true }
         }
-
-        private suspend fun wentThrough(manageToken: String): Boolean = repo.confirmBookingPayment(manageToken) is NetworkResult.Success
 
         fun pay(manageToken: String) {
             if (_ui.value.busy) return
@@ -144,15 +143,7 @@ class FinishPayingViewModel
                 is CheckoutOutcome.Declined -> {
                     // A lost answer reads as an error too: the server says before it can be paid again.
                     _ui.value = FinishPayingUi(busy = true)
-                    settleJob =
-                        viewModelScope.launch {
-                            if (wentThrough(manageToken)) {
-                                _ui.value = FinishPayingUi()
-                                _changed.value = true
-                            } else {
-                                _ui.value = FinishPayingUi(error = outcome.message ?: "Your card was declined.")
-                            }
-                        }
+                    settleJob = viewModelScope.launch { settleDeclined(manageToken, outcome.message ?: "Your card was declined.") }
                 }
             }
         }
@@ -172,6 +163,21 @@ class FinishPayingViewModel
                     } else {
                         refused(result.error)
                     }
+            }
+        }
+
+        private suspend fun settleDeclined(
+            manageToken: String,
+            message: String,
+        ) {
+            when (val result = repo.confirmBookingPayment(manageToken)) {
+                is NetworkResult.Success -> {
+                    _ui.value = FinishPayingUi()
+                    _changed.value = true
+                }
+                is NetworkResult.Failure ->
+                    _ui.value =
+                        if (result.error.mayPassLater) FinishPayingUi(unheard = true) else FinishPayingUi(error = message)
             }
         }
 
