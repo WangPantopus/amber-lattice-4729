@@ -103,16 +103,21 @@ BEGIN
     v_reason := 'USER_SUSPENDED';
   ELSE
     -- Mark the campaign for the metrics rollup before any shard is locked (the lock order above). SKIP LOCKED avoids
-    -- a 3-way deadlock when two readers hold FOR KEY SHARE while settlement waits for FOR UPDATE on AdCampaign
-    -- (whichever transaction already holds a write lock on AdCampaign also sets metrics_dirty or settles it).
-    IF NOT c.metrics_dirty THEN
+    -- a 3-way deadlock when two readers hold FOR KEY SHARE while settlement waits for FOR UPDATE on AdCampaign.
+    -- Another read holding the row sets the mark itself, but the rollup's own write, a dispatch checkpoint and a
+    -- sweep's touch do not: each is one statement, so a skipped mark is tried again twice, 5 ms apart, and this read
+    -- is not left out of the counts. The mark is read afresh each time (the rollup may have just taken it off).
+    FOR v_try IN 1..3 LOOP
+      EXIT WHEN EXISTS (SELECT FROM public."AdCampaign" WHERE id = c.id AND metrics_dirty);
       UPDATE public."AdCampaign" SET metrics_dirty = true
       WHERE id = (
         SELECT id FROM public."AdCampaign"
         WHERE id = c.id AND metrics_dirty = false
         FOR NO KEY UPDATE SKIP LOCKED
       );
-    END IF;
+      EXIT WHEN FOUND OR v_try = 3;
+      PERFORM pg_sleep(0.005);
+    END LOOP;
 
     -- The home's own shard first.
     UPDATE public."CampaignBudgetShard" b
