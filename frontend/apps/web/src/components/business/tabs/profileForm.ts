@@ -63,11 +63,12 @@ const categoriesOf = (text: string) => {
   });
 };
 
-/** "@petal" or "petal" is that site's page; anything with a dot or a slash is an address. */
+/** "@petal.stem" or "petal.stem" is a name on that site; with a slash, or the site's own domain in it, it is an address. */
 function socialUrl(text: string, site: string): string {
   const typed = text.trim();
   if (!typed) return '';
-  if (/^@?[\w-]+$/.test(typed) || /^@[\w.-]+$/.test(typed)) return `${site}${typed.replace(/^@/, '')}`;
+  const domain = new URL(site).hostname.replace(/^www\./, '');
+  if (!typed.includes('/') && !typed.toLowerCase().endsWith(domain) && /^@?[\w.-]+$/.test(typed)) return `${site}${typed.replace(/^@/, '')}`;
   return websiteUrl(typed);
 }
 
