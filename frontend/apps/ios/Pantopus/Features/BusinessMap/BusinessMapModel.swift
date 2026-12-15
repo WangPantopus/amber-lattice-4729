@@ -70,6 +70,8 @@ final class BusinessMapModel {
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var glidingUntil: Date?
     @ObservationIgnored private var started = false
+    /// True once `start()` has said where a first visit opens; nothing is kept as "where the map was left" before.
+    @ObservationIgnored private var opened = false
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let accountId: String?
@@ -110,6 +112,7 @@ final class BusinessMapModel {
     func start() async {
         guard !started else { return }
         started = true
+        defer { opened = true }
         let kept = Self.kept(defaults, accountId: accountId) != nil
         if let home = await AddressSuggestions.anyHomePoint() {
             let point = CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
@@ -129,6 +132,13 @@ final class BusinessMapModel {
     private static func keptKey(for accountId: String?) -> String? {
         guard let accountId, !accountId.isEmpty else { return nil }
         return "\(legacyKeptKey).\(accountId)"
+    }
+
+    /// Signing out removes what Pantopus saved on this phone: every account's last place on this map goes too.
+    static func signedOut(defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(legacyKeptKey) {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// Where the map was left on this phone for this signed-in account, without leaking across users.
@@ -156,7 +166,9 @@ final class BusinessMapModel {
         }
         rests += 1
         restedBox = ReinventedMapBox(region)
-        if let key = Self.keptKey(for: accountId) {
+        // The whole-country view the map is drawn with while a first visit looks for the person's home is not where
+        // they left it: kept, it would be opened again in place of their home.
+        if opened, let key = Self.keptKey(for: accountId) {
             defaults.set(
                 [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
                 forKey: key

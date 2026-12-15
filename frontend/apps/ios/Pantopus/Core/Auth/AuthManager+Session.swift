@@ -669,6 +669,8 @@ extension AuthManager {
         MomentPinsStore.shared.signedOut()
         ReinventedMapAsk.shared.signedOut()
         ReinventedPulseFilterStore.shared.signedOut()
+        // Where this account left the business map.
+        BusinessMapModel.signedOut()
         // And the Moments this account had waiting to be shared later, the guess spots it was shown, a sound still
         // playing, and a viewer left open.
         MomentsScheduled.shared.moments = []
