@@ -201,15 +201,11 @@ private fun PayPage(
             }
             Column(modifier = Modifier.padding(horizontal = Spacing.s4), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
                 QuoteCard(ui)
-                ui.error?.let {
-                    Text(it, color = PantopusColors.error, fontSize = 13.5.sp, modifier = Modifier.testTag("payCheckout.error"))
-                    if (ui.quote == null && !ui.quoting) {
-                        GhostButton(title = "Try again", onClick = viewModel::priceAgain, modifier = Modifier.fillMaxWidth())
-                    }
-                }
             }
         }
         HorizontalDivider(color = PantopusColors.appBorder)
+        // Beside the button, never under the fold.
+        ui.error?.let { PayProblem(it, onRetry = viewModel::priceAgain.takeIf { ui.quote == null && !ui.quoting }) }
         PrimaryButton(
             title =
                 when {
@@ -226,6 +222,23 @@ private fun PayPage(
             isEnabled = ui.canPay,
             modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(Spacing.s4).testTag("payCheckout.pay"),
         )
+    }
+}
+
+/** Why it didn't go, above Pay; [onRetry] while there is no price to pay. */
+@Composable
+private fun PayProblem(
+    text: String,
+    onRetry: (() -> Unit)?,
+) {
+    Column(
+        modifier =
+            Modifier.fillMaxWidth().background(
+                PantopusColors.appSurface,
+            ).padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3),
+    ) {
+        Text(text, color = PantopusColors.error, fontSize = 13.5.sp, modifier = Modifier.testTag("payCheckout.error"))
+        onRetry?.let { GhostButton(title = "Try again", onClick = it, modifier = Modifier.fillMaxWidth()) }
     }
 }
 
