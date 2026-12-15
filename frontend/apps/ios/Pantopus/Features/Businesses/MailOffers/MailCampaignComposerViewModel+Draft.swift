@@ -43,8 +43,9 @@ extension MailCampaignComposerViewModel {
             zipcodes: audienceMode == "zipcodes" ? zipcodes : nil,
             audienceSegment: isNote ? nil : segment,
             budgetTotalCents: isNote ? nil : budgetCents,
-            // Nil is sent as null: the next 7:00 AM round, whatever morning was picked before.
-            deliverOn: deliversNextRound ? nil : MailOffersFormat.dayKey(deliverDate),
+            // Nil is sent as null: the next 7:00 AM round, whatever morning was picked before. A note always goes on it,
+            // as its review says; a morning picked while this was a coupon or a postcard isn't the note's.
+            deliverOn: isNote || deliversNextRound ? nil : MailOffersFormat.dayKey(deliverDate),
             expiresInDays: isCoupon && !customExpiry ? expiresInDays : nil,
             expiresOn: customExpiry ? MailOffersFormat.dayKey(customExpiryDate) : nil,
             creative: creative,
@@ -61,7 +62,7 @@ extension MailCampaignComposerViewModel {
     /// What "Order on Pantopus" opens: the chosen target, the first one (the counter) by default. While the list
     /// can't be read, a reopened draft keeps its own and a new one opens the business's counter.
     private var draftOrderTarget: MailCampaignInput.Offer.OrderTarget? {
-        guard redemptionMode != "instore" else { return nil }
+        guard couponMode != "instore" else { return nil }
         if let option = selectedOrderTarget {
             return MailCampaignInput.Offer.OrderTarget(type: option.type, id: option.targetId)
         }
@@ -75,14 +76,13 @@ extension MailCampaignComposerViewModel {
         default: nil
         }
         let item = itemLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        let needsItem = discountType == "free_item" || discountType == "bogo"
         let prefix = codePrefix.trimmingCharacters(in: .whitespaces)
         return MailCampaignInput.Offer(
             discountType: discountType,
             discountValue: value,
-            itemLabel: needsItem && !item.isEmpty ? item : nil,
+            itemLabel: isInStoreOnlyOffer && !item.isEmpty ? item : nil,
             minPurchaseCents: minPurchaseCents,
-            redemptionMode: redemptionMode,
+            redemptionMode: couponMode,
             codePrefix: prefix.count >= 2 ? prefix : nil,
             orderTarget: draftOrderTarget
         )
@@ -171,7 +171,7 @@ extension MailCampaignComposerViewModel {
         var lines = ["One per household."]
         lines.append("Valid through \(previewExpiryDay.formatted(.dateTime.month(.wide).day().year())).")
         if minPurchaseCents > 0 { lines.append("Minimum purchase \(MailOffersFormat.dollars(cents: minPurchaseCents)).") }
-        switch redemptionMode {
+        switch couponMode {
         case "online": lines.append("Use it when you order on Pantopus.")
         case "instore": lines.append("Show the QR in store to use it.")
         default: lines.append("Use it when you order on Pantopus, or show the QR in store.")

@@ -246,13 +246,46 @@ struct LocalOfferOpen: Hashable, Identifiable {
     }
 }
 
-/// The Home whose offer settings are shown.
+/// The Home whose offer settings are shown, and the person's Homes the sheet can switch between.
 struct LocalOfferHome: Hashable, Identifiable {
+    struct Choice: Hashable, Identifiable {
+        let id: String
+        let name: String
+    }
+
     let id: String
+    let homes: [Choice]
+}
+
+/// Where the shelf would be when nothing is on it: one quiet line with the way to the household's settings.
+@MainActor
+private struct LocalOffersEmptyLine: View {
+    let text: String
+    let onManage: @MainActor () -> Void
+
+    var body: some View {
+        HStack(spacing: Spacing.s1) {
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            Button { onManage() } label: {
+                Text("Offer settings")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("localOffersShelf.off.manage")
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("localOffersShelf.off")
+    }
 }
 
 /// The shelf and, where Earn is open (tier E3), the small wallet card under it, in the Home drawer's Incoming list.
-/// Draws nothing unless the server sent a shelf.
+/// With nothing on it, one line and the household's settings; nothing at all while mail campaigns are off.
 @MainActor
 struct MailLocalOffersSection: View {
     let viewModel: MailboxRootViewModel
@@ -271,6 +304,10 @@ struct MailLocalOffersSection: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s5)
+        } else if let line = viewModel.emptyShelfLine {
+            LocalOffersEmptyLine(text: line) { viewModel.openOfferSettings() }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s5)
         }
     }
 }
@@ -288,13 +325,17 @@ struct MailLocalOffersNavigation: ViewModifier {
                     deliveryId: open.deliveryId,
                     homeId: open.homeId,
                     onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
-                )
+                ) { ordering in
+                    viewModel.isOrderingWithOffer = ordering
+                }
+                // Beside the Mailbox one offer can take another's place: each reads its own.
+                .id(open.id)
             }
             .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
                 MailEarnWalletView(seed: viewModel.earnSummary)
             }
             .sheet(item: $viewModel.offerSettingsHome) { home in
-                HomeOfferSettingsSheet(homeId: home.id)
+                HomeOfferSettingsSheet(homeId: home.id, homes: home.homes)
             }
             .onReceive(NotificationCenter.default.publisher(for: .localOffersChanged)) { _ in
                 Task { await viewModel.reloadLocalOffers() }

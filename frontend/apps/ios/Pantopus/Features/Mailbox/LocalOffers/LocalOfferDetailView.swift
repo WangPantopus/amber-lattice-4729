@@ -26,10 +26,22 @@ struct LocalOfferDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The saved copy in the Vault, for an offer that is no longer there to open.
     private let onOpenSavedCopy: (@MainActor () -> Void)?
+    /// Told when paying or booking with the coupon starts and ends.
+    private let onOrdering: (@MainActor (Bool) -> Void)?
 
-    init(deliveryId: String, homeId: String?, onOpenSavedCopy: (@MainActor () -> Void)? = nil) {
+    init(
+        deliveryId: String,
+        homeId: String?,
+        onOpenSavedCopy: (@MainActor () -> Void)? = nil,
+        onOrdering: (@MainActor (Bool) -> Void)? = nil
+    ) {
         _viewModel = State(initialValue: LocalOfferDetailViewModel(deliveryId: deliveryId, homeId: homeId))
         self.onOpenSavedCopy = onOpenSavedCopy
+        self.onOrdering = onOrdering
+    }
+
+    private var isOrdering: Bool {
+        viewModel.checkout != nil || viewModel.booking != nil
     }
 
     var body: some View {
@@ -56,12 +68,15 @@ struct LocalOfferDetailView: View {
             if phase == .active, isVisible { Task { await viewModel.reread() } }
         }
         .onChange(of: showsSettings) { _, _ in syncForeground() }
-        .onChange(of: viewModel.checkout) { _, _ in syncForeground() }
-        .onChange(of: viewModel.booking) { _, _ in syncForeground() }
-        .onChange(of: viewModel.closed) { _, closed in if closed { dismiss() } }
-        .sheet(item: $viewModel.checkout) { request in
-            OfferCheckoutSheet(request: request) { Task { await viewModel.reread() } }
+        .onChange(of: isOrdering) { _, ordering in
+            syncForeground()
+            onOrdering?(ordering)
         }
+        .onChange(of: viewModel.closed) { _, closed in if closed { dismiss() } }
+        // Paid, or the coupon used elsewhere: the offer says so however the sheet was closed.
+        .sheet(item: $viewModel.checkout, onDismiss: { Task { await viewModel.reread() } }, content: { request in
+            OfferCheckoutSheet(request: request)
+        })
         .sheet(item: $viewModel.booking) { start in
             // The business's own booking flow; the coupon rides along (`BookingCoupon`) and comes off at payment.
             ServiceBookingFlow(start: start) { viewModel.bookingClosed() }
@@ -89,8 +104,7 @@ struct LocalOfferDetailView: View {
 
     /// Reading time counts only with this screen on top of an active app.
     private func syncForeground() {
-        let covered = showsSettings || viewModel.checkout != nil || viewModel.booking != nil
-        viewModel.setForeground(isVisible && scenePhase == .active && !covered)
+        viewModel.setForeground(isVisible && scenePhase == .active && !showsSettings && !isOrdering)
     }
 
     // MARK: - Chrome
@@ -221,7 +235,7 @@ private extension LocalOfferDetailView {
             if offer.creative.isCoupon, !offer.isRedeemed, !offer.isExpired {
                 actionBar(offer)
                 if viewModel.showsQR, let qr = viewModel.qr {
-                    LocalOfferQRPanel(qr: qr, businessName: offer.business.name)
+                    LocalOfferQRPanel(qr: qr, isLive: viewModel.qrIsLive, businessName: offer.business.name)
                         .id(Self.qrAnchor)
                 }
             }

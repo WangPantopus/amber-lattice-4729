@@ -6,6 +6,8 @@
 //  high-contrast inside a slowly turning border, so a screenshot is plainly
 //  not the live code, with the code a cashier can type instead. The payload
 //  runs out after five minutes; the screen asks for a new one before then.
+//  One that ran out before the next came is taken off the tile, and the typed
+//  code, which doesn't run out, stays.
 //
 
 import SwiftUI
@@ -13,6 +15,8 @@ import SwiftUI
 @MainActor
 struct LocalOfferQRPanel: View {
     let qr: OfferQRResponse
+    /// The QR can still be scanned; false, it ran out and the next one hasn't come yet.
+    let isLive: Bool
     let businessName: String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,6 +31,7 @@ struct LocalOfferQRPanel: View {
                     colors: [Theme.Color.primary600, Theme.Color.success, Theme.Color.warningSolid, Theme.Color.primary600],
                     center: .center
                 )
+                .opacity(isLive ? 1 : 0.25)
                 .scaleEffect(1.6)
                 .rotationEffect(.degrees(turning ? 360 : 0))
                 .animation(reduceMotion ? nil : .linear(duration: 4).repeatForever(autoreverses: false), value: turning)
@@ -34,7 +39,13 @@ struct LocalOfferQRPanel: View {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .fill(Color.white)
                     .padding(5)
-                if let image {
+                if !isLive {
+                    Text("This QR ran out.\nGetting a new one\u{2026}")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(18)
+                } else if let image {
                     Image(decorative: image, scale: 1)
                         .interpolation(.none)
                         .resizable()
@@ -46,17 +57,19 @@ struct LocalOfferQRPanel: View {
             // A QR is dark on white in either appearance, so scanners read it.
             .environment(\.colorScheme, .light)
             .accessibilityElement()
-            .accessibilityLabel("Your coupon's QR code for \(businessName)")
+            .accessibilityLabel(isLive ? "Your coupon's QR code for \(businessName)" : "This QR ran out. Getting a new one.")
             .accessibilityIdentifier("localOfferDetail.qrCode")
 
-            Text("Show this to \(businessName) staff at checkout")
+            Text(isLive ? "Show this to \(businessName) staff at checkout" : "Staff can type this code while the QR comes back")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .multilineTextAlignment(.center)
             VStack(spacing: 2) {
-                Text("Or they can type this code")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+                if isLive {
+                    Text("Or they can type this code")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
                 Text(qr.manualCode)
                     .font(.system(size: 20, weight: .heavy, design: .monospaced))
                     .tracking(1)
@@ -65,10 +78,12 @@ struct LocalOfferQRPanel: View {
                     .accessibilityIdentifier("localOfferDetail.manualCode")
             }
             HStack(spacing: 6) {
-                Circle().fill(Theme.Color.success).frame(width: 7, height: 7)
-                Text("Live code \u{00B7} Single use \u{00B7} Keep this screen open for staff to scan")
+                Circle().fill(isLive ? Theme.Color.success : Theme.Color.warningSolid).frame(width: 7, height: 7)
+                Text(isLive
+                    ? "Live code \u{00B7} Single use \u{00B7} Keep this screen open for staff to scan"
+                    : "Not live right now \u{00B7} Asking for a new QR")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Theme.Color.successDk)
+                    .foregroundStyle(isLive ? Theme.Color.successDk : Theme.Color.warningStrong)
                     .multilineTextAlignment(.center)
             }
         }

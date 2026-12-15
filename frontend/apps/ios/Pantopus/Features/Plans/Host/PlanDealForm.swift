@@ -101,11 +101,10 @@ final class PlanDealDraft {
         }
     }
 
-    /// "4" or "4.50" typed as dollars, in cents; nil when it isn't an amount.
+    /// "4", "4.50" or "4,50" typed as dollars, in cents, by the rule the app's money screens share; nil when it isn't an
+    /// amount.
     static func cents(_ typed: String) -> Int? {
-        let cleaned = typed.replacingOccurrences(of: "$", with: "").trimmingCharacters(in: .whitespaces)
-        guard let amount = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), amount > 0 else { return nil }
-        return NSDecimalNumber(decimal: amount * 100).rounding(accordingToBehavior: nil).intValue
+        BusinessMoneyFormat.cents(fromDollars: typed)
     }
 
     /// A group deal's deadline starts a day before the plan (or now, when sooner), within now to the start.

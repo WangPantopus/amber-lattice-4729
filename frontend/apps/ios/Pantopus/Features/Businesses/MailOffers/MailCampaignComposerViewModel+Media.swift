@@ -52,7 +52,7 @@ extension MailCampaignComposerViewModel {
 
     /// Whether the coupon can be used in an order at all.
     var offersOrdering: Bool {
-        isCoupon && redemptionMode != "instore"
+        isCoupon && couponMode != "instore"
     }
 
     /// The chosen target, the first one (the counter) until another is picked; nil while there is no list.

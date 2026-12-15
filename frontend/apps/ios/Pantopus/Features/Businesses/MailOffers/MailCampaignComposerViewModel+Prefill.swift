@@ -30,6 +30,7 @@ extension MailCampaignComposerViewModel {
                 MailCampaignsEndpoints.campaign(businessId: businessId, campaignId: campaignId)
             )
             fill(from: response.campaign)
+            keepAnswers()
             prefill = .ready
             if step.rawValue >= MailComposerStep.audience.rawValue { scheduleEstimate(immediately: true) }
         } catch {

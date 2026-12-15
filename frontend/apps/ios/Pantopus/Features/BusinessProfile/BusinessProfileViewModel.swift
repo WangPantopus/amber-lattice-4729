@@ -461,6 +461,17 @@ extension BusinessProfileViewModel {
         }
     }
 
+    /// Where Directions go from the business map's card: the point of a business that shows its street. Nil for a
+    /// home-based business that keeps its address private, whose point on the map is only somewhere near it.
+    var directionsPoint: BusinessGeoPoint? {
+        let detail = page?.detail
+        let location = detail?.profile?.primaryLocation
+            ?? detail?.locations.first { $0.isPrimary == true }
+            ?? detail?.locations.first
+        guard let location, !location.isApproximateHome, location.streetLine != nil else { return nil }
+        return location.location
+    }
+
     /// Counts a tap on the page's Call, Directions, Message, Ask for a quote or Book for the business's funnel
     /// (Wave F): fire-and-forget, never from the owner's preview.
     public func beacon(_ event: BusinessPublicEvent) {

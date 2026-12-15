@@ -45,7 +45,8 @@ public struct MoneyErrorBody: Decodable, Sendable, Hashable {
 /// (`POST /api/businesses/invoices/:id/confirm`).
 public enum PaymentConfirmAnswer: Sendable, Equatable {
     /// Nothing was taken, and the server's sentence says why (a total for money
-    /// between people would be passed, the request was cancelled meanwhile).
+    /// between people would be passed, the request was cancelled meanwhile, the
+    /// coupon was used on another purchase).
     case refused(message: String)
     /// Not known yet: still settling, or the answer never arrived. The server
     /// finishes it from Stripe's own word, so this is not a failed payment.
@@ -53,12 +54,17 @@ public enum PaymentConfirmAnswer: Sendable, Equatable {
 }
 
 public extension MoneyErrorBody {
+    /// The mail coupon a payment was made with was used on another purchase before it was taken.
+    static let couponGone = "COUPON_NO_LONGER_AVAILABLE"
+
     /// Reads a failed confirm. Only an answer that says nothing was taken is a
     /// refusal; "not complete yet", a server fault and no answer at all are unknown.
     static func confirmAnswer(for error: any Error) -> PaymentConfirmAnswer {
         guard case let .clientError(status, _) = error as? APIError else { return .unknown }
         let code = from(error)?.code ?? ""
-        let refusals: Set<String> = ["PAYER_DAY_LIMIT", "PAYER_MONTH_LIMIT", "PAYEE_LIMIT", "PAYMENT_REFUSED", "INVOICE_VOID"]
+        let refusals: Set<String> = [
+            "PAYER_DAY_LIMIT", "PAYER_MONTH_LIMIT", "PAYEE_LIMIT", "PAYMENT_REFUSED", "INVOICE_VOID", couponGone
+        ]
         guard status == 429 || refusals.contains(code) else { return .unknown }
         return .refused(message: message(for: error, fallback: "This payment didn't go through. Your card was not charged."))
     }

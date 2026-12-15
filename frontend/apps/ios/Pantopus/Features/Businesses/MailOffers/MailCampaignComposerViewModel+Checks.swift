@@ -78,6 +78,43 @@ extension MailCampaignComposerViewModel {
         return nil
     }
 
+    // MARK: - Where a coupon can be used
+
+    /// A free item and a two-for-one come off an item the staff see, so they are used in store only.
+    var isInStoreOnlyOffer: Bool {
+        discountType == "free_item" || discountType == "bogo"
+    }
+
+    /// Where this coupon can be used: what was picked, or in store for an offer that is only used there.
+    var couponMode: String {
+        isInStoreOnlyOffer ? "instore" : redemptionMode
+    }
+
+    // MARK: - Leaving
+
+    /// Everything that can be typed or picked, as it stands.
+    var answers: [String] {
+        let words = [headline, subline, bodyText, valueText, itemLabel, minPurchaseText, codePrefix, ctaLabel, ctaURL]
+        let terms = [
+            format, discountType, redemptionMode, orderTargetKey ?? "", heroImageURL ?? "",
+            writesOwnFinePrint ? finePrintText : "",
+            usesCustomExpiry ? MailOffersFormat.dayKey(expiresOnDate) : "\(expiresInDays)"
+        ]
+        let audience = [audienceMode, locationId ?? "", "\(radiusMiles)", zipText, segment ?? ""]
+        let sending = [budgetChoice, customBudgetText, deliversNextRound ? "" : MailOffersFormat.dayKey(deliverDate)]
+        return words + terms + audience + sending
+    }
+
+    /// Closing now would lose something typed or picked since the composer opened or last saved.
+    var hasUnsavedAnswers: Bool {
+        guard prefill == .ready, outcome == nil, !fundingStarted else { return false }
+        return isUploadingPhoto || answers != keptAnswers
+    }
+
+    func keepAnswers() {
+        keptAnswers = answers
+    }
+
     // MARK: - A postcard's button
 
     var trimmedCTALabel: String {

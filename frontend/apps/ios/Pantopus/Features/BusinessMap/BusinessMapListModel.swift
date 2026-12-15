@@ -28,6 +28,8 @@ final class BusinessMapListModel {
     private(set) var loading = false
     private(set) var failed = false
 
+    /// A search made before the map had an area to search: it goes out with the map's first one.
+    @ObservationIgnored private var waitsForArea = false
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var filters = BusinessMapEndpoints.Filters()
     @ObservationIgnored private var readTask: Task<Void, Never>?
@@ -65,8 +67,20 @@ final class BusinessMapListModel {
     /// The search box's return: a name or a kind, in the part of the map on screen.
     func search(in box: ReinventedMapBox?) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let box = box ?? self.box else { return }
         searched = words.isEmpty ? nil : words
+        // What was listed before isn't this search's answer, even while it is being asked.
+        forget()
+        guard let box = box ?? self.box else {
+            loading = true
+            waitsForArea = true
+            return
+        }
+        read(box: box, page: 1)
+    }
+
+    /// The map came to rest: a search that was waiting for its area goes out.
+    func mapRested(on box: ReinventedMapBox) {
+        guard waitsForArea else { return }
         read(box: box, page: 1)
     }
 
@@ -81,23 +95,40 @@ final class BusinessMapListModel {
         text = ""
         guard searched != nil else { return }
         searched = nil
-        if let box = box ?? self.box { read(box: box, page: 1) }
+        forget()
+        if let box = box ?? self.box {
+            read(box: box, page: 1)
+        } else {
+            loading = false
+            waitsForArea = false
+        }
     }
 
     /// The next page, as the end of the list comes into view.
     func loadMore() {
-        guard hasMore, !loading, let box else { return }
+        guard hasMore, !loading, !failed, let box else { return }
         read(box: box, page: page + 1)
     }
 
+    /// Asks again for what didn't come: the first page, or the next one under the rows the list has.
     func retry() {
         guard let box else { return }
-        read(box: box, page: 1)
+        read(box: box, page: isEmpty ? 1 : page + 1)
+    }
+
+    /// Nothing listed: what there was answered something else.
+    private func forget() {
+        results = []
+        listings = []
+        listingsTotal = nil
+        hasMore = false
     }
 
     private func read(box: ReinventedMapBox, page: Int) {
         readTask?.cancel()
         loading = true
+        failed = false
+        waitsForArea = false
         let query = searched
         let filters = filters
         readTask = Task { [weak self, api] in
@@ -111,9 +142,11 @@ final class BusinessMapListModel {
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 loading = false
-                // A failed next page keeps what the list has; a failed first page says so, with Try again.
+                failed = true
+                // A failed next page keeps what the list has. A failed first page leaves nothing: the rows before it were
+                // for another area, search or chips. Either says so, with Try again.
                 if page == 1 {
-                    failed = true
+                    forget()
                     self.box = box
                 }
             }

@@ -13,6 +13,7 @@
 //  booking or a quote for themselves. Never a customer's button for the business's own team.
 //
 
+import MapKit
 import SwiftUI
 
 struct BusinessMapBusinessCard: View {
@@ -26,6 +27,8 @@ struct BusinessMapBusinessCard: View {
     @State private var openingMoment = false
     /// The last tap on the live Moment couldn't read its ring.
     @State private var liveFailed = false
+    /// Why the last tap on Message, Ask for a quote or Follow did nothing, in the business page's own words.
+    @State private var tapFailure: String?
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
@@ -55,6 +58,10 @@ struct BusinessMapBusinessCard: View {
                 }
                 if let live = content.liveMoments.first { liveMoment(live) }
                 BusinessMapButtonRow(buttons: buttons(content), firstWide: !content.viewerOnTeam)
+                if let tapFailure {
+                    BusinessMapSmallLine(text: tapFailure)
+                        .accessibilityIdentifier("businessMap.card.tapFailure")
+                }
                 about(content)
                 footer(content)
             } else if case .loading = page.state {
@@ -275,9 +282,7 @@ extension BusinessMapBusinessCard {
         if !content.viewerOnTeam {
             row.append(.init(id: "message", title: "Message", icon: .messageCircle, spoken: "Message \(name)") {
                 count(.message)
-                Task {
-                    if let destination = await page.resolveChatDestination() { actions.openChat(destination) }
-                }
+                openChat { await page.resolveChatDestination() }
             })
         }
         if let phone = content.phoneNumber, let url = BusinessMapOpen.call(phone) {
@@ -286,11 +291,12 @@ extension BusinessMapBusinessCard {
                 openURL(url)
             })
         }
-        let point = BusinessMapItem.business(marker).coordinate
-        row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)") {
-            count(.directions)
-            BusinessMapOpen.directions(to: point, name: name)
-        })
+        if let point = page.directionsPoint {
+            row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)") {
+                count(.directions)
+                BusinessMapOpen.directions(to: CLLocationCoordinate2D(latitude: point.lat, longitude: point.lng), name: name)
+            })
+        }
         return row
     }
 
@@ -303,7 +309,7 @@ extension BusinessMapBusinessCard {
             title: following ? "Following" : "Follow",
             icon: .userPlus,
             spoken: following ? "Following \(name)" : "Follow \(name)"
-        ) { Task { await page.save() } }
+        ) { followBusiness() }
     }
 
     /// At most four buttons: with five, Follow goes beside the name, one tap away (contract §11).
@@ -317,7 +323,7 @@ extension BusinessMapBusinessCard {
 extension BusinessMapBusinessCard {
     private func followMini(_ content: BusinessProfileContent) -> some View {
         let following = page.saveState == .saved
-        return Button { Task { await page.save() } } label: {
+        return Button { followBusiness() } label: {
             Text(following ? "Following" : "Follow")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryInk)
@@ -336,8 +342,27 @@ extension BusinessMapBusinessCard {
     /// Ask for a quote, for the business or one service: its chat opens with the words waiting, unsent.
     private func askQuote(_ service: BusinessServiceRow?) {
         count(.quote)
+        openChat { await page.resolveQuoteDestination(service: service) }
+    }
+
+    /// Opens the chat, or says why it didn't open.
+    private func openChat(_ resolve: @escaping @MainActor () async -> InboxConversationDestination?) {
+        tapFailure = nil
+        page.toastMessage = nil
         Task {
-            if let destination = await page.resolveQuoteDestination(service: service) { actions.openChat(destination) }
+            if let destination = await resolve() {
+                actions.openChat(destination)
+            } else {
+                tapFailure = page.toastMessage
+            }
+        }
+    }
+
+    private func followBusiness() {
+        tapFailure = nil
+        Task {
+            await page.save()
+            if case let .failed(message) = page.saveState { tapFailure = message }
         }
     }
 

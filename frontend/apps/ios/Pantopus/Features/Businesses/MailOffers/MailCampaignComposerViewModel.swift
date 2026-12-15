@@ -88,7 +88,7 @@ final class MailCampaignComposerViewModel {
     var usesCustomExpiry = false
     var expiresOnDate: Date
     var codePrefix = ""
-    /// `both`, `online` or `instore`.
+    /// `both`, `online` or `instore`, as picked; what is sent is `couponMode`.
     var redemptionMode = "both"
     var writesOwnFinePrint = false
     var finePrintText = ""
@@ -145,6 +145,8 @@ final class MailCampaignComposerViewModel {
     var didChange = false
     /// The switch went off for this account: the sheet closes.
     var isUnavailable = false
+    /// What the composer held when it opened, or was last saved: anything else is asked about before it is closed.
+    var keptAnswers: [String] = []
 
     @ObservationIgnored var estimateTask: Task<Void, Never>?
     @ObservationIgnored var pricePerReadFallback = 20
@@ -175,6 +177,7 @@ final class MailCampaignComposerViewModel {
         deliverDate = Self.tomorrow()
         expiresOnDate = Calendar.current.date(byAdding: .day, value: 15, to: Calendar.current.startOfDay(for: Date())) ?? Date()
         if let draft { startReopening(draft) }
+        keepAnswers()
     }
 
     static func tomorrow(from now: Date = Date()) -> Date {
@@ -258,6 +261,9 @@ final class MailCampaignComposerViewModel {
 
     func selectFormat(_ chosen: String) {
         guard chosen != format else { return }
+        // Picking a format is nothing to lose by itself.
+        let untouched = campaignId == nil && !hasUnsavedAnswers
+        defer { if untouched { keepAnswers() } }
         format = chosen
         estimate = nil
         estimateError = nil

@@ -220,19 +220,33 @@ struct MailComposerOfferStep: View {
                 .fixedSize(horizontal: false, vertical: true)
             label("Where it can be used")
             MailOffersChoice(
-                options: [
-                    .init(id: "both", label: "Both (recommended)"),
-                    .init(id: "online", label: "Order on Pantopus"),
-                    .init(id: "instore", label: "Show QR in store")
-                ],
-                selection: viewModel.redemptionMode,
+                options: placesToUse,
+                selection: viewModel.couponMode,
                 identifier: "mailOffers.composer.redeem"
             ) { viewModel.redemptionMode = $0 }
+            if viewModel.isInStoreOnlyOffer {
+                Text("A free item or a two-for-one is used in store, where staff can see the item.")
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("mailOffers.composer.inStoreOnly")
+            }
             if viewModel.offersOrdering, !viewModel.orderTargets.isEmpty {
                 MailComposerOrderTargetList(viewModel: viewModel)
             }
         }
         .task(id: viewModel.offersOrdering) { await viewModel.loadOrderTargets() }
+    }
+
+    /// Where the coupon can be used; a free item and a two-for-one are used in store only.
+    private var placesToUse: [ChipPicker.Option] {
+        let inStore = ChipPicker.Option(id: "instore", label: "Show QR in store")
+        if viewModel.isInStoreOnlyOffer { return [inStore] }
+        return [
+            .init(id: "both", label: "Both (recommended)"),
+            .init(id: "online", label: "Order on Pantopus"),
+            inStore
+        ]
     }
 
     private func label(_ text: String) -> some View {

@@ -384,6 +384,8 @@ struct ProfilePieceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // As the cover card: a new cover gets its own try.
+        .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([piece.title, detail].joined(separator: ". "))
         .accessibilityAddTraits(.isButton)

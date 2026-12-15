@@ -33,7 +33,7 @@ final class HomeOfferSettingsViewModel {
     /// The slider's value; saved when the person lets go.
     var maxPerWeek: Double = 5
 
-    private let homeId: String
+    private(set) var homeId: String
     private let api: APIClient
 
     init(homeId: String, api: APIClient = .shared) {
@@ -42,14 +42,25 @@ final class HomeOfferSettingsViewModel {
     }
 
     func load() async {
+        let asked = homeId
         state = .loading
+        message = nil
         do {
-            let answer: HomeMailPreferencesResponse = try await api.request(MailOffersEndpoints.homePreferences(homeId: homeId))
+            let answer: HomeMailPreferencesResponse = try await api.request(MailOffersEndpoints.homePreferences(homeId: asked))
+            guard asked == homeId else { return }
             apply(answer)
             state = .loaded
         } catch {
+            guard asked == homeId else { return }
             state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load these settings.")
         }
+    }
+
+    /// Another of the person's Homes. Not while a change is being saved: it was made for the one on screen.
+    func show(_ other: String) async {
+        guard other != homeId, !isSaving else { return }
+        homeId = other
+        await load()
     }
 
     private func apply(_ answer: HomeMailPreferencesResponse) {
@@ -105,15 +116,19 @@ final class HomeOfferSettingsViewModel {
 struct HomeOfferSettingsSheet: View {
     @State private var viewModel: HomeOfferSettingsViewModel
     @Environment(\.dismiss) private var dismiss
+    /// The person's Homes to switch between; none to choose from with fewer than two.
+    private let homes: [LocalOfferHome.Choice]
 
-    init(homeId: String) {
+    init(homeId: String, homes: [LocalOfferHome.Choice] = []) {
         _viewModel = State(initialValue: HomeOfferSettingsViewModel(homeId: homeId))
+        self.homes = homes
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
+                    if homes.count > 1 { homePicker }
                     switch viewModel.state {
                     case .loading:
                         Shimmer(height: 64, cornerRadius: Radii.lg)
@@ -140,6 +155,18 @@ struct HomeOfferSettingsSheet: View {
         .presentationDetents([.medium, .large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeOfferSettings")
+    }
+
+    private var homePicker: some View {
+        ChipPicker(
+            options: homes.map { ChipPicker.Option(id: $0.id, label: $0.name) },
+            selection: Binding(
+                get: { viewModel.homeId },
+                set: { chosen in if let chosen { Task { await viewModel.show(chosen) } } }
+            ),
+            style: .tinted,
+            identifier: "homeOfferSettings.home"
+        )
     }
 
     @ViewBuilder private var loaded: some View {

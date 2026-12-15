@@ -179,6 +179,9 @@ struct BusinessMapView: View {
     /// "214 businesses here · 9 on Pantopus".
     private var sheetLine: String {
         if let searched = list.searched {
+            // Nothing is counted until the search has answered.
+            if list.isEmpty, list.loading { return "Looking for \u{201C}\(searched)\u{201D}\u{2026}" }
+            if list.isEmpty, list.failed { return "Couldn\u{2019}t look for \u{201C}\(searched)\u{201D}" }
             let found = list.results.count + (list.listingsTotal ?? list.listings.count)
             return "\(BusinessMapWords.count(found)) for \u{201C}\(searched)\u{201D}"
         }
@@ -306,7 +309,9 @@ struct BusinessMapView: View {
 
     /// The map rested on another area: the list follows it (not zoomed out, where there is no list to read).
     private func followMap() {
-        guard let box = map.restedBox, map.mode == .pins || map.mode == .pantopusOnly else { return }
+        guard let box = map.restedBox else { return }
+        list.mapRested(on: box)
+        guard map.mode == .pins || map.mode == .pantopusOnly else { return }
         list.follow(box, filters: map.filters)
     }
 

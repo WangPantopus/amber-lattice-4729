@@ -52,6 +52,8 @@ final class LocalOfferDetailViewModel {
     private(set) var readOutcome: ReadOutcome = .reading
 
     private(set) var qr: OfferQRResponse?
+    /// The QR on screen can still be scanned. False once it ran out before a new one came: it is never shown as live then.
+    private(set) var qrIsLive = false
     private(set) var isLoadingQR = false
     var showsQR = false
     private(set) var isClipping = false
@@ -86,6 +88,10 @@ final class LocalOfferDetailViewModel {
     private var isForeground = false
     private var ticker: Task<Void, Never>?
     private var qrLoop: Task<Void, Never>?
+    /// When the QR came, on a clock that runs while the phone sleeps.
+    private var qrCameAt: ContinuousClock.Instant?
+    /// Stops calling the code live when it runs out.
+    private var qrEnd: Task<Void, Never>?
 
     init(deliveryId: String, homeId: String?, api: APIClient = .shared) {
         self.deliveryId = deliveryId
@@ -162,7 +168,10 @@ final class LocalOfferDetailViewModel {
 
     /// The screen is on top and the app is active (or not): only then does reading time count.
     func setForeground(_ foreground: Bool) {
+        let cameBack = foreground && !isForeground
         isForeground = foreground
+        // Back after a while (the phone slept, another app was used): the code on screen may have run out meanwhile.
+        if cameBack, showsQR { startQRLoop() }
     }
 
     private func startTicker() {
@@ -369,8 +378,7 @@ extension LocalOfferDetailViewModel {
         isLoadingQR = true
         defer { isLoadingQR = false }
         do {
-            let answer: OfferQRResponse = try await api.request(MailOffersEndpoints.qr(deliveryId: deliveryId))
-            qr = answer
+            try await fetchQR()
             // Asking for the QR clips the coupon when nobody had.
             if offer?.redemption == nil { await reread() }
             return true
@@ -381,23 +389,58 @@ extension LocalOfferDetailViewModel {
         }
     }
 
+    private func fetchQR() async throws {
+        let answer: OfferQRResponse = try await api.request(MailOffersEndpoints.qr(deliveryId: deliveryId))
+        qr = answer
+        qrCameAt = .now
+        // The server's code outlasts the time to ask for the next one by a minute. This phone's own clock may be wrong,
+        // so what it says is left is kept between the two.
+        let renewAfter = Double(answer.refreshAfterSeconds)
+        let left = MailOffersFormat.date(answer.expiresAt)?.timeIntervalSinceNow ?? renewAfter
+        let goodFor = min(max(left, renewAfter), renewAfter + 60)
+        qrIsLive = true
+        // On its own: the loop that asks for the next code may be waiting on a weak signal when this one runs out.
+        qrEnd?.cancel()
+        qrEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(goodFor))
+            guard !Task.isCancelled else { return }
+            self?.qrIsLive = false
+        }
+    }
+
+    /// Asks for the next code once this one is due, and again each time round until it comes. One that runs out
+    /// meanwhile stops being shown as live (`qrEnd`); the typed code under it doesn't run out.
+    private func renewQRIfDue() async {
+        guard let qr, let qrCameAt else { return }
+        let age = Double(qrCameAt.duration(to: .now).components.seconds)
+        guard age >= Double(qr.refreshAfterSeconds) else { return }
+        do {
+            try await fetchQR()
+        } catch {
+            // Used, held by a checkout, ended or taken back since: its sentence, and no code. Any other failure is asked
+            // again.
+            switch error as? APIError {
+            case .notFound, .clientError(status: 409, message: _), .clientError(status: 410, message: _): break
+            default: return
+            }
+            toast = ToastMessage(text: Self.sentence(for: error, fallback: "This coupon can't be shown right now."), kind: .neutral)
+            showsQR = false
+            await reread()
+        }
+    }
+
     /// While the QR shows: a fresh one before it runs out, and the offer re-read so the screen flips to
     /// "Redeemed" when staff scan it.
     private func startQRLoop() {
         stopQRLoop()
         qrLoop = Task { [weak self] in
-            var sinceRefresh: Double = 0
             while !Task.isCancelled {
+                if self?.isForeground == true { await self?.renewQRIfDue() }
                 try? await Task.sleep(for: .seconds(3))
                 guard let self, !Task.isCancelled, showsQR else { return }
                 guard isForeground else { continue }
-                sinceRefresh += 3
                 await reread()
                 if offer?.isRedeemed == true { return }
-                if sinceRefresh >= Double(qr?.refreshAfterSeconds ?? 240) {
-                    sinceRefresh = 0
-                    _ = await loadQR()
-                }
             }
         }
     }
