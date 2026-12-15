@@ -13,7 +13,6 @@ import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
-import app.pantopus.android.data.businesses.mayPassLater
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.serverCode
@@ -51,7 +50,7 @@ class MailOffersEntryViewModel
         val on: StateFlow<Boolean> = _on.asStateFlow()
 
         fun refresh() {
-            viewModelScope.launch { _on.value = offers.campaignsOn() }
+            viewModelScope.launch { offers.campaignsOn()?.let { _on.value = it } }
         }
     }
 
@@ -302,8 +301,8 @@ class ScanCouponViewModel
         /** What was scanned or typed, kept to send again with Redeem. */
         private var scanned: CouponScanRequest? = null
 
-        /** The last Redeem got no answer: it may have gone through all the same. */
-        private var redeemUnheard = false
+        /** When each Redeem of this coupon that got no answer was being tried: one may have gone through all the same. */
+        private val unheard = mutableListOf<ClosedRange<Instant>>()
 
         private var lastScan: String? = null
         private var lastScanAt = 0L
@@ -346,7 +345,7 @@ class ScanCouponViewModel
                 when (val result = offers.verifyCoupon(businessId, request)) {
                     is NetworkResult.Success -> {
                         scanned = request
-                        redeemUnheard = false
+                        unheard.clear()
                         _state.value = shown(result.data)
                     }
                     is NetworkResult.Failure ->
@@ -435,18 +434,35 @@ class ScanCouponViewModel
                 return
             }
             _state.value = confirm.copy(redeeming = true, error = null)
+            val sentAt = Instant.now()
             viewModelScope.launch {
                 when (val result = offers.redeemCoupon(businessId, request.copy(receiptSubtotalCents = cents))) {
                     is NetworkResult.Success -> _state.value = ScanCouponUiState.Redeemed(result.data)
                     is NetworkResult.Failure -> {
-                        // "Already redeemed" after a try nobody answered: it was that try.
-                        val wasOurs = redeemUnheard && result.error.serverCode == ALREADY_REDEEMED
-                        redeemUnheard = result.error.mayPassLater
+                        // "Already redeemed" at the time of a try nobody answered: it was that try. At any other time the
+                        // coupon was used somewhere else, and this sale gets no discount.
+                        val usedAt = instantOf(redeemedAt(result.error))
+                        val wasOurs = result.error.serverCode == ALREADY_REDEEMED && usedAt != null && unheard.any { usedAt in it }
+                        if (result.error.mayHaveGoneThrough) {
+                            unheard += sentAt.minusSeconds(CLOCKS_APART_S)..Instant.now().plusSeconds(CLOCKS_APART_S)
+                        }
                         _state.value = if (wasOurs) redeemedEarlier(confirm) else afterRefusal(confirm, result.error)
                     }
                 }
             }
         }
+
+        /** The server got it and may have used the coupon up; one it turned away, or that was never signed in, did nothing. */
+        private val NetworkError.mayHaveGoneThrough: Boolean
+            get() =
+                when (this) {
+                    is NetworkError.Transport, is NetworkError.Decoding, is NetworkError.Server, NetworkError.RetriesExhausted -> true
+                    else -> false
+                }
+
+        /** When an [ALREADY_REDEEMED] refusal says the coupon was used. */
+        private fun redeemedAt(error: NetworkError): String? =
+            (error as? NetworkError.ClientError)?.body?.let { runCatching { JSONObject(it).optString("redeemed_at") }.getOrNull() }
 
         private fun redeemedEarlier(confirm: ScanCouponUiState.Confirm) =
             ScanCouponUiState.Redeemed(CouponRedeemedDto(redeemed = true, headline = "Redeemed", offer = confirm.coupon.offer))
@@ -456,22 +472,13 @@ class ScanCouponViewModel
             error: NetworkError,
         ): ScanCouponUiState =
             when (error.serverCode) {
-                ALREADY_REDEEMED -> {
-                    val at =
-                        (error as? NetworkError.ClientError)?.body?.let {
-                            runCatching {
-                                JSONObject(
-                                    it,
-                                ).optString("redeemed_at")
-                            }.getOrNull()
-                        }
+                ALREADY_REDEEMED ->
                     ScanCouponUiState.Refused(
                         "Already redeemed",
-                        usedWhen(at)?.let { "This coupon was used $it. It can't be used again." }
+                        usedWhen(redeemedAt(error))?.let { "This coupon was used $it. It can't be used again." }
                             ?: "This coupon was just used. It can't be used again.",
                         amber = true,
                     )
-                }
                 "COUPON_EXPIRED", "QR_EXPIRED" ->
                     if (error.serverCode == "QR_EXPIRED") {
                         ScanCouponUiState.Entry(error = "That code timed out. Ask the customer to show it again.")
@@ -497,6 +504,9 @@ class ScanCouponViewModel
 
         private companion object {
             const val ALREADY_REDEEMED = "ALREADY_REDEEMED"
+
+            /** How far apart this phone's clock and the server's may be. */
+            const val CLOCKS_APART_S = 60L
             const val CODE_MIN = 6
             const val CODE_MAX = 24
             const val SUBTOTAL_MAX = 9
@@ -510,15 +520,15 @@ internal fun mailOffersMessage(
     fallback: String,
 ): String = if (error is NetworkError.NotFound) "Mail & Offers isn't available for this business yet." else error.moneyMessage(fallback)
 
+private fun instantOf(iso: String?): Instant? =
+    iso?.let { runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+
 /** "just now", "12 min ago", "3 hr ago", or "on Dec 13" for an older use. */
 internal fun usedWhen(
     iso: String?,
     now: Instant = Instant.now(),
 ): String? {
-    val at =
-        iso?.let {
-            runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull()
-        } ?: return null
+    val at = instantOf(iso) ?: return null
     val minutes = Duration.between(at, now).toMinutes()
     return when {
         minutes < 1 -> "just now"

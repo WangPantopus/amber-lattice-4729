@@ -156,7 +156,6 @@ object ConfirmUtils {
         val net = coupon.netCents
         val deposit = eventType.depositCents ?: 0
         val staysDeposit = deposit >= MIN_CARD_CENTS && net - deposit >= MIN_CARD_CENTS
-        val list = eventType.priceText?.takeIf { it.isNotBlank() } ?: formatCents(eventType.priceCents ?: 0, eventType.currency)
         val netText = coupon.netText.ifBlank { formatCents(net, eventType.currency) }
         return eventType.copy(
             priceCents = net,
@@ -164,8 +163,8 @@ object ConfirmUtils {
             payNowCents = if (staysDeposit) deposit else net,
             payNowText = if (staysDeposit) formatCents(deposit, eventType.currency) else netText,
             balanceText = if (staysDeposit) formatCents(net - deposit, eventType.currency) else null,
-            // What cancelling gives back names the price: it reads the price less the coupon, as the booking will.
-            refundText = eventType.refundText?.replace(list, netText),
+            // What cancelling gives back is said at the price less the coupon, by the server.
+            refundText = coupon.refundText ?: eventType.refundText,
         )
     }
 

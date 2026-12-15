@@ -20,11 +20,8 @@ import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -176,13 +173,6 @@ data class ComposerDone(
     val campaignId: String?,
 )
 
-sealed interface ComposerEvent {
-    /** Present Stripe's payment sheet for the prepaid budget. */
-    data class PresentCheckout(
-        val sheet: CampaignFundingSheetDto,
-    ) : ComposerEvent
-}
-
 /**
  * Wave E: "Send local mail", the composer behind Mail & Offers (spec §2, surface 1). Four steps for a paid mailer
  * (format, offer, audience, budget and checkout) and three for a free customer note. The reach and every cost come
@@ -201,8 +191,17 @@ class MailCampaignComposerViewModel
         private val _state = MutableStateFlow(ComposerUiState())
         val state: StateFlow<ComposerUiState> = _state.asStateFlow()
 
-        private val _events = MutableSharedFlow<ComposerEvent>(extraBufferCapacity = 2)
-        val events: SharedFlow<ComposerEvent> = _events.asSharedFlow()
+        private val _checkout = MutableStateFlow<CampaignFundingSheetDto?>(null)
+
+        /**
+         * Asks the sheet for Stripe's payment sheet, for the prepaid budget. It stays until one was opened
+         * ([checkoutShown]), so one asked for while the phone is being turned isn't lost.
+         */
+        val checkout: StateFlow<CampaignFundingSheetDto?> = _checkout.asStateFlow()
+
+        fun checkoutShown() {
+            _checkout.value = null
+        }
 
         private val _showing = MutableStateFlow(false)
 
@@ -214,6 +213,9 @@ class MailCampaignComposerViewModel
         }
 
         private var reachJob: Job? = null
+
+        /** Saving, then funding or sending, the mailer on the sheet. */
+        private var finishing: Job? = null
 
         /** One id per checkout, so asking again returns the same payment sheet. */
         private var fundRequestId: String = newRequestId()
@@ -229,9 +231,16 @@ class MailCampaignComposerViewModel
         }
 
         fun startOver() {
-            reachJob?.cancel()
-            fundRequestId = newRequestId()
+            leaveMailer()
             _state.value = ComposerUiState(orderTargets = _state.value.orderTargets)
+        }
+
+        /** Another mailer takes this one's place on the sheet: an answer still on its way is not for the new one. */
+        private fun leaveMailer() {
+            reachJob?.cancel()
+            finishing?.cancel()
+            _checkout.value = null
+            fundRequestId = newRequestId()
         }
 
         /**
@@ -240,8 +249,7 @@ class MailCampaignComposerViewModel
          */
         fun openOn(campaignId: String) {
             _showing.value = true
-            reachJob?.cancel()
-            fundRequestId = newRequestId()
+            leaveMailer()
             _state.value = ComposerUiState(working = true, orderTargets = _state.value.orderTargets)
             loadOrderTargets()
             viewModelScope.launch {
@@ -425,11 +433,11 @@ class MailCampaignComposerViewModel
         private fun finish() {
             if (_state.value.working) return
             _state.update { it.copy(working = true, error = null) }
-            viewModelScope.launch {
-                val saved = saveDraft()
-                if (saved == null) return@launch
-                if (_state.value.form.isNote) sendNote(saved) else fund(saved)
-            }
+            finishing =
+                viewModelScope.launch {
+                    val saved = saveDraft() ?: return@launch
+                    if (_state.value.form.isNote) sendNote(saved) else fund(saved)
+                }
         }
 
         private suspend fun saveDraft(): MailCampaignDto? {
@@ -508,7 +516,7 @@ class MailCampaignComposerViewModel
                     } else {
                         // From here the server keeps the mailer as it was saved: closing the sheet leaves it to be paid, not changed.
                         _state.update { it.copy(locked = true) }
-                        _events.emit(ComposerEvent.PresentCheckout(result.data))
+                        _checkout.value = result.data
                     }
                 is NetworkResult.Failure -> fail(result.error.moneyMessage("Couldn't start the checkout. Please try again."))
             }

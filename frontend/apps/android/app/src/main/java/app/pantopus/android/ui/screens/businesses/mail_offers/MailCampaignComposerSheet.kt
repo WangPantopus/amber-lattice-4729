@@ -99,21 +99,20 @@ fun MailCampaignComposerSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
-    LaunchedEffect(Unit) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is ComposerEvent.PresentCheckout ->
-                    paymentSheet.presentWithPaymentIntent(
-                        paymentIntentClientSecret = event.sheet.clientSecret.orEmpty(),
-                        configuration =
-                            StripePaymentSheets.paymentConfiguration(
-                                context = context,
-                                customerId = event.sheet.customerId,
-                                ephemeralKey = event.sheet.ephemeralKey,
-                                publishableKey = event.sheet.publishableKey,
-                            ),
-                    )
-            }
+    val checkout by viewModel.checkout.collectAsStateWithLifecycle()
+    LaunchedEffect(checkout) {
+        checkout?.let { sheet ->
+            viewModel.checkoutShown()
+            paymentSheet.presentWithPaymentIntent(
+                paymentIntentClientSecret = sheet.clientSecret.orEmpty(),
+                configuration =
+                    StripePaymentSheets.paymentConfiguration(
+                        context = context,
+                        customerId = sheet.customerId,
+                        ephemeralKey = sheet.ephemeralKey,
+                        publishableKey = sheet.publishableKey,
+                    ),
+            )
         }
     }
     ModalBottomSheet(

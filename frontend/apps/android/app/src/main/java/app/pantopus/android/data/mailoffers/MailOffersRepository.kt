@@ -69,8 +69,8 @@ class MailOffersRepository
             _shelfChanged.tryEmit(Unit)
         }
 
-        /** `business_mail_campaigns` for the signed-in person; anything but a clear true is off. */
-        suspend fun campaignsOn(): Boolean = (safeApiCall { api.flag(CAMPAIGNS_FLAG) } as? NetworkResult.Success)?.data?.enabled == true
+        /** `business_mail_campaigns` for the signed-in person; null when it couldn't be read, which isn't off. */
+        suspend fun campaignsOn(): Boolean? = (safeApiCall { api.flag(CAMPAIGNS_FLAG) } as? NetworkResult.Success)?.data?.enabled
 
         // ---- the resident ----
 
@@ -117,11 +117,12 @@ class MailOffersRepository
 
         suspend fun release(deliveryId: String): NetworkResult<OfferReleaseDto> = safeApiCall { api.release(deliveryId) }
 
-        /** What the home's clipped coupon takes off a sale of [subtotalCents]; nothing is held by asking. */
+        /** What the home's clipped coupon takes off a booking of [eventTypeId] at [subtotalCents]; nothing is held by asking. */
         suspend fun preview(
             deliveryId: String,
             subtotalCents: Int,
-        ): NetworkResult<OfferPreviewDto> = safeApiCall { api.preview(deliveryId, OfferPreviewRequest(subtotalCents)) }
+            eventTypeId: String?,
+        ): NetworkResult<OfferPreviewDto> = safeApiCall { api.preview(deliveryId, OfferPreviewRequest(subtotalCents, eventTypeId)) }
 
         suspend fun dismiss(
             deliveryId: String,
@@ -208,7 +209,7 @@ class MailOffersRepository
             eventTypeSlug: String,
             deliveryId: String,
         ) {
-            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, deliveryId, System.currentTimeMillis())
+            bookingCoupon = BookingCoupon(pageSlug, eventTypeSlug, deliveryId)
         }
 
         /** The offer whose coupon was just brought here for a booking of that service ([preview] prices it); else null. */
@@ -218,7 +219,6 @@ class MailOffersRepository
         ): String? =
             bookingCoupon
                 ?.takeIf { it.pageSlug == pageSlug && it.eventTypeSlug == eventTypeSlug }
-                ?.takeIf { System.currentTimeMillis() - it.at < BOOKING_COUPON_MS }
                 ?.deliveryId
 
         /** The coupon was used, can't be used, or its booking flow closed: no later booking takes it along. */
@@ -230,7 +230,6 @@ class MailOffersRepository
             val pageSlug: String,
             val eventTypeSlug: String,
             val deliveryId: String,
-            val at: Long,
         )
 
         suspend fun sendNote(
@@ -273,6 +272,5 @@ class MailOffersRepository
 
         private companion object {
             const val CAMPAIGNS_FLAG = "business_mail_campaigns"
-            const val BOOKING_COUPON_MS = 30 * 60 * 1000L
         }
     }

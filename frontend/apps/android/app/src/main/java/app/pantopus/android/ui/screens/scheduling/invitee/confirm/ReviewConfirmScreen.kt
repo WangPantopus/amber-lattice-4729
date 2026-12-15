@@ -119,7 +119,7 @@ fun CouponNote(
         tone = BannerTone.Warning,
         icon = PantopusIcon.Ticket,
         title = note,
-        actionLabel = "Try again".takeIf { state.couponRetry && state.step == ConfirmStep.Review },
+        actionLabel = "Try again".takeIf { state.couponRetry && !state.submitting && state.step == ConfirmStep.Review },
         onAction = onRetry,
     )
 }

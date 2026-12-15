@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
+import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -119,8 +120,9 @@ class InviteeConfirmViewModel
          * Pay are shown less it. Nothing is held by asking, and only a coupon priced here is sent with the booking.
          */
         fun priceCoupon() {
+            // Never while the booking is being made: its price is the one Pay was tapped on.
+            val a = args?.takeUnless { _state.value.submitting } ?: return
             couponJob?.cancel()
-            val a = args ?: return
             val repo = offers ?: return
             val deliveryId = repo.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
             if (deliveryId == null || !signedIn || a.oneOffToken != null) return
@@ -129,7 +131,7 @@ class InviteeConfirmViewModel
             if (unusable != null) return
             couponJob =
                 viewModelScope.launch {
-                    when (val answer = repo.previewFreed(deliveryId, a.eventType.priceCents ?: 0)) {
+                    when (val answer = repo.previewFreed(deliveryId, a.eventType)) {
                         is NetworkResult.Success -> _state.update { it.copy(couponChecking = false, coupon = answer.data) }
                         is NetworkResult.Failure -> {
                             val again = answer.error.mayPassLater || answer.error.serverCode == COUPON_IN_USE
@@ -142,12 +144,13 @@ class InviteeConfirmViewModel
         /** The coupon's price; one still held by this person's own checkout for another time, left unpaid, is let go first. */
         private suspend fun MailOffersRepository.previewFreed(
             deliveryId: String,
-            cents: Int,
+            service: PublicEventTypeView,
         ): NetworkResult<OfferPreviewDto> {
-            val first = preview(deliveryId, cents)
+            val cents = service.priceCents ?: 0
+            val first = preview(deliveryId, cents, service.id)
             val held = (first as? NetworkResult.Failure)?.error?.serverCode == COUPON_IN_USE
             val freed = held && (release(deliveryId) as? NetworkResult.Success)?.data?.released == true
-            return if (freed) preview(deliveryId, cents) else first
+            return if (freed) preview(deliveryId, cents, service.id) else first
         }
 
         /** The server takes a coupon only on a service paid for when it is booked and confirmed at once. */
@@ -358,7 +361,7 @@ class InviteeConfirmViewModel
                     )
                 }
                 // Never a card sheet for more than the button said: the price is shown first, and Pay asks again.
-                if (couponMissingFrom(data)) couponNotTaken(NOT_ON_BOOKING, again = false) else presentCheckout()
+                if (couponMissingFrom(data)) couponNotTaken(NOT_ON_BOOKING, again = true) else presentCheckout()
                 return
             }
             _state.update {
@@ -426,8 +429,13 @@ class InviteeConfirmViewModel
                             submitting = false,
                         )
                     }
-                is SchedulingError.Unavailable ->
-                    _state.update { it.copy(errorMessage = "This booking page is unavailable.", submitting = false) }
+                is SchedulingError.Unavailable -> {
+                    val hadCoupon = _state.value.coupon != null
+                    val gone = "This booking page is unavailable.".takeUnless { hadCoupon }
+                    _state.update { it.copy(errorMessage = gone, submitting = false) }
+                    // The coupon may be what is gone: the booking is asked for without it next, and says if the page is.
+                    if (hadCoupon) couponNotTaken("we can't find it any more.", again = false)
+                }
                 is SchedulingError.Generic -> refused(decoded)
                 else -> {
                     val why = (error as? NetworkError.Forbidden)?.reason
@@ -443,6 +451,8 @@ class InviteeConfirmViewModel
                     _state.update { it.copy(step = ConfirmStep.Details, shownErrors = mapOf("address" to error.message)) }
                 // The coupon was used, ended or doesn't fit this sale: it isn't sent again, and the price reads in full.
                 _state.value.coupon != null && error.code in COUPON_OVER -> couponNotTaken(error.message, again = false)
+                // Someone at home is paying with it: the full price can be paid now, or the coupon asked for again.
+                _state.value.coupon != null && error.code == COUPON_IN_USE -> couponNotTaken(error.message, again = true)
                 else -> _state.update { it.copy(errorMessage = error.message) }
             }
         }
@@ -577,7 +587,6 @@ class InviteeConfirmViewModel
                 setOf(
                     "ALREADY_REDEEMED",
                     "COUPON_EXPIRED",
-                    "COUPON_NOT_FOUND",
                     "COUPON_OTHER_BUSINESS",
                     "COUPON_IN_STORE_ONLY",
                     "COUPON_MIN_PURCHASE",
