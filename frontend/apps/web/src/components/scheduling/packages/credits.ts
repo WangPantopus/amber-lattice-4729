@@ -37,11 +37,17 @@ export function creditCountLabel(progress: CreditProgress): string {
   return `${progress.left} of ${progress.total} left`;
 }
 
-/** The customer's packages a session of which can pay for this service of this booking page, as the server says. */
+/**
+ * The customer's packages a session of which can pay for this service: those sold for it, and those good for any of the
+ * business's (which are known by its booking page). The server lists only what was paid for, and checks again.
+ */
 export function creditsFor(credits: MyPackageCredit[], pageSlug: string, eventTypeId: string): MyPackageCredit[] {
-  return sortCredits(credits).filter((credit) => credit.usable === true
-    && credit.page_slug?.toLowerCase() === pageSlug.toLowerCase()
-    && (!credit.BookingPackage?.event_type_id || credit.BookingPackage.event_type_id === eventTypeId));
+  return sortCredits(credits).filter((credit) => {
+    if (credit.usable === false || creditProgress(credit).left <= 0) return false;
+    if (credit.expires_at && Date.parse(credit.expires_at) <= Date.now()) return false;
+    const only = credit.BookingPackage?.event_type_id;
+    return only ? only === eventTypeId : credit.page_slug?.toLowerCase() === pageSlug.toLowerCase();
+  });
 }
 
 /** Sort active credits ahead of spent ones; newest purchase first within each. */
