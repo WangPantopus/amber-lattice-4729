@@ -106,7 +106,8 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
     amount: offer?.discount_type === 'fixed' && offer.discount_value ? dollars(offer.discount_value) : base.amount,
     itemLabel: offer?.item_label || '',
     minPurchase: offer?.min_purchase_cents ? dollars(offer.min_purchase_cents) : '',
-    mode: offer?.redemption_mode ?? base.mode,
+    // One saved before free items and two for ones were in store only opens as the server keeps it now.
+    mode: offer && IN_STORE_TYPES.has(offer.discount_type) ? 'instore' : offer?.redemption_mode ?? base.mode,
     codePrefix: offer ? offer.code_prefix || '' : base.codePrefix,
     headline: c.creative.headline || '',
     subline: c.creative.subline || '',
@@ -525,7 +526,10 @@ export default function CampaignComposer({ businessId, business, verified, locat
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Discount">
                       {([['percentage', '% off'], ['fixed', '$ off'], ['free_item', 'Free item'], ['bogo', 'Two for one']] as const).map(([key, text]) => (
                         <button key={key} type="button" role="radio" aria-checked={form.discountType === key}
-                          onClick={() => setForm((f) => ({ ...f, discountType: key, mode: IN_STORE_TYPES.has(key) ? 'instore' : IN_STORE_TYPES.has(f.discountType) ? 'both' : f.mode }))}
+                          onClick={() => {
+                            setForm((f) => ({ ...f, discountType: key, mode: IN_STORE_TYPES.has(key) ? 'instore' : IN_STORE_TYPES.has(f.discountType) ? 'both' : f.mode }));
+                            setError('');
+                          }}
                           className={`min-h-[40px] rounded-lg border px-2 text-sm font-semibold ${form.discountType === key ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
                           {text}
                         </button>

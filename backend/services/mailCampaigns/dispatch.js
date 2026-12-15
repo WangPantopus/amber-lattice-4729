@@ -257,7 +257,7 @@ async function deliverChunk(job, { deps = queueDeps(), now = new Date() } = {}) 
   if (!job.afterHomeId && await timed(timings, 'floor_ms', () => require('./reach').belowFloor(target, deps.sql))) {
     logger.warn('mailCampaigns.dispatch.below_floor', { campaignId });
     // eslint-disable-next-line global-require
-    await require('../campaignMoney/settlement').end(campaign);
+    await require('../campaignMoney/settlement').end(campaign, { tooSmall: true });
     return { done: true, page: 0, inserted: 0, suppressed: {}, below_floor: true, timings };
   }
   const where = audienceWhere(target, p);

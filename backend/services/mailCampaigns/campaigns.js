@@ -285,11 +285,17 @@ function offerRow(business, offer, creative, endsAt) {
 
 // ---- what the business reads ----
 
-/** How many it was delivered to, as the business may see it: 0 until it is delivered, withheld under the floor. */
+/** Whether it is out: it is got ready up to half a day before the morning it arrives. */
+const hasArrived = (row) => Boolean(row.dispatch_completed_at) && Date.parse(row.starts_at) <= Date.now();
+
+/**
+ * How many it was delivered to, as the business may see it: 0 until it arrives, withheld under the floor. A customer
+ * note says how many it was sent to, before their own opt-outs: beside its reach, the exact number would count those.
+ */
 function deliveredShown(row) {
-  const count = Number(row.delivered_count) || 0;
-  if (count >= K_ANON_MIN || (count === 0 && !row.dispatch_completed_at)) return { delivered_count: count };
-  return { delivered_count_hidden: true };
+  if (!hasArrived(row)) return { delivered_count: 0 };
+  const count = Number(row.audience_mode === 'own_customers' ? row.creative_payload?.sent_to : row.delivered_count) || 0;
+  return count >= K_ANON_MIN ? { delivered_count: count } : { delivered_count_hidden: true };
 }
 
 function view(row) {
@@ -334,7 +340,7 @@ function view(row) {
     offer_id: row.offer_id || null,
     // Left out while it is small, as on the results page (older apps read a missing one as 0, and can't read null).
     ...deliveredShown(row),
-    dispatch_completed_at: row.dispatch_completed_at || null,
+    dispatch_completed_at: hasArrived(row) ? row.dispatch_completed_at : null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };

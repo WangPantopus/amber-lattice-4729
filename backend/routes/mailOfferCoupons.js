@@ -12,7 +12,7 @@
  *   POST /:deliveryId/clip             { save_to_vault? }: one coupon per home; optionally filed in the Vault
  *   GET  /:deliveryId/qr               the 5-minute QR and the typed fallback code
  *   POST /:deliveryId/release          the checkout holding the coupon is called off; the coupon is usable again
- *   POST /:deliveryId/preview          { subtotal_cents, tax_cents? }: what the coupon takes off a sale; nothing held
+ *   POST /:deliveryId/preview          { subtotal_cents, tax_cents?, event_type_id? }: what the coupon takes off a sale; nothing held
  *
  * A coupon is used online by passing its `redemption.id` as `offer_redemption_id` to a business payment's quote and
  * pay routes (routes/businessMoney.js, routes/payLinks.js), or to a business's booking (routes/schedulingPublic.js).
@@ -134,10 +134,13 @@ router.post('/:deliveryId/release', gate, async (req, res) => {
 router.post('/:deliveryId/preview', gate, validate(Joi.object({
   subtotal_cents: Joi.number().integer().min(1).max(99_999_999).required(),
   tax_cents: Joi.number().integer().min(0).max(99_999_999).default(0),
+  // The service being booked with it: the answer then has its refund sentence at the price less the coupon.
+  event_type_id: Joi.string().uuid().allow(null),
 })), async (req, res) => {
   try {
     res.json(await redemptions.previewForResident({
       deliveryId: req.params.deliveryId, user: req.offerUser, subtotalCents: req.body.subtotal_cents, taxCents: req.body.tax_cents || 0,
+      eventTypeId: req.body.event_type_id || null,
     }));
   } catch (err) {
     sendError(res, err, 'Failed to price this coupon', 'Offer preview error');

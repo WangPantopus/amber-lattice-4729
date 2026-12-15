@@ -41,6 +41,13 @@ const WORDS_MS = 1500;
 const COMMON_WORDS = new Set(['llc', 'inc', 'ltd', 'corp', 'corporation', 'company', 'the', 'and', 'for', 'service',
   'services', 'group', 'center', 'store', 'shop', 'association', 'foundation', 'enterprises', 'holdings', 'trucking',
   'transport', 'construction', 'restaurant', 'church', 'health', 'care', 'medical', 'auto', 'home']);
+// The longer words a common one is short for, matched whole beside it: "Acme Corp" is Acme Corporation.
+const LONGER_FORMS = {
+  inc: ['incorporated'], ltd: ['limited'], corp: ['corporation'], service: ['services'], group: ['groups'], center: ['centers'],
+  store: ['stores'], shop: ['shops', 'shopping'], association: ['associates', 'associations'], foundation: ['foundations'],
+  transport: ['transportation', 'transporting'], restaurant: ['restaurants'], church: ['churches'], health: ['healthcare', 'healthy'],
+  auto: ['autos', 'automotive'], home: ['homes'],
+};
 
 // Active read-only catalog handle(s): primary (`catalog.sqlite`) plus optional sibling `registries.sqlite`.
 let live = null; // { primary: Handle, registries: Handle | null }
@@ -529,7 +536,11 @@ function rank(entries, query, words, from, want) {
 const quoted = (words) => words.map((w) => `"${w.replace(/"/g, '')}"`);
 
 function ftsQuery(words, { state = null, city = null } = {}) {
-  const name = quoted(words).map((w, i) => (COMMON_WORDS.has(words[i]) ? w : `${w}*`)).join(' AND ');
+  const name = quoted(words).map((w, i) => {
+    if (!COMMON_WORDS.has(words[i])) return `${w}*`;
+    const longer = Object.hasOwn(LONGER_FORMS, words[i]) ? LONGER_FORMS[words[i]] : [];
+    return longer.length ? `(${[w, ...quoted(longer)].join(' OR ')})` : w;
+  }).join(' AND ');
   if (!state) return name;
   const place = city ? quoted(fold(city).split(' ').filter(Boolean)) : [`"${stateWord(state)}"`];
   return `{name brand category} : (${name}) AND city : (${place.join(' AND ')})`;

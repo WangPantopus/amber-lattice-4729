@@ -43,7 +43,8 @@ async function sendNote(business, campaignId, now = new Date()) {
   }
 
   // A draft whose morning has passed goes out on the next one, and stays valid for as long as it was going to.
-  const fields = { status: 'scheduled', updated_at: now.toISOString() };
+  // `sent_to`: what the business may be told of who got it (campaigns.js), counted before their own opt-outs.
+  const fields = { status: 'scheduled', updated_at: now.toISOString(), creative_payload: { ...saved.creative_payload, sent_to: recipients.length } };
   if (new Date(saved.starts_at) <= now) {
     const zone = validTimezone(saved.creative_payload?.time_zone) || FALLBACK_TIME_ZONE;
     const startsAt = nextRound(zone, now);
@@ -52,10 +53,15 @@ async function sendNote(business, campaignId, now = new Date()) {
     fields.ends_at = new Date(startsAt.getTime() + Math.max(length, 24 * 60 * 60 * 1000)).toISOString();
   }
   const { data: locked, error } = await supabaseAdmin.from('AdCampaign').update(fields)
-    .eq('id', campaignId).eq('business_user_id', business.id).eq('status', 'draft')
+    .eq('id', campaignId).eq('business_user_id', business.id).eq('status', 'draft').eq('updated_at', saved.updated_at)
     .select(campaigns.CAMPAIGN_COLUMNS).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!locked) throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note was already sent.');
+  if (!locked) {
+    // Only the words and photo that were checked go out.
+    const current = await campaigns.loadCampaign(business.id, campaignId);
+    if (current.status === 'draft') throw new CampaignError(409, 'CAMPAIGN_CHANGED', 'This note was changed while it was being sent. Look it over and send it again.');
+    throw new CampaignError(409, 'CAMPAIGN_LOCKED', 'This note was already sent.');
+  }
 
   // Two notes sent at the same moment could both have passed the check above: the later one goes back to a draft.
   if (await reach.noteSendsInWindow(business.id, now) > C.NOTE_SENDS_PER_WINDOW) {

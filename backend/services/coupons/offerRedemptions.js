@@ -55,7 +55,13 @@ async function redemptionForDelivery({ delivery, campaign }, userId) {
   query = delivery.home_id ? query.eq('home_id', delivery.home_id) : query.is('home_id', null).eq('user_id', userId);
   const { data, error } = await query.order('created_at').limit(1);
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't check this coupon. Please try again.");
-  return data?.[0] || null;
+  const row = data?.[0] || null;
+  if (row?.status === 'redeemed' && row.payment_id) {
+    // Who paid with it, who may not be who clipped it. Unread, nobody is shown what the order came to.
+    const { data: payment } = await supabaseAdmin.from('Payment').select('payer_id').eq('id', row.payment_id).maybeSingle();
+    row.paid_by = payment?.payer_id || null;
+  }
+  return row;
 }
 
 /** True when the hold on a reserved coupon is still running. */
@@ -541,9 +547,10 @@ async function burnCaptured({ redemptionId, paymentId, payerId, orderTotalCents,
 
 /**
  * What the reader's coupon would take off a sale of `subtotalCents` (and its tax), for a checkout to show before it
- * starts. Nothing is written or held. The refusals are couponForSale's.
+ * starts. Nothing is written or held. The refusals are couponForSale's. With `eventTypeId` (the service it is used on),
+ * `refund_text` says what cancelling gives back at the price less the coupon.
  */
-async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 0 }) {
+async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 0, eventTypeId = null }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id);
   const redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw fail(404, 'COUPON_NOT_CLIPPED', 'Clip this coupon first.');
@@ -552,7 +559,14 @@ async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 
     lineItems: [{ amount_cents: subtotalCents, quantity: 1 }],
   });
   const total = applied.netSaleCents + applied.taxCents;
+  let refundText;
+  if (eventTypeId) {
+    const { data: eventType } = await supabaseAdmin.from('EventType').select('*').eq('id', eventTypeId)
+      .eq('owner_type', 'business').eq('owner_id', loaded.campaign.business_user_id).maybeSingle();
+    if (eventType) refundText = require('../scheduling/schedulingPaymentsService').refundText({ ...eventType, price_cents: applied.netSaleCents });
+  }
   return {
+    ...(refundText ? { refund_text: refundText } : {}),
     offer_redemption_id: redemption.id,
     label: applied.label,
     subtotal_cents: subtotalCents,

@@ -410,7 +410,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
       });
     })().catch((err) => {
       logger.warn('business_map.listings_failed', { error: err.message });
-      return null;
+      return undefined; // not read: not the same as none
     }) : null;
 
     // The map's Verified chip keeps only businesses Pantopus verified. The read that takes every parameter
@@ -451,7 +451,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
           readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessProfile')
             .select('business_user_id, verification_status').in('business_user_id', ids)),
           listingsOn ? readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessLocation')
-            .select('business_user_id').eq('is_active', true).eq('location_type', 'home_based_private')
+            .select('business_user_id').eq('is_active', true).eq('is_primary', true).eq('location_type', 'home_based_private')
             .not('show_exact_location', 'is', true).in('business_user_id', ids)) : [],
         ]);
         homeBasedSet = new Set(homeRows.map(r => r.business_user_id));
@@ -510,6 +510,11 @@ router.get('/map', readCallerForListings, async (req, res) => {
         require('../services/businessMap/live').withLiveMoments(markers, req.user?.id),
         listingsPart,
       ]);
+    }
+
+    // Nothing to show only because the listings couldn't be read: the apps offer to try again, not an empty area.
+    if (listingsOn && listings === undefined && markers.length === 0) {
+      return res.status(503).json({ error: "We couldn't load the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
     }
 
     // When viewport is empty, find the nearest activity center
@@ -896,6 +901,9 @@ router.get('/search', verifyToken, async (req, res) => {
         });
       } catch (err) {
         logger.warn('business_map.search_listings_failed', { error: err.message });
+        if (!formattedResults.length) {
+          return res.status(503).json({ error: "We couldn't search the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+        }
         listingsPart = { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
       }
     }

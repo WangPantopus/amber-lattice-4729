@@ -77,7 +77,12 @@ const DEADLINE_DAYS = 14;
  * it was paid out or disputed (`refundable` false): businessMoney/refunds refuses it then, so nobody is promised it.
  */
 function heldCents(row) {
-  if (row.deposit?.status !== 'paid' || row.deposit.refundable === false) return 0;
+  return row.deposit?.refundable === false ? 0 : unreturnedCents(row);
+}
+
+/** What of the job's deposit was paid and hasn't come back, whether or not it still can. */
+function unreturnedCents(row) {
+  if (row.deposit?.status !== 'paid') return 0;
   return Math.max(0, Number(row.deposit.total_cents || 0) - Number(row.deposit.refunded_cents || 0));
 }
 
@@ -338,5 +343,5 @@ function readableLine({ businessName, totalCents, title, replaces }) {
 
 module.exports = {
   CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
-  cancelTextFor, unscheduled, heldCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
+  cancelTextFor, unscheduled, heldCents, unreturnedCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
 };

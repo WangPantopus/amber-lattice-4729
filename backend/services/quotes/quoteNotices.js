@@ -64,9 +64,10 @@ async function jobCancelled(quote, businessName) {
   }
 }
 
+/** A notice to the business's team, once for its key. Answers false when one couldn't be saved. Never throws. */
 async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {}, evenAcrossBlock = false }) {
   try {
-    if (!evenAcrossBlock && await acrossBlock(quote)) return;
+    if (!evenAcrossBlock && await acrossBlock(quote)) return true;
     await require('../businessNotifications').notifyBusinessTeam(quote.business_user_id, {
       permissions,
       type,
@@ -76,9 +77,12 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM, key = nu
       link: teamLink(quote),
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents, ...metadata },
       idempotencyKeyPrefix: `${type.replaceAll('_', '-')}:${quote.id}${key ? `:${key}` : ''}`,
+      orThrow: true,
     });
+    return true;
   } catch (err) {
     logger.warn('quoteNotices.team_skipped', { quoteId: quote.id, type, error: err.message });
+    return false;
   }
 }
 
@@ -136,11 +140,12 @@ const cancelJobButton = (heldCents) => ({ action: 'cancel_job', cancel_job_text:
 
 /**
  * A notice to the customer, once for its key; nothing across a block, but a job's cancellation and refund (`evenAcrossBlock`,
- * the founder's decision 7), which then names no sender (`user_id`), as that would leave it out of their list. Never throws.
+ * the founder's decision 7), which then names no sender (`user_id`), as that would leave it out of their list. Answers
+ * false when it couldn't be saved. Never throws.
  */
 async function tellCustomer(quote, { type, title, body, key, metadata = {}, evenAcrossBlock = false }) {
   try {
-    if (!evenAcrossBlock && await acrossBlock(quote)) return;
+    if (!evenAcrossBlock && await acrossBlock(quote)) return true;
     await require('../notificationService').createNotification({
       userId: quote.customer_user_id,
       type,
@@ -150,21 +155,24 @@ async function tellCustomer(quote, { type, title, body, key, metadata = {}, even
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, ...(evenAcrossBlock ? {} : { user_id: quote.business_user_id }), ...metadata },
       context: 'personal',
       idempotencyKey: `${type.replaceAll('_', '-')}:${quote.id}:${key}`,
+      orThrow: true,
     });
+    return true;
   } catch (err) {
     logger.warn('quoteNotices.customer_notice_skipped', { quoteId: quote.id, type, error: err.message });
+    return false;
   }
 }
 
 /**
  * The business unscheduled the job's visit (day 0). The customer hears the job is still on, and, with a deposit held,
  * when it comes back by itself and that they can cancel now; the team, that a new visit is needed by then. Once each for
- * a visit dropped (`clock`: when, as a key).
+ * a visit dropped (`clock`: when, as a key). Answers false when a notice couldn't be saved (so do the two below).
  * @param {{ heldCents?: number, clock?: string|null }} [deadline]  heldCents > 0 with a clock: the 14 days run
  */
 async function visitUnscheduled(quote, businessName, { heldCents = 0, clock = null } = {}) {
   const held = heldCents > 0 && clock;
-  await tellCustomer(quote, {
+  const told = await tellCustomer(quote, {
     type: 'quote_visit_unscheduled',
     title: `${businessName} unscheduled your visit`,
     body: held
@@ -173,13 +181,13 @@ async function visitUnscheduled(quote, businessName, { heldCents = 0, clock = nu
     key: clock ? `${Date.parse(clock)}` : quote.booking_id || 'visit',
     metadata: { booking_id: quote.booking_id || null, day: 0, ...(held ? cancelJobButton(heldCents) : {}) },
   });
-  if (held) await visitNeeded(quote, { day: 0, heldCents, clock });
+  return held ? await visitNeeded(quote, { day: 0, heldCents, clock }) && told : told;
 }
 
 /** The team: book a new visit before the deposit goes back (days 0, 7 and 12). */
 async function visitNeeded(quote, { day, heldCents, clock, deadlineText = null }) {
   const name = await customerName(quote).catch(() => 'your customer');
-  await tellTeam(quote, {
+  return tellTeam(quote, {
     type: 'quote_visit_needed',
     title: `Book a new visit with ${name}`,
     body: day === 0 ? `No new time is booked yet. Pick a new visit within 14 days, or ${name}'s ${money(heldCents)} deposit will automatically be refunded.`
@@ -192,14 +200,14 @@ async function visitNeeded(quote, { day, heldCents, clock, deadlineText = null }
 
 /** Days 7 and 12: the customer can wait, or cancel the job now and get the deposit back. */
 async function visitReminder(quote, businessName, { day, heldCents, clock, deadlineText }) {
-  await tellCustomer(quote, {
+  const told = await tellCustomer(quote, {
     type: 'quote_visit_reminder',
     title: `No new time for ${quote.title} yet`,
     body: `${businessName} hasn't booked a new visit. You can wait, or cancel the job now and get your ${money(heldCents)} back. If nothing is booked by ${deadlineText}, it's refunded automatically.`,
     key: `${Date.parse(clock)}:${day}`,
     metadata: { day, ...cancelJobButton(heldCents) },
   });
-  await visitNeeded(quote, { day, heldCents, clock, deadlineText });
+  return await visitNeeded(quote, { day, heldCents, clock, deadlineText }) && told;
 }
 
 /** Day 14: Pantopus cancelled the job and refunded the deposit. Both sides hear. */
@@ -241,7 +249,7 @@ async function cancelledByCustomer(quote, { refundedCents = 0 } = {}) {
  */
 async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
   const metadata = { day: 14, amount_cents: heldCents, ...(supportUrl ? { support_url: supportUrl } : {}) };
-  await tellCustomer(quote, {
+  const told = await tellCustomer(quote, {
     type: 'quote_refund_not_made',
     title: `Your ${money(heldCents)} deposit wasn't refunded automatically`,
     body: `No new visit for ${quote.title} was booked within 14 days, but the refund couldn't be made automatically. ${refusal}`,
@@ -250,7 +258,7 @@ async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
     evenAcrossBlock: true,
   });
   const name = await customerName(quote).catch(() => 'Your customer');
-  await tellTeam(quote, {
+  return await tellTeam(quote, {
     type: 'quote_refund_needs_support',
     title: `${name}'s deposit needs Pantopus support`,
     body: `No new visit for ${quote.title} was booked within 14 days, but its ${money(heldCents)} deposit couldn't be refunded automatically. ${refusal}`,
@@ -258,7 +266,7 @@ async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
     key: `${Date.parse(clock)}`,
     metadata,
     evenAcrossBlock: true,
-  });
+  }) && told;
 }
 
 module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };

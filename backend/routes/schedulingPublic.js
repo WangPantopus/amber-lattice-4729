@@ -300,6 +300,7 @@ function bookingDetails(eventType, req, inviteeUserId) {
     durationMin: req.body.duration_min,
     invitee: { user_id: inviteeUserId, name: req.body.name, email: normalizeEmail(req.body.email), phone: req.body.phone, timezone: req.body.timezone },
     intakeAnswers: req.body.answers,
+    offerRedemptionId: req.body.offer_redemption_id || null,
     address: customerAddress(eventType, req.body.address),
   };
 }

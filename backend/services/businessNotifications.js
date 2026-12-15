@@ -47,6 +47,8 @@ async function notifyBusinessTeam(businessUserId, {
   metadata = {},
   idempotencyKeyPrefix = null,
   sendPush = true,
+  /** Throw when someone's notice couldn't be saved, after everyone was tried: for a caller that tries again. */
+  orThrow = false,
 } = {}) {
   if (!businessUserId || !type || !title) return [];
 
@@ -68,6 +70,7 @@ async function notifyBusinessTeam(businessUserId, {
       shownTitle = title(business?.name || 'your business');
     }
 
+    let unsaved = null;
     const results = await Promise.all(uniqueRecipients.map(async (recipientId) => {
       try {
         await notificationService.createNotification({
@@ -85,9 +88,11 @@ async function notifyBusinessTeam(businessUserId, {
           contextId: String(businessUserId),
           ...(idempotencyKeyPrefix ? { idempotencyKey: `${idempotencyKeyPrefix}:${recipientId}` } : {}),
           sendPush,
+          ...(orThrow ? { orThrow } : {}),
         });
         return recipientId;
       } catch (err) {
+        unsaved = err;
         logger.warn('businessNotifications.notify_member_failed', {
           businessUserId,
           recipientId,
@@ -98,6 +103,7 @@ async function notifyBusinessTeam(businessUserId, {
       }
     }));
 
+    if (orThrow && unsaved) throw unsaved;
     return results.filter(Boolean);
   } catch (err) {
     logger.warn('businessNotifications.fanout_failed', {
@@ -105,6 +111,7 @@ async function notifyBusinessTeam(businessUserId, {
       type,
       error: err.message,
     });
+    if (orThrow) throw err;
     return [];
   }
 }

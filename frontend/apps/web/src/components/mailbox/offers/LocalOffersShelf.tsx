@@ -205,7 +205,8 @@ export function LocalOffersOff({ shelf, homes }: { shelf?: Shelf; homes?: Mailbo
   });
   return (
     <section aria-label="Local Offers" className="px-4 pt-5 text-center text-xs text-app-text-secondary" data-testid="local-offers-off">
-      {shelf ? 'No local offers right now.' : 'Local offers are off.'}{' '}
+      {/* Never why: no shelf can also mean it couldn't be read, or that this person turned offers off for themselves. */}
+      No local offers right now.{' '}
       <button type="button" onClick={() => setSettingsOpen(true)} className="min-h-[32px] font-semibold text-primary-600 hover:underline">Offer settings</button>
       <OfferSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} homes={sheetHomes} />
     </section>

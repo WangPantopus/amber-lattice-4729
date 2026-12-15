@@ -81,8 +81,15 @@ async function markPaid(tx, walletTxId) {
   return true;
 }
 
-/** A reward a wallet can't take (a frozen one, say) is tried for this long after it clears, then turned down. */
+/** A reward a wallet can't take (a frozen one, say) is tried for this long, then turned down. */
 const CREDIT_TRIES_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** When a reward was first tried: its ledger row, written just before. Not when it cleared, as a dispute can come between. */
+async function firstTriedAt(tx) {
+  const row = must(await supabaseAdmin.from('CampaignLedgerEntry').select('created_at')
+    .eq('idempotency_key', `read_settled:${tx.delivery_id}`).maybeSingle(), 'earn.first_tried');
+  return row ? Date.parse(row.created_at) : Date.now();
+}
 
 async function pay(tx, campaign) {
   const cents = Number(tx.amount_cents);
@@ -107,7 +114,7 @@ async function pay(tx, campaign) {
   if (error || !walletTx?.id) {
     logger.error('campaignMoney.earn_credit_failed', { earnTransactionId: tx.id, error: error?.message });
     // One wallet never keeps a campaign from closing, or a business from its refund.
-    if (Date.now() - new Date(tx.clearing_ends_at).getTime() < CREDIT_TRIES_MS) return false;
+    if (Date.now() - await firstTriedAt(tx) < CREDIT_TRIES_MS) return false;
     return (await release(tx, 'wallet_unavailable')) ? 'rejected' : false;
   }
   return markPaid(tx, walletTx.id);

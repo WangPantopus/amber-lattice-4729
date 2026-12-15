@@ -40,7 +40,11 @@ export default function CounterClient({ username }: { username: string }) {
     const invoiceId = searchParams.get('invoice');
     if (invoiceId && !resumed.current) {
       resumed.current = true;
-      businessMoney.confirmInvoice(invoiceId).then((r) => r.paid_screen && setPaid(r.paid_screen)).catch((e) => setMessage(apiError(e).message))
+      businessMoney.confirmInvoice(invoiceId).then((r) => r.paid_screen && setPaid(r.paid_screen)).catch((e) => {
+        setMessage(apiError(e).message);
+        // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
+        if (apiError(e).code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+      })
         .finally(() => window.history.replaceState(window.history.state, '', `/pay/b/${username}`));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -58,13 +58,15 @@ async function withdrawUnclipped(campaignId) {
 
 /**
  * Ends a campaign now. Its reads stop being billed at once and its mail leaves the shelves, but for coupons already
- * clipped; what is unspent goes back to the card 48 hours later.
+ * clipped; what is unspent goes back to the card 48 hours later. `tooSmall`: ended by us, not the business, because its
+ * area fell under the 25-home floor before delivery, so nothing is kept from the refund.
  */
-async function end(campaign) {
+async function end(campaign, { tooSmall = false } = {}) {
   if (['settling', 'completed'].includes(campaign.status)) return campaign;
   const now = new Date();
   const endsAt = campaign.ends_at && new Date(campaign.ends_at) < now ? campaign.ends_at : now.toISOString();
-  const row = await shared.moveCampaign(campaign.id, ENDABLE, 'settling', { ends_at: endsAt });
+  const marked = tooSmall ? { creative_payload: { ...((await shared.loadCampaign(campaign.id))?.creative_payload || {}), ended_too_small: true } } : {};
+  const row = await shared.moveCampaign(campaign.id, ENDABLE, 'settling', { ends_at: endsAt, ...marked });
   if (!row) throw fail(409, 'CAMPAIGN_NOT_RUNNING', "This campaign isn't running, so there is nothing to end.");
   // Not now, then at the next settlement run (sweepSettlements), which also catches a delivery chunk still being written.
   await withdrawUnclipped(row.id).catch((err) => logger.warn('campaignMoney.mail_not_withdrawn', { campaignId: row.id, error: err.message }));
@@ -264,6 +266,7 @@ async function settleCampaign(campaign, { finalStatus = 'completed', reason = 'c
   if (campaign.status !== 'settling') return campaign;
   // Refused by the content check: whichever run closes it, all of it goes back.
   if (campaign.creative_payload?.refused_by_check) [finalStatus, reason] = ['cancelled', 'moderation_rejected'];
+  else if (campaign.creative_payload?.ended_too_small) reason = 'audience_too_small';
   // A free note was never paid for: there is no budget to settle or refund, so it just closes.
   if (!campaign.funded_at) {
     return (await shared.moveCampaign(campaign.id, 'settling', 'completed', { settled_at: new Date().toISOString() }))
@@ -310,6 +313,8 @@ async function notifyClosed(campaign, refundCents, finalStatus, feeCents = 0) {
     title: rejected ? "Your mail campaign wasn't sent" : 'Your mail campaign is closed',
     body: rejected
       ? `"${campaign.name}" didn't pass our content check, so nothing was sent. ${shared.money(refundCents)} is on its way back to your card.`
+      : campaign.creative_payload?.ended_too_small
+        ? `"${campaign.name}" wasn't sent: too few verified homes were left in its area. ${shared.money(refundCents)}, all of it, is on its way back to your card.`
       : (refundCents > 0
         ? `"${campaign.name}" has closed. ${shared.money(refundCents)} of unspent budget is on its way back to your card.`
           + (feeCents > 0 ? ` ${shared.money(feeCents)} was kept: it was ended within an hour of funding with nothing spent, and one such refund in full is free every 30 days.` : '')
@@ -467,10 +472,12 @@ async function stripeDisputeClosed(dispute, connectedAccount) {
 async function tellSupport(campaign, refund) {
   // eslint-disable-next-line global-require
   const { sendAlert, SEVERITY } = require('../alertingService');
+  // Turned down after it had gone through: the campaign closed on it, and nothing looks at a closed one again.
+  const next = campaign.status === 'settling' ? `It is sent again a day later, up to ${REFUND_TRIES} times in all.`
+    : 'The campaign is already closed, so nothing sends it again: refund it by hand in Stripe.';
   await sendAlert({
     severity: SEVERITY.WARNING, title: 'A mail campaign refund failed',
-    message: `Refund ${refund.id} (${shared.money(refund.amount)}) of campaign ${campaign.id} ${refund.status}: ${refund.failure_reason || 'no reason given'}. `
-      + `It is sent again a day later, up to ${REFUND_TRIES} times in all.`,
+    message: `Refund ${refund.id} (${shared.money(refund.amount)}) of campaign ${campaign.id} ${refund.status}: ${refund.failure_reason || 'no reason given'}. ${next}`,
     metadata: { campaignId: campaign.id, refundId: refund.id }, dedup_key: `campaign-refund-failed:${refund.id}`,
   }).catch(() => null);
 }
@@ -487,12 +494,30 @@ async function stripeRefundChanged(refund) {
   return true;
 }
 
+/** A closed business's campaign waiting to be paid can't be paid any more; one being paid this moment is funded, to be ended. */
+async function closeUnpaid(row) {
+  if (row.stripe_payment_intent_id) {
+    const cancelled = await stripe().paymentIntents.cancel(row.stripe_payment_intent_id).then(() => true, () => false);
+    if (!cancelled) {
+      // eslint-disable-next-line global-require
+      const { funding } = await require('./funding').confirmFunding(row.id);
+      if (funding !== 'unpaid') return;
+    }
+  }
+  await shared.moveCampaign(row.id, 'funding_pending', 'draft', { stripe_payment_intent_id: null }, { stripe_payment_intent_id: row.stripe_payment_intent_id });
+}
+
 /**
  * A business account was closed: its campaigns end, its drafts stay. Never throws; one that couldn't be ended is logged
  * and ends at its own date.
  */
 async function endAllOf(businessUserId) {
   try {
+    const unpaid = must(await supabaseAdmin.from('AdCampaign').select('id, stripe_payment_intent_id').eq('business_user_id', businessUserId)
+      .eq('status', 'funding_pending'), 'end_all.unpaid') || [];
+    for (const row of unpaid) {
+      await closeUnpaid(row).catch((err) => logger.error('campaignMoney.closed_business_campaign_still_payable', { campaignId: row.id, error: err.message }));
+    }
     const rows = must(await supabaseAdmin.from('AdCampaign').select('*').eq('business_user_id', businessUserId)
       .in('status', ENDABLE).or(shared.OURS), 'end_all.read') || [];
     for (const row of rows) {

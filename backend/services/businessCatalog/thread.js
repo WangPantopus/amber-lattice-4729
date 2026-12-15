@@ -62,8 +62,15 @@ function threadFor(script, { name, mostWaiting }) {
       const job = queue.shift();
       if (job.done) continue; // ran out of time while it waited
       running = job;
-      worker = worker || start();
-      worker.postMessage(job.message);
+      try {
+        worker = worker || start();
+        worker.postMessage(job.message);
+      } catch (error) {
+        // No thread, or a question it can't be sent: that one isn't answered, and the next has its turn.
+        running = null;
+        logger.warn(`${name}_failed`, { error: error.message });
+        finish(job, null);
+      }
     }
   }
 
@@ -71,7 +78,7 @@ function threadFor(script, { name, mostWaiting }) {
     /** The answer, or null when there is none by `until`, when too many already wait, or when the thread failed. */
     ask(message, until) {
       const left = until - Date.now();
-      if (left <= 0 || queue.length >= mostWaiting) return Promise.resolve(null);
+      if (left <= 0 || queue.filter((job) => !job.done).length >= mostWaiting) return Promise.resolve(null);
       return new Promise((resolve) => {
         const job = { message, resolve, done: false };
         job.timer = setTimeout(() => {

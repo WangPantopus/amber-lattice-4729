@@ -7,7 +7,7 @@
  *
  *   passed     nothing found; the campaign goes on to dispatch
  *   rejected   the words read as an attack or a picture was flagged; the business is refunded in full
- *   unchecked  the word check failed, or a picture could not be looked at (no model, an outage, a picture we can't
+ *   unchecked  the word check didn't run or failed, or a picture could not be looked at (no model, an outage, a picture we can't
  *              fetch); the campaign waits as `funded` and the lifecycle job tries again
  *
  * A phone number or a street address in an ad is ordinary (it is the shop's own), so those Post findings pass; so do
@@ -94,7 +94,9 @@ async function checkCreative(campaign) {
     }
   } catch (err) {
     logger.warn('campaignMoney.moderation_words_failed', { campaignId: campaign.id, error: err.message });
-    return { status: 'unchecked', reasons: ['word_check_unavailable'] };
+    // Words the model won't read at all aren't sent, and asking again gets the same answer.
+    if (err.name !== 'AIRefusalError') return { status: 'unchecked', reasons: ['word_check_unavailable'] };
+    reasons.push('words');
   }
 
   if (parts.pictures.length > 0) {

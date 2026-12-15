@@ -78,6 +78,8 @@ export default function MailOffersTab({ businessId, business, profile, locations
     }
   }, [businessId, router]);
   useEffect(() => {
+    // A read still on its way is for the draft that was left.
+    draftRead.current += 1;
     setDraft(null);
     if (draftId) void loadDraft(draftId);
   }, [draftId, loadDraft]);

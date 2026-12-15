@@ -141,11 +141,11 @@ export default function ConfirmFlow({
     if (!paidEnabled) { setCouponNote("Your coupon can't be used on this booking: it isn't paid for here. Use it on the bill, or in store."); return; }
     if (eventType.requires_approval) { setCouponNote("This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."); return; }
     let cancelled = false;
-    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents })
+    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents, event_type_id: eventType.id })
       .then((answer) => { if (!cancelled) { setCouponOff(answer); setCouponNote(null); } })
       .catch((err) => { if (!cancelled) { setCouponOff(null); setCouponNote(`Your coupon wasn't taken off: ${decodeError(err).message}`); } });
     return () => { cancelled = true; };
-  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents]);
+  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, eventType.id]);
   // The service at its price less the coupon, as the server will book it (a deposit stays a deposit while both
   // parts can still be put on a card).
   const priced = useMemo(() => {
@@ -153,13 +153,8 @@ export default function ConfirmFlow({
     const net = couponOff.net_cents;
     const deposit = eventType.deposit_cents ?? 0;
     const now = deposit >= MIN_CARD_CENTS && net - deposit >= MIN_CARD_CENTS ? deposit : net;
-    // The refund line names the price: it reads the price less the coupon, as the booking will.
-    const list = formatCents(eventType.price_cents, eventType.currency);
-    // And one that names the deposit, the deposit that is left.
-    const part = deposit > 0 ? formatCents(deposit, eventType.currency) : null;
-    const refund_text = (eventType.refund_text ?? null) && eventType.refund_text!
-      .split(list).map((piece) => (part && now !== deposit ? piece.split(part).join(formatCents(now, eventType.currency)) : piece))
-      .join(formatCents(net, eventType.currency));
+    // What cancelling gives back is said at the price less the coupon, by the server.
+    const refund_text = couponOff.refund_text ?? eventType.refund_text;
     return { ...eventType, price_cents: net, pay_now_cents: now, pay_now_text: undefined, balance_cents: net - now, balance_text: undefined, refund_text };
   }, [eventType, couponOff]);
 
@@ -233,8 +228,11 @@ export default function ConfirmFlow({
   const couponQuery = coupon
     ? `?coupon=${encodeURIComponent(coupon.redemptionId)}&offer=${encodeURIComponent(coupon.deliveryId)}`
     : "";
-  const goBackToPicker = () =>
+  const goBackToPicker = async () => {
+    // Leaving the payment: this unfinished checkout lets the coupon go first, or the next time would find it in use.
+    if (step === "payment" && coupon && couponOff) await mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
     router.push(`${buildBookingEventPath(slug, eventTypeSlug)}${couponQuery}`);
+  };
 
   const answersSummary: SummaryAnswer[] = useMemo(
     () =>
@@ -414,7 +412,7 @@ export default function ConfirmFlow({
           type="button"
           aria-label="Back"
           onClick={() =>
-            step === "review" ? setStep("details") : goBackToPicker()
+            step === "review" ? setStep("details") : void goBackToPicker()
           }
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
         >

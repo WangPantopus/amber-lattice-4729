@@ -204,19 +204,20 @@ async function offerView(loaded, redemption = null, viewer = null) {
 }
 
 /**
- * A coupon's state for someone in its household. What the order came to is for whoever used it alone: the rest of the
- * home sees that it was used, and what it took off.
+ * A coupon's state for someone in its household. What the order came to is for whoever used it alone (online, whoever
+ * paid: `paid_by`, offerRedemptions.redemptionForDelivery): the rest of the home sees that it was used, and what it took off.
  */
 function redemptionView(row, viewer = null) {
   // A hold that ran out is no hold: the coupon is the resident's to use again.
   const held = row.status === 'reserved' && Date.parse(row.reserved_until) > Date.now();
+  const usedBy = row.payment_id ? row.paid_by : row.user_id;
   return {
     id: row.id,
     status: row.status === 'reserved' && !held ? 'clipped' : row.status === 'pending' ? 'clipped' : row.status,
     reserved_until: held ? row.reserved_until : null,
     redeemed_at: row.redeemed_at || null,
     discount_applied_cents: row.discount_applied_cents ?? null,
-    order_total_cents: viewer?.id && viewer.id === row.user_id ? row.order_total_cents ?? null : null,
+    order_total_cents: viewer?.id && viewer.id === usedBy ? row.order_total_cents ?? null : null,
     where: row.status === 'redeemed' ? (row.redemption_type === 'in_store_qr' ? 'in_store' : 'online') : null,
   };
 }

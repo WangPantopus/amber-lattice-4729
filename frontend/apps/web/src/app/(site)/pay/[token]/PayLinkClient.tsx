@@ -66,7 +66,11 @@ export default function PayLinkClient({ token }: { token: string }) {
     // Back from the bank's 3-D Secure page: the same confirm step finishes it.
     if (searchParams.get('paid') === '1' && !resumed.current) {
       resumed.current = true;
-      businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => setMessage(apiError(e).message))
+      businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => {
+        setMessage(apiError(e).message);
+        // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
+        if (apiError(e).code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+      })
         .finally(() => window.history.replaceState(window.history.state, '', `/pay/${token}`));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -172,10 +172,10 @@ function PlanEditor({
   const [kind, setKind] = useState<plans.Kind>(
     defaults?.kind || occasion?.kind || webDraft?.kind || business?.kinds[0]?.kind || (gameId ? 'watch_party' : 'walk_coffee'),
   );
-  // The draft's own audience never waits for the switch, which is still loading on a first visit: an invite-only draft
-  // must not open as a public one, and who a plan is for can't change once it's posted.
+  // Who a draft or a past plan was for never waits for the switch, which is still loading on a first visit: an
+  // invite-only one must not open as a public one, and who a plan is for can't change once it's posted.
   const [audience, setAudience] = useState(
-    initial?.audience || (privatePlans && (again?.audience || occasion?.fills.audience)) || webDraft?.audience || 'nearby',
+    initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || webDraft?.audience || 'nearby',
   );
   const [placeMode, setPlaceMode] = useState<PlaceMode>(
     initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),
@@ -416,7 +416,7 @@ function PlanEditor({
             </select>
           </label>
         )}
-        {!initial && !isBusiness && privatePlans && (
+        {!initial && !isBusiness && (privatePlans || audience === 'invited') && (
           <label className={inputLabel}>
             Who can see this plan?
             <select
@@ -466,7 +466,7 @@ function PlanEditor({
           </label>
         )}
         {webDraft?.whenHint && !webDraft.offerDates && (
-          <p className="text-sm text-app-secondary">You wrote “{webDraft.whenHint}”. Choose the date and time below.</p>
+          <p className="text-sm text-app-secondary">Your draft says “{webDraft.whenHint}”. Choose the date and time below.</p>
         )}
         <PlanScheduleFields
           initial={initial}
@@ -576,7 +576,9 @@ function PlanEditor({
                   </select>
                   {myHomes.isSuccess && !hostHomes.length ? (
                     <span role="status" className="text-sm text-app-secondary">
-                      You don’t have a home on Pantopus yet. Choose “At a public place” above, or add your home first.
+                      {myHomes.data?.homes.length
+                        ? 'Your home can’t be used for a plan yet: it is still being verified, or has no place on the map. Choose “At a public place” above.'
+                        : 'You don’t have a home on Pantopus yet. Choose “At a public place” above, or add your home first.'}
                     </span>
                   ) : (
                     <span className="text-xs text-app-muted">Guests see the address after they’re in.</span>
