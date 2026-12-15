@@ -187,7 +187,9 @@ struct LocationHolidaySection: View {
 struct HolidayHoursSheet: View {
     private enum Kind: String, CaseIterable {
         case closed = "Closed"
-        case otherHours = "Open other hours"
+        case otherHours = "Other hours"
+        /// The day only has a name: the weekly hours stand.
+        case usualHours = "Usual hours"
     }
 
     let draft: HolidayDraft
@@ -198,8 +200,6 @@ struct HolidayHoursSheet: View {
     @State private var kind: Kind
     @State private var opens: Date
     @State private var closes: Date
-    /// The person chose Closed or Open other hours; until then a day that is only named keeps its usual hours.
-    @State private var kindPicked: Bool
     @State private var isSaving = false
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
@@ -211,10 +211,9 @@ struct HolidayHoursSheet: View {
         _first = State(initialValue: draft.first)
         _last = State(initialValue: draft.first)
         _label = State(initialValue: draft.label)
-        _kind = State(initialValue: draft.range == nil ? .closed : .otherHours)
+        _kind = State(initialValue: draft.keepsUsualHours ? .usualHours : draft.range == nil ? .closed : .otherHours)
         _opens = State(initialValue: range.start.referenceDate())
         _closes = State(initialValue: range.end.referenceDate())
-        _kindPicked = State(initialValue: !draft.keepsUsualHours)
     }
 
     var body: some View {
@@ -276,17 +275,17 @@ struct HolidayHoursSheet: View {
 
     private var hours: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if !kindPicked {
-                Text("Your usual hours stand that day. Pick one to change them.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            Picker("Hours", selection: Binding<Kind?>(get: { kindPicked ? kind : nil }, set: { pick($0) })) {
-                ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+            Picker("Hours", selection: $kind) {
+                ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("holidaySheet.kind")
-            if kindPicked, kind == .otherHours {
+            if kind == .usualHours {
+                Text("Your usual hours stand that day. Your page shows its name.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            if kind == .otherHours {
                 DatePicker("Opens", selection: $opens, displayedComponents: .hourAndMinute)
                     .accessibilityIdentifier("holidaySheet.opens")
                 DatePicker("Closes", selection: $closes, displayedComponents: .hourAndMinute)
@@ -301,18 +300,17 @@ struct HolidayHoursSheet: View {
         min(draft.first, Calendar.current.startOfDay(for: Date()))
     }
 
-    private func pick(_ picked: Kind?) {
-        guard let picked else { return }
-        kind = picked
-        kindPicked = true
-    }
-
     private func save() async {
         let start = TimeOfDay(from: opens)
         let end = TimeOfDay(from: closes)
-        let opensThatDay = kindPicked && kind == .otherHours
+        let opensThatDay = kind == .otherHours
         guard !opensThatDay || start != end else {
             error = "Opening and closing times must be different."
+            return
+        }
+        let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard kind != .usualHours || !name.isEmpty else {
+            error = "Give the day a name, or pick Closed or Other hours."
             return
         }
         isSaving = true
@@ -323,10 +321,10 @@ struct HolidayHoursSheet: View {
             SaveSpecialHoursRequest(
                 date: from,
                 endDate: draft.savedId == nil && to > from ? to : nil,
-                label: label.trimmingCharacters(in: .whitespacesAndNewlines),
+                label: name,
                 openTime: opensThatDay ? start.hhmm : nil,
                 closeTime: opensThatDay ? end.hhmm : nil,
-                isClosed: kindPicked && kind == .closed
+                isClosed: kind == .closed
             ),
             id: draft.savedId
         )
