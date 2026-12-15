@@ -20,6 +20,7 @@ const logger = require('../utils/logger');
 const businessReviews = require('../services/businessReviews');
 const optionalAuth = require('../middleware/optionalAuth');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { publicServiceArea } = require('../utils/publicServiceArea');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
@@ -176,6 +177,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     }
     // The server's own attributes (proofs, the owner's business-file answers) are never public.
     if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
+    profile.service_area = publicServiceArea(profile.service_area);
 
     const { data: locationRows } = await supabaseAdmin
       .from('BusinessLocation')
@@ -355,6 +357,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
     }
     // The server's own attributes (proofs, the owner's business-file answers) are never public.
     if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
+    profile.service_area = publicServiceArea(profile.service_area);
 
     // 3. Get active locations
     const { data: locationRows } = await supabaseAdmin

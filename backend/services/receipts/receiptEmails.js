@@ -11,7 +11,7 @@
  * payment doesn't count.
  *
  * To the payer's account email, unless they turned off receipts or email; to a guest, always, at the address they paid
- * with. A payment between two people has no seller and gets none; nor does one already given back in full.
+ * with, carrying the link that saves the purchase to an account (guestCheckout.saveLink, good for 30 days). A payment between two people has no seller and gets none; nor does one already given back in full.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -35,13 +35,13 @@ const linkOf = (doc) => `${webBase()}${{
 }[doc.kind]}`;
 
 /**
- * Where this receipt goes: { to, link } for an account, { to, guest: true } for someone who paid without one, or null when
+ * Where this receipt goes: { to, link } for an account, { to, saveLink } for someone who paid without one, or null when
  * the payer asked for no such email. Throws when it can't be told.
  */
 async function addressOf(doc) {
   const { row, payment } = doc;
   const guestEmail = row.guest_email || (row.guest_checkout_token_hash ? row.invitee_email : null);
-  if (guestEmail) return { to: guestEmail, guest: true };
+  if (guestEmail) return { to: guestEmail, saveLink: require('../guestCheckout').saveLink({ kind: doc.kind, row }) };
   const payerId = payment.payer_id;
   if (!payerId) return null;
   const [user, prefs] = await Promise.all([
@@ -77,7 +77,7 @@ async function sendFor(kind, id) {
     const pdf = await receiptPdf.render(doc);
     const sent = await require('../emailService').sendReceiptEmail({
       toEmail: address.to, sellerName: doc.seller.name, amountText: money(doc.total_cents), dayText: doc.date_text, title: doc.title,
-      items: doc.items, lines: doc.lines, refundedText: doc.refunded_text, reference: doc.reference, link: address.link || null,
+      items: doc.items, lines: doc.lines, refundedText: doc.refunded_text, reference: doc.reference, link: address.link || null, saveLink: address.saveLink || null,
       attachment: { filename: receiptPdf.fileName(doc), content: pdf, contentType: 'application/pdf' },
     });
     if (sent?.success !== true) throw new Error(sent?.error || 'EMAIL_UNAVAILABLE');
