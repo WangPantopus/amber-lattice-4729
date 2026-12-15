@@ -44,6 +44,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
+import app.pantopus.android.data.api.models.businesses.MoneyLineDto
 import app.pantopus.android.data.api.models.businesses.PaidReviewDto
 import app.pantopus.android.data.api.models.businesses.PaidScreenDto
 import app.pantopus.android.data.api.models.businesses.PayeeBusinessDto
@@ -60,6 +62,7 @@ import app.pantopus.android.ui.screens.businesses.money.MoneyCard
 import app.pantopus.android.ui.screens.businesses.money.MoneyLineRow
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.contentdetail.InvoiceTipSelector
+import app.pantopus.android.ui.screens.contentdetail.InvoiceTipState
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
@@ -280,9 +283,24 @@ private fun QuoteCard(ui: PayCheckoutUi) {
             }
         }
         if (ui.items.isNotEmpty()) HorizontalDivider(color = PantopusColors.appBorderSubtle)
-        val custom = ui.tip?.customQuote
-        (custom ?: quote).lines.forEach { MoneyLineRow(it) }
+        linesOf(ui.tip, quote).forEach { MoneyLineRow(it) }
         quote.noFeeText?.takeIf { ui.tip == null }?.let { Text(it, color = PantopusColors.appTextSecondary, fontSize = 12.5.sp) }
+    }
+}
+
+/** The server's lines for what is chosen: a tip picked from its choices goes above the total, which then carries it. */
+private fun linesOf(
+    tip: InvoiceTipState?,
+    quote: InvoicePayQuoteDto,
+): List<MoneyLineDto> {
+    tip?.customQuote?.let { return it.lines }
+    val picked = tip?.tipText
+    return quote.lines.flatMap { line ->
+        when {
+            line.key != "total" || tip == null -> listOf(line)
+            picked == null -> listOf(line.copy(text = tip.totalText))
+            else -> listOf(MoneyLineDto(key = "tip", label = "Tip", text = picked), line.copy(text = tip.totalText))
+        }
     }
 }
 
@@ -418,7 +436,7 @@ internal fun ReviewAsk(
     }
 }
 
-/** Five stars; a tap opens the review with that many already given. */
+/** Five stars, none given yet; a tap opens the review with that many already given. */
 @Composable
 private fun StarsAsk(
     prompt: String,
@@ -437,7 +455,12 @@ private fun StarsAsk(
                             .testTag("payCheckout.star.$star"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PantopusIconImage(icon = PantopusIcon.Star, contentDescription = null, size = 28.dp, tint = PantopusColors.star)
+                    PantopusIconImage(
+                        icon = PantopusIcon.Star,
+                        contentDescription = null,
+                        size = 28.dp,
+                        tint = PantopusColors.appBorderStrong,
+                    )
                 }
             }
         }
