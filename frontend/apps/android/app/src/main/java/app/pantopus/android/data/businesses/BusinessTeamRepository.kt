@@ -1,14 +1,17 @@
 package app.pantopus.android.data.businesses
 
 import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
+import app.pantopus.android.data.api.models.businesses.BusinessActivityResponse
 import app.pantopus.android.data.api.models.businesses.BusinessChangeRoleRequest
 import app.pantopus.android.data.api.models.businesses.BusinessMemberPermissionsResponse
+import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageResponse
 import app.pantopus.android.data.api.models.businesses.BusinessRolePresetsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessSeatInviteRequest
 import app.pantopus.android.data.api.models.businesses.BusinessSeatInviteResponse
 import app.pantopus.android.data.api.models.businesses.BusinessSeatsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessTeamMembersResponse
 import app.pantopus.android.data.api.models.businesses.BusinessTogglePermissionRequest
+import app.pantopus.android.data.api.models.businesses.TransferOwnershipRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessTeamApi
@@ -77,4 +80,18 @@ open class BusinessTeamRepository
             allowed: Boolean,
         ): NetworkResult<Unit> =
             safeApiCall { api.togglePermission(businessId, userId, BusinessTogglePermissionRequest(permission, allowed)) }
+
+        /** What the team did, newest first. */
+        open suspend fun activity(
+            businessId: String,
+            limit: Int,
+            offset: Int,
+        ): NetworkResult<BusinessActivityResponse> = safeApiCall { api.activity(businessId, limit, offset) }
+
+        /** Makes someone on the team the owner; the caller stays as an admin. */
+        open suspend fun transferOwnership(
+            businessId: String,
+            userId: String,
+        ): NetworkResult<BusinessMutationMessageResponse> =
+            safeApiCall(surfaceNotFoundBody = true) { api.transferOwnership(businessId, TransferOwnershipRequest(userId)) }
     }

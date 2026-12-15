@@ -40,7 +40,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
-import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -108,7 +107,7 @@ fun TeamBookingAvailabilityScreen(
                 is TeamBookingAvailabilityViewModel.UiState.Error ->
                     ErrorState(message = s.message, modifier = Modifier.fillMaxSize(), onRetry = viewModel::refresh)
                 is TeamBookingAvailabilityViewModel.UiState.Content ->
-                    TeamContent(data = s, onOpenMember = { onNavigate(SchedulingRoutes.memberWorkingHours(it)) })
+                    TeamContent(data = s, onOpenMember = { onNavigate(viewModel.memberRoute(it)) })
             }
         }
     }
@@ -119,7 +118,7 @@ fun TeamBookingAvailabilityScreen(
             onPick = { pick ->
                 showAssign = false
                 if (pick.collective) {
-                    onNavigate(SchedulingRoutes.collectiveEventSetup(pick.id))
+                    onNavigate(viewModel.collectiveRoute(pick.id))
                 } else {
                     roundRobinFor = pick.id
                 }

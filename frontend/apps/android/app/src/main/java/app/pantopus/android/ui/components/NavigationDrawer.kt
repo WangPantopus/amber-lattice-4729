@@ -141,6 +141,23 @@ enum class NavigationDrawerDestination {
 
     /** The bookings of the business the menu is on (founder, 2026-12-08), while online booking is on. */
     BusinessBookings,
+
+    /** How it is booked: its services, its team's hours, packages and booking rules, while online booking is on. */
+    BusinessBookingSetup,
+
+    /** Business Insights. */
+    BusinessInsights,
+
+    /** People you know: everyone who has paid, booked or asked for a quote. */
+    BusinessCustomers,
+
+    /** Mail campaigns, and the coupon scanner, while `business_mail_campaigns` is on. */
+    BusinessMailOffers,
+    BusinessScanCoupon,
+    BusinessReviews,
+
+    /** Who on the team did what. */
+    BusinessActivity,
     BusinessPostTask,
     BusinessTeam,
 
@@ -177,7 +194,7 @@ enum class NavigationDrawerDestination {
                 // Launch cut #7 (Household extras): bills, package tracking, pets and polls.
                 HomeBills, HomePackages, HomePets, HomePolls -> LaunchFeatures.householdExtras
                 // Launch cut #5 (Public scheduling).
-                MyBookings, BusinessBookings -> LaunchFeatures.publicScheduling
+                MyBookings, BusinessBookings, BusinessBookingSetup -> LaunchFeatures.publicScheduling
                 // Launch cuts #7 + #5: the home calendar carries scheduling tools (its route needs both).
                 HomeCalendar -> LaunchFeatures.householdExtras && LaunchFeatures.publicScheduling
                 // Launch cut #10 (Mailbox): the personal and home mailbox rows.
@@ -200,6 +217,8 @@ enum class NavigationDrawerDestination {
             BusinessMoney -> known.business("finance.view") && known.moneyHubOn
             BusinessInvoices -> known.business("finance.view") && !known.moneyHubOn
             BusinessPayments -> known.hasAccess && known.isOwner && !known.moneyHubOn
+            BusinessMailOffers -> known.business("ads.view") && known.mailOffersOn
+            BusinessScanCoupon -> known.mailOffersOn && MAIL_SCAN_PERMISSIONS.any(known::business)
             // Personal rows, the overviews, Home Settings (it offers each member what they may change), and the
             // business rows every member may open.
             else -> true
@@ -215,6 +234,8 @@ private val pillarRowsNeedingAccess: Set<NavigationDrawerDestination> =
         NavigationDrawerDestination.BusinessMoney,
         NavigationDrawerDestination.BusinessInvoices,
         NavigationDrawerDestination.BusinessPayments,
+        NavigationDrawerDestination.BusinessMailOffers,
+        NavigationDrawerDestination.BusinessScanCoupon,
     )
 
 /** The Home rows a verified member sees while holding any one of these (the web's `shared && can(…)`). */
@@ -248,7 +269,15 @@ private val businessPermissions: Map<NavigationDrawerDestination, List<String>> 
         NavigationDrawerDestination.BusinessTeam to listOf("team.view"),
         NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),
         NavigationDrawerDestination.BusinessSettings to listOf("profile.edit"),
+        NavigationDrawerDestination.BusinessBookingSetup to listOf("bookings.manage"),
+        NavigationDrawerDestination.BusinessInsights to listOf("insights.view"),
+        NavigationDrawerDestination.BusinessCustomers to listOf("insights.view"),
+        NavigationDrawerDestination.BusinessReviews to listOf("reviews.view", "reviews.respond"),
+        NavigationDrawerDestination.BusinessActivity to listOf("team.manage"),
     )
+
+/** Who may redeem a mail coupon at the counter, as the server lists them. */
+private val MAIL_SCAN_PERMISSIONS = listOf("ads.view", "finance.view", "inbox.reply")
 
 /** A Home or Business the switcher lists. */
 data class NavigationDrawerSwitchTarget(
@@ -499,6 +528,7 @@ private val businessSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.BarChart3, "Overview", NavigationDrawerDestination.BusinessOverview, active = true),
+                    item(PantopusIcon.TrendingUp, "Insights", NavigationDrawerDestination.BusinessInsights),
                     item(PantopusIcon.UserRound, "Profile", NavigationDrawerDestination.BusinessProfileRow),
                     item(PantopusIcon.FileSearch, "Business file", NavigationDrawerDestination.BusinessFile),
                     item(PantopusIcon.MapPin, "Locations & Hours", NavigationDrawerDestination.BusinessLocations),
@@ -506,7 +536,19 @@ private val businessSections: List<NavigationDrawerSection> =
                     item(PantopusIcon.File, "Pages", NavigationDrawerDestination.BusinessPages),
                     item(PantopusIcon.Inbox, "Inbox", NavigationDrawerDestination.BusinessInbox),
                     item(PantopusIcon.CalendarCheck, "Bookings", NavigationDrawerDestination.BusinessBookings),
+                    item(PantopusIcon.CalendarClock, "Booking setup", NavigationDrawerDestination.BusinessBookingSetup),
                     item(PantopusIcon.PlusCircle, "Post Task", NavigationDrawerDestination.BusinessPostTask),
+                ),
+        ),
+        NavigationDrawerSection(
+            id = "customers",
+            overline = "Customers",
+            items =
+                listOf(
+                    item(PantopusIcon.UsersRound, "People you know", NavigationDrawerDestination.BusinessCustomers),
+                    item(PantopusIcon.Star, "Reviews", NavigationDrawerDestination.BusinessReviews),
+                    item(PantopusIcon.Mail, "Mail & Offers", NavigationDrawerDestination.BusinessMailOffers),
+                    item(PantopusIcon.ScanLine, "Scan coupon", NavigationDrawerDestination.BusinessScanCoupon),
                 ),
         ),
         NavigationDrawerSection(
@@ -518,6 +560,7 @@ private val businessSections: List<NavigationDrawerSection> =
                     item(PantopusIcon.Wallet, "Money", NavigationDrawerDestination.BusinessMoney),
                     item(PantopusIcon.ReceiptText, "Invoices", NavigationDrawerDestination.BusinessInvoices),
                     item(PantopusIcon.CreditCard, "Payments", NavigationDrawerDestination.BusinessPayments),
+                    item(PantopusIcon.History, "Activity log", NavigationDrawerDestination.BusinessActivity),
                 ),
         ),
         NavigationDrawerSection(

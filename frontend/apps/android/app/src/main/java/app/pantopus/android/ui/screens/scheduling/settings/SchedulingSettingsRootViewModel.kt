@@ -212,9 +212,10 @@ class SchedulingSettingsRootViewModel
 
         fun cancellationPolicyRoute() = SchedulingRoutes.cancellationRefundPolicy(owner.routeKind, owner.ownerRouteId)
 
-        fun paymentsRoute() = SchedulingRoutes.PAYMENTS_SETUP
+        fun paymentsRoute() =
+            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.businessPayouts(it.businessUserId) } ?: SchedulingRoutes.PAYMENTS_SETUP
 
-        fun teamRoute() = SchedulingRoutes.TEAM_BOOKING_AVAILABILITY
+        fun teamRoute() = SchedulingRoutes.teamAvailability((owner as? SchedulingOwner.Business)?.businessUserId)
 
         private fun reminderLabel(minutes: Int): String =
             when {

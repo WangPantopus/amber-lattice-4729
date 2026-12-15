@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -28,15 +29,15 @@ import javax.inject.Inject
 const val BUSINESS_LOCATIONS_BUSINESS_ID_KEY = "businessId"
 
 /**
- * Owner/staff Locations & Hours list MVP. Reads
- * `GET /api/businesses/:businessId/locations`. Add-location form is a
- * follow-up.
+ * Owner/staff Locations & Hours list. Reads `GET /api/businesses/:businessId/locations`; a row opens its editor
+ * ([BusinessLocationEditorScreen]), and someone who manages locations can add one.
  */
 @HiltViewModel
 class BusinessLocationsViewModel
     @Inject
     constructor(
         private val businesses: BusinessesRepository,
+        private val team: BusinessTeamRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String =
@@ -49,8 +50,20 @@ class BusinessLocationsViewModel
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)
         val state: StateFlow<ListOfRowsUiState> = _state.asStateFlow()
 
+        private val _canAdd = MutableStateFlow(false)
+
+        /** This person may add and remove locations. */
+        val canAdd: StateFlow<Boolean> = _canAdd.asStateFlow()
+
+        /** Opens a location's editor; the host sets it. */
+        var onOpen: (locationId: String) -> Unit = {}
+
+        /** Every arrival: a location just added or changed shows as it is now. */
         fun load() {
-            _state.value = ListOfRowsUiState.Loading
+            if (_state.value !is ListOfRowsUiState.Loaded) _state.value = ListOfRowsUiState.Loading
+            viewModelScope.launch {
+                (team.access(businessId) as? NetworkResult.Success)?.data?.let { _canAdd.value = it.allows("locations.manage") }
+            }
             viewModelScope.launch { fetch() }
         }
 
@@ -73,6 +86,8 @@ class BusinessLocationsViewModel
                         headline = "No locations yet",
                         subcopy =
                             "Add a storefront or service area so people know where to find you.",
+                        ctaTitle = "Add a location".takeIf { _canAdd.value },
+                        onCta = { onOpen(NEW_LOCATION_ID) },
                         tint = PantopusColors.businessBg,
                         accent = PantopusColors.business,
                     )
@@ -84,6 +99,7 @@ class BusinessLocationsViewModel
                     RowModel(
                         id = location.id,
                         title = displayTitle(location),
+                        onTap = { onOpen(location.id) },
                         subtitle = subtitle(location),
                         template = if (isPrimary) RowTemplate.StatusChip else RowTemplate.FileChevron,
                         leading =

@@ -118,6 +118,7 @@ import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
 import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.businesses.MyBusinessesScreen
+import app.pantopus.android.ui.screens.businesses.activity.BusinessActivityLogScreen
 import app.pantopus.android.ui.screens.businesses.canOpenInvoices
 import app.pantopus.android.ui.screens.businesses.canOpenLegal
 import app.pantopus.android.ui.screens.businesses.canOpenMoney
@@ -133,7 +134,11 @@ import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxScreen
 import app.pantopus.android.ui.screens.businesses.invoices.BusinessInvoicesScreen
 import app.pantopus.android.ui.screens.businesses.legal.BusinessLegalScreen
 import app.pantopus.android.ui.screens.businesses.locations.BUSINESS_LOCATIONS_BUSINESS_ID_KEY
+import app.pantopus.android.ui.screens.businesses.locations.BusinessLocationEditorScreen
 import app.pantopus.android.ui.screens.businesses.locations.BusinessLocationsScreen
+import app.pantopus.android.ui.screens.businesses.locations.LOCATION_EDITOR_BUSINESS_ID_KEY
+import app.pantopus.android.ui.screens.businesses.locations.LOCATION_EDITOR_LOCATION_ID_KEY
+import app.pantopus.android.ui.screens.businesses.locations.NEW_LOCATION_ID
 import app.pantopus.android.ui.screens.businesses.mail_offers.CampaignDashboardScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
@@ -141,6 +146,7 @@ import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessStatementScreen
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.BusinessOwnerScreen
+import app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerSection
 import app.pantopus.android.ui.screens.businesses.page_blocks.BusinessPageBlocksScreen
 import app.pantopus.android.ui.screens.businesses.page_blocks.PAGE_BLOCKS_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.page_blocks.PAGE_BLOCKS_PAGE_ID_KEY
@@ -2386,6 +2392,20 @@ private object ChildRoutes {
 
     fun businessOwner(businessId: String): String = "businesses/$businessId"
 
+    /** The owner dashboard opened on one of its sections ([OwnerSection]), from the side menu or a link. */
+    const val BUSINESS_OWNER_SECTION_KEY = "section"
+    const val BUSINESS_OWNER_SECTION = "businesses/{$BUSINESS_OWNER_ID_KEY}/section/{$BUSINESS_OWNER_SECTION_KEY}"
+
+    fun businessOwnerSection(
+        businessId: String,
+        section: OwnerSection,
+    ): String = "businesses/$businessId/section/${section.key}"
+
+    /** Who on the team did what. Reuses [BUSINESS_OWNER_ID_KEY]. */
+    const val BUSINESS_ACTIVITY = "businesses/{$BUSINESS_OWNER_ID_KEY}/activity"
+
+    fun businessActivity(businessId: String): String = "businesses/$businessId/activity"
+
     /** B2C — Business team & roles management. Reuses [BUSINESS_OWNER_ID_KEY]. */
     const val BUSINESS_TEAM = "businesses/{$BUSINESS_OWNER_ID_KEY}/team"
 
@@ -2441,6 +2461,14 @@ private object ChildRoutes {
     const val BUSINESS_LOCATIONS = "businesses/{$BUSINESS_LOCATIONS_BUSINESS_ID_KEY}/locations"
 
     fun businessLocations(businessId: String): String = "businesses/$businessId/locations"
+
+    /** One location's address, weekly and holiday hours; [NEW_LOCATION_ID] adds one. */
+    const val BUSINESS_LOCATION_EDITOR = "businesses/{$LOCATION_EDITOR_BUSINESS_ID_KEY}/locations/{$LOCATION_EDITOR_LOCATION_ID_KEY}"
+
+    fun businessLocationEditor(
+        businessId: String,
+        locationId: String,
+    ): String = "businesses/$businessId/locations/$locationId"
 
     /** C2 — the catalog manager, from the side menu's Catalog row (the owner screen draws it in place). */
     const val BUSINESS_CATALOG = "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog"
@@ -5423,7 +5451,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.BUSINESS_SCHEDULING_SETTINGS) {
+                composable(SchedulingRoutes.BUSINESS_SCHEDULING_SETTINGS, arguments = schedulingOwnerNavArgs()) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     BusinessSchedulingSettingsScreen(
@@ -5431,7 +5459,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.TEAM_BOOKING_AVAILABILITY) {
+                composable(SchedulingRoutes.TEAM_BOOKING_AVAILABILITY, arguments = schedulingOwnerNavArgs()) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     TeamBookingAvailabilityScreen(
@@ -5441,7 +5469,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.COLLECTIVE_EVENT_SETUP,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_EVENT_TYPE_ID) { type = NavType.StringType }),
+                    arguments = listOf(navArgument(SchedulingRoutes.ARG_EVENT_TYPE_ID) { type = NavType.StringType }) + schedulingOwnerNavArgs(),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
@@ -5453,7 +5481,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.MEMBER_WORKING_HOURS,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_MEMBER_ID) { type = NavType.StringType }),
+                    arguments = listOf(navArgument(SchedulingRoutes.ARG_MEMBER_ID) { type = NavType.StringType }) + schedulingOwnerNavArgs(),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
@@ -5486,7 +5514,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.PACKAGES_LIST) {
+                composable(SchedulingRoutes.PACKAGES_LIST, arguments = schedulingOwnerNavArgs()) {
                     SchedulingPackagesListScreen(
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
@@ -8608,43 +8636,28 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.BUSINESS_OWNER,
                     arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
-                ) { backStackEntry ->
-                    val businessId = backStackEntry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY) ?: ""
-                    BusinessOwnerScreen(
-                        onBack = { navController.popBackStack() },
-                        onEditPage = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
-                        // Business settings are the page's profile fields, which the page
-                        // editor edits (web `/app/business/[id]/settings/profile`).
-                        onOpenSettings = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
-                        onOpenTeam = { navController.navigate(ChildRoutes.businessTeam(businessId)) },
-                        onOpenPages = { navController.navigate(ChildRoutes.businessPages(businessId)) },
-                        onOpenPayments = {
-                            navController.navigate(ChildRoutes.businessPaymentsOwner(businessId))
-                        },
-                        onOpenInvoices = {
-                            navController.navigate(ChildRoutes.businessInvoicesOwner(businessId))
-                        },
-                        onOpenLegal = { navController.navigate(ChildRoutes.businessLegal(businessId)) },
-                        onOpenMoney = { navController.navigate(ChildRoutes.businessMoney(businessId)) },
-                        onClaim = { navController.navigate(ChildRoutes.businessClaim(businessId)) },
-                        onOpenFile = { navController.navigate(ChildRoutes.businessFile(businessId)) },
-                        onOpenChatRoom = { roomId, name, _ ->
-                            navController.navigate(
-                                ChildRoutes.chatConversationRoom(
-                                    roomId = roomId,
-                                    displayName = name,
-                                    initials = initialsFromName(name),
-                                    verified = false,
-                                    asBusinessUserId = businessId,
-                                ),
-                            )
-                        },
-                        onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
-                        onShareMoment = { id -> navController.navigate(MomentsRoutes.composeAsBusiness(id)) },
-                        onOpenCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId)) },
-                        onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
-                        onOpenMailOffers = { name -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name)) },
+                ) { entry ->
+                    BusinessOwnerRoute(navController, entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty())
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_OWNER_SECTION,
+                    arguments =
+                        listOf(
+                            navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType },
+                            navArgument(ChildRoutes.BUSINESS_OWNER_SECTION_KEY) { type = NavType.StringType },
+                        ),
+                ) { entry ->
+                    BusinessOwnerRoute(
+                        navController,
+                        entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty(),
+                        section = OwnerSection.of(entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_SECTION_KEY)),
                     )
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_ACTIVITY,
+                    arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
+                ) {
+                    BusinessActivityLogScreen(onBack = { navController.popBackStack() })
                 }
                 // Wave E: a business's mail campaigns (nothing leads here while `business_mail_campaigns` is off).
                 composable(route = MailOffersRoutes.BUSINESS_MAIL_OFFERS, arguments = MailOffersRoutes.businessMailOffersArguments) {
@@ -8822,8 +8835,22 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     route = ChildRoutes.BUSINESS_LOCATIONS,
                     arguments =
                         listOf(navArgument(BUSINESS_LOCATIONS_BUSINESS_ID_KEY) { type = NavType.StringType }),
+                ) { entry ->
+                    val businessId = entry.arguments?.getString(BUSINESS_LOCATIONS_BUSINESS_ID_KEY).orEmpty()
+                    BusinessLocationsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenLocation = { id -> navController.navigate(ChildRoutes.businessLocationEditor(businessId, id)) },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_LOCATION_EDITOR,
+                    arguments =
+                        listOf(
+                            navArgument(LOCATION_EDITOR_BUSINESS_ID_KEY) { type = NavType.StringType },
+                            navArgument(LOCATION_EDITOR_LOCATION_ID_KEY) { type = NavType.StringType },
+                        ),
                 ) {
-                    BusinessLocationsScreen(onBack = { navController.popBackStack() })
+                    BusinessLocationEditorScreen(onBack = { navController.popBackStack() })
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_CATALOG,
@@ -8837,8 +8864,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 if (fix == "payouts") {
                                     ChildRoutes.businessPaymentsOwner(businessId)
                                 } else {
-                                    // Where the hours and the address are edited.
-                                    ChildRoutes.editBusinessPage(businessId)
+                                    ChildRoutes.businessLocations(businessId)
                                 },
                             )
                         },
@@ -9684,6 +9710,57 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         else -> "Beacons"
     }
 
+/** The owner dashboard of [businessId] and where everything on it goes, opened whole or on one [section]. */
+@Composable
+private fun BusinessOwnerRoute(
+    navController: NavHostController,
+    businessId: String,
+    section: OwnerSection? = null,
+) {
+    BusinessOwnerScreen(
+        onBack = { navController.popBackStack() },
+        onEditPage = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
+        // Business settings are the page's profile fields, which the page
+        // editor edits (web `/app/business/[id]/settings/profile`).
+        onOpenSettings = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
+        onOpenTeam = { navController.navigate(ChildRoutes.businessTeam(businessId)) },
+        onOpenPages = { navController.navigate(ChildRoutes.businessPages(businessId)) },
+        onOpenPayments = {
+            navController.navigate(ChildRoutes.businessPaymentsOwner(businessId))
+        },
+        onOpenInvoices = {
+            navController.navigate(ChildRoutes.businessInvoicesOwner(businessId))
+        },
+        onOpenLegal = { navController.navigate(ChildRoutes.businessLegal(businessId)) },
+        onOpenMoney = { navController.navigate(ChildRoutes.businessMoney(businessId)) },
+        onClaim = { navController.navigate(ChildRoutes.businessClaim(businessId)) },
+        onOpenFile = { navController.navigate(ChildRoutes.businessFile(businessId)) },
+        onOpenChatRoom = { roomId, name, _ ->
+            navController.navigate(
+                ChildRoutes.chatConversationRoom(
+                    roomId = roomId,
+                    displayName = name,
+                    initials = initialsFromName(name),
+                    verified = false,
+                    asBusinessUserId = businessId,
+                ),
+            )
+        },
+        onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
+        onShareMoment = { id -> navController.navigate(MomentsRoutes.composeAsBusiness(id)) },
+        onOpenCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId)) },
+        onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
+        onOpenMailOffers = { name -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name)) },
+        onOpenBookings =
+            ({ navController.navigate(SchedulingRoutes.businessBookings(businessId)) }).takeIf { LaunchFeatures.publicScheduling },
+        onOpenBookingSetup = {
+            navController.navigate(SchedulingRoutes.hub(SchedulingRoutes.OWNER_KIND_BUSINESS, businessId))
+        },
+        onOpenLocations = { navController.navigate(ChildRoutes.businessLocations(businessId)) },
+        section = section,
+    )
+}
+
 /**
  * §1C-b — maps a navigation-drawer destination onto an existing route.
  * Destinations with no shipped native route fall back to the NotYetAvailable
@@ -9751,6 +9828,13 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessPages,
         NavigationDrawerDestination.BusinessInbox,
         NavigationDrawerDestination.BusinessBookings,
+        NavigationDrawerDestination.BusinessBookingSetup,
+        NavigationDrawerDestination.BusinessInsights,
+        NavigationDrawerDestination.BusinessCustomers,
+        NavigationDrawerDestination.BusinessReviews,
+        NavigationDrawerDestination.BusinessMailOffers,
+        NavigationDrawerDestination.BusinessScanCoupon,
+        NavigationDrawerDestination.BusinessActivity,
         NavigationDrawerDestination.BusinessPostTask,
         NavigationDrawerDestination.BusinessTeam,
         NavigationDrawerDestination.BusinessMoney,
@@ -9758,7 +9842,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessPayments,
         NavigationDrawerDestination.BusinessLegal,
         NavigationDrawerDestination.BusinessSettings,
-        -> businessRouteForDrawer(destination, (context as? NavigationDrawerContext.Business)?.id.orEmpty())
+        -> businessRouteForDrawer(destination, context as? NavigationDrawerContext.Business)
         // The switcher's "Add a business".
         NavigationDrawerDestination.CreateBusiness -> ChildRoutes.CREATE_BUSINESS
     }
@@ -9792,12 +9876,13 @@ private fun homeRouteForDrawer(
     }
 }
 
-/** A Business row's screen for [businessId], the Business the menu is on (My businesses without one). */
+/** A Business row's screen for [business], the Business the menu is on (My businesses without one). */
+@Suppress("CyclomaticComplexMethod")
 private fun businessRouteForDrawer(
     destination: NavigationDrawerDestination,
-    businessId: String,
+    business: NavigationDrawerContext.Business?,
 ): String {
-    if (businessId.isEmpty()) return ChildRoutes.MY_BUSINESSES
+    val businessId = business?.id?.takeIf { it.isNotEmpty() } ?: return ChildRoutes.MY_BUSINESSES
     return when (destination) {
         NavigationDrawerDestination.BusinessProfileRow -> ChildRoutes.businessProfile(businessId)
         NavigationDrawerDestination.BusinessFile -> ChildRoutes.businessFile(businessId)
@@ -9807,6 +9892,13 @@ private fun businessRouteForDrawer(
         NavigationDrawerDestination.BusinessPages -> ChildRoutes.businessPages(businessId)
         NavigationDrawerDestination.BusinessInbox -> ChildRoutes.businessInbox(businessId)
         NavigationDrawerDestination.BusinessBookings -> SchedulingRoutes.businessBookings(businessId)
+        NavigationDrawerDestination.BusinessBookingSetup -> SchedulingRoutes.hub(SchedulingRoutes.OWNER_KIND_BUSINESS, businessId)
+        NavigationDrawerDestination.BusinessInsights -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
+        NavigationDrawerDestination.BusinessReviews -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
+        NavigationDrawerDestination.BusinessScanCoupon -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Scan)
+        NavigationDrawerDestination.BusinessCustomers -> ChildRoutes.businessCustomers(businessId)
+        NavigationDrawerDestination.BusinessMailOffers -> MailOffersRoutes.businessMailOffers(businessId, business.title)
+        NavigationDrawerDestination.BusinessActivity -> ChildRoutes.businessActivity(businessId)
         NavigationDrawerDestination.BusinessPostTask -> ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.BusinessTeam -> ChildRoutes.businessTeam(businessId)
         NavigationDrawerDestination.BusinessMoney -> ChildRoutes.businessMoney(businessId)

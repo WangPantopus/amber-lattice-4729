@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.business
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.SlotDto
@@ -12,6 +13,8 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.businessOwner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +49,7 @@ class TeamBookingAvailabilityViewModel
         private val businessTeam: BusinessTeamRepository,
         private val auth: AuthRepository,
         private val errors: SchedulingErrorDecoder,
+        private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         data class MemberRowUi(
             val id: String,
@@ -157,7 +161,13 @@ class TeamBookingAvailabilityViewModel
 
         fun refresh() = load()
 
-        private fun businessOwner(): SchedulingOwner.Business? = signedInUserId()?.let { SchedulingOwner.Business(it) }
+        /** The business this was opened for; a person signed in as the business itself has no other. */
+        private fun businessOwner(): SchedulingOwner.Business? =
+            savedStateHandle.businessOwner() ?: signedInUserId()?.let { SchedulingOwner.Business(it) }
+
+        fun memberRoute(memberId: String): String = SchedulingRoutes.memberWorkingHours(memberId, businessOwner()?.businessUserId)
+
+        fun collectiveRoute(eventTypeId: String): String = SchedulingRoutes.collectiveEventSetup(eventTypeId, businessOwner()?.businessUserId)
 
         private fun signedInUserId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 

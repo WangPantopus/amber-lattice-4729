@@ -948,11 +948,10 @@ private fun ServiceAreaCard(
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
                 .background(PantopusColors.appSurface),
     ) {
-        MapPreview(
-            identity = IdentityPillar.Business,
-            serviceAreaRadius = if (area.hasCoordinates) 56.dp else null,
-            pinGlyph = PantopusIcon.Building2,
-        )
+        // No point to show (it goes to its customers, or it's a mailing address): just the city, without a pin.
+        if (area.hasCoordinates) {
+            MapPreview(identity = IdentityPillar.Business, serviceAreaRadius = 56.dp, pinGlyph = PantopusIcon.Building2)
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),

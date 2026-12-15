@@ -1,19 +1,24 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
+import app.pantopus.android.data.api.models.businesses.BusinessActivityResponse
 import app.pantopus.android.data.api.models.businesses.BusinessChangeRoleRequest
 import app.pantopus.android.data.api.models.businesses.BusinessMemberPermissionsResponse
+import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageResponse
 import app.pantopus.android.data.api.models.businesses.BusinessRolePresetsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessSeatInviteRequest
 import app.pantopus.android.data.api.models.businesses.BusinessSeatInviteResponse
 import app.pantopus.android.data.api.models.businesses.BusinessSeatsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessTeamMembersResponse
 import app.pantopus.android.data.api.models.businesses.BusinessTogglePermissionRequest
+import app.pantopus.android.data.api.models.businesses.TransferOwnershipRequest
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * Owner-side business team & roles endpoints, spanning
@@ -89,4 +94,20 @@ interface BusinessTeamApi {
         @Path("businessId") businessId: String,
         @Path("seatId") seatId: String,
     )
+
+    /** `GET /api/businesses/:id/audit-log`: what the team did, newest first (`team.manage`). */
+    @Headers("Cache-Control: no-store")
+    @GET("api/businesses/{businessId}/audit-log")
+    suspend fun activity(
+        @Path("businessId") businessId: String,
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int,
+    ): BusinessActivityResponse
+
+    /** `POST /api/businesses/:id/transfer-ownership`: someone on the team becomes the owner, and the caller an admin. */
+    @POST("api/businesses/{businessId}/transfer-ownership")
+    suspend fun transferOwnership(
+        @Path("businessId") businessId: String,
+        @Body body: TransferOwnershipRequest,
+    ): BusinessMutationMessageResponse
 }

@@ -10,6 +10,7 @@ import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.BusinessSwitch
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.homes.HomeAdminRepository
+import app.pantopus.android.data.mailoffers.MailOffersRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import javax.inject.Inject
@@ -31,6 +32,8 @@ data class NavigationDrawerAccess(
     val moneyHubOn: Boolean = false,
     /** Business: the `business_file` server switch is on for the person. */
     val businessFileOn: Boolean = false,
+    /** Business: its team can send mail campaigns and redeem their coupons (`business_mail_campaigns`). */
+    val mailOffersOn: Boolean = false,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
     fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
@@ -61,6 +64,7 @@ class NavigationDrawerAccessReader
         private val businessTeam: BusinessTeamRepository,
         private val businessMoney: BusinessMoneyRepository,
         private val businessClaim: BusinessClaimRepository,
+        private val mailOffers: MailOffersRepository,
     ) {
         /**
          * The person's access in [context]'s Home or Business; null for Personal, or when the read failed for a reason
@@ -81,13 +85,15 @@ class NavigationDrawerAccessReader
             coroutineScope {
                 val money = async { businessMoney.hub(businessId) }
                 val file = async { businessClaim.isOn(BusinessSwitch.File) }
+                val offers = async { mailOffers.campaignsOn() == true }
                 when (val result = businessTeam.access(businessId)) {
                     is NetworkResult.Failure -> {
                         money.cancel()
                         file.cancel()
+                        offers.cancel()
                         refusal(result.error)
                     }
-                    is NetworkResult.Success -> business(result.data, money.await(), file.await())
+                    is NetworkResult.Success -> business(result.data, money.await(), file.await(), offers.await())
                 }
             }
 
@@ -95,6 +101,7 @@ class NavigationDrawerAccessReader
             access: BusinessAccessDto,
             money: NetworkResult<BusinessMoneyHubDto>,
             fileOn: Boolean,
+            offersOn: Boolean,
         ): NavigationDrawerAccess =
             NavigationDrawerAccess(
                 hasAccess = access.hasAccess,
@@ -103,6 +110,7 @@ class NavigationDrawerAccessReader
                 // A failed Money read leaves Invoices and Payments, as the web does.
                 moneyHubOn = (money as? NetworkResult.Success)?.data?.hubOn == true,
                 businessFileOn = fileOn,
+                mailOffersOn = offersOn,
             )
 
         /** A refused read (403, 404) opens nothing; any other failure is unknown. */
