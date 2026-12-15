@@ -70,7 +70,7 @@ const {
   validateBusinessAddress, verifiedNameTakenAtOwnLocations, PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation,
 } = require('../services/businessAddressService');
 const { sameBusinessName } = require('../utils/businessNameMatch');
-const { HOME_PRIVATE, intentOf, visibilityChange, nearbyPoint, settleMainLocation } = require('../services/businessLocations');
+const { hidesAddress, intentOf, visibilityChange, nearbyPoint, settleMainLocation } = require('../services/businessLocations');
 const { weeklyHoursProblem, specialDayProblem, datesBetween, publicHours, MAX_TIMES_A_DAY, MAX_SPECIAL_DAYS } = require('../services/scheduling/businessHours');
 const { computeAddressHash } = require('../utils/normalizeAddress');
 const { isPublicStorageUrl } = require('../services/s3Service');
@@ -2067,8 +2067,8 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
     locationData.geocode_source_flow = 'business_onboarding';
     locationData.geocode_created_at = new Date().toISOString();
 
-    // A private home-based business is shown at a point nearby, never its own.
-    if (locationData.location_type === HOME_PRIVATE && coords) locationData.display_location = nearbyPoint(coords);
+    // A place with a hidden address is found at a point nearby, never its own.
+    if (hidesAddress(locationData.location_type) && coords) locationData.display_location = nearbyPoint(coords);
 
     const { data: location, error } = await supabaseAdmin
       .from('BusinessLocation')
@@ -2220,12 +2220,12 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     if (newType) {
       updateData.location_type = newType;
       if (body.is_customer_facing === undefined) updateData.is_customer_facing = newType === 'storefront';
-      // Hiding a home-based address never waits for a check, and hides the exact point unless the owner asks for it.
-      if (newType === HOME_PRIVATE) {
+      // Hiding an address never waits for a check, and hides the exact point unless the owner asks for it.
+      if (hidesAddress(newType)) {
         if (body.show_exact_location === undefined) updateData.show_exact_location = false;
         if (!verdict) {
           updateData.capabilities = { map_pin: false, show_in_nearby: false, receive_mail: true, enable_payouts: false };
-          updateData.required_verification = ['PHONE'];
+          updateData.required_verification = [newType === 'mailing_only' ? 'NONE' : 'PHONE'];
         }
       }
     }
@@ -2259,9 +2259,9 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     }
     const point = locationChanging ? moved : parsePostGISPoint(existingLoc.location);
 
-    // The nearby point a private home-based business is shown at: a new one only when it moved or has none, since
+    // The nearby point a place with a hidden address is found at: a new one only when it moved or has none, since
     // several points around one home would give the home away.
-    if ((newType || existingLoc.location_type) === HOME_PRIVATE && point && (locationChanging || !existingLoc.display_location)) {
+    if (hidesAddress(newType || existingLoc.location_type) && point && (locationChanging || !existingLoc.display_location)) {
       updateData.display_location = nearbyPoint(point);
     }
 

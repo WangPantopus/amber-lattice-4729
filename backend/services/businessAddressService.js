@@ -19,7 +19,7 @@ const logger = require('../utils/logger');
 const { normalizeAddress, computeAddressHash } = require('../utils/normalizeAddress');
 const { geocodeAddress } = require('../utils/geocoding');
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { VERIFICATION_RANK, PANTOPUS_VERIFIED_STATUSES, INTENT_TO_TYPE } = require('../utils/businessConstants');
+const { VERIFICATION_RANK, PANTOPUS_VERIFIED_STATUSES, INTENT_TO_TYPE, HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
 const { sameBusinessName } = require('../utils/businessNameMatch');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const {
@@ -910,7 +910,8 @@ const PUBLIC_LOCATION_COLUMNS = 'id, label, is_primary, address, address2, city,
 /**
  * What anyone outside the business may see of one location (raw row, geography not yet parsed). A
  * home-based business that keeps its address private (home_based_private without show_exact_location)
- * shows only its fuzzed point and no street address, and no point at all when the fuzzed one is missing.
+ * shows only its fuzzed point and no street address, and no point at all when the fuzzed one is missing. One that goes to
+ * its customers, or a mailing address (HIDDEN_ADDRESS_TYPES), shows its city and no point.
  * Internal columns (address ids and hashes, verification, the masking fields) never leave the server.
  */
 function toPublicBusinessLocation(loc) {
@@ -930,11 +931,12 @@ function toPublicBusinessLocation(loc) {
     phone: loc.phone,
     email: loc.email,
   };
-  if (loc.location_type === INTENT_TO_TYPE.HOME_BASED_PRIVATE && !loc.show_exact_location) {
-    pub.location = loc.display_location ? parsePostGISPoint(loc.display_location) : null;
+  if (HIDDEN_ADDRESS_TYPES.has(loc.location_type) && !loc.show_exact_location) {
     pub.address = null;
     pub.address2 = null;
-    pub.is_home_based = true;
+    // Only a home-based business is drawn as a point nearby; there is nowhere to go for the others.
+    pub.is_home_based = loc.location_type === INTENT_TO_TYPE.HOME_BASED_PRIVATE ? true : undefined;
+    pub.location = pub.is_home_based && loc.display_location ? parsePostGISPoint(loc.display_location) : null;
   }
   return pub;
 }

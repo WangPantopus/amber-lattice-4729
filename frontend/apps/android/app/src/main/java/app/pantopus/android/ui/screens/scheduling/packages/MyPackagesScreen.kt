@@ -228,11 +228,7 @@ private fun CreditCard(
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.weight(1f),
             )
-            if (spent) {
-                PkgChip(text = "All used", tone = PkgChipTone.Neutral, uppercased = true)
-            } else if (expired) {
-                PkgChip(text = "Expired", tone = PkgChipTone.Neutral, uppercased = true)
-            }
+            OverChip(spent, expired)
         }
         // Meter
         Box(
@@ -309,6 +305,21 @@ private fun CreditCard(
             }
         }
     }
+}
+
+/** Why no session of it can be booked; nothing while one can. */
+@Composable
+private fun OverChip(
+    spent: Boolean,
+    expired: Boolean,
+) {
+    val words =
+        when {
+            spent -> "All used"
+            expired -> "Expired"
+            else -> return
+        }
+    PkgChip(text = words, tone = PkgChipTone.Neutral, uppercased = true)
 }
 
 @Composable

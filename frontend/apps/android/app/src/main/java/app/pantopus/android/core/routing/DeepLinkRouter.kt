@@ -772,8 +772,8 @@ object DeepLinkRouter {
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
-            is Destination.BookingDetail, Destination.MyBookings, Destination.MyPackages, is Destination.BookPage, is Destination.BookOneOff,
-            is Destination.ManageBooking,
+            is Destination.BookingDetail, Destination.MyBookings, Destination.MyPackages,
+            is Destination.BookPage, is Destination.BookOneOff, is Destination.ManageBooking,
             -> setOf(LaunchFeature.PUBLIC_SCHEDULING)
             // Every mailbox page is the Mailbox (#10); some are also a cut of their own.
             is Destination.MailTranslation, Destination.Earn -> setOf(LaunchFeature.MAIL_EXTRAS, LaunchFeature.MAILBOX)

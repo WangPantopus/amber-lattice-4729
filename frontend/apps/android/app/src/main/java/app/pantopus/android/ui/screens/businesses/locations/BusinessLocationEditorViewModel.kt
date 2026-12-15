@@ -332,7 +332,12 @@ class BusinessLocationEditorViewModel
                 when (val result = businesses.deleteLocation(businessId, id)) {
                     is NetworkResult.Success -> _closed.emit(Unit)
                     is NetworkResult.Failure ->
-                        _ui.update { it.copy(saving = false, error = result.error.moneyMessage("Couldn't remove this location. Try again.")) }
+                        _ui.update {
+                            it.copy(
+                                saving = false,
+                                error = result.error.moneyMessage("Couldn't remove this location. Try again."),
+                            )
+                        }
                 }
             }
         }
@@ -358,7 +363,14 @@ class BusinessLocationEditorViewModel
 
         fun addShift(day: Int) =
             editDay(day) {
-                if (it.shifts.size >= LocationWeek.SHIFTS_A_DAY) it else it.copy(closed = false, shifts = it.shifts + LocationWeek.nextShift(it))
+                if (it.shifts.size >= LocationWeek.SHIFTS_A_DAY) {
+                    it
+                } else {
+                    it.copy(
+                        closed = false,
+                        shifts = it.shifts + LocationWeek.nextShift(it),
+                    )
+                }
             }
 
         fun changeShift(
@@ -382,7 +394,10 @@ class BusinessLocationEditorViewModel
         ) {
             val from = _ui.value.week.firstOrNull { it.day == day } ?: return
             _ui.update { ui ->
-                ui.copy(week = ui.week.map { if (it.day in days) it.copy(closed = from.closed, shifts = from.shifts) else it }, hoursError = null)
+                ui.copy(
+                    week = ui.week.map { if (it.day in days) it.copy(closed = from.closed, shifts = from.shifts) else it },
+                    hoursError = null,
+                )
             }
         }
 
@@ -399,7 +414,12 @@ class BusinessLocationEditorViewModel
                         _notices.emit("Hours saved.")
                     }
                     is NetworkResult.Failure ->
-                        _ui.update { it.copy(savingHours = false, hoursError = result.error.moneyMessage("Couldn't save the hours. Try again.")) }
+                        _ui.update {
+                            it.copy(
+                                savingHours = false,
+                                hoursError = result.error.moneyMessage("Couldn't save the hours. Try again."),
+                            )
+                        }
                 }
             }
         }

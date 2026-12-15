@@ -36,7 +36,10 @@ class ReceiptPdfs
                 withContext(Dispatchers.IO) {
                     val folder = File(context.cacheDir, "share").apply { mkdirs() }
                     // Earlier ones have been handed over: none stays on the phone for long.
-                    folder.listFiles { file -> file.extension == "pdf" && file.lastModified() < System.currentTimeMillis() - KEPT_MS }?.forEach { it.delete() }
+                    folder.listFiles {
+                            file ->
+                        file.extension == "pdf" && file.lastModified() < System.currentTimeMillis() - KEPT_MS
+                    }?.forEach { it.delete() }
                     val file = File(folder, name.replace(Regex("[^A-Za-z0-9-]"), "-") + ".pdf")
                     body.use { source -> file.outputStream().use { source.byteStream().copyTo(it) } }
                     if (file.length() == 0L) throw IOException("An empty receipt")

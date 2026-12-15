@@ -21,7 +21,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import clsx from "clsx";
-import { getAuthToken, mailCoupons, publicBooking } from "@pantopus/api";
+import { useQuery } from "@tanstack/react-query";
+import { getAuthToken, mailCoupons, publicBooking, scheduling } from "@pantopus/api";
 import type {
   BookingSlot,
   PublicPageView,
@@ -42,7 +43,12 @@ import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
-import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "./bookingPayment";
+import CreditChoice from "./CreditChoice";
+import CouponField from "@/components/money/CouponField";
+import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
+import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
+import { requestId } from "@/components/money/money";
+import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import IntakeForm from "./IntakeForm";
 import RefundText from "./RefundText";
 import { renewSignIn } from "./renewSignIn";
@@ -56,6 +62,7 @@ import {
   emptyIntake,
   type IntakeValues,
   type PublicEventTypeWithQuestions,
+  payNowText,
   priceMode,
   readQuestions,
   reviewCtaLabel,
@@ -76,6 +83,8 @@ interface ConfirmFlowProps {
   durationMin: number | null;
   /** Opened from a mail coupon's "Order" (Wave E): the home's coupon and the offer it is from. */
   coupon?: { redemptionId: string; deliveryId: string } | null;
+  /** Who they chose to do it; no name when that person is no longer among the choices (the server then says so). */
+  host?: { id: string; name: string | null } | null;
 }
 
 // The smallest card payment, as the server has it: a deposit is taken only when it and the rest both reach it.
@@ -91,14 +100,17 @@ export default function ConfirmFlow({
   endAt,
   initialTz,
   durationMin,
-  coupon = null,
+  coupon: broughtCoupon = null,
+  host = null,
 }: ConfirmFlowProps) {
+  // The one they came with, or one they pick on the last step.
+  const [coupon, setCoupon] = useState(broughtCoupon);
   const router = useRouter();
   const pillar = pillarForOwner(page.owner_type);
   const tk = pillarTokens(pillar);
   const questions = useMemo(() => readQuestions(eventType), [eventType]);
   // Something is paid to book it, as the server says.
-  const paidEnabled = priceMode(eventType) !== "free";
+  const asksPayment = priceMode(eventType) !== "free";
 
   // The business comes to the customer: it needs to know where.
   const addressNeeded = Boolean(eventType.address_needed);
@@ -124,11 +136,35 @@ export default function ConfirmFlow({
   const [tryAgain, setTryAgain] = useState(false);
   // They took too long to pay and the time was let go: the server's sentence about it (and about the card).
   const [letGo, setLetGo] = useState<string | null>(null);
+  // The server asked for an account after all.
+  const [guestsOff, setGuestsOff] = useState(false);
+  const guestScope = `book:${slug}/${eventTypeSlug}`;
   // Known after mount (the server renders this page signed out).
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
   const me = useMe({ enabled: signedIn === true }).data;
   const [someoneElse, setSomeoneElse] = useState(false);
+
+  // ── A package they bought from this business: one session can pay for it (also for what is paid after the visit) ──
+  const mayUseCredit = signedIn === true && !coupon && !someoneElse && (asksPayment || Boolean(eventType.price_text));
+  const packages = useQuery({
+    queryKey: ["scheduling", "my-packages", "booking", slug],
+    queryFn: () => scheduling.getMyPackages(),
+    enabled: mayUseCredit,
+    retry: false,
+    staleTime: 0,
+  });
+  const credits = useMemo(
+    () => (mayUseCredit ? creditsFor(packages.data?.credits ?? [], slug, eventType.id) : []),
+    [mayUseCredit, packages.data, slug, eventType.id],
+  );
+  // Already paid for, so a session is used unless they say otherwise; undefined until they choose.
+  const [creditPick, setCreditPick] = useState<string | null | undefined>(undefined);
+  const credit = credits.find((c) => c.id === (creditPick === undefined ? credits[0]?.id : creditPick)) ?? null;
+  // Their packages are still being read: what the button does isn't known yet.
+  const waitingForCredits = mayUseCredit && packages.isLoading;
+  const paidEnabled = asksPayment && !credit;
+  const refetchPackages = packages.refetch;
 
   // ── A mail coupon on this booking: what it takes off, asked of the server (nothing is held until booking) ──
   const [couponOff, setCouponOff] = useState<mailCoupons.OfferPreview | null>(null);
@@ -220,8 +256,10 @@ export default function ConfirmFlow({
     if (homeAddress) setValues((v) => (v.address ? v : { ...v, address: homeAddress }));
   }, [homeAddress]);
   const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
-  // Paying to book needs an account: the money, and any refund, belong to someone.
-  const mustSignIn = paidEnabled && signedIn === false;
+  // Paying to book without an account, where the server takes it. A coupon or a package is an account's.
+  const asGuest = paidEnabled && signedIn === false && !coupon && !guestsOff && eventType.guest_checkout?.available === true;
+  // Otherwise it needs one: the money, and any refund, belong to someone.
+  const mustSignIn = paidEnabled && signedIn === false && !asGuest;
   const signIn = () =>
     router.push(authPageHref("/login", `${window.location.pathname}${window.location.search}`));
 
@@ -234,6 +272,8 @@ export default function ConfirmFlow({
   const confirmPaid = async () => {
     if (!manageToken) return;
     const check = await checkPayment(manageToken);
+    // Paid, or let go: this checkout is finished with, so the same time booked again is a booking of its own.
+    if (check.state === "paid" || check.state === "closed") dropPurchase(guestScope);
     if (check.state === "closed") {
       couponHeldRef.current = false;
       setLetGo(check.message);
@@ -242,6 +282,20 @@ export default function ConfirmFlow({
     if (check.state !== "paid") throw new Error(check.message);
     couponHeldRef.current = false;
     router.push(confirmedPath(manageToken));
+  };
+
+  // Without it: a checkout of ours that still holds it lets it go first, so it can be used elsewhere.
+  const removeCoupon = async () => {
+    if (releasingRef.current) return;
+    if (couponHeldRef.current && coupon) {
+      releasingRef.current = true;
+      couponHeldRef.current = false;
+      await mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
+      releasingRef.current = false;
+    }
+    setCoupon(null);
+    setCouponOff(null);
+    setCouponNote(null);
   };
 
   const goBackToPicker = async () => {
@@ -287,7 +341,7 @@ export default function ConfirmFlow({
 
   const submit = useCallback(
     async (overrideSlot?: { start: string; end: string }) => {
-      if (waitingForCoupon) return;
+      if (waitingForCoupon || waitingForCredits) return;
       const useSlot = overrideSlot ?? slot;
       setSubmitting(true);
       setErrorMsg(null);
@@ -302,7 +356,14 @@ export default function ConfirmFlow({
           questions,
           addressNeeded,
         });
-        await renewSignIn();
+        const renewed = await renewSignIn();
+        // One checkout per time, person and email in this tab: a retry, or the same again after a refresh, is the same
+        // booking. A sign-in just renewed isn't a guest's.
+        const guest = asGuest && !renewed;
+        const what = JSON.stringify([useSlot.start, durationMin, host?.id ?? null, body.email.toLowerCase()]);
+        const kept = keptPurchase(guestScope);
+        const guestRequestId = kept?.what === what ? kept.requestId : requestId();
+        if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
         const res = await publicBooking.createPublicBooking(
           slug,
           eventTypeSlug,
@@ -310,9 +371,14 @@ export default function ConfirmFlow({
           {
             ...(paidEnabled && me?.email ? { ...body, email: me.email } : body),
             ...(couponOff ? { offer_redemption_id: couponOff.offer_redemption_id } : {}),
+            // A session is the account's too.
+            ...(credit ? { credit_id: credit.id, ...(me?.email ? { email: me.email } : {}) } : {}),
+            ...(host ? { requested_host_id: host.id } : {}),
+            ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
         setManageToken(res.manageToken);
+        if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
         // Stash one-shot context for the confirmed screen (confetti + message).
         try {
           window.sessionStorage.setItem(
@@ -350,10 +416,13 @@ export default function ConfirmFlow({
           setErrors({ address: decoded.message });
           setShowErrors(true);
           setStep("details");
-        } else if (decoded.kind === "error" && decoded.code === "PAYMENT_REQUIRES_SIGNIN") {
-          // They were signed out on the way here: Sign in, in place of Pay.
+        } else if (decoded.kind === "error" && (decoded.code === "PAYMENT_REQUIRES_SIGNIN" || decoded.code === "GUEST_CHECKOUT_OFF")) {
+          // They were signed out on the way here, or guests can't pay now: Sign in, in place of Pay.
           setSignedIn(false);
+          setGuestsOff(true);
         } else {
+          // Their packages changed meanwhile (the last session was used, or it ran out): read again.
+          if (credit && decoded.kind === "error" && /CREDIT|PAYMENT_NOT_CONFIRMED/.test(decoded.code ?? "")) void refetchPackages();
           setErrorMsg(decoded.message);
           setEmailFull(decoded.kind === "error" && decoded.code === "TOO_MANY_BOOKINGS_FOR_EMAIL");
           setTryAgain(sendsAgain(err));
@@ -375,6 +444,12 @@ export default function ConfirmFlow({
       router,
       couponOff,
       waitingForCoupon,
+      waitingForCredits,
+      credit,
+      refetchPackages,
+      host,
+      asGuest,
+      guestScope,
     ],
   );
 
@@ -437,7 +512,7 @@ export default function ConfirmFlow({
         : "Review & confirm";
   const ctaLabel = step === "details"
     ? "Review booking"
-    : tryAgain ? "Try again" : reviewCtaLabel(priced, paidEnabled);
+    : tryAgain ? "Try again" : credit ? "Use 1 session & book" : reviewCtaLabel(priced, paidEnabled);
 
   return (
     <div className="mx-auto w-full max-w-md">
@@ -501,7 +576,7 @@ export default function ConfirmFlow({
         )}
 
         <BookingSummaryCard
-          hostName={hostName}
+          hostName={host?.name ? `${host.name} · ${hostName}` : hostName}
           eventName={eventName}
           pillar={pillar}
           startISO={slot.start}
@@ -524,6 +599,13 @@ export default function ConfirmFlow({
           onChangeTz={() => setTzOpen(true)}
         />
 
+        {step === "details" && asGuest && (
+          <p className="px-0.5 text-xs text-app-text-secondary" data-testid="booking-as-guest">
+            No account needed: your booking and receipt go to your email.{" "}
+            <button type="button" onClick={signIn} className="font-semibold text-app-text underline">Sign in instead</button>
+          </p>
+        )}
+
         {step === "details" && !mustSignIn && (
           <IntakeForm
             values={values}
@@ -538,18 +620,42 @@ export default function ConfirmFlow({
             prefilledEmail={me?.email}
             accentText={tk.text}
             // Paid bookings stay the account's own.
-            onSwitchAccount={paidEnabled ? undefined : () => { setSomeoneElse(true); setValues((v) => ({ ...v, firstName: "", lastName: "", email: "", address: "" })); }}
+            onSwitchAccount={asksPayment || credit ? undefined : () => { setSomeoneElse(true); setValues((v) => ({ ...v, firstName: "", lastName: "", email: "", address: "" })); }}
           />
         )}
 
         {step === "review" && (
           <>
+            <CreditChoice
+              credits={credits}
+              value={credit?.id ?? null}
+              onChange={(id) => { setCreditPick(id); setErrorMsg(null); }}
+              otherText={asksPayment ? `Pay ${payNowText(eventType)} now` : eventType.pay_text || "Pay after the visit"}
+              pillar={pillar}
+              disabled={submitting}
+            />
             <ReviewSummary
               eventType={priced}
               lineLabel={lineLabel}
               pillar={pillar}
+              creditName={credit ? creditName(credit) : null}
               coupon={couponOff ? { label: couponOff.label, discountCents: couponOff.discount_cents, listCents: couponOff.subtotal_cents } : null}
             />
+            {asksPayment && signedIn === true && !credit && !someoneElse && !eventType.requires_approval && !coupon ? (
+              <CouponField
+                disabled={submitting}
+                // The booking page doesn't name its business: the server says which of their coupons fit this service.
+                fits={{
+                  what: `${slug}/${eventTypeSlug}`,
+                  check: (saved) => mailCoupons.previewOffer(saved.delivery_id, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug }).then((answer) => Boolean(answer.booking)),
+                }}
+                onUse={(taken) => { setErrorMsg(null); setCoupon({ redemptionId: taken.redemptionId, deliveryId: taken.deliveryId }); }}
+              />
+            ) : null}
+            {coupon && couponOff && !submitting ? (
+              <button type="button" onClick={() => void removeCoupon()} data-testid="remove-coupon"
+                className="px-0.5 text-xs font-semibold text-app-text-secondary underline">Remove the coupon</button>
+            ) : null}
             {couponNote ? (
               <p className="rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-2 text-xs leading-4 text-app-warning" role="status" data-testid="booking-coupon-note">
                 {couponNote}
@@ -608,10 +714,10 @@ export default function ConfirmFlow({
             <button
               type="button"
               onClick={handlePrimary}
-              disabled={(step === "details" && !isValid) || (step === "review" && waitingForCoupon)}
+              disabled={(step === "details" && !isValid) || (step === "review" && (waitingForCoupon || waitingForCredits))}
               className={clsx(
                 "flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[14px] font-bold transition",
-                (step === "details" && !isValid) || (step === "review" && waitingForCoupon)
+                (step === "details" && !isValid) || (step === "review" && (waitingForCoupon || waitingForCredits))
                   ? "cursor-not-allowed bg-app-surface-sunken text-app-text-muted"
                   : clsx(tk.bg, tk.textOn, "shadow-sm hover:opacity-95"),
               )}

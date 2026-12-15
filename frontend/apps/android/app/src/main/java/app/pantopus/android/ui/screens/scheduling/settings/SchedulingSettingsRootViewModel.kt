@@ -213,7 +213,8 @@ class SchedulingSettingsRootViewModel
         fun cancellationPolicyRoute() = SchedulingRoutes.cancellationRefundPolicy(owner.routeKind, owner.ownerRouteId)
 
         fun paymentsRoute() =
-            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.businessPayouts(it.businessUserId) } ?: SchedulingRoutes.PAYMENTS_SETUP
+            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.businessPayouts(it.businessUserId) }
+                ?: SchedulingRoutes.PAYMENTS_SETUP
 
         fun teamRoute() = SchedulingRoutes.teamAvailability((owner as? SchedulingOwner.Business)?.businessUserId)
 

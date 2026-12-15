@@ -166,8 +166,17 @@ class BusinessQuotesListViewModel
             return RowModel(
                 id = card.id,
                 title = customer,
-                subtitle = listOfNotNull(card.title, card.linesText.takeIf { it != card.title }).filter { it.isNotBlank() }.joinToString(" · "),
-                body = listOfNotNull(card.whenText, card.detailText, card.visitText).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { null },
+                subtitle =
+                    listOfNotNull(
+                        card.title,
+                        card.linesText.takeIf { it != card.title },
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                body =
+                    listOfNotNull(
+                        card.whenText,
+                        card.detailText,
+                        card.visitText,
+                    ).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { null },
                 template = RowTemplate.FileChevron,
                 leading =
                     RowLeading.TypeIcon(

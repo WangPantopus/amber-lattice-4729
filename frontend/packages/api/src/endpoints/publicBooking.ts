@@ -65,6 +65,24 @@ export function createPublicBooking(
   );
 }
 
+/** A session package as its buyer sees it, at today's price. */
+export interface PublicPackage {
+  id: string;
+  name: string;
+  sessions_count: number;
+  price_cents: number;
+  currency: string;
+  /** The one service it is for; null is any of the page's. */
+  event_type: { id: string; name: string; slug: string } | null;
+}
+
+/** GET /public/book/:slug/packages/:packageId. 404 PACKAGE_NOT_FOUND when it isn't sold here. */
+export function getPublicPackage(slug: string, packageId: string) {
+  return get<{ package: PublicPackage }>(
+    `${PUBLIC}/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}`,
+  );
+}
+
 // ─── One-off links ──────────────────────────────────────────
 
 /** GET /public/book/o/:token — one-off landing (offered slots or computed availability). */

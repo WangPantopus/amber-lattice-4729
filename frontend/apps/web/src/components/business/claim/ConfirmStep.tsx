@@ -225,9 +225,8 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
         public_phone: fields.public_phone.value.trim(),
         public_email: fields.public_email.value.trim(),
         website: websiteUrl(fields.website.value),
-        ...(goesToCustomers && city && location?.lat != null && location?.lng != null
-          ? { service_area: { radius_miles: 15, center_lat: location.lat, center_lng: location.lng, city, state: state || null } }
-          : {}),
+        // The city and how far they travel, never the point: it is often their home.
+        ...(goesToCustomers && city ? { service_area: { radius_miles: 15, city, state: state || null } } : {}),
       });
 
       // Only what this screen showed is saved: nothing the owner didn't see reaches the page (plan rule 4).

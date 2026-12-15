@@ -2519,6 +2519,7 @@ private fun NavHostController.leaveFor(
 ) = navigate(route) { popUpTo(leaving) { inclusive = true } }
 
 /** Opens the customer's chat with the business they booked; [leaving] is the booking page it was booked on, which is done with. */
+
 /** Opens a payment page's address in the app's own payment screen; false for any other address. */
 private fun NavHostController.openPayment(url: String): Boolean {
     navigate(PayRoutes.forUrl(url) ?: return false)
@@ -5527,7 +5528,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.COLLECTIVE_EVENT_SETUP,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_EVENT_TYPE_ID) { type = NavType.StringType }) + schedulingOwnerNavArgs(),
+                    arguments =
+                        listOf(navArgument(SchedulingRoutes.ARG_EVENT_TYPE_ID) { type = NavType.StringType }) +
+                            schedulingOwnerNavArgs(),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
@@ -5539,7 +5542,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.MEMBER_WORKING_HOURS,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_MEMBER_ID) { type = NavType.StringType }) + schedulingOwnerNavArgs(),
+                    arguments =
+                        listOf(navArgument(SchedulingRoutes.ARG_MEMBER_ID) { type = NavType.StringType }) +
+                            schedulingOwnerNavArgs(),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
@@ -9812,7 +9817,10 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         is DeepLinkRouter.Destination.Listing -> "Marketplace"
         is DeepLinkRouter.Destination.Gig -> "Posting tasks"
         DeepLinkRouter.Destination.DiscoverHub -> "Discover"
-        is DeepLinkRouter.Destination.BookingDetail, DeepLinkRouter.Destination.MyBookings, DeepLinkRouter.Destination.MyPackages -> "Bookings"
+        is DeepLinkRouter.Destination.BookingDetail,
+        DeepLinkRouter.Destination.MyBookings,
+        DeepLinkRouter.Destination.MyPackages,
+        -> "Bookings"
         is DeepLinkRouter.Destination.MailTranslation -> "Mail translation"
         DeepLinkRouter.Destination.Earn -> "Earn"
         is DeepLinkRouter.Destination.Unboxing -> "Package unboxing"

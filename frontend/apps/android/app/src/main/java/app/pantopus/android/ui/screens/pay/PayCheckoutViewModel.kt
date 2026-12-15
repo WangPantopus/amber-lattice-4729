@@ -9,9 +9,9 @@ import app.pantopus.android.data.api.models.businesses.CheckoutSheetDto
 import app.pantopus.android.data.api.models.businesses.CounterPayRequest
 import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
 import app.pantopus.android.data.api.models.businesses.PaidScreenDto
+import app.pantopus.android.data.api.models.businesses.PayLinkItemDto
 import app.pantopus.android.data.api.models.businesses.PayLinkTipRequest
 import app.pantopus.android.data.api.models.businesses.PayeeBusinessDto
-import app.pantopus.android.data.api.models.businesses.PayLinkItemDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -174,7 +174,13 @@ class PayCheckoutViewModel
                 is NetworkResult.Failure -> close(result.error, "This payment link isn't available.")
                 is NetworkResult.Success -> {
                     val page = result.data
-                    _ui.update { it.copy(business = page.business, items = page.lineItems, linkMemo = page.memo?.takeIf(String::isNotBlank)) }
+                    _ui.update {
+                        it.copy(
+                            business = page.business,
+                            items = page.lineItems,
+                            linkMemo = page.memo?.takeIf(String::isNotBlank),
+                        )
+                    }
                     if (page.paidScreen != null) return showPaid(page.paidScreen)
                     if (page.status == "open" && started != null && settled(started)) return
                     val quote = page.pay
@@ -263,7 +269,12 @@ class PayCheckoutViewModel
                 )
             }
 
-        fun setCustomTip(text: String) = _ui.update { ui -> ui.copy(tip = ui.tip?.copy(customText = text, customQuote = null, error = null)) }
+        fun setCustomTip(text: String) =
+            _ui.update { ui ->
+                ui.copy(
+                    tip = ui.tip?.copy(customText = text, customQuote = null, error = null),
+                )
+            }
 
         /** Prices the typed tip on the server; its total is what Pay then sends. */
         fun quoteCustomTip() {
@@ -283,7 +294,10 @@ class PayCheckoutViewModel
                             when (result) {
                                 is NetworkResult.Success -> now.copy(customQuote = result.data, quoting = false)
                                 is NetworkResult.Failure ->
-                                    now.copy(quoting = false, error = result.error.moneyMessage("Couldn't price that tip. Please try again."))
+                                    now.copy(
+                                        quoting = false,
+                                        error = result.error.moneyMessage("Couldn't price that tip. Please try again."),
+                                    )
                             },
                     )
                 }
@@ -331,7 +345,12 @@ class PayCheckoutViewModel
                 return
             }
             _ui.update {
-                it.copy(quote = null, tip = null, quoting = false, error = error.moneyMessage("Couldn't price this. Check your connection and try again."))
+                it.copy(
+                    quote = null,
+                    tip = null,
+                    quoting = false,
+                    error = error.moneyMessage("Couldn't price this. Check your connection and try again."),
+                )
             }
         }
 
@@ -340,13 +359,21 @@ class PayCheckoutViewModel
             message: String? = null,
         ) = _ui.update { ui ->
             val before = ui.tip
-            val kept = before?.selection?.takeIf { picked -> picked !is InvoiceTipSelection.Preset || fresh.tipChoices.any { it.key == picked.key } }
+            val kept =
+                before?.selection?.takeIf {
+                        picked ->
+                    picked !is InvoiceTipSelection.Preset || fresh.tipChoices.any { it.key == picked.key }
+                }
             ui.copy(
                 quote = fresh,
                 quoting = false,
                 // A custom tip was priced for the old amount: it is asked again.
                 tip =
-                    InvoiceTipState(fresh, selection = kept.takeIf { it != InvoiceTipSelection.Custom }, customText = before?.customText.orEmpty())
+                    InvoiceTipState(
+                        fresh,
+                        selection = kept.takeIf { it != InvoiceTipSelection.Custom },
+                        customText = before?.customText.orEmpty(),
+                    )
                         .takeIf { fresh.tipsOn },
                 error = message ?: ui.error,
             )
@@ -495,20 +522,20 @@ class PayCheckoutViewModel
                 if (attempt > 0) delay(CONFIRM_EVERY_MS)
                 when (val result = confirm(invoiceId)) {
                     is NetworkResult.Success -> return showPaid(result.data)
-                    is NetworkResult.Failure -> {
-                        val refusal = result.error.confirmRefusal()
-                        if (refusal != null) {
-                            // Nothing was taken, and this payment is over: the next one is a new one.
-                            if (result.error.serverCode == COUPON_NO_LONGER_AVAILABLE) couponId = null
-                            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                            _ui.update { it.copy(paying = false, checking = false, unheard = false, error = refusal) }
-                            requote(wait = false)
-                            return
-                        }
-                    }
+                    is NetworkResult.Failure -> if (refusedToConfirm(result.error)) return
                 }
             }
             _ui.update { it.copy(paying = false, checking = false, unheard = true) }
+        }
+
+        /** True when the server refused this payment: nothing was taken and it is over, so the next one is a new one. */
+        private suspend fun refusedToConfirm(error: NetworkError): Boolean {
+            val refusal = error.confirmRefusal() ?: return false
+            if (error.serverCode == COUPON_NO_LONGER_AVAILABLE) couponId = null
+            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+            _ui.update { it.copy(paying = false, checking = false, unheard = false, error = refusal) }
+            requote(wait = false)
+            return true
         }
 
         /** "Check again", while the server hasn't said. */
@@ -575,7 +602,12 @@ class PayCheckoutViewModel
                                 draftText = problem.prefill,
                             ),
                         )
-                    is NetworkResult.Failure -> _ui.update { it.copy(error = result.error.moneyMessage("Couldn't open the chat. Try again.")) }
+                    is NetworkResult.Failure ->
+                        _ui.update {
+                            it.copy(
+                                error = result.error.moneyMessage("Couldn't open the chat. Try again."),
+                            )
+                        }
                 }
             }
         }

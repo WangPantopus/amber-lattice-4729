@@ -53,7 +53,7 @@ export const confirmCounter = (username: string, guestReceiptToken: string) =>
 // ---- Session packages ----
 
 export interface GuestPackageCredit { id: string; package_id: string; total: number; remaining: number }
-export const buyPackage = (packageId: string, data: GuestDetails & { way_in?: string }) =>
+export const buyPackage = (packageId: string, data: GuestDetails & { way_in?: string; /** The price on the screen; 409 PRICE_CHANGED otherwise. */ expected_price_cents?: number }) =>
   post<{ credit: GuestPackageCredit; clientSecret: string; guest_receipt_token: string }>(
     `/api/scheduling/packages/${encodeURIComponent(packageId)}/buy`, data, PUBLIC_PAGE);
 export const confirmPackage = (creditId: string, guestReceiptToken: string) =>
@@ -63,7 +63,7 @@ export const confirmPackage = (creditId: string, guestReceiptToken: string) =>
 // ---- A paid plan's spots (the plan's public read says `guest_checkout`) ----
 
 export interface GuestSpotsQuote {
-  spots: number; each_cents: number; spots_text: string; each_text: string; total_cents: number; total_text: string; group: boolean; refund_text: string;
+  spots: number; each_cents: number; spots_text: string; each_text: string; total_cents: number; total_text: string; group: { text: string } | null; refund_text: string;
 }
 export interface GuestPlanSpot {
   status: 'in' | 'left';
@@ -75,7 +75,7 @@ export interface GuestPlanSpot {
   starts_at: string;
   ends_at: string | null;
   timezone: string;
-  place: string | null;
+  place: { name: string; address: string | null } | null;
 }
 export interface SpotsWanted { party_size: number; kids_count?: number }
 export const quoteSpots = (planId: string, data: SpotsWanted) => post<GuestSpotsQuote>(`${plan(planId)}/quote`, data, PUBLIC_PAGE);

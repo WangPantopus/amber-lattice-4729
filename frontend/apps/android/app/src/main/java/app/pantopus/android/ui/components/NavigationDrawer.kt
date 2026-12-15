@@ -223,8 +223,7 @@ enum class NavigationDrawerDestination {
             BusinessMoney -> known.business("finance.view") && known.moneyHubOn
             BusinessInvoices -> known.business("finance.view") && !known.moneyHubOn
             BusinessPayments -> known.hasAccess && known.isOwner && !known.moneyHubOn
-            BusinessMailOffers -> known.business("ads.view") && known.mailOffersOn
-            BusinessScanCoupon -> known.mailOffersOn && MAIL_SCAN_PERMISSIONS.any(known::business)
+            BusinessMailOffers, BusinessScanCoupon -> known.mailOffersOn && mailPermissions(this).any(known::business)
             // Personal rows, the overviews, Home Settings (it offers each member what they may change), and the
             // business rows every member may open.
             else -> true
@@ -283,8 +282,9 @@ private val businessPermissions: Map<NavigationDrawerDestination, List<String>> 
         NavigationDrawerDestination.BusinessActivity to listOf("team.manage"),
     )
 
-/** Who may redeem a mail coupon at the counter, as the server lists them. */
-private val MAIL_SCAN_PERMISSIONS = listOf("ads.view", "finance.view", "inbox.reply")
+/** Who may see the mail campaigns, and who may redeem their coupons at the counter, as the server lists them. */
+private fun mailPermissions(row: NavigationDrawerDestination): List<String> =
+    if (row == NavigationDrawerDestination.BusinessMailOffers) listOf("ads.view") else listOf("ads.view", "finance.view", "inbox.reply")
 
 /** A Home or Business the switcher lists. */
 data class NavigationDrawerSwitchTarget(
