@@ -73,6 +73,8 @@ data class PublicBookingPageResponse(
     val page: PublicPageView? = null,
     val status: String? = null,
     val eventTypes: List<PublicEventTypeView> = emptyList(),
+    /** What a business's page sells in advance, lowest price first; none from an older server. */
+    val packages: List<PackageDto> = emptyList(),
 )
 
 /** `GET /api/public/book/:slug/:eventTypeSlug/slots`. Paused → empty + status. */
