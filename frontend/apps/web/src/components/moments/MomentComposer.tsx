@@ -818,6 +818,9 @@ export default function MomentComposer({
                           {(bp?.action_choices.bookings || []).map((et) => (
                             <option key={et.id} value={`booking:${et.id}`}>Book: {et.label}</option>
                           ))}
+                          {(bp?.action_choices.coupons || []).map((coupon) => (
+                            <option key={coupon.id} value={`coupon:${coupon.id}`}>Coupon: {coupon.label}</option>
+                          ))}
                         </select>
                       </label>
                       <p className="mo-detail">
