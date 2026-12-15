@@ -132,7 +132,7 @@ class TeamBookingAvailabilityViewModel
                                 val slots = freeByMember[user.id].orEmpty()
                                 val days = distinctDayCount(slots)
                                 val summary =
-                                    if (days > 0) "Open $days day${if (days == 1) "" else "s"} this week" else "Not taking bookings"
+                                    if (days > 0) "Open $days day${if (days == 1) "" else "s"} this week" else NO_HOURS_OF_THEIR_OWN
                                 MemberRowUi(
                                     id = user.id,
                                     name = user.name ?: user.username ?: "Member",
@@ -191,7 +191,8 @@ class TeamBookingAvailabilityViewModel
             window: Window,
             freeByMember: Map<String, List<SlotDto>>,
         ): CoverageUi? {
-            if (freeByMember.isEmpty()) return null
+            // Nobody set hours of their own: the opening hours stand for everyone, and there's no gap to name.
+            if (freeByMember.values.all { it.isEmpty() }) return null
             val coveredDays =
                 freeByMember.values.flatten().mapNotNull { (it.startLocal ?: it.start).take(10).ifBlank { null } }.toSet()
             val uncovered = window.days.filter { it !in coveredDays }
@@ -217,6 +218,8 @@ class TeamBookingAvailabilityViewModel
             }
 
         private companion object {
+            /** Only hours a person set for themself are known here; without any, the opening hours are theirs. */
+            const val NO_HOURS_OF_THEIR_OWN = "No hours of their own this week"
             const val PERM_TEAM_MANAGE = "team.manage"
             const val CODE_BUSINESS_ONLY = "BUSINESS_ONLY"
             const val MODE_COLLECTIVE = "collective"
