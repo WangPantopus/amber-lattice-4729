@@ -893,11 +893,10 @@ private struct ServiceAreaCard: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            MapPreview(
-                identity: .business,
-                serviceAreaRadius: area.hasCoordinates ? 56 : nil,
-                pinGlyph: .building2
-            )
+            // A place nobody comes to has no point: its city is said, with no map or pin.
+            if area.hasCoordinates {
+                MapPreview(identity: .business, serviceAreaRadius: 56, pinGlyph: .building2)
+            }
             HStack(alignment: .top, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(area.title)
