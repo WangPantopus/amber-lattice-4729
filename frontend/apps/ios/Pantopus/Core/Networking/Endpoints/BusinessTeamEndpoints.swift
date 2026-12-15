@@ -103,7 +103,7 @@ public enum BusinessTeamEndpoints {
     }
 
     /// `GET /api/businesses/:id/audit-log?limit=&offset=` (`team.manage`) — who did what, newest first.
-    /// Route `backend/routes/businessIam.js:654`.
+    /// Route `backend/routes/businessIam.js:765`.
     public static func activity(businessId: String, limit: Int, offset: Int) -> Endpoint {
         Endpoint(
             method: .get,
@@ -113,7 +113,7 @@ public enum BusinessTeamEndpoints {
     }
 
     /// `POST /api/businesses/:id/transfer-ownership` — the owner hands the business to a teammate and stays as an
-    /// admin. 403 `NOT_OWNER`, 404 `NOT_ON_TEAM`, 409 `ALREADY_OWNER`. Route `backend/routes/businessIam.js`.
+    /// admin. 403 `NOT_OWNER`, 404 `NOT_ON_TEAM`, 409 `ALREADY_OWNER`. Route `backend/routes/businessIam.js:709`.
     public static func transferOwnership(businessId: String, toUserId: String) -> Endpoint {
         Endpoint(
             method: .post,
