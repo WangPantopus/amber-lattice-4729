@@ -9,12 +9,12 @@
 //
 // Signed out, a priced package is bought with an email address (the server may
 // ask for an account instead; a free one always needs it), and its sessions are
-// booked once it is saved to an account. Package summary fields arrive via the link query params (no
-// public single-package read exists) — display only; the charged amount is the
-// server-created PaymentIntent, so it can't be tampered from the client.
+// booked once it is saved to an account. The price shown is the server's, and it is sent with the purchase: when the
+// business has changed it meanwhile nothing is charged, and the page shows the new one.
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import {
   BadgeCheck,
@@ -90,6 +90,7 @@ export default function BuyPackage(props: BuyPackageProps) {
   } = props;
 
   const tk = pillarTokens(pillar);
+  const router = useRouter();
   const [phase, setPhase] = useState<Phase>("summary");
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [grantedSessions, setGrantedSessions] = useState(sessionsCount);
@@ -185,7 +186,7 @@ export default function BuyPackage(props: BuyPackageProps) {
         const purchase = { requestId: kept?.requestId ?? requestId(), what: kept?.what ?? "", email, name, receiptToken: kept?.receiptToken };
         keepPurchase(scope, purchase);
         const started = await api.guestCheckout.buyPackage(packageId, { guest_email: email, ...(name ? { guest_name: name } : {}),
-          client_request_id: purchase.requestId });
+          client_request_id: purchase.requestId, expected_price_cents: priceCents });
         keepPurchase(scope, { ...purchase, what: started.credit.id, receiptToken: started.guest_receipt_token });
         const buy = { creditId: started.credit.id, receiptToken: started.guest_receipt_token };
         setGuestBuy(buy);
@@ -196,7 +197,7 @@ export default function BuyPackage(props: BuyPackageProps) {
       }
       setGuestBuy(null);
       purchaseRequestId.current ??= crypto.randomUUID();
-      const res = await api.scheduling.buyPackage(packageId, ownerRef, purchaseRequestId.current);
+      const res = await api.scheduling.buyPackage(packageId, ownerRef, purchaseRequestId.current, priceCents);
       const granted = res.credit?.remaining ?? res.credit?.remaining_sessions;
       if (granted != null) setGrantedSessions(granted);
       if (res.clientSecret) {
@@ -210,6 +211,12 @@ export default function BuyPackage(props: BuyPackageProps) {
       const code = decoded.kind === "error" ? decoded.code : null;
       if (code === "ALREADY_OWNED") {
         setPhase("owned");
+      } else if (code === "PRICE_CHANGED") {
+        // A purchase of its own at the new price: the one started at the old price is let go.
+        dropPurchase(scope);
+        purchaseRequestId.current = null;
+        setError(decoded.message);
+        router.refresh();
       } else if (
         code === "GUEST_CHECKOUT_OFF" ||
         code === "PACKAGE_NEEDS_ACCOUNT" ||

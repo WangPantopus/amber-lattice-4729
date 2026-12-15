@@ -54,7 +54,7 @@ async function readCredit(creditId) {
 }
 
 /** The answer for a purchase whose credit already exists: the first attempt's credit. */
-async function answerRetry(credit, pkg, buyerUserId, guest = null) {
+async function answerRetry(credit, pkg, buyerUserId, guest = null, expectedPriceCents = null) {
   const theirs = guest ? credit.guest_token_hash === guest.hash : credit.buyer_user_id === buyerUserId;
   if (credit.package_id !== pkg.id || !theirs) {
     return { success: false, error: 'PURCHASE_REQUEST_REUSED', message: 'This purchase request was already used. Open the package again to buy it.' };
@@ -62,7 +62,7 @@ async function answerRetry(credit, pkg, buyerUserId, guest = null) {
   if (!credit.payment_id) return { success: true, credit, clientSecret: null };
   const { data: payment, error } = await supabaseAdmin
     .from('Payment')
-    .select('payment_status, stripe_payment_intent_id')
+    .select('payment_status, stripe_payment_intent_id, amount_total')
     .eq('id', credit.payment_id)
     .maybeSingle();
   if (error || !payment) return { success: false, error: 'PAYMENT_UNAVAILABLE', message: 'Could not load this purchase. Please try again.' };
@@ -72,8 +72,17 @@ async function answerRetry(credit, pkg, buyerUserId, guest = null) {
   if (!OWED_PAYMENT_STATES.includes(payment.payment_status)) {
     return { success: false, error: 'PURCHASE_CLOSED', message: "This purchase didn't go through. Open the package again to buy it." };
   }
+  // Started at another price than the one the buyer sees now: not this purchase. They start it again.
+  if (expectedPriceCents !== null && payment.amount_total !== expectedPriceCents) return priceChanged(pkg);
   const clientSecret = await stripeService.getPaymentIntentClientSecret(payment.stripe_payment_intent_id);
   return { success: true, credit, clientSecret, paymentId: credit.payment_id };
+}
+
+/** Nothing is charged at a price the buyer wasn't shown. */
+function priceChanged(pkg) {
+  const { money } = require('../businessMoney/shared');
+  return { success: false, status: 409, error: 'PRICE_CHANGED', price_cents: pkg.price_cents || 0,
+    message: `This package is ${pkg.price_cents > 0 ? `${money(pkg.price_cents)} now` : 'free now'}. Check it and try again.` };
 }
 
 /**
@@ -84,9 +93,10 @@ async function answerRetry(credit, pkg, buyerUserId, guest = null) {
  * `clientRequestId` answers with the credit the first attempt granted (and a priced pack's
  * unpaid checkout) instead of granting another pack. Scoped to the package and the buyer,
  * using the existing primary key for races.
+ * `expectedPriceCents` is the price the buyer was shown: another one answers PRICE_CHANGED and nothing starts.
  * @returns {Promise<{ success, credit?, clientSecret?, paymentId?, error?, message? }>}
  */
-async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null, guest = null }) {
+async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null, guest = null, expectedPriceCents = null }) {
   if (!buyerUserId && !guest) return { success: false, error: 'SIGNIN_REQUIRED', message: 'Sign in to buy a package.' };
   if (!pkg || !pkg.is_active) return { success: false, error: 'PACKAGE_UNAVAILABLE' };
   const businessMoney = require('../businessMoney/shared');
@@ -104,8 +114,9 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
     .digest('hex').slice(0, 32) : null;
   if (creditId) {
     const existing = await readCredit(creditId);
-    if (existing) return answerRetry(existing, pkg, buyerUserId, guest);
+    if (existing) return answerRetry(existing, pkg, buyerUserId, guest, expectedPriceCents);
   }
+  if (expectedPriceCents !== null && expectedPriceCents !== (pkg.price_cents || 0)) return priceChanged(pkg);
   const grantCredit = (paymentId) => {
     const row = { package_id: pkg.id, buyer_user_id: buyerUserId || null, total: pkg.sessions_count, remaining: pkg.sessions_count,
       ...(guest ? { guest_email: guest.email, guest_name: guest.name, guest_token_hash: guest.hash } : {}) };
@@ -119,7 +130,7 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
   // No row back: a concurrent retry of the same purchase granted it first.
   const answerConcurrentRetry = async () => {
     const existing = creditId ? await readCredit(creditId) : null;
-    if (existing) return answerRetry(existing, pkg, buyerUserId, guest);
+    if (existing) return answerRetry(existing, pkg, buyerUserId, guest, expectedPriceCents);
     return { success: false, error: 'GRANT_FAILED', message: 'Could not grant the package.' };
   };
 
