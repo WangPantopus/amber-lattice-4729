@@ -205,7 +205,7 @@ struct BusinessOpenDays {
         guard let day = calendar.date(byAdding: .day, value: offset, to: now),
               let holiday = special[BusinessHolidayRow.key(day, calendar: calendar)] else { return byWeekday[weekday] ?? [] }
         guard !holiday.isClosed else { return [] }
-        return [BusinessHoursDTO(
+        let row = BusinessHoursDTO(
             rowId: holiday.id,
             locationId: holiday.locationId,
             dayOfWeek: weekday,
@@ -213,7 +213,8 @@ struct BusinessOpenDays {
             closeTime: holiday.closeTime,
             isClosed: false,
             notes: nil
-        )]
+        )
+        return [row]
     }
 }
 
