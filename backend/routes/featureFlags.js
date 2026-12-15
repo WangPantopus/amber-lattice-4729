@@ -23,9 +23,13 @@ const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
 const { isFeatureEnabled, getFlag, setFlag } = require('../services/featureFlagService');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
 
 const FLAG_NAME_RE = /^[a-z][a-z0-9_]{1,63}$/;
+
+// Launch keys the apps ask the server about, instead of carrying their own answer: whether bookings are on (LAUNCH_FEATURES).
+const LAUNCH_KEYS_TOLD = new Set(['public_scheduling']);
 
 router.get('/feature-flags/:flagName', verifyToken, async (req, res) => {
   try {
@@ -33,7 +37,7 @@ router.get('/feature-flags/:flagName', verifyToken, async (req, res) => {
     if (!FLAG_NAME_RE.test(flagName)) {
       return res.status(400).json({ error: 'Invalid flag name' });
     }
-    const enabled = await isFeatureEnabled(flagName, req.user);
+    const enabled = LAUNCH_KEYS_TOLD.has(flagName) ? isLaunchFeatureEnabled(flagName) : await isFeatureEnabled(flagName, req.user);
     return res.json({ flagName, enabled });
   } catch (err) {
     logger.error('feature_flags.get.error', { error: err.message, flagName: req.params.flagName });

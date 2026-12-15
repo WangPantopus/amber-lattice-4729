@@ -64,7 +64,7 @@ function WalletContent() {
       {/* Earn (Wave E, Tier E3): drawn only where the server's Earn summary answers for this person. */}
       <EarnWalletSection key={`earn-${refreshKey}`} onCashOut={() => setShowWithdraw(true)} />
 
-      {/* Invoices businesses sent you: the way back to one once its notification is gone. */}
+      {/* What you pay businesses: the way back to an invoice, a booking or a receipt once its notification is gone. */}
       <Link
         href="/app/invoices"
         data-testid="wallet-invoices"
@@ -74,9 +74,9 @@ function WalletContent() {
           <FileText className="w-5 h-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-app-text">Invoices</p>
+          <p className="text-sm font-semibold text-app-text">Orders &amp; payments</p>
           <p className="text-xs text-app-text-secondary">
-            Pay or look back at invoices from businesses you hire.
+            Invoices, bookings, quotes and receipts from businesses.
           </p>
         </div>
         <ChevronRight className="w-4 h-4 text-app-text-muted" />

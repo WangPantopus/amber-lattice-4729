@@ -17,6 +17,8 @@ import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
 import { refreshMoney } from '@/components/money/useToPay';
 import { safeRedirectPath } from '@/lib/auth-utils';
 import HowWasIt from '@/components/reviews/HowWasIt';
+import PdfButton from '@/components/money/PdfButton';
+import Link from 'next/link';
 
 function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
@@ -78,9 +80,10 @@ function InvoiceContent() {
       .finally(() => setLoading(false));
   }, [invoiceId]);
 
-  // What the payer pays for the tip they chose, from the server's quote (never added up here).
-  const chosen = !quote ? null : !quote.tips_on ? { cents: quote.total_cents, text: quote.total_text }
-    : tip?.key === 'none' ? { cents: quote.no_tip!.total_cents, text: quote.no_tip!.total_text }
+  // What the payer pays for the tip they chose, from the server's quote (never added up here). Once it is paid the quote
+  // has no choices left, only what was paid.
+  const chosen = !quote ? null : !quote.tips_on || !quote.tip_choices ? { cents: quote.total_cents, text: quote.total_text }
+    : tip?.key === 'none' && quote.no_tip ? { cents: quote.no_tip.total_cents, text: quote.no_tip.total_text }
     : tip?.key === 'custom' && tip.tipCents >= 0 ? { cents: quote.total_cents, text: quote.total_text }
     : quote.tip_choices?.find((c) => c.key === tip?.key) ? { cents: quote.tip_choices!.find((c) => c.key === tip?.key)!.total_cents,
       text: quote.tip_choices!.find((c) => c.key === tip?.key)!.total_text } : null;
@@ -141,6 +144,12 @@ function InvoiceContent() {
   const tipPicked = Boolean(quote?.tips_on && tip && tip.key !== 'none' && tip.tipCents > 0 && chosen);
   const noFeeText = !quote?.no_fee_text ? null
     : tipPicked && tip?.key !== 'custom' ? `No fee is added. You pay ${chosen!.text} with your tip.` : quote.no_fee_text;
+  // A business's paper: the receipt once it is paid, the invoice before. A person's request has none.
+  const fromBusiness = card?.kind === 'invoice' && card.viewer_role === 'payer' && card.from?.is_business ? card.from : null;
+  const paidUp = invoice?.status === 'paid';
+  // Opens the chat with the business, its first message already started (the paid screen at the counter does the same).
+  const problemHref = fromBusiness ? `/app/chat/conversation/${encodeURIComponent(fromBusiness.id)}?start=${encodeURIComponent(
+    `About ${paidUp ? 'my payment of' : 'your invoice for'} ${formatCents(invoice.total_cents)}${invoice.line_items?.[0]?.description ? ` (${invoice.line_items[0].description})` : ''}: `)}` : null;
   const sc = invoice ? (STATUS_BADGE[invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
 
   if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
@@ -284,6 +293,15 @@ function InvoiceContent() {
       {card?.kind === 'invoice' && card.state === 'paid' && card.viewer_role === 'payer' && card.from?.is_business && (
         // A quote's final bill is reviewed as the quote, once it is done. Its deposit isn't: the job is still to come.
         <HowWasIt businessId={card.from.id} invoiceId={invoiceId} quoteId={invoice.quote_part === 'balance' ? invoice.quote_id || undefined : undefined} className="bg-app-surface border border-app-border rounded-xl p-4 mb-4" />
+      )}
+
+      {fromBusiness && invoice.status !== 'void' && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-app-border bg-app-surface p-4">
+          <PdfButton path={`/api/invoices/${invoiceId}/receipt.pdf`} name={`${fromBusiness.name || 'Business'} ${paidUp ? 'receipt' : 'invoice'}.pdf`}>
+            {paidUp ? 'Download receipt (PDF)' : 'Download invoice (PDF)'}
+          </PdfButton>
+          {problemHref && <Link href={problemHref} className="text-sm text-app-text-secondary underline" data-testid="invoice-problem">Problem? Message {fromBusiness.name || 'the business'}</Link>}
+        </div>
       )}
 
       {/* Voided banner */}

@@ -30,6 +30,7 @@ import {
 import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
 import { safeHttpUrl } from "@/lib/safeHttpUrl";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
+import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -189,8 +190,7 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
     <div
       className={clsx(
         "flex flex-col rounded-2xl border border-app-border bg-app-surface p-3 shadow-sm",
-        past && !hasBalance && "opacity-[0.66]",
-        hasFooter && "gap-2.5",
+        "gap-2.5",
       )}
     >
       <div
@@ -204,7 +204,7 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
             void open();
           }
         }}
-        className={clsx("flex cursor-pointer flex-wrap items-center gap-3", opening && "opacity-60")}
+        className={clsx("flex cursor-pointer flex-wrap items-center gap-3", opening ? "opacity-60" : past && !hasBalance && "opacity-[0.66]")}
       >
         <HostAvatar pillar={pillar} initials={initials} dim={past && !hasBalance} />
         <div className="min-w-[min(9rem,100%)] flex-1">
@@ -251,6 +251,12 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
             Pay {payNow}
           </button>
         </div>
+      )}
+
+      {/* A business's: its receipts, and "How was it?" after the visit */}
+      {booking.owner_type === "business" && (
+        <BookingAfterVisit bookingId={booking.id} businessId={booking.owner_id} businessName={booking.with_name} money={booking.money}
+          paidToBook={Boolean(booking.payment_id)} past={past} className="border-t border-app-border pt-2.5" />
       )}
 
       {/* Book again for past rows whose booking page is live */}

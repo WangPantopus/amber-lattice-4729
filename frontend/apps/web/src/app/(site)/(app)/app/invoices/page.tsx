@@ -1,220 +1,262 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, ChevronRight, FileText, HandCoins } from 'lucide-react';
-import * as api from '@pantopus/api';
-import { getAuthToken } from '@pantopus/api';
-import type { BusinessInvoice } from '@pantopus/api';
-import { chosenUsername } from '@pantopus/utils';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, ArrowLeft, CalendarCheck, ChevronRight, FileText, HandCoins, MessageSquareQuote, QrCode, Ticket, Users } from 'lucide-react';
+import { customerTransactions, getAuthToken, scheduling } from '@pantopus/api';
+import { buildBookingManagePath } from '@pantopus/utils';
+import { apiError } from '@/components/money/money';
+import PdfButton from '@/components/money/PdfButton';
+import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
+import StarPicker from '@/components/reviews/StarPicker';
+import { useSocketEvent } from '@/hooks/useSocket';
+import { toast } from '@/components/ui/toast-store';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 
-// "To pay" (money loop, founder 2026-12-03; the side menu's "To pay" row opens it): invoices businesses sent you and
-// requests people sent you, what is owed first and paid ones under "Paid". The server leaves out void and closed ones
-// and answers at most 50 a page; a household has a handful, so every page is read and the unpaid ones go first.
-const PAGE_SIZE = 50;
-const MAX_PAGES = 10;
-const UNPAID = new Set(['sent', 'viewed', 'overdue']);
+const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
 
-function formatCents(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
+// Everything a person has with businesses, in one place (Phase A; the side menu's "Orders & payments" opens it, and so do
+// the older links to "To pay" and "Invoices"): what waits for them first, then invoices, counter payments, bookings,
+// quotes, packages and paid plans, with their receipts. Every word, amount and state is the server's; nothing is added
+// up here.
+type Item = customerTransactions.CustomerTransaction;
+type View = 'all' | 'upcoming' | 'quotes' | 'receipts';
+
+const VIEWS: { key: View; label: string; query: Pick<Parameters<typeof customerTransactions.list>[0] & object, 'filter' | 'kind'>; empty: [string, string] }[] = [
+  { key: 'all', label: 'All', query: { filter: 'all' }, empty: ['Nothing here yet', 'When you pay a business, book one, or get a quote or an invoice, it shows up here.'] },
+  { key: 'upcoming', label: 'Upcoming', query: { filter: 'upcoming' }, empty: ['Nothing coming up', 'Bookings, accepted quotes and plans you paid for show up here.'] },
+  { key: 'quotes', label: 'Quotes', query: { filter: 'all', kind: ['quote'] }, empty: ['No quotes yet', 'Ask a business for a quote on its page; it answers here and in your chat.'] },
+  { key: 'receipts', label: 'Receipts', query: { filter: 'receipts' }, empty: ['No receipts yet', 'Every payment to a business leaves its receipt here.'] },
+];
+
+// How a state is coloured; one this page doesn't know is plain.
+const TONES: Record<string, string> = {
+  to_pay: 'bg-amber-100 text-amber-700', open: 'bg-amber-100 text-amber-700', new_time: 'bg-amber-100 text-amber-700',
+  overdue: 'bg-red-100 text-red-700',
+  paid: 'bg-green-100 text-green-700', confirmed: 'bg-green-100 text-green-700', accepted: 'bg-green-100 text-green-700',
+  going: 'bg-green-100 text-green-700', active: 'bg-green-100 text-green-700',
+  partly_refunded: 'bg-blue-100 text-blue-700', refunded: 'bg-blue-100 text-blue-700',
+};
+
+function iconOf(item: Item) {
+  if (item.kind === 'booking') return CalendarCheck;
+  if (item.kind === 'quote') return MessageSquareQuote;
+  if (item.kind === 'package') return Ticket;
+  if (item.kind === 'plan') return Users;
+  if (item.way_in === 'person_request') return HandCoins;
+  return item.way_in === 'counter_qr' ? QrCode : FileText;
 }
 
-// A due date is a calendar day stored as midnight UTC, so it is shown in UTC to keep the day the business chose.
-function dueDay(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
-
-function shortDay(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-/** Past due once the due day has ended where the household is. */
-function isOverdue(invoice: BusinessInvoice): boolean {
-  if (invoice.status === 'overdue') return true;
-  if (!invoice.due_date) return false;
-  const due = new Date(invoice.due_date);
-  const now = new Date();
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  return Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate()) < today;
-}
-
-/** Owed now: the server's state when it sends one (money loop), else the invoice's status (an older server). */
-function isOwed(invoice: BusinessInvoice): boolean {
-  return invoice.state ? invoice.state === 'to_pay' : UNPAID.has(invoice.status);
-}
-
-/** Who asked: a business, or a person by their chat name. */
-function fromName(invoice: BusinessInvoice): string {
-  return invoice.from?.name?.trim() || invoice.business?.name?.trim() || chosenUsername(invoice.business?.username)
-    || (invoice.kind === 'request' ? 'Someone' : 'Business');
-}
-
-async function loadReceived(state: 'owed' | 'paid'): Promise<BusinessInvoice[]> {
-  const byId = new Map<string, BusinessInvoice>();
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const result = await api.businesses.getReceivedInvoices({ page, page_size: PAGE_SIZE, state });
-    const invoices = result.invoices || [];
-    invoices.forEach((invoice) => byId.set(invoice.id, invoice));
-    if (invoices.length < PAGE_SIZE || byId.size >= (result.pagination?.total ?? 0)) break;
-  }
-  return [...byId.values()];
-}
-
-/**
- * What is owed, then what was paid, each as the server lists it (`state=owed|paid`: owed oldest due first, and a
- * person's own "Pay" never listed). An older server ignores `state` and answers everything twice; each half keeps only
- * its own rows.
- */
-async function loadReceivedInvoices(): Promise<BusinessInvoice[]> {
-  const [owedRows, paidRows] = await Promise.all([loadReceived('owed'), loadReceived('paid')]);
-  // A person's own "Pay" (paid at once) is never something to pay; its card in the chat is its record.
-  const [owed, paid] = [owedRows, paidRows].map((rows) => rows.filter((invoice) => invoice.kind !== 'payment'));
-  const byId = new Map<string, BusinessInvoice>();
-  owed.filter(isOwed).forEach((invoice) => byId.set(invoice.id, invoice));
-  paid.filter((invoice) => !isOwed(invoice)).forEach((invoice) => { if (!byId.has(invoice.id)) byId.set(invoice.id, invoice); });
-  return [...byId.values()];
-}
-
-function InvoiceRow({ invoice }: { invoice: BusinessInvoice }) {
-  const unpaid = isOwed(invoice);
-  const request = invoice.kind === 'request';
-  const whatFor = invoice.line_items?.[0]?.description?.trim();
-  const overdue = unpaid && isOverdue(invoice);
-  const unopened = invoice.status === 'sent';
-  let detail: string;
-  if (!unpaid) detail = invoice.paid_at ? `Paid ${shortDay(invoice.paid_at)}` : invoice.label || 'Paid';
-  else if (overdue) detail = invoice.due_date ? `Overdue · was due ${dueDay(invoice.due_date)}` : 'Overdue';
-  else if (invoice.due_date) detail = `Due ${dueDay(invoice.due_date)}`;
-  else detail = `${request ? 'Asked' : 'Sent'} ${shortDay(invoice.created_at)}`;
-  if (whatFor) detail = `${whatFor} · ${detail}`;
-  const refunded = invoice.state === 'refunded' || invoice.state === 'partly_refunded';
-  const badge = !unpaid
-    ? { label: invoice.label || 'Paid', className: refunded ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700' }
-    : overdue
-      ? { label: 'Overdue', className: 'bg-red-100 text-red-700' }
-      : { label: 'To pay', className: 'bg-amber-100 text-amber-700' };
-  const Icon = request ? HandCoins : FileText;
-
-  return (
-    <Link
-      href={`/app/invoice/${invoice.id}`}
-      data-testid={`receivedInvoice-${invoice.id}`}
-      className={`flex items-center gap-3 rounded-xl border p-4 transition hover:bg-app-hover ${
-        unopened ? 'border-primary-200 bg-primary-50' : 'border-app-border bg-app-surface'
-      }`}
-    >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-app-business-bg text-app-business" aria-hidden>
-        <Icon className="w-5 h-5" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 text-sm font-semibold text-app-text">
-          {unopened && <span className="h-2 w-2 shrink-0 rounded-full bg-primary-600" aria-hidden />}
-          <span className="truncate">{fromName(invoice)}</span>
-          {unopened && <span className="sr-only">(new)</span>}
-        </p>
-        <p className="text-xs text-app-text-secondary mt-0.5 truncate">{detail}</p>
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</p>
-        <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}>{badge.label}</span>
-      </div>
-      <ChevronRight className="w-4 h-4 shrink-0 text-app-text-muted" aria-hidden />
-    </Link>
-  );
-}
-
-function Section({ title, invoices }: { title: string; invoices: BusinessInvoice[] }) {
-  if (invoices.length === 0) return null;
-  return (
-    <section className="mb-6">
-      <h2 className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-2">
-        {title} · {invoices.length}
-      </h2>
-      <div className="space-y-2">
-        {invoices.map((invoice) => <InvoiceRow key={invoice.id} invoice={invoice} />)}
-      </div>
-    </section>
-  );
-}
-
-function InvoicesContent() {
+function Row({ item, onReview }: { item: Item; onReview: ((item: Item, stars: number) => void) | null }) {
   const router = useRouter();
-  const [invoices, setInvoices] = useState<BusinessInvoice[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const Icon = iconOf(item);
+  const href = isLaunchCutPath(item.deep_link) ? null : item.deep_link;
+  // A booking's own page is opened with a link the server gives to the person who booked it.
+  const openBooking = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const { manageToken } = await scheduling.openMyBooking(item.id);
+      router.push(buildBookingManagePath(manageToken));
+    } catch (error) {
+      toast.error(apiError(error).message);
+      setOpening(false);
+    }
+  };
+  const detail = [item.title, item.when_text || item.detail_text].filter(Boolean).join(' · ');
+  const body = (
+    <>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
+        {item.business.logo_url
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={item.business.logo_url} alt="" className="h-full w-full object-cover" />
+          : <Icon className="h-5 w-5" />}
+      </span>
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate text-sm font-semibold text-app-text">{item.business.name}</span>
+        <span className="mt-0.5 block break-words text-xs text-app-text-secondary">{detail}</span>
+        <span className="mt-0.5 block text-[11px] text-app-text-muted">
+          {[item.kind_text, item.when_text ? item.detail_text : item.date_text].filter(Boolean).join(' · ')}
+        </span>
+      </span>
+      <span className="shrink-0 text-right">
+        {item.amount_cents > 0 && <span className="block text-sm font-bold text-app-text">{item.amount_text}</span>}
+        <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONES[item.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{item.status_text}</span>
+      </span>
+      {href && <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />}
+    </>
+  );
+  const row = 'flex w-full items-center gap-3 p-4';
+  const papers = item.receipts.length > 0 ? item.receipts : item.pdf_url ? [{ label: item.kind === 'quote' ? 'Quote' : 'Invoice', url: item.pdf_url, amount_text: '' }] : [];
+  return (
+    <li data-testid={`transaction-${item.key}`} className={`rounded-xl border bg-app-surface ${item.needs_action ? 'border-primary-200' : 'border-app-border'}`}>
+      {!href ? <div className={row}>{body}</div>
+        : item.kind === 'booking'
+          ? <button type="button" onClick={() => void openBooking()} aria-busy={opening} className={`${row} rounded-xl transition hover:bg-app-hover ${opening ? 'opacity-60' : ''}`}>{body}</button>
+          : <Link href={href} className={`${row} rounded-xl transition hover:bg-app-hover`}>{body}</Link>}
+      {(item.action || papers.length > 0 || (item.can_review && onReview)) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-app-border-subtle px-4 py-2.5">
+          {papers.map((paper) => (
+            <PdfButton key={paper.url} path={paper.url} name={`${item.business.name} ${paper.label}.pdf`}>
+              {papers.length > 1 ? `${paper.label} ${paper.amount_text} (PDF)` : `${item.receipts.length ? 'Receipt' : paper.label} (PDF)`}
+            </PdfButton>
+          ))}
+          {item.can_review && item.review && onReview && (
+            <span className="flex items-center gap-1 text-sm text-app-text">
+              How was it?
+              <StarPicker value={0} size={20} label={item.review.prompt} onChange={(stars) => onReview(item, stars)} />
+            </span>
+          )}
+          {item.action && href && (item.kind === 'booking'
+            ? <button type="button" onClick={() => void openBooking()} disabled={opening} className="ml-auto rounded-lg bg-emerald-600 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">{item.action.text}</button>
+            : <Link href={href} className="ml-auto rounded-lg bg-emerald-600 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">{item.action.text}</Link>)}
+        </div>
+      )}
+    </li>
+  );
+}
 
-  useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
+function useTransactions(key: string, query: Parameters<typeof customerTransactions.list>[0], enabled = true) {
+  return useInfiniteQuery({
+    queryKey: [...TRANSACTIONS_KEY, key],
+    queryFn: ({ pageParam }) => customerTransactions.list({ ...query, cursor: pageParam }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    enabled,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
 
-  const load = useCallback(() => {
-    setError(null);
-    loadReceivedInvoices()
-      .then(setInvoices)
-      .catch((e: unknown) => setError(e instanceof Error && e.message ? e.message : "Couldn't load what you have to pay."));
-  }, []);
+/** One row a key, in the order they came: something that changed between two pages can come twice. */
+function rowsOf(pages: customerTransactions.TransactionPage[] | undefined): Item[] {
+  const byKey = new Map<string, Item>();
+  for (const page of pages || []) for (const item of page.items) if (!byKey.has(item.key)) byKey.set(item.key, item);
+  return [...byKey.values()];
+}
 
-  useEffect(() => { load(); }, [load]);
+function OrdersContent() {
+  const router = useRouter();
+  const asked = useSearchParams().get('view');
+  const [view, setView] = useState<View>(() => VIEWS.find((v) => v.key === asked)?.key ?? 'all');
+  const signedIn = Boolean(getAuthToken());
+  useEffect(() => { if (!signedIn) router.push('/login?redirectTo=%2Fapp%2Finvoices'); }, [router, signedIn]);
 
-  const unpaid = (invoices || []).filter(isOwed);
-  // Overdue first, then the newest; paid ones stay newest first.
-  unpaid.sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)));
-  const paid = (invoices || []).filter((invoice) => !isOwed(invoice));
-  const owed = unpaid.reduce((sum, invoice) => sum + (invoice.total_cents || 0), 0);
-  const overdueCount = unpaid.filter(isOverdue).length;
+  const shown = VIEWS.find((v) => v.key === view)!;
+  const waiting = useTransactions('action_needed', { filter: 'action_needed' }, signedIn);
+  const list = useTransactions(view, shown.query, signedIn);
+  const queryClient = useQueryClient();
+  useSocketEvent('notification:new', useCallback(() => { void queryClient.invalidateQueries({ queryKey: TRANSACTIONS_KEY }); }, [queryClient]));
+
+  const pick = (next: View) => {
+    setView(next);
+    // A refresh, or coming back from one of them, opens the same list.
+    window.history.replaceState(window.history.state, '', next === 'all' ? '/app/invoices' : `/app/invoices?view=${next}`);
+  };
+  const [reviewing, setReviewing] = useState<{ item: Item; stars: number } | null>(null);
+  const review = (item: Item, stars: number) => setReviewing({ item, stars });
+
+  const needs = view === 'all' ? rowsOf(waiting.data?.pages) : [];
+  const needKeys = new Set(needs.map((item) => item.key));
+  const items = rowsOf(list.data?.pages).filter((item) => !needKeys.has(item.key));
+  // A business is reviewed once at a time: its newest row asks.
+  const asks = new Set<string>();
+  const businessesAsked = new Set<string>();
+  for (const item of [...needs, ...items]) {
+    if (!item.can_review || businessesAsked.has(item.business.id)) continue;
+    businessesAsked.add(item.business.id);
+    asks.add(item.key);
+  }
+  const more = waiting.data?.pages[0]?.action_needed_count ?? needs.length;
+  const loading = list.isPending || (view === 'all' && waiting.isPending);
+  // What waits for them is never left out quietly: either read failing is said.
+  const failed = list.isError || (view === 'all' && waiting.isError);
 
   let body: React.ReactNode;
-  if (error && !invoices) {
+  if (failed && !list.data) {
     body = (
-      <div className="text-center py-16" role="alert">
-        <AlertCircle className="w-12 h-12 mx-auto text-app-text-muted mb-3" />
-        <p className="text-sm text-app-text-secondary">{error}</p>
-        <button onClick={load} className="mt-4 px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition">
-          Try again
-        </button>
+      <div className="py-16 text-center" role="alert">
+        <AlertCircle className="mx-auto mb-3 h-12 w-12 text-app-text-muted" />
+        <p className="text-sm text-app-text-secondary">{apiError(list.error || waiting.error).message}</p>
+        <button onClick={() => { void list.refetch(); void waiting.refetch(); }} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700">Try again</button>
       </div>
     );
-  } else if (!invoices) {
+  } else if (loading) {
     body = (
-      <div className="flex items-center justify-center min-h-[40vh]" aria-label="Loading">
-        <div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" />
+      <div className="flex min-h-[40vh] items-center justify-center" aria-label="Loading">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
       </div>
     );
-  } else if (invoices.length === 0) {
+  } else if (needs.length === 0 && items.length === 0 && !failed) {
     body = (
-      <div className="text-center py-16">
-        <FileText className="w-12 h-12 mx-auto text-app-text-muted mb-3" />
-        <p className="text-sm font-semibold text-app-text">Nothing to pay</p>
-        <p className="text-sm text-app-text-secondary mt-1">
-          When a business sends you an invoice or someone asks you for money, it shows up here and in your chat with them.
-        </p>
+      <div className="py-16 text-center">
+        <FileText className="mx-auto mb-3 h-12 w-12 text-app-text-muted" />
+        <p className="text-sm font-semibold text-app-text">{shown.empty[0]}</p>
+        <p className="mt-1 text-sm text-app-text-secondary">{shown.empty[1]}</p>
       </div>
     );
   } else {
     body = (
       <>
-        {unpaid.length > 0 && (
-          <div className={`rounded-xl border p-4 mb-6 ${overdueCount > 0 ? 'border-amber-200 bg-amber-50' : 'border-primary-200 bg-primary-50'}`}>
-            <p className={`text-base font-bold ${overdueCount > 0 ? 'text-amber-800' : 'text-primary-800'}`}>{formatCents(owed)} to pay</p>
-            <p className={`text-sm ${overdueCount > 0 ? 'text-amber-700' : 'text-primary-700'}`}>
-              {unpaid.length === 1 ? '1 waiting' : `${unpaid.length} waiting`}
-              {overdueCount > 0 ? ` · ${overdueCount} overdue` : ''} · open one to pay by card. No fee is added.
-            </p>
-          </div>
+        {failed && (
+          <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+            Some of this couldn’t be loaded.{' '}
+            <button type="button" className="font-semibold underline" onClick={() => { void list.refetch(); void waiting.refetch(); }}>Try again</button>
+          </p>
         )}
-        <Section title="To pay" invoices={unpaid} />
-        <Section title="Paid" invoices={paid} />
+        {needs.length > 0 && (
+          <section className="mb-6" data-testid="needs-you">
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-app-text-secondary">Waiting for you · {more}</h2>
+            <ul className="space-y-2">{needs.map((item) => <Row key={item.key} item={item} onReview={asks.has(item.key) ? review : null} />)}</ul>
+            {waiting.hasNextPage && <More busy={waiting.isFetchingNextPage} onClick={() => void waiting.fetchNextPage()} />}
+          </section>
+        )}
+        {items.length > 0 && (
+          <section>
+            {needs.length > 0 && <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-app-text-secondary">Everything else</h2>}
+            <ul className="space-y-2">{items.map((item) => <Row key={item.key} item={item} onReview={asks.has(item.key) ? review : null} />)}</ul>
+          </section>
+        )}
+        {list.hasNextPage && <More busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />}
       </>
     );
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-6">
-      <div className="flex items-center gap-3 mb-6">
-        <button aria-label="Back" onClick={() => router.back()} className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
-        <h1 className="text-xl font-bold text-app-text">To pay</h1>
+    <div className="mx-auto max-w-2xl px-4 py-6">
+      <div className="mb-4 flex items-center gap-3">
+        <button aria-label="Back" onClick={() => router.back()} className="rounded-lg p-1.5 transition hover:bg-app-hover"><ArrowLeft className="h-5 w-5 text-app-text" /></button>
+        <h1 className="text-xl font-bold text-app-text">Orders &amp; payments</h1>
+      </div>
+      <div className="mb-5 flex gap-2 overflow-x-auto" role="group" aria-label="What to show">
+        {VIEWS.map((v) => (
+          <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => pick(v.key)}
+            className={`h-9 shrink-0 rounded-full border px-4 text-sm font-semibold transition ${view === v.key ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
+            {v.label}
+          </button>
+        ))}
       </div>
       {body}
+      {reviewing?.item.review && (
+        <ReviewSheet businessId={reviewing.item.business.id} stars={reviewing.stars} onClose={() => setReviewing(null)}
+          onPosted={() => void queryClient.invalidateQueries({ queryKey: TRANSACTIONS_KEY })}
+          opening={{ source: reviewing.item.kind, post: reviewing.item.review.post, prompt: reviewing.item.review.prompt, detail_text: reviewing.item.paid_text,
+            happened_at: reviewing.item.date, closes_at: '', paid_customer: reviewing.item.paid_cents > 0 }} />
+      )}
     </div>
   );
 }
 
-export default function InvoicesPage() { return <Suspense><InvoicesContent /></Suspense>; }
+function More({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+  return (
+    <button type="button" disabled={busy} onClick={onClick} className="mt-3 h-11 w-full rounded-xl border border-app-border text-sm font-semibold text-app-text transition hover:bg-app-hover disabled:opacity-60">
+      {busy ? 'Loading…' : 'Show more'}
+    </button>
+  );
+}
+
+export default function OrdersPage() { return <Suspense><OrdersContent /></Suspense>; }

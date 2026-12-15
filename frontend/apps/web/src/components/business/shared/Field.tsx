@@ -6,9 +6,13 @@ interface FieldProps {
   onChange: (v: string) => void;
   placeholder?: string;
   type?: string;
+  /** One line under the field. */
+  hint?: string;
+  maxLength?: number;
+  inputMode?: 'text' | 'numeric' | 'decimal' | 'tel' | 'url' | 'email';
 }
 
-export default function Field({ label, value, onChange, placeholder, type = 'text' }: FieldProps) {
+export default function Field({ label, value, onChange, placeholder, type = 'text', hint, maxLength, inputMode }: FieldProps) {
   const id = useId();
   return (
     <div>
@@ -19,8 +23,12 @@ export default function Field({ label, value, onChange, placeholder, type = 'tex
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
+        maxLength={maxLength}
+        inputMode={inputMode}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         className="w-full rounded-lg border border-app-strong px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
       />
+      {hint && <p id={`${id}-hint`} className="mt-1 text-xs text-app-muted">{hint}</p>}
     </div>
   );
 }
