@@ -229,13 +229,13 @@ class PayCheckoutViewModel
                 }
                 is NetworkResult.Failure ->
                     when {
-                        result.error.mayPassLater -> {
-                            _ui.update { it.copy(loading = false, unheard = true) }
-                            true
-                        }
                         result.error.confirmRefusal() != null -> {
                             pending.clear(accountId, subject)
                             false
+                        }
+                        result.error.mayPassLater -> {
+                            _ui.update { it.copy(loading = false, unheard = true) }
+                            true
                         }
                         else -> false
                     }
@@ -334,6 +334,12 @@ class PayCheckoutViewModel
                         is NetworkResult.Failure -> quoteRefused(result.error)
                     }
                 }
+        }
+
+        /** "Try again", after the price couldn't be had. */
+        fun priceAgain() {
+            _ui.update { it.copy(error = null) }
+            requote(wait = false)
         }
 
         private fun quoteRefused(error: NetworkError) {
@@ -496,6 +502,7 @@ class PayCheckoutViewModel
             when (val result = confirm(invoiceId)) {
                 is NetworkResult.Success -> showPaid(result.data)
                 is NetworkResult.Failure -> {
+                    if (refusedToConfirm(result.error)) return
                     val unheard = result.error.mayPassLater
                     _ui.update {
                         it.copy(
@@ -561,6 +568,7 @@ class PayCheckoutViewModel
 
         private suspend fun showPaid(screen: PaidScreenDto) {
             couponHeld = false
+            couponId = null
             cardTaken = false
             withContext(Dispatchers.IO) {
                 val started = pending.read(accountId, subject) ?: PendingCheckout()

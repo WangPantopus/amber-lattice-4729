@@ -141,12 +141,13 @@ fun NetworkError.moneyMessage(fallback: String): String {
  * The server's sentence when it refused to confirm a payment the card sheet completed
  * (`POST api/businesses/invoices/{id}/confirm`): nothing was taken, because a total for money between people would
  * be passed, the request was cancelled, or its mail coupon was used elsewhere meanwhile. Null for anything else: "not
- * complete yet", a server fault and no answer at all are not refusals, and Stripe's event finishes those.
+ * complete yet", a server fault, too many tries (a 429 with no such code) and no answer at all are not refusals, and
+ * Stripe's event finishes those.
  */
 fun NetworkError.confirmRefusal(): String? {
     val refused = this as? NetworkError.ClientError ?: return null
     val said = refused.body?.let { runCatching { JSONObject(it).optString("code") }.getOrNull() }.orEmpty()
-    if (refused.code != HTTP_TOO_MANY_REQUESTS && said !in CONFIRM_REFUSAL_CODES) return null
+    if (said !in CONFIRM_REFUSAL_CODES) return null
     return moneyMessage("This payment didn't go through. Your card was not charged.")
 }
 
