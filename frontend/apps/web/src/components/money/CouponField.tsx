@@ -1,0 +1,117 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Ticket } from 'lucide-react';
+import { getAuthToken, mailCoupons } from '@pantopus/api';
+import { apiError } from './money';
+
+/** A coupon taken to a checkout: its id, and the offer it is from (which lets it go when the payer backs out). */
+export interface TakenCoupon {
+  redemptionId: string;
+  deliveryId: string;
+  label: string;
+}
+
+/** A code as it is compared: case, spaces, dashes and the business's letters in front don't matter. */
+const codeBody = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-8);
+
+/**
+ * "Use a coupon" at a checkout: the ones this person or their household saved for this business, and a field for a
+ * coupon's code. A code belongs to a saved coupon (there are no other promo codes), so there is nothing to show someone
+ * who saved none here. Works with the Mail tab on or off. Every checkout still asks the server what it takes off.
+ */
+export default function CouponField({ businessId, username, fits, onUse, disabled }: {
+  /** Which business: its id, or its username where the page has no id. */
+  businessId?: string;
+  username?: string | null;
+  /** Where the page knows neither: whether a coupon can be used here, asked of the server. */
+  fits?: (coupon: mailCoupons.SavedCoupon) => Promise<boolean>;
+  /** Takes it to the checkout. A rejection's words are shown and nothing is taken. */
+  onUse: (coupon: TakenCoupon) => Promise<void> | void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const saved = useQuery({
+    queryKey: ['coupons', 'saved', businessId ?? username ?? 'booking', fits ? 'fits' : ''],
+    queryFn: async () => {
+      const { coupons } = await mailCoupons.listSaved({ ...(businessId ? { business_id: businessId } : {}), usable: 1 });
+      const here = businessId ? coupons : username ? coupons.filter((c) => c.business.username?.toLowerCase() === username.toLowerCase()) : coupons;
+      if (!fits) return here;
+      const answers = await Promise.all(here.slice(0, 12).map((c) => fits(c).catch(() => false)));
+      return here.filter((_, i) => answers[i]);
+    },
+    enabled: getAuthToken() !== null,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const coupons = saved.data ?? [];
+  if (coupons.length === 0) return null;
+
+  const take = async (coupon: mailCoupons.SavedCoupon) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      await onUse({ redemptionId: coupon.offer_redemption_id, deliveryId: coupon.delivery_id, label: coupon.label });
+      setOpen(false);
+      setCode('');
+    } catch (error) {
+      setProblem(apiError(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const typed = () => {
+    const found = coupons.find((coupon) => coupon.code && codeBody(coupon.code) === codeBody(code));
+    if (!found) setProblem(`That isn't the code of a coupon you saved for ${coupons[0].business.name}. Check it and try again.`);
+    else if (found.where === 'in_store') setProblem('This coupon is for use in store: show it to the staff.');
+    else void take(found);
+  };
+
+  if (!open) {
+    return (
+      <button type="button" disabled={disabled} onClick={() => setOpen(true)} data-testid="use-a-coupon"
+        className="flex items-center gap-2 text-sm font-semibold text-app-text underline disabled:opacity-50">
+        <Ticket className="h-4 w-4 text-amber-600" aria-hidden />
+        {coupons.length === 1 ? `Use your coupon: ${coupons[0].label}` : `Use a coupon (you saved ${coupons.length})`}
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-3 rounded-xl border border-app-border p-3" data-testid="coupon-field">
+      <ul className="space-y-2">
+        {coupons.map((coupon) => {
+          const inStore = coupon.where === 'in_store';
+          return (
+            <li key={coupon.offer_redemption_id} className="flex items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-app-text">{coupon.label}</span>
+                <span className="block text-xs text-app-text-secondary">{[coupon.min_purchase_text, coupon.status_text, inStore ? coupon.where_text : null].filter(Boolean).join(' · ')}</span>
+              </span>
+              <button type="button" disabled={disabled || busy || inStore} onClick={() => void take(coupon)} aria-label={`Use ${coupon.label}`}
+                className="flex-shrink-0 rounded-lg border border-app-border px-3 py-1.5 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">
+                {busy ? 'Checking…' : 'Use'}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); typed(); }}>
+        <div className="min-w-0 flex-1">
+          <label htmlFor={id} className="mb-1 block text-xs font-medium text-app-text-secondary">Or type its code</label>
+          <input id={id} value={code} onChange={(e) => { setCode(e.target.value); setProblem(''); }} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+            maxLength={40} placeholder="BO-7K9M-2P4X" className="h-10 w-full rounded-lg border border-app-border bg-app px-3 text-base uppercase text-app-text placeholder:normal-case sm:text-sm" />
+        </div>
+        <button type="submit" disabled={disabled || busy || codeBody(code).length < 8}
+          className="h-10 rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">Apply</button>
+      </form>
+      {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}
+      <button type="button" onClick={() => { setOpen(false); setProblem(''); }} className="text-xs font-semibold text-app-text-secondary underline">Not now</button>
+    </div>
+  );
+}

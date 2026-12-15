@@ -44,6 +44,7 @@ import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
 import CreditChoice from "./CreditChoice";
+import CouponField from "@/components/money/CouponField";
 import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
 import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
@@ -99,9 +100,11 @@ export default function ConfirmFlow({
   endAt,
   initialTz,
   durationMin,
-  coupon = null,
+  coupon: broughtCoupon = null,
   host = null,
 }: ConfirmFlowProps) {
+  // The one they came with, or one they pick on the last step.
+  const [coupon, setCoupon] = useState(broughtCoupon);
   const router = useRouter();
   const pillar = pillarForOwner(page.owner_type);
   const tk = pillarTokens(pillar);
@@ -277,6 +280,20 @@ export default function ConfirmFlow({
     if (check.state !== "paid") throw new Error(check.message);
     couponHeldRef.current = false;
     router.push(confirmedPath(manageToken));
+  };
+
+  // Without it: a checkout of ours that still holds it lets it go first, so it can be used elsewhere.
+  const removeCoupon = async () => {
+    if (releasingRef.current) return;
+    if (couponHeldRef.current && coupon) {
+      releasingRef.current = true;
+      couponHeldRef.current = false;
+      await mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
+      releasingRef.current = false;
+    }
+    setCoupon(null);
+    setCouponOff(null);
+    setCouponNote(null);
   };
 
   const goBackToPicker = async () => {
@@ -622,6 +639,18 @@ export default function ConfirmFlow({
               creditName={credit ? creditName(credit) : null}
               coupon={couponOff ? { label: couponOff.label, discountCents: couponOff.discount_cents, listCents: couponOff.subtotal_cents } : null}
             />
+            {asksPayment && signedIn === true && !credit && !someoneElse && !eventType.requires_approval && !coupon ? (
+              <CouponField
+                disabled={submitting}
+                // The booking page doesn't name its business: the server says which of their coupons fit this service.
+                fits={(saved) => mailCoupons.previewOffer(saved.delivery_id, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug }).then((answer) => Boolean(answer.booking))}
+                onUse={(taken) => { setErrorMsg(null); setCoupon({ redemptionId: taken.redemptionId, deliveryId: taken.deliveryId }); }}
+              />
+            ) : null}
+            {coupon && couponOff && !submitting ? (
+              <button type="button" onClick={() => void removeCoupon()} data-testid="remove-coupon"
+                className="px-0.5 text-xs font-semibold text-app-text-secondary underline">Remove the coupon</button>
+            ) : null}
             {couponNote ? (
               <p className="rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-2 text-xs leading-4 text-app-warning" role="status" data-testid="booking-coupon-note">
                 {couponNote}
