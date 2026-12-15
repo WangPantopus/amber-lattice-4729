@@ -8,7 +8,8 @@
 
 import React from 'react';
 import Image from 'next/image';
-import { formatTime } from '@/components/scheduling/business/weeklyHours';
+import { formatHoursInterval } from './public/hoursText';
+import HolidayHours, { type SpecialDay } from './public/HolidayHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ServiceAction, businessBookPath } from './public/AskForQuote';
@@ -25,6 +26,8 @@ interface BlockData {
 interface BusinessContext {
   locations: Record<string, any>[];
   hours: Record<string, any>[];
+  /** Holidays in the next 30 days (absent from an older server). */
+  specialHours?: SpecialDay[];
   catalog: Record<string, any>[];
   business: Record<string, any> | null;
   profile: Record<string, any> | null;
@@ -60,7 +63,7 @@ export function PublicBlock({ block, ctx }: { block: BlockData; ctx: BusinessCon
     case 'catalog_grid':
       return <PublicCatalogGrid data={d} catalog={ctx.catalog} ctx={ctx} />;
     case 'hours':
-      return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} />;
+      return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} specialHours={ctx.specialHours || []} />;
     case 'locations_map':
       return <PublicLocationsMap data={d} locations={ctx.locations} />;
     case 'cta':
@@ -294,15 +297,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
   );
 }
 
-/**
- * One saved interval as visitors read it. A `24:00` close is midnight at the end
- * of the day, and a whole day, saved as 00:00–24:00 or 00:00–23:59, reads as it
- * does in the apps.
- */
-export function formatHoursInterval(open?: string | null, close?: string | null): string {
-  if (open?.startsWith('00:00') && (close?.startsWith('24:00') || close?.startsWith('23:59'))) return 'Open 24 hours';
-  return `${open ? formatTime(open) : ''} – ${close ? formatTime(close) : ''}`;
-}
+export { formatHoursInterval };
 
 /** Minutes past midnight of an 'HH:MM[:SS]' opening time, or -1 for a row with none, such as a closed day. */
 function openingMinutes(time?: string | null): number {
@@ -318,7 +313,7 @@ export function compareHoursRows(
   return a.day_of_week - b.day_of_week || openingMinutes(a.open_time) - openingMinutes(b.open_time);
 }
 
-function PublicHours({ data, locations, hours }: { data: Record<string, any>; locations: Record<string, any>[]; hours: Record<string, any>[] }) {
+function PublicHours({ data, locations, hours, specialHours }: { data: Record<string, any>; locations: Record<string, any>[]; hours: Record<string, any>[]; specialHours: SpecialDay[] }) {
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   // Group hours by location
@@ -353,6 +348,7 @@ function PublicHours({ data, locations, hours }: { data: Record<string, any>; lo
                   </div>
                 ))}
               </div>
+              <HolidayHours days={specialHours.filter((day) => day.location_id === loc.id)} />
             </div>
           );
         })}
