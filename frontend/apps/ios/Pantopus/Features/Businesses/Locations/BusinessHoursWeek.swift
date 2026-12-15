@@ -34,7 +34,8 @@ struct BusinessHoursWeek: Equatable {
     }
 
     var isDirty: Bool {
-        days != saved
+        // A day that is off is the same day, whatever times it remembers.
+        zip(days, saved).contains { $0 != $1 && ($0.isEnabled || $1.isEnabled) }
     }
 
     /// Nothing has ever been saved for this location.
