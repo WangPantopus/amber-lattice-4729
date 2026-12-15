@@ -165,7 +165,6 @@ private struct CreditCard: View {
                 .background(SchedulingGradient.linear(for: ownerTheme.title.lowercased()))
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             Text(ownerName).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.appText)
-            Icon(.badgeCheck, size: 13, color: ownerTheme.accent)
         }
     }
 
