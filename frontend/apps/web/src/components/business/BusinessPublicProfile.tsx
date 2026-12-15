@@ -380,6 +380,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     getInquirySource: inquirySource,
   };
   const websiteHref = safeHttpUrl(profile.website);
+  const socials = socialLinksOf(profile.social_links);
 
   return (
     <div
@@ -626,6 +627,18 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                   )}
                 </InfoCard>
               )}
+              {socials.length > 0 && (
+                <InfoCard icon="🔗" label="Social">
+                  <ul className="space-y-1" data-testid="business-social-links">
+                    {socials.map((link) => (
+                      <li key={link.key} className="flex gap-2 text-sm">
+                        <span className="flex-shrink-0 text-app-text-secondary">{link.label}</span>
+                        <a href={link.href} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-violet-600 hover:underline">{link.text}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </InfoCard>
+              )}
               {profile.public_email && (
                 <InfoCard icon="✉️" label="Email">
                   <a href={`mailto:${profile.public_email}`} className="text-violet-600 hover:underline text-sm">
@@ -681,6 +694,22 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       </div>
     </div>
   );
+}
+
+
+/* ─── Social links ─────────────────────────── */
+
+// The four an owner can add on the Profile tab (tabs/profileForm.ts). Other keys here are the apps' own.
+const SOCIAL_KEYS = [['instagram', 'Instagram'], ['facebook', 'Facebook'], ['twitter', 'X'], ['linkedin', 'LinkedIn']] as const;
+
+/** Each one's web address, and that address as its text: an owner can type any, so the page shows where it goes. */
+function socialLinksOf(links: Record<string, unknown> | null | undefined) {
+  return SOCIAL_KEYS.flatMap(([key, label]) => {
+    const href = safeHttpUrl(links?.[key]);
+    if (!href) return [];
+    const url = new URL(href);
+    return [{ key, label, href, text: `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}` }];
+  });
 }
 
 
