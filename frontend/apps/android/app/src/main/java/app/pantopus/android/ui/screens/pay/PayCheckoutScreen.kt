@@ -245,7 +245,12 @@ private fun PayeeCard(business: PayeeBusinessDto) {
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (business.verified) {
-                        PantopusIconImage(icon = PantopusIcon.BadgeCheck, contentDescription = "Verified", size = 16.dp, tint = PantopusColors.business)
+                        PantopusIconImage(
+                            icon = PantopusIcon.BadgeCheck,
+                            contentDescription = "Verified",
+                            size = 16.dp,
+                            tint = PantopusColors.business,
+                        )
                     }
                 }
                 business.place?.let { Text(it, color = PantopusColors.appTextSecondary, fontSize = 12.5.sp) }
@@ -295,7 +300,8 @@ private fun UnheardPage(
         MoneyCard {
             Text("We're checking your payment", color = PantopusColors.appText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
-                "We haven't heard back from the bank yet. Please don't pay again: if your card went through, it shows here and in your receipts.",
+                "We haven't heard back from the bank yet. Please don't pay again: if your card went through, " +
+                    "it shows here and in your receipts.",
                 color = PantopusColors.appTextSecondary,
                 fontSize = 14.sp,
             )
@@ -330,7 +336,12 @@ private fun PaidPage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.s1),
         ) {
-            PantopusIconImage(icon = PantopusIcon.CheckCircle, contentDescription = null, size = 44.dp, tint = PantopusColors.appTextInverse)
+            PantopusIconImage(
+                icon = PantopusIcon.CheckCircle,
+                contentDescription = null,
+                size = 44.dp,
+                tint = PantopusColors.appTextInverse,
+            )
             PaidText(screen.amountText.ifBlank { "Paid" }, size = 28, bold = true)
             screen.businessName?.let { PaidText("to $it", size = 16) }
             screen.payer?.let { PaidText(it, size = 18, bold = true) }
@@ -346,7 +357,13 @@ private fun PaidPage(
         review()
         screen.invoiceId?.let { id -> ReceiptButton(ReceiptPdfs.invoice(id), "receipt-${screen.reference ?: id.take(8)}", receipts) }
         PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("payCheckout.done"))
-        if (isCounter) GhostButton(title = "Pay again", onClick = onPayAgain, modifier = Modifier.fillMaxWidth().testTag("payCheckout.payAgain"))
+        if (isCounter) {
+            GhostButton(
+                title = "Pay again",
+                onClick = onPayAgain,
+                modifier = Modifier.fillMaxWidth().testTag("payCheckout.payAgain"),
+            )
+        }
         screen.problem?.text?.let { words ->
             Text(
                 words,
@@ -410,7 +427,7 @@ private fun StarsAsk(
     MoneyCard(modifier = Modifier.testTag("payCheckout.review")) {
         Text(prompt, color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            (1..5).forEach { star ->
+            for (star in 1..5) {
                 Box(
                     modifier =
                         Modifier
