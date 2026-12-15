@@ -87,6 +87,7 @@ import app.pantopus.android.ui.screens.business_profile.components.BizStarGlyph
 import app.pantopus.android.ui.screens.business_profile.components.CategoryRow
 import app.pantopus.android.ui.screens.business_profile.components.EmptyBlock
 import app.pantopus.android.ui.screens.business_profile.components.HoursTable
+import app.pantopus.android.ui.screens.business_profile.components.ProfileActionPills
 import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
@@ -139,6 +140,8 @@ fun BusinessProfileScreen(
     onBookService: (BusinessServiceBooking) -> Unit = {},
     /** Opens the business's booking page, by its slug (the dock's "Book", Wave C). */
     onBookTimes: (pageSlug: String) -> Unit = {},
+    /** Opens paying the business at its counter, by its username ("Pay"). */
+    onPay: (username: String) -> Unit = {},
     /** "How was your visit?" opened this page: the review sheet comes up once the server says there is one to write. */
     openReview: Boolean = false,
     viewModel: BusinessProfileViewModel = hiltViewModel(),
@@ -158,6 +161,8 @@ fun BusinessProfileScreen(
     val reportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showReportSheet by remember { mutableStateOf(false) }
     var reportedReview by remember { mutableStateOf<String?>(null) }
+    var showsAllReviews by rememberSaveable { mutableStateOf(false) }
+    val actions by viewModel.actions.collectAsStateWithLifecycle()
     val reviewCheck by review.eligibility.collectAsStateWithLifecycle()
     var reviewOpened by rememberSaveable { mutableStateOf(false) }
     val loadedId = (state as? BusinessProfileUiState.Loaded)?.content?.businessId
@@ -267,6 +272,27 @@ fun BusinessProfileScreen(
                         onWriteReview = reviewCheck?.eligible?.firstOrNull()?.let { about -> { review.open(about) } },
                         onReportReview = { reportedReview = it },
                         ownReviewId = reviewCheck?.myReview?.id,
+                        onSeeAllReviews = { showsAllReviews = true },
+                        actionPills = {
+                            if (!current.content.viewerOnTeam) {
+                                ProfileActionPills(
+                                    following = actions.following,
+                                    onFollow = viewModel::toggleFollow,
+                                    onPay =
+                                        current.content.header.handle
+                                            ?.takeIf { actions.canPay && it.isNotBlank() }
+                                            ?.let { username -> { onPay(username) } },
+                                    onWebsite =
+                                        current.content.websiteUrl?.let { url ->
+                                            {
+                                                viewModel.tapped(BusinessBeaconEvent.Website)
+                                                onOpenWebsite(url)
+                                            }
+                                        },
+                                    modifier = Modifier.padding(bottom = Spacing.s1),
+                                )
+                            }
+                        },
                     )
                 }
         }
@@ -322,6 +348,18 @@ fun BusinessProfileScreen(
                         showReportSheet = false
                         viewModel.showToast("Report received")
                     },
+                )
+            }
+        }
+
+        if (showsAllReviews) {
+            (state as? BusinessProfileUiState.Loaded)?.content?.let { loaded ->
+                BusinessAllReviewsSheet(
+                    businessId = loaded.businessId,
+                    businessName = loaded.header.displayName,
+                    total = loaded.reviewSummary?.count ?: loaded.reviews.size,
+                    onReport = { reportedReview = it },
+                    onDismiss = { showsAllReviews = false },
                 )
             }
         }
@@ -435,6 +473,10 @@ internal fun BusinessProfileLoadedFrame(
     ownReviewId: String? = null,
     // Wave F: the service area's Directions was tapped (it opens Maps itself); the owner preview counts nothing.
     onDirectionsTapped: () -> Unit = {},
+    // "See all" on the reviews; the owner preview lists what it has.
+    onSeeAllReviews: (() -> Unit)? = null,
+    // Follow, Pay and Website, under the stats; the owner preview has none.
+    actionPills: @Composable () -> Unit = {},
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -464,6 +506,7 @@ internal fun BusinessProfileLoadedFrame(
                         .padding(horizontal = Spacing.s4)
                         .padding(top = 14.dp, bottom = pageBottom),
             ) {
+                actionPills()
                 BusinessProfileNamedPageSection(state = namedPage)
                 Sections(
                     content,
@@ -479,6 +522,7 @@ internal fun BusinessProfileLoadedFrame(
                     onReportReview = onReportReview,
                     ownReviewId = ownReviewId,
                     onDirectionsTapped = onDirectionsTapped,
+                    onSeeAllReviews = onSeeAllReviews,
                 )
             }
         }
@@ -521,6 +565,9 @@ private fun bannerStatus(status: BusinessOpenState?): BizStatusBadge? =
 
 // MARK: - Sections
 
+/** How many services the page shows before "See all". */
+private const val SERVICES_SHOWN = 5
+
 // "Hire to review" starts the same inquiry as the Contact dock; the footer's
 // Report and Share run the same actions as the overflow menu.
 @Composable
@@ -538,6 +585,7 @@ private fun Sections(
     onReportReview: ((reviewId: String) -> Unit)? = null,
     ownReviewId: String? = null,
     onDirectionsTapped: () -> Unit = {},
+    onSeeAllReviews: (() -> Unit)? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -609,7 +657,7 @@ private fun Sections(
     SectionHeader(title = "Hours")
     val status = content.status
     if (status != null && content.hours.isNotEmpty()) {
-        HoursTable(status = status, rows = content.hours)
+        HoursTable(status = status, rows = content.hours, holidays = content.holidayHours)
     } else {
         EmptyBlock(
             icon = PantopusIcon.Clock,
@@ -632,7 +680,13 @@ private fun Sections(
     }
 
     // Services
-    SectionHeader(title = "Services", seeAll = if (content.services.isEmpty()) null else "See all")
+    var showsEveryService by rememberSaveable { mutableStateOf(false) }
+    val longList = content.services.size > SERVICES_SHOWN
+    SectionHeader(
+        title = "Services",
+        seeAll = if (showsEveryService) "Show fewer" else "See all ${content.services.size}",
+        onSeeAll = { showsEveryService = !showsEveryService }.takeIf { longList },
+    )
     if (content.services.isEmpty()) {
         EmptyBlock(
             icon = PantopusIcon.Tag,
@@ -640,11 +694,12 @@ private fun Sections(
             body = "Services and prices show up here once they're listed.",
         )
     } else {
-        ServicesList(services = content.services, onAskForQuote = onAskForQuote, onBook = onBookService)
+        val services = if (longList && !showsEveryService) content.services.take(SERVICES_SHOWN) else content.services
+        ServicesList(services = services, onAskForQuote = onAskForQuote, onBook = onBookService)
     }
 
     // Recent work
-    SectionHeader(title = "Recent work", seeAll = if (content.gallery.isEmpty()) null else "See all")
+    SectionHeader(title = "Recent work")
     if (content.gallery.isEmpty()) {
         EmptyBlock(
             icon = PantopusIcon.Image,
@@ -663,6 +718,7 @@ private fun Sections(
         onWriteReview = onWriteReview,
         onReportReview = onReportReview,
         ownReviewId = ownReviewId,
+        onSeeAll = onSeeAllReviews,
     )
 
     // Footer
@@ -687,12 +743,18 @@ private fun ReviewsSection(
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
     ownReviewId: String? = null,
+    onSeeAll: (() -> Unit)? = null,
 ) {
     val summary = content.reviewSummary?.takeIf { it.count > 0 }
     val read = content.reviewsRead
     // Below a summary, a state starts where the first card would.
     val belowSummary = Modifier.padding(top = if (summary != null) Spacing.s2 else Spacing.s0)
-    SectionHeader(title = "Reviews", seeAll = summary?.let { "See all ${it.count}" })
+    // Only when there are more than the page has.
+    SectionHeader(
+        title = "Reviews",
+        seeAll = summary?.let { "See all ${it.count}" },
+        onSeeAll = onSeeAll.takeIf { summary != null && content.reviews.isNotEmpty() && summary.count > content.reviews.size },
+    )
     if (summary != null) {
         RatingDistribution(
             average = summary.average,
@@ -777,6 +839,8 @@ private fun ReviewsLoading(modifier: Modifier = Modifier) {
 private fun SectionHeader(
     title: String,
     seeAll: String? = null,
+    /** What "See all" does; without it the words aren't drawn. */
+    onSeeAll: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
@@ -791,12 +855,18 @@ private fun SectionHeader(
             modifier = Modifier.semantics { heading() },
         )
         Spacer(modifier = Modifier.weight(1f))
-        if (seeAll != null) {
+        if (seeAll != null && onSeeAll != null) {
             Text(
                 text = seeAll,
                 color = PantopusColors.business,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(Radii.pill))
+                        .clickable(role = Role.Button, onClick = onSeeAll)
+                        .padding(horizontal = Spacing.s2, vertical = Spacing.s1)
+                        .testTag("businessProfile.seeAll.$title"),
             )
         }
     }
@@ -878,11 +948,10 @@ private fun ServiceAreaCard(
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
                 .background(PantopusColors.appSurface),
     ) {
-        MapPreview(
-            identity = IdentityPillar.Business,
-            serviceAreaRadius = if (area.hasCoordinates) 56.dp else null,
-            pinGlyph = PantopusIcon.Building2,
-        )
+        // No point to show (it goes to its customers, or it's a mailing address): just the city, without a pin.
+        if (area.hasCoordinates) {
+            MapPreview(identity = IdentityPillar.Business, serviceAreaRadius = 56.dp, pinGlyph = PantopusIcon.Building2)
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -978,7 +1047,7 @@ private fun PaidCustomerNote(businessName: String) {
 }
 
 @Composable
-private fun ReviewCard(
+internal fun ReviewCard(
     card: BusinessReviewCard,
     businessName: String,
     modifier: Modifier = Modifier,

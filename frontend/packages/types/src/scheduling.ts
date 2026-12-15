@@ -556,9 +556,18 @@ export interface BookingSlot {
   startLocal: string;
   /** Internal host eligibility (host-side reads only). */
   eligibleHosts?: string[];
+  /** Who is free then, as ids of the answer's `hosts` (public reads of a service shared out among people). */
+  host_ids?: string[];
 }
 
-export type SlotConflictCode = "SLOT_TAKEN" | "SLOT_UNAVAILABLE" | "SLOT_FULL";
+/** Someone a customer can choose for a service. `id` is made for that service only; it is not a user id. */
+export interface PublicBookingHost {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+}
+
+export type SlotConflictCode = "SLOT_TAKEN" | "SLOT_UNAVAILABLE" | "SLOT_FULL" | "HOST_UNAVAILABLE";
 
 /** 409 conflict body — surfaced via SlotConflictAlternatives, never a dead end. */
 export interface SlotConflict {
@@ -589,6 +598,8 @@ export interface OneOffLinkInput {
 /** publicEventTypeView returned by the public endpoints. */
 export interface PublicEventType {
   id: string;
+  /** Whether someone without an account can pay for it. Absent from older servers. */
+  guest_checkout?: { available: boolean };
   name: string;
   slug: string;
   description: string | null;
@@ -634,10 +645,23 @@ export interface PublicPageView {
 }
 
 /** GET /public/book/:slug response. */
+/** A session package as its buyer sees it, at today's price. */
+export interface PublicPackage {
+  id: string;
+  name: string;
+  sessions_count: number;
+  price_cents: number;
+  currency: string;
+  /** The one service it is for; null is any of the page's. */
+  event_type: { id: string; name: string; slug: string } | null;
+}
+
 export interface PublicBookingPage {
   page: PublicPageView;
   status: SchedulingPageState;
   eventTypes: PublicEventType[];
+  /** A business's packages that can be bought now. Absent from older servers. */
+  packages?: PublicPackage[];
   /** Present on 404/unavailable. */
   error?: string;
   message?: string;
@@ -648,6 +672,8 @@ export interface PublicSlotsResponse {
   eventType: PublicEventType;
   timezone: string;
   status: SchedulingPageState;
+  /** Empty unless two or more people share the service. Absent from older servers. */
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
 }
 
@@ -655,6 +681,7 @@ export interface PublicSlotsResponse {
 export interface PublicOneOff {
   eventType: PublicEventType;
   single_use: boolean;
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
   status?: SchedulingPageState;
   error?: string;
@@ -680,6 +707,14 @@ export interface PublicBookingInput {
    * COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE | COUPON_COVERS_SALE.
    */
   offer_redemption_id?: string | null;
+  /** Paying without an account (the event type says `guest_checkout.available`), with a `client_request_id`. */
+  guest_email?: string;
+  /** One UUID per checkout; the same one again answers the same booking. */
+  client_request_id?: string;
+  /** Signed in: use one session of a package; nothing is charged. Never with a coupon. */
+  credit_id?: string | null;
+  /** Who does it: an id from `hosts`. Left out: anyone. 409 HOST_UNAVAILABLE has `alternatives`. */
+  requested_host_id?: string | null;
 }
 
 /**
@@ -718,6 +753,12 @@ export interface CreatePublicBookingResult {
   page?: { confirmation_message: string | null; timezone: string | null };
   manageToken: string;
   clientSecret: string | null;
+  /** Someone paying without an account: confirms the payment and reopens the receipt. Never put it in an address. */
+  guest_receipt_token?: string;
+  /** Who was chosen. */
+  host_name?: string | null;
+  /** The package session this used; nothing was charged. */
+  credit?: { id: string; remaining: number } | null;
 }
 
 /** Computed actions on GET /public/booking/:token. */
@@ -897,8 +938,18 @@ export interface MyPackageCredit {
   id: string;
   buyer_user_id: string;
   package_id: string;
-  remaining_sessions: number;
+  /** Sessions left, as the server sends it (`remaining_sessions` was never sent). */
+  remaining?: number;
+  remaining_sessions?: number;
   purchased_at: string;
+  expires_at?: string | null;
+  /** The business's name, and its booking page while it is open (null otherwise). Absent from older servers. */
+  owner_name?: string | null;
+  page_slug?: string | null;
+  /** The one service it is for; null when it is good for any of theirs. */
+  event_type_slug?: string | null;
+  /** Booking with it would be accepted now: sessions left, paid for, not expired. */
+  usable?: boolean;
   BookingPackage?: {
     name: string;
     sessions_count: number;
@@ -914,7 +965,8 @@ export interface BuyPackageResult {
     id: string;
     package_id: string;
     buyer_user_id: string;
-    remaining_sessions: number;
+    remaining?: number;
+    remaining_sessions?: number;
     purchased_at: string;
   };
   clientSecret: string | null;

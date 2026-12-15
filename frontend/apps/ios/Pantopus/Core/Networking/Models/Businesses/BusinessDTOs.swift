@@ -980,7 +980,7 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
     public var isPublished: Bool?
     /// The legal kind of business, one of `ENTITY_TYPES`.
     public var businessType: String?
-    /// `{ city, state, center_lat, center_lng, radius_miles }` for a business that goes to its customers.
+    /// `{ city, state, radius_miles }` for a business that goes to its customers.
     public var serviceArea: [String: JSONValue]?
 
     public init(

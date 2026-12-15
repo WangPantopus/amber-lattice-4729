@@ -13,6 +13,8 @@ import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageRe
 import app.pantopus.android.data.api.models.businesses.BusinessOwnerReviewsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessReviewRespondRequest
+import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursDto
+import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
@@ -30,6 +32,9 @@ import app.pantopus.android.data.api.services.BusinessesApi
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.data.store.Stored
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -114,8 +119,11 @@ open class BusinessesRepository
             safeApiCall { api.unfollow(businessId) }
 
         /** Whether the signed-in person follows the business; null when it couldn't be read. */
-        open suspend fun followsBusiness(businessId: String): Boolean? =
-            (safeApiCall { api.followStatus(businessId) } as? NetworkResult.Success)?.data?.following
+        open suspend fun followsBusiness(businessId: String): Boolean? = followStatus(businessId)?.following
+
+        /** The same, with how many follow it. */
+        open suspend fun followStatus(businessId: String): BusinessFollowResponse? =
+            (safeApiCall { api.followStatus(businessId) } as? NetworkResult.Success)?.data
 
         /** Open (or resume) a direct inquiry chat with a business. */
         open suspend fun startInquiry(
@@ -130,6 +138,49 @@ open class BusinessesRepository
                     StartBusinessInquiryRequest(subject, intent = "quote".takeIf { asksForQuote }, source = source),
                 )
             }
+
+        /** Removes a location; the server makes the next one the main one. */
+        open suspend fun deleteLocation(
+            businessId: String,
+            locationId: String,
+        ): NetworkResult<BusinessMutationMessageResponse> = safeApiCall { api.deleteLocation(businessId, locationId) }
+
+        /** A location's holiday hours, past ones too. */
+        open suspend fun specialHours(
+            businessId: String,
+            locationId: String,
+        ): NetworkResult<BusinessSpecialHoursResponse> = safeApiCall { api.specialHours(businessId, locationId) }
+
+        /** Saves a special day: a new one ([id] null, with [endDate] for each day up to it) or a change to one. */
+        open suspend fun saveSpecialHours(
+            businessId: String,
+            locationId: String,
+            id: String?,
+            day: BusinessSpecialHoursDto,
+            endDate: String? = null,
+        ): NetworkResult<Unit> =
+            safeApiCall {
+                val json =
+                    JSONObject()
+                        .put("date", day.date)
+                        .put("label", day.label ?: JSONObject.NULL)
+                        .put("open_time", day.openTime ?: JSONObject.NULL)
+                        .put("close_time", day.closeTime ?: JSONObject.NULL)
+                        .put("is_closed", day.isClosed == true)
+                if (id == null && endDate != null) json.put("end_date", endDate)
+                val body = json.toString().toRequestBody("application/json".toMediaType())
+                if (id == null) {
+                    api.addSpecialHours(businessId, locationId, body)
+                } else {
+                    api.updateSpecialHours(businessId, locationId, id, body)
+                }
+            }
+
+        open suspend fun deleteSpecialHours(
+            businessId: String,
+            locationId: String,
+            id: String,
+        ): NetworkResult<BusinessMutationMessageResponse> = safeApiCall { api.deleteSpecialHours(businessId, locationId, id) }
 
         /** Adds the business's primary location (`POST /:businessId/locations`). */
         open suspend fun createLocation(

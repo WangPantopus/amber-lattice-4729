@@ -1807,6 +1807,25 @@ async function sendClaimNoticeEmail({ toEmail, heading, paragraphs, quote = null
   return sendEmail({ to: toEmail, subject: heading, html, text });
 }
 
+/**
+ * An invite to a business's team, to the address it was made for (it works for no other). Says who invites, as what and
+ * until when; never whether the address has an account.
+ * @param {Object} opts - { toEmail, businessName, role: "an admin", path, expiresAt }
+ */
+async function sendBusinessSeatInviteEmail({ toEmail, businessName, role, path, expiresAt }) {
+  const until = new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/Los_Angeles' });
+  return sendClaimNoticeEmail({
+    toEmail,
+    heading: `${businessName} invited you to its team on Pantopus`,
+    paragraphs: [
+      `You're invited to join as ${role}. Open the invite and sign in with this email address, or make a free account with it.`,
+      `The invite works until ${until}. Not expecting it? You can ignore this email.`,
+    ],
+    buttonLabel: 'Open the invite',
+    path,
+  });
+}
+
 // ============================================================
 //  HELPERS
 // ============================================================
@@ -1839,10 +1858,14 @@ function stripHtml(html) {
  * stop link (and the mail app's one-click header) stops every later payment request from this business to it.
  * @param {Object} opts - { toEmail, businessName, verified, amountText, memo, dueText, link, stopLink, oneClickStopLink }
  */
-async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, memo, dueText, link, stopLink, oneClickStopLink }) {
+async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, memo, dueText, link, stopLink, oneClickStopLink, isReminder = false }) {
   const name = String(businessName || 'A business').slice(0, 120);
-  const subject = `${name} sent you a payment request for ${amountText}`;
-  const facts = [`${amountText}${dueText ? ` · due ${dueText}` : ''}`, ...(memo ? [String(memo).slice(0, 300)] : [])];
+  // A reminder (once, after its due day: businessMoney/overdueInvoices) says only that the day has passed.
+  const subject = isReminder ? `Reminder: ${amountText} to ${name} was due ${dueText}` : `${name} sent you a payment request for ${amountText}`;
+  const lead = isReminder ? `A reminder from Pantopus: ${name}'s payment request isn't paid yet.` : `${name} asked you to pay:`;
+  const nothingYet = isReminder ? `Already paid ${name} another way? Let them know. Nothing is charged unless you pay, and we won't remind you again.`
+    : 'Not expecting this? Ignore it; nothing is charged unless you pay.';
+  const facts = [`${amountText}${dueText ? ` · ${isReminder ? 'was due' : 'due'} ${dueText}` : ''}`, ...(memo ? [String(memo).slice(0, 300)] : [])];
   const html = `
 <!DOCTYPE html>
 <html>
@@ -1857,7 +1880,7 @@ async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, m
       ${verified ? '<p style="color:#93c5fd; font-size:13px; margin:6px 0 0;">✓ Verified business on Pantopus</p>' : ''}
     </div>
     <div style="padding:32px;">
-      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(name)} asked you to pay:</p>
+      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>
       <div style="border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px;">
         ${facts.map((fact, i) => `<p style="color:${i === 0 ? '#111827' : '#4b5563'}; font-size:${i === 0 ? 18 : 14}px; font-weight:${i === 0 ? 600 : 400}; line-height:1.5; margin:0;">${escapeHtml(fact)}</p>`).join('\n        ')}
       </div>
@@ -1867,7 +1890,7 @@ async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, m
       <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">Pay with Apple Pay, Google Pay or a card. Pantopus takes the payment for ${escapeHtml(name)} and saves your receipt.</p>
     </div>
     <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
-      <p style="color:#9ca3af; font-size:11px; margin:0;">Not expecting this? Ignore it; nothing is charged unless you pay.</p>
+      <p style="color:#9ca3af; font-size:11px; margin:0;">${escapeHtml(nothingYet)}</p>
       <p style="color:#d1d5db; font-size:10px; margin:8px 0 0;">
         <a href="${escapeHtml(stopLink)}" style="color:#9ca3af; text-decoration:underline;">Don’t send me payment requests</a>
       </p>
@@ -1876,14 +1899,14 @@ async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, m
 </body>
 </html>`;
   const text = `
-${name} asked you to pay:
+${lead}
 
 ${facts.join('\n')}
 
 Pay now: ${link}
 
 Pay with Apple Pay, Google Pay or a card. Pantopus takes the payment for ${name} and saves your receipt.
-Not expecting this? Ignore it; nothing is charged unless you pay.
+${nothingYet}
 Don’t send me payment requests: ${stopLink}
 `;
   return sendEmail({
@@ -1904,16 +1927,20 @@ Don’t send me payment requests: ${stopLink}
  * every later invoice or request email from this sender to this address.
  * @param {Object} opts - { toEmail, fromName, isPerson, whatFor, amountText, link, stopLink, oneClickStopLink }
  */
-async function sendMoneyRequestEmail({ toEmail, fromName, isPerson, isQuote = false, whatFor, amountText, link, stopLink, oneClickStopLink }) {
+async function sendMoneyRequestEmail({ toEmail, fromName, isPerson, isQuote = false, whatFor, amountText, link, stopLink, oneClickStopLink, wasDueText = null }) {
   const name = String(fromName || (isPerson ? 'Someone' : 'A business')).slice(0, 120);
   const what = String(whatFor || '').slice(0, 300);
-  const subject = isQuote ? `${name} sent you a quote for ${amountText}`
+  // `wasDueText`: the one reminder of an invoice after its due day (businessMoney/overdueInvoices).
+  const subject = wasDueText ? `Reminder: ${amountText} to ${name} was due ${wasDueText}`
+    : isQuote ? `${name} sent you a quote for ${amountText}`
     : isPerson ? `${name} asked you for ${amountText}` : `${name} sent you an invoice for ${amountText}`;
-  const lead = isQuote ? `${name} sent you a quote on Pantopus:`
+  const lead = wasDueText ? `A reminder from Pantopus: ${name}'s invoice isn't paid yet. It was due ${wasDueText}.`
+    : isQuote ? `${name} sent you a quote on Pantopus:`
     : isPerson ? `${name} asked you for money on Pantopus:` : `${name} sent you an invoice on Pantopus:`;
   const where = isQuote ? `It is in your messages with ${name}. Accept it, or ask about it, there.`
     : `It is also under To pay in Pantopus. No fee is added: you pay ${amountText}.`;
-  const nothingYet = isQuote ? 'Not expecting this? Ignore it; nothing is charged unless you accept it.'
+  const nothingYet = wasDueText ? `Already paid ${name} another way? Let them know. Nothing is charged unless you pay, and we won't remind you again.`
+    : isQuote ? 'Not expecting this? Ignore it; nothing is charged unless you accept it.'
     : 'Not expecting this? Ignore it; nothing is charged unless you pay.';
   const facts = [amountText, ...(what ? [what] : [])];
   const html = `
@@ -1970,7 +1997,69 @@ Don’t email me requests from ${name}: ${stopLink}
   });
 }
 
+/**
+ * A receipt for one payment to a business, its PDF attached (services/receipts/receiptEmails). `link` opens it in
+ * Pantopus; `saveLink`, for someone who paid without an account, keeps it there.
+ * @param {Object} opts - { toEmail, sellerName, amountText, dayText, title?, items, lines, refundedText?, reference, link?, saveLink?, attachment }
+ */
+async function sendReceiptEmail({ toEmail, sellerName, amountText, dayText, title = null, items, lines, refundedText = null, reference, link = null, saveLink = null, attachment }) {
+  const name = String(sellerName || 'the business').slice(0, 120);
+  const subject = `Your receipt from ${name}: ${amountText}`;
+  const lead = `You paid ${name} ${amountText} on ${dayText}.${title ? ` This was the ${title.toLowerCase()}.` : ''}`;
+  const shown = items.slice(0, 12);
+  const rows = [...shown.map((item) => [item.text, item.amount, false]),
+    ...(items.length > shown.length ? [[`and ${items.length - shown.length} more, in the attached receipt`, '', false]] : []),
+    ...lines.map((line) => [line.label, line.text, line.strong === true])];
+  const button = saveLink ? ['Save to Pantopus', saveLink] : link ? ['See it in Pantopus', link] : null;
+  const why = saveLink ? 'Keep this receipt, book again and leave a review with a free account.' : null;
+  const closing = `${name} is the seller. Pantopus took the payment for ${name}. Reference ${reference}.`;
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+</head>
+<body style="margin:0; padding:0; background-color:#f9fafb; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px; margin:40px auto; background:#ffffff; border-radius:16px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+    <div style="background:#111827; padding:28px 32px 22px; text-align:center;">
+      <h1 style="color:#ffffff; font-size:20px; font-weight:600; margin:0;">${escapeHtml(name)}</h1>
+      <p style="color:#93c5fd; font-size:13px; margin:6px 0 0;">Receipt</p>
+    </div>
+    <div style="padding:32px;">
+      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>
+      <table role="presentation" width="100%" style="border-collapse:collapse; border:1px solid #e5e7eb; border-radius:12px;">
+        ${rows.map(([label, value, strong]) => `<tr><td style="padding:8px 16px; color:${strong ? '#111827' : '#4b5563'}; font-size:14px; font-weight:${strong ? 600 : 400};">${escapeHtml(label)}</td><td style="padding:8px 16px; color:#111827; font-size:14px; font-weight:${strong ? 600 : 400}; text-align:right; white-space:nowrap; vertical-align:top;">${escapeHtml(value)}</td></tr>`).join('\n        ')}
+      </table>
+      ${refundedText ? `<p style="color:#b45309; font-size:14px; margin:14px 0 0;">${escapeHtml(refundedText)}</p>` : ''}
+      ${button ? `<div style="text-align:center; margin:28px 0 0;">
+        <a href="${escapeHtml(button[1])}" style="display:inline-block; background:#111827; color:#ffffff; font-size:15px; font-weight:600; padding:14px 32px; border-radius:10px; text-decoration:none;">${button[0]}</a>
+      </div>` : ''}
+      ${why ? `<p style="color:#9ca3af; font-size:12px; text-align:center; margin:12px 0 0;">${why}</p>` : ''}
+      <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">The receipt is attached as a PDF.</p>
+    </div>
+    <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
+      <p style="color:#9ca3af; font-size:11px; margin:0;">${escapeHtml(closing)}</p>
+    </div>
+  </div>
+</body>
+</html>`;
+  const text = `
+${lead}
+
+${rows.map(([label, value]) => (value ? `${label}: ${value}` : label)).join('\n')}
+${refundedText ? `\n${refundedText}\n` : ''}
+${button ? `${button[0]}: ${button[1]}\n` : ''}${why ? `${why}\n` : ''}
+The receipt is attached as a PDF.
+${closing}
+`;
+  return sendEmail({ to: toEmail, subject, html, text, attachments: [attachment] });
+}
+
 module.exports = {
+  sendReceiptEmail,
+  sendBusinessSeatInviteEmail,
   checkDeliveryAvailability,
   sendPayLinkEmail,
   sendMoneyRequestEmail,

@@ -3,7 +3,7 @@
 /**
  * "Ask for a quote" on a business's page (Wave C): where the button shows, and the words it starts the conversation with.
  *
- * A business that does work for people has it: one whose page lists a service, a rental or an event, or a home service
+ * A business that does work for people has it: one whose page lists a service, a class, a rental or an event, or a home service
  * business. A bakery, a shop or a church doesn't, and its page stays as it was. Each such item has it too. Never for
  * the business's own team, nor where either has blocked the other. The apps only read the answer (`can_ask_quote`).
  */
@@ -12,7 +12,8 @@ const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 
-const ASKABLE_KINDS = ['service', 'rental', 'event'];
+// Work done for someone, so a customer may ask about it or ask for a quote: the one list, for the button and the request.
+const ASKABLE_KINDS = ['service', 'class', 'rental', 'event'];
 // How many items a page reads; a business with more may have one to ask about further down.
 const PAGE_ITEMS = 20;
 
@@ -95,4 +96,4 @@ async function sayRequest({ businessId, customerId, item, note, io, requestId })
   return { roomId, messageId: message.id };
 }
 
-module.exports = { canAskQuote, withAskQuote, draftText, sayRequest };
+module.exports = { ASKABLE_KINDS, askable, canAskQuote, withAskQuote, draftText, sayRequest };

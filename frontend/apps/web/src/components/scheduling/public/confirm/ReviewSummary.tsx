@@ -25,7 +25,10 @@ export default function ReviewSummary({
   lineLabel,
   pillar,
   coupon,
+  creditName = null,
 }: {
+  /** The package a session of which pays for it: nothing is paid. */
+  creditName?: string | null;
   /** A mail coupon taken off the service (Wave E): `eventType` is already priced less it. */
   coupon?: { label: string; discountCents: number; listCents: number } | null;
   eventType: PublicEventType;
@@ -34,6 +37,20 @@ export default function ReviewSummary({
   pillar: Pillar;
 }) {
   const mode = priceMode(eventType);
+  if (creditName) {
+    return (
+      <section data-testid="price-credit">
+        <Overline>Price</Overline>
+        <div className="rounded-xl border border-app-border bg-app-surface-muted px-3.5 py-3">
+          <div className="flex justify-between gap-3 text-[12.5px] font-semibold text-app-text">
+            <span className="min-w-0 break-words">{lineLabel}</span>
+            <span className="shrink-0">1 session</span>
+          </div>
+          <p className="mt-1 text-xs text-app-text-secondary">From your {creditName}. Nothing to pay.</p>
+        </div>
+      </section>
+    );
+  }
   if (mode === "free") {
     if (!eventType.price_text && !eventType.pay_text) return null;
     return (

@@ -164,6 +164,10 @@ data class BusinessLocationDto(
     /** The team's own rows carry the type and exact-location switch instead. */
     @Json(name = "location_type") val locationType: String? = null,
     @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    /** Public pages only: open at this moment, its holiday hours counted; null when that isn't known. */
+    @Json(name = "is_open_now") val isOpenNow: Boolean? = null,
+    @Json(name = "is_customer_facing") val isCustomerFacing: Boolean? = null,
+    @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
 ) {
     /**
      * A home-based business's location that the public sees only approximately (the API's rule:
@@ -183,6 +187,14 @@ data class BusinessLocationDto(
                 .joinToString(", ")
                 .ifEmpty { null }
 }
+
+/** How far from a location the business travels (`BusinessLocation.service_area`). */
+@JsonClass(generateAdapter = true)
+data class BusinessLocationAreaDto(
+    @Json(name = "radius_miles") val radiusMiles: Double? = null,
+    @Json(name = "center_lat") val centerLat: Double? = null,
+    @Json(name = "center_lng") val centerLng: Double? = null,
+)
 
 /**
  * Full `BusinessProfile` row returned by `GET /api/businesses/:businessId`
@@ -297,6 +309,20 @@ data class BusinessHoursDto(
     val notes: String? = null,
 )
 
+/** One day whose hours differ from the week's: a holiday closure, or hours of its own (`BusinessSpecialHours`). */
+@JsonClass(generateAdapter = true)
+data class BusinessSpecialHoursDto(
+    val id: String? = null,
+    @Json(name = "location_id") val locationId: String? = null,
+    /** `YYYY-MM-DD`, the business's own calendar day. */
+    val date: String,
+    val label: String? = null,
+    @Json(name = "open_time") val openTime: String? = null,
+    @Json(name = "close_time") val closeTime: String? = null,
+    @Json(name = "is_closed") val isClosed: Boolean? = null,
+    val notes: String? = null,
+)
+
 /**
  * `BusinessCatalogItem` row. Used by the Services tab. Donation /
  * product items pass through too — the renderer just shows the kind
@@ -364,6 +390,9 @@ data class BusinessPublicResponse(
     @Json(name = "booking") val booking: BusinessBookingPageDto? = null,
     /** Its newest live Business Moments the reader may see, at most two (CONTRACT 11). */
     @Json(name = "active_moments") val activeMoments: List<BusinessLiveMomentDto> = emptyList(),
+    /** Its holiday hours over the next 30 days; none from an older server. */
+    @Json(name = "special_hours") val specialHours: List<BusinessSpecialHoursDto> = emptyList(),
+    val locations: List<BusinessLocationDto> = emptyList(),
 )
 
 // ---------------------------------------------------------------------------
@@ -530,6 +559,8 @@ data class BusinessReviewRespondRequest(
 @JsonClass(generateAdapter = true)
 data class BusinessFollowResponse(
     val following: Boolean = true,
+    /** Only `GET …/follow/status` counts them. */
+    @Json(name = "follower_count") val followerCount: Int? = null,
 )
 
 /**
@@ -675,6 +706,13 @@ data class CreateBusinessLocationRequest(
     /** The listing's own point, when it has one: the route stores it as given instead of geocoding the address. */
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val address2: String? = null,
+    val phone: String? = null,
+    /** What the place is (`CUSTOMER_FACING`, `HOME_BASED_PRIVATE`…), which decides what customers see of it. */
+    @Json(name = "location_intent") val locationIntent: String? = null,
+    @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
+    @Json(name = "place_id") val placeId: String? = null,
 )
 
 /** Generic `{ message }` envelope from publish / update success paths. */
@@ -721,6 +759,20 @@ data class UpdateBusinessLocationRequest(
     val city: String? = null,
     val state: String? = null,
     val zipcode: String? = null,
+    val label: String? = null,
+    val phone: String? = null,
+    @Json(name = "is_primary") val isPrimary: Boolean? = null,
+    /** Left out while the owner didn't change what the place is: sending it runs the whole address check again. */
+    @Json(name = "location_intent") val locationIntent: String? = null,
+    @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
+    @Json(name = "place_id") val placeId: String? = null,
+)
+
+/** `GET …/special-hours`: every special day the location has, past ones too. */
+@JsonClass(generateAdapter = true)
+data class BusinessSpecialHoursResponse(
+    val specialHours: List<BusinessSpecialHoursDto> = emptyList(),
 )
 
 /** Envelope for location PATCH. */

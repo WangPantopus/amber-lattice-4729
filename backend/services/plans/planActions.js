@@ -1264,8 +1264,8 @@ async function admit(plan, request, { byRule, hostFirst, io, viaWaitlist = false
   const roomId = await planChat.ensureRoom(plan, { io });
   await planChat.addMember(roomId, request.user_id, { io });
   const names = await userNames([request.user_id]);
-  const who = partyLabel(names.get(String(request.user_id)), rules.seatsFor(plan, request.party_size, request.kids_count));
-  await planChat.systemLine(roomId, byRule ? request.user_id : plan.host_user_id,
+  const who = partyLabel(request.user_id ? names.get(String(request.user_id)) : request.guest_name, rules.seatsFor(plan, request.party_size, request.kids_count));
+  await planChat.systemLine(roomId, byRule && request.user_id ? request.user_id : plan.host_user_id,
     byRule ? `${who} ${who.includes(' + ') ? 'are' : 'is'} in` : `${hostFirst} let in ${who}`);
   if (viaWaitlist) {
     await planNotify.spotOpened({ plan, request, hostFirst, nowIn: true });
@@ -1782,9 +1782,9 @@ async function decide(user, postId, requestId, action, body = {}, { io = null } 
         .eq('id', request.id).eq('status', 'accepted').select('id');
       if (error) throw new Error(`Failed to remove: ${error.message}`);
       if (moved && moved.length > 0) {
-        await planInvites.cancelForPerson(postId, request.user_id);
+        if (request.user_id) await planInvites.cancelForPerson(postId, request.user_id);
         await require('./planBring').clearClaims(postId, 'user', request.id);
-        await require('./planGift').onLeave(postId, require('./planExtras').personKey(request.user_id));
+        if (request.user_id) await require('./planGift').onLeave(postId, require('./planExtras').personKey(request.user_id));
         // The business removed a guest who paid (B2): all of it back.
         if (plan.price_cents) await planPaid().onBusinessEnds(plan, [request.id], 'removed');
         await planNotify.declined({ plan, request, hostFirst });
@@ -1887,6 +1887,7 @@ module.exports = {
   _admit: admit,
   _hostFirstOf: hostFirstOf,
   _offerOpenSpots: offerOpenSpots,
+  cleanAsk,
   seatsNow,
   PlanError,
   hostFirstOf,

@@ -65,8 +65,8 @@ data class EarningRow(
  * pending-release) + Stripe Connect status, then layers a booking-source filter
  * (All / Gigs / Booking earnings / Packages) and renders booking settlement
  * honestly as Pending (payout settlement is deferred server-side). Withdraw is
- * gated on Connect payouts. Behind [SchedulingFeatureFlags.paidSchedulingEnabled]
- * (Stripe TEST mode). Mirrors the iOS `PayoutsEarningsViewModel`.
+ * gated on Connect payouts. Behind [SchedulingFeatureFlags.paidSchedulingEnabled].
+ * Mirrors the iOS `PayoutsEarningsViewModel`.
  */
 @HiltViewModel
 class PayoutsEarningsViewModel

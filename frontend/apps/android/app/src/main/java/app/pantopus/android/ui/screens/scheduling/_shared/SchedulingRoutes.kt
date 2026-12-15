@@ -275,17 +275,33 @@ object SchedulingRoutes {
     ) = "scheduling/visits/$visitId" + homeQuery(homeId)
 
     // ── A13 Business config & team ────────────────────────────────────────────
-    const val BUSINESS_SCHEDULING_SETTINGS = "scheduling/business"
-    const val TEAM_BOOKING_AVAILABILITY = "scheduling/business/team-availability"
-    const val COLLECTIVE_EVENT_SETUP = "scheduling/business/collective/{$ARG_EVENT_TYPE_ID}"
-    const val MEMBER_WORKING_HOURS = "scheduling/business/members/{$ARG_MEMBER_ID}/hours"
+    // Each carries the business it is for: the person running it is signed in as themself.
+    const val BUSINESS_SCHEDULING_SETTINGS = "scheduling/business?$OWNER_ARGS"
+    const val TEAM_BOOKING_AVAILABILITY = "scheduling/business/team-availability?$OWNER_ARGS"
+    const val COLLECTIVE_EVENT_SETUP = "scheduling/business/collective/{$ARG_EVENT_TYPE_ID}?$OWNER_ARGS"
+    const val MEMBER_WORKING_HOURS = "scheduling/business/members/{$ARG_MEMBER_ID}/hours?$OWNER_ARGS"
 
-    fun collectiveEventSetup(eventTypeId: String) = "scheduling/business/collective/$eventTypeId"
+    fun businessSettings(businessId: String) = "scheduling/business" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
 
-    fun memberWorkingHours(memberId: String) = "scheduling/business/members/$memberId/hours"
+    fun teamAvailability(businessId: String?) =
+        "scheduling/business/team-availability" + ownerQuery(OWNER_KIND_BUSINESS.takeIf { !businessId.isNullOrBlank() }, businessId)
+
+    fun collectiveEventSetup(
+        eventTypeId: String,
+        businessId: String?,
+    ) = "scheduling/business/collective/$eventTypeId" + ownerQuery(OWNER_KIND_BUSINESS.takeIf { !businessId.isNullOrBlank() }, businessId)
+
+    fun memberWorkingHours(
+        memberId: String,
+        businessId: String?,
+    ) = "scheduling/business/members/$memberId/hours" + ownerQuery(OWNER_KIND_BUSINESS.takeIf { !businessId.isNullOrBlank() }, businessId)
 
     // ── A14 Payments & payouts ────────────────────────────────────────────────
     const val PAYMENTS_SETUP = "scheduling/payments"
+
+    /** A business's own payouts (Stripe Connect), where what customers pay for bookings goes. */
+    fun businessPayouts(businessId: String) = "businesses/$businessId/payments"
+
     const val PAYOUTS = "scheduling/payments/payouts"
     const val CANCELLATION_REFUND_POLICY = "scheduling/payments/policy?$OWNER_ARGS"
 
@@ -296,7 +312,10 @@ object SchedulingRoutes {
     ) = "scheduling/payments/policy" + ownerQuery(ownerKind, ownerId)
 
     // ── A15 Packages & invoices ───────────────────────────────────────────────
-    const val PACKAGES_LIST = "scheduling/packages"
+    const val PACKAGES_LIST = "scheduling/packages?$OWNER_ARGS"
+
+    fun packagesList(businessId: String) = "scheduling/packages" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val PACKAGE_EDITOR = "scheduling/packages/{$ARG_PACKAGE_ID}/edit"
     const val BUY_PACKAGE = "scheduling/packages/{$ARG_PACKAGE_ID}/buy"
     const val MY_PACKAGES = "scheduling/my-packages"

@@ -99,6 +99,7 @@ fun SchedulingHubScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             HubTopBar(
                 canEdit = canEdit,
+                onBack = onBack,
                 onSettings = { onNavigate(viewModel.settingsRoute()) },
             )
             HubPillBand(pillar = pillar, showBusiness = hasBusiness, onSelect = viewModel::selectPillar)
@@ -173,6 +174,7 @@ fun SchedulingHubScreen(
 @Composable
 private fun HubTopBar(
     canEdit: Boolean,
+    onBack: () -> Unit,
     onSettings: () -> Unit,
 ) {
     Column {
@@ -184,13 +186,18 @@ private fun HubTopBar(
                     .background(PantopusColors.appSurface)
                     .padding(horizontal = Spacing.s3),
         ) {
-            // Hub is a tab-root destination — design shows an inert 36×36 spacer, no back button.
+            // Opened from a business's menu or dashboard, so it goes back there.
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.CenterStart)
-                        .size(36.dp),
-            )
+                        .size(36.dp)
+                        .clickable(onClickLabel = "Back", onClick = onBack)
+                        .testTag("schedulingHub.back"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(icon = PantopusIcon.ChevronLeft, contentDescription = "Back", size = 22.dp, tint = PantopusColors.appText)
+            }
             Text(
                 "Scheduling",
                 style = PantopusTextStyle.body,

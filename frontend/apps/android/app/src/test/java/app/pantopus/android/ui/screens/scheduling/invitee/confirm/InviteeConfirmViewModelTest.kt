@@ -41,7 +41,7 @@ class InviteeConfirmViewModelTest {
     private val repo: SchedulingRepository = mockk(relaxed = true)
     private val manageTokens: ManageTokenStore = mockk(relaxed = true)
     private val errors: SchedulingErrorDecoder = mockk()
-    private val flags = SchedulingFeatureFlags().apply { environment = "production" }
+    private val flags = SchedulingFeatureFlags().apply { paidForTesting = false }
 
     @Before fun setup() = Dispatchers.setMain(dispatcher)
 
@@ -162,7 +162,7 @@ class InviteeConfirmViewModelTest {
     @Test
     fun `priced booking is confirmed only once the server has the payment`() =
         runTest(dispatcher) {
-            flags.environment = "local" // paid scheduling enabled outside production
+            flags.paidForTesting = true
             coEvery { repo.publicCreateBooking(any(), any(), any()) } returns
                 NetworkResult.Success(
                     PublicBookingCreatedResponse(booking = PublicBookingRef(id = "b3"), manageToken = "mt3", clientSecret = "cs_test_123"),

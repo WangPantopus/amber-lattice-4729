@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.ServiceBookingRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -53,6 +54,8 @@ data class ServiceBookingUi(
     val team: List<ServiceBookingPerson> = emptyList(),
     val saving: Boolean = false,
     val error: String? = null,
+    /** Where [error] is mended, when that is somewhere else: "payouts" or "location". */
+    val errorFix: String? = null,
 ) {
     /** The way to pay that is picked, saved or not, takes money that can go back. */
     val asksCancel: Boolean get() = payChoices.any { it.key == pay && it.asksCancel }
@@ -146,6 +149,7 @@ class ServiceBookingViewModel
                     staff = booking.staffUserIds.toSet(),
                     saving = false,
                     error = null,
+                    errorFix = null,
                 )
             }
 
@@ -191,7 +195,7 @@ class ServiceBookingViewModel
             val ui = _ui.value
             val code = ui.saved?.blocked?.code
             if (ui.saving || code == null) return
-            _ui.update { it.copy(saving = true, error = null) }
+            _ui.update { it.copy(saving = true, error = null, errorFix = null) }
             changeJob =
                 viewModelScope.launch {
                     val opened =
@@ -216,7 +220,7 @@ class ServiceBookingViewModel
             if (ui.saving || ui.saved?.canChange != true) return
             val deposit = MoneyText.centsFromDollars(ui.deposit.trim())?.takeIf { it > 0 }
             if (ui.on && ui.pay == PAY_DEPOSIT && deposit == null) {
-                _ui.update { it.copy(error = "Enter the deposit in dollars, like 50.00.") }
+                _ui.update { it.copy(error = "Enter the deposit in dollars, like 50.00.", errorFix = null) }
                 return
             }
             val request =
@@ -234,7 +238,7 @@ class ServiceBookingViewModel
                 } else {
                     ServiceBookingRequest(on = false)
                 }
-            _ui.update { it.copy(saving = true, error = null) }
+            _ui.update { it.copy(saving = true, error = null, errorFix = null) }
             changeJob =
                 viewModelScope.launch {
                     when (val result = bookings.change(businessId, ui.itemId, request)) {
@@ -243,7 +247,13 @@ class ServiceBookingViewModel
                             onSaved(result.data)
                         }
                         is NetworkResult.Failure ->
-                            _ui.update { it.copy(saving = false, error = result.error.moneyMessage("Couldn't save. Try again.")) }
+                            _ui.update {
+                                it.copy(
+                                    saving = false,
+                                    error = result.error.moneyMessage("Couldn't save. Try again."),
+                                    errorFix = FIXES[result.error.serverCode],
+                                )
+                            }
                     }
                 }
         }
@@ -258,5 +268,8 @@ class ServiceBookingViewModel
             /** The service is on, and only the page customers book on isn't: the switch still works. */
             val PAGE_CODES = setOf(PAGE_PAUSED, "PAGE_OFF")
             private const val PAY_AT_VISIT = "visit"
+
+            /** Refusals of a save that are mended somewhere else, and where. */
+            private val FIXES = mapOf("PAYOUTS_NOT_READY" to "payouts", "WHERE_INVALID" to "location")
         }
     }

@@ -3,7 +3,7 @@
 const { randomUUID, createHash } = require('crypto');
 const db = require('../config/supabaseAdmin');
 const { getStripeClient } = require('../stripe/getStripeClient');
-const { providerId, capturedFeeCents, publicGigFee } = require('../stripe/gigPaymentProof');
+const { providerId, payerRefOf, capturedFeeCents, publicGigFee } = require('../stripe/gigPaymentProof');
 const stripe = getStripeClient();
 const STATUSES = new Set(['pending', 'requires_action', 'succeeded', 'failed', 'canceled']);
 const REASONS = new Set(['duplicate', 'fraudulent', 'requested_by_customer', 'work_not_completed', 'other']);
@@ -101,7 +101,7 @@ function assertIntent(payment, intent) {
     || intent.id !== payment.stripe_payment_intent_id || intent.amount !== payment.amount_total
     || String(intent.currency).toLowerCase() !== String(payment.currency).toLowerCase()
     || String(intent.currency).toLowerCase() !== 'usd' || providerId(intent.customer) !== payment.stripe_customer_id
-    || intent.metadata?.payer_id !== payment.payer_id || intent.metadata?.payee_id !== payment.payee_id
+    || intent.metadata?.payer_id !== payerRefOf(payment) || intent.metadata?.payee_id !== payment.payee_id
     || (payment.gig_id && intent.metadata?.gig_id !== payment.gig_id)
     || (payment.metadata?.acceptance_attempt_id && intent.metadata?.acceptance_attempt_id !== payment.metadata.acceptance_attempt_id)
     || (payment.payment_type !== 'tip' && intent.capture_method !== 'manual')) throw fail('Provider payment proof does not match.');
@@ -170,7 +170,7 @@ async function settleInvoiceAfterRefund(payment) {
   if (payment?.payment_status !== 'refunded_full' || payment.metadata?.type !== 'invoice_payment' || !invoiceId) return;
   const { data: voided, error } = await db.from('BusinessInvoice').update({ status: 'void' })
     .eq('id', invoiceId).eq('payment_id', payment.id).eq('status', 'paid')
-    .select('id, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id');
+    .select('id, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id, guest_name');
   if (error) logger.warn('Refunded invoice could not be voided', { paymentId: payment.id, invoiceId, error: error.message });
   // Only the call that voided it says so; a notice that fails never fails the refund.
   if (voided?.[0]) {
@@ -190,6 +190,14 @@ async function settleInvoiceAfterRefund(payment) {
     require('./quotes/quoteCards').wakeCard(voided[0].quote_id);
   }
 }
+// A mail coupon the payment was made with (an invoice, a pay-link, the counter, a booking) comes back with all of the
+// money, while it is still good (coupons/offerRedemptions giveBackFor). Run wherever a refund is recorded, the webhook
+// included; it changes a coupon once and never fails the refund.
+async function giveCouponBack(payment) {
+  if (payment?.payment_status !== 'refunded_full' || !payment.metadata?.offer_redemption_id) return;
+  // eslint-disable-next-line global-require
+  await require('./coupons/offerRedemptions').giveBackFor(payment);
+}
 // The crew learns of a refund (the payer's own, or one Pantopus made) from its owner's notices, as it learned of the
 // payment: otherwise the invoice just turns void, after "will reach your wallet after a short review". The payer of a
 // named invoice goes by their Local Profile, as in the invoice list (the business chose them by that name). Someone
@@ -207,7 +215,9 @@ async function notifyInvoiceRefunded(invoice, payment) {
     payerName = people.get(String(invoice.recipient_user_id))?.displayName || 'A customer';
   } else {
     // eslint-disable-next-line global-require
-    payerName = await require('./businessMoney/shared').payerShortName(invoice.recipient_user_id);
+    payerName = invoice.recipient_user_id ? await require('./businessMoney/shared').payerShortName(invoice.recipient_user_id)
+      // eslint-disable-next-line global-require
+      : require('./guestCheckout').guestShortName(invoice.guest_name);
   }
   const total = `$${(invoice.total_cents / 100).toFixed(2)}`;
   const paidOut = Boolean(payment.transfer_completed_at);
@@ -251,6 +261,7 @@ async function reconcile(paymentId) {
     p_expected: snapshot(payment), p_receipts: receipts });
   payment = result.payment;
   await settleInvoiceAfterRefund(payment);
+  await giveCouponBack(payment);
   return { payment, receipts };
 }
 function legacyRequestId(paymentId, amount, reason, actorId, actorMode) {
@@ -337,6 +348,7 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       const receipt = verifiedReceipt(payment, refund, [request]);
       const recorded = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id, p_expected: snapshot(payment), p_receipts: [receipt] });
       await settleInvoiceAfterRefund(recorded.payment);
+      await giveCouponBack(recorded.payment);
     }
     return response(paymentId, request.id);
   } catch (error) {

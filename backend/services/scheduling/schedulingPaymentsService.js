@@ -65,10 +65,10 @@ function bookingWayIn(booking) {
 
 /**
  * Create a manual-capture PaymentIntent for a priced booking and link it to the Payment row.
- * Requires a signed-in invitee (a Stripe customer cannot be created for an anonymous email).
+ * Paid by its signed-in invitee, or for a business's service by a guest without an account (`guest`, guestCheckout).
  * @returns {Promise<{ success, clientSecret?, paymentId?, error? }>}
  */
-async function createPaymentForBooking({ booking, eventType, coupon = null }) {
+async function createPaymentForBooking({ booking, eventType, coupon = null, guest = null }) {
   if (!isPriced(eventType)) return { success: true, clientSecret: null, paymentId: null };
   // Wallets, payouts and refunds are in US dollars: a booking priced in another currency is never charged.
   if (String(eventType.currency || 'USD').toUpperCase() !== 'USD') {
@@ -77,7 +77,7 @@ async function createPaymentForBooking({ booking, eventType, coupon = null }) {
 
   const payerId = booking.invitee_user_id;
   const payeeId = resolvePayeeId(booking);
-  if (!payerId) {
+  if (!payerId && !(guest && booking.owner_type === 'business')) {
     return { success: false, error: 'PAYMENT_REQUIRES_SIGNIN', message: 'Paid bookings require a signed-in guest.' };
   }
   if (!payeeId) {
@@ -101,8 +101,18 @@ async function createPaymentForBooking({ booking, eventType, coupon = null }) {
     sale = { ...sale, basis, payoutAfter: payoutAfter(booking) };
   }
 
+  const guestCheckout = require('../guestCheckout');
+  if (!payerId) {
+    try {
+      await guestCheckout.checkLimits({ email: guest.email, businessId });
+    } catch (err) {
+      return { success: false, status: err.statusCode, error: err.code, message: err.message };
+    }
+  }
+
   const res = await stripeService.createPaymentIntentForGig({
     payerId,
+    guest: payerId ? null : guestCheckout.paymentGuest({ guest }),
     payeeId,
     gigId: null,
     amount: chargeNowCents(eventType),
@@ -341,6 +351,15 @@ function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
     default:
       return amountTotal;
   }
+}
+
+/**
+ * Until when cancelling gives back all that was paid: when free cancellation ends, or the start where the policy gives
+ * all of it back after that too. The date beside what refundText says before they pay.
+ */
+function fullRefundUntilMs(policy, startAtMs, amountTotal) {
+  const always = amountTotal > 0 && computeRefundCents({ policy, amountTotal, startAtMs, nowMs: startAtMs }) >= amountTotal;
+  return always ? startAtMs : freeCancelUntilMs(policy, startAtMs);
 }
 
 /**
@@ -590,6 +609,7 @@ module.exports = {
   computeRefundCents,
   cancelRefundCents,
   freeCancelUntilMs,
+  fullRefundUntilMs,
   spanText,
   refundText,
   cancelPaidBooking,

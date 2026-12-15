@@ -50,6 +50,13 @@ class ReviewsRepository
         /** A business's review numbers: each star's count, and how many came from paid customers. */
         suspend fun numbers(userId: String): NetworkResult<GigReviewsResponse> = safeApiCall { api.userReviews(userId, limit = 1) }
 
+        /** One page of a business's reviews, newest first, with whether there are more. */
+        suspend fun page(
+            userId: String,
+            page: Int,
+            limit: Int,
+        ): NetworkResult<GigReviewsResponse> = safeApiCall { api.userReviews(userId, limit = limit, page = page) }
+
         suspend fun report(
             reviewId: String,
             reason: String,

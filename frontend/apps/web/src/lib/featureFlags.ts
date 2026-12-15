@@ -26,22 +26,6 @@ const persona = identityFirewall && enabled(process.env.NEXT_PUBLIC_PERSONA_ENAB
 const personaBroadcast = persona && enabled(process.env.NEXT_PUBLIC_PERSONA_BROADCAST_ENABLED, defaultEnabled);
 const personaPaidMemberships = persona && enabled(process.env.NEXT_PUBLIC_PERSONA_PAID_MEMBERSHIPS_ENABLED, false);
 
-// Calendarly scheduling. `scheduling` is the master gate; `schedulingPaid`
-// gates priced surfaces (Stripe TEST mode; payout settlement deferred).
-// Default ON in non-prod / OFF in prod, like the identity flags.
-const scheduling = enabled(process.env.NEXT_PUBLIC_SCHEDULING_ENABLED, defaultEnabled);
-const schedulingPaid =
-  scheduling && enabled(process.env.NEXT_PUBLIC_SCHEDULING_PAID_ENABLED, defaultEnabled);
-
-export const webFeatureFlags = {
-  identityFirewall,
-  persona,
-  personaBroadcast,
-  personaPaidMemberships,
-  scheduling,
-  schedulingPaid,
-};
-
 // First-launch scope (founder direction, 2026-09-27; Mailbox 2026-10-09). These
 // features are hidden for the first launch; their code stays. A feature is OFF in every
 // environment unless its key is listed in NEXT_PUBLIC_LAUNCH_FEATURES
@@ -76,6 +60,23 @@ export function parseLaunchFeatures(raw: string | undefined): Set<LaunchFeatureK
 }
 
 const enabledLaunchFeatures = parseLaunchFeatures(process.env.NEXT_PUBLIC_LAUNCH_FEATURES);
+
+// Scheduling, and the owner's side of taking money for it. `public_scheduling` is the one switch: with it on, both are on
+// in production too, unless their own variable says "0". What a customer pays to book is never a setting of this build:
+// the server says it on each service (confirmUtils.bookableHere).
+const schedulingDefault = defaultEnabled || enabledLaunchFeatures.has('public_scheduling');
+const scheduling = enabled(process.env.NEXT_PUBLIC_SCHEDULING_ENABLED, schedulingDefault);
+const schedulingPaid =
+  scheduling && enabled(process.env.NEXT_PUBLIC_SCHEDULING_PAID_ENABLED, schedulingDefault);
+
+export const webFeatureFlags = {
+  identityFirewall,
+  persona,
+  personaBroadcast,
+  personaPaidMemberships,
+  scheduling,
+  schedulingPaid,
+};
 
 export const launchFeatures = {
   beacon: enabledLaunchFeatures.has('beacon'),
@@ -129,6 +130,8 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   [launchFeatures.publicScheduling, /^\/book(?:\/(?![^/]+\/packages\/)|$)|^\/booking(?:\/|$)/],
   // #5 + #7: the Home scheduling hub (household agenda, find-a-time polls).
   [launchFeatures.publicScheduling && launchFeatures.householdExtras, /^\/app\/homes\/[^/]+\/scheduling(?:\/|$)|^\/poll(?:\/|$)/],
+  // #6 Business directory: the public one, open to anyone (/businesses and business pages stay).
+  [launchFeatures.businessDirectory, /^\/businesses\/explore(?:\/|$)/],
   // #3 + #4 + #6: the Discover hub (business, task and listing rails).
   [launchFeatures.businessDirectory && launchFeatures.openGigs && launchFeatures.marketplace, /^\/app\/discover-hub(?:\/|$)/],
   // #7 Household extras, incl. the mailbox's package tracking and unboxing.

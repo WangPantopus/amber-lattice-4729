@@ -12,14 +12,11 @@ import { toast } from '@/components/ui/toast-store';
 import { apiError, parseDollars } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { decodeError } from '@/components/scheduling/decodeError';
-import { webFeatureFlags } from '@/lib/featureFlags';
 
 export const serviceBookingKey = (businessId: string, itemId?: string) => ['service-booking', businessId, ...(itemId ? [itemId] : [])] as const;
 
 // On, but the page customers book on is off or paused: the switch still works, and one press opens the page.
 const STILL_ON = new Set(['PAGE_PAUSED', 'PAGE_OFF']);
-// The card isn't asked for anything until the visit.
-const FREE_TO_BOOK = 'visit';
 const LENGTHS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
 
 function lengthText(minutes: number): string {
@@ -111,10 +108,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   });
   const members = team.data;
 
-  // Paying to book has its own switch on the web: until it is on, customers here book only what costs nothing to book.
-  const paidHere = webFeatureFlags.schedulingPaid;
-  const choices = (booking?.pay_choices || []).map((choice) => (paidHere || choice.key === FREE_TO_BOOK || !choice.available ? choice
-    : { ...choice, available: false, why_not: "Customers can't pay to book on the web yet." }));
+  const choices = booking?.pay_choices || [];
   const choice = choices.find((c) => c.key === draft?.pay);
   const cancelChoices = (choice?.asks_cancel && booking?.cancel_choices) || [];
   const cantSwitchOn = Boolean(booking && !booking.on && booking.blocked && !STILL_ON.has(booking.blocked.code));

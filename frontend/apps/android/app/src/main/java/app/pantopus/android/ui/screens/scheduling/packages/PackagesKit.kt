@@ -913,7 +913,7 @@ fun PkgStripeGate(
 
 /**
  * Calm gate shown when paid scheduling is off — priced surfaces (packages,
- * invoices) hide behind the flag + Stripe TEST mode.
+ * invoices) hide behind the flag.
  */
 @Composable
 fun PkgComingSoon(

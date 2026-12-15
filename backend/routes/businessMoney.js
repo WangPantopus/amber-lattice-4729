@@ -56,6 +56,8 @@ const senderQuote = require('../services/businessMoney/senderQuote');
 const quoteCards = require('../services/quotes/quoteCards');
 const quotes = require('../services/quotes/quotes');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
+const { guestShortName } = require('../services/guestCheckout');
+const { couponFrom } = require('../services/coupons/savedCoupons');
 const { hasPermission, canReplyInInbox } = require('../utils/businessPermissions');
 
 const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
@@ -92,7 +94,7 @@ function sendError(res, err, fallback, logLine) {
 // What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
 // secret, or who holds its checkout.
 const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at'];
+  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'guest_token_hash', 'claimed_by_user_id'];
 function payerView(invoice) {
   const out = { ...invoice };
   for (const key of PAYER_HIDDEN) delete out[key];
@@ -217,13 +219,15 @@ const tipSchema = Joi.object({
   payment_method_id: Joi.string().max(255).allow(null, ''),
   // A clipped mail coupon to take off this payment (Wave E; refused unless mail campaigns are on for the business).
   offer_redemption_id: Joi.string().uuid().allow(null),
+  // The same coupon by the code printed on it (services/coupons/savedCoupons.couponFrom).
+  offer_code: Joi.string().trim().max(40).allow('', null),
 });
 
 router.post('/invoices/:invoiceId/quote', verifyToken, validate(tipSchema), async (req, res) => {
   try {
     const invoice = await recipientInvoice(req.params.invoiceId, req.user.id);
     if (!invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    const coupon = await invoicePayments.couponFor(invoice, req.user.id, req.body.offer_redemption_id || null);
+    const coupon = await invoicePayments.couponFor(invoice, req.user.id, await couponFrom(req.body, { businessUserId: invoice.business_user_id, buyerId: req.user.id }));
     const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(invoice, coupon), req.body.tip_cents);
     const name = invoice.business?.name || invoice.business?.username || 'the business';
     res.json({ pay: invoicePayments.quote(invoice, name, { tipCents: tip, coupon }) });
@@ -246,7 +250,7 @@ router.post('/invoices/:invoiceId/pay', verifyToken, validate(tipSchema), async 
     }
     const sheet = await invoicePayments.startPayment(invoice, { id: req.user.id }, {
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null,
-      paymentMethodId: req.body.payment_method_id || null, offerRedemptionId: req.body.offer_redemption_id || null,
+      paymentMethodId: req.body.payment_method_id || null, offerRedemptionId: await couponFrom(req.body, { businessUserId: invoice.business_user_id, buyerId: req.user.id }),
     });
     res.json(sheet);
   } catch (err) {
@@ -299,7 +303,7 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
       logger.warn('Invoice confirm: payment check failed', { invoiceId, error: err.message });
       return res.status(503).json({ error: "We couldn't confirm this payment yet. Please try again in a moment.", code: 'PAYMENT_CHECK_FAILED' });
     }
-    if (deposit && ['void', 'refused'].includes(result.outcome)) throw await quotes.depositCalledOff(result.invoice);
+    if (deposit && ['void', 'refused'].includes(result.outcome)) throw await quotes.depositCalledOff(result.invoice, result.error);
     if (result.outcome === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
     // Money between people: a total would be passed, so nothing was taken and the card hold was let go.
     if (result.outcome === 'refused') {
@@ -485,8 +489,12 @@ async function businessRows(invoices) {
     const out = { ...inv, kind: way };
     delete out.checkout_payer_id;
     delete out.after_paid_at;
+    delete out.guest_token_hash;
+    // Someone paying right now without an account is the business's to see only once they have paid.
+    if (!inv.paid_at) { delete out.guest_email; delete out.guest_name; }
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
-    else out.recipient = inv.recipient_user_id ? { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' } : null;
+    else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' };
+    else out.recipient = out.guest_email ? { id: null, name: guestShortName(inv.guest_name), guest: true } : null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
     delete out.pay_link_token;
     return out;
@@ -746,6 +754,8 @@ const counterSchema = Joi.object({
   expected_total_cents: Joi.number().integer().min(0).allow(null),
   client_request_id: Joi.string().uuid(),
   offer_redemption_id: Joi.string().uuid().allow(null),
+  // The same coupon by the code printed on it (services/coupons/savedCoupons.couponFrom).
+  offer_code: Joi.string().trim().max(40).allow('', null),
 });
 
 /** POST /:businessId/counter-pay/quote { amount_cents, tip_cents } — the counter's lines and tip choices; nothing saved. */
@@ -754,7 +764,7 @@ router.post('/:businessId/counter-pay/quote', verifyToken, validate(counterSchem
     if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     res.json({ pay: await payLinks.counterQuote(req.params.businessId, {
       amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0,
-      offerRedemptionId: req.body.offer_redemption_id || null, viewerId: req.user.id,
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), viewerId: req.user.id,
     }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Counter quote error');
@@ -773,7 +783,7 @@ router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, vali
     const sheet = await payLinks.startCounter({
       businessId: req.params.businessId, viewer: { id: req.user.id }, amountCents: req.body.amount_cents, memo: req.body.memo || null,
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null, clientRequestId: req.body.client_request_id,
-      offerRedemptionId: req.body.offer_redemption_id || null,
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }),
     });
     res.json(sheet);
   } catch (err) {

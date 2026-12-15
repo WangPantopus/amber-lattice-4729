@@ -5,7 +5,7 @@
 // noindex — a transient step; the canonical surface is the event page.
 
 import type { Metadata } from "next";
-import type { PublicBookingPage } from "@pantopus/types";
+import type { PublicBookingPage, PublicBookingHost } from "@pantopus/types";
 import { fetchPublicBooking, fetchPublicEventType, readFailed } from "@/lib/publicShare";
 import {
   PausedView,
@@ -14,12 +14,11 @@ import {
 } from "@/components/scheduling";
 import { ConfirmFlow } from "@/components/scheduling/public/confirm";
 import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
-import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
-import { webFeatureFlags } from "@/lib/featureFlags";
+import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
-type Search = { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string };
+type Search = { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string };
 
 function hostName(
   title: string | null | undefined,
@@ -110,8 +109,8 @@ export default async function ConfirmPage({
     );
   }
 
-  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
-  if (priceMode(et) !== "free" && !webFeatureFlags.schedulingPaid) {
+  // Nobody holds a time here that the server won't take the payment for.
+  if (!bookableHere(et, page.owner_type)) {
     return (
       <UnavailableView
         title="This can't be booked here yet"
@@ -134,6 +133,7 @@ export default async function ConfirmPage({
       endAt={sp.end ?? null}
       initialTz={sp.tz ?? page.timezone ?? ""}
       durationMin={Number.isFinite(duration) && duration > 0 ? duration : null}
+      host={sp.host ? { id: sp.host, name: (asked.data as { hosts?: PublicBookingHost[] } | null)?.hosts?.find((h) => h.id === sp.host)?.name ?? null } : null}
       coupon={sp.coupon && sp.offer ? { redemptionId: sp.coupon, deliveryId: sp.offer } : null}
     />
   );

@@ -77,6 +77,8 @@ export interface BusinessLocation {
   sort_order: number;
   /** A home-based business that keeps its address private: no street address, and a point only near it. */
   is_home_based?: boolean;
+  /** On the public page: open now, holidays counted. Null: not known, so say nothing. Absent from older servers. */
+  is_open_now?: boolean | null;
 }
 
 export interface BusinessHours {
@@ -431,6 +433,11 @@ export async function updateLocation(businessId: string, locationId: string, dat
   email: string;
   is_active: boolean;
   show_exact_location: boolean;
+  /** What the place is for. Showing more of an address runs the whole address check again (409 ADDRESS_CONFLICT, 422 ADDRESS_REJECTED). */
+  location_intent: 'CUSTOMER_FACING' | 'OFFICE_NOT_PUBLIC' | 'WAREHOUSE' | 'HOME_BASED_PRIVATE' | 'SERVICE_AREA_ONLY' | 'MAILING_ONLY';
+  is_customer_facing: boolean;
+  service_area: { radius_miles?: number; center_lat?: number; center_lng?: number } | null;
+  place_id: string;
 }>): Promise<{ location: BusinessLocation }> {
   return patch(`/api/businesses/${businessId}/locations/${locationId}`, data);
 }
@@ -476,6 +483,11 @@ export async function createMailingAddress(
   );
 }
 
+/** The mailing address in use, or null; for whoever may change it (locations.manage). */
+export async function getMailingAddress(businessId: string): Promise<{ mailing_address: BusinessMailingAddress | null }> {
+  return get<{ mailing_address: BusinessMailingAddress | null }>(`/api/businesses/${businessId}/mailing-address`);
+}
+
 // ---- Hours ----
 
 export async function setLocationHours(businessId: string, locationId: string, data: {
@@ -501,12 +513,26 @@ export async function addSpecialHours(businessId: string, locationId: string, da
   close_time?: string;
   is_closed: boolean;
   notes?: string;
-}): Promise<{ specialHour: BusinessSpecialHours }> {
+  /** The last day of a run of days: one row a day, all or none. 409 SPECIAL_HOURS_EXIST names the days that have hours. */
+  end_date?: string;
+}): Promise<{ specialHour: BusinessSpecialHours; specialHours?: BusinessSpecialHours[] }> {
   return post(`/api/businesses/${businessId}/locations/${locationId}/special-hours`, data);
 }
 
 export async function getSpecialHours(businessId: string, locationId: string): Promise<{ specialHours: BusinessSpecialHours[] }> {
   return get(`/api/businesses/${businessId}/locations/${locationId}/special-hours`);
+}
+
+/** Changes one special day; what isn't sent stays. */
+export async function updateSpecialHours(businessId: string, locationId: string, shId: string, data: Partial<{
+  date: string;
+  label: string | null;
+  open_time: string | null;
+  close_time: string | null;
+  is_closed: boolean;
+  notes: string | null;
+}>): Promise<{ specialHour: BusinessSpecialHours }> {
+  return patch(`/api/businesses/${businessId}/locations/${locationId}/special-hours/${shId}`, data);
 }
 
 export async function deleteSpecialHours(businessId: string, locationId: string, shId: string): Promise<{ message: string }> {
@@ -583,15 +609,16 @@ export async function getCatalogItems(businessId: string, params?: {
 
 export async function updateCatalogItem(businessId: string, itemId: string, data: Partial<{
   name: string;
-  category_id: string;
+  /** null clears it, as for the other fields that take null. */
+  category_id: string | null;
   description: string;
   kind: string;
   /** null removes the price. */
   price_cents: number | null;
-  price_max_cents: number;
+  price_max_cents: number | null;
   price_unit: string;
   currency: string;
-  duration_minutes: number;
+  duration_minutes: number | null;
   image_file_id: string;
   image_url: string;
   gallery_file_ids: string[];

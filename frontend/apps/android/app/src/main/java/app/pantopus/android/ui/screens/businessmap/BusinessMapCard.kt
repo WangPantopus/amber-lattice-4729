@@ -246,11 +246,12 @@ private fun PantopusCard(
         }
     val team = content?.viewerOnTeam == true
     val location = card.detail?.locations?.firstOrNull { it.isPrimary == true } ?: card.detail?.locations?.firstOrNull()
-    // One run from a home is only near its point: no Directions, nor while its location couldn't be read.
+    // One run from a home, or that nobody comes to (no street is told), is only near its point: no Directions, nor while
+    // its location couldn't be read.
     val place = location?.takeUnless { it.isApproximateHome }
     val street = place?.streetLine
     val point = business.point
-    val routable = place != null && (point != null || street != null)
+    val routable = street != null
     val verified = content?.header?.isVerified ?: business.verified
     // At most four buttons, the first filled: Book, else Ask for a quote, else Message (CONTRACT 11).
     val primary = primaryAction(content, team, paidBooking, actions)

@@ -167,7 +167,26 @@ const ENTITY_TYPE_LABELS = {
   franchise_location: 'Franchise Location',
 };
 
+/** Map from user-facing intent to business_location_type DB enum. */
+const INTENT_TO_TYPE = {
+  CUSTOMER_FACING: 'storefront',
+  OFFICE_NOT_PUBLIC: 'office',
+  WAREHOUSE: 'warehouse',
+  HOME_BASED_PRIVATE: 'home_based_private',
+  SERVICE_AREA_ONLY: 'service_area_only',
+  MAILING_ONLY: 'mailing_only',
+};
+
+/**
+ * Places nobody comes to: a private home-based business, one that goes to its customers, a mailing address. Their street
+ * and exact point are shown to nobody outside unless the owner chooses to (show_exact_location). The map's functions hold
+ * the same list (20261216032000).
+ */
+const HIDDEN_ADDRESS_TYPES = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
+
 module.exports = {
+  INTENT_TO_TYPE,
+  HIDDEN_ADDRESS_TYPES,
   RESERVED_USERNAMES,
   ENTITY_TYPES,
   ENTITY_TYPE_CONFIG,

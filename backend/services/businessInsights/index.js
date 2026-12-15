@@ -356,5 +356,5 @@ async function respondLocalPotential(req, res) {
 }
 
 module.exports = {
-  v2On, respond, respondLocalPotential, windowFor, computePayload, FLAG, PERIODS, SECTION_TIMEOUT_MS, _cache: insightsCache,
+  v2On, respond, respondLocalPotential, windowFor, computePayload, timezoneOf, FLAG, PERIODS, SECTION_TIMEOUT_MS, _cache: insightsCache,
 };
