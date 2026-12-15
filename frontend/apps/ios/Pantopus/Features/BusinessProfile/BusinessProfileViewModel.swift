@@ -518,21 +518,7 @@ extension BusinessProfileViewModel {
             return "Business"
         }()
 
-        let header = BusinessProfileHeader(
-            displayName: resolvedDisplayName,
-            handle: business.username,
-            locality: localityString(business: business, location: primaryLocation),
-            // The business's own verification, as on My businesses and the owner
-            // header. `business.verified` is the account row's flag, not the
-            // business's verification, so it never earns the mark on its own.
-            isVerified: BusinessCardModel.isVerified(
-                status: profile?.verificationStatus,
-                tier: profile?.identityVerificationTier
-            ),
-            logoIcon: nil,
-            logoImageURL: business.profilePictureURL.flatMap(URL.init(string:)),
-            bannerImageURL: business.coverPhotoURL.flatMap(URL.init(string:))
-        )
+        let header = buildHeader(business: business, profile: profile, location: primaryLocation, name: resolvedDisplayName)
 
         let scopedHours = scopedHours(
             from: hours,
@@ -635,6 +621,31 @@ extension BusinessProfileViewModel {
             : .followers(followers)
 
         return [ratingCell, jobsCell, thirdCell]
+    }
+
+    // MARK: Header
+
+    private func buildHeader(
+        business: BusinessUserDetailDTO,
+        profile: BusinessProfileDetailDTO?,
+        location: BusinessLocationDTO?,
+        name: String
+    ) -> BusinessProfileHeader {
+        BusinessProfileHeader(
+            displayName: name,
+            handle: business.username,
+            locality: localityString(business: business, location: location),
+            // The business's own verification, as on My businesses and the owner
+            // header. `business.verified` is the account row's flag, not the
+            // business's verification, so it never earns the mark on its own.
+            isVerified: BusinessCardModel.isVerified(
+                status: profile?.verificationStatus,
+                tier: profile?.identityVerificationTier
+            ),
+            logoIcon: nil,
+            logoImageURL: business.profilePictureURL.flatMap(URL.init(string:)),
+            bannerImageURL: business.coverPhotoURL.flatMap(URL.init(string:))
+        )
     }
 
     // MARK: Categories
