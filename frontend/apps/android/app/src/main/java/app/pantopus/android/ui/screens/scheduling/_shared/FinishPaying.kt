@@ -75,6 +75,19 @@ class FinishPayingViewModel
 
         private var payJob: Job? = null
         private var settleJob: Job? = null
+        private var asked = false
+
+        /**
+         * The page came up with something still to pay. The card may have gone through just before the app was closed, so
+         * the server is asked once; until it says yes nothing here changes.
+         */
+        fun askOnce(manageToken: String) {
+            if (asked || !offered) return
+            asked = true
+            viewModelScope.launch { if (wentThrough(manageToken)) _changed.value = true }
+        }
+
+        private suspend fun wentThrough(manageToken: String): Boolean = repo.confirmBookingPayment(manageToken) is NetworkResult.Success
 
         fun pay(manageToken: String) {
             if (_ui.value.busy) return
@@ -128,7 +141,19 @@ class FinishPayingViewModel
                     settleJob = viewModelScope.launch { settle(manageToken) }
                 }
                 CheckoutOutcome.Canceled -> Unit
-                is CheckoutOutcome.Declined -> _ui.value = FinishPayingUi(error = outcome.message ?: "Your card was declined.")
+                is CheckoutOutcome.Declined -> {
+                    // A lost answer reads as an error too: the server says before it can be paid again.
+                    _ui.value = FinishPayingUi(busy = true)
+                    settleJob =
+                        viewModelScope.launch {
+                            if (wentThrough(manageToken)) {
+                                _ui.value = FinishPayingUi()
+                                _changed.value = true
+                            } else {
+                                _ui.value = FinishPayingUi(error = outcome.message ?: "Your card was declined.")
+                            }
+                        }
+                }
             }
         }
 
@@ -212,6 +237,8 @@ internal fun FinishPaying(
         if (startNow) {
             onStarted()
             viewModel.pay(manageToken)
+        } else {
+            viewModel.askOnce(manageToken)
         }
     }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {

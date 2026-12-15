@@ -60,9 +60,6 @@ class ManageBookingViewModel
         private var started = false
         private var readJob: Job? = null
 
-        /** Whether what is still to pay was asked about: the card may have gone through just before the app was closed. */
-        private var askedIfPaid = false
-
         /** A quote's visit that was dropped: the customer's "Cancel job & get refund" (Wave C follow-up 1). */
         val jobCancel = QuoteJobCancel(quotes, viewModelScope, onDone = ::refresh)
 
@@ -103,14 +100,7 @@ class ManageBookingViewModel
             readJob =
                 viewModelScope.launch {
                     when (val result = readBooking()) {
-                        is NetworkResult.Success -> {
-                            _state.value = ManageBookingUiState.Loaded(map(result.data))
-                            if (result.data.money?.payNowText.isNullOrBlank() || askedIfPaid) return@launch
-                            askedIfPaid = true
-                            if (repo.confirmBookingPayment(token) !is NetworkResult.Success) return@launch
-                            val now = readBooking() as? NetworkResult.Success ?: return@launch
-                            _state.value = ManageBookingUiState.Loaded(map(now.data))
-                        }
+                        is NetworkResult.Success -> _state.value = ManageBookingUiState.Loaded(map(result.data))
                         is NetworkResult.Failure -> {
                             when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
                                 is SchedulingError.Expired, is SchedulingError.Unavailable -> _state.value = ManageBookingUiState.Expired
