@@ -106,8 +106,8 @@ public struct BusinessProfileView: View {
         .environment(\.businessPageTap, BusinessPageTap { viewModel.beacon($0) })
         .task { await viewModel.load() }
         .task { await savedStore.loadIfNeeded() }
-        .task(id: followableBusinessId) {
-            if let followableBusinessId { await following.read(businessId: followableBusinessId) }
+        .task(id: shownBusinessId) {
+            if let shownBusinessId { await following.read(businessId: shownBusinessId) }
         }
         .task(id: followableBusinessId) {
             guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
@@ -147,6 +147,12 @@ public struct BusinessProfileView: View {
                 }
             )
         }
+    }
+
+    /// The business on screen, once its page has loaded: its followers are counted for its own team too.
+    private var shownBusinessId: String? {
+        guard case let .loaded(payload) = viewModel.state else { return nil }
+        return payload.businessId
     }
 
     /// The loaded business's id for anyone who may follow it; its own team doesn't.
