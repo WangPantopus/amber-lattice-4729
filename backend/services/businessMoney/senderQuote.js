@@ -80,10 +80,11 @@ async function feeRule(businessUserId) {
   const [rate, founding] = await Promise.all([svc.getEffectiveFeeRate(businessUserId), svc._inFoundingYear(businessUserId)]);
   const ownRate = (soldType) => svc.saleRate({ soldType, basis: 'own', businessRate: Number(rate), founding }).feePct;
   const ownPct = ownRate('invoice');
-  const bookingPct = ownRate('booking');
+  const others = [[ownRate('pay_link'), 'on payment links and at your counter'], [ownRate('booking'), 'on paid bookings, packages and plan spots']]
+    .filter(([pct]) => pct !== ownPct).map(([pct, where]) => `${pct}% ${where}`);
   const pantopusPct = Number(rate);
-  const own = ownPct === 0 ? 'Your own customers: 0% in your founding year, then 2% plus the card fee.'
-    : `Your own customers: ${ownPct}% plus the card fee${bookingPct === ownPct ? '' : ` (${bookingPct}% on paid bookings, packages and plan spots)`}.`;
+  const own = founding ? 'Your own customers: 0% in your founding year, then 2% plus the card fee.'
+    : `Your own customers: ${ownPct}%${others.length ? ` on invoices, ${others.join(', ')},` : ''} plus the card fee.`;
   const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
   return {
     own_pct: ownPct,

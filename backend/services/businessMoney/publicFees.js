@@ -12,7 +12,6 @@
 
 const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
 
-const STANDARD_PCT = 15;
 const FOUNDING_PLACES = 50;
 const SALES = [
   { key: 'invoices', label: 'Invoices', sold_types: ['invoice'] },
@@ -24,7 +23,7 @@ const SALES = [
 const CARD_FEE = { pct: 2.9, fixed_cents: 30, text: '2.9% + 30¢' };
 
 const ratesOf = (svc, soldType, basis) => {
-  const standard = svc.saleRate({ soldType, basis, businessRate: STANDARD_PCT });
+  const standard = svc.saleRate({ soldType, basis, businessRate: svc.standardRatePct });
   const founding = svc.saleRate({ soldType, basis, businessRate: FOUNDING_FEE_CAP_PCT, founding: true });
   return { standard_pct: standard.feePct, founding_pct: founding.feePct, card_fee_by: standard.cardFeeBorneBy };
 };
@@ -64,4 +63,4 @@ function publicFees() {
   };
 }
 
-module.exports = { publicFees, SALES, STANDARD_PCT };
+module.exports = { publicFees };

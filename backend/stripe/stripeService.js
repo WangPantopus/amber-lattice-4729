@@ -794,6 +794,11 @@ class StripeService {
     return Math.round((amountCents * 29) / 1000) + 30;
   }
 
+  /** The full rate of a business with none of its own (getEffectiveFeeRate). */
+  get standardRatePct() {
+    return DEFAULT_PLATFORM_FEE_PCT;
+  }
+
   /**
    * The rate in priceSale's table below for one kind of sale, and who pays its card fee. Pure: `businessRate` is the
    * business's own full rate (getEffectiveFeeRate), `founding` whether it is in its founding year.
