@@ -400,6 +400,11 @@ object DeepLinkRouter {
             override fun toString(): String = "PayLink(token=hidden)"
         }
 
+        /** `/claim-receipt?t=` — saves what was paid without an account to the signed-in one. Kept through sign-in. */
+        data class ClaimReceipt(val token: String) : Destination {
+            override fun toString(): String = "ClaimReceipt(token=hidden)"
+        }
+
         /** `/book/:slug` and `/book/:slug/:service` — a booking page, or straight to one service's times. */
         data class BookPage(val slug: String, val service: String? = null) : Destination
 
@@ -1142,6 +1147,9 @@ object DeepLinkRouter {
                     else -> Destination.Unknown(raw)
                 }
             "pay" -> payPage(segments, queryPart) ?: Destination.Unknown(raw)
+            "claim-receipt" ->
+                Paths.queryParam(queryPart, "t")?.takeIf { segments.size == 1 && it.isNotBlank() }?.let(Destination::ClaimReceipt)
+                    ?: Destination.Unknown(raw)
             "book", "booking" -> bookingPage(segments, queryPart) ?: Destination.Unknown(raw)
             "connections" -> Destination.Connections(Paths.queryParam(queryPart, "tab"))
             "beacons", "beacon-updates", "beacon_updates" -> Destination.Beacons

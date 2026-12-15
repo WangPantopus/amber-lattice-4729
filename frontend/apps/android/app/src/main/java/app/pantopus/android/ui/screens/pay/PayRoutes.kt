@@ -18,6 +18,11 @@ object PayRoutes {
     const val COUNTER = "pay/b/{$ARG_USERNAME}?$ARG_COUPON={$ARG_COUPON}&$ARG_OFFER={$ARG_OFFER}"
     const val LINK = "pay/link/{$ARG_TOKEN}?$ARG_COUPON={$ARG_COUPON}&$ARG_OFFER={$ARG_OFFER}"
 
+    /** "Save to Pantopus" from a receipt paid without an account. */
+    const val CLAIM = "claim-receipt/{$ARG_TOKEN}"
+
+    fun claim(token: String): String = "claim-receipt/${Uri.encode(token)}"
+
     fun counter(
         username: String,
         coupon: String? = null,

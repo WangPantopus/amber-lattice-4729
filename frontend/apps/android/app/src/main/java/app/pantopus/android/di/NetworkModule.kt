@@ -83,6 +83,7 @@ import app.pantopus.android.data.api.services.GigReassignmentApi
 import app.pantopus.android.data.api.services.GigSavedSearchesApi
 import app.pantopus.android.data.api.services.GigViewerBidApi
 import app.pantopus.android.data.api.services.GigsApi
+import app.pantopus.android.data.api.services.GuestClaimApi
 import app.pantopus.android.data.api.services.HolidayCardsApi
 import app.pantopus.android.data.api.services.HomeAdminApi
 import app.pantopus.android.data.api.services.HomeClaimReviewApi
@@ -571,6 +572,10 @@ object NetworkModule {
     /** Paying a business by link or at its counter. */
     @Provides @Singleton
     fun providePayLinksApi(retrofit: Retrofit): PayLinksApi = retrofit.create(PayLinksApi::class.java)
+
+    /** Saving a receipt paid without an account to one. */
+    @Provides @Singleton
+    fun provideGuestClaimApi(retrofit: Retrofit): GuestClaimApi = retrofit.create(GuestClaimApi::class.java)
 
     /** Everything the person has with businesses, in one list. */
     @Provides @Singleton

@@ -99,6 +99,7 @@ object BusinessProfileMapper {
             header = header,
             stats = buildStats(business, reviewsResponse, isNewlyClaimed),
             categories = buildCategories(profile?.categories ?: emptyList()),
+            allCategories = profile?.categories.orEmpty().filter { it.isNotBlank() }.distinct(),
             about = about,
             aboutChips = buildAboutChips(profile),
             status = status,
