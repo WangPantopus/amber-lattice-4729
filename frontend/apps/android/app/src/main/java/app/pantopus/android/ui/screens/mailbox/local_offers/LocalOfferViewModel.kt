@@ -17,6 +17,7 @@ import app.pantopus.android.data.businesses.BusinessInvoicesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -124,6 +125,7 @@ class LocalOfferViewModel
         savedStateHandle: SavedStateHandle,
         private val offers: MailOffersRepository,
         private val invoices: BusinessInvoicesRepository,
+        private val schedulingFlags: SchedulingFeatureFlags,
     ) : ViewModel() {
         private val deliveryId: String = savedStateHandle.get<String>(DELIVERY_ID_KEY).orEmpty()
         private val homeId: String? = savedStateHandle.get<String>(HOME_ID_KEY)?.takeIf { it.isNotBlank() }
@@ -333,8 +335,8 @@ class LocalOfferViewModel
         ) {
             val target = offer.creative.orderTarget
             val booking = target?.booking?.takeIf { it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
-            if (booking != null && LaunchFeatures.publicScheduling) {
-                offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, redemptionId)
+            if (booking != null && LaunchFeatures.publicScheduling && schedulingFlags.paidSchedulingEnabled) {
+                offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, redemptionId, deliveryId)
                 return _events.emit(LocalOfferEvent.OpenBooking(booking.pageSlug, booking.eventTypeSlug))
             }
             if (booking == null) {

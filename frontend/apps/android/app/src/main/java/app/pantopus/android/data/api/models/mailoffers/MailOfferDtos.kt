@@ -201,6 +201,7 @@ data class LocalOfferResponse(
 @JsonClass(generateAdapter = true)
 data class OfferReadStartRequest(
     val platform: String = "android",
+    @Json(name = "device_id") val deviceId: String? = null,
 )
 
 /** `POST …/read/start`: the timed read's session. The nonce stays in memory only. */
@@ -269,6 +270,33 @@ data class OfferQrDto(
 @JsonClass(generateAdapter = true)
 data class OfferReleaseDto(
     val released: Boolean = false,
+)
+
+/** `POST …/preview`: the sale the coupon would come off; for a service's booking, that service too. */
+@JsonClass(generateAdapter = true)
+data class OfferPreviewRequest(
+    @Json(name = "subtotal_cents") val subtotalCents: Int,
+    @Json(name = "page_slug") val pageSlug: String? = null,
+    @Json(name = "event_type_slug") val eventTypeSlug: String? = null,
+)
+
+/** What the coupon takes off: "25% OFF", "$25.00", and what is left. Nothing is held. */
+@JsonClass(generateAdapter = true)
+data class OfferPreviewDto(
+    val label: String = "",
+    @Json(name = "discount_text") val discountText: String = "",
+    @Json(name = "net_cents") val netCents: Int = 0,
+    @Json(name = "net_text") val netText: String = "",
+    /** For a service's booking the coupon goes on: what that booking charges and gives back with it. */
+    val booking: OfferPreviewBookingDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OfferPreviewBookingDto(
+    @Json(name = "pay_now_cents") val payNowCents: Int? = null,
+    @Json(name = "pay_now_text") val payNowText: String? = null,
+    @Json(name = "balance_text") val balanceText: String? = null,
+    @Json(name = "refund_text") val refundText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
