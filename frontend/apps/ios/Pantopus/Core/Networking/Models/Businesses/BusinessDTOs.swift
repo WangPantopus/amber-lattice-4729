@@ -592,6 +592,8 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let catalog: [BusinessCatalogItemDTO]
     /// Its holidays and other special days, the next 30 days, soonest first; empty from an older server.
     public let specialHours: [BusinessSpecialHourDTO]
+    /// Its open locations as anyone may see them, the server's order: a place nobody comes to has no street or point.
+    public let locations: [BusinessLocationDTO]
     /// Whether each location is open now, holidays counted, by its id; none where the server doesn't know.
     public let openNow: [String: Bool]
     /// Licence, bond and insurance lines from a linked official record (`business_claim`); empty when absent.
@@ -636,8 +638,9 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         hours = try c.decodeIfPresent([BusinessHoursDTO].self, forKey: .hours) ?? []
         catalog = try c.decodeIfPresent([BusinessCatalogItemDTO].self, forKey: .catalog) ?? []
         specialHours = c.lossyList(BusinessSpecialHourDTO.self, forKey: .specialHours)
-        let locations = c.lossyList(OpenLocation.self, forKey: .locations)
-        openNow = Dictionary(locations.compactMap { row in row.isOpenNow.map { (row.id, $0) } }) { first, _ in first }
+        locations = c.lossyList(BusinessLocationDTO.self, forKey: .locations)
+        let open = c.lossyList(OpenLocation.self, forKey: .locations)
+        openNow = Dictionary(open.compactMap { row in row.isOpenNow.map { (row.id, $0) } }) { first, _ in first }
         trustLines = c.lossyList(BusinessTrustLine.self, forKey: .trustLines)
         trustSource = c.lenient(String.self, forKey: .trustSource)
         trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)

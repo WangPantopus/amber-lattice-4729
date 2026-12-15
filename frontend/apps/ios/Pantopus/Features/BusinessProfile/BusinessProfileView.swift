@@ -556,6 +556,7 @@ private struct BusinessProfileSections: View {
                 aboutSection
                 hoursSection
                 serviceAreaSection
+                otherLocationsSection
                 servicesSection
                 recentWorkSection
                 endorsementsSection
@@ -574,6 +575,7 @@ private struct BusinessProfileSections: View {
                 aboutSection
                 hoursSection
                 serviceAreaSection
+                otherLocationsSection
             }
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -641,6 +643,17 @@ private struct BusinessProfileSections: View {
                 title: "Service area not set",
                 message: "This business hasn't shared where they work yet."
             )
+        }
+    }
+
+    // Other locations
+
+    @ViewBuilder private var otherLocationsSection: some View {
+        if !content.otherLocations.isEmpty {
+            BizSectionHeader(title: content.otherLocations.count == 1 ? "Other location" : "Other locations")
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                ForEach(content.otherLocations) { OtherLocationCards(location: $0) }
+            }
         }
     }
 
@@ -922,11 +935,41 @@ private struct JustOpenedNote: View {
     }
 }
 
+// MARK: - Another location
+
+/// One more place the business is at: its name, then the cards its main place has (where it is, its hours, its
+/// holidays). Hours nobody set aren't mentioned.
+@MainActor
+private struct OtherLocationCards: View {
+    let location: BusinessOtherLocation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(location.name)
+                .font(.system(size: 14, weight: .bold))
+                .tracking(-0.1)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            ServiceAreaCard(area: location.place, phoneNumber: location.phoneNumber)
+            if let status = location.status, !location.hours.isEmpty {
+                HoursTable(status: status, rows: location.hours)
+            }
+            if !location.holidayHours.isEmpty {
+                HolidayHoursTable(rows: location.holidayHours)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("businessProfile.location.\(location.id)")
+    }
+}
+
 // MARK: - Service area card
 
 @MainActor
 private struct ServiceAreaCard: View {
     let area: BusinessServiceArea
+    /// Another location's own number. The main place's is on the dock's Call.
+    var phoneNumber: String?
     @Environment(\.openURL) private var openURL
     @Environment(\.businessPageTap) private var countTap
 
@@ -960,6 +1003,21 @@ private struct ServiceAreaCard: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.Color.success)
                         }
+                        .padding(.top, 4)
+                    }
+                    if let phoneNumber, let call = BusinessMapOpen.call(phoneNumber) {
+                        Button {
+                            countTap?.count(.call)
+                            openURL(call)
+                        } label: {
+                            Text(phoneNumber)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Theme.Color.business)
+                                .hitArea(horizontal: 8, vertical: 12)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Call \(phoneNumber)")
+                        .accessibilityIdentifier("businessProfile.location.call")
                         .padding(.top, 4)
                     }
                 }

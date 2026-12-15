@@ -9,13 +9,34 @@
 import Foundation
 
 extension BusinessProfileViewModel {
+    /// The main location's hours: never another location's in their place.
     func scopedHours(
         from rows: [BusinessHoursDTO],
         primaryLocationId: String?
     ) -> [BusinessHoursDTO] {
         guard let primaryLocationId else { return rows }
-        let scoped = rows.filter { $0.locationId == primaryLocationId }
-        return scoped.isEmpty ? rows : scoped
+        return rows.filter { $0.locationId == nil || $0.locationId == primaryLocationId }
+    }
+
+    /// Where else the business is: each place as the public page gives it, with its own hours, holidays and clock.
+    func otherLocations(_ answer: BusinessPublicResponse, mainId: String?, now: Date) -> [BusinessOtherLocation] {
+        guard let mainId else { return [] }
+        return answer.locations.filter { $0.id != mainId }.compactMap { location in
+            guard let place = buildServiceArea(location: location, profile: nil) else { return nil }
+            var calendar = Calendar.current
+            if let timeZone = location.timezone.flatMap(TimeZone.init(identifier:)) { calendar.timeZone = timeZone }
+            let rows = answer.hours.filter { $0.locationId == location.id }
+            let special = answer.specialHours.filter { $0.locationId == location.id }
+            return BusinessOtherLocation(
+                id: location.id,
+                name: location.label.flatMap { $0.isEmpty ? nil : $0 } ?? place.title,
+                place: place,
+                phoneNumber: location.phone.flatMap { $0.isEmpty ? nil : $0 },
+                status: computeOpenState(rows, special: special, openNow: answer.openNow[location.id], now: now, calendar: calendar),
+                hours: buildHours(from: rows, weekday: calendar.component(.weekday, from: now) - 1),
+                holidayHours: BusinessHolidayRow.rows(special, calendar: calendar)
+            )
+        }
     }
 
     /// By day, then by opening time: the hours reads order by day only.
@@ -170,6 +191,18 @@ extension BusinessProfileViewModel {
         let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
         return names[max(0, min(6, index))]
     }
+}
+
+/// One of a business's places besides its main one.
+public struct BusinessOtherLocation: Sendable, Hashable, Identifiable {
+    public let id: String
+    /// "Eastside shop".
+    public let name: String
+    public let place: BusinessServiceArea
+    public let phoneNumber: String?
+    public let status: BusinessOpenState?
+    public let hours: [BusinessHoursRow]
+    public let holidayHours: [BusinessHolidayRow]
 }
 
 /// The hours that stand on each day around today: the weekly ones, or a special day's own.

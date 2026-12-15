@@ -564,6 +564,7 @@ extension BusinessProfileViewModel {
             hours: hours,
             holidayHours: BusinessHolidayRow.rows(specialDays, calendar: calendar),
             serviceArea: serviceArea,
+            otherLocations: publicResponse.map { otherLocations($0, mainId: primaryLocation?.id, now: now) } ?? [],
             services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) },
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
@@ -706,7 +707,7 @@ extension BusinessProfileViewModel {
 
     // MARK: Service area
 
-    private func buildServiceArea(
+    func buildServiceArea(
         location: BusinessLocationDTO?,
         profile: BusinessProfileDetailDTO?
     ) -> BusinessServiceArea? {
