@@ -11,6 +11,8 @@
  *    go through is captured (if its card was approved) or cancelled at Stripe before anyone else may pay.
  *  - The counter QR (https://pantopus.com/pay/b/<username>) never writes a shared row: each signed-in customer who scans
  *    it starts a fresh invoice of their own for the amount they type, so two customers paying at once never meet.
+ *  - Both can be paid without an account (services/guestCheckout.js): the same checkout and the same one payer at a time,
+ *    with the guest known by their receipt token instead of an account.
  */
 
 const crypto = require('crypto');
@@ -19,6 +21,7 @@ const logger = require('../../utils/logger');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const shared = require('./shared');
 const invoicePayments = require('./invoicePayments');
+const guestCheckout = require('../guestCheckout');
 
 const stripeService = () => require('../../stripe/stripeService');
 
@@ -118,14 +121,19 @@ async function preview(invoice, viewer = null) {
     due_date: invoice.due_date ? String(invoice.due_date).slice(0, 10) : null,
     status,
   };
-  if (!viewer) return { ...out, sign_in_required: status === 'open' };
+  if (!viewer) {
+    // `sign_in_required` is what pages made before guest checkout read; `guest_checkout` says whether it is still so.
+    return { ...out, sign_in_required: status === 'open', ...(status === 'open' ? {
+      guest_checkout: { available: guestCheckout.available() && !invoice.recipient_user_id }, pay: invoicePayments.quote(invoice, business.name),
+    } : {}) };
+  }
   if (status === 'paid') {
     if (invoice.recipient_user_id === viewer.id) out.paid_screen = await paidScreen(invoice, business);
     return out;
   }
   if (status !== 'open') return out;
   out.pay = invoicePayments.quote(invoice, business.name);
-  const heldByOther = invoice.checkout_payer_id && invoice.checkout_payer_id !== viewer.id
+  const heldByOther = (invoice.checkout_payer_id || invoice.guest_token_hash) && invoice.checkout_payer_id !== viewer.id
     && Date.parse(invoice.checkout_hold_until) > Date.now();
   out.checkout = heldByOther
     ? { state: 'held_by_someone_else', text: 'Someone else is completing this payment right now. Try again in a few minutes.' }
@@ -183,6 +191,14 @@ async function reviewFor(invoice, businessName = null) {
   return review;
 }
 
+/** Where a guest writes when something is wrong: the business's own public email, or Pantopus support when it has none. */
+async function problemMailto(businessUserId, businessName, reference) {
+  const { data } = await supabaseAdmin.from('BusinessProfile').select('public_email').eq('business_user_id', businessUserId).maybeSingle();
+  const { businessContactEmail } = require('../businessClaim/internalEmail');
+  const to = businessContactEmail(null, data?.public_email) || process.env.SUPPORT_EMAIL || 'support@pantopus.com';
+  return `mailto:${to}?subject=${encodeURIComponent(`Payment to ${businessName || 'your business'}, reference ${reference}`)}`;
+}
+
 /** C2, the green paid screen: what was paid, by whom (first name and initial), when, and the receipt. */
 async function paidScreen(invoice, business = null) {
   const biz = business || await publicBusiness(invoice.business_user_id);
@@ -205,26 +221,30 @@ async function paidScreen(invoice, business = null) {
   const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
   const receiptId = payment?.metadata?.receipt_mail_id || null;
   const review = state === 'paid' ? await reviewFor(invoice, biz?.name) : null;
+  const reference = String(invoice.id).slice(0, 8).toUpperCase();
+  // A guest has no account to file a receipt in, review from or chat with: theirs says who paid, and writes by email.
+  const guest = !invoice.recipient_user_id && Boolean(invoice.guest_token_hash);
   return {
     state,
     amount_cents: invoice.total_cents,
     amount_text: `Paid ${shared.money(invoice.total_cents)}`,
-    payer: await shared.payerShortName(invoice.recipient_user_id),
+    payer: guest ? guestCheckout.guestShortName(invoice.guest_name).replace(/^A guest$/, 'Guest') : await shared.payerShortName(invoice.recipient_user_id),
     paid_text: paidText,
     business_name: biz?.name || 'the business',
     method_text: payment?.metadata?.method_text || 'Card',
     lines: priced.lines,
     show_staff_text: 'Show this to your staff',
-    receipt: isLaunchFeatureEnabled('mailbox') ? { text: 'Receipt saved in Pantopus Mail', link: receiptId ? `/app/mailbox/${receiptId}` : null } : null,
+    receipt: isLaunchFeatureEnabled('mailbox') && !guest ? { text: 'Receipt saved in Pantopus Mail', link: receiptId ? `/app/mailbox/${receiptId}` : null } : null,
     ...(review ? { review } : {}),
     ...(refunded ? { refunded_cents: refunded, refunded_text: `${biz?.name || 'The business'} refunded ${shared.money(refunded)}` } : {}),
     problem: {
       text: "Something's wrong with this payment",
       business_user_id: invoice.business_user_id,
       business_username: biz?.username || null,
-      prefill: `Hi, about my payment of ${shared.money(invoice.total_cents)} on ${paidText} (reference ${String(invoice.id).slice(0, 8).toUpperCase()}): `,
+      ...(guest ? { mailto: await problemMailto(invoice.business_user_id, biz?.name, reference) } : {}),
+      prefill: `Hi, about my payment of ${shared.money(invoice.total_cents)} on ${paidText} (reference ${reference}): `,
     },
-    reference: String(invoice.id).slice(0, 8).toUpperCase(),
+    reference,
   };
 }
 
@@ -259,7 +279,9 @@ const CLAIM_REFUSALS = {
  */
 async function claim(invoiceId, viewer) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { data, error } = await supabaseAdmin.rpc('claim_pay_link_invoice', {
+    const { data, error } = viewer.guest ? await supabaseAdmin.rpc('claim_pay_link_invoice_guest', {
+      p_invoice_id: invoiceId, p_token_hash: viewer.guest.hash, p_email: viewer.guest.email, p_name: viewer.guest.name, p_hold_minutes: HOLD_MINUTES,
+    }) : await supabaseAdmin.rpc('claim_pay_link_invoice', {
       p_invoice_id: invoiceId, p_payer_id: viewer.id, p_hold_minutes: HOLD_MINUTES,
     });
     if (error || !data) throw fail(503, 'PAY_LINK_UNAVAILABLE', "We couldn't start this payment. Please try again.");
@@ -479,6 +501,7 @@ async function counterPage(username, viewer = null) {
     max_cents: COUNTER_MAX,
     tips_on: open ? await counterTipsOn(businessId, business) : false,
     sign_in_required: open && !viewer,
+    ...(viewer ? {} : { guest_checkout: { available: open && guestCheckout.available() } }),
   };
   if (open && viewer && await shared.isBusinessInsider(businessId, viewer.id)) {
     out.checkout = { state: 'own_business', text: shared.OWN_BUSINESS.error };
@@ -501,19 +524,20 @@ async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemp
 }
 
 /**
- * A signed-in customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the
- * payment sheet. A retry with the same client_request_id answers the same invoice.
+ * A customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the payment sheet.
+ * A retry with the same client_request_id answers the same invoice. `viewer` is their account, or a guest
+ * (guestCheckout.guestPayer), whose invoice names nobody's account and is theirs by their receipt token.
  */
 async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   if (await shared.isBusinessInsider(businessId, viewer.id)) throw fail(400, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
   const { isBlocked } = require('../blockService');
-  if (await isBlocked(viewer.id, businessId)) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
+  if (viewer.id && await isBlocked(viewer.id, businessId)) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
   const note = memo ? String(memo).trim().slice(0, 60) : '';
   const id = crypto.createHash('sha256')
-    .update(`pantopus:counter-pay:v1:${String(businessId).toLowerCase()}:${String(viewer.id).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
+    .update(`pantopus:counter-pay:v1:${String(businessId).toLowerCase()}:${viewer.guest ? `guest-${viewer.guest.ref}` : String(viewer.id).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
     .digest('hex').slice(0, 32);
   let { data: invoice } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
   if (invoice && (invoice.subtotal_cents !== amount || (invoice.memo || '') !== note)) {
@@ -524,6 +548,7 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
       id,
       business_user_id: businessId,
       recipient_user_id: viewer.id,
+      ...(viewer.guest ? { guest_email: viewer.guest.email, guest_name: viewer.guest.name, guest_token_hash: viewer.guest.hash } : {}),
       line_items: [{ description: note || 'Payment', amount_cents: amount, quantity: 1 }],
       subtotal_cents: amount,
       tax_cents: 0,
