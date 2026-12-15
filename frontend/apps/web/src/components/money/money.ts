@@ -41,11 +41,13 @@ export function apiError(error: unknown): { message: string; code?: string; quot
   const e = error as { data?: { error?: string; message?: string; code?: string; quote?: unknown }; message?: string; code?: string;
     statusCode?: number; status?: number };
   const status = typeof e?.statusCode === 'number' ? e.statusCode : typeof e?.status === 'number' ? e.status : undefined;
+  // The booking and public routes answer { error: 'A_CODE', message: 'A sentence.' }; the others { error: 'A sentence.', code }.
+  const codeInError = /^[A-Z][A-Z0-9_]+$/.test(e?.data?.error || '');
   return {
     // Signed out meanwhile: the server's words for that are for programmers.
     message: status === 401 ? "You're signed out. Sign in again to go on."
-      : e?.data?.error || e?.data?.message || e?.message || 'Something went wrong. Please try again.',
-    code: e?.data?.code || e?.code,
+      : (codeInError ? e?.data?.message : e?.data?.error) || e?.data?.message || e?.message || 'Something went wrong. Please try again.',
+    code: e?.data?.code || (codeInError ? e?.data?.error : undefined) || e?.code,
     quote: e?.data?.quote,
     status,
   };

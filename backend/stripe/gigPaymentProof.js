@@ -4,6 +4,11 @@ function conflict(message = 'Payment does not match this gig') {
   return Object.assign(new Error(message), { statusCode: 409, code: 'payment_proof_required' });
 }
 function providerId(value) { return typeof value === 'object' ? value?.id : value; }
+// Who a payment's intent names as its payer: the account, or a guest (services/guestCheckout.js) by their reference, which
+// the intent keeps naming after the purchase is saved to an account.
+function payerRefOf(payment) {
+  return payment?.is_guest && payment.metadata?.guest_ref ? `guest:${payment.metadata.guest_ref}` : payment?.payer_id;
+}
 function assertPaymentTerms(payment, terms) {
   if (!payment || !terms || payment.payment_type !== 'gig_payment'
       || payment.gig_id !== terms.gigId || payment.payer_id !== terms.payerId
@@ -20,7 +25,7 @@ function assertIntentBinding(payment, intent) {
       || intent.amount !== payment.amount_total
       || String(intent.currency).toLowerCase() !== String(payment.currency).toLowerCase()
       || providerId(intent.customer) !== payment.stripe_customer_id
-      || intent.metadata?.payer_id !== payment.payer_id
+      || intent.metadata?.payer_id !== payerRefOf(payment)
       || intent.metadata?.payee_id !== payment.payee_id
       || (payment.gig_id && intent.metadata?.gig_id !== payment.gig_id)
       || (payment.metadata?.acceptance_attempt_id
@@ -96,5 +101,5 @@ function paymentRowAmounts(p) {
   if (fee) return { payerCents: fee.fee_cents, payeeCents: fee.worker_share_cents };
   return { payerCents: Number(p?.amount_total || 0) || 0, payeeCents: Number(p?.amount_to_payee ?? p?.amount_total ?? 0) || 0 };
 }
-module.exports = { publicPayment, payeePayment, conflict, providerId, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
+module.exports = { publicPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
   capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts };

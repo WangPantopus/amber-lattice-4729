@@ -601,8 +601,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         </form>
 
         {/* Search icon (mobile) */}
-        {/* While the business map is on, /app/discover alone is the map: this search keeps opening today's search. */}
-        <button onClick={() => router.push(businessMapOn ? '/app/discover?scope=all' : '/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        {/* While the business map is on this opens the map, with its own search box; otherwise today's search. */}
+        <button onClick={() => router.push('/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
