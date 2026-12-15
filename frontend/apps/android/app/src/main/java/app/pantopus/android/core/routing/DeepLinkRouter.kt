@@ -1434,6 +1434,19 @@ object DeepLinkRouter {
                 // through to Unknown until they have routes.
                 when (val sub = segments.getOrNull(1)) {
                     null -> Destination.Mailbox
+                    // The web's home drawer, where a person's coupons are, and a letter in it.
+                    "home" ->
+                        when (val letter = segments.getOrNull(2)) {
+                            null -> Destination.Mailbox
+                            else ->
+                                if (segments.size == 3 && MAIL_UUID.matches(letter)) {
+                                    Destination.MailItem(
+                                        letter,
+                                    )
+                                } else {
+                                    Destination.Unknown(raw)
+                                }
+                        }
                     "vacation" -> Destination.VacationHold
                     "mailday" -> Destination.MailDay
                     "stamps" -> Destination.Stamps
