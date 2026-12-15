@@ -352,7 +352,8 @@ BEGIN
   SELECT s.id, s.display_name INTO target FROM "BusinessSeat" s JOIN "SeatBinding" b ON b.seat_id = s.id
    WHERE s.business_user_id = p_business_user_id AND b.user_id = p_to_user_id AND s.is_active ORDER BY s.created_at LIMIT 1;
   INSERT INTO "BusinessAuditLog" (business_user_id, actor_user_id, action, target_type, target_id, metadata)
-  VALUES (p_business_user_id, p_from_user_id, 'transfer_ownership', 'BusinessTeam', p_to_user_id, jsonb_build_object('previous_role', target_role));
+  -- Names the seat, not who is behind it: the activity list shows this line as it is.
+  VALUES (p_business_user_id, p_from_user_id, 'transfer_ownership', 'BusinessSeat', target.id, jsonb_build_object('previous_role', target_role, 'display_name', target.display_name));
   RETURN jsonb_build_object('ok', true, 'seat_id', target.id, 'display_name', target.display_name);
 END $function$;
 

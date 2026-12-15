@@ -388,13 +388,11 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   // Wave C (CONTRACT §11): Book while its booking page takes bookings here, else Ask for a quote, else Message.
   const canAsk = !team && page.data?.can_ask_quote === true;
   const booking = page.data?.booking;
-  // The first service booked here (the business page's own rule), else the booking page while it has a service that
-  // takes no money to book, or paid bookings are on here.
-  const takesBookings = webFeatureFlags.schedulingPaid || (webFeatureFlags.scheduling && (booking?.free_service_count ?? 0) > 0);
+  // The first service booked here (the business page's own rule), else the booking page the server says takes bookings.
   const bookPage =
     !team && booking?.enabled
       ? (businessBookPath(page.data?.catalog) ??
-        (launchFeatures.publicScheduling && takesBookings ? `/book/${encodeURIComponent(booking.slug)}` : null))
+        (launchFeatures.publicScheduling && webFeatureFlags.scheduling ? `/book/${encodeURIComponent(booking.slug)}` : null))
       : null;
   const serviceTap = (i: PublicCatalogItem): (() => void) | null => {
     if (team) return null;

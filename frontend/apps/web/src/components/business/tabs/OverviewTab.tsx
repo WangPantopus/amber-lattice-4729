@@ -445,7 +445,7 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
   const updated = updatedWords(data?.generated_at, useNow());
   const queue = q ? [
     can('inbox.reply') && (q.unread_messages ?? 0) > 0 && { key: 'unread', text: plural(q.unread_messages, 'unread message', 'unread messages'), href: tab('inbox') },
-    can('inbox.reply') && (q.pending_quotes ?? 0) > 0 && { key: 'quotes', text: plural(q.pending_quotes, 'pending quote', 'pending quotes'), href: tab('inbox') },
+    (can('quotes.manage') || can('finance.view')) && (q.pending_quotes ?? 0) > 0 && { key: 'quotes', text: plural(q.pending_quotes, 'pending quote', 'pending quotes'), href: tab('quotes') },
     can('inbox.reply') && (q.matched_pulse_asks ?? 0) > 0 && { key: 'asks', text: plural(q.matched_pulse_asks, 'nearby Pulse ask', 'nearby Pulse asks'), href: tab('inbox', '&section=mentions') },
     can('reviews.view') && (q.unreplied_reviews ?? 0) > 0 && { key: 'reviews', text: plural(q.unreplied_reviews, 'unreplied review', 'unreplied reviews'), href: tab('reviews') },
   ].filter(Boolean) as Array<{ key: string; text: string; href: string }> : [];
