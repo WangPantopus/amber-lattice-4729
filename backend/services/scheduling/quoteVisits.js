@@ -120,6 +120,14 @@ async function holdOthers(bookingId, row, others) {
 const COPIED = ['owner_type', 'owner_id', 'owner_user_id', 'home_id', 'event_type_id', 'page_id', 'invitee_name', 'invitee_timezone', 'start_at', 'end_at',
   'status', 'location_mode', 'location_detail', 'policy_snapshot', 'created_via', 'created_by'];
 
+/** A time already held for this deposit is held from now again, so the sweep doesn't free it under a second try. False when it just was. */
+async function keepHeld(id) {
+  const { data, error } = await supabaseAdmin.from('Booking').update({ updated_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'pending').select('id');
+  if (error) throw error;
+  return data.length > 0;
+}
+
 /** The time held while the deposit was paid is the visit now: whoever confirms it tells everyone. Null when another did. */
 async function confirmHeld({ id, policy_snapshot: { held_for_deposit: _held, ...policy } }, businessId) {
   const { data: booking, error } = await supabaseAdmin.from('Booking').update({ status: 'confirmed', policy_snapshot: policy, updated_at: new Date().toISOString() })
@@ -153,6 +161,7 @@ async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true, hold
     const already = async () => {
       const { data, error } = await supabaseAdmin.from('Booking').select('id, status, policy_snapshot').eq('id', id).maybeSingle();
       if (error) throw error;
+      if (hold && heldForDeposit(data)) return (await keepHeld(id)) ? { booked: true, booking_id: id } : null;
       if (!hold && heldForDeposit(data)) return (await confirmHeld(data, quote.business_user_id)) || { booked: true, booking_id: id };
       return data && (['cancelled', 'declined'].includes(data.status) ? { booked: false, reason: 'cancelled' } : { booked: true, booking_id: id });
     };
@@ -242,9 +251,13 @@ async function visitTimeFree(quote) {
   }
 }
 
-/** A time held for a deposit that wasn't paid is free again: it was never a visit, so nothing of it is kept. Never throws. */
-async function letGoHeld(quoteId) {
-  const { error } = await supabaseAdmin.from('Booking').delete().eq('id', visitIdOf(quoteId)).eq('status', 'pending').eq('policy_snapshot->>held_for_deposit', 'true');
+/**
+ * A time held for a deposit that wasn't paid is free again: it was never a visit, so nothing of it is kept. `before`:
+ * only one held since before then. Never throws.
+ */
+async function letGoHeld(quoteId, before = null) {
+  const held = supabaseAdmin.from('Booking').delete().eq('id', visitIdOf(quoteId)).eq('status', 'pending').eq('policy_snapshot->>held_for_deposit', 'true');
+  const { error } = await (before ? held.lte('updated_at', before.toISOString()) : held);
   if (error) logger.warn('quoteVisits.hold_not_let_go', { quoteId, error: error.message });
 }
 

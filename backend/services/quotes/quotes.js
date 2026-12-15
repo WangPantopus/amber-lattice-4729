@@ -1271,7 +1271,8 @@ const HELD_VISIT_MS = 15 * 60 * 1000;
  */
 async function sweepHeldVisits({ now = Date.now(), limit = 100 } = {}) {
   const visits = require('../scheduling/quoteVisits');
-  const ids = await visits.heldSince(new Date(now - HELD_VISIT_MS), limit).catch((err) => {
+  const before = new Date(now - HELD_VISIT_MS);
+  const ids = await visits.heldSince(before, limit).catch((err) => {
     logger.warn('quotes.held_visits_unread', { error: err.message });
     return [];
   });
@@ -1286,7 +1287,7 @@ async function sweepHeldVisits({ now = Date.now(), limit = 100 } = {}) {
       // Another visit was booked for the job meanwhile: this time isn't needed.
       if (taken && quote.booking_id) await visits.letGoHeld(quoteId);
       else if (taken) await bookVisit({ ...quote, status: 'accepted' });
-      else if (check?.outcome !== 'paid' && !['authorized', 'capture_pending'].includes(check?.paymentStatus)) await visits.letGoHeld(quoteId);
+      else if (check?.outcome !== 'paid' && !['authorized', 'capture_pending'].includes(check?.paymentStatus)) await visits.letGoHeld(quoteId, before);
     } catch (err) {
       logger.warn('quotes.held_visit_unswept', { quoteId, error: err.message });
     }
