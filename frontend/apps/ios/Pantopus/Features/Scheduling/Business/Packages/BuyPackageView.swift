@@ -81,7 +81,7 @@ struct BuyPackageView: View {
                             .accessibilityIdentifier("scheduling.buyPackage.priceChanged")
                     }
                     ownerCard
-                    if let credit = model.existingCredit { upsellBanner(credit) }
+                    if hasUpsell { upsellBanner(model.creditsLeft) }
                     summaryCard
                     if !isDeclined && !hasUpsell { eligibleRow }
                     if model.isGuest { guestEmailCard }
@@ -110,13 +110,10 @@ struct BuyPackageView: View {
             }
             .frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(model.package?.name ?? "Package")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
-                    Icon(.badgeCheck, size: 14, color: model.accent)
-                }
+                Text(model.sellerName ?? model.package?.name ?? "Package")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(1)
                 Text("\(model.theme.title) provider")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -179,20 +176,17 @@ struct BuyPackageView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
-    /// Saved payment-method row (buypackage frames 1-4). View-only structure —
-    /// the actual card on file + selector are not yet wired (deferred backend);
-    /// tapping today simply presents the Stripe sheet via the Pay CTA.
+    /// Where the card is chosen: on the payment sheet that Pay opens.
     private var payMethodRow: some View {
         HStack(spacing: 11) {
             Icon(.creditCard, size: 16, color: Theme.Color.stripeBrand)
                 .frame(width: 34, height: 24)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
-            Text("Add a payment method")
+            Text("You choose how to pay on the next step.")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
-            Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 11)
@@ -236,12 +230,11 @@ struct BuyPackageView: View {
         PkgNote(tone: .error, icon: .creditCard, text: message)
     }
 
-    private func upsellBanner(_ credit: PackageCreditDTO) -> some View {
+    private func upsellBanner(_ remaining: Int) -> some View {
         VStack(spacing: 10) {
             HStack(alignment: .top, spacing: 9) {
                 Icon(.ticket, size: 16, color: Theme.Color.info)
                     .padding(.top, 1)
-                let remaining = credit.remainingSessions ?? 0
                 let plural = remaining == 1 ? "" : "s"
                 Text("You already have \(remaining) credit\(plural) left on this package.")
                     .font(.system(size: 11.5, weight: .semibold))
