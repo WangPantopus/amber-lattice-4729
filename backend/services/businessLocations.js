@@ -38,6 +38,18 @@ function nearbyPoint(coords) {
   return `POINT(${fuzzy.lng} ${fuzzy.lat})`;
 }
 
+/** Marks this location main and unmarks the business's others. The mark goes on first, so it is never without one. */
+async function markOnly(businessId, mainId) {
+  if (mainId) {
+    const { error } = await supabaseAdmin.from('BusinessLocation').update({ is_primary: true }).eq('id', mainId).eq('is_primary', false);
+    if (error) throw error;
+  }
+  let others = supabaseAdmin.from('BusinessLocation').update({ is_primary: false }).eq('business_user_id', businessId).eq('is_primary', true);
+  if (mainId) others = others.neq('id', mainId);
+  const { error } = await others;
+  if (error) throw error;
+}
+
 /**
  * Keeps one main location: the one just asked for (`preferredId`), else the one marked main, else the one the profile
  * points at, else the first. It is marked, the others aren't, and the profile points at it (at none when no location is
@@ -59,22 +71,28 @@ async function settleMainLocation(businessId, preferredId = null) {
     const main = (preferredId && pick((row) => row.id === preferredId)) || pick((row) => row.is_primary)
       || pick((row) => row.id === profile?.primary_location_id) || active[0] || null;
 
-    // Marked before the others are unmarked, so a reader in between never finds a business without a main location.
-    if (main && !main.is_primary) {
-      const { error: markError } = await supabaseAdmin.from('BusinessLocation').update({ is_primary: true }).eq('id', main.id);
-      if (markError) throw markError;
+    let mainId = main?.id || null;
+    if (!profile) {
+      await markOnly(businessId, mainId);
+      return mainId;
     }
-    const others = (rows || []).filter((row) => row.is_primary && row.id !== main?.id).map((row) => row.id);
-    if (others.length > 0) {
-      const { error: unmarkError } = await supabaseAdmin.from('BusinessLocation').update({ is_primary: false }).in('id', others);
-      if (unmarkError) throw unmarkError;
-    }
-    if (profile && (profile.primary_location_id || null) !== (main?.id || null)) {
+    if ((profile.primary_location_id || null) !== mainId) {
       const { error: pointError } = await supabaseAdmin.from('BusinessProfile')
-        .update({ primary_location_id: main?.id || null, updated_at: new Date().toISOString() }).eq('business_user_id', businessId);
+        .update({ primary_location_id: mainId, updated_at: new Date().toISOString() }).eq('business_user_id', businessId);
       if (pointError) throw pointError;
     }
-    return main?.id || null;
+    // Two people can choose at the same moment. The profile points at one location, the later choice, so the marks
+    // follow it, and are put right again when it moved while they were written.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await markOnly(businessId, mainId);
+      const { data: now, error: nowError } = await supabaseAdmin.from('BusinessProfile')
+        .select('primary_location_id').eq('business_user_id', businessId).maybeSingle();
+      if (nowError) throw nowError;
+      const pointed = now?.primary_location_id || null;
+      if (pointed === mainId) break;
+      mainId = pointed;
+    }
+    return mainId;
   } catch (err) {
     logger.error('Business main location not settled', { businessId, error: err.message });
     return undefined;

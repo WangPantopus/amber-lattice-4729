@@ -2179,7 +2179,8 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     const addressFieldChanged = ['address', 'address2', 'city', 'state', 'zipcode']
       .some((f) => f in body && (body[f] ?? '') !== (existingLoc[f] ?? ''));
     const { type: newType, morePublic } = visibilityChange(existingLoc, body);
-    const full = Object.fromEntries(['address', 'address2', 'city', 'state', 'zipcode'].map((f) => [f, body[f] ?? existingLoc[f] ?? '']));
+    // A field sent empty (a suite taken off) is empty, not the saved one.
+    const full = Object.fromEntries(['address', 'address2', 'city', 'state', 'zipcode'].map((f) => [f, (f in body ? body[f] : existingLoc[f]) ?? '']));
     const country = body.country || existingLoc.country || 'US';
     let verdict = null;
     if (addressFieldChanged || morePublic) {
@@ -2233,7 +2234,11 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     const sent = body.latitude != null && body.longitude != null ? { latitude: body.latitude, longitude: body.longitude } : null;
     const checked = verdict?.coordinates && (addressFieldChanged || (!existingLoc.location && !sent))
       ? { latitude: verdict.coordinates.lat, longitude: verdict.coordinates.lng } : null;
-    const moved = checked || sent;
+    let moved = checked || sent;
+    // A place that has no point yet gets one when its address is sent again as it is.
+    if (!moved && !existingLoc.location && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
+      moved = await geocodeAddress(full.address, full.city, full.state, full.zipcode, country);
+    }
     let locationChanging = false;
     if (moved) {
       const block = shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId');
@@ -2617,7 +2622,8 @@ router.patch('/:businessId/locations/:locationId/special-hours/:shId', verifyTok
     const day = { ...existing, ...req.body };
     const problem = specialDayProblem(day);
     if (problem) return res.status(400).json({ error: problem });
-    const date = String(day.date).slice(0, 10);
+    const [date] = datesBetween(String(day.date).slice(0, 10)) || [];
+    if (!date) return res.status(400).json({ error: 'Choose a date.' });
 
     const { data: specialHour, error } = await supabaseAdmin.from('BusinessSpecialHours')
       .update({ date, ...specialDayRow(day) }).eq('id', shId).eq('location_id', locationId).select().maybeSingle();
