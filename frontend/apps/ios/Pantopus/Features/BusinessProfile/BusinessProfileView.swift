@@ -170,37 +170,6 @@ public struct BusinessProfileView: View {
         return payload.businessId
     }
 
-    private func links(for payload: BusinessProfileContent) -> BusinessProfileLinks {
-        var links = BusinessProfileLinks(isFollowing: following.isFollowing)
-        if let followableBusinessId {
-            links.onFollow = {
-                Task {
-                    if let problem = await following.toggle(businessId: followableBusinessId) { viewModel.toastMessage = problem }
-                }
-            }
-        }
-        if takesPayments, followableBusinessId != nil {
-            links.onPay = {
-                paying = CounterPayTarget(
-                    businessId: payload.businessId,
-                    businessName: payload.header.displayName,
-                    username: payload.header.handle
-                )
-            }
-        }
-        if followableBusinessId != nil, !payload.allCategories.isEmpty {
-            links.endorsedCount = payload.allCategories.filter(endorsing.endorses).count
-            links.onEndorse = { showsEndorse = true }
-        }
-        if let website = payload.websiteURL {
-            links.onWebsite = {
-                viewModel.beacon(.website)
-                onOpenWebsite(website)
-            }
-        }
-        return links
-    }
-
     /// The loaded business's id when the viewer owns it.
     private var ownedBusinessId: String? {
         if case let .loaded(payload) = viewModel.state, payload.viewerIsOwner {
@@ -369,6 +338,41 @@ public struct BusinessProfileView: View {
         if let url = URL(string: "tel:\(digits)") {
             onOpenWebsite(url)
         }
+    }
+}
+
+// MARK: - The buttons under the categories
+
+private extension BusinessProfileView {
+    func links(for payload: BusinessProfileContent) -> BusinessProfileLinks {
+        var links = BusinessProfileLinks(isFollowing: following.isFollowing)
+        if let followableBusinessId {
+            links.onFollow = {
+                Task {
+                    if let problem = await following.toggle(businessId: followableBusinessId) { viewModel.toastMessage = problem }
+                }
+            }
+        }
+        if takesPayments, followableBusinessId != nil {
+            links.onPay = {
+                paying = CounterPayTarget(
+                    businessId: payload.businessId,
+                    businessName: payload.header.displayName,
+                    username: payload.header.handle
+                )
+            }
+        }
+        if followableBusinessId != nil, !payload.allCategories.isEmpty {
+            links.endorsedCount = payload.allCategories.filter(endorsing.endorses).count
+            links.onEndorse = { showsEndorse = true }
+        }
+        if let website = payload.websiteURL {
+            links.onWebsite = {
+                viewModel.beacon(.website)
+                onOpenWebsite(website)
+            }
+        }
+        return links
     }
 }
 
