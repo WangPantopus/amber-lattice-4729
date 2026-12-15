@@ -350,6 +350,6 @@ function readableLine({ businessName, totalCents, title, replaces }) {
 }
 
 module.exports = {
-  visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
+  visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
   cancelTextFor, unscheduled, heldCents, unreturnedCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
 };

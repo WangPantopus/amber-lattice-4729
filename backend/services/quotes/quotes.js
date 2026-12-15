@@ -193,6 +193,47 @@ async function list(businessId, actorId, { status = null, cursor = null, limit =
   };
 }
 
+// What a customer may ask their list for. 'open' is a quote waiting for their answer.
+const MINE = ['open', 'accepted', 'done', 'declined', 'expired', 'withdrawn'];
+
+/** GET /quotes/mine: a page of this customer's quotes from every business, newest first; never one a newer quote replaced. */
+async function listMine(customerId, { status = null, cursor = null, limit = 20 } = {}) {
+  if (status && !MINE.includes(status)) throw fail(400, 'INVALID_STATUS', 'Choose a status from the list.');
+  const after = decodeCursor(cursor);
+  if (cursor && !after) throw fail(400, 'INVALID_CURSOR', 'Start this list again.');
+  const size = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+  const now = new Date().toISOString();
+  let query = supabaseAdmin.from('BusinessQuote').select('id, created_at').eq('customer_user_id', customerId).neq('status', 'replaced')
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1);
+  if (status === 'open') query = query.eq('status', 'sent').gt('expires_at', now);
+  else if (status === 'expired') query = query.eq('status', 'sent').lte('expires_at', now);
+  else if (status) query = query.eq('status', status);
+  if (after) query = query.or(`created_at.lt."${after.at}",and(created_at.eq."${after.at}",id.lt.${after.id})`);
+  const { data, error } = await query;
+  if (error) throw fail(503, 'UNAVAILABLE', "We couldn't load your quotes. Please try again.");
+  const page = data.slice(0, size);
+  let rows;
+  try {
+    rows = await quoteCards.readRows(page.map((quote) => quote.id), customerId);
+  } catch (err) {
+    logger.warn('quotes.mine_unread', { error: err.message });
+    throw fail(503, 'UNAVAILABLE', "We couldn't load your quotes. Please try again.");
+  }
+  return {
+    quotes: page.map((quote) => rows.get(quote.id)).filter(Boolean).map((row) => ({
+      ...quoteCards.cardFromRow(row, 'customer'),
+      room_id: row.quote.room_id || null,
+      message_id: row.quote.id,
+      created_at: new Date(row.quote.created_at).toISOString(),
+      deep_link: row.quote.room_id ? `/app/chat/${row.quote.room_id}` : null,
+      deposit_invoice_id: row.deposit?.paid_at ? row.deposit.id : null,
+      booking: row.visit ? { id: row.visit.id, status: row.visit.status, start_at: row.quote.start_at ? new Date(row.quote.start_at).toISOString() : null } : null,
+      pdf_url: `/api/quotes/${row.quote.id}/pdf`,
+    })),
+    next_cursor: data.length > size ? encodeCursor(page[page.length - 1]) : null,
+  };
+}
+
 // ── Sending ──────────────────────────────────────────────────
 
 async function businessZone(businessId) {
@@ -1703,6 +1744,7 @@ async function markDone({ businessId, quoteId, actorId }) {
 }
 
 module.exports = {
+  listMine,
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,

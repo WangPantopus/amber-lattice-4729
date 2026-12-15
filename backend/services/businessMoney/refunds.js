@@ -386,6 +386,7 @@ async function afterRefund(payment, { businessId, actorId, amount, requestId }) 
     metadata: { amount_cents: amount, refunded_total_cents: payment.refunded_amount, request_id: requestId, kind: kindOf(payment) },
   }).catch(() => null);
   const name = await require('./invoicePayments').businessNameOf(businessId);
+  if (!payment.payer_id) return require('../guestCheckout').tellGuestRefunded(payment, { businessName: name, amount, requestId });
   await require('../notificationService').createNotification({
     userId: payment.payer_id,
     type: 'payment_refunded',

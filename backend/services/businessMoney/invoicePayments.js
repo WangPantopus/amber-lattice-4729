@@ -30,6 +30,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
 const shared = require('./shared');
+const guestCheckout = require('../guestCheckout');
 
 const stripeService = () => require('../../stripe/stripeService');
 
@@ -277,7 +278,11 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }
   // A single-use pay-link is paid only by whoever holds its checkout (claim_pay_link_invoice), while they hold it.
   const holdOnly = Boolean(invoice.pay_link_token) && !invoice.recipient_user_id;
-  if (holdOnly && (invoice.checkout_payer_id !== viewer.id || !(Date.parse(invoice.checkout_hold_until) > Date.now()))) {
+  const guest = viewer.guest || null;
+  // A guest's invoice (the counter's, or a pay-link while they hold it) is paid only with their own token.
+  if (guest && invoice.guest_token_hash !== guest.hash) throw fail(403, 'NOT_RECIPIENT', 'Only the person this was sent to can pay it.');
+  const holds = guest ? !invoice.checkout_payer_id : invoice.checkout_payer_id === viewer.id;
+  if (holdOnly && (!holds || !(Date.parse(invoice.checkout_hold_until) > Date.now()))) {
     throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
   }
   const person = isPersonWay(invoice);
@@ -302,7 +307,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // One live payment per invoice.
   if (invoice.payment_id) {
     const existing = await readPayment(invoice.payment_id);
-    if (existing && existing.payer_id !== viewer.id) {
+    if (existing && !guestCheckout.isPayerOf(existing, viewer)) {
       throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
     }
     if (existing) {
@@ -372,7 +377,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // Each payment this payer started for this invoice counts: one that was let go (a lost claim, an expired hold) is
   // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
   const [{ count: attempts, error: attemptsError }, booked, billHeldUntil] = await Promise.all([
-    supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id).eq('metadata->>invoice_id', invoice.id),
+    (guest ? supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('metadata->>guest_ref', guest.ref)
+      : supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id)).eq('metadata->>invoice_id', invoice.id),
     // A booking's bill (Wave C) is one sale with it: priced with its deposit, and paid out with it when it's paid before the visit.
     ['invoice', 'pay_link'].includes(way) && !invoice.quote_id ? require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null,
     // A quote's final bill paid before its visit is paid out when its deposit is: 48 hours after the visit.
@@ -380,8 +386,10 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   ]);
   if (attemptsError) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
   const saleBasis = booked?.basis || basis;
+  if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: invoice.business_user_id });
   const made = await svc.createPaymentIntentForGig({
     payerId: viewer.id,
+    guest: guestCheckout.paymentGuest(viewer),
     payeeId,
     // An invoice is never a task's payment, even when it came from one: the task stays in metadata, so the task's
     // own settlement (gig_id set) never takes it.
@@ -397,7 +405,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     },
     description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
-    idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}${coupon ? `:${coupon.redemption.id}` : ''}`,
+    idempotencyKey: `invoice-pay:${invoice.id}:${guest ? `guest-${guest.ref}` : viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}${coupon ? `:${coupon.redemption.id}` : ''}`,
     sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents,
       payoutAfter: depositOf ? quotes().depositPayoutAfter(depositOf) : booked?.payoutAfter || billHeldUntil || null },
   });
@@ -411,7 +419,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
   claim = invoice.stripe_payment_intent_id ? claim.eq('stripe_payment_intent_id', invoice.stripe_payment_intent_id)
     : claim.is('stripe_payment_intent_id', null);
-  if (holdOnly) claim = claim.eq('checkout_payer_id', viewer.id).gt('checkout_hold_until', new Date().toISOString());
+  if (holdOnly) claim = (guest ? claim.eq('guest_token_hash', guest.hash) : claim.eq('checkout_payer_id', viewer.id)).gt('checkout_hold_until', new Date().toISOString());
   const { data: claimed, error: claimError } = await claim.select('id');
   if (claimError || !claimed || claimed.length === 0) {
     // The same tap twice at once gets the same intent (one idempotency key): the one that claimed it is this one too.
@@ -453,6 +461,8 @@ async function holdCoupon(coupon, made, invoice, _viewer, { letGo = true } = {})
 
 async function sheetFor(payment, clientSecret, priced, invoice) {
   let ephemeral = null;
+  // A guest's sheet has no customer: there are no saved cards to show, and none is saved.
+  if (payment.is_guest) payment = { ...payment, stripe_customer_id: null };
   if (payment.stripe_customer_id) {
     try { ephemeral = (await stripeService().createEphemeralKey(payment.stripe_customer_id))?.secret || null; } catch (_) { /* optional */ }
   }
@@ -640,6 +650,10 @@ async function refundVoided(paymentId) {
     const payment = await readPayment(paymentId);
     const businessId = payment?.metadata?.business_user_id;
     if (businessId) await require('../businessCustomers').recountBusinessCustomer(businessId, payment.payer_id);
+    // A guest has no notices: their email says the money is coming back.
+    if (payment?.is_guest && !payment.payer_id) {
+      await guestCheckout.tellGuestRefunded(payment, { businessName: await businessNameOf(businessId), amount: payment.amount_total });
+    }
     return;
   }
   const status = result?.refundRequest?.status;
@@ -758,11 +772,12 @@ async function afterPaid(invoice, payment, source) {
     // A named invoice's bill in Mail shows Paid and moves to Receipts; a pay-link, a counter payment or a quote's deposit
     // has no bill, so its receipt is filed in the payer's Receipts instead.
     if (wayOf(invoice) === 'invoice' && !isDeposit(invoice)) await invoiceBills.onInvoicePaid(invoice.id);
-    else await fileReceipt(invoice, payment);
+    else if (payment.payer_id) await fileReceipt(invoice, payment);
     // The customer record sets what the business pays on this customer's next sale (who brought them, first sale). A
     // quote's invoice came by the quote: its way in is where the customer opened that conversation, when they said.
     const quoteWay = invoice.quote_id ? await quotes().wayInOf(invoice.quote_id).catch(() => null) : null;
-    const customer = await require('../businessCustomers').recordBusinessContact({
+    // A guest is no customer on record until they save the purchase to an account (guestCheckout.afterClaim).
+    const customer = !payment.payer_id || await require('../businessCustomers').recordBusinessContact({
       businessUserId: invoice.business_user_id, userId: payment.payer_id, feature: 'invoice', wayIn: quoteWay || wayOf(invoice),
       basis: payment.fee_basis || 'own', at: invoice.paid_at,
     });
@@ -925,7 +940,7 @@ async function notifyPaid(invoice, payment) {
   const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
   const staff = await getTeamMembersWithPermissions(invoice.business_user_id, ['finance.view']);
   if (!staff.length) return;
-  const who = await shared.payerShortName(payment.payer_id);
+  const who = payment.payer_id ? await shared.payerShortName(payment.payer_id) : guestCheckout.guestShortName(invoice.guest_name);
   const tip = payment.tip_cents || 0;
   const base = payment.amount_total - tip;
   const title = tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`;
@@ -1039,6 +1054,6 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
   wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
-  startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
+  startPayment, captureNow, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
   readInvoice, readPayment, uuidFrom,
 };

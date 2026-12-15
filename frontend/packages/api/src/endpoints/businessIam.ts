@@ -152,6 +152,18 @@ export async function removeMember(businessId: string, userId: string): Promise<
   return del(`/api/businesses/${businessId}/members/${userId}`);
 }
 
+/**
+ * Hands the business to someone on its team; the caller becomes an admin. Owners only, and only the new owner can undo it.
+ * 403 NOT_OWNER, 404 NOT_ON_TEAM, 409 ALREADY_OWNER or INVITE_PENDING.
+ */
+export async function transferOwnership(businessId: string, to: { to_seat_id: string } | { to_user_id: string }): Promise<{
+  message: string;
+  owner: { seat_id: string | null; display_name: string | null };
+  your_role: string;
+}> {
+  return post(`/api/businesses/${businessId}/transfer-ownership`, to);
+}
+
 // ---- Audit Log ----
 
 /**

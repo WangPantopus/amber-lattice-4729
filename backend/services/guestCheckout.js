@@ -1,0 +1,374 @@
+'use strict';
+
+/**
+ * Paying a business without an account (Phase A): a pay-link, its counter, a booking, a package or a paid plan.
+ *
+ *  - A guest is whoever has no session and sends `guest_email`. They never get a "User" row; their purchase keeps their
+ *    email and name, its "Payment" has no payer_id (is_guest), and both are theirs by one secret.
+ *  - The secret is the receipt token: made from the purchase, the checkout's own request id (which only the guest's page
+ *    knows) and the server's key, so a retry whose answer was lost gets the same one. Only its sha256 is saved. It
+ *    confirms the payment and opens the receipt, also after the key changes.
+ *  - A claim token is signed and expires. It names a purchase, so whoever signs in with it can save the purchase to their
+ *    account (claim_guest_purchase, once). Neither token is ever logged.
+ *  - No answer says whether an email has an account.
+ *  - GUEST_CHECKOUT=off stops every new guest payment (card testing); receipts, confirming and claiming still work.
+ */
+
+const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
+const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
+const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
+const { clientIpKey } = require('../utils/clientIpKey');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const PER_EMAIL_PER_HOUR = 10;
+const PER_BUSINESS_PER_HOUR = 120;
+const CLAIM_DAYS = 1;
+const EMAIL_CLAIM_DAYS = 30;
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+const EMAIL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+const fail = (status, code, message, extra = {}) => Object.assign(new Error(message), { statusCode: status, code, ...extra });
+const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+
+/** Where each kind of purchase is kept: its table, its token's column, and whose it is once claimed. */
+const KINDS = {
+  invoice: { table: 'BusinessInvoice', hash: 'guest_token_hash', owner: 'recipient_user_id' },
+  booking: { table: 'Booking', hash: 'guest_checkout_token_hash', owner: 'invitee_user_id' },
+  package: { table: 'PackageCredit', hash: 'guest_token_hash', owner: 'buyer_user_id' },
+  plan: { table: 'PlanRequest', hash: 'guest_token_hash', owner: 'user_id' },
+};
+
+const available = () => String(process.env.GUEST_CHECKOUT || '').trim().toLowerCase() !== 'off';
+
+// ── Keys and tokens ──────────────────────────────────────────
+
+/** The keys in use, newest first: a claim signed before BOOKING_MANAGE_TOKEN_SECRET was set still holds. */
+function keys() {
+  const all = [String(process.env.BOOKING_MANAGE_TOKEN_SECRET || '').trim(), process.env.SUPABASE_SERVICE_ROLE_KEY].filter(Boolean);
+  if (!all.length) throw new Error('No key to make a guest token with');
+  return all;
+}
+const sign = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
+
+/** The receipt token of a purchase: { token, hash, ref }. `ref` (part of the hash) marks its payment, here and at Stripe. */
+function receiptToken(kind, purchaseKey, requestId) {
+  const token = sign(keys()[0], `pantopus:guest-checkout:v1:${kind}:${String(purchaseKey).toLowerCase()}:${String(requestId).toLowerCase()}`);
+  const hash = sha256(token);
+  return { token, hash, ref: hash.slice(0, 32) };
+}
+
+const same = (a, b) => {
+  const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))];
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+const hashOf = (token) => (TOKEN.test(String(token || '')) ? sha256(token) : null);
+
+/** Whether this token is the one the row was bought with. */
+function opens(kind, row, token) {
+  const hash = hashOf(token);
+  const saved = row?.[KINDS[kind].hash];
+  return Boolean(hash && saved && same(hash, saved));
+}
+
+/** The purchase a receipt token opens: { kind, row, payment }, or null. Throws (503) when it can't be read. */
+async function rowForReceipt(token, kinds = Object.keys(KINDS)) {
+  const hash = hashOf(token);
+  if (!hash) return null;
+  for (const kind of kinds) {
+    const { data, error } = await supabaseAdmin.from(KINDS[kind].table).select('*').eq(KINDS[kind].hash, hash).limit(1);
+    if (error) throw fail(503, 'UNAVAILABLE', "We couldn't open this receipt. Please try again.");
+    const row = data?.[0];
+    if (row && opens(kind, row, token)) return { kind, row, payment: await paymentOf(row) };
+  }
+  return null;
+}
+
+async function paymentOf(row) {
+  if (!row.payment_id) return null;
+  const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('id', row.payment_id).maybeSingle();
+  if (error) throw fail(503, 'UNAVAILABLE', "We couldn't open this receipt. Please try again.");
+  return data;
+}
+
+/** A token that saves this purchase to whoever signs in with it: { claim_token, claim_expires_at }; {} once it is claimed. */
+function claimTokenFor({ kind, row, days = CLAIM_DAYS }) {
+  const hash = row?.[KINDS[kind].hash];
+  if (!hash || row[KINDS[kind].owner] || row.claimed_by_user_id) return {};
+  const exp = Math.floor((Date.now() + days * DAY_MS) / 1000);
+  const body = Buffer.from(JSON.stringify([1, kind, row.id, hash.slice(0, 32), exp])).toString('base64url');
+  return { claim_token: `${body}.${sign(keys()[0], `pantopus:guest-claim:v1:${body}`)}`, claim_expires_at: new Date(exp * 1000).toISOString() };
+}
+
+/** What a claim token names: { kind, id, ref }. Throws CLAIM_INVALID, or CLAIM_EXPIRED past its time. */
+function readClaim(token) {
+  const invalid = () => fail(404, 'CLAIM_INVALID', "This link isn't valid.");
+  const [body, signature, extra] = String(token || '').slice(0, 600).split('.');
+  if (!body || !signature || extra !== undefined || !keys().some((key) => same(signature, sign(key, `pantopus:guest-claim:v1:${body}`)))) throw invalid();
+  let parts;
+  try {
+    parts = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  } catch (_) {
+    throw invalid();
+  }
+  const [version, kind, id, ref, exp] = Array.isArray(parts) ? parts : [];
+  if (version !== 1 || !KINDS[kind] || !UUID.test(String(id)) || !(Number(exp) > 0)) throw invalid();
+  if (exp * 1000 <= Date.now()) throw fail(410, 'CLAIM_EXPIRED', 'This link has expired. Open the one in your newest receipt email.');
+  return { kind, id, ref };
+}
+
+/** "Save to Pantopus" in the receipt email; null when the purchase isn't a guest's to save. */
+function saveLink({ kind, row }) {
+  const { claim_token: token } = claimTokenFor({ kind, row, days: EMAIL_CLAIM_DAYS });
+  const base = String(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
+  return token ? `${base}/claim-receipt?t=${encodeURIComponent(token)}` : null;
+}
+
+// ── Who is asking ────────────────────────────────────────────
+
+const hasSession = (req) => Boolean(/^Bearer /.test(req.headers.authorization || '') || req.cookies?.pantopus_access);
+
+/**
+ * Signed in: verifyToken, exactly as before. No session, and the body carries a guest's `guest_email` or
+ * `guest_receipt_token`: a guest (req.user null). Neither: verifyToken's own 401. A session that can't be checked right
+ * now is never taken for a guest.
+ */
+function payerOrGuest(req, res, next) {
+  const asGuest = Boolean(req.body?.guest_email || req.body?.guest_receipt_token);
+  if (!asGuest) return verifyToken(req, res, next);
+  if (!hasSession(req)) {
+    req.user = null;
+    return next();
+  }
+  return optionalAuth(req, res, () => {
+    if (req.user) return verifyToken(req, res, next);
+    if (req.authUnavailable) {
+      return res.status(503).json({ error: "We couldn't check your sign-in. Please try again in a moment.", code: 'UNAVAILABLE' });
+    }
+    return next();
+  });
+}
+
+/** Every start of a guest's payment from one network. Signed-in people have their own limits. */
+const guestStartLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `guest-pay:${clientIpKey(req)}`,
+  skip: (req) => Boolean(req.user?.id),
+  message: { error: 'Too many payments were started from here. Please try again in a few minutes, or sign in.', code: 'TOO_MANY_GUEST_PAYMENTS' },
+});
+
+/**
+ * Confirming a guest's payment, and opening or claiming what was bought: each needs a token nobody can guess, and someone
+ * who has just paid on a busy network must not be turned away. Signed-in people have their own limits.
+ */
+const guestTokenLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `guest-token:${clientIpKey(req)}`,
+  skip: (req) => Boolean(req.user?.id),
+  message: { error: 'Too many requests. Please try again shortly.', code: 'TOO_MANY_REQUESTS' },
+});
+
+/** The guest as they sent themselves: { email, name, requestId }. Throws what they are told when something is missing. */
+function guestFrom(body = {}, { nameRequired = false } = {}) {
+  if (!available()) throw fail(403, 'GUEST_CHECKOUT_OFF', 'Sign in to pay right now.');
+  if (body.offer_redemption_id || body.offer_code) throw fail(403, 'SIGNIN_FOR_COUPON', 'Sign in to use a coupon.');
+  const email = String(body.guest_email || '').trim().toLowerCase();
+  if (email.length > 320 || !EMAIL.test(email)) throw fail(422, 'VALIDATION', 'Enter an email address for your receipt.', { field: 'guest_email' });
+  // eslint-disable-next-line no-control-regex
+  const name = String(body.guest_name || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (nameRequired && !name) throw fail(422, 'VALIDATION', 'Enter your name.', { field: 'guest_name' });
+  if (!UUID.test(String(body.client_request_id || ''))) {
+    throw fail(422, 'VALIDATION', 'This payment could not be started. Reload the page and try again.', { field: 'client_request_id' });
+  }
+  return { email, name: name || null, requestId: String(body.client_request_id).toLowerCase() };
+}
+
+/**
+ * At most this many new guest payments an hour for one email, and for one business: someone trying stolen cards needs many.
+ * Counted from the payments themselves, so every server counts the same. Throws when over, or when it can't be counted.
+ */
+async function checkLimits({ email, businessId }) {
+  const since = new Date(Date.now() - HOUR_MS).toISOString();
+  const count = () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('is_guest', true).gt('created_at', since);
+  const [byEmail, byBusiness] = await Promise.all([
+    count().eq('metadata->>guest_email_hash', sha256(email)),
+    count().eq('metadata->>business_user_id', businessId),
+  ]);
+  if (byEmail.error || byBusiness.error) {
+    logger.warn('guestCheckout.limits_unread', { error: (byEmail.error || byBusiness.error).message });
+    throw fail(503, 'UNAVAILABLE', "We couldn't start this payment. Please try again in a moment.");
+  }
+  if ((byEmail.count || 0) >= PER_EMAIL_PER_HOUR || (byBusiness.count || 0) >= PER_BUSINESS_PER_HOUR) {
+    logger.warn('guestCheckout.limited', { businessId, byEmail: byEmail.count, byBusiness: byBusiness.count });
+    throw fail(429, 'TOO_MANY_GUEST_PAYMENTS', 'Too many payments were started. Please try again later, or sign in.');
+  }
+}
+
+/** The payer a guest is, for the payment services: no account id, and how their payment is known. */
+function guestPayer(guest, { hash, ref }) {
+  return { id: null, guest: { email: guest.email, name: guest.name, hash, ref } };
+}
+
+/** Whether this payment is this payer's: their account's, or the guest's own. */
+function isPayerOf(payment, viewer) {
+  if (!payment) return false;
+  if (viewer?.guest) return !payment.payer_id && payment.metadata?.guest_ref === viewer.guest.ref;
+  return Boolean(viewer?.id) && payment.payer_id === viewer.id;
+}
+
+/** What a guest's payment is made with (stripeService.createPaymentIntentForGig's `guest`); null for an account. */
+const paymentGuest = (viewer) => (viewer?.guest
+  ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email) } : null);
+
+/** A guest as the business reads them: "Ana R.", or "A guest" when they gave no name. */
+function guestShortName(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return 'A guest';
+  return words.length > 1 ? `${words[0]} ${words[words.length - 1].charAt(0).toUpperCase()}.` : words[0];
+}
+
+// ── Claiming ─────────────────────────────────────────────────
+
+const CLAIM_REFUSALS = {
+  INVALID: [404, "This link isn't valid.", 'CLAIM_INVALID'],
+  ALREADY_CLAIMED: [409, 'This purchase is already saved to another account.'],
+  PAYMENT_NOT_COMPLETE: [409, "This payment hasn't gone through yet."],
+  OWN_BUSINESS: [400, "This was bought from your own business, so it can't be saved to your account."],
+  REFUND_IN_PROGRESS: [409, 'A refund is going through for this. Please try again in a minute.'],
+  ALREADY_IN_PLAN: [409, 'This account already has its own place in this plan.'],
+};
+function claimRefusal(code) {
+  const [status, message, as] = CLAIM_REFUSALS[code] || CLAIM_REFUSALS.INVALID;
+  return fail(status, as || code, message);
+}
+
+/** The purchase a claim token names, with its payment: { kind, row, payment }. Throws the refusal when there is none. */
+async function claimed(token) {
+  const { kind, id, ref } = readClaim(token);
+  const { data: row, error } = await supabaseAdmin.from(KINDS[kind].table).select('*').eq('id', id).maybeSingle();
+  if (error) throw fail(503, 'UNAVAILABLE', "We couldn't open this purchase. Please try again.");
+  if (!row?.[KINDS[kind].hash] || !same(row[KINDS[kind].hash].slice(0, 32), ref)) throw claimRefusal('INVALID');
+  return { kind, row, payment: await paymentOf(row) };
+}
+
+/** Saves the purchase to `userId`, once. Answers { kind, row, payment, already } as they stand after it. */
+async function claim(token, userId) {
+  const { kind, row } = await claimed(token);
+  const { data, error } = await supabaseAdmin.rpc('claim_guest_purchase', {
+    p_kind: kind, p_id: row.id, p_user_id: userId, p_token_hash: row[KINDS[kind].hash],
+  });
+  if (error?.code === '23505') throw claimRefusal('ALREADY_IN_PLAN');
+  if (error || !data) {
+    logger.error('guestCheckout.claim_failed', { kind, id: row.id, error: error?.message });
+    throw fail(503, 'UNAVAILABLE', "We couldn't save this purchase. Please try again.");
+  }
+  if (data.error) throw claimRefusal(data.error);
+  const { data: now } = await supabaseAdmin.from(KINDS[kind].table).select('*').eq('id', row.id).maybeSingle();
+  logger.info('guestCheckout.claimed', { kind, id: row.id, already: data.already });
+  return { kind, row: now || row, payment: await paymentOf(now || row), already: data.already === true };
+}
+
+/** A business's public card on a receipt: { id, name, username, logo_url }. */
+async function businessOf(businessId) {
+  const { data } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url').eq('id', businessId).maybeSingle();
+  return data ? { id: data.id, name: (data.name || data.username || 'The business').trim(), username: data.username || null, logo_url: data.profile_picture_url || null } : null;
+}
+
+/**
+ * What each kind of purchase shows on its paid screen, and what saving it to an account sets off. Every answer has the
+ * pay-link's paid screen's shape (businessMoney/payLinks.paidScreen).
+ */
+const kindOf = {
+  invoice: {
+    businessId: (row) => row.business_user_id,
+    paidScreen: (row) => require('./businessMoney/payLinks').paidScreen(row),
+    link: (row) => `/app/invoice/${row.id}`,
+    title: (row) => String(row.line_items?.[0]?.description || 'Payment').slice(0, 120),
+    async afterClaim(row, payment) {
+      await require('./businessCustomers').recordBusinessContact({ businessUserId: row.business_user_id, userId: payment.payer_id, feature: 'invoice',
+        wayIn: row.way_in || 'pay_link', basis: payment.fee_basis || 'own', at: row.paid_at });
+      await require('./businessMoney/invoicePayments').fileReceipt(row, payment);
+    },
+    review: (row, name) => require('./businessMoney/payLinks').reviewFor(row, name),
+  },
+};
+
+const isPaid = (payment) => Boolean(payment?.captured_at);
+
+/** A guest's receipt reopened: { kind, id, claimed, paid_screen, claim_token?, claim_expires_at? }. Throws why not. */
+async function openReceipt(token) {
+  const found = await rowForReceipt(token);
+  if (!found || !kindOf[found.kind]) throw fail(404, 'RECEIPT_NOT_FOUND', "We couldn't find this receipt.");
+  const { kind, row, payment } = found;
+  if (!isPaid(payment)) throw fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
+  return { kind, id: row.id, claimed: Boolean(row.claimed_by_user_id), paid_screen: await guestScreen(kind, row), ...claimTokenFor({ kind, row }) };
+}
+
+/** The paid screen by its token alone: never what an account adds to it (a review, a filed receipt). */
+async function guestScreen(kind, row) {
+  const { review: _review, ...screen } = await kindOf[kind].paidScreen(row);
+  return row.claimed_by_user_id ? { ...screen, receipt: null } : screen;
+}
+
+/** What the page shows of a purchase before someone signs in to save it. */
+async function claimPreview(token) {
+  const { kind, row, payment } = await claimed(token);
+  if (!isPaid(payment)) throw claimRefusal('PAYMENT_NOT_COMPLETE');
+  const [business, screen] = await Promise.all([businessOf(kindOf[kind].businessId(row)), kindOf[kind].paidScreen(row)]);
+  return { status: row.claimed_by_user_id ? 'claimed' : 'open', kind, title: kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
+    business: business ? { name: business.name, username: business.username, logo_url: business.logo_url } : null };
+}
+
+/**
+ * Saves a purchase to the signed-in account, then what an account adds: the business's customer record, the receipt filed
+ * in Mail, and whether it can be reviewed. Those can each be done again, so a claim repeated after a failure finishes them.
+ */
+async function saveToAccount(token, userId) {
+  const { kind, row, payment, already } = await claim(token, userId);
+  const rules = kindOf[kind];
+  await Promise.resolve(rules.afterClaim(row, payment)).catch((err) => logger.warn('guestCheckout.after_claim_later', { kind, id: row.id, error: err.message }));
+  const business = await businessOf(rules.businessId(row));
+  const review = await Promise.resolve(rules.review(row, business?.name)).catch(() => null);
+  return { ok: true, kind, id: row.id, already, text: 'Saved to Pantopus.', link: rules.link(row), review: review || null,
+    business: business ? { id: business.id, name: business.name, username: business.username } : null };
+}
+
+/** A guest hears of a refund by email, the only way there is to reach them. Never throws. */
+async function tellGuestRefunded(payment, { businessName, amount }) {
+  try {
+    const purchase = await purchaseOf(payment);
+    if (!purchase?.email) return;
+    const { money } = require('./businessMoney/shared');
+    const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const words = `${businessName} refunded ${money(amount)} of your payment of ${money(payment.amount_total)}. Your bank can take a few days to show it.`;
+    await require('./emailService').sendEmail({ to: purchase.email, subject: `${businessName} refunded ${money(amount)}`, text: words,
+      html: `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;color:#374151;">${escape(words)}</p>` });
+  } catch (err) {
+    logger.warn('guestCheckout.refund_email_skipped', { paymentId: payment?.id, error: err.message });
+  }
+}
+
+/** The guest purchase a payment is for: { kind, row, email }, or null. */
+async function purchaseOf(payment) {
+  for (const [kind, { table }] of Object.entries(KINDS)) {
+    const { data } = await supabaseAdmin.from(table).select('*').eq('payment_id', payment.id).limit(1);
+    if (data?.[0]) return { kind, row: data[0], email: kind === 'booking' ? data[0].invitee_email : data[0].guest_email };
+  }
+  return null;
+}
+
+module.exports = {
+  openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
+  KINDS, available, receiptToken, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits,
+  guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
+};

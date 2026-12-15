@@ -12,7 +12,9 @@
  *   POST   /:businessId/members/:userId/role               — Update member role/preset
  *   POST   /:businessId/members/:userId/permissions        — Toggle specific permissions
  *   GET    /:businessId/members/:userId/permissions        — Get member's permissions
+ *   (both permissions routes also at /:businessId/seats/:seatId/permissions, for a screen that only knows the seat)
  *   DELETE /:businessId/members/:userId                    — Remove member
+ *   POST   /:businessId/transfer-ownership                 — Hand the business to someone on its team
  *   GET    /:businessId/audit-log                          — View audit log
  */
 
@@ -36,6 +38,9 @@ const {
 const membershipService = require('../services/businessMembershipService');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { isBlocked } = require('../services/blockService');
+const { ownershipTransferred } = require('../services/businessTeamNotices');
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A team change that could not be read or finished answers 503 with what didn't happen; trying again finishes it.
 function teamUnavailable(res, error) {
@@ -361,9 +366,17 @@ router.post('/:businessId/members/:userId/role', verifyToken, async (req, res) =
     }
     const requestedRole = preset?.role_base || role_base;
 
-    // Prevent demoting self from owner
+    // An owner steps down only while someone else owns the business. The database decides, since two owners can step
+    // down at the same moment; the rest of this route then finishes the change (a preset's permissions, the title).
     if (targetUserId === actorId && access.isOwner && requestedRole && requestedRole !== 'owner') {
-      return res.status(400).json({ error: 'Cannot demote yourself from owner. Transfer ownership instead.' });
+      const { data: stepped, error: stepError } = await supabaseAdmin.rpc('step_down_business_owner', {
+        p_business_user_id: businessId, p_user_id: actorId, p_role: requestedRole,
+      });
+      if (stepError) return teamUnavailable(res, "Couldn't finish changing this role. Please try again.");
+      if (stepped?.error) {
+        return res.status(400).json({ error: "You're the only owner. Transfer ownership to someone on the team first.", code: 'LAST_OWNER' });
+      }
+      invalidateRoleCache(actorId);
     }
 
     // Prevent promoting to owner unless you are owner
@@ -457,7 +470,34 @@ router.post('/:businessId/members/:userId/role', verifyToken, async (req, res) =
 // POST /:businessId/members/:userId/permissions — Toggle permissions
 // ============================================================
 
-router.post('/:businessId/members/:userId/permissions', verifyToken, async (req, res) => {
+/**
+ * The person holding a seat, for the two routes below (req.params.userId), so a screen that only knows the seat can use them.
+ * Their answers and activity lines name the seat (req.seatTarget), never the person.
+ */
+async function holderOfSeat(req, res, next) {
+  const { businessId, seatId } = req.params;
+  try {
+    const { hasAccess } = await checkBusinessPermission(businessId, req.user.id, 'team.view', { throwOnError: true });
+    if (!hasAccess) return res.status(403).json({ error: 'No permission to view team' });
+    if (!UUID.test(seatId)) return res.status(404).json({ error: 'Seat not found' });
+    const { data: seat, error } = await supabaseAdmin.from('BusinessSeat').select('id, invite_status')
+      .eq('id', seatId).eq('business_user_id', businessId).eq('is_active', true).maybeSingle();
+    if (error) throw authorizationUnavailable();
+    if (!seat) return res.status(404).json({ error: 'Seat not found' });
+    const { data: binding, error: bindingError } = await supabaseAdmin.from('SeatBinding').select('user_id').eq('seat_id', seatId).maybeSingle();
+    if (bindingError) throw authorizationUnavailable();
+    if (!binding) return res.status(409).json({ error: "They haven't accepted their invite yet.", code: 'INVITE_PENDING' });
+    req.params.userId = binding.user_id;
+    req.seatTarget = seatId;
+    return next();
+  } catch (err) {
+    logger.error('Seat permissions error', { error: err.message });
+    if (accessUnavailableResponse(res, err)) return undefined;
+    return res.status(500).json({ error: 'Failed to load this seat' });
+  }
+}
+
+const togglePermission = async (req, res) => {
   try {
     const { businessId, userId: targetUserId } = req.params;
     const actorId = req.user.id;
@@ -518,7 +558,7 @@ router.post('/:businessId/members/:userId/permissions', verifyToken, async (req,
       return teamUnavailable(res, "Couldn't update this permission right now. Please try again.");
     }
 
-    await writeAuditLog(businessId, actorId, 'toggle_permission', 'BusinessPermissionOverride', targetUserId, {
+    await writeAuditLog(businessId, actorId, 'toggle_permission', req.seatTarget ? 'BusinessSeat' : 'BusinessPermissionOverride', req.seatTarget || targetUserId, {
       permission,
       allowed,
     });
@@ -529,14 +569,16 @@ router.post('/:businessId/members/:userId/permissions', verifyToken, async (req,
     if (accessUnavailableResponse(res, err)) return;
     res.status(500).json({ error: 'Failed to update permission' });
   }
-});
+};
+router.post('/:businessId/members/:userId/permissions', verifyToken, togglePermission);
+router.post('/:businessId/seats/:seatId/permissions', verifyToken, holderOfSeat, togglePermission);
 
 
 // ============================================================
 // GET /:businessId/members/:userId/permissions — Get member's permissions
 // ============================================================
 
-router.get('/:businessId/members/:userId/permissions', verifyToken, async (req, res) => {
+const readPermissions = async (req, res) => {
   try {
     const { businessId, userId: targetUserId } = req.params;
     const actorId = req.user.id;
@@ -559,7 +601,9 @@ router.get('/:businessId/members/:userId/permissions', verifyToken, async (req, 
     if (accessUnavailableResponse(res, err)) return;
     res.status(500).json({ error: 'Failed to get permissions' });
   }
-});
+};
+router.get('/:businessId/members/:userId/permissions', verifyToken, readPermissions);
+router.get('/:businessId/seats/:seatId/permissions', verifyToken, holderOfSeat, readPermissions);
 
 
 // ============================================================
@@ -643,6 +687,73 @@ router.delete('/:businessId/members/:userId', verifyToken, async (req, res) => {
     logger.error('Remove business member error', { error: err.message });
     if (accessUnavailableResponse(res, err)) return;
     res.status(500).json({ error: 'Failed to remove member' });
+  }
+});
+
+
+// ============================================================
+// POST /:businessId/transfer-ownership — Hand the business to someone on its team
+// ============================================================
+
+const TRANSFER_REFUSALS = {
+  NOT_OWNER: [403, 'Only the owner can transfer ownership.'],
+  SELF: [400, 'You already own this business.'],
+  NOT_ON_TEAM: [404, 'Choose someone on the team.'],
+  ALREADY_OWNER: [409, 'They already own this business.'],
+  INVITE_PENDING: [409, "They haven't accepted their invite yet."],
+};
+/**
+ * { to_user_id } or { to_seat_id }. The new owner and the caller, who becomes an admin, change together in the database
+ * (transfer_business_ownership). The answer names the seat, never who is behind it.
+ */
+router.post('/:businessId/transfer-ownership', verifyToken, async (req, res) => {
+  const refuse = (code) => res.status(TRANSFER_REFUSALS[code][0]).json({ error: TRANSFER_REFUSALS[code][1], code });
+  try {
+    const { businessId } = req.params;
+    const actorId = req.user.id;
+    const { to_user_id: toUserId, to_seat_id: toSeatId } = req.body || {};
+
+    // First, so nobody else learns who is on the team.
+    const access = await checkBusinessPermission(businessId, actorId, 'team.manage', { throwOnError: true });
+    if (!access.hasAccess || !access.isOwner) {
+      logger.warn('auth.denied', { event: 'ownership_transfer_denied', actor_id: actorId, business_id: businessId, ip: req.ip });
+      return refuse('NOT_OWNER');
+    }
+    if (Boolean(toUserId) === Boolean(toSeatId) || !UUID.test(String(toUserId || toSeatId))) {
+      return res.status(400).json({ error: 'Choose who the new owner is.', code: 'VALIDATION' });
+    }
+
+    let newOwnerId = toUserId;
+    if (toSeatId) {
+      const { data: seat, error: seatError } = await supabaseAdmin.from('BusinessSeat').select('id, invite_status')
+        .eq('id', toSeatId).eq('business_user_id', businessId).eq('is_active', true).maybeSingle();
+      if (seatError) throw authorizationUnavailable();
+      if (!seat) return refuse('NOT_ON_TEAM');
+      if (seat.invite_status === 'pending') return refuse('INVITE_PENDING');
+      const { data: binding, error: bindingError } = await supabaseAdmin.from('SeatBinding').select('user_id').eq('seat_id', seat.id).maybeSingle();
+      if (bindingError) throw authorizationUnavailable();
+      if (!binding) return refuse('NOT_ON_TEAM');
+      newOwnerId = binding.user_id;
+    }
+
+    const { data: result, error } = await supabaseAdmin.rpc('transfer_business_ownership', {
+      p_business_user_id: businessId, p_from_user_id: actorId, p_to_user_id: newOwnerId,
+    });
+    if (error || !result) {
+      logger.error('Ownership transfer failed', { error: error?.message, businessId });
+      return teamUnavailable(res, "Couldn't transfer ownership. Nothing has changed; please try again.");
+    }
+    if (result.error) return refuse(result.error);
+
+    invalidateRoleCache(actorId);
+    invalidateRoleCache(newOwnerId);
+    logger.info('auth.action', { event: 'ownership_transferred', actor_id: actorId, target_id: newOwnerId, business_id: businessId });
+    res.json({ message: 'Ownership transferred', owner: { seat_id: result.seat_id, display_name: result.display_name }, your_role: 'admin' });
+    ownershipTransferred({ businessId, fromUserId: actorId, toUserId: newOwnerId });
+  } catch (err) {
+    logger.error('Transfer ownership error', { error: err.message });
+    if (accessUnavailableResponse(res, err)) return;
+    res.status(500).json({ error: 'Failed to transfer ownership' });
   }
 });
 

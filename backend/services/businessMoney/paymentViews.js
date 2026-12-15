@@ -91,7 +91,7 @@ function summary(p, names) {
     id: p.id,
     kind,
     kind_text: KIND_LABEL[kind] || 'Sale',
-    customer: { user_id: p.payer_id, name: names.get(p.payer_id) || 'A customer' },
+    customer: { user_id: p.payer_id, name: p.payer_id ? names.get(p.payer_id) || 'A customer' : require('../guestCheckout').guestShortName(p.metadata?.guest_name) },
     brought_by: p.fee_basis === 'pantopus' ? 'pantopus' : 'own',
     paid_cents: f.paid, paid_text: shared.money(f.paid),
     tip_cents: f.tip, refunded_cents: f.refunded, yours_cents: f.share, yours_text: shared.money(f.share),
