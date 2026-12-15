@@ -556,6 +556,15 @@ export interface BookingSlot {
   startLocal: string;
   /** Internal host eligibility (host-side reads only). */
   eligibleHosts?: string[];
+  /** Who is free then, as ids of the answer's `hosts` (public reads of a service shared out among people). */
+  host_ids?: string[];
+}
+
+/** Someone a customer can choose for a service. `id` is made for that service only; it is not a user id. */
+export interface PublicBookingHost {
+  id: string;
+  name: string;
+  avatar_url: string | null;
 }
 
 export type SlotConflictCode = "SLOT_TAKEN" | "SLOT_UNAVAILABLE" | "SLOT_FULL";
@@ -589,6 +598,8 @@ export interface OneOffLinkInput {
 /** publicEventTypeView returned by the public endpoints. */
 export interface PublicEventType {
   id: string;
+  /** Whether someone without an account can pay for it. Absent from older servers. */
+  guest_checkout?: { available: boolean };
   name: string;
   slug: string;
   description: string | null;
@@ -648,6 +659,8 @@ export interface PublicSlotsResponse {
   eventType: PublicEventType;
   timezone: string;
   status: SchedulingPageState;
+  /** Empty unless two or more people share the service. Absent from older servers. */
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
 }
 
@@ -655,6 +668,7 @@ export interface PublicSlotsResponse {
 export interface PublicOneOff {
   eventType: PublicEventType;
   single_use: boolean;
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
   status?: SchedulingPageState;
   error?: string;
@@ -680,6 +694,14 @@ export interface PublicBookingInput {
    * COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE | COUPON_COVERS_SALE.
    */
   offer_redemption_id?: string | null;
+  /** Paying without an account (the event type says `guest_checkout.available`), with a `client_request_id`. */
+  guest_email?: string;
+  /** One UUID per checkout; the same one again answers the same booking. */
+  client_request_id?: string;
+  /** Signed in: use one session of a package; nothing is charged. Never with a coupon. */
+  credit_id?: string | null;
+  /** Who does it: an id from `hosts`. Left out: anyone. 409 HOST_UNAVAILABLE has `alternatives`. */
+  requested_host_id?: string | null;
 }
 
 /**
@@ -718,6 +740,12 @@ export interface CreatePublicBookingResult {
   page?: { confirmation_message: string | null; timezone: string | null };
   manageToken: string;
   clientSecret: string | null;
+  /** Someone paying without an account: confirms the payment and reopens the receipt. Never put it in an address. */
+  guest_receipt_token?: string;
+  /** Who was chosen. */
+  host_name?: string | null;
+  /** The package session this used; nothing was charged. */
+  credit?: { id: string; remaining: number } | null;
 }
 
 /** Computed actions on GET /public/booking/:token. */

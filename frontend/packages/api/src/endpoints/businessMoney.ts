@@ -70,7 +70,8 @@ export interface PaidScreen {
   method_text: string;
   lines: MoneyLine[];
   show_staff_text: string;
-  receipt: { text: string; link: string | null } | null;
+  /** Absent for someone who paid without an account. */
+  receipt?: { text: string; link: string | null } | null;
   review?: {
     eligible: boolean;
     post?: Record<string, string> | null;
@@ -82,7 +83,8 @@ export interface PaidScreen {
   } | null;
   refunded_cents?: number;
   refunded_text?: string;
-  problem: { text: string; business_user_id: string; business_username: string | null; prefill: string };
+  /** `mailto` instead of a chat for someone who paid without an account. */
+  problem: { text: string; business_user_id: string; business_username: string | null; prefill: string; mailto?: string | null };
   reference: string;
 }
 
@@ -409,6 +411,8 @@ export interface PayLinkPreview {
   due_date: string | null;
   status: 'open' | 'paid' | 'void' | 'unavailable';
   sign_in_required?: boolean;
+  /** Signed out: whether they can pay without an account (guestCheckout.ts). */
+  guest_checkout?: { available: boolean };
   pay?: Quote;
   checkout?: { state: 'available' | 'held_by_someone_else' | 'own_business'; text?: string };
   paid_screen?: PaidScreen;
@@ -433,6 +437,8 @@ export interface CounterPage {
   max_cents: number;
   tips_on: boolean;
   sign_in_required: boolean;
+  /** Signed out: whether they can pay without an account (guestCheckout.ts). */
+  guest_checkout?: { available: boolean };
   checkout?: { state: 'own_business'; text: string };
 }
 
