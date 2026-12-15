@@ -459,6 +459,8 @@ app.use('/api/public/receipts', require('./routes/customerTransactions').publicR
 app.use('/api/public', require('./routes/postcardReport'));
 app.use('/api/public', require('./routes/schedulingPublic'));
 
+// What Pantopus charges a business, for the pricing pages (public, the same for everyone).
+app.use('/api/public/business-fees', require('./routes/publicFees'));
 // County pages' answers (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/county-guide', require('./routes/countyGuide'));
 // Around you's public news pages (public, the same for everyone; their own limiter), before the generic public router.
@@ -556,6 +558,7 @@ app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)
 const customerTransactions = require('./routes/customerTransactions');
+app.use('/api/me/coupons', require('./routes/savedCoupons')); // Saved coupons and their codes, with the mailbox on or off (PA-24)
 app.use('/api/me/transactions', customerTransactions.router); // Everything a customer has with businesses, and its receipts (PA-06)
 app.use('/api/invoices', customerTransactions.invoiceRouter); // An invoice's receipt, or the invoice itself, as a PDF (PA-06)
 app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)

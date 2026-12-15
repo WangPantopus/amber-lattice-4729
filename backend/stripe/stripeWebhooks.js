@@ -1098,10 +1098,14 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   const isGiftFund = payment.metadata?.type === 'support_train_gift_fund' || payment.metadata?.kind === 'package';
   // A package's capture also fixes its card-fee share and records the buyer as the business's customer (Wave A).
   const captureAtOnce = async () => {
-    await stripeService.capturePayment(payment.id);
-    if (payment.metadata?.kind === 'package') {
-      const packages = require('../services/scheduling/packageService');
-      await packages.onCaptured(await findPaymentByField('id', payment.id));
+    if (payment.metadata?.kind !== 'package') {
+      await stripeService.capturePayment(payment.id);
+      return;
+    }
+    // The buyer's confirm may be taking it at this moment. Still not captured: the event comes back.
+    const now = await require('../services/scheduling/packageService').captureHeld(payment.id);
+    if (now?.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
+      throw Object.assign(new Error('Capture still in progress'), { statusCode: 503 });
     }
   };
   if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {

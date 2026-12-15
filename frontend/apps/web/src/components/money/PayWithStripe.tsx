@@ -10,7 +10,9 @@ import { apiError } from './money';
 const OVER = new Set(['INVOICE_VOID', 'PAYMENT_REFUSED', 'COUPON_NO_LONGER_AVAILABLE']);
 
 interface FormProps<T> {
-  sheet: businessMoney.PaymentSheet;
+  /** What the form needs of the server's sheet: every family's has these. */
+  sheet: Pick<businessMoney.PaymentSheet, 'client_secret' | 'publishable_key'> & Partial<Omit<businessMoney.PaymentSheet, 'quote'>>
+    & { quote: Pick<businessMoney.Quote, 'total_text'> };
   /** Where the bank's 3-D Secure page returns to (it finishes with the same confirm step). */
   returnUrl: string;
   /** The server's confirm: paid once Stripe says so. */
@@ -21,9 +23,11 @@ interface FormProps<T> {
   onBusy?: (busy: boolean) => void;
   /** The payment can't happen any more; the form says so in the server's words. */
   onOver?: () => void;
+  /** More of the server's codes that mean so, for what is paid here. */
+  overCodes?: readonly string[];
 }
 
-function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy, onOver }: FormProps<T>) {
+function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy, onOver, overCodes }: FormProps<T>) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -61,7 +65,7 @@ function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy, onOver }
         onPaid(await confirm());
       } catch (error) {
         const problem = apiError(error);
-        if (problem.code && OVER.has(problem.code)) { setOver(problem.message); onOver?.(); }
+        if (problem.code && (OVER.has(problem.code) || overCodes?.includes(problem.code))) { setOver(problem.message); onOver?.(); }
         else setMessage(problem.message);
       } finally {
         setBusy(false);

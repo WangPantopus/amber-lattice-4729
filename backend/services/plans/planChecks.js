@@ -245,6 +245,7 @@ async function sendCheck(user, postId, body = {}) {
   const { data: request } = await supabaseAdmin.from('PlanRequest').select('id, user_id, status, deal_used_at')
     .eq('id', body.request_id).eq('post_id', postId).maybeSingle();
   if (!request || request.status !== 'accepted') fail(404, 'not_found', 'This guest is not in.');
+  if (!request.user_id) fail(409, 'guest_has_no_account', "This guest paid without an account, so a check can't be sent to them. Use your counter QR.");
   const amount = checkedAmount(body.amount_cents);
   const noDeal = body.no_deal_cents === undefined || body.no_deal_cents === null ? 0 : Number(body.no_deal_cents);
   if (!Number.isInteger(noDeal) || noDeal < 0 || noDeal > amount) fail(422, 'validation', 'The part the deal doesn\'t cover can be $0 up to the amount.', { field: 'no_deal_cents' });
@@ -418,6 +419,7 @@ async function finalize(checkId) {
   await svc.settleCardFeeShare(paid.payment_id).catch((err) => logger.warn('plans.check.card_fee_later', { paymentId: paid.payment_id, error: err.message }));
   await saveMethod(paid.payment_id);
   await fileReceipt(plan, paid);
+  void require('../receipts/receiptEmails').sendFor('invoice', paid.id);
   const { data: request } = await supabaseAdmin.from('PlanRequest').select('user_id, way_in, fee_basis').eq('id', paid.plan_request_id).maybeSingle();
   await require('../businessCustomers').recordBusinessContact({ businessUserId: plan.business_user_id, userId: paid.recipient_user_id,
     feature: 'plan', wayIn: request?.way_in || null, basis: request?.fee_basis || planPaid().basisOf(request?.way_in), at: stamp }).catch(() => null);
@@ -617,14 +619,14 @@ async function onPaymentAuthorized(payment) {
 /** GET /api/plans/:id/checks (staff): board 14's list, its three totals and its note. */
 async function staffList(user, postId) {
   const { plan } = await loadFor(user, postId, { staff: true });
-  const { data: requests } = await supabaseAdmin.from('PlanRequest').select('id, user_id, status, way_in, fee_basis')
+  const { data: requests } = await supabaseAdmin.from('PlanRequest').select('id, user_id, status, way_in, fee_basis, guest_name')
     .eq('post_id', postId).eq('status', 'accepted');
   const { data: checks } = await supabaseAdmin.from('BusinessInvoice').select(CHECK_COLUMNS).eq('plan_post_id', postId).order('created_at');
   const paymentIds = (checks || []).map((c) => c.payment_id).filter(Boolean);
   const { data: payments } = paymentIds.length
     ? await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, tip_cents').in('id', paymentIds) : { data: [] };
   const byPayment = new Map((payments || []).map((p) => [p.id, p]));
-  const userIds = [...new Set((requests || []).map((r) => r.user_id))];
+  const userIds = [...new Set((requests || []).map((r) => r.user_id).filter(Boolean))];
   const { data: users } = userIds.length ? await supabaseAdmin.from('User').select('id, first_name, last_name, name').in('id', userIds) : { data: [] };
   const names = new Map((users || []).map((u) => {
     const first = (u.first_name || u.name || '').trim().split(/\s+/)[0] || 'Guest';
@@ -646,7 +648,7 @@ async function staffList(user, postId) {
     const state = !last ? 'none' : last.status === 'paid' ? (lastPayment?.payment_status === 'refunded_full' ? 'refunded' : 'paid') : 'sent';
     const basis = r.fee_basis || planPaid().basisOf(r.way_in);
     return {
-      request_id: r.id, name: names.get(r.user_id) || 'Guest', brought_by: basis === 'own' ? 'own' : 'pantopus',
+      request_id: r.id, name: names.get(r.user_id) || (r.guest_name ? require('../guestCheckout').guestShortName(r.guest_name) : 'Guest'), brought_by: basis === 'own' ? 'own' : 'pantopus',
       brought_by_text: basis === 'own' ? 'Yours' : 'Pantopus',
       state,
       check: last ? {

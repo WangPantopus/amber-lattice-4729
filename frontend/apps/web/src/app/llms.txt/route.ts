@@ -33,6 +33,8 @@ const SITE_PAGES: [string, string, string][] = [
   ['/property-records', 'Property records', "Each county's own property offices, the federal hazard ratings for the area and a lookup for any U.S. home, with every source named."],
   ['/news', 'Local news', 'Short, factual local news briefs built from local outlets and official sources, each linking to every original story, with state and city hubs.'],
   ['/businesses', 'Local businesses', 'Claim and verify your business, check official licenses and registrations in the Business File, and publish a free public page at /b/<username>.'],
+  ['/businesses/explore', 'Find a business', 'Local businesses with a published page on Pantopus, by place and kind, with hours, services, prices and reviews. Never a home-based business’s street.'],
+  ['/list-your-business', 'List your business', 'Make a free page for a business in about a minute.'],
   ['/cards', 'Christmas cards', 'Pick a card and send it to someone. It arrives with their morning mail, and they open it like real mail.'],
   ['/download', 'Get the app', 'Pantopus is free on the App Store for iPhone and on Google Play for Android, and works in a browser.'],
   ['/pricing', 'Pricing', 'What is free (the app, an account, looking up an address) and what costs money.'],

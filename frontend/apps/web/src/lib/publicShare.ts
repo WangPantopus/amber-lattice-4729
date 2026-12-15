@@ -1,4 +1,4 @@
-import type { plans } from '@pantopus/api';
+import type { plans, publicBooking } from '@pantopus/api';
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { CardJourneyGoal } from '@pantopus/api';
@@ -231,13 +231,24 @@ export const fetchPublicBooking = cache(
   }
 );
 
-/** One service with the questions its business asks: the page's list doesn't carry them. No times, so it costs little. */
+/** A session package on sale at a booking page, at today's price. */
+export const fetchPublicPackage = cache(
+  async (slug: string, packageId: string): Promise<PublicFetchResult<publicBooking.PublicPackage>> => {
+    const result = await fetchPublicJson<{ package: publicBooking.PublicPackage }>(
+      `/api/public/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}`
+    );
+    return { data: result.data?.package ?? null, status: result.status };
+  }
+);
+
+/** One service with the questions its business asks and who can do it: the page's list carries neither. No times, so it costs little. */
 export const fetchPublicEventType = cache(
   async (slug: string, eventType: string): Promise<PublicFetchResult<any>> => {
     const result = await fetchPublicJson<any>(
       `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`
     );
-    return { data: result.data?.eventType ?? null, status: result.status };
+    const service = result.data?.eventType;
+    return { data: service ? { ...service, hosts: result.data.hosts ?? [] } : null, status: result.status };
   }
 );
 
@@ -314,6 +325,8 @@ export type PublicPlan = {
   place?: { name: string; address: string | null } | null;
   /** A business's plan: null is Free. */
   price?: PublicPlanPrice | null;
+  /** A business's priced plan that lets people in right away: whether it can be paid for without an account. */
+  guest_checkout?: { available: boolean };
   /** A repeating plan: how often ("Every Tue and Thu") and its last date (YYYY-MM-DD). */
   repeat?: { text: string; short: string; last_on: string } | null;
   /** A private plan. Without a live invitation in the link this is the only key, and there is no card to show. */

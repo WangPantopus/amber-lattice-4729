@@ -242,6 +242,25 @@ router.delete('/plans/:id/chip-in/paid', async (req, res) => {
   }
 });
 
+// ── A paid spot without an account (services/plans/planGuestSpots.js) ──────
+// POST /api/public/plans/:id/spots/quote { party_size, kids_count? }: the price. .../pay { guest_email, guest_name,
+// client_request_id, party_size, kids_count? }: the payment sheet and a receipt token. .../confirm and .../leave
+// { guest_receipt_token }: { spot }.
+const spotRoute = (what, ...limits) => router.post(`/plans/:id/spots/${what}`, ...limits, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await require('../services/plans/planGuestSpots')[what](req.params.id, req.body || {}, { io: req.app.get('io') }));
+  } catch (err) {
+    // What guestCheckout itself refuses (an email, a limit), in the plans' shape.
+    if (err?.statusCode && err.code) return res.status(err.statusCode).json({ error: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) });
+    return planError(res, err, `spots_${what}`);
+  }
+});
+spotRoute('quote');
+spotRoute('pay', guestCheckout.guestStartLimiter);
+spotRoute('confirm');
+spotRoute('leave');
+
 // ── POST /api/public/plans/invites/unsubscribe ──────────────
 // "Don't send me invitations" from a Plans invitation email: { token } from the
 // web page, or the mail app's one-click POST to …/unsubscribe/:token (RFC 8058).

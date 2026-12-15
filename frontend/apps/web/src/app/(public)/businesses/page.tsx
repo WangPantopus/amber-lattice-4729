@@ -2,12 +2,15 @@
 // /businesses: public landing page for local businesses on Pantopus (claiming your business, official licence/bond/
 // insurance verification, your Business File, free public pages at pantopus.com/b/<name>, invoicing, Plans and Mail).
 // Describes ONLY live features (business_claim and business_file turned on globally Dec 4, 2026; business pages,
-// invoices, Plans and Mail live). Does not promise switched-off directory search.
+// invoices, Plans and Mail live). The directory (/businesses/explore) is linked only
+// while its launch key is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { Suspense } from 'react';
 import Link from 'next/link';
 import BusinessLookupHero from '@/components/business/BusinessLookupHero';
+import { isLaunchCutPath } from '@/lib/featureFlags';
+import { feeAnswer, fetchBusinessFees, type BusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import { AppButtons, Breadcrumb, Close, Deeper, FeatureGroups, Kicker, MorePillars, Privacy, Questions, Section, Steps } from '../_components/parts';
 import styles from '../_components/public.module.css';
@@ -74,11 +77,11 @@ const GROUPS = [
   },
 ];
 
-const STEPS = [
+const steps = (fees: BusinessFees | null) => [
   { title: 'Search your business above — no account needed', text: 'Type your business name or state license number right on this page to see what official records are already on file.' },
   { title: 'Claim and verify in minutes', text: 'Prove ownership by phone, domain email, DNS or postcard. Official license, bond, health inspection and registration records link straight to your page.' },
   { title: 'Review your Business File', text: 'Check every public fact Pantopus holds for your business, fix anything outdated, and choose whether to show or hide optional contact lines.' },
-  { title: 'Publish & get paid by card', text: 'Share pantopus.com/b/your-name or your printable Counter QR — customers see verified records, pay by card with zero added fee, and leave verified paying-customer reviews. The first 50 founding businesses pay a 0% Pantopus fee on their own customers for a year.' },
+  { title: 'Publish & get paid by card', text: `Share pantopus.com/b/your-name or your printable Counter QR — customers see verified records, pay by card with zero added fee, and leave verified paying-customer reviews.${fees ? ` ${fees.summary.founding}` : ''}` },
 ];
 
 const PRIVACY_ITEMS = [
@@ -88,10 +91,10 @@ const PRIVACY_ITEMS = [
   { title: 'Pulse stays for people.', text: 'Businesses do not interrupt local Pulse feeds with ads — trust comes from verified pages, real reviews, Plans and Mail.' },
 ];
 
-const QUESTIONS = [
+const questions = (fees: BusinessFees | null) => [
   {
     q: 'Is a Pantopus business page free?',
-    a: 'Yes. Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. When your own customers pay an invoice, payment link or counter QR, Pantopus takes up to 2% + card processing (2.9% + 30¢). The first 50 founding businesses pay 0% + card processing for their first year. When Pantopus brings a new customer, the fee is 10% for founding businesses or 15% standard (card processing included). Tips carry 0% Pantopus fee.',
+    a: `Yes. Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. ${feeAnswer(fees)}`,
   },
   {
     q: 'How do I verify my business on Pantopus?',
@@ -112,13 +115,18 @@ const QUESTIONS = [
 ];
 
 const DEEPER = [
+  ...(isLaunchCutPath('/businesses/explore') ? [] : [{ href: '/businesses/explore', label: 'Find a business', text: 'Businesses with a page on Pantopus, by place and kind, with hours and reviews.' }]),
   { href: '/pricing', label: 'Pricing', text: 'What is free on Pantopus and what costs money.' },
   { href: '/mail', label: 'Mail', text: 'Bills, notices and offers delivered to verified homes at 7 a.m.' },
   { href: '/plans', label: 'Plans', text: 'Host local events, classes and group plans.' },
   { href: '/about/data-sources', label: 'Data sources', text: 'The public registries and official files Pantopus reads.' },
 ];
 
-export default function BusinessesPage() {
+// The fees are read again within the hour, sooner when a build could not reach the server.
+export const revalidate = 600;
+
+export default async function BusinessesPage() {
+  const fees = await fetchBusinessFees();
   return (
     <>
       <script
@@ -153,8 +161,7 @@ export default function BusinessesPage() {
             </h1>
             <p className={styles.lede}>
               Check your official license, bond and inspection records from 50 public registries, claim your free page
-              in 60 seconds, and get paid by card — zero ads, nobody pays to rank. The first 50 founding businesses pay a 0%
-              Pantopus fee on their own customers for a year.
+              in 60 seconds, and get paid by card — zero ads, nobody pays to rank.{fees ? ` ${fees.summary.founding}` : ''}
             </p>
             <Suspense fallback={null}>
               <BusinessLookupHero />
@@ -176,6 +183,24 @@ export default function BusinessesPage() {
               >
                 Not listed? Add your business free
               </Link>
+              {isLaunchCutPath('/businesses/explore') ? null : (
+                <Link
+                  href="/businesses/explore"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '10px 18px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(255,255,255,0.22)',
+                    color: 'inherit',
+                    fontWeight: 600,
+                    fontSize: '14px',
+                    textDecoration: 'none',
+                  }}
+                >
+                  Looking for a business?
+                </Link>
+              )}
               <Link
                 href="/pricing#businesses"
                 style={{
@@ -208,7 +233,7 @@ export default function BusinessesPage() {
       </Section>
 
       <Section id="how-it-works" kicker="How it works" title={<>Claim your page <em>in minutes.</em></>}>
-        <Steps items={STEPS} />
+        <Steps items={steps(fees)} />
       </Section>
 
       <Privacy
@@ -222,7 +247,7 @@ export default function BusinessesPage() {
       </Section>
 
       <Section id="questions" kicker="Questions people ask" title={<>Questions about <em>Pantopus for businesses</em></>}>
-        <Questions items={QUESTIONS} />
+        <Questions items={questions(fees)} />
       </Section>
 
       <Section id="more" kicker="More of Pantopus" title={<>One app for the place where your life <em>actually happens.</em></>}>

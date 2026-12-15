@@ -26,6 +26,7 @@ import retrofit2.http.Query
  * `backend/routes/businessSeats.js` (pending seat invites). Both are
  * mounted at `/api/businesses`.
  */
+@Suppress("TooManyFunctions")
 interface BusinessTeamApi {
     /** `GET /api/businesses/:id/me` — route `backend/routes/businessIam.js:42`. */
     @GET("api/businesses/{businessId}/me")
