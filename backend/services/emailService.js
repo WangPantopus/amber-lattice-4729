@@ -1807,6 +1807,25 @@ async function sendClaimNoticeEmail({ toEmail, heading, paragraphs, quote = null
   return sendEmail({ to: toEmail, subject: heading, html, text });
 }
 
+/**
+ * An invite to a business's team, to the address it was made for (it works for no other). Says who invites, as what and
+ * until when; never whether the address has an account.
+ * @param {Object} opts - { toEmail, businessName, role: "an admin", path, expiresAt }
+ */
+async function sendBusinessSeatInviteEmail({ toEmail, businessName, role, path, expiresAt }) {
+  const until = new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/Los_Angeles' });
+  return sendClaimNoticeEmail({
+    toEmail,
+    heading: `${businessName} invited you to its team on Pantopus`,
+    paragraphs: [
+      `You're invited to join as ${role}. Open the invite and sign in with this email address, or make a free account with it.`,
+      `The invite works until ${until}. Not expecting it? You can ignore this email.`,
+    ],
+    buttonLabel: 'Open the invite',
+    path,
+  });
+}
+
 // ============================================================
 //  HELPERS
 // ============================================================
@@ -1971,6 +1990,7 @@ Don’t email me requests from ${name}: ${stopLink}
 }
 
 module.exports = {
+  sendBusinessSeatInviteEmail,
   checkDeliveryAvailability,
   sendPayLinkEmail,
   sendMoneyRequestEmail,
