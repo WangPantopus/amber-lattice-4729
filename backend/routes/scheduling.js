@@ -1720,7 +1720,7 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
     }
     return null;
   }));
-  res.json({ credits: shown.filter(Boolean) });
+  res.json({ credits: await packages.describeCredits(shown.filter(Boolean)) });
 }));
 
 // ============================================================

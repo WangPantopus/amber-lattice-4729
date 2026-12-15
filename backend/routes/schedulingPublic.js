@@ -83,6 +83,9 @@ function publicPageView(page) {
     timezone: page.timezone,
     branding: page.branding,
     owner_type: page.owner_type,
+    // A business's id is public (its own page has it): a package good for any of its services is matched by it. Never a
+    // person's or a home's.
+    ...(page.owner_type === 'business' ? { owner_id: page.owner_id } : {}),
   };
 }
 

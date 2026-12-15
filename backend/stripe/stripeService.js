@@ -1215,7 +1215,7 @@ class StripeService {
         description: description || `Pantopus Gig Payment - ${gigId || 'unknown'}`,
       };
 
-      if (guest) piParams.receipt_email = guest.email;
+      // Never `receipt_email`: Stripe would send its own receipt beside ours (services/receipts/receiptEmails.js).
       if (paymentMethodId) {
         piParams.payment_method = paymentMethodId;
       }
