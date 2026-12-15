@@ -191,6 +191,7 @@ extension CounterPayViewModel {
     private func settle(_ waiting: CounterPayAttempt, invoiceId: String) async -> Bool {
         switch await ask(invoiceId: invoiceId) {
         case let .paid(screen):
+            NotificationCenter.default.post(name: .mailboxMailChanged, object: nil)
             phase = .paid(Paid(
                 message: "You paid \(target.businessName) \(Self.dollars(waiting.terms.totalCents)).",
                 confirmed: true,
@@ -198,9 +199,10 @@ extension CounterPayViewModel {
                 isEarlier: !isPaying
             ))
             return false
-        case .notTaken:
-            // Nothing was charged. The same terms go on under the same request id.
+        case let .notTaken(refusal):
+            // Nothing was charged. The same terms go on under the same request id, unless that payment was voided.
             attempt = waiting
+            forgetIfVoid(refusal)
             return true
         case .unknown:
             phase = .unsettled(message: "Your last payment here, \(Self.dollars(waiting.terms.totalCents)), is still being "
@@ -390,6 +392,7 @@ extension CounterPayViewModel {
         case let .notTaken(refusal?):
             // Refused at this moment (the coupon was used elsewhere): nothing was taken, and the server says why.
             attempts.clear(businessId: target.businessId)
+            forgetIfVoid(refusal)
             await refused(refusal, cents: cents)
         case .notTaken(nil), .unknown:
             // The server finishes it from Stripe's word, so nothing is called paid yet; this counter asks again.
@@ -428,7 +431,15 @@ extension CounterPayViewModel {
             phase = .paid(Paid(message: "This payment already went through.", confirmed: true, screen: screen, isEarlier: true))
             return
         }
+        forgetIfVoid(error)
         await refused(error, cents: cents, fallback: "Couldn't start this payment. Try again.")
+    }
+
+    /// A voided payment can't go on: the next one, even for the same amount, has its own request id.
+    private func forgetIfVoid(_ refusal: (any Error)?) {
+        guard let refusal, MoneyErrorBody.from(refusal)?.code == "INVOICE_VOID" else { return }
+        attempt = nil
+        attempts.clear(businessId: target.businessId)
     }
 
     /// Nothing was taken. A total that changed is priced again; so is one whose coupon had gone, without it.
