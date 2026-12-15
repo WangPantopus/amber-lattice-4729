@@ -87,11 +87,13 @@ class BusinessAllReviewsViewModel
                             // The viewer's own has nothing to report: the server would refuse it.
                             val read =
                                 result.data.reviews.map { row ->
-                                    BusinessProfileMapper.buildReview(row).let { if (row.reviewerId == me) it.copy(reportId = null) else it }
+                                    val card = BusinessProfileMapper.buildReview(row)
+                                    if (row.reviewerId == me) card.copy(reportId = null) else card
                                 }
                             // A review posted meanwhile moves the pages by one: none is listed twice.
                             _ui.update {
-                                it.copy(reviews = (it.reviews + read).distinctBy(BusinessReviewCard::id), loading = false, hasMore = result.data.hasMore)
+                                val all = (it.reviews + read).distinctBy(BusinessReviewCard::id)
+                                it.copy(reviews = all, loading = false, hasMore = result.data.hasMore)
                             }
                         }
                         is NetworkResult.Failure -> _ui.update { it.copy(loading = false, failed = true) }

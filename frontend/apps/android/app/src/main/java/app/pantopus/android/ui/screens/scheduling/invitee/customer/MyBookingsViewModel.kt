@@ -222,7 +222,10 @@ class MyBookingsViewModel
             if (wanted.isNotEmpty()) {
                 val (upcoming, past) = bookings.partition { it.isUpcoming(now) }
                 val found =
-                    listOf("Upcoming" to upcoming.sortedBy { parseInstant(it.startAt) }.map { it.toRow(zone) }, "Past" to past.map { it.toRow(zone, true) })
+                    listOf(
+                        "Upcoming" to upcoming.sortedBy { parseInstant(it.startAt) }.map { it.toRow(zone) },
+                        "Past" to past.map { it.toRow(zone, true) },
+                    )
                         .map { (name, rows) -> MyBookingGroup(name, rows.filter { it.matches(wanted) }) }
                         .filter { it.rows.isNotEmpty() }
                 _state.value = MyBookingsUiState.Loaded(_tab.value, found, searching = true)
@@ -240,7 +243,7 @@ class MyBookingsViewModel
 
         /** Every word of the search is in the row: the service, the business or the day. */
         private fun MyBookingRow.matches(text: String): Boolean =
-            text.split(' ').filter { it.isNotBlank() }.all { title.contains(it, ignoreCase = true) || subtitle.contains(it, ignoreCase = true) }
+            text.split(' ').filter { it.isNotBlank() }.all { word -> listOf(title, subtitle).any { it.contains(word, ignoreCase = true) } }
 
         private fun upcomingGroups(
             bookings: List<BookingDto>,

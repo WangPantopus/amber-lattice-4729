@@ -302,7 +302,9 @@ private fun SearchBar(
                             .background(PantopusColors.appSurfaceSunken)
                             .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
                 ) {
-                    if (query.isEmpty()) Text("Service, business or day", style = PantopusTextStyle.body, color = PantopusColors.appTextMuted)
+                    if (query.isEmpty()) {
+                        Text("Service, business or day", style = PantopusTextStyle.body, color = PantopusColors.appTextMuted)
+                    }
                     field()
                 }
             },
