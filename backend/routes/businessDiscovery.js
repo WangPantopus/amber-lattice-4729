@@ -775,18 +775,14 @@ router.get('/search', verifyToken, async (req, res) => {
         break;
     }
 
-    // 6. Reserved new-business slot: insert one new business per page if available
+    // 6. Reserved new-business slot: the best new business is fourth at the latest. Every other one, new or not, keeps
+    // its place.
     if (sort === 'relevance' && !newOnly) {
-      const newBizPool = results.filter(r => r._isNew);
-      const nonNew = results.filter(r => !r._isNew);
-
-      if (newBizPool.length > 0 && nonNew.length > 0) {
-        // Pick the best new business not already in the first page
-        const insertIdx = Math.min(3, nonNew.length); // Position 4 (0-indexed 3)
-        const bestNew = newBizPool[0];
-        // Remove it from its current position and insert at reserved slot
-        results = nonNew.filter(r => r.business_user_id !== bestNew.business_user_id);
-        results.splice(insertIdx, 0, bestNew);
+      const at = results.findIndex((r) => r._isNew);
+      const RESERVED = 3;
+      if (at > RESERVED) {
+        const [bestNew] = results.splice(at, 1);
+        results.splice(RESERVED, 0, bestNew);
       }
     }
 

@@ -25,6 +25,7 @@ const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
 const { canAskQuote, withAskQuote } = require('../services/quotes/askForQuote');
 const { attachBooking } = require('../services/scheduling/serviceBooking');
+const { publicHours } = require('../services/scheduling/businessHours');
 const { businessCardExtras } = require('../services/businessMap/live');
 
 const SITEMAP_LIMIT = 5000;
@@ -183,18 +184,10 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       .eq('is_active', true)
       .order('sort_order');
     // A home-based business that keeps its address private shows only its fuzzed point and no street.
-    const locations = (locationRows || []).map(toPublicBusinessLocation);
+    const places = (locationRows || []).map(toPublicBusinessLocation);
 
-    const locationIds = (locations || []).map((l) => l.id);
-    let allHours = [];
-    if (locationIds.length > 0) {
-      const { data: hours } = await supabaseAdmin
-        .from('BusinessHours')
-        .select('*')
-        .in('location_id', locationIds)
-        .order('day_of_week');
-      allHours = hours || [];
-    }
+    // Their weekly hours, the holidays of the next 30 days, and whether each is open now.
+    const { locations, hours: allHours, special_hours: specialHours } = await publicHours(places);
 
     const { data: featuredItems } = await supabaseAdmin
       .from('BusinessCatalogItem')
@@ -290,6 +283,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
+      special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
       can_ask_quote: canAsk,
       review_summary: reviewSummary,
@@ -326,7 +320,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
  *   - business: User row (public fields)
  *   - profile: BusinessProfile row
  *   - locations: Active BusinessLocations
- *   - hours: BusinessHours for all locations
+ *   - hours: BusinessHours for all locations; special_hours: their holidays of the next 30 days
  *   - catalog: Top featured catalog items
  *   - review_summary: Rating distribution + totals
  *   - trust: { is_new_business }
@@ -370,19 +364,10 @@ router.get('/:username', optionalAuth, async (req, res) => {
       .eq('is_active', true)
       .order('sort_order');
     // A home-based business that keeps its address private shows only its fuzzed point and no street.
-    const locations = (locationRows || []).map(toPublicBusinessLocation);
+    const places = (locationRows || []).map(toPublicBusinessLocation);
 
-    // 4. Get hours for all locations
-    const locationIds = (locations || []).map(l => l.id);
-    let allHours = [];
-    if (locationIds.length > 0) {
-      const { data: hours } = await supabaseAdmin
-        .from('BusinessHours')
-        .select('*')
-        .in('location_id', locationIds)
-        .order('day_of_week');
-      allHours = hours || [];
-    }
+    // Their weekly hours, the holidays of the next 30 days, and whether each is open now.
+    const { locations, hours: allHours, special_hours: specialHours } = await publicHours(places);
 
     // 5. Get featured catalog items
     const { data: featuredItems } = await supabaseAdmin
@@ -482,6 +467,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
+      special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
       can_ask_quote: canAsk,
       booking,

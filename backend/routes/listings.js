@@ -15,6 +15,7 @@ const { createNotification, notifyAddressRevealed } = require('../services/notif
 const blockService = require('../services/blockService');
 const savedSearchService = require('../services/marketplace/savedSearchService');
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
+const listingOfferService = require('../services/marketplace/listingOfferService');
 const { LISTING_LIST } = require('../utils/columns');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { haversineMiles } = require('../utils/geo');
@@ -1748,6 +1749,9 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       }
     }
 
+    // Sold to a buyer whose card is held for it: the hold is captured first, and their offer completes with it.
+    if (status === 'sold' && existing.status !== 'sold') await listingOfferService.sellToPayingBuyer(id);
+
     const updates = { status, updated_at: new Date().toISOString() };
     if (status === 'sold') updates.sold_at = new Date().toISOString();
     if (status === 'archived') updates.archived_at = new Date().toISOString();
@@ -1767,10 +1771,13 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) {
       await releaseListingSlot(existing, 'status_change');
     }
+    // Back on sale, or put away: a buyer's card hold for it is let go.
+    if (status !== existing.status && !['sold', 'pending_pickup'].includes(status)) await listingOfferService.releaseCheckouts(id);
 
     res.json({ message: `Listing marked as ${status}`, listing });
   } catch (err) {
     logger.error('Listing status update error', { error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     res.status(500).json({ error: 'Failed to update listing status' });
   }
 });
@@ -1794,6 +1801,8 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only delete your own listings' });
 
+    // Deleting it deletes its offers: a buyer's card hold for it is let go first.
+    await listingOfferService.releaseCheckouts(id);
     const { error } = await supabaseAdmin.from('Listing').delete().eq('id', id);
     if (error) {
       logger.error('Error deleting listing', { error: error.message, listingId: id });
