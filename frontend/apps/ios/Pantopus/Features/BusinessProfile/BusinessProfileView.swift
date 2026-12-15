@@ -356,7 +356,7 @@ struct BusinessProfileLoadedView: View {
     var onBookPage: @MainActor (String) -> Void = { _ in }
     /// Writing, seeing and reporting reviews (business Wave C). The owner preview offers none of it.
     var reviews = BusinessReviewActions()
-    /// Follow and Website, under the categories.
+    /// Follow and Website, above the categories.
     var links = BusinessProfileLinks()
     /// The followers the server counted just now, in place of the page's own number.
     var followers: Int?
@@ -469,13 +469,14 @@ private struct BusinessProfileSections: View {
                     .padding(.bottom, Spacing.s1)
             }
 
-            BizCategoryRow(categories: content.categories)
-                .padding(.top, content.isNewlyClaimed ? Spacing.s2 : Spacing.s0)
-
             if !links.isEmpty {
                 ProfileLinksRow(links: links)
-                    .padding(.top, content.categories.isEmpty ? Spacing.s0 : Spacing.s3)
+                    .padding(.top, content.isNewlyClaimed ? Spacing.s2 : Spacing.s0)
+                    .padding(.bottom, content.categories.isEmpty ? Spacing.s0 : Spacing.s3)
             }
+
+            BizCategoryRow(categories: content.categories)
+                .padding(.top, content.isNewlyClaimed && links.isEmpty ? Spacing.s2 : Spacing.s0)
 
             // Plans with businesses (board B6): its upcoming plans, only when the server sends any.
             BusinessUpcomingPlansSection(businessId: content.businessId)

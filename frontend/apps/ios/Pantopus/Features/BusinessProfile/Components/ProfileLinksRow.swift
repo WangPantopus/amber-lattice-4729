@@ -2,7 +2,7 @@
 //  ProfileLinksRow.swift
 //  Pantopus
 //
-//  The quiet buttons under a business's categories: Follow, and its website where it has one. They are pills like
+//  The quiet buttons above a business's categories, as on Android: Follow, and its website where it has one. They are pills like
 //  "Ask for a quote" on a service, so the dock keeps the page's one filled button.
 //
 
