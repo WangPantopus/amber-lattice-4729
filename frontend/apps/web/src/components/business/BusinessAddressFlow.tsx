@@ -10,7 +10,6 @@ import type {
 } from '@pantopus/types';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { useMyHomeCenter } from '@/lib/myHomes';
-
 import { INTENT_OPTIONS } from './shared/locationIntents';
 
 const MapPreview = dynamic(() => import('./MapPreview'), { ssr: false });
