@@ -20,6 +20,7 @@ data class BusinessHolidayRow(
 /** Holiday hours (`BusinessSpecialHours`) for the profile: the rows it lists, and what they do to "Open now". */
 internal object BusinessHolidayHours {
     private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+    private val DATE = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
     /** Today and the five days after it: each falls on its own weekday, and none is yesterday's, whose night may still be open. */
     private const val DAYS_AHEAD = 5L
@@ -35,28 +36,52 @@ internal object BusinessHolidayHours {
             .mapNotNull { row -> dateOf(row)?.takeIf { !it.isBefore(today) }?.let { it to row } }
             .sortedBy { it.first }
 
+    /** Days in a row that read the same are one row: "Dec 24 to Jan 1 · Winter break". */
     fun rows(
         upcoming: List<Pair<LocalDate, BusinessSpecialHoursDto>>,
         today: LocalDate,
         formatTime: (String) -> String,
-    ): List<BusinessHolidayRow> =
-        upcoming.map { (date, row) ->
-            val open = row.openTime
-            val close = row.closeTime
+    ): List<BusinessHolidayRow> {
+        val runs = mutableListOf<MutableList<Pair<LocalDate, BusinessSpecialHoursDto>>>()
+        for (day in upcoming) {
+            val last = runs.lastOrNull()?.last()
+            val follows = last != null && day.first == last.first.plusDays(1) && readsAs(day.second, last.second)
+            if (follows) runs.last() += day else runs += mutableListOf(day)
+        }
+        return runs.map { run ->
+            val (first, row) = run.first()
+            val last = run.last().first
+            val days = if (run.size == 1) DAY.format(first) else "${DATE.format(first)} to ${DATE.format(last)}"
             BusinessHolidayRow(
                 id = row.id ?: row.date,
-                dayLabel = listOfNotNull(DAY.format(date), row.label?.takeIf { it.isNotBlank() }).joinToString(" · "),
-                timeLabel =
-                    when {
-                        row.isClosed == true -> "Closed"
-                        open != null && close != null -> "${formatTime(open)} – ${formatTime(close)}"
-                        // Only the day's name: the week's hours stand.
-                        else -> "Usual hours"
-                    },
+                dayLabel = listOfNotNull(days, row.label?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                timeLabel = timeOf(row, formatTime),
                 isClosed = row.isClosed == true,
-                isToday = date == today,
+                isToday = !today.isBefore(first) && !today.isAfter(last),
             )
         }
+    }
+
+    private fun readsAs(
+        one: BusinessSpecialHoursDto,
+        other: BusinessSpecialHoursDto,
+    ): Boolean =
+        one.label.orEmpty() == other.label.orEmpty() && (one.isClosed == true) == (other.isClosed == true) &&
+            one.openTime == other.openTime && one.closeTime == other.closeTime
+
+    private fun timeOf(
+        row: BusinessSpecialHoursDto,
+        formatTime: (String) -> String,
+    ): String {
+        val open = row.openTime
+        val close = row.closeTime
+        return when {
+            row.isClosed == true -> "Closed"
+            open != null && close != null -> "${formatTime(open)} – ${formatTime(close)}"
+            // Only the day's name: the week's hours stand.
+            else -> "Usual hours"
+        }
+    }
 
     /** The week's rows with the coming days' own hours in place of their weekday's, so a closed holiday never reads "Open now". */
     fun inWeek(

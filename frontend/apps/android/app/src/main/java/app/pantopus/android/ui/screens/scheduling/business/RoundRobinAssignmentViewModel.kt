@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.business
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.AssigneeInput
@@ -14,6 +15,7 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.businessOwner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +52,7 @@ class RoundRobinAssignmentViewModel
         private val businessTeam: BusinessTeamRepository,
         private val auth: AuthRepository,
         private val errors: SchedulingErrorDecoder,
+        private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         enum class Rule { Balanced, Priority, Strict }
 
@@ -219,8 +222,10 @@ class RoundRobinAssignmentViewModel
 
         // ─── Helpers ────────────────────────────────────────────────────────────
 
+        /** The business this was opened for; a person signed in as the business itself has no other. */
         private fun businessOwner(): SchedulingOwner.Business? =
-            (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
+            savedStateHandle.businessOwner()
+                ?: (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
 
         // Sentinel decode (see class doc; mirrors iOS `inferRule`). Negative
         // priority = Balanced marker; positive = Priority rank. Non-default

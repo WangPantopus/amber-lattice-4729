@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessOwnerReviewsRespo
 import app.pantopus.android.data.api.models.businesses.BusinessPublicEventRequest
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessReviewRespondRequest
+import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
@@ -24,6 +25,7 @@ import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRespo
 import app.pantopus.android.data.api.models.businesses.UpdateBusinessLocationRequest
 import app.pantopus.android.data.api.models.businesses.UpdateBusinessRequest
 import app.pantopus.android.data.api.models.businesses.UsernameAvailabilityDto
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -300,6 +302,45 @@ interface BusinessLocationsApi {
         @Path("locationId") locationId: String,
         @Body body: UpdateBusinessLocationRequest,
     ): BusinessLocationUpdateResponse
+
+    /** `DELETE /api/businesses/:businessId/locations/:locationId`: removed; the next one becomes the main one. */
+    @DELETE("api/businesses/{businessId}/locations/{locationId}")
+    suspend fun deleteLocation(
+        @Path("businessId") businessId: String,
+        @Path("locationId") locationId: String,
+    ): BusinessMutationMessageResponse
+
+    /** `GET …/locations/:locationId/special-hours`: its holiday hours, past ones too. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/locations/{locationId}/special-hours")
+    suspend fun specialHours(
+        @Path("businessId") businessId: String,
+        @Path("locationId") locationId: String,
+    ): BusinessSpecialHoursResponse
+
+    /** `POST …/special-hours`: one day, or with `end_date` each day up to it. The body's nulls are sent, so it is JSON made here. */
+    @POST("api/businesses/{businessId}/locations/{locationId}/special-hours")
+    suspend fun addSpecialHours(
+        @Path("businessId") businessId: String,
+        @Path("locationId") locationId: String,
+        @Body body: RequestBody,
+    )
+
+    /** `PATCH …/special-hours/:shId`: what isn't sent stays, and a null time clears it. */
+    @PATCH("api/businesses/{businessId}/locations/{locationId}/special-hours/{id}")
+    suspend fun updateSpecialHours(
+        @Path("businessId") businessId: String,
+        @Path("locationId") locationId: String,
+        @Path("id") id: String,
+        @Body body: RequestBody,
+    )
+
+    @DELETE("api/businesses/{businessId}/locations/{locationId}/special-hours/{id}")
+    suspend fun deleteSpecialHours(
+        @Path("businessId") businessId: String,
+        @Path("locationId") locationId: String,
+        @Path("id") id: String,
+    ): BusinessMutationMessageResponse
 }
 
 /**

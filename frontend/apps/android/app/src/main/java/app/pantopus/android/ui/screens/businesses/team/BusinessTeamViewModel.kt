@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessTeamMemberDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.plans.PlansFeature
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
@@ -73,6 +74,8 @@ data class BusinessTeamContent(
     val pending: List<BusinessTeamPendingRow>,
     val canManage: Boolean,
     val canInvite: Boolean,
+    /** The viewer owns the business, so they can hand it to someone on the team. */
+    val canTransfer: Boolean = false,
 )
 
 /** Render state for the Team screen. */
@@ -295,6 +298,33 @@ class BusinessTeamViewModel
             }
         }
 
+        private val _notice = MutableStateFlow<String?>(null)
+
+        /** Something went through that the roster alone doesn't say. */
+        val notice: StateFlow<String?> = _notice.asStateFlow()
+
+        private var transferring = false
+
+        /** Hands the business to [row]: they own it and the viewer stays as an admin. Only the server's answer changes the roster. */
+        fun transferOwnership(row: BusinessTeamMemberRow) {
+            if (transferring) return
+            transferring = true
+            viewModelScope.launch {
+                when (val result = repo.transferOwnership(businessId, row.userId)) {
+                    is NetworkResult.Success -> {
+                        _notice.value = "${row.name} owns this business now. You're an admin."
+                        reload(showLoading = false)
+                    }
+                    is NetworkResult.Failure -> _mutationError.value = result.error.moneyMessage("Couldn't transfer ownership. Try again.")
+                }
+                transferring = false
+            }
+        }
+
+        fun noticeShown() {
+            _notice.value = null
+        }
+
         /** The "Couldn't update team" alert was dismissed. */
         fun mutationErrorShown() {
             _mutationError.value = null
@@ -365,7 +395,13 @@ class BusinessTeamViewModel
                     BusinessTeamUiState.Empty(canInvite = invite)
                 } else {
                     BusinessTeamUiState.Loaded(
-                        BusinessTeamContent(sections = sections, pending = pending, canManage = manage, canInvite = invite),
+                        BusinessTeamContent(
+                            sections = sections,
+                            pending = pending,
+                            canManage = manage,
+                            canInvite = invite,
+                            canTransfer = access?.isOwner == true,
+                        ),
                     )
                 }
         }

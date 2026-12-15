@@ -82,13 +82,13 @@ data class BusinessServiceArea(
     val serviceArea: String?,
     val latitude: Double?,
     val longitude: Double?,
-    /** The point is a home-based business's approximate one. */
+    /** The point is only near the place: a home-based business's, or one nobody comes to, whose street isn't told. */
     val isApproximate: Boolean = false,
 ) {
     val hasCoordinates: Boolean
         get() = latitude != null && longitude != null
 
-    /** Directions go to an exact point only, never to the area around someone's home. */
+    /** Directions go to an exact point only, never to the area around a home or a place nobody comes to. */
     val offersDirections: Boolean
         get() = hasCoordinates && !isApproximate
 }

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.packages
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.PackageDto
@@ -15,6 +16,7 @@ import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.businessOwner
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -65,6 +67,7 @@ class PackagesListViewModel
         private val errors: SchedulingErrorDecoder,
         private val flags: SchedulingFeatureFlags,
         private val ownerRelay: PackagesOwnerRelay,
+        private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         private val _state = MutableStateFlow<PackagesListUiState>(PackagesListUiState.Loading)
         val state: StateFlow<PackagesListUiState> = _state.asStateFlow()
@@ -173,11 +176,12 @@ class PackagesListViewModel
             return SchedulingRoutes.packageEditor(packageId)
         }
 
-        fun connectRoute(): String = SchedulingRoutes.PAYMENTS_SETUP
+        fun connectRoute(): String =
+            savedStateHandle.businessOwner()?.let { SchedulingRoutes.businessPayouts(it.businessUserId) } ?: SchedulingRoutes.PAYMENTS_SETUP
 
         private fun resolveOwner(): SchedulingOwner =
-            (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
-                ?.let { SchedulingOwner.Business(it) }
+            savedStateHandle.businessOwner()
+                ?: (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
                 ?: SchedulingOwner.Personal
 
         private fun SchedulingError.listMessage(): String =
