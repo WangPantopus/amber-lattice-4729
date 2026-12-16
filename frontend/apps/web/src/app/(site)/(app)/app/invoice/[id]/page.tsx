@@ -364,7 +364,7 @@ function InvoiceContent() {
         <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-xl p-4 mb-4">
           <XCircle className="w-6 h-6 text-red-600 flex-shrink-0" />
           <p className="text-sm font-semibold text-red-800">
-            {card?.state === 'declined' ? 'You declined this request.' : card?.state === 'cancelled' ? 'This request was cancelled.' : 'This invoice has been voided'}
+            {!isRequest ? 'This invoice has been voided' : card?.state === 'declined' ? 'You declined this request.' : 'This request was cancelled.'}
           </p>
         </div>
       )}
