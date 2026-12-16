@@ -71,7 +71,7 @@ sealed interface InvoiceDetailUiState {
         val timelineEvents: List<InvoiceTimelineEvent>,
         /** Formatted subtotal — breakdown row above Total (null when absent). */
         val subtotalLabel: String?,
-        /** Formatted platform fee (deducted from the payout, not added to the total). */
+        /** Formatted platform fee (deducted from the payout, not added to the total); null once a refund changed it. */
         val feeLabel: String?,
         /** Formatted due date for the payment-terms section (null when none). */
         val dueLabel: String?,
@@ -209,7 +209,8 @@ class InvoiceDetailViewModel
                 invoiceStatus = invoice.shownStatus,
                 timelineEvents = timeline(invoice, issuedLabel, refunded),
                 subtotalLabel = invoice.subtotalCents?.let { PackagesMoney.format(it, invoice.currency) },
-                feeLabel = invoice.feeCents?.takeIf { it > 0 }?.let { PackagesMoney.format(it, invoice.currency) },
+                feeLabel =
+                    invoice.feeCents?.takeIf { it > 0 && invoice.refund == null }?.let { PackagesMoney.format(it, invoice.currency) },
                 dueLabel = PackagesFormat.dayString(invoice.dueDate),
                 canSend = (invoice.wayIn ?: WAY_INVOICE) == WAY_INVOICE && invoice.status?.lowercase() !in SETTLED_STATUSES,
             )

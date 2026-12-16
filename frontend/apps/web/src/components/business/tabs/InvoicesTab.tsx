@@ -60,7 +60,7 @@ const FILTER_OPTIONS: { key: string | undefined; label: string }[] = [
   { key: 'paid', label: 'Paid' },
   { key: 'overdue', label: 'Overdue' },
   { key: 'refunded', label: 'Refunded' },
-  { key: 'void', label: 'Void' },
+  { key: 'voided', label: 'Void' },
 ];
 const PAGE_SIZE = 50;
 
@@ -472,10 +472,13 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                   {refundedCents > 0 && (
                     <div className="flex justify-between text-xs"><span className="text-app-text-secondary">Refunded</span><span className="text-app-text-secondary">−{formatCents(refundedCents)}</span></div>
                   )}
-                  <div className="flex justify-between text-xs text-app-text-muted pt-1">
-                    <span>Platform fee</span>
-                    <span>{formatCents(inv.fee_cents)}</span>
-                  </div>
+                  {/* A refund changes the fee, and the invoice keeps the first one: the payment says what it is now. */}
+                  {!refund && (
+                    <div className="flex justify-between text-xs text-app-text-muted pt-1">
+                      <span>Platform fee</span>
+                      <span>{formatCents(inv.fee_cents)}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-4">

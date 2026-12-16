@@ -13,7 +13,7 @@
  *   The business's side (actingForBusiness: finance.view to read, finance.manage to change)
  *     GET   /:businessId/invoice-recipients   the people it can invoice
  *     POST  /:businessId/invoices             send a named invoice (tips and a tax line behind business_invoice_tips)
- *     GET   /:businessId/invoices             its invoices, pay-links and counter payments (?status=, 'refunded' too)
+ *     GET   /:businessId/invoices             its invoices, pay-links and counter payments (?status=, 'refunded' and 'voided' too)
  *     GET   /:businessId/invoices/:invoiceId  one of them
  *     PATCH /:businessId/invoices/:invoiceId  { status: 'void' }
  *     GET   /:businessId/money                the caller's money permissions and the business's switches
@@ -522,10 +522,10 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       .or(NOT_AN_UNPAID_DEPOSIT)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
-    // Refunded in full, an invoice is void with when it was paid kept: 'refunded' lists those, and 'void' the ones called
-    // off before they were paid.
+    // Refunded in full, an invoice is void with when it was paid kept: 'refunded' lists those, 'voided' the ones called
+    // off before they were paid, and 'void' both, for the installed apps that have no Refunded filter.
     if (req.query.status === 'refunded') query = query.eq('status', 'void').not('paid_at', 'is', null);
-    else if (req.query.status === 'void') query = query.eq('status', 'void').is('paid_at', null);
+    else if (req.query.status === 'voided') query = query.eq('status', 'void').is('paid_at', null);
     else if (req.query.status) query = query.eq('status', String(req.query.status));
     if (['invoice', 'pay_link', 'counter_qr'].includes(req.query.way)) {
       query = req.query.way === 'invoice' ? query.or('way_in.is.null,way_in.eq.invoice') : query.eq('way_in', req.query.way);

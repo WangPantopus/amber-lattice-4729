@@ -405,9 +405,11 @@ private fun InvoiceCard(
                     Text(text = refunded, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(text = "Platform fee", color = PantopusColors.appTextMuted, fontSize = 12.sp)
-                Text(text = row.feeLabel, color = PantopusColors.appTextMuted, fontSize = 12.sp)
+            row.feeLabel?.let { fee ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "Platform fee", color = PantopusColors.appTextMuted, fontSize = 12.sp)
+                    Text(text = fee, color = PantopusColors.appTextMuted, fontSize = 12.sp)
+                }
             }
         }
 

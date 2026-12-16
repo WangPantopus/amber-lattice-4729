@@ -41,7 +41,9 @@ enum class BusinessInvoiceFilter(
     Paid("Paid", "paid"),
     Overdue("Overdue", "overdue"),
     Refunded("Refunded", "refunded"),
-    Void("Void", "void"),
+
+    /** `voided` leaves out the ones refunded in full, which `void` also answers. */
+    Void("Void", "voided"),
 }
 
 /** One projected invoice row. */
@@ -51,7 +53,8 @@ data class BusinessInvoiceRow(
     val createdLabel: String,
     val dueLabel: String?,
     val totalLabel: String,
-    val feeLabel: String,
+    /** Null once anything was refunded: the fee changed, and the payment says what it is now. */
+    val feeLabel: String?,
     /** The backend's status, lower-cased (`sent`, `paid`, `void`, …), or `refunded` / `partly_refunded`. */
     val status: String,
     val memo: String?,
@@ -273,7 +276,7 @@ class BusinessInvoicesViewModel
                     createdLabel = shortDate(dto.createdAt) ?: "—",
                     dueLabel = shortDate(dto.dueDate, preservingDay = true)?.let { "Due $it" },
                     totalLabel = money(dto.totalCents),
-                    feeLabel = money(dto.feeCents),
+                    feeLabel = if (dto.refund == null) money(dto.feeCents) else null,
                     status = dto.shownStatus,
                     memo = dto.memo?.trim()?.takeIf { it.isNotEmpty() },
                     lineItems = items,

@@ -14,9 +14,14 @@ public enum BusinessInvoiceFilter: String, CaseIterable, Sendable, Hashable, Ide
         rawValue
     }
 
-    /// Value sent as `?status=`; `nil` for "All".
+    /// Value sent as `?status=`; `nil` for "All". `voided` leaves out the ones
+    /// refunded in full, which `void` also answers.
     public var queryValue: String? {
-        self == .all ? nil : rawValue
+        switch self {
+        case .all: nil
+        case .void: "voided"
+        default: rawValue
+        }
     }
 
     public var label: String {
@@ -39,7 +44,8 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     public let createdLabel: String
     public let dueLabel: String?
     public let totalLabel: String
-    public let feeLabel: String
+    /// Nil once anything was refunded: the fee changed, and the payment says what it is now.
+    public let feeLabel: String?
     /// The backend's status, lower-cased (`sent`, `paid`, `void`, …), or `refunded` / `partly_refunded`.
     public let status: String
     public let memo: String?
@@ -73,7 +79,7 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
         createdLabel: String,
         dueLabel: String?,
         totalLabel: String,
-        feeLabel: String,
+        feeLabel: String?,
         status: String,
         memo: String?,
         lineItems: [LineItem],
@@ -382,7 +388,7 @@ public extension BusinessInvoicesViewModel {
             createdLabel: shortDate(dto.createdAt) ?? "—",
             dueLabel: shortDate(dto.dueDate, preservingDay: true).map { "Due \($0)" },
             totalLabel: money(dto.totalCents),
-            feeLabel: money(dto.feeCents),
+            feeLabel: dto.refund == nil ? money(dto.feeCents) : nil,
             status: dto.refund?.rawValue ?? status,
             memo: dto.memo?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             lineItems: items,

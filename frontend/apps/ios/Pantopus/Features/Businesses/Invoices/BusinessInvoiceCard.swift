@@ -133,16 +133,18 @@ struct BusinessInvoiceCard: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
             }
-            HStack {
-                Text("Platform fee")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                Spacer(minLength: Spacing.s2)
-                Text(row.feeLabel)
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextMuted)
+            if let fee = row.feeLabel {
+                HStack {
+                    Text("Platform fee")
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                    Spacer(minLength: Spacing.s2)
+                    Text(fee)
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                }
+                .padding(.top, Spacing.s1)
             }
-            .padding(.top, Spacing.s1)
         }
     }
 
