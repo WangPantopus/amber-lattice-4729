@@ -213,8 +213,9 @@ router.post('/:listingId/offers/:offerId/withdraw', verifyToken, verifyOfferBelo
 /**
  * POST /api/listings/:listingId/offers/:offerId/complete
  * Either party confirms the transaction is complete. When the buyer paid by card in Pantopus, their hold is captured
- * first: 409 PAYMENT_NOT_READY while it hasn't gone through (the seller may send `paid_another_way: true`), 503
- * PAYMENT_CHECK_FAILED when Stripe can't be asked. Answers { offer, payment: { state, amount_cents } | null }.
+ * first: 409 PAYMENT_NOT_READY while it hasn't gone through (the seller may send `paid_another_way: true`), 409
+ * PAYMENT_PENDING when Stripe may have taken it and can't say yet (the sale stands, and asking again answers how it ended),
+ * 503 PAYMENT_CHECK_FAILED when Stripe can't be asked. Answers { offer, payment: { state, amount_cents } | null }.
  */
 router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelongsToListing, validate(completeSchema), async (req, res) => {
   try {

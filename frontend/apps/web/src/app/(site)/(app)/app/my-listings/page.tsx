@@ -88,6 +88,8 @@ export default function MyListingsPage() {
       loadListings();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to update status');
+      // Refused: the listing stands differently now, such as sold while its buyer's card payment goes through.
+      if ((err as { statusCode?: number } | null)?.statusCode === 409) loadListings();
     }
   };
 

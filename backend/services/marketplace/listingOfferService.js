@@ -137,11 +137,16 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
 //
 // Paying for an accepted offer (POST /api/payments/intent) only holds the buyer's card. The hold is captured when the
 // sale completes and let go when the sale is called off; only Stripe says which. A sale is claimed before it is charged
-// (claimSale), so one listing is never charged for twice, nor once it is gone; a charge that doesn't go through gives the
-// claim back, and one nobody finished (the process stopped) is finished by the payout job (settleUnfinishedSales).
+// (claimSale), so one listing is never charged for twice, nor once it is gone. A charge that certainly didn't go through
+// gives the claim back. While Stripe may still be taking the money, or nobody finished it (the process stopped), the claim
+// stays, and settleSale finishes or reopens it: for the payout job (settleUnfinishedSales), or whoever asks first.
 
 const refusal = (status, code, message) => Object.assign(new Error(message), { status, code });
 const PAYMENT_UNCHECKED = () => refusal(503, 'PAYMENT_CHECK_FAILED', "We couldn't check the buyer's payment. Please try again in a moment.");
+const PAYMENT_NOT_READY = () => refusal(409, 'PAYMENT_NOT_READY', "The buyer's card payment hasn't gone through, so this sale isn't complete yet.");
+// Stripe may have the money, and can't say yet. Read by the seller or the buyer, whoever asked.
+const PAYMENT_PENDING = () => refusal(409, 'PAYMENT_PENDING',
+  "The card payment for this sale is still going through. The listing stays marked sold meanwhile, and we'll let you know how it ends.");
 // Held, or not approved yet: nothing has been taken.
 const UNTAKEN = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED,
   PAYMENT_STATES.CAPTURE_PENDING]);
@@ -149,7 +154,7 @@ const UNTAKEN = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHOR
 /** The buyer's payments for this offer, newest first. Throws (503) when they can't be read. */
 async function checkoutPayments(offer) {
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('id, payer_id, payee_id, amount_total, payment_status, stripe_payment_intent_id')
+    .select('id, payer_id, payee_id, amount_total, payment_status, stripe_payment_intent_id, metadata')
     .eq('payment_type', 'gig_payment').is('gig_id', null)
     .contains('metadata', { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id })
     .order('created_at', { ascending: false }).limit(20);
@@ -175,17 +180,41 @@ async function letGo(payment) {
   throw PAYMENT_UNCHECKED();
 }
 
-/** Captures the buyer's hold and answers where the payment stands. A hold that is gone at Stripe is recorded as gone. */
+/**
+ * Captures the buyer's hold and answers where the payment stands: taken; not taken (a hold that is gone at Stripe is
+ * recorded as gone); or capture_pending, while Stripe may have the money and we can't say. Throws only when nothing was taken.
+ */
 async function takePayment(payment) {
   try {
-    return await invoicePayments().captureNow(payment.id);
+    return await invoicePayments().captureAndSettle(payment.id);
   } catch (err) {
     logger.warn('Could not capture a listing payment', { paymentId: payment.id, error: err.message });
   }
+  // What it threw doesn't say how far it got; our record and Stripe's do. A capture is recorded as begun before Stripe is asked.
   const intent = await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id).catch(() => null);
-  if (intent?.status !== 'canceled') throw PAYMENT_UNCHECKED();
-  await letGo(payment);
-  return PAYMENT_STATES.CANCELED;
+  const { data } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
+  const status = data?.payment_status;
+  if (status && !UNTAKEN.has(status)) return status;
+  if (intent?.status === 'canceled') {
+    await letGo({ ...payment, payment_status: status || payment.payment_status });
+    return PAYMENT_STATES.CANCELED;
+  }
+  if (!status || status === PAYMENT_STATES.CAPTURE_PENDING || intent?.status === 'succeeded') return PAYMENT_STATES.CAPTURE_PENDING;
+  throw PAYMENT_UNCHECKED();
+}
+
+/**
+ * Charges the buyer for a claimed sale with the first of these payments that goes through, and answers it; null when none
+ * does. Throws PAYMENT_PENDING while one may have been taken: no other is tried then, so nobody is charged twice.
+ */
+async function charge(payments) {
+  const begun = (p) => (p.payment_status === PAYMENT_STATES.CAPTURE_PENDING ? 0 : 1);
+  for (const held of [...payments].sort((a, b) => begun(a) - begun(b))) {
+    held.payment_status = await takePayment(held);
+    if (isTaken(held)) return held;
+    if (held.payment_status === PAYMENT_STATES.CAPTURE_PENDING) throw PAYMENT_PENDING();
+  }
+  return null;
 }
 
 const NOT_FOR_SALE = () => refusal(409, 'LISTING_UNAVAILABLE', 'This listing has just been sold or taken down. Reload it to see where it stands.');
@@ -224,13 +253,17 @@ async function claimSale(offer, { anyStatus = false } = {}) {
     await reopenListing();
     throw moveErr;
   }
-  return { offer: completed, at, undo: async () => { await reopenOffer(offer.id); await reopenListing(); } };
+  return { offer: completed, at,
+    // An offer that couldn't be put back keeps its listing sold: settleSale finishes the two together.
+    undo: async () => { if (await reopenOffer(offer.id, at)) await reopenListing(); } };
 }
 
-async function reopenOffer(offerId) {
-  const { error } = await supabaseAdmin.from('ListingOffer').update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
-    .eq('id', offerId).eq('status', 'completed');
+/** Puts back an offer completed by the sale claimed `at`. Answers whether this call did. */
+async function reopenOffer(offerId, at) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
+    .eq('id', offerId).eq('status', 'completed').eq('completed_at', at).select('id');
   if (error) logger.error('Failed to reopen offer after a failed sale', { error: error.message, offerId });
+  return Boolean(data?.length);
 }
 
 /** The payments the buyer approved for this offer, to this seller, at its agreed amount. */
@@ -240,29 +273,31 @@ const chargeable = (offer, payments) => payments.filter((p) => UNTAKEN.has(p.pay
 /**
  * Completes an offer's sale: claims it, then settles the buyer's card payment. Answers { offer, payment }: `payment` is
  * the captured one, or null when they never started paying in Pantopus (they settled it between them). Throws, with
- * nothing sold and nothing charged, when the listing is gone or the payment hasn't gone through.
+ * nothing sold and nothing charged, when the listing is gone or the payment hasn't gone through; PAYMENT_PENDING, with the
+ * listing sold and the offer completed, while Stripe may still be taking the money (settleSale finishes it).
  * @param {{ paidAnotherWay?: boolean }} [opts]  the seller was paid outside Pantopus, so a hold is let go, never captured
  */
 async function sellTo(offer, { paidAnotherWay = false } = {}) {
   const payments = await checkoutPayments(offer);
   let payment = payments.find(isTaken) || null;
   const toCharge = payment || paidAnotherWay ? [] : chargeable(offer, payments);
-  const notReady = () => refusal(409, 'PAYMENT_NOT_READY', "The buyer's card payment hasn't gone through, so this sale isn't complete yet.");
-  if (payments.length && !payment && !paidAnotherWay && !toCharge.length) throw notReady();
+  if (payments.length && !payment && !paidAnotherWay && !toCharge.length) throw PAYMENT_NOT_READY();
 
   const holds = () => payments.filter((p) => UNTAKEN.has(p.payment_status));
+  // No card to charge, and it is sold to someone whose own card payment is still being settled.
+  if (!toCharge.length && (await unsettledSales(offer.listing_id)).length) throw NOT_FOR_SALE();
   // Nobody is charged for it: every hold goes first, so a completed offer with a hold left is always one to charge.
   if (!payment && !toCharge.length) for (const hold of holds()) await letGo(hold);
   const claim = await claimSale(offer, { anyStatus: !toCharge.length });
   try {
+    // Each payment says which sale it is for before it is charged: settleSale knows it by that, also once its hold is gone.
     for (const held of toCharge) {
-      held.payment_status = await takePayment(held);
-      if (isTaken(held)) { payment = held; break; }
-      if (held.payment_status === PAYMENT_STATES.CAPTURE_PENDING) throw PAYMENT_UNCHECKED();
+      if (!(await noteOnPayment(held.id, { sale_claimed_at: claim.at }))) throw PAYMENT_UNCHECKED();
     }
-    if (toCharge.length && !payment) throw notReady();
+    if (toCharge.length) payment = await charge(toCharge);
+    if (toCharge.length && !payment) throw PAYMENT_NOT_READY();
   } catch (err) {
-    await claim.undo();
+    if (err.code !== 'PAYMENT_PENDING') await claim.undo();
     throw err;
   }
   // One payment for one sale: any other hold of theirs goes, now or in the payout job's sweep (never charged).
@@ -311,6 +346,8 @@ async function sellToPayingBuyer(listingId, { paidAnotherWay } = {}) {
     await sellTo(offer);
     return true;
   }
+  // Tapped twice: the first tap sold it, and its payment says how that stands.
+  if (await settleListingSale(listingId)) return true;
   if (paidAnotherWay === false) throw refusal(409, 'PAYMENT_NOT_READY', "The buyer's card isn't held any more, so nothing was charged.");
   return false;
 }
@@ -795,7 +832,11 @@ async function completeTransaction({ offerId, completedBy, paidAnotherWay = fals
     throw refusal(403, 'SELLER_ONLY', 'Only the seller can say they were paid another way.');
   }
 
+  const answer = (done, payment) => ({ offer: done, payment: payment ? { state: 'captured', amount_cents: payment.amount_total } : null });
   if (offer.status !== 'accepted') {
+    // Completed already, and tapped again while its card payment was still going through.
+    const settled = offer.status === 'completed' && await settleListingSale(offer.listing_id, { offerId, paidAnotherWay });
+    if (settled) return answer(offer, settled);
     const err = new Error('Only accepted offers can be completed');
     err.status = 409;
     throw err;
@@ -805,29 +846,40 @@ async function completeTransaction({ offerId, completedBy, paidAnotherWay = fals
   await assertListingInteractionAllowed(offer.buyer_id, offer.seller_id);
 
   const { offer: completed, payment } = await sellTo(offer, { paidAnotherWay });
-  return { offer: completed, payment: payment ? { state: 'captured', amount_cents: payment.amount_total } : null };
+  return answer(completed, payment);
+}
+
+/**
+ * Adds these fields to a payment's metadata, until it says its sale is done. Answers 'saved', 'done' when it says so already
+ * (another caller finished the sale first), or null when it couldn't be saved.
+ */
+async function noteOnPayment(paymentId, fields) {
+  const { data, error: readErr } = await supabaseAdmin.from('Payment').select('metadata').eq('id', paymentId).maybeSingle();
+  const { data: saved, error } = data ? await supabaseAdmin.from('Payment').update({ metadata: { ...data.metadata, ...fields } })
+    .eq('id', paymentId).is('metadata->>sale_completed_at', null).select('id') : { error: readErr || { message: 'unread' } };
+  if (error) {
+    logger.warn('A sale was not noted on its payment', { paymentId, note: Object.keys(fields)[0], error: error.message });
+    return null;
+  }
+  return saved?.length ? 'saved' : 'done';
 }
 
 /**
  * Notes on the captured payment that its sale is done, so it is paid out (processPendingTransfers) even if the seller later
- * deletes the listing, and its offer with it. Answers whether it is noted: until then the completed offer itself says so,
- * the listing can't be deleted (keepSales), and settleUnfinishedSales notes it.
+ * deletes the listing, and its offer with it. Answers as noteOnPayment does: until it is noted the completed offer itself
+ * says so, the listing can't be deleted (keepSales), and settleUnfinishedSales finishes it.
  */
-async function noteSaleOnPayment(paymentId, at) {
-  const { data, error: readErr } = await supabaseAdmin.from('Payment').select('metadata').eq('id', paymentId).maybeSingle();
-  const { error } = data ? await supabaseAdmin.from('Payment')
-    .update({ metadata: { ...data.metadata, sale_completed_at: at } }).eq('id', paymentId) : { error: readErr || { message: 'unread' } };
-  if (error) logger.warn('Completed sale not noted on its payment', { paymentId, error: error.message });
-  return !error;
-}
+const noteSaleOnPayment = (paymentId, at) => noteOnPayment(paymentId, { sale_completed_at: at });
 
 /** This listing's (or every) payments for an offer that don't say yet that their sale is done. Throws when unread. */
-async function unnotedPayments(statuses, { listingId = null, before = null } = {}) {
+async function unnotedPayments(statuses, { listingId = null, before = null, claimedAfter = null } = {}) {
   let query = supabaseAdmin.from('Payment').select('id, payment_status, metadata')
     .eq('payment_type', 'gig_payment').is('gig_id', null).in('payment_status', statuses)
     .contains('metadata', { type: 'listing_offer_checkout', ...(listingId ? { listing_id: listingId } : {}) })
     .is('metadata->>sale_completed_at', null);
   if (before) query = query.lte('updated_at', before);
+  // Only those a sale was claimed for, and that changed since then.
+  if (claimedAfter) query = query.gte('updated_at', claimedAfter).not('metadata->>sale_claimed_at', 'is', null);
   const { data, error } = await query.order('updated_at').limit(200);
   if (error) throw new Error(`Could not read marketplace payments: ${error.message}`);
   return data || [];
@@ -842,12 +894,119 @@ async function offerById(id) {
   return data;
 }
 
+/** This payment is the one a completed offer's sale was claimed for (sellTo). */
+const isClaimedFor = (payment, offer) => Boolean(payment.metadata?.sale_claimed_at)
+  && Date.parse(payment.metadata.sale_claimed_at) === Date.parse(offer.completed_at);
+
+/**
+ * This payment's sale was claimed and isn't settled: the offer is completed, and the payment doesn't say its sale is done. One
+ * cancelled counts only for the sale it was claimed for: a hold is also let go when the seller was paid another way.
+ */
+const isUnsettled = (payment, offer) => offer?.status === 'completed'
+  && (payment.payment_status !== PAYMENT_STATES.CANCELED || isClaimedFor(payment, offer));
+
+/** The completed offers of a listing whose card payment isn't settled yet. Throws (503) when they can't be read. */
+async function unsettledSales(listingId) {
+  const offers = new Map();
+  try {
+    const statuses = [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING, PAYMENT_STATES.CANCELED, ...CAPTURED];
+    for (const payment of await unnotedPayments(statuses, { listingId })) {
+      const offer = await offerById(payment.metadata.offer_id);
+      if (isUnsettled(payment, offer)) offers.set(offer.id, offer);
+    }
+  } catch (err) {
+    logger.error('Could not read the sales of a listing', { listingId, error: err.message });
+    throw PAYMENT_UNCHECKED();
+  }
+  return [...offers.values()];
+}
+
+// Whoever claimed a sale charges it at once, or gives the claim back: until then nobody else begins to.
+const BEING_CHARGED_MS = 2 * 60 * 1000;
+// How long a claimed sale waits for a card that Stripe holds and won't take.
+const GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Settles a claimed sale by what became of its card payment. Taken (or taken now, when nobody had finished it): the sale is
+ * finished like any other. Never taken: the listing and offer are open again, and both people are told. Throws, and the sale
+ * stands as it is, while nobody can say. Answers { payment } (null when nothing was to be charged) or { reopened: true }.
+ */
+async function settleSale(offer) {
+  const payments = await checkoutPayments(offer);
+  let payment = payments.find(isTaken) || null;
+  const takenBefore = Boolean(payment);
+  const held = payment ? [] : chargeable(offer, payments);
+  const claimedForMs = Date.now() - Date.parse(offer.completed_at);
+  const toCharge = claimedForMs < BEING_CHARGED_MS ? held.filter((p) => p.payment_status === PAYMENT_STATES.CAPTURE_PENDING) : held;
+  try {
+    payment = payment || await charge(toCharge);
+    if (!payment && toCharge.length < held.length) throw PAYMENT_PENDING();
+  } catch (err) {
+    if (err.code !== 'PAYMENT_PENDING' || claimedForMs < GIVE_UP_AFTER_MS) throw err;
+    logger.error('A card payment for a sale was never taken: let go', { offerId: offer.id });
+    for (const hold of toCharge.filter((p) => UNTAKEN.has(p.payment_status))) await letGo(hold);
+  }
+  if (!payment && (toCharge.length || payments.some((p) => p.payment_status === PAYMENT_STATES.CANCELED && isClaimedFor(p, offer)))) {
+    await reopenSale(offer);
+    return { reopened: true };
+  }
+  // Any other hold of theirs isn't for this sale.
+  for (const hold of payments.filter((p) => UNTAKEN.has(p.payment_status))) await letGo(hold).catch(() => {});
+  // One taken before its sale was claimed had its notices then (sellTo): only the note is missing.
+  if (payment && takenBefore && !isClaimedFor(payment, offer)) await noteSaleOnPayment(payment.id, offer.completed_at);
+  else if (payment) await afterSale(offer, payment, offer.completed_at, { late: true });
+  return { payment };
+}
+
+/**
+ * Someone acts on a listing that is sold already: a card payment for it that isn't settled is settled first. Answers that
+ * payment, or null when there was nothing to settle. Throws PAYMENT_PENDING while it is still going through, and
+ * PAYMENT_NOT_READY when the buyer was never charged: the listing is on hold for them again.
+ * @param {{ offerId?: string, paidAnotherWay?: boolean }} [opts]  offerId: only this offer's sale
+ */
+async function settleListingSale(listingId, { offerId = null, paidAnotherWay = false } = {}) {
+  let paid = null;
+  for (const offer of (await unsettledSales(listingId)).filter((o) => !offerId || o.id === offerId)) {
+    const { payment, reopened } = await settleSale(offer);
+    if (reopened) throw PAYMENT_NOT_READY();
+    paid = paid || payment;
+  }
+  if (paid && paidAnotherWay) throw refusal(409, 'BUYER_CHARGED', "The buyer's card has already been charged for this sale.");
+  return paid;
+}
+
+/** The buyer of a claimed sale was never charged: it is on hold for them again, as before the sale, and both are told. */
+async function reopenSale(offer) {
+  // The listing first: while the offer still reads completed, whatever fails here is tried again.
+  const { error } = await supabaseAdmin.from('Listing').update({ status: 'pending_pickup', sold_at: null, updated_at: new Date().toISOString() })
+    .eq('id', offer.listing_id).eq('status', 'sold').eq('sold_at', offer.completed_at);
+  if (error) {
+    logger.error('A listing whose buyer was never charged was not reopened', { offerId: offer.id, error: error.message });
+    throw PAYMENT_UNCHECKED();
+  }
+  if (!(await reopenOffer(offer.id, offer.completed_at))) return;
+  logger.warn('A sale was marked done and its buyer was never charged: reopened', { offerId: offer.id });
+  const { data: listing } = await supabaseAdmin.from('Listing').select('title, status').eq('id', offer.listing_id).maybeSingle();
+  const title = listing?.title || 'a listing';
+  const onHold = listing?.status === 'pending_pickup';
+  const tell = (userId, heading, body) => notificationService.createNotification({
+    // The offer reads accepted again: its own type, so it stays off with the marketplace.
+    userId, type: 'listing_offer_accepted', title: heading, body, icon: '💳', link: `/listing/${offer.listing_id}`,
+    metadata: { listingId: offer.listing_id, offerId: offer.id },
+  }).catch((err) => logger.warn('Reopened sale notification failed (non-blocking)', { error: err.message }));
+  tell(offer.buyer_id, "Your card wasn't charged",
+    `Your payment for ${title} didn't go through.${onHold ? ' Your offer is still accepted, so you can pay again.' : ''}`);
+  tell(offer.seller_id, "The card payment didn't go through",
+    `${await getUserName(offer.buyer_id)} wasn't charged for ${title}.${onHold ? " It isn't sold: it's on hold for them again." : ''}`);
+}
+
 /**
  * Before a listing is deleted, and its offers with it: what it was sold for says so itself, so the seller is still paid.
- * Throws (503) when that can't be saved: the listing then stays.
+ * Throws when that can't be saved (503), or while its buyer's card may still be being charged (409): the listing then stays.
  */
 async function keepSales(listingId) {
   const unsaved = () => refusal(503, 'LISTING_BUSY', "We couldn't delete this listing just now. Please try again in a moment.");
+  await settleListingSale(listingId);
   let payments;
   try {
     payments = await unnotedPayments(CAPTURED, { listingId });
@@ -871,38 +1030,29 @@ async function stoppedHalfClaimed(offer, before) {
 }
 
 /**
- * Sales that stopped half way, finished by the payout job: one claimed whose card was never charged is charged now, or put
- * back on sale when its hold is gone; one charged whose offer still reads accepted is completed; and each says on its
- * payment that it is done. Answers how many were settled.
+ * Sales that stopped half way, settled by the payout job (settleSale): one claimed whose card was never charged, or whose
+ * charge nobody could confirm then, is finished when the money was taken, put back on hold for its buyer when it can't be any
+ * more, and left for the next run while Stripe can't say; one charged whose offer still reads accepted is completed. Answers
+ * how many were settled.
  */
 async function settleUnfinishedSales({ olderThanMs = 10 * 60 * 1000 } = {}) {
   let settled = 0;
   const before = new Date(Date.now() - olderThanMs).toISOString();
-  for (const payment of await unnotedPayments([PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING, ...CAPTURED], { before })) {
+  const open = await unnotedPayments([PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING, ...CAPTURED], { before });
+  // A hold that lapsed or was cancelled at Stripe is recorded by its webhook, which knows nothing of the sale.
+  const lapsed = await unnotedPayments([PAYMENT_STATES.CANCELED], { before, claimedAfter: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString() });
+  const seen = new Set();
+  for (const payment of [...open, ...lapsed]) {
     try {
       let offer = await offerById(payment.metadata.offer_id);
       const captured = CAPTURED.includes(payment.payment_status);
       if (!captured && await stoppedHalfClaimed(offer, before)) {
         ({ offer } = await moveOffer(offer.id, 'accepted', { status: 'completed', updated_at: new Date().toISOString() }, 'Only accepted offers can be completed'));
       }
-      if (offer?.status === 'completed' && Date.parse(offer.completed_at) < Date.parse(before)) {
-        const all = await checkoutPayments(offer);
-        const full = all.find((p) => p.id === payment.id);
-        if (!full) continue;
-        if (!captured && (all.some(isTaken) || !chargeable(offer, [full]).length)) {
-          // Already paid for with another payment, or not this sale's: the hold is let go.
-          await letGo(full);
-          settled += 1;
-          continue;
-        }
-        if (!captured) full.payment_status = await takePayment(full);
-        if (isTaken(full)) await noteSaleOnPayment(full.id, offer.completed_at);
-        else if (full.payment_status === PAYMENT_STATES.CANCELED) {
-          logger.error('A sale was marked done and its buyer was never charged: reopened', { offerId: offer.id, paymentId: payment.id });
-          await reopenOffer(offer.id);
-          await supabaseAdmin.from('Listing').update({ status: 'pending_pickup', sold_at: null, updated_at: new Date().toISOString() })
-            .eq('id', offer.listing_id).eq('status', 'sold').eq('sold_at', offer.completed_at);
-        } else continue;
+      if (isUnsettled(payment, offer) && Date.parse(offer.completed_at) < Date.parse(before)) {
+        if (seen.has(offer.id)) continue;
+        seen.add(offer.id);
+        await settleSale(offer);
       } else if (offer?.status === 'accepted' && captured && payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) await sellTo(offer);
       else continue;
       settled += 1;
@@ -913,10 +1063,17 @@ async function settleUnfinishedSales({ olderThanMs = 10 * 60 * 1000 } = {}) {
   return settled;
 }
 
-/** What follows a sale: its payment says so, everyone else's hold is let go, and both people are asked for a review. */
-async function afterSale(offer, payment, at) {
+/**
+ * What follows a sale: its payment says so, everyone else's hold is let go, and both people are asked for a review. When two
+ * finish the same card sale at once, whoever notes it on the payment does the rest.
+ * @param {{ late?: boolean }} [opts]  late: the seller was last told that the payment was still going through
+ */
+async function afterSale(offer, payment, at, { late = false } = {}) {
   const offerId = offer.id;
-  if (payment && !(await noteSaleOnPayment(payment.id, at))) await noteSaleOnPayment(payment.id, at);
+  if (payment) {
+    const noted = await noteSaleOnPayment(payment.id, at) || await noteSaleOnPayment(payment.id, at);
+    if (noted === 'done') return;
+  }
   // Anyone else who was paying for it isn't buying it any more.
   await releaseCheckouts(offer.listing_id);
 
@@ -942,7 +1099,7 @@ async function afterSale(offer, payment, at) {
     userId: offer.seller_id,
     type: 'transaction_review_prompt',
     title: 'Rate your experience',
-    body: `How was your trade with ${buyerName}?`,
+    body: `${late && payment ? `${buyerName}'s card payment of $${(payment.amount_total / 100).toFixed(2)} went through. ` : ''}How was your trade with ${buyerName}?`,
     icon: '⭐',
     link: `/listing/${offer.listing_id}`,
     metadata: { listingId: offer.listing_id, offerId, revieweeId: offer.buyer_id },
@@ -1043,6 +1200,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   sellToPayingBuyer,
+  settleListingSale,
   keepSales,
   settleUnfinishedSales,
   openCheckouts,

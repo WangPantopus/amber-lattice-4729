@@ -275,6 +275,8 @@ export function useListingDetail() {
       toast.success(`Listing marked ${status.replace(/_/g, ' ')}.`);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : 'Failed to update status.');
+      // Refused: the listing stands differently now, such as sold while its buyer's card payment goes through.
+      if ((err as { statusCode?: number } | null)?.statusCode === 409) await fetchListing();
     }
   };
 
