@@ -308,7 +308,10 @@ async function paymentFor(plan, request, payer) {
     if (existing && existing.amount_total === amount && ['authorize_pending', 'authorization_failed'].includes(existing.payment_status)) {
       clientSecret = await svc.getPaymentIntentClientSecret(existing.stripe_payment_intent_id).catch(() => null);
     }
-    if (!clientSecret) paymentId = null;
+    if (!clientSecret) {
+      await letGoFirst(request);
+      paymentId = null;
+    }
   }
   if (!paymentId) {
     const attempt = request.payment_id ? 'again' : 'first';
@@ -351,6 +354,54 @@ async function paymentSheet(paymentId, amount, clientSecret) {
     customer_id: payment.stripe_customer_id, ephemeral_key: ephemeral?.secret || null,
     publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null,
   };
+}
+
+/** Whether everyone holding a seat now, this moment's joiners included, fits in the plan. */
+async function everyoneFits(plan) {
+  const actions = require('./planActions');
+  return (await actions._seatsNow(plan, await actions._activeRequests(plan.post_id))) <= plan.spots;
+}
+
+/**
+ * The payment for a spot just written as held (`paying`), once it is sure the spot is theirs. People joining at the same
+ * moment each find room before any of them is written, so it is counted again now that this one is. Too many: each of
+ * them steps back, and the spot is held again one at a time (holdAgain), so exactly as many stay as the plan has room
+ * for. Nobody's card has been asked for yet.
+ * Answers { payment, hold_expires_at }, or { full: true } with the request left `expired` and its payment let go.
+ */
+async function payForHeldSpot(plan, request, payer) {
+  if (await everyoneFits(plan)) return { payment: await paymentFor(plan, request, payer), hold_expires_at: request.hold_expires_at };
+  const inProgress = () => fail(409, 'payment_in_progress', PAYMENT_IN_PROGRESS);
+  const { data: back, error } = await supabaseAdmin.from('PlanRequest').update({ status: 'expired', updated_at: new Date().toISOString() })
+    .eq('id', request.id).eq('status', 'paying').is('payment_id', null).select('id');
+  if (error) throw new Error(`Failed to give the spot back: ${error.message}`);
+  // Another tap of the same person's is paying for it.
+  if (!back?.length) inProgress();
+  const payment = await paymentFor(plan, request, payer);
+  const held = { ...request, payment_id: payment.payment_id };
+  const answer = await holdAgain(held);
+  if (answer === 'held') return { payment, hold_expires_at: (await spotRow(request.post_id, request.id))?.hold_expires_at };
+  await refund(plan, held, { reason: 'hold_ran_out' });
+  if (answer === 'ended') fail(409, 'ended', "This plan isn't taking anyone now.");
+  if (answer !== 'full') inProgress();
+  return { full: true };
+}
+
+const PAYMENT_IN_PROGRESS = 'Your payment is still being processed. Try again in a moment.';
+
+/**
+ * Before a request starts another payment, its earlier one is let go at Stripe, or is already on its way back. Throws
+ * payment_in_progress when it may still be taken: never a second payment beside one.
+ */
+async function letGoFirst(request) {
+  if (!request.payment_id) return;
+  const { data: payment } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', request.payment_id).maybeSingle();
+  // One that went through too late was sent back: there is nothing to let go.
+  if (['refund_pending', 'refunded_full'].includes(payment?.payment_status)) return;
+  await stripeService().cancelAuthorization(request.payment_id).catch((err) => {
+    logger.warn('plans.paid.payment_not_released', { requestId: request.id, error: err.message });
+    fail(409, 'payment_in_progress', PAYMENT_IN_PROGRESS);
+  });
 }
 
 /**
@@ -1109,6 +1160,7 @@ async function settleHeldCards({ now = new Date() } = {}) {
 module.exports = {
   FLAG, HOLD_MS, WAITLIST_HOLD_MS, enabledFor, switchByHost, priceText, moneyText, paidAmountText, refundText, refundUntilOf, mayCharge, assertMayCharge,
   checkedPrice, priceForNewPlan, priceChange, priceView, paidView, leaveBackCents, quoteFor, groupQuote, unitPriceNow, shortGroupPrice,
+  payForHeldSpot, letGoFirst, everyoneFits,
   groupRefund, groupRefunds, retryOwedRefunds, repriceAfterPartialRefund, repricedShare, basisOf, payingFields, paymentFor, paymentSheet,
   finalize, settleOrFail, confirmMine, onPaymentAuthorized, refund, onLeave, onBusinessEnds, releaseExpiredHolds, uuidFrom, CAPTURED, captureNow,
 };
