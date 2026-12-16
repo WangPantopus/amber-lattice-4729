@@ -1680,6 +1680,13 @@ async function handleDisputeClosed(dispute) {
     // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
     await require('../services/paymentRefundService')
       .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    // What is left of a business payment not paid out yet is re-priced now, so its page and the statement show the share
+    // that will be paid. A share already paid out never changes. If this can't be done yet, the payout does it first.
+    if (refundedStatus === PAYMENT_STATES.REFUNDED_PARTIAL && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
+      await require('../services/businessMoney/refunds').repriceAfterPartialRefund(payment.id).catch((err) => {
+        logger.warn('Lost dispute: what is left is re-priced at the payout', { paymentId: payment.id, error: err.message });
+      });
+    }
 
     // If we already paid the provider, they now owe us
     if (payment.stripe_transfer_id) {
