@@ -1442,8 +1442,9 @@ router.get('/:businessId', verifyToken, async (req, res) => {
       }
       // "Ask for a quote", for this signed-in person (the apps read the page's services signed out); its booking page
       // and live Business Moments, as on the public profile (business-discovery-map CONTRACT §11).
-      const [canAsk, booking, live] = await Promise.all([
+      const [canAsk, takesPayments, booking, live] = await Promise.all([
         askForQuote.canAskQuote({ businessId, businessType: profile.business_type, viewerId: userId }),
+        require('../services/businessMoney/payLinks').takesPayments(businessId, profile),
         ...businessCardExtras(businessId, userId),
       ]);
       return res.json({
@@ -1452,6 +1453,8 @@ router.get('/:businessId', verifyToken, async (req, res) => {
         locations: publicLocations,
         access: { hasAccess: false, isOwner: false, role_base: null },
         can_ask_quote: canAsk,
+        // Whether its counter (GET /api/pay-links/b/:username) is open; null when that couldn't be read.
+        takes_payments: takesPayments,
         booking,
         active_moments: live,
       });
@@ -2230,20 +2233,23 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
       }
     }
 
-    // A new address moves the point: to where the address check found it, else the sent one. A point sent without a
-    // new address moves it too. Neither moves verified coordinates. The create wizard's location has no point until its
+    // A new address moves the point: to where the address check found it, else the sent one, also when the old one was
+    // verified: that said where the old address is. A point sent without a new address moves it too, but never verified
+    // coordinates, and neither does another suite in the same building. The create wizard's location has no point until its
     // owner says what it is (it may be a home), and then gets the one the check found.
     const sent = body.latitude != null && body.longitude != null ? { latitude: body.latitude, longitude: body.longitude } : null;
     const checked = verdict?.coordinates && (addressFieldChanged || (!existingLoc.location && !sent))
       ? { latitude: verdict.coordinates.lat, longitude: verdict.coordinates.lng } : null;
     let moved = checked || sent;
-    // A place that has no point yet gets one when its address is sent again as it is.
-    if (!moved && !existingLoc.location && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
+    const elsewhere = ['address', 'city', 'state', 'zipcode'].some((f) => full[f] !== (existingLoc[f] ?? ''));
+    // A place that moved and wasn't found by the check is looked up; one that has no point yet gets one when its address
+    // is sent again as it is.
+    if (!moved && (elsewhere || !existingLoc.location) && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
       moved = await geocodeAddress(full.address, full.city, full.state, full.zipcode, country);
     }
     let locationChanging = false;
     if (moved) {
-      const block = shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId');
+      const block = elsewhere ? { blocked: false } : shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId');
       if (block.blocked) {
         logger.warn('BusinessLocation coordinate overwrite blocked', { businessId, locationId, reason: block.reason });
       } else {
@@ -3410,7 +3416,8 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
 
 /**
  * GET /:businessId/bookings — a business's bookings, newest first, for any active member of its team (as the bookings
- * list at /api/scheduling/bookings). A booking with several hosts is one booking here.
+ * list at /api/scheduling/bookings). A booking with several hosts is one booking here. One still waiting for its customer
+ * to pay, or kept while a quote's deposit is taken, isn't the business's yet and isn't listed.
  * Query: ?status=pending|accepted|declined|cancelled|completed (optional; accepted is a confirmed booking)
  *        ?limit (default 50, max 100)
  */
@@ -3427,7 +3434,8 @@ router.get('/:businessId/bookings', verifyToken, async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
     let query = supabaseAdmin
       .from('Booking')
-      .select('id, invitee_user_id, invitee_name, start_at, end_at, status, created_at, event_type:event_type_id(name, catalog_item_id, price_cents)')
+      .select('id, owner_type, invitee_user_id, invitee_name, start_at, end_at, status, created_at, payment_id, package_credit_id, '
+        + 'cohost_of_booking_id, policy_snapshot, event_type:event_type_id(name, catalog_item_id, price_cents)')
       .eq('owner_type', 'business')
       .eq('owner_id', businessId)
       .is('cohost_of_booking_id', null)
@@ -3443,9 +3451,10 @@ router.get('/:businessId/bookings', verifyToken, async (req, res) => {
       logger.error('Error fetching business bookings', { error: error.message, businessId });
       return res.status(500).json({ error: 'Failed to fetch bookings' });
     }
+    const waiting = await require('../services/scheduling/bookingMoney').waitingToBePaid(bookings);
 
     res.json({
-      bookings: (bookings || []).map((b) => ({
+      bookings: (bookings || []).filter((b) => !waiting.has(b.id)).map((b) => ({
         id: b.id,
         requester_id: b.invitee_user_id,
         requester_name: b.invitee_name,

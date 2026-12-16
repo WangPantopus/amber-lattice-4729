@@ -490,6 +490,20 @@ function counterAmount(value) {
   return cents;
 }
 
+/**
+ * Whether a published business takes counter payments now, for its public page: the page can then show Pay without asking
+ * for the counter. Null when it can't be read, so a page can still ask. Never throws.
+ * @param {{ verification_status?: string, is_published?: boolean }} profile  its BusinessProfile row
+ */
+async function takesPayments(businessId, profile) {
+  try {
+    return await counterOpen(businessId, { verified: PANTOPUS_VERIFIED_STATUSES.has(profile?.verification_status), published: profile?.is_published === true });
+  } catch (err) {
+    logger.warn('payLinks.counter_unread', { businessId, error: err.message });
+    return null;
+  }
+}
+
 /** The counter page: the business, whether it takes payments now, its limits and whether it asks for a tip. */
 async function counterPage(username, viewer = null) {
   const businessId = await businessByUsername(username);
@@ -574,7 +588,7 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 }
 
 module.exports = {
-  PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
+  PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES, takesPayments,
   payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
   counterPage, counterOpen, counterQuote, startCounter, businessByUsername, emailHeld,
 };

@@ -257,8 +257,9 @@ const PARTS = { invoice: invoiceParts, booking: bookingParts, quote: quoteParts,
  */
 function asReceipt(row, parts, page) {
   if (row.kind !== 'booking') return parts;
+  const payment = page.payments.get(page.bookings.get(row.id)?.payment_id);
+  if (!payment) return null;
   const own = parts.receipts.filter((one) => one.url === receiptPath('booking', row.id));
-  const payment = page.payments.get(page.bookings.get(row.id).payment_id);
   return { ...parts, amount: payment.amount_total, paid: payment.amount_total, refunded: payment.refunded_amount || 0, receipts: own };
 }
 
@@ -269,6 +270,7 @@ function itemOf(row, page, parties, filter) {
   if (!parts) return null; // gone between the two reads
   const one = filter === 'receipts';
   if (one) parts = asReceipt(row, parts, page);
+  if (!parts) return null;
   const date = one ? row.sort_key : row.listed_at;
   const field = row.can_review ? REVIEW_FIELD[row.kind] : null;
   return {
