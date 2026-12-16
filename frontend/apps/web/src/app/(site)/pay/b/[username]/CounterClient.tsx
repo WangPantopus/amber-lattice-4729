@@ -253,7 +253,8 @@ export default function CounterClient({ username }: { username: string }) {
           <PaidScreen paid={paid} guest={Boolean(receiptToken)} invoiceId={paidInvoiceId} />
           {receiptToken && (
             <>
-              <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email} />
+              <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email}
+                saveText={paid.state === 'refunded' ? 'Keep this receipt with your others.' : undefined} />
               <button type="button" onClick={startOver} className="mt-4 block w-full text-center text-sm font-semibold text-app-text underline">Make another payment</button>
             </>
           )}

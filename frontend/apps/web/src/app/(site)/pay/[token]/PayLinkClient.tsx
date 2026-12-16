@@ -171,7 +171,7 @@ export default function PayLinkClient({ token }: { token: string }) {
       {paid ? (
         <>
           <PaidScreen paid={paid} guest={Boolean(receiptToken)} />
-          {receiptToken && <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email} />}
+          {receiptToken && <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email} saveText={paid.state === 'refunded' ? 'Keep this receipt with your others.' : undefined} />}
         </>
       ) : (
         <section className="space-y-5 rounded-2xl border border-app-border bg-app-surface p-5">
@@ -181,7 +181,8 @@ export default function PayLinkClient({ token }: { token: string }) {
             <p className="text-sm text-app-text-secondary">Due {new Date(preview.due_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}</p>
           )}
           {preview.status === 'paid' && <Notice>This has already been paid.</Notice>}
-          {preview.status === 'void' && <Notice tone="warn">The business cancelled this payment request.</Notice>}
+          {preview.status === 'void' && (preview.refunded ? <Notice>This was paid, and the business has refunded it.</Notice>
+            : <Notice tone="warn">The business cancelled this payment request.</Notice>)}
           {preview.status === 'unavailable' && <Notice tone="warn">This payment link isn&apos;t available.</Notice>}
           {preview.status === 'open' && !signedIn && (!guest || couponId) && (
             <>
