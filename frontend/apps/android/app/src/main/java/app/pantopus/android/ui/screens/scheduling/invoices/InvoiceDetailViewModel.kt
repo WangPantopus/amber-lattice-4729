@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invoices
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.InvoiceRefund
 import app.pantopus.android.data.api.models.scheduling.InvoiceDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -57,14 +58,15 @@ sealed interface InvoiceDetailUiState {
         val lineTotalLabels: Map<Int, String>,
         val pillar: SchedulingPillar,
         /**
-         * Invoice lifecycle status (draft/sent/viewed/paid/void/overdue) for the
-         * top-bar trailing pill. Null when the row predates the status column.
+         * Invoice lifecycle status (draft/sent/viewed/paid/void/overdue, or
+         * refunded/partly_refunded) for the top-bar trailing pill. Null when the row predates the status column.
          */
         val invoiceStatus: String?,
         /**
          * Lifecycle timeline events shown in the "Timeline" section.
          * Always has at least the "Created" event (derived from `created_at`);
-         * Sent / Paid / Voided / Due derive from `status`, `paid_at`, `due_date`.
+         * Sent / Paid / Refunded / Voided / Due derive from `status`, `paid_at`,
+         * `refunded_cents`, `due_date`.
          */
         val timelineEvents: List<InvoiceTimelineEvent>,
         /** Formatted subtotal — breakdown row above Total (null when absent). */
@@ -73,6 +75,11 @@ sealed interface InvoiceDetailUiState {
         val feeLabel: String?,
         /** Formatted due date for the payment-terms section (null when none). */
         val dueLabel: String?,
+        /**
+         * Whether "Send" is offered. The server sends again only an invoice sent by name that is still owed: one paid,
+         * refunded or void, or paid from a link, is only shared.
+         */
+        val canSend: Boolean,
     ) : InvoiceDetailUiState
 }
 
@@ -166,7 +173,13 @@ class InvoiceDetailViewModel
             val reference = "INV-" + invoiceId.take(REF_PREFIX_LEN).uppercase()
             val lineItems = InvoiceParsing.lineItems(invoice.lineItems)
             val issuedLabel = PackagesFormat.dayString(invoice.createdAt) ?: "—"
-            shareText = "$reference · $total"
+            val refunded = PackagesMoney.format(invoice.refundedBackCents, invoice.currency)
+            shareText =
+                when (invoice.refund) {
+                    InvoiceRefund.Full -> "$reference · $total refunded in full"
+                    InvoiceRefund.Partial -> "$reference · $total, $refunded refunded"
+                    null -> "$reference · $total"
+                }
             return InvoiceDetailUiState.Loaded(
                 reference = reference,
                 issuedLabel = issuedLabel,
@@ -193,11 +206,12 @@ class InvoiceDetailViewModel
                         )
                     },
                 pillar = owner.pillar(),
-                invoiceStatus = invoice.status,
-                timelineEvents = timeline(invoice, issuedLabel),
+                invoiceStatus = invoice.shownStatus,
+                timelineEvents = timeline(invoice, issuedLabel, refunded),
                 subtotalLabel = invoice.subtotalCents?.let { PackagesMoney.format(it, invoice.currency) },
                 feeLabel = invoice.feeCents?.takeIf { it > 0 }?.let { PackagesMoney.format(it, invoice.currency) },
                 dueLabel = PackagesFormat.dayString(invoice.dueDate),
+                canSend = (invoice.wayIn ?: WAY_INVOICE) == WAY_INVOICE && invoice.status?.lowercase() !in SETTLED_STATUSES,
             )
         }
 
@@ -206,14 +220,17 @@ class InvoiceDetailViewModel
          * `due_date`. "Created" is always present; "Sent" appears once the invoice
          * left draft (the row carries no sent_at, so its time column is em-dash);
          * then exactly one of Paid (with `paid_at`), Voided, or a pending "Due".
+         * A refund follows Paid; no day is kept for it, so its row says how much
+         * went back ([refunded]).
          */
         private fun timeline(
             invoice: InvoiceDto,
             issuedLabel: String,
+            refunded: String,
         ): List<InvoiceTimelineEvent> {
             val status = invoice.status?.lowercase()
             val events = mutableListOf(InvoiceTimelineEvent(label = "Created", timeLabel = issuedLabel, isDone = true))
-            if (status != null && status in SENT_STATUSES) {
+            if (status in SENT_STATUSES || invoice.refund != null) {
                 events += InvoiceTimelineEvent(label = "Sent", timeLabel = "—", isDone = true)
             }
             val dueLabel = PackagesFormat.dayString(invoice.dueDate)
@@ -230,6 +247,7 @@ class InvoiceDetailViewModel
                 dueLabel != null ->
                     events += InvoiceTimelineEvent(label = "Due", timeLabel = dueLabel, isDone = false)
             }
+            invoice.refund?.let { events += InvoiceTimelineEvent(label = it.label, timeLabel = "−$refunded", isDone = true) }
             return events
         }
 
@@ -263,5 +281,11 @@ class InvoiceDetailViewModel
 
             /** Statuses that imply the invoice has been sent to its recipient. */
             val SENT_STATUSES = setOf("sent", "viewed", "paid", "overdue")
+
+            /** Nothing left to ask the customer for. */
+            val SETTLED_STATUSES = setOf(STATUS_PAID, STATUS_VOID)
+
+            /** An invoice sent to its customer by name, not a pay-link or a counter payment. */
+            const val WAY_INVOICE = "invoice"
         }
     }

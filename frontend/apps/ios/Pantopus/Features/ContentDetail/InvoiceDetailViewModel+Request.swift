@@ -24,6 +24,22 @@ extension InvoiceDetailViewModel {
         ))
     }
 
+    /// Paid, and how much of it was refunded since, if some was.
+    static func paidModule(_ invoice: BusinessInvoiceDTO) -> ContentDetailModule {
+        let refunded = invoice.refund == nil ? nil : "\(money(invoice.refundedCents)) of \(money(invoice.totalCents)) was refunded"
+        let lines = [refunded, paidSubtitle(invoice)].compactMap(\.self)
+        return .callout(ContentDetailCallout(
+            identifier: "invoice-paid",
+            style: .banner,
+            tone: .success,
+            icon: .checkCircle,
+            iconTone: .successOutline,
+            title: invoice.refund?.label ?? (invoice.isPersonRequest ? "Paid" : "Invoice paid"),
+            subtitle: lines.isEmpty ? nil : lines.joined(separator: " · "),
+            subtitleMono: false
+        ))
+    }
+
     /// Paid, then refunded in full: what went back, and when it was paid.
     static func refundedModule(_ invoice: BusinessInvoiceDTO) -> ContentDetailModule {
         .callout(ContentDetailCallout(
@@ -78,7 +94,9 @@ extension InvoiceDetailViewModel {
         if isPaid {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Share", icon: .share),
-                primary: ContentDetailDockButton(label: "Paid in full", icon: .checkCircle, enabled: false)
+                primary: invoice.refund == nil
+                    ? ContentDetailDockButton(label: "Paid in full", icon: .checkCircle, enabled: false)
+                    : ContentDetailDockButton(label: "Partly refunded", icon: .undo2, enabled: false)
             )
         }
         if invoice.isRefunded {

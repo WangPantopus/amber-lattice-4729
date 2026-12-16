@@ -62,7 +62,15 @@ struct MailLetter: Hashable {
     }
 
     var isPaid: Bool {
-        invoice?.status == "paid"
+        invoice?.status == "paid" && invoice?.refund == nil
+    }
+
+    /// "Refunded · $60.00", "Partly refunded · $20.00 of $60.00"; nil when nothing was.
+    var refundLine: String? {
+        guard let invoice, let refund = invoice.refund else { return nil }
+        let total = MailDates.money(cents: invoice.totalCents ?? 0, currency: invoice.currency)
+        guard refund == .partial else { return "\(refund.label) · \(total)" }
+        return "\(refund.label) · \(MailDates.money(cents: invoice.refundedCents ?? 0, currency: invoice.currency)) of \(total)"
     }
 
     /// The letter just opened on this page: its trail's Opened step gets the time.
@@ -240,8 +248,11 @@ extension MailLetter {
         return steps
     }
 
-    /// Where it stands now: paid, filed, on the counter, or nothing yet.
+    /// Where it stands now: refunded, paid, filed, on the counter, or nothing yet.
     private static func standing(item: MailItem) -> MailTrailStep {
+        if let refund = item.invoice?.refund {
+            return MailTrailStep(id: "standing", title: refund.label, detail: nil, isDone: true, isReaders: false)
+        }
         if item.invoice?.status == "paid" {
             return MailTrailStep(id: "standing", title: "Paid", detail: nil, isDone: true, isReaders: true)
         }

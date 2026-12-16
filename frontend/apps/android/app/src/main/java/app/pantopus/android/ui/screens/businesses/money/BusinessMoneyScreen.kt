@@ -238,7 +238,7 @@ private fun MoneyHubList(
             item("invoicesEmpty") { QuietLine("Nothing sent yet. Ask for a payment with a named invoice, a pay-link or your counter QR.") }
         }
         items(content.invoices, key = { "invoice.${it.id}" }) { invoice ->
-            val paymentId = invoice.paymentId?.takeIf { invoice.status == "paid" && hub.showsPayments }
+            val paymentId = invoice.paymentId?.takeIf { (invoice.status == "paid" || invoice.refund != null) && hub.showsPayments }
             InvoiceLinkRow(
                 invoice = invoice,
                 onOpenPayment = paymentId?.let { id -> { onOpenPayment(id) } },
@@ -474,7 +474,7 @@ internal fun InvoiceLinkRow(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalAlignment = Alignment.CenterVertically) {
             KindBadge(invoice.kind)
-            InvoiceStatusChip(invoice.status.lowercase())
+            InvoiceStatusChip(invoice.shownStatus)
             if (invoice.tipsOn) Text("Tips on", color = PantopusColors.appTextSecondary, fontSize = 12.sp)
         }
         invoice.payLinkUrl?.let { url -> LinkActions(url = url, onCopied = onCopied, testTagPrefix = "businessMoney.link.${invoice.id}") }

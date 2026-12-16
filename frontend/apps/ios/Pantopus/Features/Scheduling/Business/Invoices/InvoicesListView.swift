@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  G12 Invoices List (owner) — Stream I15. Day-grouped invoice rows + a totals
-//  summary, with the Stripe-not-connected gate. Matches `invoiceslist-frames.jsx`
-//  within the InvoiceDTO's available fields. Tokens only.
+//  summary, with the Stripe-not-connected gate. Matches `invoiceslist-frames.jsx`.
+//  Tokens only.
 //
 
 import SwiftUI
@@ -71,6 +71,13 @@ struct InvoicesListView: View {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 summary
                 filterChips
+                if model.sections.isEmpty {
+                    // The chip matched nothing: the summary and the chips stay.
+                    Text("No \(model.selectedFilter.rawValue.lowercased()) invoices.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .padding(.vertical, Spacing.s4)
+                }
                 ForEach(model.sections) { section in
                     Text(section.day.uppercased())
                         .font(.system(size: 9, weight: .bold))
@@ -85,7 +92,7 @@ struct InvoicesListView: View {
                                 reference: model.reference(invoice),
                                 service: model.service(invoice),
                                 amount: model.amount(invoice),
-                                status: model.invoiceStatus(invoice),
+                                status: invoice.shownStatus,
                                 ownerType: model.theme.title.lowercased()
                             ) { model.openInvoice(invoice) }
                             if index < section.invoices.count - 1 { Divider().background(Theme.Color.appBorder) }
@@ -102,7 +109,7 @@ struct InvoicesListView: View {
 
     /// Horizontal status filter chips (`invoiceslist-frames.jsx` `FilterChips`)
     /// — business-violet on the selected chip, hairline-bordered surface
-    /// otherwise. Selection is view-only until the DTO carries `status`.
+    /// otherwise.
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
@@ -134,10 +141,7 @@ struct InvoicesListView: View {
         PkgCard(padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) {
             HStack(spacing: Spacing.s0) {
                 // Design: "Outstanding" (amber when any overdue) / "Collected · month"
-                // (`invoiceslist-frames.jsx` lines 25, 30). The DTO carries no `status`
-                // or `paid_at`, so Outstanding = total of all invoices and Collected ·
-                // month = invoice count — the two-column layout, label strings, and amber
-                // treatment are correct; the values will sharpen once the DTO fields land.
+                // (`invoiceslist-frames.jsx` lines 25, 30).
                 stat(label: "Outstanding", value: model.outstandingLabel, overdue: model.hasOverdue)
                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1, height: 40)
                 stat(label: "Collected · month", value: model.collectedMonthLabel, overdue: false)
@@ -216,9 +220,7 @@ private struct InvoiceRow: View {
     let reference: String
     let service: String
     let amount: String
-    /// Backend status string (paid/sent/overdue/void/refunded/draft).
-    /// The DTO currently carries no `status` field so this is nil until
-    /// the field lands — when present the `PkgChip` renders automatically.
+    /// `InvoiceDTO.shownStatus`; nil (no pill) on an old row without one.
     var status: String?
     let ownerType: String
     let onTap: () -> Void
@@ -245,8 +247,7 @@ private struct InvoiceRow: View {
                 }
                 Spacer(minLength: Spacing.s2)
                 // Design trailing: amount + tone-coloured status pill
-                // (`invoiceslist-frames.jsx` line 57-58). Pill renders when
-                // the DTO `status` field is present; hidden otherwise.
+                // (`invoiceslist-frames.jsx` line 57-58).
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(amount)
                         .font(.system(size: 13.5, weight: .bold))

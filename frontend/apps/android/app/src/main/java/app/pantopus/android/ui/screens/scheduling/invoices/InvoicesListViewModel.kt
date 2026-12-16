@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.scheduling.invoices
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.InvoiceRefund
 import app.pantopus.android.data.api.models.scheduling.InvoiceDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -28,8 +29,9 @@ import javax.inject.Inject
 
 /**
  * Status filter chips (`invoiceslist-frames.jsx` `FilterChips`). Each chip
- * filters the list on the DTO's `status` (BusinessInvoice lifecycle:
- * draft/sent/viewed/paid/void/overdue); `Sent` also covers `viewed`.
+ * filters the list on the DTO's `shownStatus` (BusinessInvoice lifecycle:
+ * draft/sent/viewed/paid/void/overdue, or refunded); `Sent` also covers
+ * `viewed`, and one refunded in part is still `Paid`.
  */
 enum class InvoiceFilter(val label: String) {
     All("All"),
@@ -39,15 +41,15 @@ enum class InvoiceFilter(val label: String) {
     Refunded("Refunded"),
     ;
 
-    /** True when an invoice with [status] belongs under this chip. */
-    fun matches(status: String?): Boolean {
-        val normalized = status?.lowercase()
+    /** True when [invoice] belongs under this chip. */
+    fun matches(invoice: InvoiceDto): Boolean {
+        val shown = invoice.shownStatus?.lowercase()
         return when (this) {
             All -> true
-            Paid -> normalized == "paid"
-            Sent -> normalized == "sent" || normalized == "viewed"
-            Overdue -> normalized == "overdue"
-            Refunded -> normalized == "refunded"
+            Paid -> shown == "paid" || invoice.refund == InvoiceRefund.Partial
+            Sent -> shown == "sent" || shown == "viewed"
+            Overdue -> shown == "overdue"
+            Refunded -> invoice.refund == InvoiceRefund.Full
         }
     }
 }
@@ -161,14 +163,14 @@ class InvoicesListViewModel
          * Loaded state from the cached fetch: sections narrowed to the active
          * filter chip, KPIs always computed over the full list. Outstanding =
          * everything not yet settled (`status` not paid/void); Collected · month =
-         * invoices whose `paid_at` falls in the current calendar month (device
-         * zone); overdue drives the amber summary tint.
+         * what was paid in the current calendar month (device zone, by `paid_at`)
+         * less what was refunded of it; overdue drives the amber summary tint.
          */
         private fun loadedState(): InvoicesListUiState.Loaded {
             val currency = invoices.firstOrNull()?.currency
             val active = _filter.value
             return InvoicesListUiState.Loaded(
-                sections = InvoiceGrouping.byDay(invoices.filter { active.matches(it.status) }),
+                sections = InvoiceGrouping.byDay(invoices.filter { active.matches(it) }),
                 outstandingLabel =
                     PackagesMoney.format(
                         invoices.filterNot { isSettled(it.status) }.sumOf { it.totalCents ?: 0 },
@@ -176,7 +178,7 @@ class InvoicesListViewModel
                     ),
                 collectedMonthLabel =
                     PackagesMoney.format(
-                        invoices.filter { paidThisMonth(it) }.sumOf { it.totalCents ?: 0 },
+                        invoices.filter { paidThisMonth(it) }.sumOf { (it.totalCents ?: 0) - it.refundedBackCents },
                         currency,
                     ),
                 hasOverdue = invoices.any { it.status?.lowercase() == STATUS_OVERDUE },

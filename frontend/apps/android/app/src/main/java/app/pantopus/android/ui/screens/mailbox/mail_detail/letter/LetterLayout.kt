@@ -449,6 +449,7 @@ private fun LetterButtons(
             )
         }
         if (letter.paid) StatusLine("Paid", PantopusIcon.CheckCircle, PantopusColors.success, "mailLetterPaid")
+        letter.refundLine?.let { StatusLine(it, PantopusIcon.Undo, PantopusColors.appTextStrong, "mailLetterRefunded") }
         if (letter.asksAcknowledge) {
             if (letter.payLabel == null) {
                 PrimaryButton(

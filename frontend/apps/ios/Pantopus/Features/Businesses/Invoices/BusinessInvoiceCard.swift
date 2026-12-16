@@ -161,7 +161,7 @@ struct BusinessInvoiceCard: View {
         case "paid": Theme.Color.success
         case "void": Theme.Color.error
         case "overdue": Theme.Color.warning
-        case "sent", "viewed": Theme.Color.info
+        case "sent", "viewed", "partly_refunded": Theme.Color.info
         default: Theme.Color.appTextSecondary
         }
     }
@@ -171,7 +171,7 @@ struct BusinessInvoiceCard: View {
         case "paid": Theme.Color.successBg
         case "void": Theme.Color.errorBg
         case "overdue": Theme.Color.warningBg
-        case "sent", "viewed": Theme.Color.infoBg
+        case "sent", "viewed", "partly_refunded": Theme.Color.infoBg
         default: Theme.Color.appBorderSubtle
         }
     }

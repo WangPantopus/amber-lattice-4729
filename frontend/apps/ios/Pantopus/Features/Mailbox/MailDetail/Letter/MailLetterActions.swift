@@ -80,6 +80,17 @@ struct MailLetterActions: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.successBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .accessibilityIdentifier("mailLetterPaid")
+            } else if let refunded = letter.refundLine {
+                Label {
+                    Text(refunded)
+                } icon: {
+                    Icon(.undo2, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextStrong)
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextStrong)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .accessibilityIdentifier("mailLetterRefunded")
             }
             if letter.asksAcknowledgement {
                 if letter.isAcknowledged {

@@ -13,7 +13,7 @@
  *   The business's side (actingForBusiness: finance.view to read, finance.manage to change)
  *     GET   /:businessId/invoice-recipients   the people it can invoice
  *     POST  /:businessId/invoices             send a named invoice (tips and a tax line behind business_invoice_tips)
- *     GET   /:businessId/invoices             its invoices, pay-links and counter payments
+ *     GET   /:businessId/invoices             its invoices, pay-links and counter payments (?status=, 'refunded' too)
  *     GET   /:businessId/invoices/:invoiceId  one of them
  *     PATCH /:businessId/invoices/:invoiceId  { status: 'void' }
  *     GET   /:businessId/money                the caller's money permissions and the business's switches
@@ -136,14 +136,14 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const pageSize = Math.min(50, Math.max(1, parseInt(req.query.page_size, 10) || 20));
     // To pay (money loop): state=owed lists what is owed now, oldest due first; state=paid what was paid, newest first.
-    // Without it, both, newest first (the store apps).
+    // Without it, both, newest first (the store apps). Paid ones include those refunded in full since (void, with when
+    // they were paid kept); one called off before it was paid is in none of them.
     const state = ['owed', 'paid'].includes(req.query.state) ? req.query.state : null;
     let query = supabaseAdmin
       .from('BusinessInvoice')
       .select('*, business:business_user_id(id, name, username, profile_picture_url)', { count: 'exact' })
       .eq('recipient_user_id', userId)
-      // Paid ones include those refunded in full since (void, with when they were paid kept).
-      .in('status', state === 'owed' ? ['sent', 'viewed', 'overdue'] : state === 'paid' ? ['paid', 'void'] : ['sent', 'viewed', 'overdue', 'paid'])
+      .in('status', state === 'owed' ? ['sent', 'viewed', 'overdue'] : state === 'paid' ? ['paid', 'void'] : ['sent', 'viewed', 'overdue', 'paid', 'void'])
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
       .or(NOT_AN_UNPAID_COUNTER_ROW)
@@ -151,6 +151,7 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
       // A person's Pay (money loop) is never owed and never listed here: its card in the chat is its record.
       .or('way_in.is.null,way_in.neq.person_pay');
     if (state === 'paid') query = query.not('paid_at', 'is', null);
+    else if (!state) query = query.or('status.neq.void,paid_at.not.is.null');
     if (state === 'owed') {
       query = query.order('due_date', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
     } else if (state === 'paid') {
@@ -521,7 +522,11 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       .or(NOT_AN_UNPAID_DEPOSIT)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
-    if (req.query.status) query = query.eq('status', String(req.query.status));
+    // Refunded in full, an invoice is void with when it was paid kept: 'refunded' lists those, and 'void' the ones called
+    // off before they were paid.
+    if (req.query.status === 'refunded') query = query.eq('status', 'void').not('paid_at', 'is', null);
+    else if (req.query.status === 'void') query = query.eq('status', 'void').is('paid_at', null);
+    else if (req.query.status) query = query.eq('status', String(req.query.status));
     if (['invoice', 'pay_link', 'counter_qr'].includes(req.query.way)) {
       query = req.query.way === 'invoice' ? query.or('way_in.is.null,way_in.eq.invoice') : query.eq('way_in', req.query.way);
     }

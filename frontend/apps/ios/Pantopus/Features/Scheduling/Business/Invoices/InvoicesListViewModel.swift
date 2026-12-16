@@ -5,8 +5,8 @@
 //  G12 Invoices List (owner, business-only) — Stream I15. Lists `GET /invoices`
 //  grouped by created day, with the Stripe-not-connected gate from
 //  `GET /payments/status`. Behind `SchedulingFeatureFlags.paidEnabled`. Matches
-//  `invoiceslist-frames.jsx` (within the limits of the minimal InvoiceDTO — see
-//  InvoicesKit note: no status pills / status filters / status summary).
+//  `invoiceslist-frames.jsx`: status pills, status filter chips, and what is
+//  outstanding / collected this month, as Android `InvoicesListViewModel`.
 //
 
 import Foundation
@@ -18,10 +18,7 @@ import SwiftUI
 final class InvoicesListViewModel {
     enum Phase: Equatable { case loading, loaded, empty, gate, error(String), comingSoon }
 
-    /// Status filter chips (`invoiceslist-frames.jsx` `FilterChips`). The DTO
-    /// carries no `status`, so selecting a status chip cannot yet filter the
-    /// list (deferred); `.all` is the only chip with data behind it. The chip
-    /// row + selection are rendered now so the structure matches the design.
+    /// Status filter chips (`invoiceslist-frames.jsx` `FilterChips`).
     enum InvoiceFilter: String, CaseIterable, Identifiable {
         case all = "All"
         case paid = "Paid"
@@ -31,6 +28,17 @@ final class InvoicesListViewModel {
 
         var id: String {
             rawValue
+        }
+
+        /// `Sent` also covers `viewed`; one refunded in part is still `Paid`.
+        func matches(_ invoice: InvoiceDTO) -> Bool {
+            switch self {
+            case .all: true
+            case .paid: ["paid", InvoiceRefund.partial.rawValue].contains(invoice.shownStatus)
+            case .sent: ["sent", "viewed"].contains(invoice.shownStatus)
+            case .overdue: invoice.shownStatus == "overdue"
+            case .refunded: invoice.refund == .full
+            }
         }
     }
 
@@ -44,12 +52,13 @@ final class InvoicesListViewModel {
 
     private(set) var phase: Phase = .loading
     private(set) var invoices: [InvoiceDTO] = []
+    /// Day-grouped invoices, narrowed to the active filter chip.
     private(set) var sections: [InvoiceDaySection] = []
     private(set) var paymentsConnected = false
     private(set) var paymentsApplicable = true
 
-    /// Active status filter chip. View-only until the DTO carries `status`.
-    var selectedFilter: InvoiceFilter = .all
+    /// Active status filter chip.
+    private(set) var selectedFilter: InvoiceFilter = .all
 
     var theme: SchedulingIdentityTheme {
         owner.theme
@@ -63,40 +72,30 @@ final class InvoicesListViewModel {
         theme.accentBg
     }
 
-    // The two-stat summary structure (`invoiceslist-frames.jsx` `Summary`).
-    // Design KPIs: "Outstanding" (amber when any invoice is overdue) /
-    // "Collected · month" (driven by per-invoice `status` + `paid_at`).
-    // The lean DTO omits those fields, so we surface DTO-derivable totals in
-    // the same two-column / label layout — values sharpen once the fields land.
+    // The two-stat summary (`invoiceslist-frames.jsx` `Summary`), always over
+    // the whole list, whatever the filter.
 
-    /// Left KPI: Outstanding total (design `invoiceslist-frames.jsx` line 25).
-    /// Until `status` lands, this shows the running sum of all invoices — the
-    /// closest approximation we can derive from the DTO.
+    /// Left KPI: everything not yet paid or void.
     var outstandingLabel: String {
-        SchedulingMoney.format(cents: invoices.reduce(0) { $0 + ($1.totalCents ?? 0) }, currency: invoices.first?.currency)
+        money(invoices.filter { !["paid", "void"].contains($0.status?.lowercased()) }.reduce(0) { $0 + ($1.totalCents ?? 0) })
     }
 
-    /// Right KPI: Collected this month (design `invoiceslist-frames.jsx` line 30).
-    /// Until `paid_at` lands, we show the invoice count with a "this month"
-    /// fallback label that matches the designed slot without fabricating revenue.
+    /// Right KPI: what was paid this calendar month, less what was refunded of it.
     var collectedMonthLabel: String {
-        "\(invoices.count)"
+        let paid = invoices.filter { invoice in
+            guard invoice.refund != .full, let at = invoice.paidAt.flatMap(SchedulingTime.parseUTC) else { return false }
+            return Calendar.current.isDate(at, equalTo: Date(), toGranularity: .month)
+        }
+        return money(paid.reduce(0) { $0 + ($1.totalCents ?? 0) - $1.refundedBackCents })
     }
 
-    /// Drives the summary's amber treatment (design `Summary overdue`). No
-    /// `status` in the DTO yet → always false; wire to per-invoice status once
-    /// the field lands.
+    /// Drives the summary's amber treatment (design `Summary overdue`).
     var hasOverdue: Bool {
-        false
+        invoices.contains { $0.status?.lowercased() == "overdue" }
     }
 
-    /// Backend status string for a single invoice. Returns nil until the DTO
-    /// exposes a `status` field — the row pill renders only when non-nil.
-    func invoiceStatus(_: InvoiceDTO) -> String? {
-        // InvoiceDTO currently has no `status` field. Return nil so the pill
-        // is hidden rather than fabricating a status. Wire to `invoice.status`
-        // once the Foundation DTO gap (InvoicesKit.swift note) is resolved.
-        nil
+    private func money(_ cents: Int) -> String {
+        SchedulingMoney.format(cents: cents, currency: invoices.first?.currency)
     }
 
     init(
@@ -123,7 +122,7 @@ final class InvoicesListViewModel {
             }
             let result: InvoicesResponse = try await client.request(SchedulingEndpoints.getInvoices(owner: owner))
             invoices = result.invoices
-            sections = InvoiceGrouping.byDay(invoices)
+            narrow()
             if !invoices.isEmpty {
                 phase = .loaded
             } else if paymentsApplicable, !paymentsConnected {
@@ -154,6 +153,11 @@ final class InvoicesListViewModel {
 
     func selectFilter(_ filter: InvoiceFilter) {
         selectedFilter = filter
+        narrow()
+    }
+
+    private func narrow() {
+        sections = InvoiceGrouping.byDay(invoices.filter(selectedFilter.matches))
     }
 
     /// Top-bar search affordance (`invoiceslist-frames.jsx` `SearchBtn`). The

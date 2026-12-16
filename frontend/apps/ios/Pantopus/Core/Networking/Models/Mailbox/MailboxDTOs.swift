@@ -292,12 +292,21 @@ public struct MailInvoiceRef: Decodable, Sendable, Hashable {
     public let currency: String?
     public let dueDate: String?
     public let businessName: String?
+    /// `refunded` (its `status` is then `void`) · `partly_refunded` (still `paid`); nil for anything else and from an
+    /// older server.
+    public let state: String?
+    public let refundedCents: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, currency
+        case id, status, currency, state
         case totalCents = "total_cents"
         case dueDate = "due_date"
         case businessName = "business_name"
+        case refundedCents = "refunded_cents"
+    }
+
+    public var refund: InvoiceRefund? {
+        state.flatMap(InvoiceRefund.init(rawValue:))
     }
 }
 

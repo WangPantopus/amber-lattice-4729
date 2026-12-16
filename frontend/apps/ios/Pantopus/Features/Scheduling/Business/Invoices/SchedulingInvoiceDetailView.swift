@@ -31,8 +31,7 @@ struct SchedulingInvoiceDetailView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             // Design: top-bar trailing = StatusPill showing invoice lifecycle
-            // (`invoicedetail-frames.jsx` line 159). Rendered from the best-
-            // available status (see `model.invoiceStatusString`).
+            // (`invoicedetail-frames.jsx` line 159).
             PkgTopBar(title: "Invoice", onBack: { dismiss() }, trailing: {
                 if model.phase == .loaded {
                     InvoiceStatusChip(status: model.invoiceStatusString)
@@ -212,9 +211,7 @@ struct SchedulingInvoiceDetailView: View {
 
     /// Payment-timeline section (`invoicedetail-frames.jsx` `Timeline`): a
     /// bordered card with a left connecting rail, one check-dot row per
-    /// lifecycle event, and a mono timestamp trailing each label. Fed by the
-    /// VM's real Created/Sent events (richer Paid/Refunded/Voided dots stay
-    /// deferred pending the absent `status`/`paid_at` — see VM).
+    /// lifecycle event, and a mono timestamp trailing each label.
     private var timelineSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionHeader("Timeline", icon: .activity)
@@ -277,13 +274,7 @@ struct SchedulingInvoiceDetailView: View {
         }
     }
 
-    /// Status-driven dock (`invoicedetail-frames.jsx` lines 196–202).
-    /// Seven configurations mapped from `model.dockConfig`:
-    ///   draft        → Send only
-    ///   sent/overdue → Mark paid (ghost) + Resend (primary) + Overflow
-    ///   paid/refunded→ Share (ghost) + Download PDF (primary)
-    ///   partial      → Mark paid (ghost) + Send balance (primary)
-    ///   void         → Share only (ghost full-width)
+    /// Status-driven dock (`invoicedetail-frames.jsx` lines 196–202), see `model.dockConfig`.
     private var dock: some View {
         PkgDock { dockContent }
     }
@@ -296,20 +287,9 @@ struct SchedulingInvoiceDetailView: View {
                 Task { await model.send() }
             }
 
-        case .markPaidResendOverflow:
-            PkgGhostButton(label: "Mark paid", icon: .check) { model.markPaid() }
-            PkgPrimaryButton(label: "Resend", icon: .send, loading: model.sending) {
-                Task { await model.send() }
-            }
-            overflowButton
-
-        case .shareDownload:
+        case .shareResend:
             shareGhostButton
-            PkgPrimaryButton(label: "Download PDF", icon: .download) { model.downloadPDF() }
-
-        case .markPaidSendBalance:
-            PkgGhostButton(label: "Mark paid", icon: .check) { model.markPaid() }
-            PkgPrimaryButton(label: "Send balance", icon: .send, loading: model.sending) {
+            PkgPrimaryButton(label: "Resend", icon: .send, loading: model.sending) {
                 Task { await model.send() }
             }
 
@@ -329,17 +309,6 @@ struct SchedulingInvoiceDetailView: View {
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
         }
         .accessibilityLabel("Share invoice")
-    }
-
-    private var overflowButton: some View {
-        Button { model.showOverflow() } label: {
-            Icon(.ellipsis, size: 18, color: Theme.Color.appTextStrong)
-                .frame(width: 46, height: 46)
-                .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("More options")
-        .fixedSize()
     }
 
     private var sentToast: some View {

@@ -165,6 +165,8 @@ class InvoiceDetailViewModel
             val total = Projection.money(current.totalCents)
             return when {
                 current.isRefunded -> "Invoice $reference · $total refunded in full via Pantopus"
+                current.refund != null ->
+                    "Invoice $reference · Paid $total, ${Projection.money(current.refundedCents)} refunded via Pantopus"
                 current.status == "paid" -> "Invoice $reference · Paid $total via Pantopus"
                 else -> "Invoice $reference · $total due via Pantopus"
             }
@@ -552,16 +554,7 @@ class InvoiceDetailViewModel
                             ),
                     )
                 if (isPaid) {
-                    modules +=
-                        ContentDetailModule.Callout(
-                            id = "invoice-paid",
-                            style = ContentDetailModule.Callout.Style.Banner,
-                            tone = ContentDetailModule.Callout.Tone.Success,
-                            icon = PantopusIcon.CheckCircle,
-                            iconTone = ContentDetailModule.Callout.IconTone.SuccessOutline,
-                            title = if (fromPerson) "Request paid" else "Invoice paid",
-                            subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" },
-                        )
+                    modules += paidCallout(invoice)
                 } else if (invoice.isRefunded) {
                     modules += refundedCallout(invoice)
                 } else if (isVoid) {
@@ -603,7 +596,7 @@ class InvoiceDetailViewModel
                                 } else {
                                     ContentDetailHero.PriceTone.Auto
                                 },
-                            priceTrailingLabel = if (isPaid) "paid in full" else null,
+                            priceTrailingLabel = if (isPaid) paidLabel(invoice) else null,
                             priceCheckDisc = isPaid,
                         ),
                     modules = modules,
@@ -619,6 +612,23 @@ class InvoiceDetailViewModel
 
             private fun fromAccent(person: Boolean): ContentDetailParty.Accent =
                 if (person) ContentDetailParty.Accent.Personal else ContentDetailParty.Accent.Business
+
+            /** Paid, and how much of it was refunded since, if some was. */
+            private fun paidCallout(invoice: BusinessInvoiceDto): ContentDetailModule.Callout {
+                val refunded = invoice.refund?.let { "${money(invoice.refundedCents)} of ${money(invoice.totalCents)} was refunded" }
+                val paidOn = shortDate(invoice.paidAt)?.let { "Paid on $it" }
+                return ContentDetailModule.Callout(
+                    id = "invoice-paid",
+                    style = ContentDetailModule.Callout.Style.Banner,
+                    tone = ContentDetailModule.Callout.Tone.Success,
+                    icon = PantopusIcon.CheckCircle,
+                    iconTone = ContentDetailModule.Callout.IconTone.SuccessOutline,
+                    title = invoice.refund?.label ?: if (invoice.isPersonRequest) "Request paid" else "Invoice paid",
+                    subtitle = listOfNotNull(refunded, paidOn).joinToString(" · ").ifEmpty { null },
+                )
+            }
+
+            private fun paidLabel(invoice: BusinessInvoiceDto): String = if (invoice.refund == null) "paid in full" else "paid"
 
             /** Paid, then refunded in full: what went back, and when it was paid. */
             private fun refundedCallout(invoice: BusinessInvoiceDto): ContentDetailModule.Callout =
@@ -703,13 +713,20 @@ class InvoiceDetailViewModel
             }
 
             private fun statusPill(invoice: BusinessInvoiceDto): ContentDetailPill =
-                when (if (invoice.isRefunded) "refunded" else invoice.status) {
+                when (invoice.refund?.wire ?: invoice.status) {
                     "refunded" ->
                         ContentDetailPill(
                             id = "status",
                             label = "Refunded",
                             icon = PantopusIcon.Undo,
                             tone = ContentDetailPill.Tone.Neutral,
+                        )
+                    "partly_refunded" ->
+                        ContentDetailPill(
+                            id = "status",
+                            label = "Partly refunded",
+                            icon = PantopusIcon.Undo,
+                            tone = ContentDetailPill.Tone.Info,
                         )
                     "paid" ->
                         ContentDetailPill(
@@ -859,6 +876,11 @@ class InvoiceDetailViewModel
                             secondary = null,
                             primary =
                                 ContentDetailDockButton(label = "Choose a tip to pay", icon = PantopusIcon.CreditCard, enabled = false),
+                        )
+                    isPaid && invoice.refund != null ->
+                        ContentDetailDock(
+                            secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
+                            primary = ContentDetailDockButton(label = "Partly refunded", icon = PantopusIcon.Undo, enabled = false),
                         )
                     isPaid ->
                         ContentDetailDock(

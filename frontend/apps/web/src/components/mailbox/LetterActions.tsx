@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Archive, ArchiveRestore, Check, Inbox, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Inbox, RotateCcw, Trash2 } from 'lucide-react';
 import type { MailItemV2, VaultFolder } from '@/types/mailbox';
 import type { MailActionName } from '@/lib/mailbox-api';
 import { useMailAction, useVaultFolders } from '@/lib/mailbox-queries';
@@ -106,7 +106,13 @@ export default function LetterActions({ piece, atEnd = false }: { piece: MailIte
       <div className="mx-auto max-w-2xl space-y-2">
         {error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
 
-        {invoice?.status === 'paid' ? (
+        {invoice?.state ? (
+          <p className="flex items-center justify-center gap-1.5 rounded-xl border border-app-border bg-app-surface py-3 text-sm font-semibold text-app-text-strong">
+            <RotateCcw className="h-4 w-4" aria-hidden />{' '}
+            {invoice.state === 'refunded' ? `Refunded · ${money(invoice.total_cents, invoice.currency)}`
+              : `Partly refunded · ${money(invoice.refunded_cents || 0, invoice.currency)} of ${money(invoice.total_cents, invoice.currency)}`}
+          </p>
+        ) : invoice?.status === 'paid' ? (
           <p className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 py-3 text-sm font-semibold text-emerald-700">
             <Check className="h-4 w-4" aria-hidden /> Paid · {money(invoice.total_cents, invoice.currency)}
           </p>

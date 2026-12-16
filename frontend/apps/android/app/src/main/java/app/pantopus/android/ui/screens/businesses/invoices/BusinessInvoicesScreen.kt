@@ -399,6 +399,12 @@ private fun InvoiceCard(
                     Text(text = tip, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
                 }
             }
+            row.refundedLabel?.let { refunded ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "Refunded", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                    Text(text = refunded, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(text = "Platform fee", color = PantopusColors.appTextMuted, fontSize = 12.sp)
                 Text(text = row.feeLabel, color = PantopusColors.appTextMuted, fontSize = 12.sp)
@@ -445,7 +451,7 @@ private fun statusForeground(status: String): Color =
         "paid" -> PantopusColors.success
         "void" -> PantopusColors.error
         "overdue" -> PantopusColors.warning
-        "sent", "viewed" -> PantopusColors.info
+        "sent", "viewed", "partly_refunded" -> PantopusColors.info
         else -> PantopusColors.appTextSecondary
     }
 
@@ -454,6 +460,6 @@ private fun statusBackground(status: String): Color =
         "paid" -> PantopusColors.successBg
         "void" -> PantopusColors.errorBg
         "overdue" -> PantopusColors.warningBg
-        "sent", "viewed" -> PantopusColors.infoBg
+        "sent", "viewed", "partly_refunded" -> PantopusColors.infoBg
         else -> PantopusColors.appBorderSubtle
     }

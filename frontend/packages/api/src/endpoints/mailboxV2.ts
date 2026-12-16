@@ -112,6 +112,10 @@ export interface MailItemV2 {
     currency: string;
     due_date: string | null;
     business_name: string | null;
+    /** What was refunded of it (absent from older servers): all of it leaves `status` void, part of it paid. */
+    state?: 'refunded' | 'partly_refunded' | null;
+    paid_at?: string | null;
+    refunded_cents?: number;
   } | null;
   /** Detail only: what's in the envelope; fetch a short-lived link per enclosure. */
   enclosures?: { id: string; name: string; mime_type: string; size_bytes: number }[];

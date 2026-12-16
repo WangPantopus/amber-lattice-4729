@@ -210,7 +210,7 @@ private fun InvoicesLoadedBody(
                             amount = amount(invoice),
                             pillar = state.pillar,
                             onClick = { onOpen(invoice.id) },
-                            invoiceStatus = invoice.status,
+                            invoiceStatus = invoice.shownStatus,
                         )
                         val lastRowOverall =
                             sectionIndex == lastSection && index == section.invoices.lastIndex
@@ -335,7 +335,7 @@ private fun InvoiceRow(
     onClick: () -> Unit,
     /**
      * Invoice lifecycle status for the trailing pill (draft/sent/viewed/paid/
-     * void/overdue). Renders nothing when null (legacy rows without a status).
+     * void/overdue, or refunded). Renders nothing when null (legacy rows without a status).
      */
     invoiceStatus: String? = null,
 ) {

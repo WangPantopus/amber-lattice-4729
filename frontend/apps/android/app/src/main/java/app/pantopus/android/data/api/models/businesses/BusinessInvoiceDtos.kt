@@ -104,9 +104,21 @@ data class BusinessInvoiceDto(
     val isPersonRequest: Boolean
         get() = kind == "request" || wayIn == "person_request"
 
+    /** What was refunded: the server's own word when it says one, else read from the row. */
+    val refund: InvoiceRefund?
+        get() = InvoiceRefund.of(state) ?: InvoiceRefund.of(status, paidAt, refundedCents, totalCents)
+
     /** Paid, then refunded in full. The server leaves it `void` and keeps when it was paid. */
     val isRefunded: Boolean
-        get() = state == "refunded" || (status == "void" && paidAt != null)
+        get() = refund == InvoiceRefund.Full
+
+    /** What went back: all of it when refunded in full, also where only the status says so. */
+    val refundedBackCents: Int
+        get() = if (isRefunded) maxOf(refundedCents, totalCents) else refundedCents
+
+    /** The status its pill says on the business's screens: the row's own, or what a refund made of it. */
+    val shownStatus: String
+        get() = refund?.wire ?: status.lowercase()
 
     /** Who asked, by name: the person or the business. */
     val askerName: String

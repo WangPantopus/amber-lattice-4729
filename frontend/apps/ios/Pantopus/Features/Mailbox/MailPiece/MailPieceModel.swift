@@ -376,9 +376,9 @@ extension MailPieceMeta {
         if let invoice = item.invoice, let status = invoice.status {
             switch status {
             case "paid":
-                return MailPieceMeta(parts: parts, due: "Paid", dueIsSettled: true)
+                return MailPieceMeta(parts: parts, due: invoice.refund?.label ?? "Paid", dueIsSettled: true)
             case "void":
-                return MailPieceMeta(parts: parts, due: "Cancelled by the sender", dueIsSettled: true)
+                return MailPieceMeta(parts: parts, due: invoice.refund?.label ?? "Cancelled by the sender", dueIsSettled: true)
             default:
                 let amount = invoice.totalCents.map { MailDates.money(cents: $0, currency: invoice.currency) }
                 let day = (invoice.dueDate ?? dueDate).flatMap(MailDates.parseDay)
