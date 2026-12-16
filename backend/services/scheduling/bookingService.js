@@ -1100,6 +1100,28 @@ async function syncCohostSiblings(bookingId, patch) {
   return error || null;
 }
 
+/**
+ * A co-host who takes a booking over already holds its time with their own copy of it (createBooking), so they would count
+ * as busy. This takes them off that copy; settleCohostCopy then deletes it, or gives it back when the booking isn't theirs
+ * after all.
+ * @returns {Promise<string[]>} the copy's id; none when they have no copy
+ */
+async function releaseCohostCopy(bookingId, hostId) {
+  const { data, error } = await supabaseAdmin.from('Booking')
+    .update({ host_user_id: null, updated_at: new Date().toISOString() })
+    .eq('cohost_of_booking_id', bookingId).eq('host_user_id', hostId).select('id');
+  if (error) throw error;
+  return (data || []).map((copy) => copy.id);
+}
+
+/** What becomes of a copy releaseCohostCopy let go of. Never throws: a failure is logged. */
+async function settleCohostCopy(copyIds, hostId, { taken }) {
+  if (!copyIds.length) return;
+  const copies = supabaseAdmin.from('Booking');
+  const { error } = await (taken ? copies.delete() : copies.update({ host_user_id: hostId })).in('id', copyIds);
+  if (error) logger.error('[bookingService] co-host copy not settled', { copyIds, hostId, taken, error: error.message });
+}
+
 /** A quote's visit moved or was cancelled: the quote's card in their chat shows it now. Never throws, never waited for. */
 function wakeQuoteCard(booking) {
   const quoteId = booking.policy_snapshot?.quote_id;
@@ -1543,9 +1565,10 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     excludeBookingId: booking.id, // don't let the booking block its own new (possibly overlapping) time
   });
   // A business's one-to-one or group booking whose host can't keep it goes to the person free at the new time: an older
-  // booking hosted by the business itself, or one whose host has left the team.
+  // booking hosted by the business itself, or one whose host has left the team. One its people do together goes to one of
+  // those who still do it, all of them free then.
   const switchesHost = !avail.available && avail.eligibleHosts.length > 0
-    && booking.owner_type === 'business' && ['one_on_one', 'group'].includes(mode);
+    && booking.owner_type === 'business' && ['one_on_one', 'group', 'collective'].includes(mode);
   if (!avail.available) {
     // Round-robin may switch to a different eligible host below, but only if SOME host is free;
     // for every other mode (and round-robin with no eligible host) the slot must be free.
@@ -1555,7 +1578,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }
 
   let nextHost = booking.host_user_id;
-  if (switchesHost) nextHost = avail.eligibleHosts[0];
+  if (switchesHost) nextHost = avail.eligibleHosts.includes(requestedHostId) ? requestedHostId : avail.eligibleHosts[0];
   if (mode === 'round_robin') {
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
     nextHost = (await pickRoundRobinHost(eventType.id, eligible)) || booking.host_user_id;
@@ -1568,6 +1591,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
   // every host move, leave the refund measured from the new time; a business's move never costs its customer more.
   const policySnapshot = policyAfterMove(booking, actorRole, newStartMs);
+  const copy = switchesHost ? await releaseCohostCopy(bookingId, nextHost) : [];
 
   const { data: updated, error } = await supabaseAdmin
     .from('Booking')
@@ -1586,6 +1610,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
     .maybeSingle();
+  if (error || !updated) await settleCohostCopy(copy, nextHost, { taken: false });
   if (error) {
     if (/GROUP_SLOT_FULL/.test(error.message || '')) throw new BookingError('This time is fully booked.', 409, 'SLOT_FULL');
     if (/DAILY_CAP_REACHED/.test(error.message || '')) throw new BookingError('This day is fully booked for this event type.', 409, 'DAILY_CAP_REACHED');
@@ -1618,10 +1643,12 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
       // Should be unreachable (our own old slot); log loudly — primary and siblings disagree.
       logger.error('[bookingService] reschedule revert failed after sibling move error', { bookingId, error: revertErr.message });
     }
+    await settleCohostCopy(copy, nextHost, { taken: false });
     if (isOverlapViolation(sibMoveErr)) throw new BookingError('That time was just taken.', 409, 'SLOT_TAKEN');
     logger.error('[bookingService] co-host sibling move failed', { bookingId, error: sibMoveErr.message });
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
+  await settleCohostCopy(copy, nextHost, { taken: true });
 
   wakeQuoteCard(updated);
   // A business is paid 48 hours after the visit, so the payout moves with it.
@@ -1684,6 +1711,9 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
   if (!eligible.has(newHostId)) {
     throw new BookingError('That person is not an eligible host for this booking.', 403, 'HOST_NOT_ELIGIBLE');
   }
+  // Someone who does it too can take it over once its host no longer can (they left the team, say).
+  const hostGone = ctx.booking.owner_type === 'business' && !eligible.has(ctx.booking.host_user_id);
+  const copy = hostGone ? await releaseCohostCopy(bookingId, newHostId) : [];
   const { data: updated, error } = await supabaseAdmin
     .from('Booking')
     .update({ host_user_id: newHostId, updated_at: new Date().toISOString() })
@@ -1691,6 +1721,7 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
     .in('status', ['pending', 'confirmed'])
     .select('*')
     .maybeSingle();
+  await settleCohostCopy(copy, newHostId, { taken: Boolean(updated) });
   if (error) {
     if (isOverlapViolation(error)) throw new BookingError('That host is busy at this time.', 409, 'HOST_BUSY');
     throw new BookingError('Could not reassign.', 500, 'REASSIGN_FAILED');
