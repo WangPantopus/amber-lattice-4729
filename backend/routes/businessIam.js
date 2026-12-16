@@ -372,7 +372,10 @@ router.post('/:businessId/members/:userId/role', verifyToken, async (req, res) =
       const { data: stepped, error: stepError } = await supabaseAdmin.rpc('step_down_business_owner', {
         p_business_user_id: businessId, p_user_id: actorId, p_role: requestedRole,
       });
-      if (stepError) return teamUnavailable(res, "Couldn't finish changing this role. Please try again.");
+      if (stepError) {
+        logger.error('Owner step down failed', { error: stepError.message, businessId });
+        return teamUnavailable(res, "Couldn't finish changing this role. Please try again.");
+      }
       if (stepped?.error) {
         return res.status(400).json({ error: "You're the only owner. Transfer ownership to someone on the team first.", code: 'LAST_OWNER' });
       }
@@ -418,7 +421,10 @@ router.post('/:businessId/members/:userId/role', verifyToken, async (req, res) =
         const { data: stepped, error: stepError } = await supabaseAdmin.rpc('step_down_business_owner', {
           p_business_user_id: businessId, p_user_id: targetUserId, p_role: requestedRole,
         });
-        if (stepError) return teamUnavailable(res, "Couldn't finish changing this role. Please try again.");
+        if (stepError) {
+          logger.error('Owner step down failed', { error: stepError.message, businessId });
+          return teamUnavailable(res, "Couldn't finish changing this role. Please try again.");
+        }
         if (stepped?.error === 'LAST_OWNER') {
           return res.status(400).json({ error: "They're the only owner. Make someone else an owner first.", code: 'LAST_OWNER' });
         }
@@ -666,6 +672,7 @@ router.delete('/:businessId/members/:userId', verifyToken, async (req, res) => {
         p_business_user_id: businessId, p_user_id: actorId, p_role: 'admin',
       });
       if (stepError) {
+        logger.error('Owner step down failed', { error: stepError.message, businessId });
         return teamUnavailable(res, "Couldn't check the business's other owners right now. Please try again.");
       }
       if (stepped?.error === 'LAST_OWNER') {
