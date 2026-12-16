@@ -412,6 +412,17 @@ router.post('/:businessId/members/:userId/role', verifyToken, async (req, res) =
         logger.warn('auth.denied', { event: 'role_change_denied', actor_id: actorId, target_id: targetUserId, reason: assignCheck.reason, new_role: requestedRole, business_id: businessId, ip: req.ip });
         return res.status(403).json({ error: `Cannot assign role '${requestedRole}': ${assignCheck.reason}` });
       }
+
+      // Another owner is lowered as one who steps down is: the business keeps an owner, and the person it is tied to.
+      if (target.highestRole === 'owner' && requestedRole && requestedRole !== 'owner') {
+        const { data: stepped, error: stepError } = await supabaseAdmin.rpc('step_down_business_owner', {
+          p_business_user_id: businessId, p_user_id: targetUserId, p_role: requestedRole,
+        });
+        if (stepError) return teamUnavailable(res, "Couldn't finish changing this role. Please try again.");
+        if (stepped?.error === 'LAST_OWNER') {
+          return res.status(400).json({ error: "They're the only owner. Make someone else an owner first.", code: 'LAST_OWNER' });
+        }
+      }
     }
 
     // Preset or direct role, via the membership service (AUTH-2.3). Each reports success only once every write
@@ -647,21 +658,17 @@ router.delete('/:businessId/members/:userId', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Cannot remove the business owner' });
     }
 
-    // Prevent owner from leaving without transferring ownership
+    // An owner leaves only while someone else owns the business. They step down first, in the database, since two owners
+    // can leave at the same moment: it also ties a sole proprietor's business to an owner who stays. Stepping down makes
+    // them an admin, as a transfer does, so a removal that fails below can be sent again.
     if (targetIsOwner && isSelf) {
-      // Check if there's another owner
-      const { data: otherOwners, error: ownersError } = await supabaseAdmin
-        .from('BusinessTeam')
-        .select('id')
-        .eq('business_user_id', businessId)
-        .eq('role_base', 'owner')
-        .eq('is_active', true)
-        .neq('user_id', actorId);
-
-      if (ownersError) {
+      const { data: stepped, error: stepError } = await supabaseAdmin.rpc('step_down_business_owner', {
+        p_business_user_id: businessId, p_user_id: actorId, p_role: 'admin',
+      });
+      if (stepError) {
         return teamUnavailable(res, "Couldn't check the business's other owners right now. Please try again.");
       }
-      if (!otherOwners || otherOwners.length === 0) {
+      if (stepped?.error === 'LAST_OWNER') {
         return res.status(400).json({ error: 'Cannot leave as the sole owner. Transfer ownership first.' });
       }
     }
@@ -672,6 +679,7 @@ router.delete('/:businessId/members/:userId', verifyToken, async (req, res) => {
       userId: targetUserId,
       reason: isSelf ? 'self_leave' : 'removed',
     });
+    invalidateRoleCache(targetUserId);
 
     if (removeResult.error) {
       return teamUnavailable(res, isSelf

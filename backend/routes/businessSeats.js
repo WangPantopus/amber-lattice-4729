@@ -25,6 +25,7 @@ const Joi = require('joi');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const { invalidateRoleCache } = require('../middleware/verifyToken');
 const requireBusinessSeat = require('../middleware/requireBusinessSeat');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
@@ -165,6 +166,19 @@ async function seatHolder(businessId, seatId) {
 }
 
 const higherRole = (a, b) => (getRoleRank(b) > getRoleRank(a) ? b : a);
+
+/**
+ * Give an owner a lower role, in the database (step_down_business_owner): two owners can go at the same moment, so it
+ * decides whether someone else still owns the business, and it ties a sole proprietor's business to an owner who stays.
+ * Nothing has changed when it answers lastOwner or error.
+ */
+async function stepOwnerDown(businessId, userId, role) {
+  const { data, error } = await supabaseAdmin.rpc('step_down_business_owner', {
+    p_business_user_id: businessId, p_user_id: userId, p_role: role,
+  });
+  if (error) logger.error('Owner step down failed', { error: error.message, businessId });
+  return { lastOwner: data?.error === 'LAST_OWNER', error };
+}
 
 
 // ====================================================================
@@ -806,6 +820,14 @@ router.patch('/:businessId/seats/:seatId', verifyToken, requireBusinessSeat('tea
     // A held seat's role changes on the holder's team row and their seats here together (AUTH-2.3); a pending
     // invite, or a seat whose holder has no team row, only on the seat.
     if (req.body.role_base !== undefined) {
+      // An owner's role is lowered only while someone else owns the business (stepOwnerDown).
+      if (holder && req.body.role_base !== 'owner' && higherRole(targetSeat.role_base, holder.teamRole) === 'owner') {
+        const { lastOwner, error: stepError } = await stepOwnerDown(businessId, holder.userId, req.body.role_base);
+        if (stepError) return seatUnavailable(res, failed);
+        if (lastOwner) {
+          return res.status(400).json({ error: "They're the only owner. Make someone else an owner first.", code: 'LAST_OWNER' });
+        }
+      }
       const roleResult = holder
         ? await membershipService.updateMemberRole({
           businessUserId: businessId,
@@ -813,6 +835,7 @@ router.patch('/:businessId/seats/:seatId', verifyToken, requireBusinessSeat('tea
           newRoleBase: req.body.role_base,
         })
         : { notMember: true };
+      if (holder) invalidateRoleCache(holder.userId);
       if (roleResult.notMember) updatePayload.role_base = req.body.role_base;
       else if (roleResult.error) return seatUnavailable(res, failed);
     }
@@ -910,8 +933,17 @@ router.delete('/:businessId/seats/:seatId', verifyToken, requireBusinessSeat('te
       }
     }
 
-    // If target is an owner, check they're not the sole owner
-    if (targetRole === 'owner' && targetSeat.is_active) {
+    // If target is an owner, check they're not the sole owner. One who holds the seat steps down first, to the role a
+    // transfer leaves behind (admin), so a removal that fails below can be sent again.
+    if (targetRole === 'owner' && holder) {
+      const { lastOwner, error: stepError } = await stepOwnerDown(businessId, holder.userId, 'admin');
+      if (stepError) {
+        return seatUnavailable(res, "Couldn't check the business's other owners right now. Please try again.");
+      }
+      if (lastOwner) {
+        return res.status(400).json({ error: 'Cannot remove the sole owner. Transfer ownership first.' });
+      }
+    } else if (targetRole === 'owner' && targetSeat.is_active) {
       const { data: otherOwners, error: ownersErr } = await supabaseAdmin
         .from('BusinessSeat')
         .select('id')
@@ -934,6 +966,7 @@ router.delete('/:businessId/seats/:seatId', verifyToken, requireBusinessSeat('te
       // The holder leaves the team: their team row, their seats here, their permission overrides and the seat
       // bindings, each checked (AUTH-2.3).
       const removeResult = await membershipService.removeMember({ businessUserId: businessId, userId: holder.userId, reason });
+      invalidateRoleCache(holder.userId);
       if (removeResult.error) {
         return seatUnavailable(res, isSelf
           ? "Couldn't finish leaving this business. Please try again."
