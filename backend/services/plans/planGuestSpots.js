@@ -78,17 +78,25 @@ async function pay(postId, body = {}, { io = null } = {}) {
   const seats = rules.seatsFor(plan, ask.party_size, ask.kids_count);
   const answer = async (row) => ({ payment: await planPaid().paymentFor(plan, row, payer), hold_expires_at: row.hold_expires_at, guest_receipt_token: receipt.token });
 
-  const { data: mine, error } = await supabaseAdmin.from('PlanRequest').select(COLUMNS()).eq('guest_token_hash', receipt.hash).eq('post_id', postId).maybeSingle();
-  if (error) throw new Error(`Failed to read the spot: ${error.message}`);
-  if (mine?.status === 'accepted') fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
+  const readMine = async () => {
+    const { data, error } = await supabaseAdmin.from('PlanRequest').select(COLUMNS()).eq('guest_token_hash', receipt.hash).eq('post_id', postId).maybeSingle();
+    if (error) throw new Error(`Failed to read the spot: ${error.message}`);
+    return data;
+  };
+  const alreadyIn = () => fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
+  let mine = await readMine();
+  if (mine?.status === 'accepted') alreadyIn();
+  if (mine && ['left', 'removed'].includes(mine.status)) fail(409, 'start_again', 'Start again to join this plan.');
+  // Their first payment may have gone through, which is asked before anything else is done with it. Once: no card was just
+  // handed over here, and one still being taken can't be let go below.
+  if (mine?.payment_id) {
+    const outcome = await planPaid().finalize(postId, mine.id, { io, waits: false });
+    if (outcome === 'in') alreadyIn();
+    if (outcome === 'ended') assertOpen(await loadFor(postId));
+    mine = await readMine();
+  }
   if (mine?.status === 'paying' && Date.parse(mine.hold_expires_at) > Date.now()
     && mine.party_size === ask.party_size && (mine.kids_count ?? null) === (ask.kids_count ?? null)) return answer(await withGuest(mine, guest));
-  if (mine && ['left', 'removed'].includes(mine.status)) fail(409, 'start_again', 'Start again to join this plan.');
-  // Another number of people, or a hold that ran out: the first payment may have gone through, which is asked first. Once:
-  // no card was just handed over here, and one still being taken can't be let go below.
-  if (mine?.payment_id && (await planPaid().finalize(postId, mine.id, { io, waits: false })) === 'in') {
-    fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
-  }
   assertOpen(plan);
   await guestCheckout.checkLimits({ email: guest.email, businessId: plan.business_user_id });
   // Whether there is room comes first, their own held spot counted as theirs to use: a spot they can pay for is never
