@@ -1714,6 +1714,9 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
     const { status } = req.body;
+    // Marked sold while a buyer's card is held for it: whether the seller was paid another way (true: the card isn't
+    // charged) or sells it to that buyer (false: it is). Not said, the answer is 409 BUYER_CARD_HELD and nothing changes.
+    const paidAnotherWay = typeof req.body.paid_another_way === 'boolean' ? req.body.paid_another_way : undefined;
 
     if (!status || !LISTING_STATUSES.includes(status)) {
       return res.status(400).json({ error: `Invalid status. Must be one of: ${LISTING_STATUSES.join(', ')}` });
@@ -1749,8 +1752,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       }
     }
 
-    // Sold to a buyer whose card is held for it: the hold is captured first, and their offer completes with it.
-    if (status === 'sold' && existing.status !== 'sold') await listingOfferService.sellToPayingBuyer(id);
+    // Sold to the buyer whose card is held for it: their offer completes with it, and it is sold already.
+    const soldToBuyer = status === 'sold' && existing.status !== 'sold' && await listingOfferService.sellToPayingBuyer(id, { paidAnotherWay });
 
     const updates = { status, updated_at: new Date().toISOString() };
     if (status === 'sold') updates.sold_at = new Date().toISOString();
@@ -1758,11 +1761,17 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
 
     const { data: listing, error } = await supabaseAdmin
       .from('Listing')
-      .update(updates)
+      .update(soldToBuyer ? { updated_at: updates.updated_at } : updates)
       .eq('id', id)
+      // Sold or changed by someone else this moment: what they did stands.
+      .eq('status', soldToBuyer ? 'sold' : existing.status)
       .select('id, status, sold_at, archived_at')
-      .single();
+      .maybeSingle();
 
+    if (!error && !listing) {
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_changed_meanwhile');
+      return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
+    }
     if (error) {
       logger.error('Error updating listing status', { error: error.message, listingId: id });
       if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed');
@@ -1771,13 +1780,13 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) {
       await releaseListingSlot(existing, 'status_change');
     }
-    // Back on sale, or put away: a buyer's card hold for it is let go.
-    if (status !== existing.status && !['sold', 'pending_pickup'].includes(status)) await listingOfferService.releaseCheckouts(id);
+    // Back on sale, put away, or sold to someone else: a buyer's card hold for it is let go.
+    if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer) await listingOfferService.releaseCheckouts(id);
 
     res.json({ message: `Listing marked as ${status}`, listing });
   } catch (err) {
     logger.error('Listing status update error', { error: err.message });
-    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}), ...(err.details || {}) });
     res.status(500).json({ error: 'Failed to update listing status' });
   }
 });
@@ -1801,13 +1810,18 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only delete your own listings' });
 
-    // Deleting it deletes its offers: a buyer's card hold for it is let go first.
-    await listingOfferService.releaseCheckouts(id);
-    const { error } = await supabaseAdmin.from('Listing').delete().eq('id', id);
+    // Deleting it deletes its offers: whose card is held for it is read first, and let go once it is gone.
+    const checkouts = await listingOfferService.openCheckouts(id);
+    await listingOfferService.keepSales(id);
+    const { data: deleted, error } = await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status).select('id');
     if (error) {
       logger.error('Error deleting listing', { error: error.message, listingId: id });
       return res.status(500).json({ error: 'Failed to delete listing' });
     }
+    if (!deleted?.length) {
+      return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
+    }
+    await listingOfferService.releaseCheckouts(id, checkouts);
     // A deleted active listing gives its Home's inventory slot back.
     if (existing.status === 'active' && isAddressAttachedListing(existing)) {
       await releaseListingSlot(existing, 'delete');
@@ -1816,6 +1830,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     res.json({ message: 'Listing deleted successfully' });
   } catch (err) {
     logger.error('Listing delete error', { error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     res.status(500).json({ error: 'Failed to delete listing' });
   }
 });
