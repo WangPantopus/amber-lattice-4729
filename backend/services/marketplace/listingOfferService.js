@@ -228,8 +228,6 @@ async function claimSale(offer, { anyStatus = false } = {}) {
   const { data: before, error } = await supabaseAdmin.from('Listing').select('status, sold_at').eq('id', offer.listing_id).maybeSingle();
   if (error) throw PAYMENT_UNCHECKED();
   if (!before || (!anyStatus && !['active', 'pending_pickup'].includes(before.status))) throw NOT_FOR_SALE();
-  // Sold to someone else whose card payment is still being settled.
-  if (before.status === 'sold' && (await unsettledSales(offer.listing_id)).length) throw NOT_FOR_SALE();
   const at = new Date().toISOString();
   // Says which sale the listing is about to be sold by (its sold_at), before it is: stopped between the two, the offer is
   // completed by settleUnfinishedSales.
@@ -255,7 +253,9 @@ async function claimSale(offer, { anyStatus = false } = {}) {
     await reopenListing();
     throw moveErr;
   }
-  return { offer: completed, at, undo: async () => { await reopenOffer(offer.id, at); await reopenListing(); } };
+  return { offer: completed, at,
+    // An offer that couldn't be put back keeps its listing sold: settleSale finishes the two together.
+    undo: async () => { if (await reopenOffer(offer.id, at)) await reopenListing(); } };
 }
 
 /** Puts back an offer completed by the sale claimed `at`. Answers whether this call did. */
@@ -284,6 +284,8 @@ async function sellTo(offer, { paidAnotherWay = false } = {}) {
   if (payments.length && !payment && !paidAnotherWay && !toCharge.length) throw PAYMENT_NOT_READY();
 
   const holds = () => payments.filter((p) => UNTAKEN.has(p.payment_status));
+  // No card to charge, and it is sold to someone whose own card payment is still being settled.
+  if (!toCharge.length && (await unsettledSales(offer.listing_id)).length) throw NOT_FOR_SALE();
   // Nobody is charged for it: every hold goes first, so a completed offer with a hold left is always one to charge.
   if (!payment && !toCharge.length) for (const hold of holds()) await letGo(hold);
   const claim = await claimSale(offer, { anyStatus: !toCharge.length });
@@ -919,6 +921,8 @@ async function unsettledSales(listingId) {
   return [...offers.values()];
 }
 
+// Whoever claimed a sale charges it at once, or gives the claim back: until then nobody else begins to.
+const BEING_CHARGED_MS = 2 * 60 * 1000;
 // How long a claimed sale waits for a card that Stripe holds and won't take.
 const GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1000;
 
@@ -931,15 +935,18 @@ async function settleSale(offer) {
   const payments = await checkoutPayments(offer);
   let payment = payments.find(isTaken) || null;
   const takenBefore = Boolean(payment);
-  const toCharge = payment ? [] : chargeable(offer, payments);
+  const held = payment ? [] : chargeable(offer, payments);
+  const claimedForMs = Date.now() - Date.parse(offer.completed_at);
+  const toCharge = claimedForMs < BEING_CHARGED_MS ? held.filter((p) => p.payment_status === PAYMENT_STATES.CAPTURE_PENDING) : held;
   try {
     payment = payment || await charge(toCharge);
+    if (!payment && toCharge.length < held.length) throw PAYMENT_PENDING();
   } catch (err) {
-    if (err.code !== 'PAYMENT_PENDING' || Date.now() - Date.parse(offer.completed_at) < GIVE_UP_AFTER_MS) throw err;
+    if (err.code !== 'PAYMENT_PENDING' || claimedForMs < GIVE_UP_AFTER_MS) throw err;
     logger.error('A card payment for a sale was never taken: let go', { offerId: offer.id });
-    for (const held of toCharge.filter((p) => UNTAKEN.has(p.payment_status))) await letGo(held);
+    for (const hold of toCharge.filter((p) => UNTAKEN.has(p.payment_status))) await letGo(hold);
   }
-  if (!payment && (toCharge.length || payments.some((p) => isClaimedFor(p, offer)))) {
+  if (!payment && (toCharge.length || payments.some((p) => p.payment_status === PAYMENT_STATES.CANCELED && isClaimedFor(p, offer)))) {
     await reopenSale(offer);
     return { reopened: true };
   }
