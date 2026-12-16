@@ -672,10 +672,7 @@ async function refundVoided(paymentId) {
     const payment = await readPayment(paymentId);
     const businessId = payment?.metadata?.business_user_id;
     if (businessId) await require('../businessCustomers').recountBusinessCustomer(businessId, payment.payer_id);
-    // A guest has no notices: their email says the money is coming back.
-    if (payment?.is_guest && !payment.payer_id) {
-      await guestCheckout.tellGuestRefunded(payment, { businessName: await businessNameOf(businessId), amount: payment.amount_total });
-    }
+    // A guest's email that the money is coming back went out as the refund was recorded (refunds.onRefundRecorded).
     return;
   }
   const status = result?.refundRequest?.status;
