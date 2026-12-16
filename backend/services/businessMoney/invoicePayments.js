@@ -45,6 +45,8 @@ const PAID_STATES = new Set([
   PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.TRANSFER_SCHEDULED, PAYMENT_STATES.TRANSFER_PENDING, PAYMENT_STATES.TRANSFERRED,
   PAYMENT_STATES.REFUNDED_PARTIAL, PAYMENT_STATES.REFUND_PENDING,
 ]);
+// The payer's money was taken for the invoice, all of it given back since or not: the invoice was paid.
+const wasTaken = (status) => PAID_STATES.has(status) || status === PAYMENT_STATES.REFUNDED_FULL;
 // Not captured yet, and no card hold either: nothing to give back but the intent.
 const PRE_CAPTURE_STATES = new Set([
   PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED,
@@ -327,7 +329,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
         logger.warn('invoicePayments.pay_check_failed', { invoiceId: invoice.id, error: err.message });
         throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
       }
-      if (PAID_STATES.has(status)) {
+      if (wasTaken(status)) {
         // The payer already paid (their app closed before it confirmed): it is paid now.
         await finalize(invoice.id, { paymentId: existing.id, source: 'pay' });
         throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
@@ -721,7 +723,7 @@ async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}
     await undoPayment(pid, 'refused');
     return { outcome: 'refused', invoice, error: err };
   }
-  if (!PAID_STATES.has(status)) {
+  if (!wasTaken(status)) {
     const gone = !isDeposit(invoice) ? await letGoForCoupon(pid)
       : status === PAYMENT_STATES.CANCELED ? await quotes().letGoForVisit(invoice) : null;
     return gone ? { outcome: 'refused', invoice, error: gone } : { outcome: 'not_paid', invoice, paymentStatus: status };
@@ -810,7 +812,7 @@ async function afterPaid(invoice, payment, source) {
       logger.warn('invoicePayments.paid_notice_skipped', { invoiceId: invoice.id, error: err.message });
     });
   }
-  // A refund recorded before the invoice was saved as paid found nothing to settle then: it is settled now.
+  // A refund recorded before the invoice was saved as paid is settled now (all of it back makes the invoice void).
   try {
     const now = await readPayment(payment.id);
     if (now?.refunded_amount > 0) await require('../paymentRefundService').afterRecorded(now);
