@@ -626,7 +626,7 @@ class InvoiceDetailViewModel
                     id = "invoice-refunded",
                     style = ContentDetailModule.Callout.Style.Banner,
                     tone = ContentDetailModule.Callout.Tone.Neutral,
-                    icon = PantopusIcon.Undo2,
+                    icon = PantopusIcon.Undo,
                     iconTone = ContentDetailModule.Callout.IconTone.Primary,
                     title = "${money(invoice.totalCents)} was refunded in full",
                     subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" },
@@ -708,7 +708,7 @@ class InvoiceDetailViewModel
                         ContentDetailPill(
                             id = "status",
                             label = "Refunded",
-                            icon = PantopusIcon.Undo2,
+                            icon = PantopusIcon.Undo,
                             tone = ContentDetailPill.Tone.Neutral,
                         )
                     "paid" ->
@@ -873,7 +873,7 @@ class InvoiceDetailViewModel
                     invoice.isRefunded ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = ContentDetailDockButton(label = "Refunded", icon = PantopusIcon.Undo2, enabled = false),
+                            primary = ContentDetailDockButton(label = "Refunded", icon = PantopusIcon.Undo, enabled = false),
                         )
                     isVoid ->
                         ContentDetailDock(
