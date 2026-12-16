@@ -86,6 +86,8 @@ export interface PaidScreen {
   /** `mailto` instead of a chat for someone who paid without an account. */
   problem: { text: string; business_user_id: string; business_username: string | null; prefill: string; mailto?: string | null };
   reference: string;
+  /** What was paid, for its receipt as a PDF. Absent for someone who paid without an account. */
+  invoice_id?: string;
 }
 
 // ---- The Money hub ----

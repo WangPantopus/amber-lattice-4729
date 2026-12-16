@@ -250,7 +250,7 @@ export default function CounterClient({ username }: { username: string }) {
     <PayShell business={page.business}>
       {paid ? (
         <>
-          <PaidScreen paid={paid} guest={Boolean(receiptToken)} invoiceId={paidInvoiceId ?? paid.review?.invoice_id} />
+          <PaidScreen paid={paid} guest={Boolean(receiptToken)} invoiceId={paidInvoiceId} />
           {receiptToken && (
             <>
               <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email} />

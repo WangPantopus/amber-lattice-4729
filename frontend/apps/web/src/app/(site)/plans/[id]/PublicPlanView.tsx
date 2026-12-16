@@ -1072,7 +1072,7 @@ export default async function PublicPlanView({ params, searchParams, at = 'plans
               place={placeText(plan)}
               paid={viewer?.role === 'guest' ? viewer.paid : null}
               waiting={viewer?.requestStatus === 'waitlisted'}
-              guest={plan.guest_checkout?.available && !plan.is_full ? { kidsWelcome: plan.details?.kids_welcome === true } : null}
+              guest={plan.guest_checkout?.available ? { kidsWelcome: plan.details?.kids_welcome === true, full: Boolean(plan.is_full) } : null}
             />
           ) : null}
           {business ? (

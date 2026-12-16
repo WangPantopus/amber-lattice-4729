@@ -42,8 +42,14 @@ export default function CouponField({ businessId, username, fits, onUse, disable
       const { coupons } = await mailCoupons.listSaved({ ...(businessId ? { business_id: businessId } : {}), usable: 1 });
       const here = businessId ? coupons : username ? coupons.filter((c) => c.business.username?.toLowerCase() === username.toLowerCase()) : coupons;
       if (!fits) return here;
-      const answers = await Promise.all(here.slice(0, 12).map((c) => fits.check(c).catch(() => false)));
-      return here.filter((_, i) => answers[i]);
+      // Every saved one is asked about, a dozen at a time.
+      const fitting: mailCoupons.SavedCoupon[] = [];
+      for (let from = 0; from < here.length; from += 12) {
+        const some = here.slice(from, from + 12);
+        const answers = await Promise.all(some.map((c) => fits.check(c).catch(() => false)));
+        fitting.push(...some.filter((_, i) => answers[i]));
+      }
+      return fitting;
     },
     enabled: getAuthToken() !== null,
     retry: false,
