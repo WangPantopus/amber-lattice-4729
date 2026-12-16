@@ -10,7 +10,8 @@
 --   * The map and nearby lists: a business that goes to its customers shows at the middle of its part of town, and a mailing
 --     address has no pin. Only a home-based business shows at its nearby point, as its owner is told.
 --   * public_business_directory: a place with no type counts as the place it is marked as, and a page is read much faster.
---   * customer_transactions_page: which rows can be reviewed is read once for the page, not once for each row.
+--   * customer_transactions_page: which rows can be reviewed is read once for the page, not once for each row, and what waits
+--     for the person is counted among the kinds asked for (an app without booking screens asks for no bookings).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -855,7 +856,8 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
       ORDER BY CASE WHEN p_filter IN ('upcoming', 'action_needed') THEN g.sort_key END ASC NULLS LAST,
               CASE WHEN p_filter IN ('upcoming', 'action_needed') THEN g.kind END ASC, CASE WHEN p_filter IN ('upcoming', 'action_needed') THEN g.id END ASC,
               g.sort_key DESC, g.kind DESC, g.id DESC) FROM page g), '[]'::jsonb),
-    'action_needed_count', CASE WHEN p_after_key IS NULL THEN (SELECT count(*) FROM rows r WHERE r.action IS NOT NULL) END)
+    'action_needed_count', CASE WHEN p_after_key IS NULL THEN (SELECT count(*) FROM rows r WHERE r.action IS NOT NULL
+      AND (p_kinds IS NULL OR r.kind = ANY (p_kinds))) END)
 $$;
 
 -- ── 7. Only the server calls these ─────────────────────────────────────────────
