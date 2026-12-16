@@ -113,10 +113,10 @@ extension InviteeManageBookingViewModel {
 
     /// The refund is still on its way: asking again tries again.
     var canRetryRefund: Bool {
-        lifecycle == .cancelled && !isDeclined && response?.cancellation?.canRetry == true
+        lifecycle == .cancelled && response?.cancellation?.canRetry == true
     }
 
-    /// Cancelling what is cancelled only tries its refund again.
+    /// Cancelling what is cancelled or declined only tries its refund again.
     func retryRefund() async {
         guard !actionInFlight else { return }
         await cancel(reason: nil)

@@ -29,6 +29,8 @@ export type ManageState =
 export interface StateRouterProps {
   state: ManageState;
   pillar?: Pillar;
+  /** Override the cancelled state's title (a booking that was declined). */
+  title?: string;
   /** Override the body copy (e.g. the host's pause message). */
   message?: string;
   /** Pause reopen date label (paused state). */
@@ -44,6 +46,7 @@ export interface StateRouterProps {
 export default function StateRouter({
   state,
   pillar,
+  title,
   message,
   reopenAt,
   supportUrl,
@@ -85,7 +88,7 @@ export default function StateRouter({
         <TerminalState
           icon={XCircle}
           pillar={pillar}
-          title="This booking was cancelled"
+          title={title ?? "This booking was cancelled"}
           body={message ? <SupportLinkedText text={message} url={supportUrl} /> : "This time is no longer reserved."}
         >
           {bookAgainHref ? (

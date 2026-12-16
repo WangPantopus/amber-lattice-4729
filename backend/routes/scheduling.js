@@ -777,7 +777,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
     ...(business ? {
       money: owed,
-      cancellation_payment: outcome ? paymentForBusiness(booking, await outcome) || null : null,
+      cancellation_payment: outcome ? paymentForBusiness(booking, await outcome, canChange) || null : null,
       ...described.get(booking.id),
       actions: { ...actions, collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       // What a pending one waits for, for a reader with no buttons too: its customer's payment, or the business's yes.
@@ -959,17 +959,19 @@ router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, 
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
  * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's.
+ * `canChange`: the reader may change its bookings, which trying a refund again asks for.
  */
-function paymentForBusiness(booking, answer) {
-  if (!answer || booking.owner_type !== 'business' || !schedulingOn()) return answer;
+function paymentForBusiness(booking, outcome, canChange = true) {
+  if (!outcome || booking.owner_type !== 'business' || !schedulingOn()) return outcome;
   const payments = require('../services/scheduling/schedulingPaymentsService');
+  const answer = { ...outcome, can_retry: Boolean(outcome.can_retry && canChange) };
   const said = payments.backTextForBusiness(booking, answer);
   if (!said) return answer;
   return { ...answer, business_message: said, support_url: payments.supportUrl('booking', booking.id, answer.message, said) };
 }
 
-// Asked again on a booking already cancelled, it answers how its refund stands now and tries what is still owed once
-// more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
+// Asked again on a booking already cancelled or declined, it answers how its refund stands now and tries what is still owed
+// once more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
   const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host');
   return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };

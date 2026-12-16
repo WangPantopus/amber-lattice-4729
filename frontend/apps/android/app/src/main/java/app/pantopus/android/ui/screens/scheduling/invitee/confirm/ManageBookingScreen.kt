@@ -126,6 +126,7 @@ fun ManageBookingScreen(
                         onCancel = viewModel::openCancel,
                         onAddToCalendar = { addToCalendarManage(context, s.data) },
                         onBookAgain = { s.data.pageSlug?.let(onBookAgain) },
+                        onRetryRefund = viewModel::retryRefund,
                         onPay = rememberOpenBill(onNavigate),
                         finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
                         quoteJob = { job -> QuoteJobBlock(job, viewModel.jobCancel) },
@@ -190,6 +191,7 @@ fun ManageBookingContent(
     onCancel: () -> Unit,
     onAddToCalendar: () -> Unit,
     onBookAgain: () -> Unit,
+    onRetryRefund: () -> Unit = {},
     onPay: (bill: String) -> Unit = {},
     /** The button that pays for a booking left unpaid. */
     finishPaying: @Composable (payNowText: String) -> Unit = {},
@@ -218,14 +220,7 @@ fun ManageBookingContent(
 
         when (data.status) {
             ManageStatus.Cancelled -> {
-                CancelledBanner(
-                    title = "This booking was cancelled",
-                    body = data.cancelledMoneyText ?: "The slot was released.",
-                    accent = pillar.accent,
-                    showBookAgain = data.pageSlug != null,
-                    onBookAgain = onBookAgain,
-                )
-                data.cancelReason?.let { Text(text = "Reason: $it", style = PantopusTextStyle.small, color = PantopusColors.appText) }
+                CancelledBlock(data = data, accent = pillar.accent, onBookAgain = onBookAgain, onRetryRefund = onRetryRefund)
                 data.quoteJob?.let { quoteJob(it) }
             }
             ManageStatus.Past ->
@@ -306,6 +301,39 @@ fun ManageBookingContent(
                 onContactHost = onBookAgain,
             )
         }
+    }
+}
+
+/** How it ended, what became of its money, and Try again while that isn't back yet. */
+@Composable
+private fun CancelledBlock(
+    data: ManageBookingData,
+    accent: Color,
+    onBookAgain: () -> Unit,
+    onRetryRefund: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        CancelledBanner(
+            title = if (data.declined) "This booking was declined" else "This booking was cancelled",
+            body = data.cancelledMoneyText ?: "The slot was released.",
+            accent = accent,
+            showBookAgain = data.pageSlug != null,
+            onBookAgain = onBookAgain,
+        )
+        if (data.canRetryRefund) {
+            Text(
+                text = "Try again",
+                style = PantopusTextStyle.small,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                modifier =
+                    Modifier
+                        .clickable(onClick = onRetryRefund)
+                        .padding(vertical = Spacing.s2)
+                        .testTag("manageBooking.retryRefund"),
+            )
+        }
+        data.cancelReason?.let { Text(text = "Reason: $it", style = PantopusTextStyle.small, color = PantopusColors.appText) }
     }
 }
 

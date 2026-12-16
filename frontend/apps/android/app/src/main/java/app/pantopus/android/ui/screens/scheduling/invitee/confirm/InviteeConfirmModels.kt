@@ -217,8 +217,12 @@ data class ManageBookingData(
     val inviteeName: String?,
     /** What was said when it was cancelled. */
     val cancelReason: String? = null,
+    /** The business said no to it, rather than it being cancelled. */
+    val declined: Boolean = false,
     /** What became of its money once it was cancelled. */
     val cancelledMoneyText: String? = null,
+    /** That money isn't back yet, and asking again tries again. */
+    val canRetryRefund: Boolean = false,
     val cancellationPolicy: String?,
     val pageSlug: String?,
     val canReschedule: Boolean,

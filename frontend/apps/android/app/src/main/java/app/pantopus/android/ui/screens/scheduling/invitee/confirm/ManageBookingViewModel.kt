@@ -59,6 +59,7 @@ class ManageBookingViewModel
 
         private var started = false
         private var readJob: Job? = null
+        private var retryJob: Job? = null
 
         /** A quote's visit that was dropped: the customer's "Cancel job & get refund" (Wave C follow-up 1). */
         val jobCancel = QuoteJobCancel(quotes, viewModelScope, onDone = ::refresh)
@@ -185,6 +186,16 @@ class ManageBookingViewModel
             _cancel.value = null
         }
 
+        /** Cancelling what is cancelled or declined only tries its refund again; then it is read for how that stands. */
+        fun retryRefund() {
+            if (retryJob?.isActive == true) return
+            retryJob =
+                viewModelScope.launch {
+                    repo.publicCancel(token, null)
+                    refresh()
+                }
+        }
+
         fun confirmCancel(reason: String?) {
             val current = _cancel.value ?: return
             _cancel.value = current.copy(submitting = true)
@@ -239,7 +250,9 @@ class ManageBookingViewModel
                 locationSub = location?.sub,
                 inviteeName = booking.inviteeName,
                 cancelReason = booking.cancelReason?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() },
+                declined = booking.status == "declined",
                 cancelledMoneyText = cancelledMoneyText(response, status),
+                canRetryRefund = canRetryRefund(response, status),
                 cancellationPolicy = CancellationRefundPolicyViewModel.policySentence(page?.cancellationPolicy),
                 pageSlug = page?.slug,
                 canReschedule = canReschedule,
@@ -259,6 +272,11 @@ class ManageBookingViewModel
             response: ManageBookingResponse,
             status: ManageStatus,
         ): String? = response.cancellationPayment?.message?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() }
+
+        private fun canRetryRefund(
+            response: ManageBookingResponse,
+            status: ManageStatus,
+        ): Boolean = status == ManageStatus.Cancelled && response.cancellationPayment?.canRetry == true
 
         private fun resolveStatus(
             status: String?,
