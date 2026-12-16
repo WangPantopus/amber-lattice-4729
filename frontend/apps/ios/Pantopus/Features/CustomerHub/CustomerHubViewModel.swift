@@ -206,13 +206,13 @@ extension CustomerHubViewModel {
                 Task { @MainActor in await self?.open(item) }
             })
         }
-        for receipt in item.receipts.prefix(2) {
+        for (index, receipt) in item.receipts.prefix(2).enumerated() {
             let label = item.receipts.count == 1 ? "Receipt" : receipt.label ?? "Receipt"
             buttons.append(RowFooterAction(
                 title: label,
                 icon: .receipt,
                 variant: .ghost,
-                identifier: "customerHub.receipt.\(item.key)"
+                identifier: "customerHub.receipt.\(item.key)\(index == 0 ? "" : ".\(index + 1)")"
             ) { [weak self] in
                 Task { @MainActor in await self?.openPaper(receipt.url, name: "\(label) - \(item.title)") }
             })
@@ -329,10 +329,11 @@ enum CustomerPapers {
     @MainActor
     static func read(path: String, name: String, api: APIClient) async throws -> URL {
         let data = try await api.requestData(CustomerTransactionsEndpoints.paper(path: path))
-        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>\n")).joined(separator: " ")
+        let words = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>\n")).joined(separator: " ")
+        let safe = words.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
         clear()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: "\(safe.prefix(80)).pdf")
+        let file = folder.appending(path: "\(safe.isEmpty ? "Receipt" : String(safe.prefix(80))).pdf")
         try data.write(to: file, options: [.atomic, .completeFileProtection])
         return file
     }

@@ -138,11 +138,13 @@ struct CounterPayDoor: View {
     let coupon: DeepLinkRouter.LinkCoupon?
     let onClose: @MainActor () -> Void
     @State private var target: CounterPayTarget?
+    /// The counter as it was just read, so the sheet needn't read it again.
+    @State private var page: CounterPageResponse?
     @State private var problem: String?
 
     var body: some View {
         if let target {
-            CounterPaySheet(target: target, onClose: onClose) { PaymentProblemChat.open($0) }
+            CounterPaySheet(target: target, page: page, onClose: onClose) { PaymentProblemChat.open($0) }
         } else {
             NavigationStack {
                 Group {
@@ -185,6 +187,7 @@ struct CounterPayDoor: View {
                 problem = "This business isn't on Pantopus."
                 return
             }
+            self.page = page
             target = CounterPayTarget(
                 businessId: business.id,
                 businessName: business.name,
@@ -214,12 +217,33 @@ enum PaymentProblemChat {
     static func open(_ problem: PaidScreenDTO.Problem) {
         guard let businessId = problem.businessUserId else { return }
         Task {
-            guard let answer = try? await APIClient.shared.request(
-                BusinessesEndpoints.startInquiry(businessId: businessId, subject: "About a payment"),
-                as: StartBusinessInquiryResponse.self
-            ) else { return }
-            if let words = problem.prefill { ChatComposerStart.request(words, for: answer.roomId, or: businessId) }
-            DeepLinkRouter.shared.handle(path: "/chat/\(answer.roomId)")
+            do {
+                let answer = try await APIClient.shared.request(
+                    BusinessesEndpoints.startInquiry(businessId: businessId, subject: "About a payment"),
+                    as: StartBusinessInquiryResponse.self
+                )
+                if let words = problem.prefill { ChatComposerStart.request(words, for: answer.roomId, or: businessId) }
+                DeepLinkRouter.shared.handle(path: "/chat/\(answer.roomId)")
+            } catch {
+                sayItDidNotOpen(
+                    MoneyErrorBody.message(for: error, fallback: "Check your connection and try again."),
+                    problem: problem
+                )
+            }
         }
+    }
+
+    /// The receipt is closed by now, so this is said over whatever is on screen.
+    private static func sayItDidNotOpen(_ message: String, problem: PaidScreenDTO.Problem) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        guard var top = window?.rootViewController else { return }
+        while let next = top.presentedViewController, !next.isBeingDismissed {
+            top = next
+        }
+        let alert = UIAlertController(title: "Couldn't open the chat", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Not now", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Try again", style: .default) { _ in open(problem) })
+        top.present(alert, animated: true)
     }
 }

@@ -30,6 +30,8 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
     }
 
     public private(set) var state: ListOfRowsState = .loading
+    /// The next page couldn't be read: the list says so under its last line, with a retry, and doesn't ask by itself.
+    public private(set) var loadMoreError: String?
 
     private let businessId: String
     private let api: APIClient
@@ -58,6 +60,11 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
         await read(from: entries.count)
     }
 
+    public func retryLoadMore() async {
+        loadMoreError = nil
+        await loadMoreIfNeeded()
+    }
+
     private func read(from offset: Int) async {
         guard !isReading else { return }
         isReading = true
@@ -67,12 +74,16 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
                 BusinessTeamEndpoints.activity(businessId: businessId, limit: Self.page, offset: offset)
             )
             hasMore = answer.entries.count >= Self.page
+            loadMoreError = nil
             // Something done meanwhile moves the pages: no line is listed twice.
             var seen = Set<String>()
             entries = ((offset == 0 ? [] : entries) + answer.entries).filter { seen.insert($0.id).inserted }
             show()
         } catch {
-            guard entries.isEmpty else { return }
+            guard entries.isEmpty else {
+                if offset > 0, !Task.isCancelled { loadMoreError = "Couldn't load more." }
+                return
+            }
             if case .forbidden? = error as? APIError {
                 state = .error(message: "Only people who manage the team can see this.")
             } else {

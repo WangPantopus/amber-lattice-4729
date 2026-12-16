@@ -165,7 +165,7 @@ struct PayLinkCheckoutView: View {
     @ViewBuilder private var paying: some View {
         if let quote = viewModel.quote {
             if quote.tipsOn { tips(quote) }
-            OfferQuoteLines(lines: quote.lines.filter { $0.key != "total" })
+            OfferQuoteLines(lines: viewModel.lines)
             if let note = quote.noFeeText, !quote.tipsOn { quiet(note) }
         }
         if let message = viewModel.message {

@@ -248,7 +248,8 @@ final class BusinessLocationEditorViewModel {
         // Only these two kinds have the miles box; a number typed before another kind was picked isn't sent.
         let asksMiles = form.kind == .home || form.kind == .travels
         if isNew ? asksMiles && !form.miles.isEmpty : form.miles != saved.miles {
-            body.serviceArea = .init(radiusMiles: Double(form.miles))
+            // The server takes up to 500, as the other apps send.
+            body.serviceArea = .init(radiusMiles: Double(form.miles).map { min($0, 500) })
         }
         return body
     }
