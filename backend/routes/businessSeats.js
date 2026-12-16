@@ -993,7 +993,7 @@ router.delete('/:businessId/seats/:seatId', verifyToken, requireBusinessSeat('te
       }
     }
 
-    // Audit log
+    // Audit log. Someone who just left no longer holds a seat to look them up by.
     await writeSeatAuditLog(
       businessId,
       callerSeatId,
@@ -1001,6 +1001,7 @@ router.delete('/:businessId/seats/:seatId', verifyToken, requireBusinessSeat('te
       'BusinessSeat',
       seatId,
       { target_role: targetSeat.role_base },
+      req.user.id,
     );
 
     res.json({ message: isSelf ? 'You have left the business' : 'Seat deactivated' });
