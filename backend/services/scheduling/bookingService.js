@@ -1578,7 +1578,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }
 
   let nextHost = booking.host_user_id;
-  if (switchesHost) nextHost = avail.eligibleHosts[0];
+  if (switchesHost) nextHost = avail.eligibleHosts.includes(requestedHostId) ? requestedHostId : avail.eligibleHosts[0];
   if (mode === 'round_robin') {
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
     nextHost = (await pickRoundRobinHost(eventType.id, eligible)) || booking.host_user_id;
