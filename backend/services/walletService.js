@@ -476,8 +476,8 @@ class WalletService {
   }
 
   /**
-   * The payments this user is owed that are under an open dispute, and (per payment id) what was already credited to
-   * their wallet for each.
+   * The payments this user is owed that are under an open dispute, and (per payment id) what is in their wallet for
+   * each: what was credited, less what an earlier refund already took back.
    * @returns {Promise<{disputed: Array<{id: string, amount_to_payee: number}>, held: Map<string, number>}>}
    */
   async getDisputedPayments(userId) {
@@ -507,6 +507,20 @@ class WalletService {
     }
     for (const credit of credits || []) {
       held.set(credit.payment_id, (held.get(credit.payment_id) || 0) + Number(credit.amount || 0));
+    }
+    if (held.size === 0) return { disputed, held };
+
+    const { data: recoveries, error: recoveryError } = await supabaseAdmin
+      .from('PaymentRefundRecovery')
+      .select('payment_id, recovered_amount')
+      .eq('kind', 'wallet')
+      .in('payment_id', [...held.keys()]);
+    if (recoveryError) {
+      logger.error('Failed to read what refunds took back', { userId, error: recoveryError.message });
+      throw new Error('Failed to check funds on hold');
+    }
+    for (const recovery of recoveries || []) {
+      held.set(recovery.payment_id, Math.max(0, (held.get(recovery.payment_id) || 0) - Number(recovery.recovered_amount || 0)));
     }
     return { disputed, held };
   }

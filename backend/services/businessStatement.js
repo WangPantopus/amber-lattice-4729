@@ -92,10 +92,20 @@ function featureOf(p) {
   return 'sale';
 }
 
+/**
+ * Whether a dispute keeps a payment's share from being paid out: one that is open, or lost. What the bank left of a
+ * business payment after a lost one is paid out (processPendingTransfers), so nothing holds that.
+ */
+function disputeHolds(p) {
+  if (p.payment_status === 'disputed') return true;
+  if (!p.dispute_id || p.dispute_status === 'won') return false;
+  return !(p.dispute_status === 'lost' && require('./businessMoney/refunds').isBusinessRepriceablePayment(p));
+}
+
 /** paid_out | disputed_held | waiting for a payment's share (see the file's notes). */
 function bucketOf(p) {
   if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
-  if (p.payment_status === 'disputed' || (p.dispute_id && p.dispute_status !== 'won')) return 'disputed_held';
+  if (disputeHolds(p)) return 'disputed_held';
   return 'waiting';
 }
 
@@ -477,5 +487,5 @@ function statementCsv(statement) {
 
 // monthPayments reads any range ({ from, to }): Insights revenue (services/businessInsights/revenue.js) reads its window
 // with it and sums lineOf, so the two always agree to the cent.
-module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf,
+module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
   csvCell, FEATURE_LABELS, CAPTURED };

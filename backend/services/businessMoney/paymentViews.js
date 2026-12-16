@@ -12,7 +12,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { businessCardFee } = require('../businessStatement');
+const { businessCardFee, disputeHolds } = require('../businessStatement');
 const shared = require('./shared');
 const refunds = require('./refunds');
 
@@ -29,7 +29,7 @@ function kindOf(payment) {
 /** paid_out | on_its_way | disputed | refunded */
 function payoutState(p) {
   if (p.payment_status === 'refunded_full') return 'refunded';
-  if (p.dispute_id && p.dispute_status !== 'won') return 'disputed';
+  if (disputeHolds(p)) return 'disputed';
   if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
   return 'on_its_way';
 }

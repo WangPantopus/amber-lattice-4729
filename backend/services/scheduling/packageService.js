@@ -32,13 +32,16 @@ const CAPTURED_PAYMENT_STATES = [
   PAYMENT_STATES.TRANSFERRED,
 ];
 
+/** A dispute the business has not won: open, or lost. */
+const disputeStands = (payment) => Boolean(payment.dispute_id) && payment.dispute_status !== 'won';
+
 /**
- * True when a package payment still pays for its unused sessions: captured, not disputed, and either never refunded
+ * True when a package payment still pays for its unused sessions: captured, no dispute standing, and either never refunded
  * or refunded in part by the business's refund, which took back the sessions it paid for (Wave A: the payment's
  * package_revoked_for_refunded matches what was refunded).
  */
 function paymentCoversCredit(payment) {
-  if (!payment || payment.dispute_id) return false;
+  if (!payment || disputeStands(payment)) return false;
   const refunded = payment.refunded_amount || 0;
   if (CAPTURED_PAYMENT_STATES.includes(payment.payment_status) && !(refunded > 0)) return true;
   // Refunded in part by the business's refund (which took back the sessions it paid for): still good for the rest,
@@ -211,7 +214,7 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
  */
 async function readPackagePayment(paymentId) {
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('id, payer_id, payee_id, payment_status, stripe_payment_intent_id, refunded_amount, dispute_id, metadata, captured_at, payment_type')
+    .select('id, payer_id, payee_id, payment_status, stripe_payment_intent_id, refunded_amount, dispute_id, dispute_status, metadata, captured_at, payment_type')
     .eq('id', paymentId).maybeSingle();
   if (error) throw error;
   return data;
@@ -276,7 +279,7 @@ async function verifyCreditPayment(credit) {
     return { paid: false, error: 'PAYMENT_UNAVAILABLE', message: 'Could not verify payment for this package.' };
   }
   if (paymentCoversCredit(payment)) return { paid: true };
-  if (payment.dispute_id || (payment.refunded_amount || 0) > 0) {
+  if (disputeStands(payment) || (payment.refunded_amount || 0) > 0) {
     return { paid: false, error: 'PAYMENT_NOT_CONFIRMED', message: 'This package payment is no longer active.' };
   }
   if (UNSETTLED_PAYMENT_STATES.includes(payment.payment_status)) {
