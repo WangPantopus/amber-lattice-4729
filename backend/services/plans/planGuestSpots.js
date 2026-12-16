@@ -61,6 +61,9 @@ const COLUMNS = () => `${planService().REQUEST_COLUMNS}, payment_id, unit_price_
 /** Lets an unfinished payment go at Stripe, or says it is still being taken: never a second payment beside one. */
 async function letGo(row) {
   if (!row.payment_id) return;
+  // One that went through too late has been sent back already: there is nothing to let go.
+  const { data: payment } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', row.payment_id).maybeSingle();
+  if (payment?.payment_status === 'refunded_full') return;
   await require('../../stripe/stripeService').cancelAuthorization(row.payment_id).catch((err) => {
     logger.warn('plans.guest_spots.payment_not_released', { requestId: row.id, error: err.message });
     fail(409, 'payment_in_progress', 'Your payment is still being processed. Try again in a moment.');
@@ -161,7 +164,7 @@ async function spotView(plan, row) {
 async function confirm(postId, body = {}, { io = null } = {}) {
   const { row } = await spotOf(postId, body.guest_receipt_token);
   if (!row.payment_id) fail(409, 'no_payment', 'No payment was started for this plan.');
-  await planPaid().settleOrFail(postId, row, { io });
+  await planPaid().settleOrFail(postId, row, { io, showLeft: true });
   const { row: now, payment } = await spotOf(postId, body.guest_receipt_token);
   return { spot: await spotView(await planService().loadPlanRow(postId), now), ...(payment?.captured_at ? guestCheckout.claimTokenFor({ kind: 'plan', row: now }) : {}) };
 }

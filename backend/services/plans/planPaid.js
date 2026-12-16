@@ -8,7 +8,8 @@
  *     sheet. The payment is a 'plan_payment' with sold_type 'plan_spot', priced by priceSale at the basis of the way
  *     in (who brought the guest, saved when they join), and paid out no earlier than 48 hours after the plan ends.
  *   - The guest is in when the payment company says the charge succeeded (the app's confirm, or the webhook), never on
- *     the app's say-so.
+ *     the app's say-so. The card is charged only while the spot is theirs; one who left, or whose hold ran out and the
+ *     plan filled, has the card's hold let go instead (finalize).
  *   - Refunds (P10): full until 24 hours before the start; full when the business cancels, removes the guest, or moves
  *     the time or the place and the guest can't come; none for a no-show. Through paymentRefundService.
  */
@@ -28,6 +29,8 @@ const REFUND_BEFORE_MS = 24 * 60 * 60 * 1000;
 const PAYOUT_AFTER_MS = 48 * 60 * 60 * 1000;
 const VERIFIED = ['document_verified', 'government_verified'];
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred'];
+// A payment that was let go, or is on its way back: nobody is let in on it.
+const GIVEN_BACK = ['canceled', 'refund_pending', 'refunded_partial', 'refunded_full'];
 
 const fail = (status, code, message, extra = {}) => {
   const { PlanError } = require('./planActions');
@@ -276,6 +279,9 @@ async function payingFields(plan, viewerId, wayIn, { holdMs = HOLD_MS } = {}) {
       amountCents: (await unitPriceNow(plan)) || plan.price_cents, basis })).feePct,
     refund_until: refundUntilOf(plan),
     hold_expires_at: new Date(Date.now() + holdMs).toISOString(),
+    // Nothing is paid yet with this hold's payment: what an earlier one paid and gave back stays on that payment.
+    paid_cents: null,
+    refunded_cents: 0,
     new_to_business: await businessCustomers.isNewToBusiness(plan.business_user_id, viewerId),
   };
 }
@@ -355,44 +361,157 @@ async function paymentSheet(paymentId, amount, clientSecret) {
  */
 const captureNow = (paymentId, options = {}) => require('../businessMoney/invoicePayments').captureAndSettle(paymentId, options);
 
+const SPOT_COLUMNS = () => `${require('./planService').REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, fee_pct, refund_until, paid_cents, refunded_cents, hold_expires_at, way_in`;
+
+async function spotRow(postId, requestId) {
+  const { data, error } = await supabaseAdmin.from('PlanRequest').select(SPOT_COLUMNS()).eq('id', requestId).eq('post_id', postId).maybeSingle();
+  if (error) throw new Error(`Failed to read the spot: ${error.message}`);
+  return data || null;
+}
+
+/** Whether the plan is over or cancelled: nobody's card is charged for it any more. */
+function isOver(plan) {
+  return !plan || ['cancelled', 'ended'].includes(rules.planState(plan, plan.post.event_date, plan.post.event_end_date));
+}
+
+/** The plan's room for this request, with everyone who holds a seat now: { room, others }. */
+async function roomFor(plan, request) {
+  const actions = require('./planActions');
+  const others = (await actions._activeRequests(plan.post_id)).filter((r) => r.id !== request.id);
+  // The spots bought for a group are held with the buyer's own (planService.seatsTaken).
+  const need = request.spots_bought || rules.seatsFor(plan, request.party_size, request.kids_count);
+  return { room: plan.spots - (await actions._seatsNow(plan, others)) >= need, others };
+}
+
 /**
- * The guest paid: in, once. Called by the app's confirm and by the payment's webhook. A payment that arrives after
- * its hold ran out still lets the guest in while there is room; otherwise it goes straight back to their card.
- * Answers 'in', 'not_paid', 'full' (too late, and the plan filled meanwhile: refunded), 'ended' (too late, and the
- * plan takes nobody now: refunded) or 'gone' (nothing to do).
+ * The payment arrived after the spot's hold ran out: the spot is held again while there is room, one late payer at a
+ * time (hold_plan_spot_again locks the plan and refuses when anyone took a seat since the count), so of two paying for
+ * the last spot exactly one holds it. Answers 'held', 'full', 'ended', or 'moved' when the request changed meanwhile.
+ */
+async function holdAgain(request) {
+  for (let tries = 0; tries < 10; tries += 1) {
+    const plan = await require('./planService').loadPlanRow(request.post_id);
+    if (isOver(plan)) return 'ended';
+    const { room, others } = await roomFor(plan, request);
+    if (!room) return 'full';
+    const { data: answer, error } = await supabaseAdmin.rpc('hold_plan_spot_again', {
+      p_post_id: request.post_id, p_request_id: request.id, p_payment_id: request.payment_id,
+      p_seen: others.filter((r) => ['accepted', 'paying'].includes(r.status)).map((r) => ({ id: r.id, updated_at: r.updated_at })),
+      p_hold_until: new Date(Date.now() + HOLD_MS).toISOString(),
+    });
+    if (error) throw new Error(`Failed to hold the spot again: ${error.message}`);
+    if (answer !== 'changed') return answer;
+  }
+  throw new Error('The plan is changing too fast to hold the spot again');
+}
+
+/**
+ * Where this payment's spot stands, its hold taken again when it had run out: 'held' (the payer's: the card may be
+ * charged, and they are let in), 'in', 'full', 'ended', or 'gone' (they left, or the request is paid for another way).
+ * A PlanRequest's statuses, each on purpose:
+ *   - paying: the spot is held; theirs unless the plan is over;
+ *   - expired: the hold ran out, or the host cancelled the plan;
+ *   - accepted: in;
+ *   - withdrawn (left while paying), left and removed (were in), and pending, waitlisted and declined (a new ask, after
+ *     an earlier payment): not waiting for this payment.
+ */
+async function claimSpot(postId, requestId, paymentId) {
+  for (let tries = 0; tries < 3; tries += 1) {
+    const request = await spotRow(postId, requestId);
+    if (!request || request.payment_id !== paymentId) return { answer: 'gone', request };
+    if (request.status === 'accepted') return { answer: 'in', request };
+    if (request.status === 'paying') {
+      const over = isOver(await require('./planService').loadPlanRow(postId));
+      return { answer: over ? 'ended' : 'held', request };
+    }
+    if (request.status !== 'expired') return { answer: 'gone', request };
+    const answer = await holdAgain(request);
+    if (answer !== 'moved') return { answer, request };
+  }
+  throw new Error('The spot keeps changing');
+}
+
+/**
+ * Nobody is let in on this payment: its hold on the card is let go, or what was taken goes back (kept as owed until it
+ * has: refund). The same reason, and so the same refund request, as the step that closed the spot (onLeave,
+ * onBusinessEnds): both can run at once and the money moves once. A payment that had let its payer in (`paid_cents`) was
+ * settled by their leaving, by the plan's rule, and isn't touched. Answers `answer`.
+ */
+async function turnAway(plan, { answer, request }, { id: requestId, payment_id: paymentId }) {
+  const own = request && request.payment_id === paymentId;
+  if (answer === 'gone' && own && request.paid_cents != null) return answer;
+  const reason = answer === 'full' ? 'hold_ran_out' : answer === 'ended' ? 'cancelled' : 'abandoned';
+  await refund(plan, { ...(request || {}), id: requestId, payment_id: paymentId }, { reason, actorMode: reason === 'abandoned' ? 'payer' : 'policy' });
+  return answer;
+}
+
+/**
+ * The guest paid: in, once. Called by the app's confirm, by the payment's webhook and by the Plans tick, often at the
+ * same moment. The card is charged only while the spot is theirs (claimSpot, asked again right before the money moves),
+ * and they are let in only on that. A payment that arrives after its hold ran out still lets the guest in while there
+ * is room. Anyone not let in is never left charged, or with a hold on their card (turnAway).
+ * Answers 'in', 'not_paid', 'full' (too late, and the plan filled meanwhile), 'ended' (the plan takes nobody now) or
+ * 'gone' (they left, or the spot isn't waiting for this payment).
  */
 async function finalize(postId, requestId, { io = null, waits = true } = {}) {
   const planService = require('./planService');
   const actions = require('./planActions');
-  const { data: request } = await supabaseAdmin.from('PlanRequest').select(`${planService.REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, fee_pct, refund_until, paid_cents, refunded_cents, hold_expires_at, way_in`)
-    .eq('id', requestId).eq('post_id', postId).maybeSingle();
+  const request = await spotRow(postId, requestId);
   if (!request || !request.payment_id) return 'gone';
   if (request.status === 'accepted') return 'in';
-  let status = await captureNow(request.payment_id);
-  // Stripe can take a moment to place the hold once the sheet has closed.
-  for (let check = 0; waits && check < 4 && status === 'authorize_pending'; check++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    status = await captureNow(request.payment_id);
-  }
-  if (!CAPTURED.includes(status)) return 'not_paid';
   const plan = await planService.loadPlanRow(postId);
-  const { data: payment } = await supabaseAdmin.from('Payment').select('id, amount_total').eq('id', request.payment_id).maybeSingle();
-  if (request.status !== 'paying') {
-    // The hold ran out before the payment arrived: in only if the spot is still free.
-    const requests = (await actions._activeRequests(postId)).filter((r) => r.id !== request.id);
-    const free = plan.spots - (await actions._seatsNow(plan, requests));
-    // The spots bought for a group are held with the buyer's own (planService.seatsTaken).
-    const need = (request.spots_bought || rules.seatsFor(plan, request.party_size, request.kids_count));
-    if (plan.status !== 'open' || free < need) {
-      await refund(plan, request, { reason: 'hold_ran_out', actorMode: 'policy' });
-      return plan.status !== 'open' ? 'ended' : 'full';
-    }
+  if (!plan) return 'gone';
+  if (!['paying', 'expired'].includes(request.status)) return turnAway(plan, { answer: 'gone', request }, request);
+  const { data: before, error: paymentError } = await supabaseAdmin.from('Payment').select('metadata').eq('id', request.payment_id).maybeSingle();
+  if (paymentError) throw new Error(`Failed to read the payment: ${paymentError.message}`);
+  // Turned away already, and the money is still on its way: asked again here, and never let in on it.
+  const [owed] = owedEntries(before?.metadata);
+  if (owed) {
+    await refund(plan, request, { reason: owed.reason, actorMode: owed.actor_mode, actorId: owed.actor_id || null });
+    return answerAfterGivenBack(plan, request);
   }
+
+  const beforeCapture = async () => {
+    const claim = await claimSpot(postId, requestId, request.payment_id);
+    if (!['held', 'in'].includes(claim.answer)) throw Object.assign(new Error('The spot is no longer theirs'), { captureRefused: true, claim });
+  };
+  let status;
+  try {
+    status = await captureNow(request.payment_id, { beforeCapture });
+    // Stripe can take a moment to place the hold once the sheet has closed.
+    for (let check = 0; waits && check < 4 && status === 'authorize_pending'; check++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      status = await captureNow(request.payment_id, { beforeCapture });
+    }
+  } catch (err) {
+    if (!err.captureRefused) throw err;
+    return turnAway(plan, err.claim, request);
+  }
+  if (GIVEN_BACK.includes(status)) return answerAfterGivenBack(plan, await spotRow(postId, requestId));
+  if (!CAPTURED.includes(status)) return 'not_paid';
+
+  const { data: payment, error: readError } = await supabaseAdmin.from('Payment').select('id, amount_total').eq('id', request.payment_id).maybeSingle();
+  if (readError || !payment) throw new Error(`Failed to read the payment: ${readError?.message || 'it is gone'}`);
+  // Captured. The spot can still have changed while the money moved, or by a capture that was already under way.
   const stamp = new Date().toISOString();
-  const { data: moved } = await supabaseAdmin.from('PlanRequest')
-    .update({ status: 'accepted', decided_by: 'rule', decided_at: stamp, paid_cents: payment.amount_total, hold_expires_at: null, updated_at: stamp })
-    .eq('id', request.id).in('status', ['paying', 'expired']).select(planService.REQUEST_COLUMNS);
-  if (!moved || moved.length === 0) return 'in';
+  let moved = null;
+  for (let tries = 0; !moved && tries < 3; tries += 1) {
+    const claim = await claimSpot(postId, requestId, request.payment_id);
+    if (claim.answer === 'in') return 'in';
+    if (claim.answer !== 'held') return turnAway(plan, claim, request);
+    const { data: rows, error } = await supabaseAdmin.from('PlanRequest')
+      .update({ status: 'accepted', decided_by: 'rule', decided_at: stamp, paid_cents: payment.amount_total, hold_expires_at: null, updated_at: stamp })
+      .eq('id', request.id).eq('status', 'paying').eq('payment_id', request.payment_id).select(planService.REQUEST_COLUMNS);
+    if (error) throw new Error(`Failed to let the guest in: ${error.message}`);
+    moved = rows?.length ? rows : null;
+  }
+  if (!moved) throw new Error('The spot keeps changing');
+  // The host cancelled at that very moment: they get it all back, as everyone in the plan does, and no "You're in".
+  const { data: now } = await supabaseAdmin.from('Plan').select('status').eq('post_id', postId).maybeSingle();
+  if (now?.status === 'cancelled') {
+    await supabaseAdmin.from('PlanRequest').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', request.id).eq('status', 'accepted');
+    return turnAway(plan, { answer: 'ended', request }, request);
+  }
   await stripeService().settleCardFeeShare(request.payment_id).catch((err) => logger.warn('plans.paid.card_fee_later', { paymentId: request.payment_id, error: err.message }));
   // Money off the spot (B4): a deal price paid is the deal used; a group price that unlocked while they paid comes back.
   const seats = rules.seatsFor(plan, request.party_size, request.kids_count);
@@ -485,32 +604,81 @@ async function confirmMine(user, postId, { io = null } = {}) {
   return body;
 }
 
-/** Asks whether the spot's payment went through and lets its payer in. Throws what they are told when they aren't. */
-async function settleOrFail(postId, mine, { io = null } = {}) {
+/** The answer for a payment that was let go or is on its way back: what its payer is told is the same however often asked. */
+async function answerAfterGivenBack(plan, request) {
+  if (!request) return 'gone';
+  if (request.status === 'accepted') return 'in';
+  // A hold with its payment let go (a lapsed card hold, say): paying again makes a new payment.
+  if (request.status === 'paying') return 'not_paid';
+  if (request.status !== 'expired') return 'gone';
+  if (isOver(plan)) return 'ended';
+  return (await roomFor(plan, request)).room ? 'gone' : 'full';
+}
+
+/**
+ * Asks whether the spot's payment went through and lets its payer in. Throws what they are told when they aren't, the
+ * charge included: never taken, or on its way back. `showLeft`: someone who was in and has left is not an error (the
+ * guest's page shows how their spot stands).
+ */
+async function settleOrFail(postId, mine, { io = null, showLeft = false } = {}) {
   let outcome;
+  let request;
+  let payment;
   try {
     outcome = await finalize(postId, mine.id, { io });
+    if (outcome === 'in') return;
+    request = await spotRow(postId, mine.id);
+    const read = await supabaseAdmin.from('Payment').select('payment_status, amount_total, refunded_amount, captured_at, metadata').eq('id', mine.payment_id).maybeSingle();
+    if (read.error) throw new Error(read.error.message);
+    payment = read.data;
   } catch (err) {
     logger.warn('plans.paid.confirm_failed', { planId: postId, error: err.message });
     fail(503, 'payment_check_failed', "We couldn't confirm this payment yet. Please try again in a moment.");
   }
   if (outcome === 'not_paid') fail(409, 'payment_not_complete', "This payment hasn't gone through yet.");
-  if (outcome === 'full' || outcome === 'ended') {
-    const { data: payment } = await supabaseAdmin.from('Payment').select('amount_total').eq('id', mine.payment_id).maybeSingle();
-    const back = moneyText(payment?.amount_total || 0);
-    if (outcome === 'full') fail(409, 'full', `This filled while you were paying. Your ${back} is on its way back.`);
-    fail(409, 'ended', `This plan isn't taking anyone now. Your ${back} is on its way back.`);
-  }
+  const wasIn = ['left', 'removed'].includes(request?.status);
+  if (wasIn && showLeft) return;
+  const money = moneyWords(payment, { wasIn });
+  if (outcome === 'full') fail(409, 'full', `This filled while you were paying. ${money}`);
+  if (outcome === 'ended') fail(409, 'ended', `This plan isn't taking anyone now. ${money}`);
+  if (request?.status === 'expired') fail(409, 'gone', `Your held spot ran out. ${money} Start again to join.`);
+  fail(409, 'gone', `You're not in this plan${wasIn ? ' any more' : ''}. ${money}`.trim());
 }
 
-/** The webhook saw the card accepted: let the guest in (the same steps as confirm). */
+/** What happened to the money of someone who isn't in: never charged, on its way back, or (they left) by the plan's rule. */
+function moneyWords(payment, { wasIn }) {
+  if (!payment) return '';
+  const [owed] = owedEntries(payment.metadata);
+  if (wasIn) {
+    const back = payment.refunded_amount || (owed ? owed.amount ?? payment.amount_total : 0);
+    return back ? `Your ${moneyText(back)} is on its way back.` : '';
+  }
+  if (payment.captured_at) return `Your ${moneyText(payment.amount_total)} is on its way back.`;
+  return payment.payment_status === 'capture_pending' ? 'Anything taken from your card is on its way back.' : "Your card wasn't charged.";
+}
+
+/**
+ * The webhook saw the card accepted: let the guest in (the same steps as confirm). One that can't finish now is taken up
+ * again by the Plans tick (settleHeldCards).
+ */
 async function onPaymentAuthorized(payment) {
   // A check at the place (B5) is its own payment: its steps are the check's.
   if (['plan_check', 'plan_tip'].includes(payment?.metadata?.type)) return require('./planChecks').onPaymentAuthorized(payment);
-  const requestId = payment?.metadata?.request_id;
-  const postId = payment?.metadata?.plan_id;
-  if (payment?.payment_type !== 'plan_payment' || !requestId || !postId) return;
-  await finalize(postId, requestId).catch((err) => logger.warn('plans.paid.webhook_finalize_failed', { paymentId: payment.id, error: err.message }));
+  if (payment?.payment_type !== 'plan_payment' || !payment.metadata?.request_id || !payment.metadata?.plan_id) return;
+  await settlePayment(payment).catch((err) => logger.warn('plans.paid.webhook_finalize_failed', { paymentId: payment.id, error: err.message }));
+}
+
+/** Finishes one spot payment, whoever noticed it: its guest in, or its card let go when the spot moved on to another payment. */
+async function settlePayment(payment) {
+  const { request_id: requestId, plan_id: postId } = payment.metadata;
+  const request = await spotRow(postId, requestId);
+  if (request?.payment_id === payment.id) return finalize(postId, requestId);
+  const { data: now, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
+  if (error) throw new Error(`Failed to read the payment: ${error.message}`);
+  // Only a card that is still held: one that was charged paid for an earlier spot, and that spot's leaving settled it.
+  if (!['authorized', 'authorize_pending', 'capture_pending'].includes(now?.payment_status)) return 'gone';
+  const plan = await require('./planService').loadPlanRow(postId);
+  return plan ? turnAway(plan, { answer: 'gone', request }, { id: requestId, payment_id: payment.id }) : 'gone';
 }
 
 // ── Refunds ──────────────────────────────────────────────────
@@ -519,18 +687,17 @@ async function onPaymentAuthorized(payment) {
  * Returns a paid request's money (all that is left of it), or releases the hold of one not captured yet. Never fails
  * the step that called it. A refund that is owed and can't complete now (contract 10.4, "an owed refund is never
  * dropped") is kept on the payment as owed (`metadata.plan_refunds_owed`, one entry a request key) and tried again by
- * the Plans tick (retryOwedRefunds) with the same key until the payment company confirms it. Answers the cents returned
- * now.
+ * the Plans tick (retryOwedRefunds) until the payment company confirms it; one still pending there is also asked about
+ * by the refund job (reconcilePaymentRefunds). Answers the cents returned now.
  */
 async function refund(plan, request, { reason, actorMode = 'policy', actorId = null, amount: part = null }) {
   if (!request?.payment_id) return 0;
-  const { data: payment } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, payer_id, metadata')
-    .eq('id', request.payment_id).maybeSingle();
+  const { data: payment } = await supabaseAdmin.from('Payment').select(REFUND_COLUMNS).eq('id', request.payment_id).maybeSingle();
   if (!payment) return 0;
   const key = uuidFrom(`plan-refund:${request.id}:${payment.id}:${reason}`);
   const owedEntry = owedFor(payment.metadata, key);
   const owed = Boolean(owedEntry);
-  if (['refunded_full', 'canceled'].includes(payment.payment_status) && !owed) return 0;
+  if (payment.payment_status === 'refunded_full' && !owed) return 0;
   const left = payment.amount_total - (payment.refunded_amount || 0);
   // A part (one person pays for the group: the spots nobody took, or the buyer's leave while claimers stay) is asked
   // for as such; all that is left otherwise. The owed mark keeps the part for the retry.
@@ -541,13 +708,18 @@ async function refund(plan, request, { reason, actorMode = 'policy', actorId = n
   // A guest has no account to refund themself as: theirs is the plan's own rule, as any refund here.
   if (actorMode === 'payer' && !payment.payer_id) actorMode = 'policy';
   const actor = actorMode === 'payer' ? payment.payer_id : actorId;
+  const keepOwed = () => markOwed(payment.id, { key, request_id: request.id, post_id: plan.post_id, reason, actor_mode: actorMode, actor_id: actorId, amount });
   try {
+    if ((await letGoUncharged(payment)) === 'canceled') {
+      if (owed) await clearOwed(payment.id, key);
+      return 0;
+    }
     const result = await require('../paymentRefundService').create({
       paymentId: payment.id, amount, reason: 'requested_by_customer', description: `Plans: ${reason}`,
-      actorId: actor, actorMode, requestId: key,
+      actorId: actor, actorMode, requestId: await openAttempt(key),
     });
     if (!result?.success) {
-      await markOwed(payment.id, { key, request_id: request.id, post_id: plan.post_id, reason, actor_mode: actorMode, actor_id: actorId, amount });
+      await keepOwed();
       return 0;
     }
     const operation = result.refundRequest?.operation;
@@ -555,27 +727,74 @@ async function refund(plan, request, { reason, actorMode = 'policy', actorId = n
     if (back > 0) {
       // One payment a request: what came back of it is the payment's refunded amount (so a retry never counts twice).
       const refundedNow = Number(result.payment?.refunded_amount) || ((request.refunded_cents || 0) + back);
-      await supabaseAdmin.from('PlanRequest').update({ refunded_cents: refundedNow, updated_at: new Date().toISOString() })
-        .eq('id', request.id);
+      const { data: noted } = await supabaseAdmin.from('PlanRequest').update({ refunded_cents: refundedNow, updated_at: new Date().toISOString() })
+        .eq('id', request.id).eq('payment_id', payment.id).neq('refunded_cents', refundedNow).select('id');
       // Part of the payment came back: the business's share is re-priced on what was paid in the end (contract 10.4).
       if (result.payment?.payment_status === 'refunded_partial') {
         await repriceAfterPartialRefund(payment.id).catch((err) => logger.warn('plans.paid.reprice_failed', { paymentId: payment.id, error: err.message }));
       }
       await require('../businessCustomers').recountBusinessCustomer(plan.business_user_id, request.user_id);
-      await require('./planNotifications').notify({
-        userId: request.user_id, type: 'plan_refunded', plan, title: `${moneyText(back)} is on its way back to your card`,
-        body: `${plan.post.title}. A bank can take a few days.`, link: `/plans/${plan.post_id}`,
-        metadata: { request_id: request.id, amount_cents: back }, idempotencyKey: `plan-refunded:${request.id}:${reason}`,
-      });
+      // Two calls can finish one refund together: the one that noted it tells the payer. A request that has moved on to
+      // another payment notes nothing, and its payer is told by the one call that still has this payment to settle.
+      if (noted?.length || !(await isRequestOf(request.id, payment.id))) {
+        await require('./planNotifications').notify({
+          userId: request.user_id, type: 'plan_refunded', plan, title: `${moneyText(back)} is on its way back to your card`,
+          body: `${plan.post.title}. A bank can take a few days.`, link: `/plans/${plan.post_id}`,
+          metadata: { request_id: request.id, amount_cents: back }, idempotencyKey: `plan-refunded:${request.id}:${payment.id}:${reason}`,
+        });
+      }
     }
     if (owed) await clearOwed(payment.id, key);
     return back;
   } catch (err) {
+    // Another step may have sent all of it back meanwhile (the host cancelled as the guest left): nothing is owed then.
+    const { data: now } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
+    if (['refunded_full', 'canceled'].includes(now?.payment_status)) {
+      if (owed) await clearOwed(payment.id, key);
+      return 0;
+    }
     logger.warn('plans.paid.refund_failed', { planId: plan.post_id, requestId: request.id, reason, error: err.message, errorCode: err.code });
-    await markOwed(payment.id, { key, request_id: request.id, post_id: plan.post_id, reason, actor_mode: actorMode, actor_id: actorId, amount })
+    await keepOwed()
       .catch((markErr) => logger.error('plans.paid.refund_owed_unsaved', { paymentId: payment.id, requestId: request.id, error: markErr.message }));
     return 0;
   }
+}
+
+const REFUND_COLUMNS = 'id, payment_status, amount_total, refunded_amount, payer_id, metadata';
+
+/**
+ * A payment nothing was taken for is let go at Stripe: a held card, one not approved yet, a declined one (its payer could
+ * still try another card). Letting go can be asked again for as long as it takes. One whose capture began and never
+ * finished is asked about first: a hold is let go, a charge is recorded so that it can be refunded. Answers the payment's
+ * status now; throws when it couldn't be let go.
+ */
+async function letGoUncharged(payment) {
+  if (['authorized', 'authorize_pending', 'authorization_failed'].includes(payment.payment_status)) {
+    await stripeService().cancelAuthorization(payment.id);
+    return 'canceled';
+  }
+  if (payment.payment_status === 'capture_pending') return stripeService().resumeStalledCapture(payment.id, { release: true });
+  return payment.payment_status;
+}
+
+const REFUND_ATTEMPTS = 3;
+
+/**
+ * The refund request to send: the first, or after one the payment company refused for good, the next, up to three. Every
+ * retry of one attempt finishes that refund, never a second. After the third the owed mark stays, loud (stuck), for a person.
+ */
+async function openAttempt(key) {
+  const ids = Array.from({ length: REFUND_ATTEMPTS }, (_, n) => (n ? uuidFrom(`${key}:${n}`) : key));
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', ids);
+  if (error) throw new Error(`Failed to read the refund: ${error.message}`);
+  const statusOf = new Map((data || []).map((r) => [r.id, r.status]));
+  return ids.find((id) => !['failed', 'canceled'].includes(statusOf.get(id))) || ids[ids.length - 1];
+}
+
+/** Whether the request is still the one this payment is for. */
+async function isRequestOf(requestId, paymentId) {
+  const { data } = await supabaseAdmin.from('PlanRequest').select('id').eq('id', requestId).eq('payment_id', paymentId).maybeSingle();
+  return Boolean(data);
 }
 
 /**
@@ -634,7 +853,8 @@ async function retryOwedRefunds() {
         const plan = await planService.loadPlanRow(owed.post_id);
         const [request] = await supabaseAdmin.from('PlanRequest').select(MONEY_COLUMNS).eq('id', owed.request_id).then(({ data: rows }) => rows || []);
         if (!plan || !request) continue;
-        await refund(plan, request, { reason: owed.reason, actorMode: owed.actor_mode, actorId: owed.actor_id || null });
+        // This payment's, though the request may have started another since.
+        await refund(plan, { ...request, payment_id: payment.id }, { reason: owed.reason, actorMode: owed.actor_mode, actorId: owed.actor_id || null });
         const { data: after } = await supabaseAdmin.from('Payment').select('metadata').eq('id', payment.id).maybeSingle();
         if (!owedFor(after?.metadata, owed.key)) done += 1;
         else stuck(payment.id, owed);
@@ -835,10 +1055,11 @@ async function releaseExpiredHolds({ now = new Date(), io = null } = {}) {
       // Paid inside the hold but the app never confirmed: let them in.
       if (request.payment_id && (await finalize(request.post_id, request.id, { io })) === 'in') continue;
       const { data: moved } = await supabaseAdmin.from('PlanRequest').update({ status: 'expired', updated_at: now.toISOString() })
-        .eq('id', request.id).eq('status', 'paying').select('id');
+        .eq('id', request.id).eq('status', 'paying').lt('hold_expires_at', now.toISOString()).select('id');
       if (!moved || moved.length === 0) continue;
       released += 1;
       if (request.payment_id) {
+        // A card approved at this moment can't be let go here: settleHeldCards finishes it, in or let go.
         await stripeService().cancelAuthorization(request.payment_id).catch((err) => logger.warn('plans.paid.release_failed', { requestId: request.id, error: err.message }));
       }
       const plan = await planService.loadPlanRow(request.post_id);
@@ -847,7 +1068,26 @@ async function releaseExpiredHolds({ now = new Date(), io = null } = {}) {
       logger.warn('plans.tick.hold_failed', { requestId: request.id, error: err.message });
     }
   }
+  await settleHeldCards({ now }).catch((err) => logger.warn('plans.tick.held_cards_failed', { error: err.message }));
   return released;
+}
+
+const CARD_HELD_MS = 5 * 60 * 1000;
+
+/**
+ * Cards held for a spot with nobody finishing them: the webhook's step failed, or the hold's end came as the card was
+ * approved. Each is finished as its confirm would be, so its guest is in or their card is let go; none waits for the hold
+ * to lapse at the bank. Answers how many were looked at.
+ */
+async function settleHeldCards({ now = new Date() } = {}) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('id, metadata').eq('payment_type', 'plan_payment').eq('sold_type', 'plan_spot')
+    .in('payment_status', ['authorized', 'capture_pending']).lt('updated_at', new Date(now.getTime() - CARD_HELD_MS).toISOString()).order('updated_at').limit(100);
+  if (error) throw new Error(`Failed to read held cards: ${error.message}`);
+  for (const payment of data || []) {
+    if (!payment.metadata?.request_id || !payment.metadata?.plan_id) continue;
+    await settlePayment(payment).catch((err) => logger.warn('plans.tick.held_card_failed', { paymentId: payment.id, error: err.message }));
+  }
+  return (data || []).length;
 }
 
 module.exports = {

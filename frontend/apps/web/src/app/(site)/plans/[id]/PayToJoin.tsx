@@ -7,8 +7,9 @@
 // company's web payment form (card, Apple Pay, Google Pay), and lets the person in only once the server confirms the
 // payment (…/requests/mine/confirm). Every amount and line is the server's. Where the server takes guests, someone
 // without an account pays with an email instead (GuestSpot.tsx). A hold
-// that runs out before the card is accepted says "That took a while. Start again."; a payment that went through after
-// the plan filled (409 full) or stopped taking people (409 ended) shows the server's words: the money is on its way back.
+// that runs out before the card is accepted says "That took a while. Start again."; a payment that arrives after the plan
+// filled (409 full), stopped taking people (409 ended) or lost its spot (409 gone) shows the server's words, which say
+// whether the card was charged.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -351,9 +352,10 @@ export default function PayToJoin({
           onAccepted={() => {
             accepted.current = true;
           }}
-          onClosed={(text) => {
+          onClosed={(text, code) => {
             setMessage(text);
-            setState('refunded');
+            // Their spot is gone, not the plan's: the words stand over the button that starts again.
+            setState(code === 'gone' ? 'idle' : 'refunded');
             onChanged?.();
           }}
         />
