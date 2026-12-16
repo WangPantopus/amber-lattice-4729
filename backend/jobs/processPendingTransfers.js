@@ -27,6 +27,7 @@ const invoicePayments = require('../services/businessMoney/invoicePayments');
 const businessRefunds = require('../services/businessMoney/refunds');
 const { PAYMENT_STATES, transitionPaymentStatus } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
+const { paymentSubject } = require('../services/paymentSubject');
 const { sendAlert, SEVERITY } = require('../services/alertingService');
 const logger = require('../utils/logger');
 
@@ -620,16 +621,10 @@ async function processPendingTransfers() {
           .eq('id', payment.gig_id)
           .single() : { data: null };
 
-        const gigTitle = gig?.title || payment.listing?.title || 'a gig';
+        const about = paymentSubject(payment, { gigTitle: gig?.title, listingTitle: payment.listing?.title });
         const amountFormatted = `$${(transferAmount / 100).toFixed(2)}`;
         // What the payer paid, not what the provider keeps after the platform fee.
         const paidFormatted = `$${(payment.amount_total / 100).toFixed(2)}`;
-        const invoiceId = invoicePayment ? payment.metadata?.invoice_id : null;
-        const subjectMetadata = invoicePayment
-          ? { invoice_id: invoiceId }
-          : isBooking
-            ? { booking_id: payment.booking_id }
-            : listingPayment ? { listing_id: payment.listing.id } : { gig_id: payment.gig_id };
 
         // Notify provider: funds added to wallet (a business: its owner, about its payout account)
         if (businessPayee) {
@@ -645,11 +640,11 @@ async function processPendingTransfers() {
               ? `An invoice payment has been added to your Pantopus wallet.${withdrawLine}`
               : isBooking
                 ? `Your booking payment has been added to your Pantopus wallet.${withdrawLine}`
-                : `Your payment for "${gigTitle}" has been added to your Pantopus wallet.${withdrawLine}`,
+                : `Your payment for ${about.words} has been added to your Pantopus wallet.${withdrawLine}`,
             icon: '💰',
             link: invoicePayment ? '/app/wallet' : '/app/settings/payments',
             metadata: {
-              ...subjectMetadata,
+              ...about.ids,
               payment_id: payment.id,
               amount: transferAmount,
             },
@@ -658,22 +653,22 @@ async function processPendingTransfers() {
 
         // A guest who paid for a plan spot already had "You're in · Paid"; the payout is the business's news alone.
         // A package buyer's receipt is the package itself (My packages); there is no task page to send them to.
-        if (planPayment || payment.payment_type === 'package_payment') continue;
+        // A guest who paid without an account has nobody to notify; their receipt went to their email.
+        if (planPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
         // Notify requester: payment complete
         createNotification({
           userId: payment.payer_id,
           type: 'payment_completed',
           title: invoicePayment
             ? 'Invoice payment complete'
-            : isBooking ? 'Booking payment complete' : `Payment complete for "${gigTitle}"`,
+            : isBooking ? 'Booking payment complete' : `Payment complete for ${about.words}`,
           body: invoicePayment
             ? `Your payment of ${paidFormatted} has been sent to the business.`
             : `Your payment of ${paidFormatted} has been sent to the ${listingPayment ? 'seller' : 'provider'}.`,
           icon: '✅',
-          link: invoicePayment ? `/app/invoice/${invoiceId}` : isBooking ? '/app/scheduling/my-bookings'
-            : listingPayment ? `/listing/${payment.listing.id}` : `/gigs/${payment.gig_id}`,
+          link: about.link,
           metadata: {
-            ...subjectMetadata,
+            ...about.ids,
             payment_id: payment.id,
             amount: payment.amount_total,
           },

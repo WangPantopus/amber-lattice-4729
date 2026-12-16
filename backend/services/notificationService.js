@@ -845,18 +845,19 @@ async function notifyPaymentAuthFailed({ userId, gigId, gigTitle }) {
 }
 
 /**
- * Notify user that payment was captured (funds held).
+ * Notify user that payment was captured (funds held). `about`: what it was for (services/paymentSubject.js).
  */
-async function notifyPaymentCaptured({ userId, gigId, gigTitle, amount }) {
+async function notifyPaymentCaptured({ userId, about, amount }) {
+  if (!userId) return null; // paid by a guest: no account to notify
   const amountFormatted = amount ? `$${(amount / 100).toFixed(2)}` : '';
   return createNotification({
     userId,
     type: 'payment_captured',
     title: `Payment captured${amountFormatted ? ': ' + amountFormatted : ''}`,
-    body: `Payment for "${gigTitle || 'a gig'}" has been captured. Provider payout will follow after the review period.`,
+    body: `Payment for ${about.words} has been captured. Provider payout will follow after the review period.`,
     icon: '💳',
-    link: `/gigs/${gigId}`,
-    metadata: { gig_id: gigId, amount },
+    link: about.link,
+    metadata: { ...about.ids, amount },
   });
 }
 
@@ -876,19 +877,14 @@ async function notifyTransferCompleted({ userId, gigId, gigTitle, amount }) {
   });
 }
 
-/** What a disputed payment was for, and where its payer sees it: an invoice and a booking have no gig. */
-function disputeSubject({ gigId, gigTitle, invoiceId, bookingId }) {
-  if (invoiceId) return { subject: 'an invoice', link: `/app/invoice/${invoiceId}`, ids: { invoice_id: invoiceId } };
-  if (bookingId) return { subject: 'a booking', link: '/app/scheduling/my-bookings', ids: { booking_id: bookingId } };
-  return { subject: `"${gigTitle || 'a gig'}"`, link: `/gigs/${gigId}`, ids: { gig_id: gigId } };
-}
-
 /**
- * Notify user about a dispute on their payment. Whoever was paid for an invoice or a booking opens their wallet.
+ * Notify user about a dispute on their payment. `about`: what it was for (services/paymentSubject.js). Whoever was paid
+ * for anything but a task opens their wallet. A guest who paid has no account, so there is nobody to notify.
  */
-async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, bookingId, walletLink = '/app/wallet' }) {
+async function notifyDisputeCreated({ userId, about, role, walletLink = '/app/wallet' }) {
+  if (!userId) return null;
   const isProvider = role === 'provider';
-  const { subject, link, ids } = disputeSubject({ gigId, gigTitle, invoiceId, bookingId });
+  const { words: subject, link, ids } = about;
   return createNotification({
     userId,
     type: 'dispute_created',
@@ -897,7 +893,7 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
       ? `A dispute has been filed for ${subject}. Funds are frozen while we investigate.`
       : `Your payment for ${subject} is under dispute. We'll keep you updated.`,
     icon: '⚖️',
-    link: isProvider && (invoiceId || bookingId) ? walletLink : link,
+    link: isProvider && !ids.gig_id ? walletLink : link,
     metadata: { ...ids, role },
   });
 }
@@ -906,9 +902,10 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
  * Notify user about a dispute resolution.
  */
 async function notifyDisputeResolved({
-  userId, gigId, gigTitle, won, invoiceId, bookingId, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
+  userId, about, won, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
 }) {
-  const { subject, link, ids } = disputeSubject({ gigId, gigTitle, invoiceId, bookingId });
+  if (!userId) return null; // paid by a guest: no account to notify
+  const { words: subject, link, ids } = about;
   // A lost dispute the payee's wallet couldn't cover: they owe the rest, paid from their next earnings.
   const owed = !won && isProvider && owedCents > 0 ? `$${(owedCents / 100).toFixed(2)}` : null;
   const taken = collectedCents > 0 ? `$${(collectedCents / 100).toFixed(2)} came out of your wallet and ` : '';
@@ -923,7 +920,7 @@ async function notifyDisputeResolved({
           + 'earnings, and withdrawals wait until it is paid.'
         : `The dispute for ${subject} has been resolved. Funds have been adjusted.`,
     icon: won ? '✅' : '📋',
-    link: isProvider && (invoiceId || bookingId) ? walletLink : link,
+    link: isProvider && !ids.gig_id ? walletLink : link,
     metadata: { ...ids, won },
   });
 }
