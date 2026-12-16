@@ -586,6 +586,12 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
   }
   if (invoice.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This payment already went through.', { invoice_id: invoice.id });
   const sheet = await invoicePayments.startPayment(invoice, viewer, { tipCents, expectedTotalCents, offerRedemptionId });
+  // They went back to correct their email: the receipt, and the link that saves it, go to the new one.
+  if (viewer.guest && (invoice.guest_email !== viewer.guest.email || (invoice.guest_name || null) !== viewer.guest.name)) {
+    const { error } = await supabaseAdmin.from('BusinessInvoice').update({ guest_email: viewer.guest.email, guest_name: viewer.guest.name })
+      .eq('id', invoice.id).eq('guest_token_hash', viewer.guest.hash).is('paid_at', null);
+    if (error) throw new Error(`Failed to save the guest's details: ${error.message}`);
+  }
   return { ...sheet, invoice_id: invoice.id };
 }
 

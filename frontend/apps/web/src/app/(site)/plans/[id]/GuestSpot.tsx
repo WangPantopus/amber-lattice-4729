@@ -174,6 +174,7 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
             sheet={{ client_secret: started.payment.client_secret, publishable_key: started.payment.publishable_key ?? null,
               quote: { total_text: String(started.payment.amount_text ?? quote.data?.total_text ?? '') } }}
             returnUrl={`${window.location.origin}${window.location.pathname}`}
+            purchaseScope={scope}
             confirm={() => confirm(started.guest_receipt_token)}
             onPaid={() => setStarted(null)}
             onCancel={() => setStarted(null)}

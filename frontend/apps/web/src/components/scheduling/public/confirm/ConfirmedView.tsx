@@ -39,7 +39,7 @@ import { getPaymentStatusLabel } from "@/components/payments/PaymentStatusBadge"
 import { authPageHref } from "@/lib/auth-utils";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import BookingSummaryCard from "./BookingSummaryCard";
-import { bankReturnUrl, checkPayment, dropPayment, guestBooking, keptPayment, type PaymentCheck } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, dropPayment, guestBooking, guestScope, keptPayment, type PaymentCheck } from "./bookingPayment";
 import { renewSignIn } from "./renewSignIn";
 import { dropPurchase } from "@/lib/guestPurchase";
 import CheckoutPanel from "./CheckoutPanel";
@@ -426,6 +426,7 @@ export default function ConfirmedView({ token }: { token: string }) {
             payLabel={view.money?.pay_now_text ? `Pay ${payNow} & book` : reviewCtaLabel(eventType, true)}
             pillar={pillar}
             returnUrl={bankReturnUrl(token)}
+            purchaseScope={guestScope(token)}
             onPaid={async () => {
               const now = await checkPayment(token);
               if (now.state === "unpaid" || now.state === "unknown") throw new Error(now.message);

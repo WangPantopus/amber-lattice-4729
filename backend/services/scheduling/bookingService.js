@@ -428,7 +428,7 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
@@ -530,7 +530,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     intake_answers: intakeAnswers || {},
     policy_snapshot: { ...buildPolicySnapshot(eventType),
       // What the coupon took off: the prices above are already less it, so what is left to bill after a deposit is too.
-      ...(coupon ? { coupon: { redemption_id: coupon.redemption.id, discount_cents: coupon.discountCents, label: coupon.label, list_price_cents: coupon.netSaleCents + coupon.discountCents } } : {}) },
+      ...(coupon ? { coupon: { redemption_id: coupon.redemption.id, discount_cents: coupon.discountCents, label: coupon.label, list_price_cents: coupon.netSaleCents + coupon.discountCents } } : {}),
+      // The use of a single-use link this was booked with (linkIsFree).
+      ...(linkToken ? { one_off: { token_id: linkToken.id, used_at: linkToken.consumed_at } } : {}) },
     buffer_before_min: eventType.buffer_before_min || 0,
     buffer_after_min: eventType.buffer_after_min || 0,
     enforce_exclusive: enforceExclusive,
@@ -679,6 +681,27 @@ async function payWithCredit(booking, eventType, creditId, userId) {
   return { booking: confirmed || (await getBookingContext(booking.id))?.booking || paid, remaining: used.remaining };
 }
 
+// Why a booking nobody paid for was let go.
+const NOT_PAID_IN_TIME = 'Payment was not completed in time.';
+const NOT_STARTED = 'Payment was not started.';
+
+/**
+ * Whether a used-up single-use link is good again: the booking made by that very use of it was let go without being paid
+ * for. Whoever has the link may then book with it, at any of its times. A booking that was paid for, was free, or was
+ * cancelled by anyone keeps its link used, and so does one that is still being made.
+ * @param {Object} link  the BookingToken row
+ */
+async function linkIsFree(link) {
+  if (!link.single_use || !link.consumed_at || !link.event_type_id) return false;
+  const { data, error } = await supabaseAdmin.from('Booking')
+    .select('status, cancel_reason, package_credit_id, policy_snapshot, payment:payment_id(captured_at)')
+    .eq('event_type_id', link.event_type_id).eq('policy_snapshot->one_off->>token_id', link.id).is('cohost_of_booking_id', null);
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  const made = (data || []).find((b) => Date.parse(b.policy_snapshot.one_off.used_at) === Date.parse(link.consumed_at));
+  return Boolean(made) && made.status === 'cancelled' && [NOT_PAID_IN_TIME, NOT_STARTED].includes(made.cancel_reason)
+    && made.policy_snapshot.price_cents > 0 && !made.package_credit_id && !made.payment?.captured_at;
+}
+
 // How many times one person can book the same service at the same time again, after each was cancelled.
 const MAX_SAME = 20;
 const OPEN = ['pending', 'confirmed'];
@@ -815,7 +838,7 @@ async function sweepUnstarted({ limit = 100 } = {}) {
     return 0;
   }
   const left = (data || []).filter(isUnstarted);
-  for (const booking of left) await giveBackTime(booking, 'Payment was not started.');
+  for (const booking of left) await giveBackTime(booking, NOT_STARTED);
   return left.length;
 }
 
@@ -836,7 +859,7 @@ const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package
 async function payingFor(booking) {
   if (isUnstarted(booking)) {
     if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
-    await giveBackTime(booking, 'Payment was not started.');
+    await giveBackTime(booking, NOT_STARTED);
     return { booking, closed: true };
   }
   const settled = await settlePaidBooking(booking.id);
@@ -845,7 +868,7 @@ async function payingFor(booking) {
   if (now.status !== 'pending' || settled?.paid) return { booking: now, paid: true };
   const pay = await payments.wayToPay(now.payment_id);
   if (pay.closed) {
-    await giveBackTime(now, 'Payment was not completed in time.');
+    await giveBackTime(now, NOT_PAID_IN_TIME);
     return { booking: now, closed: true };
   }
   if (!pay.clientSecret) throw stillBooking();
@@ -909,6 +932,7 @@ async function withDetails(booking, eventType, { durationMin, invitee, intakeAns
     patch.end_at = endIso;
   }
   if (!Object.keys(patch).length) return booking;
+  if (emailToo && (patch.invitee_email || 'invitee_name' in patch)) await correctGuestPayment(booking.payment_id, invitee);
   const { data, error } = await supabaseAdmin.from('Booking').update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', booking.id).eq('status', 'pending').select('*').maybeSingle();
   if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
@@ -922,6 +946,15 @@ async function withDetails(booking, eventType, { durationMin, invitee, intakeAns
     await payments.movePayout(data);
   }
   return data;
+}
+
+async function correctGuestPayment(paymentId, { email, name }) {
+  try {
+    await require('../guestCheckout').correctPayment(paymentId, { email, name });
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    throw new BookingError(err.message, err.statusCode, err.code);
+  }
 }
 
 /**
@@ -1281,7 +1314,7 @@ async function wasRequested(bookingId) {
 
 /** A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. */
 async function letGoUnpaid(bookingId) {
-  await cancelBooking(bookingId, null, 'Payment was not completed in time.', 'system', { quiet: !(await wasRequested(bookingId)) });
+  await cancelBooking(bookingId, null, NOT_PAID_IN_TIME, 'system', { quiet: !(await wasRequested(bookingId)) });
 }
 
 /**
@@ -1762,6 +1795,7 @@ module.exports = {
   bookOnce,
   bookAsGuest,
   guestBooked,
+  linkIsFree,
   alreadyBooked,
   finishPaying,
   guestMayCancel,

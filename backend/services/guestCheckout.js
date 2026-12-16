@@ -199,13 +199,14 @@ function guestFrom(body = {}, { nameRequired = false } = {}) {
  * At most this many new guest payments an hour for one email, and this many for one business that nobody finished paying:
  * someone trying stolen cards leaves many, and a busy counter's paid ones never count against it.
  * Counted from the payments themselves, so every server counts the same. Throws when over, or when it can't be counted.
+ * No `businessId`: only the email is counted (correctPayment, whose payment the business already has).
  */
-async function checkLimits({ email, businessId }) {
+async function checkLimits({ email, businessId = null }) {
   const since = new Date(Date.now() - HOUR_MS).toISOString();
   const count = () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('is_guest', true).gt('created_at', since);
   const [byEmail, byBusiness] = await Promise.all([
     count().eq('metadata->>guest_email_hash', sha256(email)),
-    count().eq('metadata->>business_user_id', businessId).in('payment_status', UNPAID_STATES),
+    businessId ? count().eq('metadata->>business_user_id', businessId).in('payment_status', UNPAID_STATES) : { count: 0 },
   ]);
   if (byEmail.error || byBusiness.error) {
     logger.warn('guestCheckout.limits_unread', { error: (byEmail.error || byBusiness.error).message });
@@ -215,6 +216,31 @@ async function checkLimits({ email, businessId }) {
     logger.warn('guestCheckout.limited', { businessId, byEmail: byEmail.count, byBusiness: byBusiness.count });
     throw fail(429, 'TOO_MANY_GUEST_PAYMENTS', 'Too many payments were started. Please try again later, or sign in.');
   }
+}
+
+/**
+ * A guest went back from paying and sent another email or name for the same unpaid payment: it counts towards the new
+ * email from now on, within that email's limit, and Stripe has the new one too. Call it before the purchase keeps them.
+ * Throws when the new email is over its limit, or when the payment can't be changed.
+ */
+async function correctPayment(paymentId, guest) {
+  if (!paymentId) return;
+  const failed = () => fail(503, 'UNAVAILABLE', "We couldn't save your changes. Please try again in a moment.");
+  const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, metadata, stripe_customer_id, captured_at')
+    .eq('id', paymentId).eq('is_guest', true).is('payer_id', null).maybeSingle();
+  if (error) throw failed();
+  const emailHash = sha256(guest.email);
+  const name = guest.name || null;
+  const before = payment?.metadata || {};
+  if (!payment || payment.captured_at || (before.guest_email_hash === emailHash && (before.guest_name || null) === name)) return;
+  if (before.guest_email_hash !== emailHash) await checkLimits({ email: guest.email });
+  const { error: saveError } = await supabaseAdmin.from('Payment').update({ metadata: { ...before, guest_name: name, guest_email_hash: emailHash } })
+    .eq('id', payment.id).is('captured_at', null);
+  if (saveError) throw failed();
+  if (!payment.stripe_customer_id) return;
+  // The receipt is ours and goes to the address on the purchase, so paying goes on without this one.
+  await require('../stripe/stripeService').updateGuestCustomer(payment.stripe_customer_id, { email: guest.email, name })
+    .catch((err) => logger.warn('guestCheckout.customer_not_corrected', { paymentId: payment.id, error: err.message }));
 }
 
 /** The payer a guest is, for the payment services: no account id, and how their payment is known. */
@@ -466,6 +492,6 @@ async function purchaseOf(payment) {
 
 module.exports = {
   escapeText, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
-  KINDS, available, receiptToken, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits,
+  KINDS, available, receiptToken, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
   guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
 };

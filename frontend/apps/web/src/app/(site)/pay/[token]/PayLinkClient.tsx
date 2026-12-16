@@ -242,6 +242,7 @@ export default function PayLinkClient({ token }: { token: string }) {
           )}
           {sheet && (
             <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/${token}${couponQuery ? `${couponQuery}&` : '?'}paid=1`}
+              purchaseScope={receiptToken ? scope : undefined}
               confirm={async () => (receiptToken ? confirmAsGuest(receiptToken) : businessMoney.confirmPayLink(token))}
               onPaid={(r) => { setPaid(r.paid_screen); setSheet(null); }}
               onCancel={() => {

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import type { businessMoney } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
+import { leavingForBank } from '@/lib/guestPurchase';
 import { apiError } from './money';
 
 // The server's last word on a payment: what it was for is gone, and nothing was taken. There is nothing to check again.
@@ -15,6 +16,8 @@ interface FormProps<T> {
     & { quote: Pick<businessMoney.Quote, 'total_text'> };
   /** Where the bank's 3-D Secure page returns to (it finishes with the same confirm step). */
   returnUrl: string;
+  /** A guest's purchase (lib/guestPurchase), so a bank's page that comes back in another tab can finish it there. */
+  purchaseScope?: string;
   /** The server's confirm: paid once Stripe says so. */
   confirm: () => Promise<T>;
   onPaid: (result: T) => void;
@@ -27,7 +30,7 @@ interface FormProps<T> {
   overCodes?: readonly string[];
 }
 
-function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy, onOver, overCodes }: FormProps<T>) {
+function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, onBusy, onOver, overCodes }: FormProps<T>) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -55,7 +58,7 @@ function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy, onOver, 
       setMessage('');
       try {
         if (!accepted) {
-          const { error } = await stripe.confirmPayment({ elements, confirmParams: { return_url: returnUrl }, redirect: 'if_required' });
+          const { error } = await leavingForBank(purchaseScope, () => stripe.confirmPayment({ elements, confirmParams: { return_url: returnUrl }, redirect: 'if_required' }));
           if (error) {
             setMessage(error.message || 'Your card was not charged. Check it and try again.');
             return;

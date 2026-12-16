@@ -46,7 +46,7 @@ import CheckoutPanel from "./CheckoutPanel";
 import CreditChoice from "./CreditChoice";
 import CouponField from "@/components/money/CouponField";
 import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
-import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import IntakeForm from "./IntakeForm";
@@ -698,6 +698,7 @@ export default function ConfirmFlow({
               pillar={pillar}
               onPaid={confirmPaid}
               returnUrl={bankReturnUrl(manageToken ?? "")}
+              purchaseScope={manageToken ? bookingScope(manageToken) : undefined}
             />
           </>
         )}

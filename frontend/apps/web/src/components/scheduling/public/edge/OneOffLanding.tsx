@@ -26,7 +26,7 @@ import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import HostChoice from "../HostChoice";
 import ConflictView from "./ConflictView";
-import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepLinkBooking, keepPayment, linkBooking, sendsAgain } from "../confirm/bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, forgetLinkBooking, guestScope as bookingScope, keepGuestBooking, keepLinkBooking, keepPayment, linkBooking, sendsAgain } from "../confirm/bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import {
@@ -60,12 +60,25 @@ interface CreatedState {
   clientSecret: string;
 }
 
-/** On the page of a link that is used up: the one whose booking this tab made goes on to it, to finish paying or see it. */
+/**
+ * On the page of a link that is used up: the one whose booking this tab made goes on to it, to finish paying or see it.
+ * Once that booking is over there is nothing to go on to.
+ */
 export function ResumeLinkBooking({ token }: { token: string }) {
   const router = useRouter();
   useEffect(() => {
     const made = linkBooking(token);
-    if (made) router.replace(confirmedPath(made));
+    if (!made) return;
+    let here = true;
+    void publicBooking.getBookingByToken(made).then(
+      ({ booking }) => booking.status === "cancelled" || booking.status === "declined",
+      // Not read just now: its own page says so, and tries again.
+      () => false,
+    ).then((over) => {
+      if (over) forgetLinkBooking(token);
+      else if (here) router.replace(confirmedPath(made));
+    });
+    return () => { here = false; };
   }, [router, token]);
   return null;
 }
@@ -235,6 +248,7 @@ export default function OneOffLanding({
             payLabel={`Pay ${payNowText(eventType)}`}
             pillar={pillar}
             returnUrl={bankReturnUrl(created.manageToken)}
+            purchaseScope={bookingScope(created.manageToken)}
             // Stripe has the card; the server says whether it's paid, and the next page says whether it's booked.
             onPaid={async () => {
               const check = await checkPayment(created.manageToken);
