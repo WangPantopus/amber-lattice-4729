@@ -23,6 +23,9 @@ const OVER = ['full', 'ended'] as const;
 
 type Started = Awaited<ReturnType<typeof guestCheckout.paySpots>>;
 
+/** Where this tab keeps a guest's purchase for a plan (lib/guestPurchase). */
+export const guestSpotScope = (planId: string) => `plan:${planId}`;
+
 export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, signInHref, place }: {
   planId: string;
   priceText: string;
@@ -31,7 +34,7 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
   signInHref: string;
   place: string;
 }) {
-  const scope = `plan:${planId}`;
+  const scope = guestSpotScope(planId);
   const [open, setOpen] = useState(false);
   const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
   const [party, setParty] = useState(1);

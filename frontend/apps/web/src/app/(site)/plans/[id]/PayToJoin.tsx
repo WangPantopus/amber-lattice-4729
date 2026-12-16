@@ -14,10 +14,11 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
-import GuestSpot from './GuestSpot';
+import GuestSpot, { guestSpotScope } from './GuestSpot';
 import PlanPayment, { paymentError, PlanPaymentReturn } from '@/components/plans/PlanPayment';
 import { detailPath, fieldClass } from '@/components/plans/PlansWorkspace';
 import { ages } from '@/components/plans/PlanKindFields';
+import { keptPurchase } from '@/lib/guestPurchase';
 
 export type BookingPlan = Pick<plans.Detail, 'kind' | 'kids_welcome' | 'is_full'> & {
   viewer: Pick<plans.Detail['viewer'], 'request_status'>;
@@ -95,8 +96,8 @@ export default function PayToJoin({
   onChanged,
   guest = null,
 }: {
-  /** Signed out: this plan can be paid for without an account. */
-  guest?: { kidsWelcome: boolean } | null;
+  /** Signed out: this plan can be paid for without an account. `full`: only by someone whose own held spot may be what fills it. */
+  guest?: { kidsWelcome: boolean; full: boolean } | null;
   planId: string;
   signedIn: boolean;
   joinNow: boolean;
@@ -120,6 +121,8 @@ export default function PayToJoin({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [guestStarted, setGuestStarted] = useState(false);
+  useEffect(() => setGuestStarted(keptPurchase(guestSpotScope(planId)) !== null), [planId]);
   const [party, setParty] = useState(plan?.my_request?.party_size || 1);
   const [kids, setKids] = useState(plan?.my_request?.kids_count ?? (plan?.kind === 'playdate' ? 1 : 0));
   const [ageBands, setAgeBands] = useState<string[]>([]);
@@ -259,7 +262,7 @@ export default function PayToJoin({
   // Sign-in returns only to /app/ addresses: /app/plans/:id/join sends the person on to this page with ?join=1. The
   // plan-link page comes back to itself through the same stop only for a business's plan, which never has one.
   const signInReturn = returnPath.startsWith('/plans/') ? `/app${returnPath}/join` : `${returnPath}?join=1`;
-  if (!signedIn && guest) {
+  if (!signedIn && guest && (!guest.full || guestStarted)) {
     return (
       <GuestSpot planId={planId} priceText={priceText} refundText={refundText} kidsWelcome={guest.kidsWelcome} place={place}
         signInHref={`/login?redirectTo=${encodeURIComponent(signInReturn)}`} />
