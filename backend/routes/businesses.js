@@ -2241,7 +2241,9 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     const checked = verdict?.coordinates && (addressFieldChanged || (!existingLoc.location && !sent))
       ? { latitude: verdict.coordinates.lat, longitude: verdict.coordinates.lng } : null;
     let moved = checked || sent;
-    const elsewhere = ['address', 'city', 'state', 'zipcode'].some((f) => full[f] !== (existingLoc[f] ?? ''));
+    // The same address spelled another way (capitals, "St" for "Street") is the same place.
+    const placeOf = (a, of) => computeAddressHash(a.address, null, a.city, a.state, a.zipcode, of);
+    const elsewhere = placeOf(full, country) !== placeOf(existingLoc, existingLoc.country || 'US');
     // A place that moved and wasn't found by the check is looked up; one that has no point yet gets one when its address
     // is sent again as it is.
     if (!moved && (elsewhere || !existingLoc.location) && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
@@ -3432,29 +3434,37 @@ router.get('/:businessId/bookings', verifyToken, async (req, res) => {
     }
 
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
-    let query = supabaseAdmin
-      .from('Booking')
-      .select('id, owner_type, invitee_user_id, invitee_name, start_at, end_at, status, created_at, payment_id, package_credit_id, '
-        + 'cohost_of_booking_id, policy_snapshot, event_type:event_type_id(name, catalog_item_id, price_cents)')
-      .eq('owner_type', 'business')
-      .eq('owner_id', businessId)
-      .is('cohost_of_booking_id', null)
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
     const STATUSES = { pending: 'pending', accepted: 'confirmed', declined: 'declined', cancelled: 'cancelled', completed: 'completed' };
     const status = Object.hasOwn(STATUSES, req.query.status) ? STATUSES[req.query.status] : null;
-    if (status) query = query.eq('status', status);
 
-    const { data: bookings, error } = await query;
-    if (error) {
-      logger.error('Error fetching business bookings', { error: error.message, businessId });
-      return res.status(500).json({ error: 'Failed to fetch bookings' });
+    // Read on until there are enough: the ones left out don't count towards the limit.
+    const BATCH = 100;
+    const listed = new Map();
+    for (let from = 0; listed.size < limit; from += BATCH) {
+      let query = supabaseAdmin
+        .from('Booking')
+        .select('id, owner_type, invitee_user_id, invitee_name, start_at, end_at, status, created_at, payment_id, package_credit_id, '
+          + 'cohost_of_booking_id, policy_snapshot, event_type:event_type_id(name, catalog_item_id, price_cents)')
+        .eq('owner_type', 'business')
+        .eq('owner_id', businessId)
+        .is('cohost_of_booking_id', null)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, from + BATCH - 1);
+      if (status) query = query.eq('status', status);
+
+      const { data: bookings, error } = await query;
+      if (error) {
+        logger.error('Error fetching business bookings', { error: error.message, businessId });
+        return res.status(500).json({ error: 'Failed to fetch bookings' });
+      }
+      const waiting = await require('../services/scheduling/bookingMoney').waitingToBePaid(bookings);
+      for (const b of bookings || []) if (!waiting.has(b.id)) listed.set(b.id, b);
+      if ((bookings || []).length < BATCH) break;
     }
-    const waiting = await require('../services/scheduling/bookingMoney').waitingToBePaid(bookings);
 
     res.json({
-      bookings: (bookings || []).filter((b) => !waiting.has(b.id)).map((b) => ({
+      bookings: [...listed.values()].slice(0, limit).map((b) => ({
         id: b.id,
         requester_id: b.invitee_user_id,
         requester_name: b.invitee_name,
