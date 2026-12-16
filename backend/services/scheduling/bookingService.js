@@ -842,10 +842,12 @@ async function sweepUnstarted({ limit = 100 } = {}) {
   return left.length;
 }
 
-/** A booking with no payment left to make or give back is let go, quietly. */
+/** A booking with no payment left to make or give back is let go, quietly; a coupon still held for it is its customer's again. */
 async function giveBackTime(booking, reason) {
   const closed = await transitionBooking(booking.id, ['pending'], { status: 'cancelled', cancel_reason: reason, ics_sequence: (booking.ics_sequence || 0) + 1 });
-  if (closed) await syncCohostSiblings(booking.id, { status: 'cancelled' });
+  if (!closed) return;
+  await payments.releaseCouponOfBooking(booking);
+  await syncCohostSiblings(booking.id, { status: 'cancelled' });
 }
 
 /** True for a booking that takes a payment which was never begun. */
@@ -1387,14 +1389,19 @@ async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100, m
 }
 
 /**
- * A request turned down gives back all of what was taken to book it. refundForBooking never throws; when a business's
- * couldn't be made, whoever handles its money hears (bookingMoney.refundNotMade).
+ * Gives back what a booking that ended without a cancel owes its customer. refundForBooking never throws; when a
+ * business's couldn't be made, whoever handles its money hears (bookingMoney.refundNotMade).
  */
-async function refundDeclined(booking, actorUserId) {
-  const refund = await payments.refundForBooking({ booking, initiatedBy: actorUserId, reason: 'booking_declined', inFull: true });
-  if (refund.error && booking.owner_type === 'business' && schedulingOn()) await bookingMoney.refundNotMade(booking);
-  return refund;
+async function giveBack(booking, options) {
+  const refund = await payments.refundForBooking({ booking, ...options });
+  const refused = refund.amount > 0 && !refund.refunded && !refund.pending; // Stripe answered, and said no
+  if ((refund.error || refused) && booking.owner_type === 'business' && schedulingOn()) {
+    await bookingMoney.refundNotMade(booking, { reason: options.reason });
+  }
 }
+
+/** A request turned down gives back all of what was taken to book it. */
+const refundDeclined = (booking, actorUserId) => giveBack(booking, { initiatedBy: actorUserId, reason: payments.DECLINED, inFull: true });
 
 async function declineBooking(bookingId, actorUserId, reason) {
   const ctx = await getBookingContext(bookingId);
@@ -1405,27 +1412,31 @@ async function declineBooking(bookingId, actorUserId, reason) {
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
   });
   if (!updated) throw new BookingError('Cannot decline: the booking is no longer pending.', 409, 'BAD_STATE');
-  await syncCohostSiblings(bookingId, { status: 'declined' });
   // Side effects only for the transition winner; refundForBooking never throws (logs and
   // returns {refunded:false} on gateway failure), so ordering after the flip loses nothing.
+  // One that was never charged gives its coupon back at once, as a cancelled one does: it can't be charged any more.
+  await payments.releaseCouponOfBooking(ctx.booking);
+  await syncCohostSiblings(bookingId, { status: 'declined' });
   // A request turned down gives back all of its payment, whatever the policy: they paid for something nobody agreed to.
-  const refund = ctx.booking.payment_id ? await refundDeclined(ctx.booking, actorUserId) : null;
+  if (ctx.booking.payment_id) await refundDeclined(ctx.booking, actorUserId);
   if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
-  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'declined', by: 'business',
-    back: payments.backText(refund?.refunded || refund?.pending ? refund.refundRequest : null) });
+  const { back } = await bookingMoney.cancelOutcome(updated);
+  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'declined', by: 'business', back });
   return updated;
 }
 
 /**
- * Cancel a booking.
+ * Cancel a booking. One already cancelled, or turned down after a payment, stays as it is: a refund still owed for it is
+ * tried again, and the answer says where that stands.
  * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules, and what a business gives back.
  * @param {{ quiet?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished)
  */
 async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
-  if (ctx.booking.status === 'cancelled') {
-    if (schedulingOn()) await bookingMoney.settleBillOnCancel(ctx.booking); // as it may not have been with the cancel
+  const { status } = ctx.booking;
+  if (status === 'cancelled' || (status === 'declined' && ctx.booking.payment_id)) {
+    if (status === 'cancelled' && schedulingOn()) await bookingMoney.settleBillOnCancel(ctx.booking); // as it may not have been with the cancel
     return { ...ctx.booking, cancellation_payment: (await bookingMoney.cancelOutcome(ctx.booking, { retry: true })).answer };
   }
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'cancel');
@@ -1665,7 +1676,7 @@ async function markNoShow(bookingId, actorUserId) {
   if (!updated) throw new BookingError("This booking can't be marked a no-show any more.", 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'no_show' });
   // Winner-only, so a double-tap can't issue the no-show fee/refund adjustment twice.
-  if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'no_show', noShow: true });
+  if (ctx.booking.payment_id) await giveBack(ctx.booking, { initiatedBy: actorUserId, reason: 'no_show', noShow: true });
   // Nobody owes the rest of a visit that didn't happen: a bill for it that isn't paid yet is cancelled.
   if (updated.owner_type === 'business' && schedulingOn()) await bookingMoney.dropUnpaidBill(updated);
   return updated;

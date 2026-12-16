@@ -226,7 +226,9 @@ const holdQuoteVisit = (quote) => bookQuoteVisit(quote, { hold: true });
 
 /**
  * Whether someone who does this visit is free then, asked before the customer types a card: nothing is kept, and
- * holdQuoteVisit has the last word. True too when it can't be read. Never throws.
+ * holdQuoteVisit has the last word. Asked as it decides, so nobody is refused a time it would keep: one free person is
+ * enough, for a service its people do together too (its others are held where they can be, holdOthers), because the
+ * business itself picked the time. True too when it can't be read. Never throws.
  */
 async function visitTimeFree(quote) {
   try {
@@ -236,6 +238,7 @@ async function visitTimeFree(quote) {
     if (error) throw error;
     if (own) return true;
     const types = await visitTypes(quote);
+    if (!types.length) return true; // nothing to book it as: no reason not to take the deposit
     const hosts = await availability.businessHosts(quote.business_user_id, types[0]);
     const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
     for (const hostId of hosts) {

@@ -11,7 +11,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
+const { MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -601,29 +601,44 @@ async function tellMoneyPeople(booking, { key, who: whoId = booking.invitee_user
   })));
 }
 
+// What whoever handles the business's money is told of a refund that wasn't made, by why it was owed.
+const NOT_MADE = {
+  [DECLINED]: { key: 'booking-decline-refund', owed: (_booking, total) => total,
+    body: "Their booking was turned down, and what they paid couldn't be refunded by itself. Refund it from Money." },
+  no_show: { key: 'booking-no-show-refund', owed: (booking, total) => Math.min(missedRefundCents(booking, total), total),
+    body: "They missed their visit, and what your policy gives back of their payment couldn't be refunded by itself. Refund it from Money." },
+};
+
 /**
- * A request the business turned down gives back what was taken to book it. When that couldn't even be started (Stripe or
- * the database didn't answer), nothing tries again, so whoever handles the business's money hears, once. A refund that
- * was started is finished by its own request. Never fails the decline.
+ * A request the business turned down gives back what was taken to book it, and a visit its customer missed gives back
+ * what is over the no-show fee. When that couldn't even be started (Stripe or the database didn't answer), or Stripe
+ * refused it, nothing tries again, so whoever handles the business's money hears, once, how much is owed. A refund that
+ * was started is finished by its own request. Never fails the decline or the no-show.
+ * @param {{ reason?: 'booking_declined'|'no_show' }} [options]  why it was owed, as refundForBooking was told
  */
-async function refundNotMade(booking) {
+async function refundNotMade(booking, { reason = DECLINED } = {}) {
   try {
-    const [{ data: payment, error }, { data: started, error: startedError }] = await Promise.all([
+    const { key, owed, body } = NOT_MADE[reason];
+    const [{ data: payment, error }, { data: requests, error: requestsError }] = await Promise.all([
       supabaseAdmin.from('Payment').select('amount_total, refunded_amount, payment_status').eq('id', booking.payment_id).maybeSingle(),
-      supabaseAdmin.from('PaymentRefundRequest').select('id').eq('payment_id', booking.payment_id).in('status', ['pending', 'requires_action', 'succeeded']).limit(1),
+      supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents, description').eq('payment_id', booking.payment_id)
+        .in('status', ['pending', 'requires_action', 'succeeded']),
     ]);
-    if (error || startedError || !payment) throw error || startedError || new Error('payment not found');
-    const left = payment.amount_total - (payment.refunded_amount || 0);
+    if (error || requestsError || !payment) throw error || requestsError || new Error('payment not found');
+    if (requests.some((request) => request.description === reason)) return;
+    // Another refund of the same payment that is still going through counts as given back.
+    const onItsWay = requests.filter((request) => request.status !== 'succeeded').reduce((sum, request) => sum + request.amount_cents, 0);
+    const left = owed(booking, payment.amount_total) - (payment.refunded_amount || 0) - onItsWay;
     // A card that was only held isn't money to give back, and a disputed payment is the bank's to settle.
-    if (started.length || left <= 0 || !CHARGED.has(payment.payment_status) || payment.payment_status === 'disputed') return;
+    if (left <= 0 || !CHARGED.has(payment.payment_status) || payment.payment_status === 'disputed') return;
     await tellMoneyPeople(booking, {
-      key: 'booking-decline-refund',
+      key,
       title: (who) => `Give ${who} ${money(left)} back`,
-      body: "Their booking was turned down, and what they paid couldn't be refunded by itself. Refund it from Money.",
+      body,
       link: `/app/businesses/${booking.owner_id}/dashboard?tab=money`,
     });
   } catch (err) {
-    logger.error("[bookingMoney] a turned-down booking's refund wasn't made, and nobody was told", { bookingId: booking?.id, error: err?.message });
+    logger.error("[bookingMoney] a booking's refund wasn't made, and nobody was told", { bookingId: booking?.id, reason, error: err?.message });
   }
 }
 

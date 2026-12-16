@@ -345,7 +345,9 @@ async function screenOf({ row, payment, businessId, payer, lines }) {
   const [business, zone] = await Promise.all([businessOf(businessId), businessTimeZone(businessId)]);
   const name = business?.name || 'the business';
   const when = new Date(payment.captured_at);
-  const options = { timeZone: zone === 'UTC' ? 'America/Los_Angeles' : zone };
+  const { validTimezone } = require('../utils/timezone');
+  // 'UTC' is a business that hasn't said where it is; one whose zone isn't a real one reads the same.
+  const options = { timeZone: (zone !== 'UTC' && validTimezone(zone)) || 'America/Los_Angeles' };
   const paidText = `${new Intl.DateTimeFormat('en-US', { ...options, weekday: 'short', month: 'short', day: 'numeric' }).format(when)} · ${
     new Intl.DateTimeFormat('en-US', { ...options, hour: 'numeric', minute: '2-digit' }).format(when)}`;
   const reference = String(row.id).slice(0, 8).toUpperCase();

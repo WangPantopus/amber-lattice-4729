@@ -239,6 +239,7 @@ class ManageBookingViewModel
                 locationSub = location?.sub,
                 inviteeName = booking.inviteeName,
                 cancelReason = booking.cancelReason?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() },
+                declined = booking.status == "declined",
                 cancelledMoneyText = cancelledMoneyText(response, status),
                 cancellationPolicy = CancellationRefundPolicyViewModel.policySentence(page?.cancellationPolicy),
                 pageSlug = page?.slug,

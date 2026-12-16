@@ -14,6 +14,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
+const { validTimezone } = require('../../utils/timezone');
 
 const { money } = shared;
 const KINDS = ['invoice', 'booking', 'package', 'plan'];
@@ -30,7 +31,7 @@ async function one(query) {
   return data;
 }
 
-/** The seller as a receipt names it: { id, name, place: [lines], time_zone }. */
+/** The seller as a receipt names it: { id, name, place: [lines], time_zone }, its time zone always one that can be written in. */
 async function sellerOf(businessUserId) {
   const [user, { data: locations, error }] = await Promise.all([
     one(supabaseAdmin.from('User').select('id, name, username, account_type').eq('id', businessUserId)),
@@ -46,7 +47,7 @@ async function sellerOf(businessUserId) {
     const town = [open.city, open.state].filter(Boolean).join(', ');
     if (town) place.push(place.length && open.zipcode ? `${town} ${open.zipcode}` : town);
   }
-  return { id: businessUserId, name: (user?.name || user?.username || 'The business').trim(), place, time_zone: raw?.timezone || FALLBACK_TIME_ZONE };
+  return { id: businessUserId, name: (user?.name || user?.username || 'The business').trim(), place, time_zone: validTimezone(raw?.timezone) || FALLBACK_TIME_ZONE };
 }
 
 function dayOf(at, timeZone) {

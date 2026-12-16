@@ -219,7 +219,7 @@ fun ManageBookingContent(
         when (data.status) {
             ManageStatus.Cancelled -> {
                 CancelledBanner(
-                    title = "This booking was cancelled",
+                    title = if (data.declined) "This booking was declined" else "This booking was cancelled",
                     body = data.cancelledMoneyText ?: "The slot was released.",
                     accent = pillar.accent,
                     showBookAgain = data.pageSlug != null,
