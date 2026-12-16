@@ -252,7 +252,7 @@ class ManageBookingViewModel
                 cancelReason = booking.cancelReason?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() },
                 declined = booking.status == "declined",
                 cancelledMoneyText = cancelledMoneyText(response, status),
-                canRetryRefund = status == ManageStatus.Cancelled && response.cancellationPayment?.canRetry == true,
+                canRetryRefund = canRetryRefund(response, status),
                 cancellationPolicy = CancellationRefundPolicyViewModel.policySentence(page?.cancellationPolicy),
                 pageSlug = page?.slug,
                 canReschedule = canReschedule,
@@ -272,6 +272,11 @@ class ManageBookingViewModel
             response: ManageBookingResponse,
             status: ManageStatus,
         ): String? = response.cancellationPayment?.message?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() }
+
+        private fun canRetryRefund(
+            response: ManageBookingResponse,
+            status: ManageStatus,
+        ): Boolean = status == ManageStatus.Cancelled && response.cancellationPayment?.canRetry == true
 
         private fun resolveStatus(
             status: String?,
