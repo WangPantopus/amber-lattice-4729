@@ -131,9 +131,10 @@ export default function CounterClient({ username }: { username: string }) {
     const email = person.email.trim();
     const name = person.name.trim();
     // One checkout per amount, note and email in this tab, kept through a refresh: a retry is the same payment.
-    const what = JSON.stringify([cents, memo, email.toLowerCase()]);
+    // The email is compared on its own: `what` is copied for a bank's return, which never has it.
+    const what = JSON.stringify([cents, memo]);
     const kept = keptPurchase(scope);
-    const purchase = kept?.what === what ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
+    const purchase = kept?.what === what && (!kept.email || kept.email.toLowerCase() === email.toLowerCase()) ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
     keepPurchase(scope, purchase);
     setBusy(true);
     setMessage('');
