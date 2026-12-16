@@ -110,7 +110,8 @@ export const receiptPdf = (kind: GuestPurchaseKind, id: string, guestReceiptToke
 export interface ClaimPreview {
   status: 'open' | 'claimed';
   kind: GuestPurchaseKind;
-  business: { name: string; username: string | null; logo_url: string | null };
+  /** Null once the business has left Pantopus. */
+  business: { name: string; username: string | null; logo_url: string | null } | null;
   amount_text: string;
   paid_text: string;
   title: string;
@@ -125,7 +126,7 @@ export interface ClaimResult {
   /** This account had saved it before. */
   already: boolean;
   text: string;
-  business: { id: string; name: string; username: string | null };
+  business: { id: string; name: string; username: string | null } | null;
   link: string;
   review: { eligible: boolean; post: Record<string, string>; prompt: string } | null;
 }

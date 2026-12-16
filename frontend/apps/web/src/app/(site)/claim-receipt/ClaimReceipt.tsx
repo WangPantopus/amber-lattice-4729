@@ -52,6 +52,8 @@ export default function ClaimReceipt() {
       setSaved(await guestCheckout.claim(token.current));
       dropClaim();
     } catch (error) {
+      // Still here and not off to sign in: it goes back to waiting in this tab alone.
+      if ((error as { statusCode?: number } | null)?.statusCode !== 401) keepClaim(token.current, false);
       fail(error);
     } finally {
       setBusy(false);
@@ -94,7 +96,7 @@ export default function ClaimReceipt() {
 
   const business = saved?.business ?? preview?.business;
   const shell = business ? {
-    name: business.name, logo_url: preview?.business.logo_url ?? null, verified: false, place: null,
+    name: business.name, logo_url: preview?.business?.logo_url ?? null, verified: false, place: null,
   } : null;
   const account = [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.email;
 
@@ -111,13 +113,13 @@ export default function ClaimReceipt() {
         </div>
         <Link href={saved.link} className={PRIMARY}>{saved.kind === 'booking' ? 'See your booking' : 'See your receipt'}</Link>
         <Link href="/app/invoices" className={SECONDARY}>All your receipts</Link>
-        {saved.review?.eligible && !reviewed && (
+        {saved.business && saved.review?.eligible && !reviewed && (
           <div className="flex flex-col items-center border-t border-app-border pt-4">
-            <p className="text-sm font-semibold text-app-text">{saved.review.prompt || `How was ${saved.business.name}?`}</p>
+            <p className="text-sm font-semibold text-app-text">{saved.review.prompt || `How was ${saved.business?.name ?? 'it'}?`}</p>
             <StarPicker value={stars} size={30} label={saved.review.prompt || 'How was it?'} onChange={setStars} />
           </div>
         )}
-        {stars > 0 && saved.review?.eligible && !reviewed && (
+        {stars > 0 && saved.business && saved.review?.eligible && !reviewed && (
           <ReviewSheet businessId={saved.business.id} stars={stars} onClose={() => setStars(0)} onPosted={() => setReviewed(true)}
             opening={{ source: saved.kind, post: saved.review.post, prompt: saved.review.prompt || `How was ${saved.business.name}?`,
               detail_text: preview?.paid_text ?? null, happened_at: '', closes_at: '', paid_customer: true }} />
