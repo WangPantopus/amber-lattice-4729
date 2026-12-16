@@ -209,7 +209,9 @@ async function soldListingOf(payment) {
   const sold = payment.metadata.sale_completed_at || (offer?.status === 'completed' && offer.buyer_id === payment.payer_id
     && offer.seller_id === payment.payee_id);
   if (!error && sold) return { id: payment.metadata.listing_id, title: offer?.listing?.title || 'a listing' };
-  logger.warn('processPendingTransfers: marketplace payment without its completed sale; not released', {
+  // Its offer is gone and it was never noted as sold: nothing here can say whose the money is, so a person must.
+  const report = !error && !offer ? logger.error : logger.warn;
+  report.call(logger, 'processPendingTransfers: marketplace payment without its completed sale; not released', {
     paymentId: payment.id, offerId: payment.metadata.offer_id, offerStatus: offer?.status, error: error?.message,
   });
   return null;
@@ -302,6 +304,13 @@ async function captureMissedHolds() {
     if (closed > 0) logger.info('processPendingTransfers: closed abandoned counter payments', { count: closed });
   } catch (err) {
     logger.warn('processPendingTransfers: abandoned counter sweep failed', { error: err.message });
+  }
+  // Marketplace sales that stopped between being marked sold and being charged, or the other way round.
+  try {
+    const settled = await require('../services/marketplace/listingOfferService').settleUnfinishedSales();
+    if (settled > 0) logger.info('processPendingTransfers: marketplace sales settled late', { count: settled });
+  } catch (err) {
+    logger.warn('processPendingTransfers: marketplace sale sweep failed', { error: err.message });
   }
   try {
     const packages = require('../services/scheduling/packageService');

@@ -8,6 +8,7 @@ import type { ListingStatus } from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import ErrorState from '@/components/ui/ErrorState';
+import { changeListingStatus } from '@/lib/listingStatus';
 import { Tag } from 'lucide-react';
 import type { Listing } from '@pantopus/types';
 import { ListArchetype } from '@/components/archetypes';
@@ -83,7 +84,7 @@ export default function MyListingsPage() {
 
   const handleQuickStatus = async (listingId: string, status: string) => {
     try {
-      await api.listings.updateListingStatus(listingId, status as ListingStatus);
+      if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
       loadListings();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to update status');
