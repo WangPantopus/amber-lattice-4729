@@ -291,6 +291,8 @@ data class BusinessDetailResponse(
     val access: BusinessAccessDto? = null,
     /** Whether the viewer can ask it for a quote (Wave C); absent for its own team. */
     @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
+    /** Whether its counter takes payments now; absent for its own team, and from a server that doesn't say. */
+    @Json(name = "takes_payments") val takesPayments: Boolean? = null,
 )
 
 /**

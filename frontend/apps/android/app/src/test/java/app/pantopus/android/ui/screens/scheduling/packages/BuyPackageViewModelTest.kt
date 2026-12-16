@@ -61,7 +61,9 @@ class BuyPackageViewModelTest {
 
     private fun handle(id: String) = SavedStateHandle(mapOf(SchedulingRoutes.ARG_PACKAGE_ID to id))
 
-    private fun vm(id: String = "p1") = BuyPackageViewModel(handle(id), repo, auth, errors, flags, relay, pending)
+    private fun vm(id: String = "p1") =
+        BuyPackageViewModel(handle(id), repo, auth, errors, flags, relay, pending)
+            .apply { disk = dispatcher }
 
     private fun pkg(priceCents: Int) =
         PackageDto(id = "p1", name = "5 cleans", sessionsCount = 5, priceCents = priceCents, currency = "USD")
@@ -128,6 +130,7 @@ class BuyPackageViewModelTest {
             model.start()
             advanceUntilIdle()
             model.onPaymentResult(CheckoutOutcome.Declined("Card declined"))
+            advanceUntilIdle()
             val ready = model.state.value as BuyPackageUiState.Ready
             assertTrue(ready.payState is PayState.Declined)
             assertEquals("Card declined", (ready.payState as PayState.Declined).message)

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.packages
 
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,11 +24,14 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Payment progress for the G10 Pay CTA. */
@@ -132,6 +136,10 @@ class BuyPackageViewModel
         private var payState: PayState = PayState.Idle
         private var started = false
 
+        /** Where the purchase is written down: saving it waits for the disk, so never on the main thread. */
+        @VisibleForTesting
+        internal var disk: CoroutineDispatcher = Dispatchers.IO
+
         /** The sheet said the card went through: "not complete yet" isn't a no. */
         private var cardTaken = false
 
@@ -156,7 +164,7 @@ class BuyPackageViewModel
                 existingCredit = live.firstOrNull()
                 creditsLeft = live.sumOf { it.remaining ?: 0 }
                 // What was started here last comes first: it may have gone through.
-                val before = pending.read(accountId, subject)?.invoiceId
+                val before = startedCredit()
                 if (before != null) settleOnce(before, notPaid = PayState.Idle)
                 // Nobody pays without seeing what it costs.
                 if (problem != null && payState !is PayState.Paid && payState !is PayState.Unheard) {
@@ -206,7 +214,7 @@ class BuyPackageViewModel
                 val purchase = record(price)
                 when (val result = repo.buyPackage(owner, packageId, purchase.requestId, price)) {
                     is NetworkResult.Success -> {
-                        pending.save(accountId, subject, purchase.copy(invoiceId = result.data.credit.id))
+                        withContext(disk) { pending.save(accountId, subject, purchase.copy(invoiceId = result.data.credit.id)) }
                         val secret = result.data.clientSecret
                         // No card needed: it is free, or an earlier try of this purchase went through.
                         if (secret.isNullOrEmpty()) bought() else _presentSecret.value = secret
@@ -217,10 +225,14 @@ class BuyPackageViewModel
         }
 
         /** The purchase as it is kept: the one already started at this price, else a new one. */
-        private fun record(price: Int): PendingCheckout {
-            val before = pending.read(accountId, subject)?.takeIf { it.amountCents == price }
-            return (before ?: PendingCheckout(amountCents = price)).also { pending.save(accountId, subject, it) }
-        }
+        private suspend fun record(price: Int): PendingCheckout =
+            withContext(disk) {
+                val before = pending.read(accountId, subject)?.takeIf { it.amountCents == price }
+                (before ?: PendingCheckout(amountCents = price)).also { pending.save(accountId, subject, it) }
+            }
+
+        /** The credit of the purchase started here last, once the server made it. */
+        private suspend fun startedCredit(): String? = withContext(disk) { pending.read(accountId, subject)?.invoiceId }
 
         private suspend fun notStarted(error: SchedulingError) {
             val code = (error as? SchedulingError.Generic)?.code
@@ -238,25 +250,20 @@ class BuyPackageViewModel
 
         /** Result reported back from the Stripe PaymentSheet (mapped in the screen). Only the server's answer makes it paid. */
         fun onPaymentResult(outcome: CheckoutOutcome) {
-            val credit = pending.read(accountId, subject)?.invoiceId
             when (outcome) {
                 is CheckoutOutcome.Paid -> {
                     cardTaken = true
-                    viewModelScope.launch { settle(credit) }
+                    viewModelScope.launch { settle(startedCredit()) }
                 }
                 is CheckoutOutcome.Canceled -> show(PayState.Idle)
-                is CheckoutOutcome.Declined -> {
-                    val declined = PayState.Declined(outcome.message ?: "That payment didn't go through. Try another card.")
-                    // A lost answer reads as an error too: the server is asked before it can be tried again.
-                    if (credit == null) {
-                        show(declined)
-                    } else {
-                        viewModelScope.launch {
-                            settleOnce(credit, notPaid = declined)
-                            pushReady()
-                        }
+                is CheckoutOutcome.Declined ->
+                    viewModelScope.launch {
+                        val declined = PayState.Declined(outcome.message ?: "That payment didn't go through. Try another card.")
+                        // A lost answer reads as an error too: the server is asked before it can be tried again.
+                        val credit = startedCredit()
+                        if (credit == null) payState = declined else settleOnce(credit, notPaid = declined)
+                        pushReady()
                     }
-                }
             }
         }
 
@@ -282,10 +289,9 @@ class BuyPackageViewModel
         }
 
         private fun checkAgain() {
-            val credit = pending.read(accountId, subject)?.invoiceId.orEmpty()
             show(PayState.Paying)
             viewModelScope.launch {
-                settleOnce(credit, notPaid = if (cardTaken) PayState.Unheard else PayState.Idle)
+                settleOnce(startedCredit().orEmpty(), notPaid = if (cardTaken) PayState.Unheard else PayState.Idle)
                 if (payState is PayState.Idle && pkg == null) load() else pushReady()
             }
         }

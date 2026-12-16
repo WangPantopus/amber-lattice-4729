@@ -283,6 +283,11 @@ class BusinessProfileViewModel
                         publish()
                     }
                     if (onTeam) return@launch
+                    // The page's own answer says it; the counter is asked only where it doesn't.
+                    payload.takesPayments?.let { open ->
+                        _actions.update { it.copy(canPay = open && !payload.business.username.isNullOrBlank()) }
+                        return@launch
+                    }
                     launch {
                         val username = payload.business.username?.takeIf { it.isNotBlank() } ?: return@launch
                         val counter = payLinks?.counter(username) ?: return@launch

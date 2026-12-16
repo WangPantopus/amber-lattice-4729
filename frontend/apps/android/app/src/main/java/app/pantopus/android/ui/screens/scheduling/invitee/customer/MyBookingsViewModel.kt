@@ -19,6 +19,8 @@ import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatWhenRange
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -148,10 +150,11 @@ class MyBookingsViewModel
             }
             reviewsJob =
                 viewModelScope.launch {
+                    // All at once: one after another, ten businesses took as long as ten answers.
+                    val answers = businesses.map { id -> async { id to repo.eligible(id) } }.awaitAll()
                     val found = mutableMapOf<String, BookingReview>()
-                    for (id in businesses) {
-                        val eligible = (repo.eligible(id) as? NetworkResult.Success)?.data?.eligible.orEmpty()
-                        for (about in eligible) {
+                    for ((id, answer) in answers) {
+                        for (about in (answer as? NetworkResult.Success)?.data?.eligible.orEmpty()) {
                             (about.post?.get("booking_id") as? String)?.let { found[it] = BookingReview(id, about) }
                         }
                     }

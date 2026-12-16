@@ -46,6 +46,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.transactions.TransactionDto
 import app.pantopus.android.data.api.models.transactions.TransactionReceiptDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -155,7 +156,7 @@ class MyOrdersViewModel
             var next = cursor.takeUnless { first }
             var toDo = before.toDo
             do {
-                when (val result = transactions.page(before.tab.filter, cursor = next)) {
+                when (val result = transactions.page(before.tab.filter, kind = shownKinds(), cursor = next)) {
                     is NetworkResult.Success -> {
                         items = (items + result.data.items).distinctBy { it.key }
                         next = result.data.nextCursor
@@ -182,6 +183,12 @@ class MyOrdersViewModel
                 }
         }
     }
+
+/**
+ * The kinds listed here, as the server takes them; null for every one. Bookings and session packages are left out while
+ * booking isn't in this build: their screens aren't either.
+ */
+private fun shownKinds(): String? = if (LaunchFeatures.publicScheduling) null else "invoice,quote,plan"
 
 /** The side menu's "Orders & receipts". */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -391,11 +398,11 @@ private fun OrderActions(
     if (action == null && papers.isEmpty() && !reviewable) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s4)) {
         action?.let { CardLink(it, "customerHub.action.${item.key}", onClick = { onOpen(item) }) }
-        papers.forEach { paper ->
+        papers.forEachIndexed { index, paper ->
             val url = paper.url.orEmpty()
             CardLink(
                 text = if (sharing == url) "Getting it…" else paper.label.orEmpty(),
-                tag = "customerHub.receipt.${item.key}",
+                tag = "customerHub.receipt.${item.key}" + if (index == 0) "" else ".${index + 1}",
                 onClick = { onShare(url, "pantopus-${item.kind}-${url.substringBeforeLast('/').substringAfterLast('/').take(8)}") },
             )
         }
