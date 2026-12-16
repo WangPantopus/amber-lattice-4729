@@ -98,7 +98,8 @@ async function sendFor(kind, id) {
  */
 async function sweep({ now = Date.now() } = {}) {
   const payments = await readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, booking_id, payment_type, captured_at, metadata', { count: 'exact' })
-    .in('sold_type', SOLD).is('gig_id', null).in('payment_status', ['captured_hold', 'refunded_partial'])
+    // Charged and not given back in full, also once its payout is on its way (a payout can be due within the day).
+    .in('sold_type', SOLD).is('gig_id', null).in('payment_status', ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'])
     .gte('captured_at', new Date(now - SWEEP_SINCE_MS).toISOString()).lte('captured_at', new Date(now - SWEEP_AFTER_MS).toISOString())
     .order('id').range(from, to));
   if (!payments.length) return 0;

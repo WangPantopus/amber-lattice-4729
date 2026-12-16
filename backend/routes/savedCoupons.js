@@ -10,20 +10,14 @@
 
 const express = require('express');
 const Joi = require('joi');
-const rateLimit = require('express-rate-limit');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
+const { couponCodeLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const saved = require('../services/coupons/savedCoupons');
 const redemptions = require('../services/coupons/offerRedemptions');
 
 const router = express.Router();
-
-// A code is typed by hand: nobody needs more than this, and nobody can try them one after another.
-const checkLimiter = rateLimit({
-  windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `coupon-check:${req.user.id}`,
-  message: { error: 'Too many tries. Please wait a minute and try again.', code: 'RATE_LIMITED' },
-});
 
 function sendError(res, err, fallback) {
   if (err?.statusCode) {
@@ -45,7 +39,7 @@ router.get('/', verifyToken, async (req, res) => {
   }
 });
 
-router.post('/check', verifyToken, checkLimiter, validate(Joi.object({
+router.post('/check', verifyToken, couponCodeLimiter, validate(Joi.object({
   business_id: Joi.string().uuid().required(),
   offer_code: Joi.string().trim().max(40),
   offer_redemption_id: Joi.string().uuid(),

@@ -26,7 +26,7 @@ const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
-const { financialWriteLimiter } = require('../middleware/rateLimiter');
+const { financialWriteLimiter, couponCodeLimiter } = require('../middleware/rateLimiter');
 const { isFeatureEnabled } = require('../services/featureFlagService');
 const payLinks = require('../services/businessMoney/payLinks');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
@@ -132,7 +132,7 @@ async function guestPaid(invoice) {
   return { paid_screen: await payLinks.paidScreen(invoice), ...guestCheckout.claimTokenFor({ kind: 'invoice', row: invoice }) };
 }
 
-router.post('/:token/quote', optionalAuth, validate(tipSchema), async (req, res) => {
+router.post('/:token/quote', optionalAuth, couponCodeLimiter, validate(tipSchema), async (req, res) => {
   try {
     const invoice = await payableLink(req, res);
     if (!invoice) return;
@@ -147,7 +147,7 @@ router.post('/:token/quote', optionalAuth, validate(tipSchema), async (req, res)
   }
 });
 
-router.post('/:token/pay', payerOrGuest, financialWriteLimiter, guestStartLimiter, validate(tipSchema.keys(guestFields)), async (req, res) => {
+router.post('/:token/pay', payerOrGuest, financialWriteLimiter, couponCodeLimiter, guestStartLimiter, validate(tipSchema.keys(guestFields)), async (req, res) => {
   try {
     const invoice = await payableLink(req, res);
     if (!invoice) return;

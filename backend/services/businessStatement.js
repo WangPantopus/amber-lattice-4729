@@ -372,7 +372,9 @@ async function statementFor(businessId, monthParam) {
     row.fee_cents += lines.get(p.id).fee;
     wayRows.set(key, row);
   }
-  const pantopusPayers = new Set(payments.filter((p) => p.payer_id && (p.fee_basis || customerOf.get(p.payer_id)?.first_basis) === 'pantopus').map((p) => p.payer_id));
+  // Someone who paid without an account is one a payment here too, as in totals.customers.
+  const payerKey = (p) => p.payer_id || p.id;
+  const pantopusPayers = new Set(payments.filter((p) => (p.payer_id ? p.fee_basis || customerOf.get(p.payer_id)?.first_basis : p.fee_basis || 'pantopus') === 'pantopus').map(payerKey));
   const newIds = [...pantopusPayers].filter((id) => isNew(customerOf.get(id)));
   const names = await require('./businessMoney/shared').personNames([...payers]);
   const planIds = [...new Set(payments.map((p) => p.metadata?.plan_id).filter(Boolean))];
@@ -393,7 +395,7 @@ async function statementFor(businessId, monthParam) {
   });
 
   const [payouts, marketing] = await Promise.all([monthPayouts(businessId, range), marketingSpend(businessId, range)]);
-  const pantopusFeeOnPantopus = payments.filter((p) => pantopusPayers.has(p.payer_id)).reduce((sum, p) => sum + lines.get(p.id).fee, 0);
+  const pantopusFeeOnPantopus = payments.filter((p) => pantopusPayers.has(payerKey(p))).reduce((sum, p) => sum + lines.get(p.id).fee, 0);
 
   return {
     month: range.month,

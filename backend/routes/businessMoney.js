@@ -55,7 +55,7 @@ const moneyCards = require('../services/moneyCards');
 const senderQuote = require('../services/businessMoney/senderQuote');
 const quoteCards = require('../services/quotes/quoteCards');
 const quotes = require('../services/quotes/quotes');
-const { financialWriteLimiter } = require('../middleware/rateLimiter');
+const { financialWriteLimiter, couponCodeLimiter } = require('../middleware/rateLimiter');
 const { guestShortName } = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { hasPermission, canReplyInInbox } = require('../utils/businessPermissions');
@@ -223,7 +223,7 @@ const tipSchema = Joi.object({
   offer_code: Joi.string().trim().max(40).allow('', null),
 });
 
-router.post('/invoices/:invoiceId/quote', verifyToken, validate(tipSchema), async (req, res) => {
+router.post('/invoices/:invoiceId/quote', verifyToken, couponCodeLimiter, validate(tipSchema), async (req, res) => {
   try {
     const invoice = await recipientInvoice(req.params.invoiceId, req.user.id);
     if (!invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
@@ -240,7 +240,7 @@ router.post('/invoices/:invoiceId/quote', verifyToken, validate(tipSchema), asyn
  * POST /invoices/:invoiceId/pay — the recipient pays: the payment sheet for the server's total with the tip they chose.
  * The payment is only held here; it is captured and the invoice marked paid by /confirm, the webhook or the sweep.
  */
-router.post('/invoices/:invoiceId/pay', verifyToken, validate(tipSchema), async (req, res) => {
+router.post('/invoices/:invoiceId/pay', verifyToken, couponCodeLimiter, validate(tipSchema), async (req, res) => {
   try {
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.invoiceId).maybeSingle();
     if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
@@ -759,7 +759,7 @@ const counterSchema = Joi.object({
 });
 
 /** POST /:businessId/counter-pay/quote { amount_cents, tip_cents } — the counter's lines and tip choices; nothing saved. */
-router.post('/:businessId/counter-pay/quote', verifyToken, validate(counterSchema), async (req, res) => {
+router.post('/:businessId/counter-pay/quote', verifyToken, couponCodeLimiter, validate(counterSchema), async (req, res) => {
   try {
     if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     res.json({ pay: await payLinks.counterQuote(req.params.businessId, {
@@ -775,7 +775,7 @@ router.post('/:businessId/counter-pay/quote', verifyToken, validate(counterSchem
  * POST /:businessId/counter-pay — a signed-in customer pays the business at its counter: a fresh invoice of their own
  * for the amount they typed, and its payment sheet. Confirm through POST /invoices/:invoice_id/confirm.
  */
-router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, validate(counterSchema.keys({
+router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, couponCodeLimiter, validate(counterSchema.keys({
   client_request_id: Joi.string().uuid().required(),
 })), async (req, res) => {
   try {

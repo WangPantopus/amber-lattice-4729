@@ -28,8 +28,11 @@ async function hostChoices(eventType) {
   if (ids.length < 2) return [];
   const people = await loadChatPeople(ids);
   const words = new Map(ids.map((id) => [id, String(people.get(String(id))?.displayName || '').trim().split(/\s+/).filter(Boolean)]));
-  const firsts = [...words.values()].map((w) => w[0]);
-  return ids.filter((id) => words.get(id).length).map((id) => {
+  // Someone with no name to show can't be chosen, and one person left is no choice.
+  const named = ids.filter((id) => words.get(id).length);
+  if (named.length < 2) return [];
+  const firsts = named.map((id) => words.get(id)[0]);
+  return named.map((id) => {
     const [first, ...rest] = words.get(id);
     // Two people with one first name are told apart by an initial.
     const initial = firsts.filter((f) => f === first).length > 1 && rest.length ? ` ${rest[rest.length - 1].charAt(0).toUpperCase()}.` : '';

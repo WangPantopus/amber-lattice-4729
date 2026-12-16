@@ -1199,7 +1199,7 @@ router.get('/:businessId/endorsements', verifyToken, async (req, res) => {
     res.json({
       count,
       by_category: byCategory,
-      show: count >= 2, // Only display if >= 2 endorsements (meaningful signal)
+      show: count > 0, // every app shows one as it is ("1 neighbor")
     });
   } catch (err) {
     logger.error('endorsements error', { error: err.message, stack: err.stack });
