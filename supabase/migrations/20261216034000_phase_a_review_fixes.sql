@@ -7,7 +7,7 @@
 --     that business instead of an error for the whole map.
 --   * replace_business_weekly_hours: a day is closed or has open times, not both, and no time closes when it opens.
 --   * step_down_business_owner: the business's own person moves to an owner who stays, and an owner who holds a seat counts.
---   * The map and nearby lists: a business that goes to its customers shows at the middle of its part of town, and a mailing
+--   * The map and nearby lists: a business that goes to its customers shows near the middle of its part of town, and a mailing
 --     address has no pin. Only a home-based business shows at its nearby point, as its owner is told.
 --   * public_business_directory: a place with no type counts as the place it is marked as, and a page is read much faster.
 --   * customer_transactions_page: which rows can be reviewed is read once for the page, not once for each row, and what waits
@@ -269,12 +269,13 @@ END $function$;
 /*
  * The point a location shows to people outside the business.
  *   - A home-based business: its nearby point (display_location), or none when it has none.
- *   - One that goes to its customers, and a mailing address: the middle of the square of about 3 miles it is in
+ *   - One that goes to its customers, and a mailing address: near the middle of the square of about 3 miles it is in
  *     (a twentieth of a degree). The address behind it may be the owner's home, and nobody was told a point would show,
- *     so it says which part of town and no more.
+ *     so it says which part of town and no more. Up to a hundredth of a degree from the middle, always the same and worked
+ *     out from the location's id alone: two of them in one square are two pins, and where they are says nothing more.
  *   - Anything else, or any of these once its owner chose to show the exact address: the place itself.
  */
-CREATE OR REPLACE FUNCTION public.business_shown_point(p_type public.business_location_type, p_show_exact boolean, p_location public.geography, p_display public.geography)
+CREATE OR REPLACE FUNCTION public.business_shown_point(p_id uuid, p_type public.business_location_type, p_show_exact boolean, p_location public.geography, p_display public.geography)
  RETURNS public.geography
  LANGUAGE sql
  IMMUTABLE PARALLEL SAFE
@@ -282,7 +283,8 @@ AS $function$
   SELECT CASE
     WHEN p_show_exact IS TRUE THEN p_location
     WHEN p_type = 'home_based_private' THEN p_display
-    WHEN p_type IN ('service_area_only', 'mailing_only') THEN public.ST_SnapToGrid(p_location::public.geometry, 0.05)::public.geography
+    WHEN p_type IN ('service_area_only', 'mailing_only') THEN public.ST_Translate(public.ST_SnapToGrid(p_location::public.geometry, 0.05),
+      (get_byte(uuid_send(p_id), 0) - 127.5) / 12750, (get_byte(uuid_send(p_id), 1) - 127.5) / 12750)::public.geography
     ELSE p_location END
 $function$;
 
@@ -334,16 +336,16 @@ BEGIN
   CROSS JOIN LATERAL (
     SELECT
       (bl.location_type IN ('home_based_private', 'service_area_only', 'mailing_only') AND bl.show_exact_location IS NOT TRUE) AS address_private,
-      public.business_shown_point(bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
+      public.business_shown_point(bl.id, bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
   ) pt
   WHERE u.account_type = 'business'
     AND bp.is_published = true
     AND bl.location IS NOT NULL
     -- A mailing address is nowhere to find a business: no pin.
     AND (bl.location_type IS DISTINCT FROM 'mailing_only' OR bl.show_exact_location IS TRUE)
-    -- Index-assisted pre-filter (idx_bloc_geo): a shown point is at most 4 km from the stored point (half the diagonal
-    -- of business_shown_point's square). The stored point itself is not returned.
-    AND ST_DWithin(bl.location, v_bounds, 4500)
+    -- Index-assisted pre-filter (idx_bloc_geo): a shown point is at most 5.6 km from the stored point (half the diagonal
+    -- of business_shown_point's square, and how far from its middle it can be). The stored point itself is not returned.
+    AND ST_DWithin(bl.location, v_bounds, 6000)
     AND pt.shown IS NOT NULL
     -- Bounding box filter, on the shown point
     AND ST_Intersects(pt.shown, v_bounds)
@@ -416,16 +418,16 @@ BEGIN
   CROSS JOIN LATERAL (
     SELECT
       (bl.location_type IN ('home_based_private', 'service_area_only', 'mailing_only') AND bl.show_exact_location IS NOT TRUE) AS address_private,
-      public.business_shown_point(bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
+      public.business_shown_point(bl.id, bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
   ) pt
   WHERE u.account_type = 'business'
     AND bp.is_published = true
     AND bl.location IS NOT NULL
     -- A mailing address is nowhere to find a business: no pin.
     AND (bl.location_type IS DISTINCT FROM 'mailing_only' OR bl.show_exact_location IS TRUE)
-    -- Index-assisted pre-filter (idx_bloc_geo): a shown point is at most 4 km from the stored point (half the diagonal
-    -- of business_shown_point's square). The stored point itself is not returned.
-    AND ST_DWithin(bl.location, v_bounds, 4500)
+    -- Index-assisted pre-filter (idx_bloc_geo): a shown point is at most 5.6 km from the stored point (half the diagonal
+    -- of business_shown_point's square, and how far from its middle it can be). The stored point itself is not returned.
+    AND ST_DWithin(bl.location, v_bounds, 6000)
     AND pt.shown IS NOT NULL
     -- Bounding box filter, on the shown point
     AND ST_Intersects(pt.shown, v_bounds)
@@ -569,14 +571,14 @@ BEGIN
   CROSS JOIN LATERAL (
     SELECT
       (bl.location_type IN ('home_based_private', 'service_area_only', 'mailing_only') AND bl.show_exact_location IS NOT TRUE) AS address_private,
-      public.business_shown_point(bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
+      public.business_shown_point(bl.id, bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
   ) pt
   WHERE u.account_type = 'business'
     AND bp.is_published = true
     AND bl.location IS NOT NULL
     -- Index-assisted pre-filter (idx_bloc_geo), wider than the radius by the furthest a shown point can be from the
     -- stored one; the radius itself is applied to the shown point.
-    AND ST_DWithin(bl.location, v_center, p_radius_meters + 4500)
+    AND ST_DWithin(bl.location, v_center, p_radius_meters + 6000)
     AND pt.shown IS NOT NULL
     AND ST_DWithin(pt.shown, v_center, p_radius_meters)
     -- Category filter (optional): a saved category matches a wanted one however
@@ -625,7 +627,7 @@ BEGIN
         ST_Y(c.shown::geometry)::double precision AS latitude,
         ST_X(c.shown::geometry)::double precision AS longitude
       FROM (
-        SELECT public.business_shown_point(bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
+        SELECT public.business_shown_point(bl.id, bl.location_type, bl.show_exact_location, bl.location, bl.display_location) AS shown
         FROM "BusinessLocation" bl
         JOIN "User" u ON u.id = bl.business_user_id AND u.account_type = 'business'
         JOIN "BusinessProfile" bp ON bp.business_user_id = bl.business_user_id AND bp.is_published = true
@@ -864,7 +866,7 @@ $$;
 
 REVOKE ALL ON FUNCTION public.business_location_open_now(uuid, text), public.replace_business_weekly_hours(uuid, uuid, jsonb),
   public.step_down_business_owner(uuid, uuid, public.business_role_base),
-  public.business_shown_point(public.business_location_type, boolean, public.geography, public.geography),
+  public.business_shown_point(uuid, public.business_location_type, boolean, public.geography, public.geography),
   public.find_businesses_in_bounds(double precision, double precision, double precision, double precision, text[], boolean, integer),
   public.find_businesses_in_bounds(double precision, double precision, double precision, double precision, text[], boolean, integer, boolean),
   public.find_businesses_nearby(double precision, double precision, integer, uuid, text[], numeric, integer, text[]),
@@ -873,7 +875,7 @@ REVOKE ALL ON FUNCTION public.business_location_open_now(uuid, text), public.rep
   public.customer_transactions_page(uuid, text, text, text[], timestamptz, text, uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.business_location_open_now(uuid, text), public.replace_business_weekly_hours(uuid, uuid, jsonb),
   public.step_down_business_owner(uuid, uuid, public.business_role_base),
-  public.business_shown_point(public.business_location_type, boolean, public.geography, public.geography),
+  public.business_shown_point(uuid, public.business_location_type, boolean, public.geography, public.geography),
   public.find_businesses_in_bounds(double precision, double precision, double precision, double precision, text[], boolean, integer),
   public.find_businesses_in_bounds(double precision, double precision, double precision, double precision, text[], boolean, integer, boolean),
   public.find_businesses_nearby(double precision, double precision, integer, uuid, text[], numeric, integer, text[]),
