@@ -225,6 +225,11 @@ private struct InvoiceRow: View {
     let ownerType: String
     let onTap: () -> Void
 
+    private var spokenLabel: String {
+        let said = status.map { InvoiceStatusChip(status: $0).chipLabel }
+        return ["Invoice \(reference)", service, amount, said].compactMap(\.self).joined(separator: ", ")
+    }
+
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 11) {
@@ -262,6 +267,6 @@ private struct InvoiceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Invoice \(reference), \(service), \(amount)")
+        .accessibilityLabel(spokenLabel)
     }
 }
