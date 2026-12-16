@@ -1516,7 +1516,12 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
 
   // Read before their own lapsed hold was ended above: it is no seat taken from them.
   const requests = (ctx.requestsByPlan.get(postId) || []).filter((r) => r.id !== mine?.id);
-  const spotsLeft = plan.spots - (await seatsNow(plan, requests));
+  const free = plan.spots - (await seatsNow(plan, requests));
+  // A spot someone gave up is offered to the line a moment later (offerOpenSpots): it isn't a newcomer's to take.
+  const spotsLeft = planService.waitlistOrder(requests).reduce((left, r) => {
+    const seatsWanted = rules.seatsFor(plan, r.party_size, r.kids_count);
+    return seatsWanted <= left ? left - seatsWanted : left;
+  }, free);
   const state = rules.planState(plan, plan.post.event_date, plan.post.event_end_date);
   const eligibility = planService.askEligibility(plan, viewer, ctx, { myRequest: mine, spotsLeft, state });
   if (!eligibility.can_ask && eligibility.cannot_ask_reason !== 'full_use_waitlist') {
@@ -1630,6 +1635,9 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
       // An address invited from an earlier plan's guest is named, never shown (08-extras section 6).
       invitedEmail: invite?.needs_host_ok && invite.channel === 'email' ? invite.known_name || invite.email : null,
     });
+  } else if (free > spotsLeft) {
+    // Behind the line for a spot that is free: the line has it now.
+    await offerOpenSpots(plan, { io });
   }
   return { status: mine ? 200 : 201, body: await requestResult(postId, viewer, request.id) };
 }
