@@ -329,8 +329,8 @@ enum CustomerPapers {
     @MainActor
     static func read(path: String, name: String, api: APIClient) async throws -> URL {
         let data = try await api.requestData(CustomerTransactionsEndpoints.paper(path: path))
-        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>\n")).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        let words = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>\n")).joined(separator: " ")
+        let safe = words.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
         clear()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: "\(safe.isEmpty ? "Receipt" : String(safe.prefix(80))).pdf")
