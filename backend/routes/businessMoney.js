@@ -285,6 +285,11 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
     if (invoice.recipient_user_id !== req.user.id) return res.status(403).json({ error: 'Not authorized', code: 'NOT_RECIPIENT' });
     const deposit = invoicePayments.isDeposit(invoice);
     if (invoice.status === 'void') {
+      // A pay-link or counter payment refunded in full since: its paid screen says so.
+      const { data: whole } = deposit ? { data: null } : await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', invoiceId).maybeSingle();
+      if (whole && invoicePayments.wasPaid(whole) && ['pay_link', 'counter_qr'].includes(invoicePayments.wayOf(whole))) {
+        return res.json({ invoice: payerView(whole), paid_screen: await payLinks.paidScreen(whole) });
+      }
       if (!deposit) return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
       // Its payment is let go now, so the answer can say what became of it.
       if (invoice.payment_id) {

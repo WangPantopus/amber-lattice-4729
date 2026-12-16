@@ -172,10 +172,9 @@ router.post('/:token/confirm', payerOrGuest, confirmLimiter, async (req, res) =>
     if (!invoice) return res.status(404).json(UNAVAILABLE);
     if (!req.user) return await confirmGuest(invoice, req, res);
     const viewerId = req.user.id;
-    if (invoice.status === 'paid') {
-      if (invoice.recipient_user_id !== viewerId) return res.status(409).json({ error: 'This has already been paid.', code: 'already_paid' });
-      return res.json({ paid_screen: await payLinks.paidScreen(invoice) });
-    }
+    // Refunded in full since, it is still their payment: the paid screen says so.
+    if (invoicePayments.wasPaid(invoice) && invoice.recipient_user_id === viewerId) return res.json({ paid_screen: await payLinks.paidScreen(invoice) });
+    if (invoice.status === 'paid') return res.status(409).json({ error: 'This has already been paid.', code: 'already_paid' });
     if (invoice.status === 'void') return res.status(410).json({ error: 'This payment request was cancelled by the business.', code: 'void' });
     // Only the payer whose payment it is may confirm it.
     if (!invoice.payment_id) return res.status(400).json({ error: 'No payment was started for this link.', code: 'NO_PAYMENT' });
@@ -218,10 +217,8 @@ function confirmError(res, err) {
 /** A guest's sheet closed, on a pay-link or at the counter: only with the token their payment was started with. */
 async function confirmGuest(invoice, req, res) {
   const theirs = guestCheckout.opens('invoice', invoice, req.body?.guest_receipt_token);
-  if (invoice.status === 'paid') {
-    if (!theirs) return res.status(409).json({ error: 'This has already been paid.', code: 'already_paid' });
-    return res.json(await guestPaid(invoice));
-  }
+  if (theirs && invoicePayments.wasPaid(invoice)) return res.json(await guestPaid(invoice));
+  if (invoice.status === 'paid') return res.status(409).json({ error: 'This has already been paid.', code: 'already_paid' });
   if (invoice.status === 'void') return res.status(410).json({ error: 'This payment request was cancelled by the business.', code: 'void' });
   if (!theirs) return res.status(409).json({ error: 'Someone else is completing this payment right now. Try again in a few minutes.', code: 'checkout_in_progress' });
   if (!invoice.payment_id) return res.status(400).json({ error: 'No payment was started for this link.', code: 'NO_PAYMENT' });

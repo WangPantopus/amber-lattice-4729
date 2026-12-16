@@ -428,6 +428,8 @@ export interface PayLinkPreview {
   memo: string | null;
   due_date: string | null;
   status: 'open' | 'paid' | 'void' | 'unavailable';
+  /** Void because all that was paid was refunded, not because the business called it off. */
+  refunded?: boolean;
   sign_in_required?: boolean;
   /** Signed out: whether they can pay without an account (guestCheckout.ts). */
   guest_checkout?: { available: boolean };

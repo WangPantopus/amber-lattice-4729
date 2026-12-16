@@ -120,6 +120,8 @@ async function preview(invoice, viewer = null) {
     memo: invoice.memo || null,
     due_date: invoice.due_date ? String(invoice.due_date).slice(0, 10) : null,
     status,
+    // Void because what was paid went back, not because it was called off.
+    ...(status === 'void' && invoicePayments.wasPaid(invoice) ? { refunded: true } : {}),
   };
   if (!viewer) {
     // `sign_in_required` is what pages made before guest checkout read; `guest_checkout` says whether it is still so.
@@ -127,7 +129,7 @@ async function preview(invoice, viewer = null) {
       guest_checkout: { available: guestCheckout.available() && !invoice.recipient_user_id }, pay: invoicePayments.quote(invoice, business.name),
     } : {}) };
   }
-  if (status === 'paid') {
+  if (invoicePayments.wasPaid(invoice)) {
     if (invoice.recipient_user_id === viewer.id) out.paid_screen = await paidScreen(invoice, business);
     return out;
   }

@@ -121,6 +121,9 @@ function tipLabel(invoice, tip) {
   return preset ? `${preset.pct}%` : null;
 }
 
+/** Paid, also when all of it was refunded since: that leaves the invoice void, with when it was paid kept. */
+const wasPaid = (invoice) => invoice.status === 'paid' || (invoice.status === 'void' && Boolean(invoice.paid_at));
+
 /**
  * What the payer pays: { lines, total_cents, total_text, ... }. The subtotal is the line items (less any discount),
  * then the pass-through tax, then the tip. A paid invoice answers what was paid.
@@ -128,7 +131,7 @@ function tipLabel(invoice, tip) {
  * from there on the net sale (`subtotal_cents`), the tax on it and the tip choices worked out from it.
  */
 function quote(invoice, businessName, { tipCents = 0, coupon = null } = {}) {
-  const paid = invoice.status === 'paid';
+  const paid = wasPaid(invoice);
   const applied = paid ? null : coupon;
   const billed = tipBase(invoice);
   const tax = applied ? applied.taxCents : invoice.tax_cents || 0;
@@ -1072,6 +1075,7 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 }
 
 module.exports = {
+  wasPaid,
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
   wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
   startPayment, captureNow, captureAndSettle, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,

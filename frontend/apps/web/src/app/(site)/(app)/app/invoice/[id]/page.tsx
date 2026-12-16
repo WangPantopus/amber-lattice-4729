@@ -2,7 +2,7 @@
 
 import { Suspense, useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, AlertCircle, CheckCircle, XCircle } from 'lucide-react';
+import { ArrowLeft, AlertCircle, CheckCircle, RotateCcw, XCircle } from 'lucide-react';
 import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
@@ -31,6 +31,7 @@ const STATUS_BADGE: Record<string, { bg: string; color: string; label: string }>
   paid:    { bg: 'bg-green-100',  color: 'text-green-700',  label: 'Paid' },
   void:    { bg: 'bg-red-100',    color: 'text-red-700',    label: 'Voided' },
   overdue: { bg: 'bg-amber-100',  color: 'text-amber-700',  label: 'Overdue' },
+  refunded: { bg: 'bg-app-surface-sunken', color: 'text-app-text-secondary', label: 'Refunded' },
 };
 
 function InvoiceContent() {
@@ -156,12 +157,14 @@ function InvoiceContent() {
     : tipPicked && tip?.key !== 'custom' ? `No fee is added. You pay ${chosen!.text} with your tip.` : quote.no_fee_text;
   // A business's paper: the receipt once it is paid, the invoice before. A person's request has none.
   const fromBusiness = card?.kind === 'invoice' && card.viewer_role === 'payer' && card.from?.is_business ? card.from : null;
-  const paidUp = invoice?.status === 'paid';
+  // Refunded in full, an invoice is void and keeps when it was paid: it still has its receipt.
+  const refunded = invoice?.status === 'void' && Boolean(invoice.paid_at);
+  const paidUp = invoice?.status === 'paid' || refunded;
   // Opens the chat with the business, its first message already started (the paid screen at the counter does the same).
   // The card and the bill are read separately, and either can be first.
   const problemHref = fromBusiness && invoice ? `/app/chat/conversation/${encodeURIComponent(fromBusiness.id)}?start=${encodeURIComponent(
     `About ${paidUp ? 'my payment of' : 'your invoice for'} ${formatCents(invoice.total_cents)}${invoice.line_items?.[0]?.description ? ` (${invoice.line_items[0].description})` : ''}: `)}` : null;
-  const sc = invoice ? (STATUS_BADGE[invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
+  const sc = invoice ? (STATUS_BADGE[refunded ? 'refunded' : invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
 
   if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
 
@@ -334,7 +337,7 @@ function InvoiceContent() {
         <HowWasIt businessId={card.from.id} invoiceId={invoiceId} quoteId={invoice.quote_part === 'balance' ? invoice.quote_id || undefined : undefined} className="bg-app-surface border border-app-border rounded-xl p-4 mb-4" />
       )}
 
-      {fromBusiness && invoice.status !== 'void' && (
+      {fromBusiness && (invoice.status !== 'void' || refunded) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-app-border bg-app-surface p-4">
           <PdfButton path={`/api/invoices/${invoiceId}/receipt.pdf`} name={`${fromBusiness.name || 'Business'} ${paidUp ? 'receipt' : 'invoice'}.pdf`}>
             {paidUp ? 'Download receipt (PDF)' : 'Download invoice (PDF)'}
@@ -343,8 +346,18 @@ function InvoiceContent() {
         </div>
       )}
 
+      {refunded && (
+        <div className="flex items-center gap-3 bg-app-surface border border-app-border rounded-xl p-4 mb-4" data-testid="invoice-refunded">
+          <RotateCcw className="w-6 h-6 text-app-text-secondary flex-shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-app-text">{formatCents(invoice.total_cents)} was refunded in full</p>
+            <p className="text-xs text-app-text-secondary">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>
+          </div>
+        </div>
+      )}
+
       {/* Voided banner */}
-      {invoice.status === 'void' && (
+      {invoice.status === 'void' && !refunded && (
         <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-xl p-4 mb-4">
           <XCircle className="w-6 h-6 text-red-600 flex-shrink-0" />
           <p className="text-sm font-semibold text-red-800">
