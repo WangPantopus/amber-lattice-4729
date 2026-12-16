@@ -431,6 +431,15 @@ async function claimSpot(postId, requestId, paymentId) {
   throw new Error('The spot keeps changing');
 }
 
+// stripeService.capturePayment tries a card this many times, then never again.
+const CAPTURE_TRIES = 5;
+
+async function captureGivenUp(paymentId) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('capture_attempts').eq('id', paymentId).maybeSingle();
+  if (error) throw new Error(`Failed to read the payment: ${error.message}`);
+  return (data?.capture_attempts || 0) >= CAPTURE_TRIES;
+}
+
 /**
  * Nobody is let in on this payment: its hold on the card is let go, or what was taken goes back (kept as owed until it
  * has: refund). The same reason, and so the same refund request, as the step that closed the spot (onLeave,
@@ -488,6 +497,13 @@ async function finalize(postId, requestId, { io = null, waits = true } = {}) {
     return turnAway(plan, err.claim, request);
   }
   if (GIVEN_BACK.includes(status)) return answerAfterGivenBack(plan, await spotRow(postId, requestId));
+  if (status === 'capture_pending' && (await captureGivenUp(request.payment_id))) {
+    // The card can't be charged: the spot goes to someone who can pay for it, and the card is let go.
+    await supabaseAdmin.from('PlanRequest').update({ status: 'expired', updated_at: new Date().toISOString() })
+      .eq('id', request.id).eq('payment_id', request.payment_id).eq('status', 'paying');
+    await refund(plan, request, { reason: 'hold_ran_out' });
+    return 'gone';
+  }
   if (!CAPTURED.includes(status)) return 'not_paid';
 
   const { data: payment, error: readError } = await supabaseAdmin.from('Payment').select('id, amount_total').eq('id', request.payment_id).maybeSingle();
