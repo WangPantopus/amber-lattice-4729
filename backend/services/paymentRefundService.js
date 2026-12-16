@@ -165,9 +165,10 @@ async function discover(payment, requests) {
 // An invoice says what came back of its payment, however the refund was made (here, at Stripe, or settled days later).
 // `refunded_cents` follows the payment's refunded amount and only ever grows, so two calls at once can't set it back;
 // all of it back makes the invoice void (the status a refunded invoice can honestly have), with the whole total
-// refunded. An invoice nobody paid (voided, then a payment that landed late was returned) is left as it is. The refund
-// itself is already done at the provider, so a failure here is logged, not raised, and the next call finishes it: every
-// step can be done again.
+// refunded. An invoice nobody paid (voided, then a payment that landed late was returned) is left as it is; one whose
+// payment was taken and never saved as paid (the process stopped in between) is saved as paid first, which settles it.
+// The refund itself is already done at the provider, so a failure here is logged, not raised, and the next call
+// finishes it: every step can be done again.
 async function settleInvoiceAfterRefund(payment) {
   const invoiceId = payment?.metadata?.invoice_id;
   if (payment?.metadata?.type !== 'invoice_payment' || !invoiceId) return;
@@ -177,7 +178,15 @@ async function settleInvoiceAfterRefund(payment) {
     .select('id, status, paid_at, refunded_cents, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id, guest_name')
     .eq('id', invoiceId).eq('payment_id', payment.id).maybeSingle();
   if (error) logger.warn('Refunded invoice could not be read', { paymentId: payment.id, invoiceId, error: error.message });
-  if (!invoice || (invoice.status !== 'paid' && !invoice.paid_at)) return;
+  if (!invoice) return;
+  if (['sent', 'viewed', 'overdue'].includes(invoice.status) && !invoice.paid_at) {
+    // Its follow-ups run the steps after a refund again (invoicePayments.afterPaid).
+    // eslint-disable-next-line global-require
+    await require('./businessMoney/invoicePayments').finalize(invoiceId, { paymentId: payment.id, source: 'refund' })
+      .catch((err) => logger.warn('Refunded invoice could not be saved as paid', { paymentId: payment.id, invoiceId, error: err.message }));
+    return;
+  }
+  if (invoice.status !== 'paid' && !invoice.paid_at) return;
   const back = full ? invoice.total_cents : Math.min(payment.refunded_amount, invoice.total_cents);
   if ((invoice.refunded_cents || 0) < back || (full && invoice.status === 'paid')) {
     let save = db.from('BusinessInvoice').update({ refunded_cents: back, ...(full ? { status: 'void' } : {}) })
@@ -414,6 +423,6 @@ async function recoverRequest(request) {
   return create({ paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
-module.exports = { create, history, reconcile, reconcileEvent, recoverRequest, snapshot, publicRequest, settleInvoiceAfterRefund,
+module.exports = { create, history, reconcile, reconcileEvent, recoverRequest, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId } };
