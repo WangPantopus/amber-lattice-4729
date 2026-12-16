@@ -589,7 +589,8 @@ async function tipConfirm(user, postId) {
   const { viewer, plan, tips } = await tipFor(user, postId);
   const done = tips.find((t) => TIPPED.includes(t.payment_status));
   if (done) return { state: 'paid', text: `You tipped ${money(done.amount_total)}` };
-  const open = tips.find((t) => ['authorize_pending', 'authorized', 'capture_pending'].includes(t.payment_status));
+  // A declined card leaves authorization_failed; the next card on the same sheet may have gone through since.
+  const open = tips.find((t) => ['authorize_pending', 'authorization_failed', 'authorized', 'capture_pending'].includes(t.payment_status));
   if (!open) fail(409, 'no_payment', 'No tip was started for this plan.');
   let outcome;
   try {

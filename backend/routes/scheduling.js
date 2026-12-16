@@ -1701,7 +1701,7 @@ router.post('/packages/credits/:creditId/confirm', guestCheckout.guestTokenLimit
 // Customer's remaining paid (or free) credits — excludes abandoned unpaid checkouts and refunded/disputed packs.
 router.get('/my-packages', asyncHandler(async (req, res) => {
   const { data } = await supabaseAdmin.from('PackageCredit')
-    .select('*, BookingPackage:package_id ( name, sessions_count, owner_type, owner_id, event_type_id ), Payment:payment_id ( payment_status, refunded_amount, dispute_id, metadata )')
+    .select('*, BookingPackage:package_id ( name, sessions_count, owner_type, owner_id, event_type_id ), Payment:payment_id ( payment_status, refunded_amount, dispute_id, dispute_status, metadata )')
     .eq('buyer_user_id', req.user.id).order('purchased_at', { ascending: false });
   // Checked together: a recent unpaid checkout costs one Stripe read, and several must not queue behind each other.
   const shown = await Promise.all((data || []).map(async (row) => {
