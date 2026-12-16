@@ -11,6 +11,7 @@ import { fetchPublicOneOff, readFailed } from "@/lib/publicShare";
 import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
 import {
   OneOffLanding,
+  ResumeLinkBooking,
   StateRouter,
 } from "@/components/scheduling/public/edge";
 
@@ -34,13 +35,16 @@ export default async function OneOffBookingPage({
   // Invalid / expired / consumed single-use link → first-class expired state.
   if (!data || data.status === "expired" || data.error || !data.eventType) {
     return (
-      <StateRouter
-        state="expired"
-        message={
-          data?.message ||
-          "This link is invalid, already used, or expired. Ask your host for a fresh one."
-        }
-      />
+      <>
+        <ResumeLinkBooking token={token} />
+        <StateRouter
+          state="expired"
+          message={
+            data?.message ||
+            "This link is invalid, already used, or expired. Ask your host for a fresh one."
+          }
+        />
+      </>
     );
   }
 

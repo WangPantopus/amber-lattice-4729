@@ -44,7 +44,7 @@ enum CheckoutLinks {
         }
         guard let screen = screen(for: destination, onClose: close) else { return }
         // A payment is never swiped away half done; each of these has its own Close.
-        let controller = UIHostingController(rootView: screen)
+        let controller = UIHostingController(rootView: screen.dismissesKeyboardOnTapOutside())
         shown.controller = controller
         if !CheckoutWindow.shared.show(controller, leave: close) { onClosed?() }
     }

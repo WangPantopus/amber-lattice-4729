@@ -56,7 +56,7 @@ async function quote(postId, body = {}) {
   return planPaid().quoteFor(plan, ask, { unitCents: await planPaid().unitPriceNow(plan), dealsOn, going });
 }
 
-const COLUMNS = () => `${planService().REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, hold_expires_at, guest_token_hash`;
+const COLUMNS = () => `${planService().REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, hold_expires_at, guest_email, guest_token_hash`;
 
 /** Lets an unfinished payment go at Stripe, or says it is still being taken: never a second payment beside one. */
 async function letGo(row) {
@@ -65,6 +65,17 @@ async function letGo(row) {
     logger.warn('plans.guest_spots.payment_not_released', { requestId: row.id, error: err.message });
     fail(409, 'payment_in_progress', 'Your payment is still being processed. Try again in a moment.');
   });
+}
+
+/** A held spot with the email and name the guest has just sent: they may have gone back from paying to correct them. */
+async function withGuest(row, guest) {
+  if (row.guest_email === guest.email && (row.guest_name || null) === guest.name) return row;
+  const { data, error } = await supabaseAdmin.from('PlanRequest').update({ guest_email: guest.email, guest_name: guest.name, updated_at: nowIso() })
+    .eq('id', row.id).eq('status', 'paying').select(COLUMNS()).maybeSingle();
+  if (error) throw new Error(`Failed to save the guest's details: ${error.message}`);
+  // Paid for, or let go, this moment: asked again, it is read as it is then.
+  if (!data) fail(409, 'payment_in_progress', 'Your payment is still being processed. Try again in a moment.');
+  return data;
 }
 
 async function pay(postId, body = {}, { io = null } = {}) {
@@ -80,10 +91,11 @@ async function pay(postId, body = {}, { io = null } = {}) {
   if (error) throw new Error(`Failed to read the spot: ${error.message}`);
   if (mine?.status === 'accepted') fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
   if (mine?.status === 'paying' && Date.parse(mine.hold_expires_at) > Date.now()
-    && mine.party_size === ask.party_size && (mine.kids_count ?? null) === (ask.kids_count ?? null)) return answer(mine);
+    && mine.party_size === ask.party_size && (mine.kids_count ?? null) === (ask.kids_count ?? null)) return answer(await withGuest(mine, guest));
   if (mine && ['left', 'removed'].includes(mine.status)) fail(409, 'start_again', 'Start again to join this plan.');
-  // Another number of people, or a hold that ran out: the first payment may have gone through, which is asked first.
-  if (mine?.payment_id && (await planPaid().finalize(postId, mine.id, { io })) === 'in') {
+  // Another number of people, or a hold that ran out: the first payment may have gone through, which is asked first. Once:
+  // no card was just handed over here, and one still being taken can't be let go below.
+  if (mine?.payment_id && (await planPaid().finalize(postId, mine.id, { io, waits: false })) === 'in') {
     fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
   }
   assertOpen(plan);

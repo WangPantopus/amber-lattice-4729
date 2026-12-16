@@ -509,11 +509,16 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
+      // Whether it was this guest's checkout that used it: their booking was made as the link was used.
+      const held = guest ? await guestCheckout.rowForReceipt(guest.receipt.token, ['booking']) : null;
+      const usedIt = held?.row.created_via === 'one_off' && Math.abs(Date.parse(held.row.created_at) - Date.parse(tok.consumed_at)) < 60 * 1000;
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
       const made = guest ? await bookingService.guestBooked(eventType, { ...bookingDetails(eventType, req, null, host), eventType }, guest.receipt)
         : await usedByThem(eventType, req, inviteeUserId, { wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
       if (made) return await answer(made);
-      return res.status(404).json({ error: 'NOT_FOUND', message: takenWords({ code: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' }, eventType, inviteeUserId) });
+      if (!usedIt) return res.status(404).json({ error: 'NOT_FOUND', message: takenWords({ code: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' }, eventType, inviteeUserId) });
+      // That booking was never paid for and is let go (they chose someone else, or took too long): the link is good again.
+      await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id).eq('consumed_at', tok.consumed_at);
     }
   } catch (err) {
     if (!err.statusCode) throw err;

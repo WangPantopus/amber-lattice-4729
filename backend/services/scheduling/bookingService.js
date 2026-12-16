@@ -762,7 +762,7 @@ async function guestBooked(eventType, args, receipt) {
     if (clientSecret && (otherHost || Date.now() >= bookingMoney.payUntilMs(booking))) {
       await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
       booking = await read();
-    } else if (clientSecret) booking = await withDetails(booking, eventType, args);
+    } else if (clientSecret) booking = await withDetails(booking, eventType, { ...args, emailToo: true });
   }
   if (OPEN.includes(booking?.status)) return { booking, manageToken: await guestManageToken(booking, receipt), clientSecret, again: true };
   // Let go without being paid for: this checkout may book again, and its token opens the new booking alone.
@@ -883,9 +883,10 @@ async function finishPaying(booking, user, guestToken = null) {
 /**
  * A booking nobody has paid for yet, with the details its customer has just sent: they may have gone back from paying to
  * correct them. Checked as createBooking checks them; the same ones change nothing. Throws when they can't be saved.
- * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }
+ * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }; `emailToo` for a guest,
+ *   whose booking and receipt are known by the email they typed
  */
-async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address }) {
+async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address, emailToo = false }) {
   const minutes = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
   const endMs = Date.parse(booking.start_at) + minutes * MIN_MS;
@@ -893,8 +894,11 @@ async function withDetails(booking, eventType, { durationMin, invitee, intakeAns
   const asked = {
     invitee_name: invitee.name || null, invitee_phone: invitee.phone || null, invitee_timezone: invitee.timezone || null, intake_answers: intakeAnswers || {},
     ...(address ? { location_detail: address } : {}),
+    ...(emailToo && invitee.email ? { invitee_email: invitee.email } : {}),
   };
   const patch = Object.fromEntries(Object.entries(asked).filter(([field, value]) => !isDeepStrictEqual(value, booking[field])));
+  // Another email has limits of its own. This booking already has its place in the day.
+  if (patch.invitee_email) await assertBookingLimits({ ...eventType, daily_cap: 0 }, Date.parse(booking.start_at), invitee);
   if (moved) {
     const endIso = new Date(endMs).toISOString();
     const avail = await availabilityService.isSlotAvailable({

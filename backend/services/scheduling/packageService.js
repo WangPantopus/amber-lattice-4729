@@ -75,6 +75,14 @@ async function answerRetry(credit, pkg, buyerUserId, guest = null, expectedPrice
   // Started at another price than the one the buyer sees now: not this purchase. They start it again.
   if (expectedPriceCents !== null && payment.amount_total !== expectedPriceCents) return priceChanged(pkg);
   const clientSecret = await stripeService.getPaymentIntentClientSecret(payment.stripe_payment_intent_id);
+  // Not paid yet, and the guest may have come back to correct their email: the receipt, and the link that saves it, go there.
+  if (guest && (credit.guest_email !== guest.email || (credit.guest_name || null) !== guest.name)) {
+    const { data: corrected, error: saveError } = await supabaseAdmin.from('PackageCredit')
+      .update({ guest_email: guest.email, guest_name: guest.name })
+      .eq('id', credit.id).eq('guest_token_hash', guest.hash).is('receipt_emailed_at', null).select('*').maybeSingle();
+    if (saveError || !corrected) return { success: false, error: 'PAYMENT_UNAVAILABLE', message: 'Could not load this purchase. Please try again.' };
+    credit = corrected;
+  }
   return { success: true, credit, clientSecret, paymentId: credit.payment_id };
 }
 

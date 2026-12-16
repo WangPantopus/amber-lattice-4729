@@ -25,7 +25,9 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const PER_EMAIL_PER_HOUR = 10;
-const PER_BUSINESS_PER_HOUR = 120;
+// More than one network can start in an hour (guestStartLimiter), so nobody alone can stop a business taking payments.
+const UNPAID_PER_BUSINESS_PER_HOUR = 240;
+const UNPAID_STATES = ['authorize_pending', 'authorization_failed', 'canceled'];
 const CLAIM_DAYS = 1;
 const EMAIL_CLAIM_DAYS = 30;
 const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
@@ -194,7 +196,8 @@ function guestFrom(body = {}, { nameRequired = false } = {}) {
 }
 
 /**
- * At most this many new guest payments an hour for one email, and for one business: someone trying stolen cards needs many.
+ * At most this many new guest payments an hour for one email, and this many for one business that nobody finished paying:
+ * someone trying stolen cards leaves many, and a busy counter's paid ones never count against it.
  * Counted from the payments themselves, so every server counts the same. Throws when over, or when it can't be counted.
  */
 async function checkLimits({ email, businessId }) {
@@ -202,13 +205,13 @@ async function checkLimits({ email, businessId }) {
   const count = () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('is_guest', true).gt('created_at', since);
   const [byEmail, byBusiness] = await Promise.all([
     count().eq('metadata->>guest_email_hash', sha256(email)),
-    count().eq('metadata->>business_user_id', businessId),
+    count().eq('metadata->>business_user_id', businessId).in('payment_status', UNPAID_STATES),
   ]);
   if (byEmail.error || byBusiness.error) {
     logger.warn('guestCheckout.limits_unread', { error: (byEmail.error || byBusiness.error).message });
     throw fail(503, 'UNAVAILABLE', "We couldn't start this payment. Please try again in a moment.");
   }
-  if ((byEmail.count || 0) >= PER_EMAIL_PER_HOUR || (byBusiness.count || 0) >= PER_BUSINESS_PER_HOUR) {
+  if ((byEmail.count || 0) >= PER_EMAIL_PER_HOUR || (byBusiness.count || 0) >= UNPAID_PER_BUSINESS_PER_HOUR) {
     logger.warn('guestCheckout.limited', { businessId, byEmail: byEmail.count, byBusiness: byBusiness.count });
     throw fail(429, 'TOO_MANY_GUEST_PAYMENTS', 'Too many payments were started. Please try again later, or sign in.');
   }

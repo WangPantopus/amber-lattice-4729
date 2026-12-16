@@ -217,6 +217,11 @@ export default function BuyPackage(props: BuyPackageProps) {
         purchaseRequestId.current = null;
         setError(decoded.message);
         router.refresh();
+      } else if (code === "PURCHASE_CLOSED" || code === "PURCHASE_REQUEST_REUSED") {
+        // That purchase is over: the next press starts one of its own.
+        dropPurchase(scope);
+        purchaseRequestId.current = null;
+        setError(decoded.message);
       } else if (
         code === "GUEST_CHECKOUT_OFF" ||
         code === "PACKAGE_NEEDS_ACCOUNT" ||

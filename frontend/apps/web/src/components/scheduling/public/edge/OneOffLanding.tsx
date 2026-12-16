@@ -26,7 +26,7 @@ import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import HostChoice from "../HostChoice";
 import ConflictView from "./ConflictView";
-import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepPayment, sendsAgain } from "../confirm/bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, keepGuestBooking, keepLinkBooking, keepPayment, linkBooking, sendsAgain } from "../confirm/bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import {
@@ -58,6 +58,16 @@ type Step = "pick" | "intake" | "conflict" | "checkout" | "used";
 interface CreatedState {
   manageToken: string;
   clientSecret: string;
+}
+
+/** On the page of a link that is used up: the one whose booking this tab made goes on to it, to finish paying or see it. */
+export function ResumeLinkBooking({ token }: { token: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    const made = linkBooking(token);
+    if (made) router.replace(confirmedPath(made));
+  }, [router, token]);
+  return null;
 }
 
 export default function OneOffLanding({
@@ -131,15 +141,17 @@ export default function OneOffLanding({
     try {
       const renewed = await renewSignIn();
       const body = { ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
-      // One checkout per time, person and email in this tab: a retry, or the same again after a refresh, is the same booking.
+      // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a corrected
+      // email or another person changes the one that holds the time.
       const guest = asGuest && !renewed;
-      const what = JSON.stringify([slot.start, hostId, body.email.toLowerCase()]);
+      const what = slot.start;
       const kept = keptPurchase(guestScope);
       const guestRequestId = kept?.what === what ? kept.requestId : requestId();
       if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
       const res = await publicBooking.createOneOffBooking(token, guest ? { ...body, guest_email: body.email, client_request_id: guestRequestId }
         : priced && me?.email ? { ...body, email: me.email } : body);
       if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
+      keepLinkBooking(token, res.manageToken);
       if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
         setCreated({ manageToken: res.manageToken, clientSecret: res.clientSecret });
@@ -201,6 +213,15 @@ export default function OneOffLanding({
   if (step === "checkout" && created) {
     return (
       <div className="mx-auto w-full max-w-md px-4 py-6">
+        {/* Their time is held: their details can still be corrected. */}
+        <button
+          type="button"
+          onClick={() => setStep("intake")}
+          className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-app-personal"
+        >
+          <ArrowLeft className="h-3 w-3" aria-hidden />
+          Your details
+        </button>
         <h1 className="text-lg font-bold text-app-text-strong">
           Complete your payment
         </h1>
@@ -257,8 +278,8 @@ export default function OneOffLanding({
         {step === "intake" ? (
           <button
             type="button"
-            aria-label="Back to times"
-            onClick={() => setStep("pick")}
+            aria-label={created ? "Back to payment" : "Back to times"}
+            onClick={() => setStep(created ? "checkout" : "pick")}
             className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden />
@@ -302,14 +323,15 @@ export default function OneOffLanding({
                 <span className="text-[13px] font-semibold text-app-text">
                   {formatRange(picked.start, picked.end, tz)}
                 </span>
-                <button
+                {/* A time that is held is the link's one booking: the link has no others to offer. */}
+                {!created && <button
                   type="button"
                   onClick={() => setStep("pick")}
                   className="inline-flex items-center gap-1 text-xs font-bold text-app-personal"
                 >
                   <ArrowLeft className="h-3 w-3" aria-hidden />
                   Change
-                </button>
+                </button>}
               </div>
             )}
             <IntakeForm
