@@ -29,6 +29,7 @@ public extension InvoiceDetailViewModel {
         let reference = Self.reference(for: invoiceId)
         guard let invoice else { return "Invoice \(reference) via Pantopus" }
         let total = Self.money(invoice.totalCents)
+        if invoice.isRefunded { return "Invoice \(reference) · \(total) refunded in full via Pantopus" }
         return invoice.status == "paid"
             ? "Invoice \(reference) · Paid \(total) via Pantopus"
             : "Invoice \(reference) · \(total) due via Pantopus"

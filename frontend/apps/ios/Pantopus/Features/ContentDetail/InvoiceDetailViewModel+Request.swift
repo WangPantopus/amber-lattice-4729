@@ -24,6 +24,20 @@ extension InvoiceDetailViewModel {
         ))
     }
 
+    /// Paid, then refunded in full: what went back, and when it was paid.
+    static func refundedModule(_ invoice: BusinessInvoiceDTO) -> ContentDetailModule {
+        .callout(ContentDetailCallout(
+            identifier: "invoice-refunded",
+            style: .banner,
+            tone: .neutral,
+            icon: .undo2,
+            iconTone: .primary,
+            title: "\(money(invoice.totalCents)) was refunded in full",
+            subtitle: paidSubtitle(invoice),
+            subtitleMono: false
+        ))
+    }
+
     /// A closed invoice says it was voided; a person's request, that it was cancelled or declined.
     static func voidTitle(_ invoice: BusinessInvoiceDTO) -> String {
         guard invoice.isPersonRequest else { return "This invoice has been voided" }
@@ -65,6 +79,12 @@ extension InvoiceDetailViewModel {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Share", icon: .share),
                 primary: ContentDetailDockButton(label: "Paid in full", icon: .checkCircle, enabled: false)
+            )
+        }
+        if invoice.isRefunded {
+            return ContentDetailDock(
+                secondary: ContentDetailDockButton(label: "Share", icon: .share),
+                primary: ContentDetailDockButton(label: "Refunded", icon: .undo2, enabled: false)
             )
         }
         if isVoid {

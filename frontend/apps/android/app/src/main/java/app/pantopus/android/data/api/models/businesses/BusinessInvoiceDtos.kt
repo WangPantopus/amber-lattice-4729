@@ -104,6 +104,10 @@ data class BusinessInvoiceDto(
     val isPersonRequest: Boolean
         get() = kind == "request" || wayIn == "person_request"
 
+    /** Paid, then refunded in full. The server leaves it `void` and keeps when it was paid. */
+    val isRefunded: Boolean
+        get() = state == "refunded" || (status == "void" && paidAt != null)
+
     /** Who asked, by name: the person or the business. */
     val askerName: String
         get() = from?.name?.trim()?.takeIf { it.isNotEmpty() } ?: business?.displayName ?: "Business"
