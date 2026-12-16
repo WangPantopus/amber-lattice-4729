@@ -100,7 +100,7 @@ public final class InvoiceDetailViewModel {
     /// the backend says it is.
     public func payNow() async {
         guard let invoice, Self.isPayable(invoice.status) else {
-            paymentStatus = .declined(message: Self.unpayableMessage(for: invoice?.status))
+            paymentStatus = .declined(message: Self.unpayableMessage(for: invoice))
             return
         }
         // An invoice that takes a tip asks for one first (the server's choices, none picked).
@@ -155,8 +155,9 @@ public final class InvoiceDetailViewModel {
         ["sent", "viewed", "overdue"].contains(status)
     }
 
-    private static func unpayableMessage(for status: String?) -> String {
-        switch status {
+    private static func unpayableMessage(for invoice: BusinessInvoiceDTO?) -> String {
+        if invoice?.isRefunded == true { return "This invoice was refunded in full." }
+        return switch invoice?.status {
         case "paid": "This invoice has already been paid."
         case "void": "This invoice has been voided."
         case .none: "Couldn't load this invoice."
@@ -171,7 +172,8 @@ public final class InvoiceDetailViewModel {
     /// With the server's quote, the total and the lines (sales tax, a paid
     /// tip) are the quote's.
     static func project(_ invoice: BusinessInvoiceDTO, quote: InvoicePayQuoteDTO? = nil) -> ContentDetailContent {
-        let isPaid = invoice.status == "paid"
+        let isRefunded = invoice.isRefunded
+        let isPaid = invoice.status == "paid" && !isRefunded
         let isVoid = invoice.status == "void"
         let total = quote.flatMap { $0.totalText.isEmpty ? nil : $0.totalText } ?? money(invoice.totalCents)
         let businessName = invoice.askerName
@@ -200,6 +202,8 @@ public final class InvoiceDetailViewModel {
                 subtitle: paidSubtitle(invoice),
                 subtitleMono: false
             )))
+        } else if isRefunded {
+            modules.append(refundedModule(invoice))
         } else if isVoid {
             modules.append(.callout(ContentDetailCallout(
                 identifier: "invoice-void",
@@ -212,7 +216,7 @@ public final class InvoiceDetailViewModel {
             )))
         }
         modules.append(lineItemsModule(invoice, isPaid: isPaid, quote: quote, total: total))
-        if !isPaid, !isVoid, let noFee = noFeeModule(quote) { modules.append(noFee) }
+        if isPayable(invoice.status), let noFee = noFeeModule(quote) { modules.append(noFee) }
         if let memo = invoice.memo?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
             modules.append(.description(ContentDetailDescription(
                 title: "Note from sender",
@@ -249,7 +253,7 @@ public final class InvoiceDetailViewModel {
     private static func monoId(_ invoice: BusinessInvoiceDTO) -> String {
         var parts = [reference(for: invoice.id)]
         if let issued = shortDate(invoice.createdAt) { parts.append("issued \(issued)") }
-        if invoice.status == "paid", let paid = shortDate(invoice.paidAt) {
+        if invoice.status == "paid" || invoice.isRefunded, let paid = shortDate(invoice.paidAt) {
             parts.append("paid \(paid)")
         } else if let due = shortDate(invoice.dueDate, preservingDay: true) {
             parts.append("due \(due)")
@@ -258,6 +262,7 @@ public final class InvoiceDetailViewModel {
     }
 
     private static func statusPill(_ invoice: BusinessInvoiceDTO) -> ContentDetailPill {
+        if invoice.isRefunded { return ContentDetailPill(label: "Refunded", icon: .undo2, tone: .neutral) }
         switch invoice.status {
         case "paid":
             let suffix = shortDate(invoice.paidAt).map { " · \($0)" } ?? ""
@@ -315,13 +320,13 @@ public final class InvoiceDetailViewModel {
             icon: .file,
             rows: rows,
             fees: fees,
-            totalLabel: isPaid ? "Paid" : "Total",
+            totalLabel: isPaid || invoice.isRefunded ? "Paid" : "Total",
             totalValue: total,
             totalTone: isPaid ? .success : .primary
         ))
     }
 
-    private static func paidSubtitle(_ invoice: BusinessInvoiceDTO) -> String? {
+    static func paidSubtitle(_ invoice: BusinessInvoiceDTO) -> String? {
         shortDate(invoice.paidAt).map { "Paid on \($0)" }
     }
 
