@@ -126,6 +126,7 @@ fun ManageBookingScreen(
                         onCancel = viewModel::openCancel,
                         onAddToCalendar = { addToCalendarManage(context, s.data) },
                         onBookAgain = { s.data.pageSlug?.let(onBookAgain) },
+                        onRetryRefund = viewModel::retryRefund,
                         onPay = rememberOpenBill(onNavigate),
                         finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
                         quoteJob = { job -> QuoteJobBlock(job, viewModel.jobCancel) },
@@ -190,6 +191,7 @@ fun ManageBookingContent(
     onCancel: () -> Unit,
     onAddToCalendar: () -> Unit,
     onBookAgain: () -> Unit,
+    onRetryRefund: () -> Unit = {},
     onPay: (bill: String) -> Unit = {},
     /** The button that pays for a booking left unpaid. */
     finishPaying: @Composable (payNowText: String) -> Unit = {},
@@ -225,6 +227,19 @@ fun ManageBookingContent(
                     showBookAgain = data.pageSlug != null,
                     onBookAgain = onBookAgain,
                 )
+                if (data.canRetryRefund) {
+                    Text(
+                        text = "Try again",
+                        style = PantopusTextStyle.small,
+                        fontWeight = FontWeight.Bold,
+                        color = pillar.accent,
+                        modifier =
+                            Modifier
+                                .clickable(onClick = onRetryRefund)
+                                .padding(vertical = Spacing.s2)
+                                .testTag("manageBooking.retryRefund"),
+                    )
+                }
                 data.cancelReason?.let { Text(text = "Reason: $it", style = PantopusTextStyle.small, color = PantopusColors.appText) }
                 data.quoteJob?.let { quoteJob(it) }
             }

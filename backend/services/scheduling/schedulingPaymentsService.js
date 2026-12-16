@@ -488,7 +488,8 @@ const REFUND_SENT = 'We sent your refund. Your bank can take a few days to show 
 
 // Why a request turned down is refunded (refundForBooking): kept on its refund request, which says whose it is.
 const DECLINED = 'booking_declined';
-// What was taken for a declined booking and can still be given back here: a card held, or money not paid out yet.
+// What was taken for a declined booking and can still be given back here: a card held, or money not paid out yet (and
+// never disputed, which only support refunds).
 const CAN_GIVE_BACK = new Set(['authorize_pending', 'authorized', 'captured_hold']);
 
 /**
@@ -560,7 +561,7 @@ async function cancellationPayment(booking, retry = false) {
   const unavailable = { status: 'unavailable', can_retry: false,
     message: `${ended}. We can't check its payment right now. Look again before you book another time.` };
   try {
-    const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, metadata')
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, dispute_id, metadata')
       .eq('id', booking.payment_id).maybeSingle();
     if (error || !payment) return unavailable;
     const decision = payment.metadata?.booking_cancellation;
@@ -592,7 +593,7 @@ async function cancellationPayment(booking, retry = false) {
     if ((!request || refused) && ['refunded', 'refunded_full'].includes(payment.payment_status)) {
       return { status: 'succeeded', operation: 'refund', can_retry: false, message: `${ended}. ${REFUND_SENT}` };
     }
-    if (!request && declined && CAN_GIVE_BACK.has(payment.payment_status) && !payment.refunded_amount) {
+    if (!request && declined && CAN_GIVE_BACK.has(payment.payment_status) && !payment.refunded_amount && !payment.dispute_id) {
       if (retry) {
         await refundForBooking({ booking, initiatedBy: booking.cancelled_by, reason: DECLINED, inFull: true });
         return cancellationPayment(booking);
