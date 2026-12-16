@@ -77,6 +77,11 @@ async function answerRetry(credit, pkg, buyerUserId, guest = null, expectedPrice
   const clientSecret = await stripeService.getPaymentIntentClientSecret(payment.stripe_payment_intent_id);
   // Not paid yet, and the guest may have come back to correct their email: the receipt, and the link that saves it, go there.
   if (guest && (credit.guest_email !== guest.email || (credit.guest_name || null) !== guest.name)) {
+    try {
+      await require('../guestCheckout').correctPayment(credit.payment_id, guest);
+    } catch (err) {
+      return { success: false, status: err.statusCode, error: err.code, message: err.message };
+    }
     const { data: corrected, error: saveError } = await supabaseAdmin.from('PackageCredit')
       .update({ guest_email: guest.email, guest_name: guest.name })
       .eq('id', credit.id).eq('guest_token_hash', guest.hash).is('receipt_emailed_at', null).select('*').maybeSingle();
@@ -303,11 +308,11 @@ async function confirmPurchase({ creditId, buyerUserId, guestToken = null }) {
   if (!theirs) return { success: false, error: 'CREDIT_NOT_FOUND' };
   if (!credit.payment_id) return { success: true, credit, paid: true, payment_status: null };
   let payment;
-  // Stripe can take a moment to place the hold once the sheet has closed.
-  for (let check = 0; check < 5; check++) {
+  // Stripe can take a moment to place the hold once the sheet has closed: asked once more, then whoever waits asks again.
+  for (let check = 0; check < 2; check++) {
+    if (check) await new Promise((resolve) => setTimeout(resolve, 1000));
     payment = await captureHeld(credit.payment_id);
     if (payment?.payment_status !== PAYMENT_STATES.AUTHORIZE_PENDING) break;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return { success: true, credit, paid: paymentCoversCredit(payment), payment_status: payment?.payment_status || null };
 }

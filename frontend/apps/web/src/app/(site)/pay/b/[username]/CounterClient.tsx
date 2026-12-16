@@ -275,7 +275,7 @@ export default function CounterClient({ username }: { username: string }) {
             </div>
           )}
           {sheet && receiptToken && (
-            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/b/${username}?guest=1`}
+            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/b/${username}?guest=1`} purchaseScope={scope}
               confirm={() => confirmAsGuest(receiptToken)} onPaid={() => setSheet(null)} onCancel={() => setSheet(null)} />
           )}
           {sheet && !receiptToken && sheet.invoice_id && (

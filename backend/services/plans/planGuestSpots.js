@@ -70,6 +70,7 @@ async function letGo(row) {
 /** A held spot with the email and name the guest has just sent: they may have gone back from paying to correct them. */
 async function withGuest(row, guest) {
   if (row.guest_email === guest.email && (row.guest_name || null) === guest.name) return row;
+  await guestCheckout.correctPayment(row.payment_id, guest);
   const { data, error } = await supabaseAdmin.from('PlanRequest').update({ guest_email: guest.email, guest_name: guest.name, updated_at: nowIso() })
     .eq('id', row.id).eq('status', 'paying').select(COLUMNS()).maybeSingle();
   if (error) throw new Error(`Failed to save the guest's details: ${error.message}`);
@@ -100,9 +101,11 @@ async function pay(postId, body = {}, { io = null } = {}) {
   }
   assertOpen(plan);
   await guestCheckout.checkLimits({ email: guest.email, businessId: plan.business_user_id });
-  if (mine) await letGo(mine);
+  // Whether there is room comes first, their own held spot counted as theirs to use: a spot they can pay for is never
+  // given up for more than the plan has.
   const others = (await actions()._activeRequests(postId)).filter((r) => r.id !== mine?.id);
   if (seats > plan.spots - (await actions()._seatsNow(plan, others))) fail(409, 'full', 'This plan is full.');
+  if (mine) await letGo(mine);
 
   const stamp = nowIso();
   const row = {
@@ -124,10 +127,13 @@ async function pay(postId, body = {}, { io = null } = {}) {
   }
   // Two people can take the last spot at once: whoever held it later gives it back, before any card is asked for.
   const holding = (await actions()._activeRequests(postId)).sort((a, b) => String(a.queued_at).localeCompare(String(b.queued_at)) || String(a.id).localeCompare(String(b.id)));
-  const before = holding.slice(0, holding.findIndex((r) => r.id === saved.id) + 1);
-  if ((await actions()._seatsNow(plan, before)) > plan.spots) {
+  const place = holding.findIndex((r) => r.id === saved.id);
+  const tooMany = place !== -1 && (await actions()._seatsNow(plan, holding.slice(0, place + 1))) > plan.spots;
+  if (place === -1 || tooMany) {
     await supabaseAdmin.from('PlanRequest').update({ status: 'expired', hold_expires_at: null, updated_at: nowIso() }).eq('id', saved.id).eq('status', 'paying');
-    fail(409, 'full', 'This plan is full.');
+    if (tooMany) fail(409, 'full', 'This plan is full.');
+    // Not among those holding a spot, so it holds none: never taken for room.
+    fail(409, 'payment_in_progress', "We couldn't hold your spot. Try again in a moment.");
   }
   return answer(saved);
 }

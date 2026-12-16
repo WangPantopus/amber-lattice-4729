@@ -1681,7 +1681,7 @@ router.post('/packages/:id/buy', guestCheckout.guestStartLimiter, validate(buyPa
 }));
 // The buyer's payment sheet closed: the pack is paid once Stripe says its hold was placed (captured here, or by the
 // webhook). Only a captured payment lets a session be used.
-router.post('/packages/credits/:creditId/confirm', asyncHandler(async (req, res) => {
+router.post('/packages/credits/:creditId/confirm', guestCheckout.guestTokenLimiter, asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(String(req.params.creditId))
     && !/^[0-9a-f]{32}$/i.test(String(req.params.creditId))) return res.status(404).json({ error: 'CREDIT_NOT_FOUND' });
   let result;

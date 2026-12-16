@@ -16,6 +16,7 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 import StripeProvider from "@/components/payments/StripeProvider";
+import { leavingForBank } from "@/lib/guestPurchase";
 import { pillarTokens, type Pillar } from "@/components/scheduling";
 
 interface CheckoutInnerProps {
@@ -25,6 +26,8 @@ interface CheckoutInnerProps {
   onPaid: () => Promise<void>;
   /** Where a bank's own page returns to. */
   returnUrl: string;
+  /** A guest's purchase (lib/guestPurchase), so a bank's page that comes back in another tab can finish it there. */
+  purchaseScope?: string;
   cardError: string | null;
   setCardError: (v: string | null) => void;
 }
@@ -34,6 +37,7 @@ function CheckoutInner({
   pillar,
   onPaid,
   returnUrl,
+  purchaseScope,
   cardError,
   setCardError,
 }: CheckoutInnerProps) {
@@ -66,11 +70,11 @@ function CheckoutInner({
       return;
     }
     try {
-      const { error, paymentIntent } = await stripe.confirmPayment({
+      const { error, paymentIntent } = await leavingForBank(purchaseScope, () => stripe.confirmPayment({
         elements,
         confirmParams: { return_url: returnUrl },
         redirect: "if_required",
-      });
+      }));
       if (error) {
         setCardError(
           error.message || "We couldn't confirm the payment. Try another card.",
@@ -166,12 +170,14 @@ export default function CheckoutPanel({
   pillar,
   onPaid,
   returnUrl,
+  purchaseScope,
 }: {
   clientSecret: string;
   payLabel: string;
   pillar: Pillar;
   onPaid: () => Promise<void>;
   returnUrl: string;
+  purchaseScope?: string;
 }) {
   const [cardError, setCardError] = useState<string | null>(null);
 
@@ -203,6 +209,7 @@ export default function CheckoutPanel({
         pillar={pillar}
         onPaid={onPaid}
         returnUrl={returnUrl}
+        purchaseScope={purchaseScope}
         cardError={cardError}
         setCardError={setCardError}
       />

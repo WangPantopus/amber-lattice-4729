@@ -741,6 +741,11 @@ class StripeService {
     return customer.id;
   }
 
+  /** A guest went back from paying to correct their email or name: their Stripe customer has the corrected ones. */
+  async updateGuestCustomer(customerId, { email, name }) {
+    await stripe.customers.update(customerId, { email, name: name || '' });
+  }
+
   // ============ FEE CALCULATION ============
 
   /**

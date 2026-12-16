@@ -784,6 +784,13 @@ export function buyPackage(
   );
 }
 
+/** The payment sheet closed: the sessions are theirs once the server sees the payment; 409 PAYMENT_NOT_COMPLETE until then. */
+export function confirmPackage(creditId: string, owner?: SchedulingOwnerRef) {
+  return post<{ credit: MyPackageCredit; paid: true }>(
+    `${ownerBase(owner)}/packages/credits/${encodeURIComponent(creditId)}/confirm`,
+  );
+}
+
 export function getMyPackages(owner?: SchedulingOwnerRef) {
   return get<{ credits: MyPackageCredit[] }>(`${ownerBase(owner)}/my-packages`);
 }

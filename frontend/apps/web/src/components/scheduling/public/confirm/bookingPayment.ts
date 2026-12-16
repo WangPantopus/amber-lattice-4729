@@ -48,7 +48,7 @@ export function sendsAgain(err: unknown): boolean {
 }
 
 // Booked without an account: what opens its receipt and confirms its payment, for as long as this tab lives.
-const guestScope = (manageToken: string) => `booking:${manageToken}`;
+export const guestScope = (manageToken: string) => `booking:${manageToken}`;
 export function keepGuestBooking(manageToken: string, receiptToken: string, email: string): void {
   keepPurchase(guestScope(manageToken), { requestId: manageToken, what: "", email, name: "", receiptToken });
 }
@@ -71,6 +71,15 @@ export function linkBooking(linkToken: string): string | null {
     return window.sessionStorage.getItem(linkKey(linkToken));
   } catch {
     return null;
+  }
+}
+
+/** That booking is over (cancelled, or let go unpaid): the link says for itself whether it can be used again. */
+export function forgetLinkBooking(linkToken: string): void {
+  try {
+    window.sessionStorage.removeItem(linkKey(linkToken));
+  } catch {
+    /* It goes with the tab. */
   }
 }
 

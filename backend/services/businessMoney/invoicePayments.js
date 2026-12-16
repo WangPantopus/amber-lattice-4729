@@ -337,6 +337,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
       if (intent && RESUMABLE_INTENT_STATUSES.has(intent.status)) {
         if (intent.amount === priced.total_cents && (existing.tip_cents || 0) === tip && intent.client_secret
           && couponOf(existing) === (coupon?.redemption.id || null)) {
+          if (guest) await guestCheckout.correctPayment(existing.id, guest);
           // The same sheet again: its hold on the coupon starts over.
           await holdCoupon(coupon, { paymentId: existing.id, paymentIntentId: existing.stripe_payment_intent_id }, invoice, viewer, { letGo: false });
           return sheetFor(existing, intent.client_secret, priced, invoice);

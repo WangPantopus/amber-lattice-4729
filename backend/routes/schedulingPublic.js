@@ -451,7 +451,8 @@ async function loadByOneOffToken(rawToken, { used = false } = {}) {
     .maybeSingle();
   if (!tok || !tok.event_type_id) return null;
   if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
-  if (tok.single_use && tok.consumed_at && !used) return null;
+  // Used up, unless the booking that used it was never paid for and has been let go.
+  if (tok.single_use && tok.consumed_at && !used && !(await bookingService.linkIsFree(tok))) return null;
   const { data: et } = await supabaseAdmin.from('EventType').select('*').eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
   // A draft or closed business takes no bookings through a one-off link either (as on its booking page).
   if (!et || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return null;
@@ -509,15 +510,13 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
-      // Whether it was this guest's checkout that used it: their booking was made as the link was used.
-      const held = guest ? await guestCheckout.rowForReceipt(guest.receipt.token, ['booking']) : null;
-      const usedIt = held?.row.created_via === 'one_off' && Math.abs(Date.parse(held.row.created_at) - Date.parse(tok.consumed_at)) < 60 * 1000;
       // Used up a moment ago, its booking may still be being made, by the other of two taps.
       const made = guest ? await bookingService.guestBooked(eventType, { ...bookingDetails(eventType, req, null, host), eventType }, guest.receipt)
         : await usedByThem(eventType, req, inviteeUserId, { wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
       if (made) return await answer(made);
-      if (!usedIt) return res.status(404).json({ error: 'NOT_FOUND', message: takenWords({ code: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' }, eventType, inviteeUserId) });
-      // That booking was never paid for and is let go (they chose someone else, or took too long): the link is good again.
+      // The booking made by this use of the link was never paid for and is let go (they chose someone else, or took too
+      // long): the link is good again, for any of its times.
+      if (!(await bookingService.linkIsFree(tok))) return res.status(404).json({ error: 'NOT_FOUND', message: takenWords({ code: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' }, eventType, inviteeUserId) });
       await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id).eq('consumed_at', tok.consumed_at);
     }
   } catch (err) {
@@ -533,13 +532,15 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   const address = addressOr422(eventType, req, res);
   if (address === undefined) return undefined;
   // Claim a single-use token atomically (consumed_at IS NULL guard) before creating the booking.
+  let link = null;
   if (tok.single_use) {
     const { data: claimed } = await supabaseAdmin
       .from('BookingToken')
       .update({ consumed_at: new Date().toISOString() })
       .eq('id', tok.id)
       .is('consumed_at', null)
-      .select('id');
+      .select('id, consumed_at');
+    link = claimed?.[0] || null;
     if (!claimed || !claimed.length) {
       try {
         const made = await usedByThem(eventType, req, inviteeUserId, { wait: true });
@@ -562,6 +563,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       invitee: { user_id: inviteeUserId, name: req.body.name, email: inviteeEmail, phone: req.body.phone, timezone: req.body.timezone },
       intakeAnswers: req.body.answers,
       createdVia: 'one_off',
+      linkToken: link,
       offerRedemptionId: req.body.offer_redemption_id || null,
       actorUserId: inviteeUserId,
       address,

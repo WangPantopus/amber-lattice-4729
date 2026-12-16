@@ -48,7 +48,7 @@ import GuestReceiptActions from "@/components/money/GuestReceiptActions";
 import { apiError, requestId } from "@/components/money/money";
 import { renewSignIn } from "@/components/scheduling/public/confirm/renewSignIn";
 import { authPageHref } from "@/lib/auth-utils";
-import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
+import { dropPurchase, keepPurchase, keptPurchase, leavingForBank } from "@/lib/guestPurchase";
 import { creditProgress } from "@/components/scheduling/packages/credits";
 import {
   formatCents,
@@ -109,7 +109,10 @@ export default function BuyPackage(props: BuyPackageProps) {
   // The purchase this tab started: what confirms it and opens its receipt.
   const [guestBuy, setGuestBuy] = useState<{ creditId: string; receiptToken: string } | null>(null);
   const [claimToken, setClaimToken] = useState<string | undefined>();
+  const [myCreditId, setMyCreditId] = useState<string | null>(null);
   const asGuest = signedIn === false && priceCents > 0;
+  // Back from a bank's page, until the server says what became of the payment: nothing is bought again meanwhile.
+  const [checking, setChecking] = useState(false);
 
   const confirmAsGuest = async (buy: { creditId: string; receiptToken: string }) => {
     const paid = await api.guestCheckout.confirmPackage(buy.creditId, buy.receiptToken);
@@ -118,8 +121,17 @@ export default function BuyPackage(props: BuyPackageProps) {
     setPhase("success");
   };
 
-  // Who this is; and a guest's purchase this tab started: a refresh, or the bank's own page coming back, asks the server
-  // about it (nothing is charged by asking).
+  // A signed-in person's purchase, kept while a bank's page may come back to this one: which credit it pays for.
+  const mineScope = `package-mine:${packageId}`;
+  const confirmAsMe = async (creditId: string) => {
+    const paid = await api.scheduling.confirmPackage(creditId, ownerRef);
+    setGrantedSessions(creditProgress(paid.credit).left);
+    dropPurchase(mineScope);
+    setPhase("success");
+  };
+
+  // Who this is; and the purchase this tab started: a refresh (a guest's), or the bank's own page coming back, asks the
+  // server about it (nothing is charged by asking).
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -129,12 +141,30 @@ export default function BuyPackage(props: BuyPackageProps) {
       setSignedIn(here);
       const kept = keptPurchase(scope);
       if (kept) setPerson({ email: kept.email, name: kept.name });
-      if (here || !kept?.receiptToken || !kept.what) return;
-      const buy = { creditId: kept.what, receiptToken: kept.receiptToken };
-      setGuestBuy(buy);
-      await confirmAsGuest(buy).catch((err) => {
-        if (alive && apiError(err).code !== "PAYMENT_NOT_COMPLETE") setError(apiError(err).message);
-      });
+      const query = new URLSearchParams(window.location.search);
+      const back = query.has("payment_intent");
+      // The bank said yes a moment ago: the server can need a little longer to hear it.
+      const bankSaidYes = ["succeeded", "processing"].includes(query.get("redirect_status") ?? "");
+      const ask = async (confirm: () => Promise<void>) => {
+        for (let tries = bankSaidYes ? 3 : 1; alive; tries -= 1) {
+          const problem = await confirm().then(() => null, apiError);
+          if (!problem) return;
+          if (tries <= 1 || problem.code !== "PAYMENT_NOT_COMPLETE") {
+            if (alive && (back || problem.code !== "PAYMENT_NOT_COMPLETE")) setError(problem.message);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+        }
+      };
+      const mine = here && back ? keptPurchase(mineScope)?.what : null;
+      const buy = !here && kept?.receiptToken && kept.what ? { creditId: kept.what, receiptToken: kept.receiptToken } : null;
+      if (buy) setGuestBuy(buy);
+      if (mine || buy) {
+        setChecking(back);
+        await ask(() => (mine ? confirmAsMe(mine) : confirmAsGuest(buy!)));
+        if (alive) setChecking(false);
+      }
+      if (alive && back) window.history.replaceState(window.history.state, "", returnPath);
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,6 +231,8 @@ export default function BuyPackage(props: BuyPackageProps) {
       const granted = res.credit?.remaining ?? res.credit?.remaining_sessions;
       if (granted != null) setGrantedSessions(granted);
       if (res.clientSecret) {
+        keepPurchase(mineScope, { requestId: purchaseRequestId.current, what: res.credit.id, email: "", name: "" });
+        setMyCreditId(res.credit.id);
         setClientSecret(res.clientSecret);
         setPhase("checkout");
       } else {
@@ -322,8 +354,10 @@ export default function BuyPackage(props: BuyPackageProps) {
           payLabel={`Pay ${totalLabel}`}
           pillar={pillar}
           returnUrl={`${window.location.origin}${returnPath}`}
+          purchaseScope={guestBuy ? scope : mineScope}
           onPaid={async () => {
             if (guestBuy) await confirmAsGuest(guestBuy);
+            else if (myCreditId) await confirmAsMe(myCreditId);
             else setPhase("success");
           }}
         />
@@ -412,7 +446,7 @@ export default function BuyPackage(props: BuyPackageProps) {
       <button
         type="button"
         onClick={startPurchase}
-        disabled={submitting || signedIn === null || (asGuest && !guestEmailOk(person.email))}
+        disabled={submitting || checking || signedIn === null || (asGuest && !guestEmailOk(person.email))}
         className={clsx(
           "flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[14.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-60",
           tk.bg,
@@ -420,8 +454,8 @@ export default function BuyPackage(props: BuyPackageProps) {
           "shadow-sm hover:opacity-95",
         )}
       >
-        {submitting ? (
-          "Starting checkout…"
+        {submitting || checking ? (
+          checking ? "Checking your payment…" : "Starting checkout…"
         ) : (
           <>
             <Lock className="h-4 w-4" aria-hidden />
@@ -549,6 +583,7 @@ function Checkout({
   pillar,
   onPaid,
   returnUrl,
+  purchaseScope,
 }: {
   clientSecret: string;
   payLabel: string;
@@ -556,6 +591,8 @@ function Checkout({
   onPaid: () => Promise<void>;
   /** Where a bank's own page returns to. */
   returnUrl: string;
+  /** What this tab keeps of the purchase (lib/guestPurchase). */
+  purchaseScope: string;
 }) {
   const [cardError, setCardError] = useState<string | null>(null);
 
@@ -586,6 +623,7 @@ function Checkout({
         pillar={pillar}
         onPaid={onPaid}
         returnUrl={returnUrl}
+        purchaseScope={purchaseScope}
         cardError={cardError}
         setCardError={setCardError}
       />
@@ -598,6 +636,7 @@ function CheckoutInner({
   pillar,
   onPaid,
   returnUrl,
+  purchaseScope,
   cardError,
   setCardError,
 }: {
@@ -605,6 +644,7 @@ function CheckoutInner({
   pillar: Pillar;
   onPaid: () => Promise<void>;
   returnUrl: string;
+  purchaseScope: string;
   cardError: string | null;
   setCardError: (v: string | null) => void;
 }) {
@@ -633,11 +673,11 @@ function CheckoutInner({
       return;
     }
     try {
-      const { error, paymentIntent } = await stripe.confirmPayment({
+      const { error, paymentIntent } = await leavingForBank(purchaseScope, () => stripe.confirmPayment({
         elements,
         confirmParams: { return_url: returnUrl },
         redirect: "if_required",
-      });
+      }));
       if (error) {
         setCardError(
           error.message || "That payment didn't go through. Try another card.",
