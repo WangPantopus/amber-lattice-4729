@@ -1544,7 +1544,7 @@ async function handleDisputeUpdated(dispute) {
 
 /**
  * charge.dispute.closed
- * Resolve dispute: if won → restore previous state; if lost → finalize.
+ * Resolve dispute: if won (or an inquiry that ended without a dispute) → restore previous state; if lost → finalize.
  */
 async function handleDisputeClosed(dispute) {
   const status = dispute.status; // 'won', 'lost', 'warning_closed'
@@ -1564,10 +1564,13 @@ async function handleDisputeClosed(dispute) {
   const about = await disputeSubjectOf(payment);
   const nowIso = new Date().toISOString();
 
-  if (status === 'won') {
+  // A bank's inquiry that ended without a dispute (warning_closed) took nothing: its payment goes back like a won one, and
+  // is stored as won, the only closed status the payout and the wallet let through.
+  if (status === 'won' || status === 'warning_closed') {
     logger.info('Dispute WON — restoring payment state', {
       paymentId: payment.id,
       disputeId: dispute.id,
+      status,
     });
 
     const restoreState = await stateAfterWonDispute(payment);
@@ -1694,7 +1697,7 @@ async function handleDisputeClosed(dispute) {
     notifyDisputeResolved({ userId: lostPayeeTarget.userId, about, won: false, isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
 
   } else {
-    // warning_closed or other status
+    // any other status
     assertSupabaseOk(await supabaseAdmin
       .from('Payment')
       .update({

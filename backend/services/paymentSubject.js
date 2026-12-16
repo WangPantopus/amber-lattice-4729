@@ -25,7 +25,7 @@ function paymentSubject(payment, { gigTitle = null, listingTitle = null } = {}) 
     return { words, link: `/plans/${meta.plan_id}`, ids: { plan_id: meta.plan_id } };
   }
   if (meta.type === 'listing_offer_checkout' && meta.listing_id) {
-    return { words: listingTitle ? `"${listingTitle}"` : 'a marketplace purchase', link: `/listing/${meta.listing_id}`, ids: { listing_id: meta.listing_id } };
+    return { words: listingTitle ? `"${listingTitle}"` : 'a marketplace listing', link: `/listing/${meta.listing_id}`, ids: { listing_id: meta.listing_id } };
   }
   if (meta.type === 'support_train_gift_fund' && meta.support_train_id) {
     return { words: 'a Support Train gift', link: `/support-trains/${meta.support_train_id}`, ids: { support_train_id: meta.support_train_id } };
