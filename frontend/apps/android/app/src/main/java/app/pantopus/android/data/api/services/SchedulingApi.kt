@@ -602,6 +602,8 @@ interface SchedulingApi {
     suspend fun getInvoice(
         @Path(value = "base", encoded = true) base: String,
         @Path("id") invoiceId: String,
+        @Query("owner_type") ownerType: String? = null,
+        @Query("owner_id") ownerId: String? = null,
     ): InvoiceResponse
 
     /** `POST /api/scheduling/invoices/:id/send`. */

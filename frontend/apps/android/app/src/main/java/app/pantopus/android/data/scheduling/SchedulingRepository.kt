@@ -441,7 +441,7 @@ open class SchedulingRepository
         open suspend fun getInvoice(
             owner: SchedulingOwner,
             invoiceId: String,
-        ): NetworkResult<InvoiceResponse> = safeApiCall { api.getInvoice(owner.basePath, invoiceId) }
+        ): NetworkResult<InvoiceResponse> = safeApiCall { api.getInvoice(owner.basePath, invoiceId, owner.ownerType, owner.ownerId) }
 
         open suspend fun sendInvoice(
             owner: SchedulingOwner,
