@@ -18,8 +18,9 @@ import { dropPurchase, keepPurchase, keptPurchase, type GuestPurchase } from '@/
 
 const BUTTON =
   'flex h-12 w-full items-center justify-center rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white transition hover:bg-primary-700 disabled:opacity-60';
-// What was paid for is gone (it filled, or it stopped taking people): the server says the money is on its way back.
-const OVER = ['full', 'ended'] as const;
+// What was being paid for is gone (it filled, it stopped taking people, or the spot isn't theirs any more): the server
+// says whether the card was charged.
+const OVER = ['full', 'ended', 'gone'] as const;
 
 type Started = Awaited<ReturnType<typeof guestCheckout.paySpots>>;
 

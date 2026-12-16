@@ -452,7 +452,7 @@ public enum PlansEndpoints {
     }
 
     /// `POST /api/plans/:id/requests/mine/confirm` — after the payment sheet closes: the plan, now with the guest in
-    /// and `paid`; or 409 `payment_not_complete`, `full`, `ended` with the server's sentence.
+    /// and `paid`; or 409 `payment_not_complete`, `full`, `ended`, `gone` with the server's sentence.
     /// Route `backend/routes/plans.js:392`.
     public static func confirmJoin(planId: String) -> Endpoint {
         Endpoint(method: .post, path: "\(base)/\(planId)/requests/mine/confirm", query: biz())

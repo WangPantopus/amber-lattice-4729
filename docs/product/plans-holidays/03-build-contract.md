@@ -754,10 +754,16 @@ captured at once with `payment_type = 'plan_payment'`, the request made
   { "in", "size", "text": "If 10 are in by Thursday at 6:00 PM, everyone pays
   $14 and $4.00 comes back to your card." } | null, "refund_text" }`. An app
   never multiplies a price.
-- **A charge that succeeds after the 10-minute hold ended.** If the plan still
-  has room for the party, the person is in. If it filled meanwhile, the whole
-  payment is refunded at once and `confirm` answers `409 full`, "This filled
-  while you were paying. Your {$18.00} is on its way back."
+- **A payment that arrives after the 10-minute hold ended.** If the plan still
+  has room for the party, the spot is held again and the person is in; of two
+  paying late for the last spot, one is. If it filled meanwhile, the card isn't
+  charged (or, if it already was, the whole payment goes back at once) and
+  `confirm` answers `409 full`, "This filled while you were paying. Your card
+  wasn't charged." or "... Your {$18.00} is on its way back."
+- **A payment for a spot its payer no longer has.** Someone who left while
+  paying, or whose plan was cancelled, is never charged for it, or gets it all
+  back: `409 gone` ("You're not in this plan. ...") or `409 ended` ("This plan
+  isn't taking anyone now. ..."), with the same last sentence about the money.
 - **What may change after posting.** `pay_here` and `tips_on` at any time. A
   price only while nobody is in or paying.
 - One error code for a business that may not charge: `409
