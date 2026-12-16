@@ -93,17 +93,19 @@ const MAX_TIMES_A_DAY = 3;
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
- * Why a week of hours can't be saved, as its owner reads it, or null when it can: up to three open times a day that don't
- * run into each other (replace_business_weekly_hours holds the same rule). A closing time before the opening time is
+ * Why a week of hours can't be saved, as its owner reads it, or null when it can: a day is closed, or has up to three open
+ * times that don't run into each other (replace_business_weekly_hours holds the same rule). A closing time before the opening time is
  * after midnight, so nothing can open later that day.
  */
 function weeklyHoursProblem(rows) {
   for (let day = 0; day < 7; day += 1) {
     const ofDay = (rows || []).filter((row) => Number(row.day_of_week) === day);
+    if (ofDay.some((row) => row.is_closed) && ofDay.some((row) => !row.is_closed)) return `${DAY_NAMES[day]} is either closed or has open times, not both.`;
     if (ofDay.length > MAX_TIMES_A_DAY) return `${DAY_NAMES[day]} can have up to ${MAX_TIMES_A_DAY} open times.`;
     const times = ofDay.filter((row) => !row.is_closed && row.open_time && row.close_time)
       .map((row) => ({ open: minutesOf(row.open_time), close: minutesOf(row.close_time) }))
       .sort((a, b) => a.open - b.open || a.close - b.close);
+    if (times.some((time) => time.open === time.close)) return `${DAY_NAMES[day]}'s closing time must be different from its opening time.`;
     for (let i = 1; i < times.length; i += 1) {
       const before = times[i - 1];
       if (before.close < before.open || before.close > times[i].open || before.open === times[i].open) {
