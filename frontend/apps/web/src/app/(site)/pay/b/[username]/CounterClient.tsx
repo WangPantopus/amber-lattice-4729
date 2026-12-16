@@ -16,6 +16,9 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { Notice, PayShell, SignInToPay } from '../../PayShell';
 
+/** A signed-in payment started here: its request id, what it was for, and its invoice once the server made one. */
+interface Attempt { key: string; amount: number; memo: string; coupon: string | null; offer: string | null; invoiceId: string | null }
+
 /**
  * The counter QR (pantopus.com/pay/b/<username>): a customer types what they owe (and a note like "Table 4"), sees the
  * server's lines and tip choices, pays, and shows the green paid screen to the staff. Signed out, it is paid with an email
@@ -34,7 +37,8 @@ export default function CounterClient({ username }: { username: string }) {
   const [paid, setPaid] = useState<businessMoney.PaidScreen | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const attempt = useRef<{ key: string; amount: number; memo: string; coupon: string | null } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const attempt = useRef<Attempt | null>(null);
   const resumed = useRef(false);
   // Paying without an account: who, and what opens their receipt once it is started.
   const scope = `counter:${username.toLowerCase()}`;
@@ -81,21 +85,64 @@ export default function CounterClient({ username }: { username: string }) {
     if (back) window.history.replaceState(window.history.state, '', `/pay/b/${username}`);
   };
 
+  // A signed-in payment stays in this tab until it is known to be paid or over, so a reload never starts a second one.
+  const mineScope = `counter-mine:${username.toLowerCase()}`;
+  const keptAttempt = (): Attempt | null => {
+    const kept = keptPurchase(mineScope);
+    try {
+      return kept && { ...(JSON.parse(kept.what) as Omit<Attempt, 'key'>), key: kept.requestId };
+    } catch { return null; }
+  };
+  const keepAttempt = (mine: Attempt) => {
+    attempt.current = mine;
+    const { key, ...what } = mine;
+    keepPurchase(mineScope, { requestId: key, what: JSON.stringify(what), email: '', name: '' });
+  };
+  const dropAttempt = () => { attempt.current = null; dropPurchase(mineScope); };
+  const confirmAsMe = async (invoiceId: string) => {
+    const result = await businessMoney.confirmInvoice(invoiceId);
+    dropAttempt();
+    if (result.paid_screen) { setPaid(result.paid_screen); setPaidInvoiceId(invoiceId); }
+    return result;
+  };
+
+  // The same for someone signed in: the server says what became of the payment, and an unpaid one goes on as it was.
+  const resumeAsMe = async () => {
+    const fromBank = searchParams.get('invoice');
+    const kept = keptAttempt();
+    const invoiceId = fromBank ?? kept?.invoiceId;
+    if (!invoiceId || (!fromBank && getAuthToken() === null)) return;
+    setChecking(true);
+    try {
+      if (!fromBank) await renewSignIn().catch(() => false);
+      await confirmAsMe(invoiceId);
+    } catch (e) {
+      const problem = apiError(e);
+      // Cancelled, or not this account's: the next one is a payment of its own.
+      const over = [400, 403, 404].includes(problem.status ?? 0);
+      if (over) dropAttempt();
+      else if (kept) {
+        attempt.current = kept;
+        setAmountText((kept.amount / 100).toFixed(2));
+        setMemo(kept.memo);
+        setCouponId(kept.coupon);
+        setOfferId(kept.offer);
+      }
+      if (fromBank || (!over && problem.code !== 'PAYMENT_NOT_COMPLETE')) setMessage(problem.message);
+      // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
+      if (fromBank && problem.code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+    } finally {
+      setChecking(false);
+      if (fromBank) window.history.replaceState(window.history.state, '', `/pay/b/${username}`);
+    }
+  };
+
   useEffect(() => {
     load().catch((e) => setLoadError(apiError(e).message));
-    const invoiceId = searchParams.get('invoice');
-    if (!resumed.current && !invoiceId) {
+    if (!resumed.current) {
       resumed.current = true;
-      void resumeAsGuest();
-    }
-    if (invoiceId && !resumed.current) {
-      resumed.current = true;
-      businessMoney.confirmInvoice(invoiceId).then((r) => r.paid_screen && setPaid(r.paid_screen)).catch((e) => {
-        setMessage(apiError(e).message);
-        // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
-        if (apiError(e).code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
-      })
-        .finally(() => window.history.replaceState(window.history.state, '', `/pay/b/${username}`));
+      if (!searchParams.get('invoice')) void resumeAsGuest();
+      void resumeAsMe();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username]);
@@ -173,17 +220,27 @@ export default function CounterClient({ username }: { username: string }) {
   const pay = async () => {
     if (!quote || needsChoice || amount === null || totalCents == null) return;
     if (guest) { await payAsGuest(amount, totalCents); return; }
-    // One key per amount and note: a retry of the same payment answers the same invoice.
-    if (!attempt.current || attempt.current.amount !== amount || attempt.current.memo !== memo || attempt.current.coupon !== couponId) {
-      attempt.current = { key: requestId(), amount, memo, coupon: couponId };
-    }
+    // One key per amount and note, kept through a reload: a retry of the same payment answers the same invoice.
+    const before = attempt.current;
+    const mine: Attempt = before && before.amount === amount && before.memo === memo && before.coupon === couponId ? before
+      : { key: requestId(), amount, memo, coupon: couponId, offer: offerId, invoiceId: null };
+    keepAttempt(mine);
     setBusy(true);
     setMessage('');
     try {
-      setSheet(await businessMoney.startCounterPay(page.business.id, { amount_cents: amount, tip_cents: tipCents, memo: memo || null,
-        expected_total_cents: totalCents, client_request_id: attempt.current.key, ...(couponId ? { offer_redemption_id: couponId } : {}) }));
+      const started = await businessMoney.startCounterPay(page.business.id, { amount_cents: amount, tip_cents: tipCents, memo: memo || null,
+        expected_total_cents: totalCents, client_request_id: mine.key, ...(couponId ? { offer_redemption_id: couponId } : {}) });
+      keepAttempt({ ...mine, invoiceId: started.invoice_id ?? null });
+      setSheet(started);
     } catch (error) {
       const problem = apiError(error);
+      // It went through before, and only the answer was lost: its paid screen, not another payment.
+      if (problem.code === 'ALREADY_PAID' && mine.invoiceId) {
+        await confirmAsMe(mine.invoiceId).catch(() => setMessage(problem.message));
+        return;
+      }
+      // That payment is over: the next press starts one of its own.
+      if (['ALREADY_PAID', 'COUNTER_REQUEST_REUSED', 'INVOICE_VOID', 'NOT_PAYABLE'].includes(problem.code ?? '')) dropAttempt();
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
       setMessage(problem.message);
     } finally { setBusy(false); }
@@ -215,7 +272,8 @@ export default function CounterClient({ username }: { username: string }) {
             </>
           )}
           {page.open && signedIn && page.checkout?.state === 'own_business' && <Notice tone="warn">{page.checkout.text}</Notice>}
-          {page.open && (guest ? !couponId : signedIn && !page.checkout) && !sheet && (
+          {checking && <p role="status" className="text-sm text-app-text-secondary">Checking your last payment…</p>}
+          {page.open && (guest ? !couponId : signedIn && !page.checkout) && !sheet && !checking && (
             <div className="space-y-4">
               {couponId && (
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="coupon-attached">
@@ -281,8 +339,7 @@ export default function CounterClient({ username }: { username: string }) {
           )}
           {sheet && !receiptToken && sheet.invoice_id && (
             <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/b/${username}${couponQuery ? `${couponQuery}&` : '?'}invoice=${sheet.invoice_id}`}
-              confirm={() => businessMoney.confirmInvoice(sheet.invoice_id as string)}
-              onPaid={(r) => { if (r.paid_screen) { setPaid(r.paid_screen); setPaidInvoiceId(sheet.invoice_id); } setSheet(null); }}
+              purchaseScope={mineScope} confirm={() => confirmAsMe(sheet.invoice_id as string)} onPaid={() => setSheet(null)}
               onCancel={() => {
                 setSheet(null);
                 // Backing out lets the coupon go, so it can be used in store or on another try.

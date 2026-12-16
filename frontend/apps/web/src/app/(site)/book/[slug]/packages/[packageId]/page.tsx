@@ -132,8 +132,10 @@ export default async function BuyPackagePage({
   const { name, sessions_count: sessionsCount, price_cents: priceCents, currency, event_type: eventType } = sold.data;
   const eligibleLabel = eventType?.name ?? "Any service from this host";
 
+  // Not what a bank's page added on its way back: the next payment brings its own.
+  const fromBank = ["payment_intent", "payment_intent_client_secret", "redirect_status"];
   const qs = new URLSearchParams(
-    Object.entries(sp).filter(([, v]) => v != null) as [string, string][],
+    Object.entries(sp).filter(([k, v]) => v != null && !fromBank.includes(k)) as [string, string][],
   ).toString();
   const returnPath = `/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}${qs ? `?${qs}` : ""}`;
 

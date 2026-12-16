@@ -98,7 +98,7 @@ export default function BuyPackage(props: BuyPackageProps) {
   const [error, setError] = useState<string | null>(null);
   // Pre-purchase credit detection: inline upsell if credits already exist.
   const [existingCredits, setExistingCredits] = useState<number | null>(null);
-  // One purchase per visit: a retry (a lost reply, a second tap) reuses this id, so
+  // One purchase until it is paid or over: a retry (a lost reply, a second tap, a reload) reuses this id, so
   // the server answers with the pack it already granted instead of granting another.
   const purchaseRequestId = useRef<string | null>(null);
 
@@ -111,7 +111,8 @@ export default function BuyPackage(props: BuyPackageProps) {
   const [claimToken, setClaimToken] = useState<string | undefined>();
   const [myCreditId, setMyCreditId] = useState<string | null>(null);
   const asGuest = signedIn === false && priceCents > 0;
-  // Back from a bank's page, until the server says what became of the payment: nothing is bought again meanwhile.
+  // Back from a bank's page, or reloaded while paying, until the server says what became of the payment: nothing is
+  // bought again meanwhile.
   const [checking, setChecking] = useState(false);
 
   const confirmAsGuest = async (buy: { creditId: string; receiptToken: string }) => {
@@ -121,17 +122,21 @@ export default function BuyPackage(props: BuyPackageProps) {
     setPhase("success");
   };
 
-  // A signed-in person's purchase, kept while a bank's page may come back to this one: which credit it pays for.
+  // A signed-in person's purchase, kept until it is known to be paid: its request id, and which credit it pays for.
   const mineScope = `package-mine:${packageId}`;
+  const endMine = () => {
+    dropPurchase(mineScope);
+    purchaseRequestId.current = null;
+  };
   const confirmAsMe = async (creditId: string) => {
     const paid = await api.scheduling.confirmPackage(creditId, ownerRef);
     setGrantedSessions(creditProgress(paid.credit).left);
-    dropPurchase(mineScope);
+    endMine();
     setPhase("success");
   };
 
-  // Who this is; and the purchase this tab started: a refresh (a guest's), or the bank's own page coming back, asks the
-  // server about it (nothing is charged by asking).
+  // Who this is; and the purchase this tab started: a refresh, or the bank's own page coming back, asks the server about
+  // it (nothing is charged by asking).
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -145,22 +150,24 @@ export default function BuyPackage(props: BuyPackageProps) {
       const back = query.has("payment_intent");
       // The bank said yes a moment ago: the server can need a little longer to hear it.
       const bankSaidYes = ["succeeded", "processing"].includes(query.get("redirect_status") ?? "");
+      const mine = here ? keptPurchase(mineScope)?.what : null;
       const ask = async (confirm: () => Promise<void>) => {
         for (let tries = bankSaidYes ? 3 : 1; alive; tries -= 1) {
           const problem = await confirm().then(() => null, apiError);
           if (!problem) return;
           if (tries <= 1 || problem.code !== "PAYMENT_NOT_COMPLETE") {
+            // Not this account's (someone else signed in here since): nothing of theirs to go on with.
+            if (mine && problem.status === 404) { endMine(); return; }
             if (alive && (back || problem.code !== "PAYMENT_NOT_COMPLETE")) setError(problem.message);
             return;
           }
           await new Promise((resolve) => setTimeout(resolve, 2500));
         }
       };
-      const mine = here && back ? keptPurchase(mineScope)?.what : null;
       const buy = !here && kept?.receiptToken && kept.what ? { creditId: kept.what, receiptToken: kept.receiptToken } : null;
       if (buy) setGuestBuy(buy);
       if (mine || buy) {
-        setChecking(back);
+        setChecking(back || Boolean(mine));
         await ask(() => (mine ? confirmAsMe(mine) : confirmAsGuest(buy!)));
         if (alive) setChecking(false);
       }
@@ -226,7 +233,9 @@ export default function BuyPackage(props: BuyPackageProps) {
         return;
       }
       setGuestBuy(null);
-      purchaseRequestId.current ??= crypto.randomUUID();
+      const started = keptPurchase(mineScope);
+      purchaseRequestId.current = started?.requestId ?? purchaseRequestId.current ?? requestId();
+      keepPurchase(mineScope, { requestId: purchaseRequestId.current, what: started?.what ?? "", email: "", name: "" });
       const res = await api.scheduling.buyPackage(packageId, ownerRef, purchaseRequestId.current, priceCents);
       const granted = res.credit?.remaining ?? res.credit?.remaining_sessions;
       if (granted != null) setGrantedSessions(granted);
@@ -236,6 +245,7 @@ export default function BuyPackage(props: BuyPackageProps) {
         setClientSecret(res.clientSecret);
         setPhase("checkout");
       } else {
+        endMine();
         setPhase("success");
       }
     } catch (err) {
@@ -246,13 +256,16 @@ export default function BuyPackage(props: BuyPackageProps) {
       } else if (code === "PRICE_CHANGED") {
         // A purchase of its own at the new price: the one started at the old price is let go.
         dropPurchase(scope);
-        purchaseRequestId.current = null;
+        endMine();
         setError(decoded.message);
         router.refresh();
       } else if (code === "PURCHASE_CLOSED" || code === "PURCHASE_REQUEST_REUSED") {
         // That purchase is over: the next press starts one of its own.
         dropPurchase(scope);
-        purchaseRequestId.current = null;
+        endMine();
+        setError(decoded.message);
+      } else if (apiError(err).status === 429) {
+        // Too many tries for now. Its words offer signing in too, but the form stays, so another email can be tried.
         setError(decoded.message);
       } else if (
         code === "GUEST_CHECKOUT_OFF" ||
