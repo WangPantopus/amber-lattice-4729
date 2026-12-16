@@ -34,6 +34,8 @@ const LEFT_BEHIND_MINUTES = 60;
 const BUSINESS_REFUND = 'Business refund';
 /** How far back a refund is still news: an older one, recorded again, is told to nobody. */
 const NEWS_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long one run has to say it: past that it was cut off, and another may. Under the webhook's lease (2 minutes). */
+const TELLING_MS = 90 * 1000;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
 
@@ -407,10 +409,11 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
  * Whether the customer hears of this refund from here. A refund made at Stripe or by Pantopus support has nobody else to
  * say so. Of the app's own, the business's refund does, and a guest's payment that landed on an invoice already voided
  * (invoicePayments.refundVoided). Every other flow says it in its own words: a booking cancelled, declined or missed,
- * a plan's leave, removal, group price or check. One person paying another has its own notices (moneyRequests).
+ * a plan's leave, removal, group price or check. One person paying another is refunded in full, and hears it in the
+ * money request's own words (moneyRequests.tellRefunded).
  */
 function tellsPayer(payment, request) {
-  if (['person_request', 'person_pay'].includes(payment.metadata?.way_in)) return false;
+  if (['person_request', 'person_pay'].includes(payment.metadata?.way_in)) return payment.payment_status === 'refunded_full';
   if (String(request?.description || '').startsWith(BUSINESS_REFUND)) return true;
   if (!payment.metadata?.business_user_id) return false;
   if (!request || request.actor_mode === 'admin') return true;
@@ -419,8 +422,8 @@ function tellsPayer(payment, request) {
 
 /**
  * The customer hears of each refund of their payment that went through, once: a guest by email, anyone else by a notice.
- * The refund's own row is marked before it is said, by one update only one caller can win, and unmarked when it couldn't
- * be sent, so the next run tries again.
+ * The refund's own row says someone is telling them, by one update only one caller can win, and then that they were
+ * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run.
  */
 async function tellPayer(payment) {
   const { data: rows, error } = await supabaseAdmin.from('Refund').select('id, stripe_refund_id, amount, metadata').eq('payment_id', payment.id)
@@ -437,14 +440,21 @@ async function tellPayer(payment) {
   const businessId = businessOf(payment);
   const name = await require('./invoicePayments').businessNameOf(businessId);
   for (const refund of telling) {
+    const { payer_telling_at: _cutOff, ...metadata } = refund.metadata || {};
     const { data: mine, error: unmarked } = await supabaseAdmin.from('Refund')
-      .update({ metadata: { ...(refund.metadata || {}), payer_told_at: new Date().toISOString() } })
-      .eq('id', refund.id).is('metadata->>payer_told_at', null).select('id');
+      .update({ metadata: { ...metadata, payer_telling_at: new Date().toISOString() } })
+      .eq('id', refund.id).is('metadata->>payer_told_at', null)
+      .or(`metadata->>payer_telling_at.is.null,metadata->>payer_telling_at.lt.${new Date(Date.now() - TELLING_MS).toISOString()}`)
+      .select('id');
     if (unmarked) throw new Error(unmarked.message);
     if (!mine?.length) continue;
-    const told = payment.payer_id ? await noticeRefund(payment, refund, { businessId, name })
+    const told = ['person_request', 'person_pay'].includes(payment.metadata?.way_in)
+      ? await require('../moneyRequests').tellRefunded(payment.metadata.invoice_id)
+      : payment.payer_id ? await noticeRefund(payment, refund, { businessId, name })
       : await require('../guestCheckout').tellGuestRefunded(payment, { businessName: name, amount: refund.amount });
-    if (!told) await supabaseAdmin.from('Refund').update({ metadata: refund.metadata || {} }).eq('id', refund.id);
+    const { error: unsaved } = await supabaseAdmin.from('Refund')
+      .update({ metadata: told ? { ...metadata, payer_told_at: new Date().toISOString() } : metadata }).eq('id', refund.id);
+    if (unsaved) logger.warn('businessRefunds.told_not_saved', { paymentId: payment.id, refundId: refund.id, told, error: unsaved.message });
   }
 }
 

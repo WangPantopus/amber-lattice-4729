@@ -225,9 +225,10 @@ function pieceForModel(piece, { zone, today, folders, full = false }) {
     due_date: full && piece.due_date ? String(piece.due_date).slice(0, 10) : null,
     due_in_days: piece.due_date ? daysFrom(today, piece.due_date) : null,
     urgency: URGENCY_WORDS[piece.urgency] || null,
-    // A bill from a business invoice, read live (invoiceBills.attachInvoices): paid and void bills are done. Its
-    // total is the amount due, so the key facts' amount is only given without one.
-    bill: piece.invoice ? { status: piece.invoice.status, total: money(piece.invoice.total_cents, piece.invoice.currency) } : null,
+    // A bill from a business invoice, read live (invoiceBills.attachInvoices): paid and void bills are done,
+    // and one whose money came back says refunded or partly_refunded. Its total is the amount due, so the key facts'
+    // amount is only given without one.
+    bill: piece.invoice ? { status: piece.invoice.state || piece.invoice.status, total: money(piece.invoice.total_cents, piece.invoice.currency) } : null,
     amount_due_text: piece.invoice ? null : amountDue(facts),
     summary_text: clip(piece.summary?.text, full ? 600 : 100),
     unread: !piece.viewed && !piece.opened_at,

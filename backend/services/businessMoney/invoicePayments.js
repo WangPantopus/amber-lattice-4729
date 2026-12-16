@@ -810,6 +810,14 @@ async function afterPaid(invoice, payment, source) {
       logger.warn('invoicePayments.paid_notice_skipped', { invoiceId: invoice.id, error: err.message });
     });
   }
+  // A refund recorded before the invoice was saved as paid found nothing to settle then: it is settled now.
+  try {
+    const now = await readPayment(payment.id);
+    if (now?.refunded_amount > 0) await require('../paymentRefundService').afterRecorded(now);
+  } catch (err) {
+    done = false;
+    logger.warn('invoicePayments.refund_not_settled', { invoiceId: invoice.id, error: err.message });
+  }
   if (done) {
     const { error } = await supabaseAdmin.from('BusinessInvoice').update({ after_paid_at: new Date().toISOString() })
       .eq('id', invoice.id).is('after_paid_at', null);
