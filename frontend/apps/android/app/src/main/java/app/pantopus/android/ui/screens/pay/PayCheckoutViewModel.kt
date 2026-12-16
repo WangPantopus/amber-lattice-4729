@@ -230,7 +230,7 @@ class PayCheckoutViewModel
                 is NetworkResult.Failure ->
                     when {
                         result.error.confirmRefusal() != null -> {
-                            pending.clear(accountId, subject)
+                            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
                             false
                         }
                         result.error.mayPassLater -> {
