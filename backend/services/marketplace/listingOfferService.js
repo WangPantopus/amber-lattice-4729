@@ -200,6 +200,10 @@ async function claimSale(offer, { anyStatus = false } = {}) {
   if (error) throw PAYMENT_UNCHECKED();
   if (!before || (!anyStatus && !['active', 'pending_pickup'].includes(before.status))) throw NOT_FOR_SALE();
   const at = new Date().toISOString();
+  // Says which sale the listing is about to be sold by (its sold_at), before it is: stopped between the two, the offer is
+  // completed by settleUnfinishedSales.
+  const { error: noteErr } = await supabaseAdmin.from('ListingOffer').update({ completed_at: at }).eq('id', offer.id).eq('status', 'accepted');
+  if (noteErr) throw PAYMENT_UNCHECKED();
   const { data: claimed, error: soldErr } = await supabaseAdmin.from('Listing')
     .update({ status: 'sold', sold_at: at, updated_at: at }).eq('id', offer.listing_id).eq('status', before.status).select('id');
   if (soldErr) {
@@ -311,17 +315,17 @@ async function sellToPayingBuyer(listingId, { paidAnotherWay } = {}) {
   return false;
 }
 
+/** offersBeingPaid, or none when they can't be read (logged where they were). */
+const openCheckouts = (listingId) => offersBeingPaid(listingId).catch(() => []);
+
 /**
  * The seller took the listing back (on sale again, archived, deleted), or sold it to someone else: every other buyer's
  * hold for it is let go, and a payment captured for a sale that was never completed is refunded in full. Never stops the
  * seller: a hold that couldn't be let go lapses at Stripe within seven days, and a refund that couldn't finish is loud.
+ * @param {Array} [found]  openCheckouts' answer from before the listing was deleted, and its offers with it
  */
-async function releaseCheckouts(listingId) {
-  let found = [];
-  try {
-    found = await offersBeingPaid(listingId);
-  } catch (_) { /* logged where it was read */ }
-  for (const payment of found.flatMap((f) => f.payments)) {
+async function releaseCheckouts(listingId, found = null) {
+  for (const payment of (found || await openCheckouts(listingId)).flatMap((f) => f.payments)) {
     try {
       if (UNTAKEN.has(payment.payment_status)) await letGo(payment);
       else if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) {
@@ -857,6 +861,15 @@ async function keepSales(listingId) {
   }
 }
 
+/** The listing was sold by this offer's own sale (claimSale), which stopped before the offer was completed. */
+async function stoppedHalfClaimed(offer, before) {
+  if (offer?.status !== 'accepted' || !offer.completed_at || !(Date.parse(offer.completed_at) < Date.parse(before))) return false;
+  const { data, error } = await supabaseAdmin.from('Listing').select('id').eq('id', offer.listing_id).eq('status', 'sold')
+    .eq('sold_at', offer.completed_at).maybeSingle();
+  if (error) throw new Error(`Could not read a listing: ${error.message}`);
+  return Boolean(data);
+}
+
 /**
  * Sales that stopped half way, finished by the payout job: one claimed whose card was never charged is charged now, or put
  * back on sale when its hold is gone; one charged whose offer still reads accepted is completed; and each says on its
@@ -867,8 +880,11 @@ async function settleUnfinishedSales({ olderThanMs = 10 * 60 * 1000 } = {}) {
   const before = new Date(Date.now() - olderThanMs).toISOString();
   for (const payment of await unnotedPayments([PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING, ...CAPTURED], { before })) {
     try {
-      const offer = await offerById(payment.metadata.offer_id);
+      let offer = await offerById(payment.metadata.offer_id);
       const captured = CAPTURED.includes(payment.payment_status);
+      if (!captured && await stoppedHalfClaimed(offer, before)) {
+        ({ offer } = await moveOffer(offer.id, 'accepted', { status: 'completed', updated_at: new Date().toISOString() }, 'Only accepted offers can be completed'));
+      }
       if (offer?.status === 'completed' && Date.parse(offer.completed_at) < Date.parse(before)) {
         const all = await checkoutPayments(offer);
         const full = all.find((p) => p.id === payment.id);
@@ -1029,6 +1045,7 @@ module.exports = {
   sellToPayingBuyer,
   keepSales,
   settleUnfinishedSales,
+  openCheckouts,
   releaseCheckouts,
   expireStaleOffers,
 };

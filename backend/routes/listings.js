@@ -1810,8 +1810,8 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only delete your own listings' });
 
-    // Deleting it deletes its offers: a buyer's card hold for it is let go first.
-    await listingOfferService.releaseCheckouts(id);
+    // Deleting it deletes its offers: whose card is held for it is read first, and let go once it is gone.
+    const checkouts = await listingOfferService.openCheckouts(id);
     await listingOfferService.keepSales(id);
     const { data: deleted, error } = await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status).select('id');
     if (error) {
@@ -1821,6 +1821,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!deleted?.length) {
       return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
     }
+    await listingOfferService.releaseCheckouts(id, checkouts);
     // A deleted active listing gives its Home's inventory slot back.
     if (existing.status === 'active' && isAddressAttachedListing(existing)) {
       await releaseListingSlot(existing, 'delete');
