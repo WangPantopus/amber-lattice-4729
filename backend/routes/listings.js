@@ -1731,6 +1731,11 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only change status of your own listings' });
 
+    // Sold, and its buyer's card payment may still be going through: that is settled before the listing is anything else
+    // (409 PAYMENT_PENDING while it can't be). Marked sold again, the answer is how that sale stands.
+    const alreadySold = existing.status === 'sold';
+    if (alreadySold) await listingOfferService.settleListingSale(id, { paidAnotherWay: status === 'sold' && paidAnotherWay });
+
     // An address-attached listing holds one of its Home's inventory slots while
     // it is active: going back to active claims one (within the cap), and
     // leaving active gives it back, as the expiry job already does.
@@ -1753,10 +1758,11 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     // Sold to the buyer whose card is held for it: their offer completes with it, and it is sold already.
-    const soldToBuyer = status === 'sold' && existing.status !== 'sold' && await listingOfferService.sellToPayingBuyer(id, { paidAnotherWay });
+    const soldToBuyer = status === 'sold' && !alreadySold && await listingOfferService.sellToPayingBuyer(id, { paidAnotherWay });
 
     const updates = { status, updated_at: new Date().toISOString() };
-    if (status === 'sold') updates.sold_at = new Date().toISOString();
+    // When it was sold stays: it is also what says which offer's sale sold it.
+    if (status === 'sold' && !alreadySold) updates.sold_at = new Date().toISOString();
     if (status === 'archived') updates.archived_at = new Date().toISOString();
 
     const { data: listing, error } = await supabaseAdmin
