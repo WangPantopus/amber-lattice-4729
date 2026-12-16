@@ -986,11 +986,15 @@ object DeepLinkRouter {
         return Destination.MailItem(letter).takeIf { segments.size == 3 && MAIL_UUID.matches(letter) }
     }
 
-    /** `/pay/b/:username` or `/pay/:token`, with a mail offer's coupon when one came along. */
+    /**
+     * `/pay/b/:username` or `/pay/:token`, with a mail offer's coupon when one came along. A payment email's "Don't send me
+     * payment requests" (`stop_emails`) is the web's, which does it.
+     */
     private fun payPage(
         segments: List<String>,
         query: String,
     ): Destination? {
+        if (Paths.queryParam(query, "stop_emails") != null) return null
         val coupon = Paths.queryParam(query, "coupon")?.takeIf(MAIL_UUID::matches)
         val offer = Paths.queryParam(query, "offer")?.takeIf(MAIL_UUID::matches)
         return when {
@@ -1054,6 +1058,8 @@ object DeepLinkRouter {
         val queryPart =
             rest.substringAfter('?', missingDelimiterValue = "")
                 .substringBefore('#')
+        // Back from the payer's bank: the page that started the payment finishes it, in the browser.
+        if (Paths.queryParam(queryPart, "payment_intent") != null) return Destination.Unknown(raw)
         val parts = pathPart.split('/').filter { it.isNotBlank() }
         val rawSegments: List<String> =
             if (scheme == "http" || scheme == "https") {

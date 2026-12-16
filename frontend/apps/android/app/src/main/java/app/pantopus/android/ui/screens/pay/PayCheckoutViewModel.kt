@@ -246,9 +246,11 @@ class PayCheckoutViewModel
 
         // ---- the amount, the note and the tip ----
 
+        /** A comma stays as typed: [MoneyText.centsFromDollars] reads "12,50" as 12.50, never as 1250. */
         fun setAmount(text: String) {
             if (_ui.value.paying) return
-            _ui.update { it.copy(amountText = text.filter { c -> c.isDigit() || c == '.' }.take(MAX_AMOUNT_TEXT), error = null) }
+            val typed = text.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(MAX_AMOUNT_TEXT)
+            _ui.update { it.copy(amountText = typed, error = null) }
             requote(wait = true)
         }
 

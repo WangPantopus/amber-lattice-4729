@@ -23,6 +23,6 @@ export { default as RescheduleFlow } from "./RescheduleFlow"; // D10
 export { default as CancelFlow } from "./CancelFlow"; // D10
 export { default as MyBookingsList } from "./MyBookingsList"; // D11
 export { default as RecurringSetup } from "./RecurringSetup"; // D12
-export { default as OneOffLanding } from "./OneOffLanding";
+export { default as OneOffLanding, ResumeLinkBooking } from "./OneOffLanding";
 export { default as BookingSummaryCard } from "./BookingSummaryCard";
 export * from "./edgeUtils";

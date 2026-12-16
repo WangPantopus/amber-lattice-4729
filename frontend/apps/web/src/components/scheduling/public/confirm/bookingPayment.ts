@@ -57,6 +57,23 @@ export const guestBooking = (manageToken: string) => {
   return kept?.receiptToken ? { receiptToken: kept.receiptToken, email: kept.email } : null;
 };
 
+// A link that can be used once reads as used from the moment its booking holds the time: this tab knows which one that is.
+const linkKey = (linkToken: string) => `pantopus.calendarly.link.${linkToken}`;
+export function keepLinkBooking(linkToken: string, manageToken: string): void {
+  try {
+    window.sessionStorage.setItem(linkKey(linkToken), manageToken);
+  } catch {
+    /* The link then says it was used. */
+  }
+}
+export function linkBooking(linkToken: string): string | null {
+  try {
+    return window.sessionStorage.getItem(linkKey(linkToken));
+  } catch {
+    return null;
+  }
+}
+
 /** "closed": cancelled, or let go while they paid. "unknown": the check itself didn't work. */
 export type PaymentCheck = { state: "paid" | "unpaid" | "closed" | "unknown"; message: string; claimToken?: string };
 

@@ -14,7 +14,7 @@ import PayWithStripe from '@/components/money/PayWithStripe';
 import { apiError, formatCents, requestId } from '@/components/money/money';
 import { fieldClass } from '@/components/plans/PlansWorkspace';
 import { confirmStore } from '@/components/ui/confirm-store';
-import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import { dropPurchase, keepPurchase, keptPurchase, type GuestPurchase } from '@/lib/guestPurchase';
 
 const BUTTON =
   'flex h-12 w-full items-center justify-center rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white transition hover:bg-primary-700 disabled:opacity-60';
@@ -89,10 +89,9 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
     setMessage('');
     const email = person.email.trim();
     const name = person.name.trim();
-    // One checkout per party and email in this tab: a retry, or the same again after a refresh, is the same spot.
-    const what = JSON.stringify([party, kids, email.toLowerCase()]);
-    const kept = keptPurchase(scope);
-    const purchase = kept?.what === what ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
+    // One checkout for this plan in this tab: a retry, another party size or a corrected email changes the spot it holds,
+    // and never holds a second one beside it.
+    const purchase: GuestPurchase = { ...(keptPurchase(scope) ?? { requestId: requestId(), what: '' }), email, name };
     keepPurchase(scope, purchase);
     try {
       const answer = await guestCheckout.paySpots(planId, { ...wanted, guest_email: email, guest_name: name, client_request_id: purchase.requestId });
@@ -104,8 +103,9 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
       if (problem.code === 'GUEST_CHECKOUT_OFF' || problem.code === 'sign_in_needed') setNeedsAccount(true);
       // Paid for already (in another press, or before a refresh): its spot is shown.
       if (problem.code === 'already_in' && purchase.receiptToken && await confirm(purchase.receiptToken).then(() => true, () => false)) return;
-      // That checkout is finished with: the next press starts a new one.
-      if (problem.code && [...OVER, 'already_in', 'start_again'].includes(problem.code)) dropPurchase(scope);
+      // That checkout is finished with: the next press starts a new one. Full for this party size isn't: it may still hold
+      // the spots of a smaller one.
+      if (problem.code && ['ended', 'already_in', 'start_again'].includes(problem.code)) dropPurchase(scope);
       setMessage(problem.message);
     } finally {
       setBusy(false);

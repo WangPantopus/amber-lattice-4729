@@ -357,10 +357,10 @@ export default function ConfirmFlow({
           addressNeeded,
         });
         const renewed = await renewSignIn();
-        // One checkout per time, person and email in this tab: a retry, or the same again after a refresh, is the same
-        // booking. A sign-in just renewed isn't a guest's.
+        // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a
+        // corrected email or another person changes the one that holds the time. A sign-in just renewed isn't a guest's.
         const guest = asGuest && !renewed;
-        const what = JSON.stringify([useSlot.start, durationMin, host?.id ?? null, body.email.toLowerCase()]);
+        const what = useSlot.start;
         const kept = keptPurchase(guestScope);
         const guestRequestId = kept?.what === what ? kept.requestId : requestId();
         if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });

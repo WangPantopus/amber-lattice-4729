@@ -361,7 +361,7 @@ const captureNow = (paymentId, options = {}) => require('../businessMoney/invoic
  * Answers 'in', 'not_paid', 'full' (too late, and the plan filled meanwhile: refunded), 'ended' (too late, and the
  * plan takes nobody now: refunded) or 'gone' (nothing to do).
  */
-async function finalize(postId, requestId, { io = null } = {}) {
+async function finalize(postId, requestId, { io = null, waits = true } = {}) {
   const planService = require('./planService');
   const actions = require('./planActions');
   const { data: request } = await supabaseAdmin.from('PlanRequest').select(`${planService.REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, fee_pct, refund_until, paid_cents, refunded_cents, hold_expires_at, way_in`)
@@ -370,7 +370,7 @@ async function finalize(postId, requestId, { io = null } = {}) {
   if (request.status === 'accepted') return 'in';
   let status = await captureNow(request.payment_id);
   // Stripe can take a moment to place the hold once the sheet has closed.
-  for (let check = 0; check < 4 && status === 'authorize_pending'; check++) {
+  for (let check = 0; waits && check < 4 && status === 'authorize_pending'; check++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     status = await captureNow(request.payment_id);
   }
