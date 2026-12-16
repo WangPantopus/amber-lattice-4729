@@ -52,6 +52,10 @@ final class BuyPackageViewModel {
     private var serviceName: String?
     /// The server has seen the payment: the sessions can be used.
     private(set) var isConfirmed = true
+    /// "Check again" is asking it.
+    private(set) var isChecking = false
+    /// What was bought, while the server hasn't seen its payment yet.
+    private var unconfirmed: PackageCreditDTO?
     /// An existing live credit on this package — drives the "use a credit
     /// instead" upsell (buypackage frame 4).
     private(set) var existingCredit: PackageCreditDTO?
@@ -128,7 +132,8 @@ final class BuyPackageViewModel {
         }
         // Detect an existing credit on this package for the upsell.
         if let mine: MyPackagesResponse = try? await client.request(SchedulingEndpoints.getMyPackages()) {
-            let live = mine.credits.filter { $0.packageId == packageId && ($0.remainingSessions ?? 0) > 0 }
+            // Not one that ran out of time: it can't be used (`usable`, absent from an older server).
+            let live = mine.credits.filter { $0.packageId == packageId && ($0.remainingSessions ?? 0) > 0 && $0.usable != false }
             existingCredit = live.first
             creditsLeft = live.reduce(0) { $0 + ($1.remainingSessions ?? 0) }
         }
@@ -200,7 +205,8 @@ final class BuyPackageViewModel {
             )
             switch outcome {
             case .completed:
-                isConfirmed = await confirm(result.credit)
+                isConfirmed = await confirm(result.credit, tries: 3)
+                unconfirmed = isConfirmed ? nil : result.credit
                 payState = .paid
             case .canceled:
                 payState = .idle
@@ -220,11 +226,30 @@ final class BuyPackageViewModel {
         }
     }
 
-    /// Has the server look at the payment, which is what lets a session be used.
-    private func confirm(_ credit: PackageCreditDTO) async -> Bool {
+    /// Has the server look at the payment, which is what lets a session be used. It can need a moment after the sheet has
+    /// closed: asked again, up to `tries` times, only while it says the payment hasn't come through.
+    private func confirm(_ credit: PackageCreditDTO, tries: Int = 1) async -> Bool {
         let endpoint = SchedulingEndpoints.confirmPackage(creditId: credit.id)
-        guard let answer: ConfirmPackageResponse = try? await client.request(endpoint) else { return false }
-        return answer.paid
+        for attempt in 1...max(1, tries) {
+            do {
+                let answer: ConfirmPackageResponse = try await client.request(endpoint)
+                return answer.paid
+            } catch {
+                guard attempt < tries, (error as? SchedulingError)?.code == "PAYMENT_NOT_COMPLETE" else { return false }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        return false
+    }
+
+    /// "Check again": the card was accepted and the server hadn't seen the payment. Nothing is paid twice.
+    func checkAgain() async {
+        guard let credit = unconfirmed, !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
+        guard await confirm(credit, tries: 2) else { return }
+        unconfirmed = nil
+        isConfirmed = true
     }
 
     /// Upsell action — go back to manage existing credits instead of buying more.

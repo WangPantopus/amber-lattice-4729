@@ -21,6 +21,9 @@ final class CheckoutWindow {
     /// Closes the screen shown last, as its own Close does.
     private var leave: (@MainActor () -> Void)?
 
+    /// Asked for while the one before it was still sliding away, when the system would drop it: it opens right after.
+    private var waiting: UIViewController?
+
     private static let level = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
 
     private init() {}
@@ -30,12 +33,35 @@ final class CheckoutWindow {
         guard let host = host() else { return false }
         self.leave = leave
         screen.modalPresentationStyle = .overFullScreen
-        host.present(screen, animated: true)
+        if host.presentedViewController == nil {
+            host.present(screen, animated: true)
+        } else {
+            waiting = screen
+            Task { await presentWaiting() }
+        }
         return true
+    }
+
+    /// Opens the screen that waits once what is leaving has left: well under a second, and never longer than two.
+    private func presentWaiting() async {
+        for _ in 0..<40 {
+            guard waiting != nil else { return }
+            if host()?.presentedViewController == nil { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard let screen = waiting, let host = host() else { return }
+        waiting = nil
+        host.present(screen, animated: true)
     }
 
     /// Slides `screen` away, and with the last one the window.
     func close(_ screen: UIViewController) {
+        if waiting === screen {
+            // Closed before it was seen.
+            waiting = nil
+            putAway()
+            return
+        }
         guard let host = screen.presentingViewController else { return }
         let isLast = host === window?.rootViewController
         // What opens next, from a button that closed this one, opens in the app's window.
@@ -60,6 +86,7 @@ final class CheckoutWindow {
         window?.rootViewController = nil
         window = nil
         leave = nil
+        waiting = nil
     }
 
     /// The controller to present on: the top one in this window, which is made when there is none.
@@ -86,7 +113,7 @@ final class CheckoutWindow {
 
     private func putAway() {
         // Another link opened while the last one was sliding away.
-        guard window?.rootViewController?.presentedViewController == nil else {
+        guard waiting == nil, window?.rootViewController?.presentedViewController == nil else {
             window?.makeKey()
             return
         }

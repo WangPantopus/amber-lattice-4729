@@ -93,7 +93,7 @@ struct InviteeReviewConfirmView: View {
                     label: viewModel.ctaLabel,
                     icon: viewModel.ctaIcon,
                     accent: viewModel.accent,
-                    isDisabled: viewModel.needsDetails
+                    isDisabled: viewModel.needsDetails || viewModel.waitsForCredits
                 ) {
                     Task { await viewModel.confirm() }
                 }

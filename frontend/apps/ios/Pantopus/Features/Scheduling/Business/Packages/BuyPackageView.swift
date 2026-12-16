@@ -256,8 +256,12 @@ struct BuyPackageView: View {
         VStack(spacing: Spacing.s4) {
             Spacer()
             ZStack {
-                Circle().fill(Theme.Color.successBg).frame(width: 72, height: 72)
-                Icon(.checkCircle, size: 34, color: Theme.Color.success)
+                Circle().fill(model.isConfirmed ? Theme.Color.successBg : Theme.Color.infoBg).frame(width: 72, height: 72)
+                Icon(
+                    model.isConfirmed ? .checkCircle : .clock,
+                    size: 34,
+                    color: model.isConfirmed ? Theme.Color.success : Theme.Color.info
+                )
             }
             Text(model.isConfirmed ? "Credits added" : "Confirming your payment")
                 .pantopusTextStyle(.h3)
@@ -270,8 +274,16 @@ struct BuyPackageView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 280)
             Spacer()
-            PkgPrimaryButton(label: "View my packages", icon: .tag) { model.useCreditInstead() }
+            if model.isConfirmed {
+                PkgPrimaryButton(label: "View my packages", icon: .tag) { model.useCreditInstead() }
+                    .padding(.horizontal, Spacing.s4)
+            } else {
+                PkgPrimaryButton(label: "Check again", icon: .rotateCw, loading: model.isChecking) {
+                    Task { await model.checkAgain() }
+                }
                 .padding(.horizontal, Spacing.s4)
+                .accessibilityIdentifier("scheduling.buyPackage.checkAgain")
+            }
             PkgGhostButton(label: "Done") { dismiss() }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s6)

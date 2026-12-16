@@ -89,16 +89,20 @@ final class CounterPayViewModel {
     private var quoteTask: Task<Void, Never>?
     /// The payment under way: the same terms keep its request id, so asking twice makes one payment.
     private var attempt: CounterPayAttempt?
+    /// The counter as whoever opened this has just read it: used once, then it is read afresh.
+    private var page: CounterPageResponse?
 
     static let memoLimit = 60
 
     init(
         target: CounterPayTarget,
+        page: CounterPageResponse? = nil,
         api: APIClient = .shared,
         checkout: CheckoutCoordinator = CheckoutCoordinator(),
         attempts: CounterPayAttempts = CounterPayAttempts()
     ) {
         self.target = target
+        self.page = page
         self.api = api
         self.checkout = checkout
         self.attempts = attempts
@@ -167,6 +171,15 @@ extension CounterPayViewModel {
         attempts.clear(businessId: target.businessId)
     }
 
+    /// The counter: as it was just read by whoever opened this, the first time.
+    private func counter(_ username: String) async throws -> CounterPageResponse {
+        if let known = page {
+            page = nil
+            return known
+        }
+        return try await api.request(MailOffersEndpoints.counterPage(username: username))
+    }
+
     private func readCounter() async {
         let closed = target.coupon == nil
             ? "\(target.businessName) isn't taking payments on Pantopus right now."
@@ -176,7 +189,7 @@ extension CounterPayViewModel {
             return
         }
         do {
-            let page: CounterPageResponse = try await api.request(MailOffersEndpoints.counterPage(username: username))
+            let page = try await counter(username)
             guard page.open else {
                 phase = .unavailable(message: closed)
                 return

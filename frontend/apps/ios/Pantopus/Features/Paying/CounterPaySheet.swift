@@ -22,10 +22,11 @@ struct CounterPaySheet: View {
 
     init(
         target: CounterPayTarget,
+        page: CounterPageResponse? = nil,
         onClose: (@MainActor () -> Void)? = nil,
         onProblem: (@MainActor (PaidScreenDTO.Problem) -> Void)? = nil
     ) {
-        _viewModel = State(initialValue: CounterPayViewModel(target: target))
+        _viewModel = State(initialValue: CounterPayViewModel(target: target, page: page))
         self.onClose = onClose
         self.onProblem = onProblem
     }

@@ -170,6 +170,17 @@ extension PayLinkCheckoutViewModel {
         }
     }
 
+    /// The price as it will be charged, the picked tip included; the total itself is on the button.
+    var lines: [MoneyLineDTO] {
+        guard let quote else { return [] }
+        if tip == .custom, let customQuote { return customQuote.lines.filter { $0.key != "total" } }
+        var lines = quote.lines.filter { $0.key != "total" }
+        if case let .preset(key) = tip, let choice = quote.tipChoices.first(where: { $0.key == key }) {
+            lines.append(MoneyLineDTO(key: "tip", label: "Tip", cents: choice.tipCents, text: choice.tipText))
+        }
+        return lines
+    }
+
     func pick(_ selection: InvoiceTipSelection) {
         guard !isPaying else { return }
         message = nil

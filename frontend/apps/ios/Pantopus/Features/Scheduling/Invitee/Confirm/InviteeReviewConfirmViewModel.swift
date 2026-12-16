@@ -49,6 +49,8 @@ final class InviteeReviewConfirmViewModel {
     /// The package of theirs that can pay for it (`InviteeReviewConfirmViewModel+Credits.swift`), and whether it does.
     var credit: PackageCreditDTO?
     var usesCredit = false
+    /// Their packages are being read: the button waits, so what it does never changes under a tap.
+    var waitsForCredits = false
 
     // Transient (over .ready)
     var showSlotTakenSheet = false
@@ -215,7 +217,10 @@ final class InviteeReviewConfirmViewModel {
         guard !didLoad else { return }
         didLoad = true
         host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
-        defer { Task { await readCredits() } }
+        defer {
+            waitsForCredits = mayHaveCredits
+            Task { await readCredits() }
+        }
         if let context = InviteeBookingDraftStore.shared.context(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart) {
             eventType = context.eventType
             page = context.page
