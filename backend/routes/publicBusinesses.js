@@ -18,7 +18,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const payLinks = require('../services/businessMoney/payLinks');
-const { bookingSummary } = require('../services/scheduling/serviceBooking');
+const { bookingSlugs } = require('../services/scheduling/serviceBooking');
 const { clientIpKey } = require('../utils/clientIpKey');
 
 const router = express.Router();
@@ -86,14 +86,13 @@ async function read(args) {
   return data;
 }
 
-/** Whether a business takes payments at its counter now. Unread, its page isn't said to. */
-async function takesPayments(row) {
-  if (!row.verified) return false;
+/** Which of these businesses take payments at their counter now. Unread, none is said to. */
+async function takingPayments(rows) {
   try {
-    return await payLinks.counterOpen(row.id, { verified: true, published: true });
+    return await payLinks.countersOpen(rows.filter((row) => row.verified).map((row) => row.id));
   } catch (err) {
-    logger.warn('Public directory: counter not read', { businessId: row.id, error: err.message });
-    return false;
+    logger.warn('Public directory: counters not read', { error: err.message });
+    return new Set();
   }
 }
 
@@ -121,10 +120,9 @@ router.get('/directory', answered(async (req) => {
   return keptFor(JSON.stringify(['directory', args]), async () => {
     // With booking switched off nothing can be booked, whatever pages there are.
     const data = args.p_bookable && !isLaunchFeatureEnabled('public_scheduling') ? { total: 0, businesses: [], categories: [] } : await read(args);
-    const businesses = await Promise.all(data.businesses.map(async (row) => {
-      const [payHere, booking] = await Promise.all([takesPayments(row), bookingSummary(row.id)]);
-      const { id, latitude, longitude, ...shown } = row;
-      return { ...shown, point: latitude === null ? null : { latitude, longitude }, pay_here: payHere, booking_slug: booking?.slug || null, url: `/b/${row.username}` };
+    const [paying, slugs] = await Promise.all([takingPayments(data.businesses), bookingSlugs(data.businesses.map((row) => row.id))]);
+    const businesses = data.businesses.map(({ id, latitude, longitude, ...shown }) => ({
+      ...shown, point: latitude === null ? null : { latitude, longitude }, pay_here: paying.has(id), booking_slug: slugs.get(id) || null, url: `/b/${shown.username}`,
     }));
     return { businesses, page, page_size: pageSize, total: data.total, has_more: page * pageSize < data.total && page < PAGES_MAX, categories: data.categories };
   });

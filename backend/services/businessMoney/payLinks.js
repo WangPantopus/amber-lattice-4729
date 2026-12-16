@@ -476,6 +476,22 @@ async function counterOpen(businessId, business) {
   return Boolean(await shared.payoutAccountReady(businessId));
 }
 
+/** Of these published, verified businesses, which take counter payments now: counterOpen for a page of them, in a few reads. */
+async function countersOpen(businessIds) {
+  const open = new Set();
+  if (!businessIds.length) return open;
+  const { getFlag, isFeatureEnabled } = require('../featureFlagService');
+  const flag = await getFlag('business_pay_links');
+  if (!flag) return open;
+  const accounts = await shared.readByIds(businessIds, (ids) => supabaseAdmin.from('StripeAccount').select('user_id, stripe_account_id')
+    .in('user_id', ids).eq('charges_enabled', true).eq('payouts_enabled', true));
+  const ready = accounts.filter((account) => account.stripe_account_id).map((account) => account.user_id);
+  if (flag.enabled_globally) return new Set(ready);
+  const users = await shared.readByIds(ready, (ids) => supabaseAdmin.from('User').select('id, role').in('id', ids));
+  for (const user of users) if (await isFeatureEnabled('business_pay_links', user)) open.add(user.id);
+  return open;
+}
+
 async function counterTipsOn(businessId, business) {
   if (!business?.counter_qr_tips_on) return false;
   const { isFeatureEnabled } = require('../featureFlagService');
@@ -576,5 +592,5 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
   payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
-  counterPage, counterOpen, counterQuote, startCounter, businessByUsername, emailHeld,
+  counterPage, counterOpen, countersOpen, counterQuote, startCounter, businessByUsername, emailHeld,
 };
