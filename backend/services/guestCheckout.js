@@ -467,17 +467,23 @@ async function saveToAccount(token, userId) {
     business: business ? { id: business.id, name: business.name, username: business.username } : null };
 }
 
-/** A guest hears of a refund by email, the only way there is to reach them. Never throws. */
+/**
+ * A guest hears of a refund by email, the only way there is to reach them. Called once a refund (businessMoney/refunds
+ * tellPayer). Answers false when it couldn't be sent, for it to be tried again. Never throws.
+ */
 async function tellGuestRefunded(payment, { businessName, amount }) {
   try {
     const purchase = await purchaseOf(payment);
-    if (!purchase?.email) return;
+    if (!purchase?.email) return true;
     const { money } = require('./businessMoney/shared');
     const words = `${businessName} refunded ${money(amount)} of your payment of ${money(payment.amount_total)}. Your bank can take a few days to show it.`;
-    await require('./emailService').sendEmail({ to: purchase.email, subject: `${businessName} refunded ${money(amount)}`, text: words,
+    const sent = await require('./emailService').sendEmail({ to: purchase.email, subject: `${businessName} refunded ${money(amount)}`, text: words,
       html: `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;color:#374151;">${escapeText(words)}</p>` });
+    if (sent?.success === false) throw new Error(sent.error);
+    return true;
   } catch (err) {
     logger.warn('guestCheckout.refund_email_skipped', { paymentId: payment?.id, error: err.message });
+    return false;
   }
 }
 

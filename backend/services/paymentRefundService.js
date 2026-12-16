@@ -162,33 +162,50 @@ async function discover(payment, requests) {
   }
   throw fail('Provider refund history requires reconciliation.', 503);
 }
-// An invoice whose payment was refunded in full is no longer paid: the customer got their money back and the
-// business received none. It is marked void (the status a refunded invoice can honestly have). The refund itself is
-// already done at the provider, so a failure here is logged, not raised.
+// An invoice says what came back of its payment, however the refund was made (here, at Stripe, or settled days later).
+// `refunded_cents` follows the payment's refunded amount and only ever grows, so two calls at once can't set it back;
+// all of it back makes the invoice void (the status a refunded invoice can honestly have), with the whole total
+// refunded. An invoice nobody paid (voided, then a payment that landed late was returned) is left as it is. The refund
+// itself is already done at the provider, so a failure here is logged, not raised, and the next call finishes it: every
+// step can be done again.
 async function settleInvoiceAfterRefund(payment) {
   const invoiceId = payment?.metadata?.invoice_id;
-  if (payment?.payment_status !== 'refunded_full' || payment.metadata?.type !== 'invoice_payment' || !invoiceId) return;
-  const { data: voided, error } = await db.from('BusinessInvoice').update({ status: 'void' })
-    .eq('id', invoiceId).eq('payment_id', payment.id).eq('status', 'paid')
-    .select('id, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id, guest_name');
-  if (error) logger.warn('Refunded invoice could not be voided', { paymentId: payment.id, invoiceId, error: error.message });
-  // Only the call that voided it says so; a notice that fails never fails the refund.
-  if (voided?.[0]) {
-    // The refunded sale leaves the customer record's count (shared piece 3); never fails the refund.
+  if (payment?.metadata?.type !== 'invoice_payment' || !invoiceId) return;
+  const full = payment.payment_status === 'refunded_full';
+  if (!full && !(payment.refunded_amount > 0)) return;
+  const { data: invoice, error } = await db.from('BusinessInvoice')
+    .select('id, status, paid_at, refunded_cents, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id, guest_name')
+    .eq('id', invoiceId).eq('payment_id', payment.id).maybeSingle();
+  if (error) logger.warn('Refunded invoice could not be read', { paymentId: payment.id, invoiceId, error: error.message });
+  if (!invoice || (invoice.status !== 'paid' && !invoice.paid_at)) return;
+  const back = full ? invoice.total_cents : Math.min(payment.refunded_amount, invoice.total_cents);
+  if ((invoice.refunded_cents || 0) < back || (full && invoice.status === 'paid')) {
+    let save = db.from('BusinessInvoice').update({ refunded_cents: back, ...(full ? { status: 'void' } : {}) })
+      .eq('id', invoiceId).eq('payment_id', payment.id);
+    save = full ? save.in('status', ['paid', 'void']) : save.lt('refunded_cents', back);
+    const { data: saved, error: saveError } = await save.select('id');
+    if (saveError) {
+      logger.warn('Refunded invoice could not be saved', { paymentId: payment.id, invoiceId, error: saveError.message });
+      return;
+    }
+    // A quote's deposit or final bill (Wave C): its card says so.
     // eslint-disable-next-line global-require
-    void require('./businessCustomers').recountBusinessCustomer(voided[0].business_user_id, voided[0].recipient_user_id);
-    notifyInvoiceRefunded(voided[0], payment).catch((err) => {
-      logger.warn('Invoice refund notice skipped', { invoiceId, error: err.message });
-    });
-    // Its bill in the payer's Mail shows Void (Mail tab, SRV-7).
-    // eslint-disable-next-line global-require
-    void require('./invoiceBills').onInvoiceVoid(invoiceId);
-    // A quote's deposit or final bill (Wave C): a paid job with its visit still ahead is open again, and its card says so.
-    // eslint-disable-next-line global-require
-    if (voided[0].quote_id) await require('./quotes/quotes').onInvoiceRefunded(voided[0].quote_id);
-    // eslint-disable-next-line global-require
-    require('./quotes/quoteCards').wakeCard(voided[0].quote_id);
+    if (saved?.length) require('./quotes/quoteCards').wakeCard(invoice.quote_id);
   }
+  // The refunded sale leaves the customer record's count (shared piece 3); never fails the refund.
+  // eslint-disable-next-line global-require
+  await require('./businessCustomers').recountBusinessCustomer(invoice.business_user_id, invoice.recipient_user_id);
+  // The payer's filed bill (their receipt) says what came back (Mail tab, SRV-7).
+  // eslint-disable-next-line global-require
+  await require('./invoiceBills').onInvoiceRefunded(invoiceId);
+  if (!full) return;
+  // A paid job with its visit still ahead is open again.
+  // eslint-disable-next-line global-require
+  if (invoice.quote_id) await require('./quotes/quotes').onInvoiceRefunded(invoice.quote_id);
+  // One notice an invoice, by its key.
+  await notifyInvoiceRefunded(invoice, payment).catch((err) => {
+    logger.warn('Invoice refund notice skipped', { invoiceId, error: err.message });
+  });
 }
 // A mail coupon the payment was made with (an invoice, a pay-link, the counter, a booking) comes back with all of the
 // money, while it is still good (coupons/offerRedemptions giveBackFor). Run wherever a refund is recorded, the webhook
@@ -197,6 +214,20 @@ async function giveCouponBack(payment) {
   if (payment?.payment_status !== 'refunded_full' || !payment.metadata?.offer_redemption_id) return;
   // eslint-disable-next-line global-require
   await require('./coupons/offerRedemptions').giveBackFor(payment);
+}
+// What follows a refund once it is recorded, wherever it was made and whenever Stripe settled it: run after every save
+// of receipts (a refund made here, a webhook, the recovery job), so each step changes or says a thing once and can be
+// done again. The money has moved by now, so nothing here fails the refund; a step that failed is done by the next run.
+async function afterRecorded(payment) {
+  // eslint-disable-next-line global-require
+  const steps = [settleInvoiceAfterRefund, giveCouponBack, (p) => require('./businessMoney/refunds').onRefundRecorded(p)];
+  for (const step of steps) {
+    try {
+      await step(payment);
+    } catch (err) {
+      logger.warn('A step after a refund was skipped', { paymentId: payment?.id, error: err.message });
+    }
+  }
 }
 // The crew learns of a refund (the payer's own, or one Pantopus made) from its owner's notices, as it learned of the
 // payment: otherwise the invoice just turns void, after "will reach your wallet after a short review". The payer of a
@@ -260,8 +291,7 @@ async function reconcile(paymentId) {
   const result = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id,
     p_expected: snapshot(payment), p_receipts: receipts });
   payment = result.payment;
-  await settleInvoiceAfterRefund(payment);
-  await giveCouponBack(payment);
+  await afterRecorded(payment);
   return { payment, receipts };
 }
 function legacyRequestId(paymentId, amount, reason, actorId, actorMode) {
@@ -347,8 +377,7 @@ async function create({ paymentId, amount = null, reason, description = null, ac
         metadata: { payment_id: payment.id, refund_request_id: request.id } }, { idempotencyKey: `pantopus-refund:${request.id}` });
       const receipt = verifiedReceipt(payment, refund, [request]);
       const recorded = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id, p_expected: snapshot(payment), p_receipts: [receipt] });
-      await settleInvoiceAfterRefund(recorded.payment);
-      await giveCouponBack(recorded.payment);
+      await afterRecorded(recorded.payment);
     }
     return response(paymentId, request.id);
   } catch (error) {
