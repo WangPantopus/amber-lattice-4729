@@ -133,7 +133,7 @@ async function standInsForHost(booking) {
   return (await ownersOf(booking.owner_id)).filter((id) => !reminded.has(id));
 }
 
-function notifyAppUser(userId, { type, title, body, link, metadata }) {
+function notifyAppUser(userId, { type, title, body, link, metadata, idempotencyKey }) {
   if (!userId) return Promise.resolve(null);
   return notificationService.createNotification({
     userId,
@@ -144,6 +144,7 @@ function notifyAppUser(userId, { type, title, body, link, metadata }) {
     link: link || null,
     metadata: metadata || {},
     context: 'personal',
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
 
@@ -260,6 +261,7 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
       body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '',
     },
     declined: { title: `${name} couldn't confirm ${yours}`, body: `${back ? `${back} ` : ''}You asked for ${when}.`, more: 'You can pick another time.' },
+    no_show: { title: `${name} marked ${yours} as missed`, body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '' },
     reschedule_proposed: {
       title: `${name} suggested a new time for ${yours}`, body: `${proposed || when}. Open your booking to accept it.`,
       more: proposed ? `It would be ${proposed}.` : '',
@@ -273,7 +275,8 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
  * @param {Object} args.booking    the (post-transition) booking row
  * @param {Object} args.eventType
  * @param {Object} [args.page]
- * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'} args.kind
+ * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'|'no_show'} args.kind  no_show: its customer only, told
+ *   what comes back of what they paid (`back`); the business marked it
  * @param {string} [args.manageToken]  raw token for the invitee manage link
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
@@ -347,7 +350,15 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         invType: 'booking_rescheduled',
         attachIcs: false,
       },
+      no_show: {
+        invSubject: `Marked as missed: ${eventName}`,
+        invHeading: 'Marked as missed',
+        invIntro: `Your booking for <strong>${escapeHtml(eventName)}</strong> was marked as missed.`,
+        invType: 'booking_no_show',
+        attachIcs: false,
+      },
     }[kind];
+    const customerOnly = kind === 'no_show';
 
     if (!copy) return;
 
@@ -364,7 +375,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     // A business host or owner resolves to the business's owners (appRecipients).
     const hostIds = await appRecipients(booking.host_user_id);
     const ownerIds = (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
-    for (const userId of [...hostIds, ...ownerIds]) {
+    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds]) {
       if (!(await notifyPrefs.hostWants(userId, kind))) continue;
       await notifyAppUser(userId, {
         type: copy.invType === 'booking_request' ? 'booking_request' : copy.invType,
@@ -415,6 +426,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       });
     }
 
+    if (customerOnly) return;
     // --- Required attendees (collective/group members still on the team) — notify those not already notified ---
     const alreadyNotified = new Set([...hostIds, ...ownerIds, booking.host_user_id, booking.owner_user_id, booking.invitee_user_id].filter(Boolean).map(String));
     const { data: attendees } = await supabaseAdmin
@@ -458,6 +470,33 @@ function formatLead(min) {
 }
 
 // Said to an owner reminded in a host's place.
+/**
+ * The person a booking was given to hears it is theirs now, in the app and by push as a booking moved to them is, once
+ * each time it is given to them; not someone who gave it to themself. A booking given to a business itself goes to its
+ * owners (appRecipients). Never throws.
+ * @param {Object} args.booking  as it is now
+ * @param {string} args.was  its updated_at before it was given: two taps at once tell them once
+ */
+async function notifyBookingReassigned({ booking, eventType, page, actorUserId, was }) {
+  try {
+    const when = formatWhen(booking.start_at, booking.end_at, booking.invitee_timezone || (page && page.timezone) || 'UTC');
+    const eventName = serviceNameOf(booking, eventType) || 'Appointment';
+    for (const userId of await appRecipients(booking.host_user_id)) {
+      if (userId === String(actorUserId) || !(await notifyPrefs.hostWants(userId, 'reassigned'))) continue;
+      await notifyAppUser(userId, {
+        type: 'booking_rescheduled',
+        title: `Booking assigned to you: ${eventName}`,
+        body: `${booking.invitee_name || 'A guest'} — ${when}.`,
+        link: hostBookingLink(booking),
+        metadata: { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reassigned' },
+        idempotencyKey: `booking-reassigned:${booking.id}:${userId}:${was}`,
+      });
+    }
+  } catch (err) {
+    logger.error('[bookingNotifyService] notifyBookingReassigned failed', { error: err.message, bookingId: booking && booking.id });
+  }
+}
+
 const HOST_LEFT = 'Its host is no longer on your team.';
 
 async function notifyReminderUser(userId, booking, kind, notice) {
@@ -567,4 +606,4 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
   }
 }
 
-module.exports = { notifyBookingEvent, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { notifyBookingEvent, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
