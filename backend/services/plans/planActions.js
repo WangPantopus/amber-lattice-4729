@@ -97,6 +97,20 @@ async function seatsNow(plan, requests) {
   return planService.seatsTaken(plan, requests, await planGuests.guestSeats(plan.post_id));
 }
 
+/**
+ * The seats someone new may take, from the plan's active requests: { free, left }. `free` is what nobody holds. `left` is
+ * what remains of it once the people already waiting who fit have theirs, in their order: a spot someone gave up is
+ * offered to the line a moment later (offerOpenSpots), so it isn't a newcomer's to take.
+ */
+async function seatsForNewcomer(plan, requests) {
+  const free = plan.spots - (await seatsNow(plan, requests));
+  const left = planService.waitlistOrder(requests).reduce((room, r) => {
+    const seatsWanted = rules.seatsFor(plan, r.party_size, r.kids_count);
+    return seatsWanted <= room ? room - seatsWanted : room;
+  }, free);
+  return { free, left };
+}
+
 async function activeRequests(postId) {
   const { data, error } = await supabaseAdmin
     .from('PlanRequest')
@@ -1516,12 +1530,7 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
 
   // Read before their own lapsed hold was ended above: it is no seat taken from them.
   const requests = (ctx.requestsByPlan.get(postId) || []).filter((r) => r.id !== mine?.id);
-  const free = plan.spots - (await seatsNow(plan, requests));
-  // A spot someone gave up is offered to the line a moment later (offerOpenSpots): it isn't a newcomer's to take.
-  const spotsLeft = planService.waitlistOrder(requests).reduce((left, r) => {
-    const seatsWanted = rules.seatsFor(plan, r.party_size, r.kids_count);
-    return seatsWanted <= left ? left - seatsWanted : left;
-  }, free);
+  const { free, left: spotsLeft } = await seatsForNewcomer(plan, requests);
   const state = rules.planState(plan, plan.post.event_date, plan.post.event_end_date);
   const eligibility = planService.askEligibility(plan, viewer, ctx, { myRequest: mine, spotsLeft, state });
   if (!eligibility.can_ask && eligibility.cannot_ask_reason !== 'full_use_waitlist') {
@@ -1937,6 +1946,7 @@ module.exports = {
   // For planPaid (paid spots): the same steps a join takes.
   _activeRequests: activeRequests,
   _seatsNow: seatsNow,
+  _seatsForNewcomer: seatsForNewcomer,
   _admit: admit,
   _hostFirstOf: hostFirstOf,
   _offerOpenSpots: offerOpenSpots,
