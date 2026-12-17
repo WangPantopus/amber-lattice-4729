@@ -50,6 +50,8 @@ function kindToHostKey(kind) {
     cancelled: 'cancellation',
     declined: 'cancellation',
     rescheduled: 'reschedule',
+    // A business's booking given to them by someone on its team: new to them, as a booking someone just made is.
+    reassigned: 'new_booking',
     reminder_24h: 'reminder',
     reminder_1h: 'reminder',
   }[kind] || 'new_booking';

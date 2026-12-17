@@ -268,23 +268,65 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
 }
 
 /**
+ * A business's booking given to someone else on its team (reassignBooking). Its customer's time is as it was, so only
+ * the team hears: the person it is with now, that it is theirs, and the one it was with, while still on the team, that it
+ * isn't any more (as their Cancellation setting allows: it comes off their schedule). Nobody is told what they did
+ * themselves, and the business itself, which hosted some older bookings, isn't a person who had it.
+ */
+async function notifyReassigned({ booking, onTeam, eventName, when, previousHostId, actorUserId }) {
+  const guest = booking.invitee_name || 'A guest';
+  const link = hostBookingLink(booking);
+  const metadata = { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reassigned' };
+  const now = booking.host_user_id ? String(booking.host_user_id) : null; // null: they left, or the team can't be read
+  if (now && now !== String(actorUserId) && (await notifyPrefs.hostWants(now, 'reassigned'))) {
+    await notifyAppUser(now, {
+      type: 'booking_reassigned',
+      title: `${booking.status === 'pending' ? 'Booking request' : 'Booking'} reassigned to you: ${eventName}`,
+      body: `${guest} — ${when}.`,
+      link,
+      metadata,
+    });
+  }
+  const before = previousHostId ? String(previousHostId) : null;
+  if (!before || [now, String(actorUserId), String(booking.owner_id)].includes(before) || !onTeam(before)) return;
+  if (!(await notifyPrefs.hostWantsKey(before, 'cancellation'))) return;
+  await notifyAppUser(before, {
+    type: 'booking_reassigned',
+    title: `Booking reassigned: ${eventName}`,
+    body: `${guest} — ${when}. Someone else on your team has it now.`,
+    link,
+    metadata: { ...metadata, role: 'previous_host' },
+  });
+}
+
+/**
  * Fire notifications for a booking lifecycle transition.
  * @param {Object} args
  * @param {Object} args.booking    the (post-transition) booking row
  * @param {Object} args.eventType
  * @param {Object} [args.page]
- * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'} args.kind
+ * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'|'reschedule_proposed'|'reassigned'} args.kind
+ *   reassigned: a business's booking only, told to its team alone (notifyReassigned)
  * @param {string} [args.manageToken]  raw token for the invitee manage link
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
+ * @param {string|null} [args.previousHostId]  reassigned: who it was with
+ * @param {string|null} [args.actorUserId]  reassigned: who gave it
  */
-async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null }) {
+async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, previousHostId = null, actorUserId = null }) {
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
     const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
     const manageUrl = manageToken ? `${APP_URL}/booking/${manageToken}` : null;
+
+    if (kind === 'reassigned') {
+      if (booking.owner_type === 'business') {
+        await notifyReassigned({ booking, onTeam, eventName, when: whenInvitee, previousHostId, actorUserId });
+      }
+      return;
+    }
 
     // Copy keyed by transition.
     const copy = {
