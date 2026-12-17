@@ -14,7 +14,6 @@
 
 import SwiftUI
 
-// swiftlint:disable:next type_body_length
 struct SchedulingInvoiceDetailView: View {
     @State private var model: SchedulingInvoiceDetailViewModel
     @Environment(\.dismiss) private var dismiss
