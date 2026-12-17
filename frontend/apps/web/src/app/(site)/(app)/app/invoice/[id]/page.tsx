@@ -46,6 +46,9 @@ function InvoiceContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
+  // A person's request is paid by an adult: the server asks once (403 ADULT_CONFIRM_NEEDED), and its words are shown
+  // over Pay with "I'm 18 or older", which confirms and pays (as the chat's Pay dialog does).
+  const [adultAsk, setAdultAsk] = useState<string | null>(null);
   // Set once POST /pay has created the Stripe payment: the card is entered and confirmed with
   // Stripe below, and only then does /confirm mark the invoice paid (as the apps' PaymentSheet does).
   const [clientSecret, setClientSecret] = useState<string | null>(null);
@@ -98,15 +101,18 @@ function InvoiceContent() {
     : quote.tip_choices?.find((c) => c.key === tip?.key) ? { cents: quote.tip_choices!.find((c) => c.key === tip?.key)!.total_cents,
       text: quote.tip_choices!.find((c) => c.key === tip?.key)!.total_text } : null;
 
-  const handlePay = async () => {
+  const handlePay = async (afterAdultConfirm = false) => {
     if (!invoice || !quote || !chosen) return;
     setPaying(true);
+    setAdultAsk(null);
     try {
+      if (afterAdultConfirm) await api.money.confirmAdult();
       const result = await api.businessMoney.payInvoice(invoice.id, tip && tip.tipCents > 0 ? tip.tipCents : 0, chosen.cents, coupon?.redemptionId);
       if (!result.client_secret) throw new Error('Payment could not be started. Please try again.');
       setClientSecret(result.client_secret);
     } catch (e: unknown) {
       const problem = apiError(e);
+      if (problem.code === 'ADULT_CONFIRM_NEEDED') { setAdultAsk(problem.message); return; }
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as api.businessMoney.Quote);
       toast.error(problem.message || 'Payment failed. Please try again.');
       // A refused Pay (say, the invoice turned out to be paid already, or its coupon was used elsewhere) re-reads the
@@ -286,8 +292,16 @@ function InvoiceContent() {
       {canPay && !clientSecret && noFeeText && (
         <p className="mb-2 text-center text-sm text-app-text-secondary" data-testid="invoice-no-fee">{noFeeText}</p>
       )}
+      {canPay && !clientSecret && adultAsk && (
+        <div role="alert" className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="invoice-adult-confirm">
+          <p>{adultAsk}</p>
+          <button type="button" onClick={() => void handlePay(true)} disabled={paying} className="mt-2 font-semibold underline">
+            I&apos;m 18 or older
+          </button>
+        </div>
+      )}
       {canPay && !clientSecret && (
-        <button onClick={handlePay} disabled={paying || !chosen}
+        <button onClick={() => void handlePay()} disabled={paying || !chosen}
           className="w-full py-4 bg-emerald-600 text-white rounded-xl font-bold text-lg hover:bg-emerald-700 disabled:opacity-50 transition mb-4">
           {paying ? 'Processing...' : chosen ? `Pay ${chosen.text}` : 'Choose a tip to continue'}
         </button>
