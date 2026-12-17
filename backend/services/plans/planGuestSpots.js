@@ -12,7 +12,6 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const logger = require('../../utils/logger');
 const guestCheckout = require('../guestCheckout');
 const rules = require('./planRules');
 
@@ -58,18 +57,6 @@ async function quote(postId, body = {}) {
 
 const COLUMNS = () => `${planService().REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, hold_expires_at, guest_email, guest_token_hash`;
 
-/** Lets an unfinished payment go at Stripe, or says it is still being taken: never a second payment beside one. */
-async function letGo(row) {
-  if (!row.payment_id) return;
-  // One that went through too late has been sent back already: there is nothing to let go.
-  const { data: payment } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', row.payment_id).maybeSingle();
-  if (payment?.payment_status === 'refunded_full') return;
-  await require('../../stripe/stripeService').cancelAuthorization(row.payment_id).catch((err) => {
-    logger.warn('plans.guest_spots.payment_not_released', { requestId: row.id, error: err.message });
-    fail(409, 'payment_in_progress', 'Your payment is still being processed. Try again in a moment.');
-  });
-}
-
 /** A held spot with the email and name the guest has just sent: they may have gone back from paying to correct them. */
 async function withGuest(row, guest) {
   if (row.guest_email === guest.email && (row.guest_name || null) === guest.name) return row;
@@ -91,24 +78,32 @@ async function pay(postId, body = {}, { io = null } = {}) {
   const seats = rules.seatsFor(plan, ask.party_size, ask.kids_count);
   const answer = async (row) => ({ payment: await planPaid().paymentFor(plan, row, payer), hold_expires_at: row.hold_expires_at, guest_receipt_token: receipt.token });
 
-  const { data: mine, error } = await supabaseAdmin.from('PlanRequest').select(COLUMNS()).eq('guest_token_hash', receipt.hash).eq('post_id', postId).maybeSingle();
-  if (error) throw new Error(`Failed to read the spot: ${error.message}`);
-  if (mine?.status === 'accepted') fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
+  const readMine = async () => {
+    const { data, error } = await supabaseAdmin.from('PlanRequest').select(COLUMNS()).eq('guest_token_hash', receipt.hash).eq('post_id', postId).maybeSingle();
+    if (error) throw new Error(`Failed to read the spot: ${error.message}`);
+    return data;
+  };
+  const alreadyIn = () => fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
+  let mine = await readMine();
+  if (mine?.status === 'accepted') alreadyIn();
+  if (mine && ['left', 'removed'].includes(mine.status)) fail(409, 'start_again', 'Start again to join this plan.');
+  // Their first payment may have gone through, which is asked before anything else is done with it. Once: no card was just
+  // handed over here, and one still being taken can't be let go below.
+  if (mine?.payment_id) {
+    const outcome = await planPaid().finalize(postId, mine.id, { io, waits: false });
+    if (outcome === 'in') alreadyIn();
+    if (outcome === 'ended') assertOpen(await loadFor(postId));
+    mine = await readMine();
+  }
   if (mine?.status === 'paying' && Date.parse(mine.hold_expires_at) > Date.now()
     && mine.party_size === ask.party_size && (mine.kids_count ?? null) === (ask.kids_count ?? null)) return answer(await withGuest(mine, guest));
-  if (mine && ['left', 'removed'].includes(mine.status)) fail(409, 'start_again', 'Start again to join this plan.');
-  // Another number of people, or a hold that ran out: the first payment may have gone through, which is asked first. Once:
-  // no card was just handed over here, and one still being taken can't be let go below.
-  if (mine?.payment_id && (await planPaid().finalize(postId, mine.id, { io, waits: false })) === 'in') {
-    fail(409, 'already_in', "You've already paid for this. Your receipt is in your email.");
-  }
   assertOpen(plan);
   await guestCheckout.checkLimits({ email: guest.email, businessId: plan.business_user_id });
   // Whether there is room comes first, their own held spot counted as theirs to use: a spot they can pay for is never
   // given up for more than the plan has.
   const others = (await actions()._activeRequests(postId)).filter((r) => r.id !== mine?.id);
   if (seats > plan.spots - (await actions()._seatsNow(plan, others))) fail(409, 'full', 'This plan is full.');
-  if (mine) await letGo(mine);
+  if (mine) await planPaid().letGoFirst(mine);
 
   const stamp = nowIso();
   const row = {
@@ -128,17 +123,10 @@ async function pay(postId, body = {}, { io = null } = {}) {
     if (now?.status !== 'paying') fail(409, 'payment_in_progress', 'Your payment is still being processed. Try again in a moment.');
     return answer(now);
   }
-  // Two people can take the last spot at once: whoever held it later gives it back, before any card is asked for.
-  const holding = (await actions()._activeRequests(postId)).sort((a, b) => String(a.queued_at).localeCompare(String(b.queued_at)) || String(a.id).localeCompare(String(b.id)));
-  const place = holding.findIndex((r) => r.id === saved.id);
-  const tooMany = place !== -1 && (await actions()._seatsNow(plan, holding.slice(0, place + 1))) > plan.spots;
-  if (place === -1 || tooMany) {
-    await supabaseAdmin.from('PlanRequest').update({ status: 'expired', hold_expires_at: null, updated_at: nowIso() }).eq('id', saved.id).eq('status', 'paying');
-    if (tooMany) fail(409, 'full', 'This plan is full.');
-    // Not among those holding a spot, so it holds none: never taken for room.
-    fail(409, 'payment_in_progress', "We couldn't hold your spot. Try again in a moment.");
-  }
-  return answer(saved);
+  // Two people can take the last spot at once: one of them keeps it, before any card is asked for.
+  const held = await planPaid().payForHeldSpot(plan, saved, payer);
+  if (held.full) fail(409, 'full', 'This plan is full.');
+  return { ...held, guest_receipt_token: receipt.token };
 }
 
 /** The guest's spot by their token, on this plan. */
