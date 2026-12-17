@@ -152,7 +152,7 @@ export default function InvoiceDetail({
     maySend && (!way || way === "invoice") && (status === "sent" || status === "overdue");
   // Design: paid → Share + Download PDF; void → Share; refunded → Share + Download PDF.
   // There is no PDF route yet, so Download PDF is omitted, like mark-paid and refund.
-  const canShare = status === "paid" || status === "void" || status === "refunded";
+  const canShare = status === "paid" || status === "void" || status === "refunded" || status === "partly_refunded";
 
   const handleShare = async () => {
     if (!invoice) return;

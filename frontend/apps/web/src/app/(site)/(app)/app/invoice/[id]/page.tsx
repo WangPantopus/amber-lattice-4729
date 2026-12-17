@@ -10,7 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import StripeProvider from '@/components/payments/StripeProvider';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import QuoteLines from '@/components/money/QuoteLines';
-import { apiError } from '@/components/money/money';
+import { apiError, refundState } from '@/components/money/money';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
@@ -32,6 +32,7 @@ const STATUS_BADGE: Record<string, { bg: string; color: string; label: string }>
   void:    { bg: 'bg-red-100',    color: 'text-red-700',    label: 'Voided' },
   overdue: { bg: 'bg-amber-100',  color: 'text-amber-700',  label: 'Overdue' },
   refunded: { bg: 'bg-app-surface-sunken', color: 'text-app-text-secondary', label: 'Refunded' },
+  partly_refunded: { bg: 'bg-blue-100', color: 'text-blue-700', label: 'Partly refunded' },
 };
 
 function InvoiceContent() {
@@ -158,13 +159,14 @@ function InvoiceContent() {
   // A business's paper: the receipt once it is paid, the invoice before. A person's request has none.
   const fromBusiness = card?.kind === 'invoice' && card.viewer_role === 'payer' && card.from?.is_business ? card.from : null;
   // Refunded in full, an invoice is void and keeps when it was paid: it still has its receipt.
-  const refunded = invoice?.status === 'void' && Boolean(invoice.paid_at);
+  const refund = invoice ? refundState(invoice) : null;
+  const refunded = refund === 'refunded';
   const paidUp = invoice?.status === 'paid' || refunded;
   // Opens the chat with the business, its first message already started (the paid screen at the counter does the same).
   // The card and the bill are read separately, and either can be first.
   const problemHref = fromBusiness && invoice ? `/app/chat/conversation/${encodeURIComponent(fromBusiness.id)}?start=${encodeURIComponent(
     `About ${paidUp ? 'my payment of' : 'your invoice for'} ${formatCents(invoice.total_cents)}${invoice.line_items?.[0]?.description ? ` (${invoice.line_items[0].description})` : ''}: `)}` : null;
-  const sc = invoice ? (STATUS_BADGE[refunded ? 'refunded' : invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
+  const sc = invoice ? (STATUS_BADGE[refund || invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
 
   if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
 
@@ -322,11 +324,12 @@ function InvoiceContent() {
       )}
 
       {/* Paid banner */}
-      {invoice.status === 'paid' && (
+      {invoice.status === 'paid' && !refunded && (
         <div className="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl p-4 mb-4">
           <CheckCircle className="w-6 h-6 text-green-600 flex-shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-green-800">{card && card.state !== 'paid' ? card.label : 'Paid'}</p>
+            <p className="text-sm font-semibold text-green-800">{refund ? 'Partly refunded' : 'Paid'}</p>
+            {refund && <p className="text-xs text-green-600" data-testid="invoice-partly-refunded">{formatCents(invoice.refunded_cents)} of {formatCents(invoice.total_cents)} was refunded</p>}
             {invoice.paid_at && <p className="text-xs text-green-600">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>}
           </div>
         </div>
@@ -351,7 +354,7 @@ function InvoiceContent() {
           <RotateCcw className="w-6 h-6 text-app-text-secondary flex-shrink-0" />
           <div>
             <p className="text-sm font-semibold text-app-text">{formatCents(invoice.total_cents)} was refunded in full</p>
-            <p className="text-xs text-app-text-secondary">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>
+            {invoice.paid_at && <p className="text-xs text-app-text-secondary">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>}
           </div>
         </div>
       )}
@@ -361,7 +364,7 @@ function InvoiceContent() {
         <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-xl p-4 mb-4">
           <XCircle className="w-6 h-6 text-red-600 flex-shrink-0" />
           <p className="text-sm font-semibold text-red-800">
-            {card?.state === 'declined' ? 'You declined this request.' : card?.state === 'cancelled' ? 'This request was cancelled.' : 'This invoice has been voided'}
+            {!isRequest ? 'This invoice has been voided' : card?.state === 'declined' ? 'You declined this request.' : 'This request was cancelled.'}
           </p>
         </div>
       )}

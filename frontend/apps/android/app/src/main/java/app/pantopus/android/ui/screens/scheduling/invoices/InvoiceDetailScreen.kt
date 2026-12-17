@@ -82,7 +82,7 @@ fun InvoiceDetailScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Trailing pill: the invoice lifecycle status (draft/sent/viewed/paid/
-            // void/overdue) once loaded; hidden for legacy rows without one.
+            // void/overdue, or refunded) once loaded; hidden for legacy rows without one.
             val loadedStatus = (state as? InvoiceDetailUiState.Loaded)?.invoiceStatus
             PkgTopBar(
                 title = "Invoice",
@@ -256,13 +256,15 @@ private fun LoadedBody(
                 onClick = onShare,
                 modifier = Modifier.weight(1f),
             )
-            PkgPrimaryButton(
-                label = "Send",
-                icon = PantopusIcon.Send,
-                loading = sending,
-                onClick = onSend,
-                modifier = Modifier.weight(1f),
-            )
+            if (state.canSend) {
+                PkgPrimaryButton(
+                    label = "Send",
+                    icon = PantopusIcon.Send,
+                    loading = sending,
+                    onClick = onSend,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -317,7 +319,7 @@ private fun IdentityCard(
 /**
  * Invoice lifecycle timeline (invoicedetail-frames.jsx lines 109–126). Each event has
  * a dot + connecting rail + label/time row. Shows at minimum the "Created" event,
- * plus Sent / Paid / Voided / Due events derived from `status`, `paid_at`, `due_date`.
+ * plus Sent / Paid / Refunded / Voided / Due events derived from `status`, `paid_at`, `refunded_cents`, `due_date`.
  */
 @Composable
 private fun InvoiceTimeline(

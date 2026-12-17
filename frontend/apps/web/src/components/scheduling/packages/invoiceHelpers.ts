@@ -4,12 +4,14 @@
 //   line_items?, created_at } (it's a gig-system reuse, so extra fields may
 // ride along under the index signature). These accessors read what's there and
 // degrade gracefully — never inventing a status or payer the API didn't send.
+// A refund is read as everywhere else (money.ts `refundState`).
 
 import type {
   Invoice,
   SchedulingInvoiceLineItem as InvoiceLineItem,
 } from "@pantopus/types";
 import { formatCents } from "@/components/scheduling/packages/money";
+import { refundState } from "@/components/money/money";
 
 export type InvoiceStatus =
   | "draft"
@@ -18,7 +20,8 @@ export type InvoiceStatus =
   | "partial"
   | "overdue"
   | "void"
-  | "refunded";
+  | "refunded"
+  | "partly_refunded";
 
 export const INVOICE_STATUS_META: Record<
   InvoiceStatus,
@@ -33,6 +36,10 @@ export const INVOICE_STATUS_META: Record<
   refunded: {
     label: "Refunded",
     cls: "bg-app-business-bg text-app-business",
+  },
+  partly_refunded: {
+    label: "Partly refunded",
+    cls: "bg-app-info-bg text-app-info",
   },
 };
 
@@ -52,6 +59,8 @@ function obj(v: unknown): Record<string, unknown> | null {
  * or package sale, so they've at minimum been issued).
  */
 export function invoiceStatus(inv: Invoice): InvoiceStatus {
+  const refund = refundState(inv);
+  if (refund) return refund;
   const raw = str(inv.status)?.toLowerCase();
   if (raw && (KNOWN_STATUSES as string[]).includes(raw)) {
     return raw as InvoiceStatus;
@@ -120,13 +129,20 @@ export function formatInvoiceAmount(inv: Invoice): string {
   return formatCents(inv.total_cents, inv.currency);
 }
 
+/** What went back: all of it when refunded in full, also where only the status says so. */
+function refundedCents(inv: Invoice): number {
+  const back = Number(inv.refunded_cents) || 0;
+  return refundState(inv) === "refunded" ? Math.max(back, Number(inv.total_cents) || 0) : back;
+}
+
 const OUTSTANDING: InvoiceStatus[] = ["draft", "sent", "partial", "overdue"];
 
 /**
- * Outstanding (issued, not settled) vs collected-this-month. Only meaningful
- * when statuses are present; with no status signal everything reads as "sent",
- * so outstanding carries the full balance and collected is 0 — an honest view
- * of what the API actually exposes.
+ * Outstanding (issued, not settled) vs collected-this-month: what was paid this
+ * month less what was refunded of it, as the business's statement counts it.
+ * Only meaningful when statuses are present; with no status signal everything
+ * reads as "sent", so outstanding carries the full balance and collected is 0 —
+ * an honest view of what the API actually exposes.
  */
 export function summarizeInvoices(
   invoices: Invoice[],
@@ -141,10 +157,11 @@ export function summarizeInvoices(
     const total = Number(inv.total_cents) || 0;
     if (OUTSTANDING.includes(status)) {
       outstandingCents += total;
-    } else if (status === "paid") {
-      const d = inv.created_at ? new Date(inv.created_at) : null;
+    } else if (status === "paid" || status === "partly_refunded") {
+      const when = str(inv.paid_at) ?? inv.created_at;
+      const d = when ? new Date(when) : null;
       if (d && d.getMonth() === month && d.getFullYear() === year) {
-        collectedCents += total;
+        collectedCents += total - (Number(inv.refunded_cents) || 0);
       }
     }
   }
@@ -168,7 +185,11 @@ export function filterInvoices(
   filter: "all" | InvoiceStatus,
 ): Invoice[] {
   if (filter === "all") return invoices;
-  return invoices.filter((inv) => invoiceStatus(inv) === filter);
+  return invoices.filter((inv) => {
+    const status = invoiceStatus(inv);
+    // Partly refunded, it is still a paid invoice.
+    return status === filter || (filter === "paid" && status === "partly_refunded");
+  });
 }
 
 /** Free-text match across recipient, number, and service line. */
@@ -231,9 +252,15 @@ export function timelineEvents(inv: Invoice): TimelineEvent[] {
     out.push({ key: "deposit", label: "Deposit paid", time: deposit });
   const paid = shortDate(inv.paid_at);
   if (paid) out.push({ key: "paid", label: "Paid in full", time: paid });
-  const refunded = shortDate(inv.refunded_at);
+  // No day is kept for a refund, so its row says how much went back.
+  const refund = refundState(inv);
+  const refunded = refund ? `−${formatCents(refundedCents(inv), inv.currency)}` : shortDate(inv.refunded_at);
   if (refunded)
-    out.push({ key: "refunded", label: "Refunded", time: refunded });
+    out.push({
+      key: "refunded",
+      label: refund === "partly_refunded" ? "Partly refunded" : "Refunded",
+      time: refunded,
+    });
   const voided = shortDate(inv.voided_at);
   if (voided) out.push({ key: "voided", label: "Voided", time: voided });
   return out;

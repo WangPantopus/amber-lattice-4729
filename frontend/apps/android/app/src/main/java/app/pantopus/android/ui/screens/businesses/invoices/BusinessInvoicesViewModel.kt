@@ -40,7 +40,10 @@ enum class BusinessInvoiceFilter(
     Viewed("Viewed", "viewed"),
     Paid("Paid", "paid"),
     Overdue("Overdue", "overdue"),
-    Void("Void", "void"),
+    Refunded("Refunded", "refunded"),
+
+    /** `voided` leaves out the ones refunded in full, which `void` also answers. */
+    Void("Void", "voided"),
 }
 
 /** One projected invoice row. */
@@ -50,8 +53,9 @@ data class BusinessInvoiceRow(
     val createdLabel: String,
     val dueLabel: String?,
     val totalLabel: String,
-    val feeLabel: String,
-    /** Raw backend status, lower-cased (`sent`, `paid`, `void`, …). */
+    /** Null once anything was refunded: the fee changed, and the payment says what it is now. */
+    val feeLabel: String?,
+    /** The backend's status, lower-cased (`sent`, `paid`, `void`, …), or `refunded` / `partly_refunded`. */
     val status: String,
     val memo: String?,
     val lineItems: List<LineItem>,
@@ -66,6 +70,8 @@ data class BusinessInvoiceRow(
     /** The server's sales tax and tip, shown when there are any. */
     val taxLabel: String? = null,
     val tipLabel: String? = null,
+    /** What was refunded, shown when anything was. */
+    val refundedLabel: String? = null,
 ) {
     data class LineItem(
         val id: Int,
@@ -73,7 +79,7 @@ data class BusinessInvoiceRow(
         val amountLabel: String,
     )
 
-    val statusLabel: String get() = status.uppercase(Locale.US)
+    val statusLabel: String get() = status.replace('_', ' ').uppercase(Locale.US)
 }
 
 /** Render state for the Invoices screen. */
@@ -270,16 +276,17 @@ class BusinessInvoicesViewModel
                     createdLabel = shortDate(dto.createdAt) ?: "—",
                     dueLabel = shortDate(dto.dueDate, preservingDay = true)?.let { "Due $it" },
                     totalLabel = money(dto.totalCents),
-                    feeLabel = money(dto.feeCents),
-                    status = status,
+                    feeLabel = if (dto.refund == null) money(dto.feeCents) else null,
+                    status = dto.shownStatus,
                     memo = dto.memo?.trim()?.takeIf { it.isNotEmpty() },
                     lineItems = items,
                     canVoid = status in VOIDABLE_STATUSES,
                     kind = dto.kind ?: "invoice",
                     payLinkUrl = dto.payLinkUrl,
-                    paymentId = dto.paymentId?.takeIf { status == "paid" },
+                    paymentId = dto.paymentId?.takeIf { status == "paid" || dto.refund != null },
                     taxLabel = dto.taxCents.takeIf { it > 0 }?.let(::money),
                     tipLabel = dto.tipCents.takeIf { it > 0 }?.let(::money),
+                    refundedLabel = dto.refundedBackCents.takeIf { it > 0 }?.let { "−${money(it)}" },
                 )
             }
 

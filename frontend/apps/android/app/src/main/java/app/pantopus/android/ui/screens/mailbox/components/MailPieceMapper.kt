@@ -246,7 +246,7 @@ object MailPieceMapper {
         return listOfNotNull(
             whenWords,
             "Opened".takeIf { row.viewed },
-            "Paid".takeIf { row.invoice?.status == "paid" },
+            row.invoice?.settledWords,
             "Special delivery".takeIf { row.specialDelivery },
             dueWords?.replaceFirstChar { it.uppercase() },
             "On the Counter".takeIf { row.onCounter && dueWords == null },
@@ -278,7 +278,7 @@ object MailPieceMapper {
             append("${kind.word} from $from")
             spokenSender?.let { append(", $it") }
             append(if (row.viewed) ", opened" else ", sealed")
-            if (row.invoice?.status == "paid") append(", paid")
+            row.invoice?.settledWords?.let { append(", ${it.lowercase(Locale.US)}") }
             if (row.specialDelivery) append(", special delivery")
             dueWords?.let { append(", $it") }
             if (row.onCounter && dueWords == null) append(", on the counter")

@@ -470,7 +470,7 @@ public extension BusinessInvoiceDTO {
 
     /// Paid, then refunded in full. The server leaves it `void` and keeps when it was paid.
     var isRefunded: Bool {
-        state == "refunded" || (status == "void" && paidAt != nil)
+        refund == .full
     }
 
     /// Who asked: the server's `from`, else the joined business (an older server).

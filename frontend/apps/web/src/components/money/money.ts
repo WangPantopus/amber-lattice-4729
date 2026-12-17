@@ -27,6 +27,17 @@ export function parseDollars(input: string): number | null {
   return Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
 }
 
+/**
+ * What was refunded of an invoice: 'refunded' is all of it (the server then keeps it void, with when it was paid),
+ * 'partly_refunded' some of it (it is still paid), null nothing. One called off before it was paid is void and no more.
+ */
+export function refundState(invoice: { status?: unknown; paid_at?: unknown; refunded_cents?: unknown; total_cents?: unknown }): 'refunded' | 'partly_refunded' | null {
+  const back = Number(invoice.refunded_cents) || 0;
+  if (invoice.status === 'void') return invoice.paid_at || back > 0 ? 'refunded' : null;
+  if (invoice.status !== 'paid' || back <= 0) return null;
+  return back >= (Number(invoice.total_cents) || 0) ? 'refunded' : 'partly_refunded';
+}
+
 /** A fresh id for one request that must not happen twice (an invoice, a refund, a counter payment). */
 export function requestId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID()

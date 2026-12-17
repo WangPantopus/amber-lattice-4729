@@ -192,16 +192,7 @@ public final class InvoiceDetailViewModel {
             ))
         ]
         if isPaid {
-            modules.append(.callout(ContentDetailCallout(
-                identifier: "invoice-paid",
-                style: .banner,
-                tone: .success,
-                icon: .checkCircle,
-                iconTone: .successOutline,
-                title: isRequest ? "Paid" : "Invoice paid",
-                subtitle: paidSubtitle(invoice),
-                subtitleMono: false
-            )))
+            modules.append(paidModule(invoice))
         } else if isRefunded {
             modules.append(refundedModule(invoice))
         } else if isVoid {
@@ -234,7 +225,7 @@ public final class InvoiceDetailViewModel {
                 priceLine: total,
                 priceCaption: isPaid ? nil : "total · \(currencyCode(invoice))",
                 priceTone: isPaid ? .success : .auto,
-                priceTrailingLabel: isPaid ? "paid in full" : nil,
+                priceTrailingLabel: isPaid ? (invoice.refund == nil ? "paid in full" : "paid") : nil,
                 priceCheckDisc: isPaid
             ),
             modules: modules,
@@ -262,7 +253,9 @@ public final class InvoiceDetailViewModel {
     }
 
     private static func statusPill(_ invoice: BusinessInvoiceDTO) -> ContentDetailPill {
-        if invoice.isRefunded { return ContentDetailPill(label: "Refunded", icon: .undo2, tone: .neutral) }
+        if let refund = invoice.refund {
+            return ContentDetailPill(label: refund.label, icon: .undo2, tone: refund == .full ? .neutral : .info)
+        }
         switch invoice.status {
         case "paid":
             let suffix = shortDate(invoice.paidAt).map { " · \($0)" } ?? ""

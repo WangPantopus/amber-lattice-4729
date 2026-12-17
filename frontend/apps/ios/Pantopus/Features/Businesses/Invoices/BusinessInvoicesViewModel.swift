@@ -7,15 +7,21 @@ public enum BusinessInvoiceFilter: String, CaseIterable, Sendable, Hashable, Ide
     case viewed
     case paid
     case overdue
+    case refunded
     case void
 
     public var id: String {
         rawValue
     }
 
-    /// Value sent as `?status=`; `nil` for "All".
+    /// Value sent as `?status=`; `nil` for "All". `voided` leaves out the ones
+    /// refunded in full, which `void` also answers.
     public var queryValue: String? {
-        self == .all ? nil : rawValue
+        switch self {
+        case .all: nil
+        case .void: "voided"
+        default: rawValue
+        }
     }
 
     public var label: String {
@@ -25,6 +31,7 @@ public enum BusinessInvoiceFilter: String, CaseIterable, Sendable, Hashable, Ide
         case .viewed: "Viewed"
         case .paid: "Paid"
         case .overdue: "Overdue"
+        case .refunded: "Refunded"
         case .void: "Void"
         }
     }
@@ -37,8 +44,9 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     public let createdLabel: String
     public let dueLabel: String?
     public let totalLabel: String
-    public let feeLabel: String
-    /// Raw backend status, lower-cased (`sent`, `paid`, `void`, …).
+    /// Nil once anything was refunded: the fee changed, and the payment says what it is now.
+    public let feeLabel: String?
+    /// The backend's status, lower-cased (`sent`, `paid`, `void`, …), or `refunded` / `partly_refunded`.
     public let status: String
     public let memo: String?
     public let lineItems: [LineItem]
@@ -48,7 +56,7 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     public let kind: String
     /// An open pay-link's address, for Copy link / Share.
     public let payLinkURL: String?
-    /// The payment to open; only on a paid row.
+    /// The payment to open; only on a paid row, refunded since or not.
     public let paymentId: String?
     /// The server's sales tax, tip and refunded amounts, when there are any.
     public let extras: [LineItem]
@@ -71,7 +79,7 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
         createdLabel: String,
         dueLabel: String?,
         totalLabel: String,
-        feeLabel: String,
+        feeLabel: String?,
         status: String,
         memo: String?,
         lineItems: [LineItem],
@@ -98,7 +106,7 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     }
 
     public var statusLabel: String {
-        status.uppercased()
+        status.replacingOccurrences(of: "_", with: " ").uppercased()
     }
 
     public var kindLabel: String {
@@ -380,14 +388,14 @@ public extension BusinessInvoicesViewModel {
             createdLabel: shortDate(dto.createdAt) ?? "—",
             dueLabel: shortDate(dto.dueDate, preservingDay: true).map { "Due \($0)" },
             totalLabel: money(dto.totalCents),
-            feeLabel: money(dto.feeCents),
-            status: status,
+            feeLabel: dto.refund == nil ? money(dto.feeCents) : nil,
+            status: dto.refund?.rawValue ?? status,
             memo: dto.memo?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             lineItems: items,
             canVoid: voidableStatuses.contains(status),
             kind: kind,
             payLinkURL: voidableStatuses.contains(status) ? dto.payLinkUrl : nil,
-            paymentId: status == "paid" ? dto.paymentId : nil,
+            paymentId: status == "paid" || dto.refund != nil ? dto.paymentId : nil,
             extras: extraLines(dto)
         )
     }
@@ -401,8 +409,8 @@ public extension BusinessInvoicesViewModel {
         if dto.tipCents > 0 {
             lines.append(BusinessInvoiceRow.LineItem(id: 1001, title: "Tip", amountLabel: money(dto.tipCents)))
         }
-        if dto.refundedCents > 0 {
-            lines.append(BusinessInvoiceRow.LineItem(id: 1002, title: "Refunded", amountLabel: "−\(money(dto.refundedCents))"))
+        if dto.refundedBackCents > 0 {
+            lines.append(BusinessInvoiceRow.LineItem(id: 1002, title: "Refunded", amountLabel: "−\(money(dto.refundedBackCents))"))
         }
         return lines
     }
