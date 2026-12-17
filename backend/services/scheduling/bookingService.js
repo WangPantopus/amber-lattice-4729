@@ -1413,6 +1413,7 @@ async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100, m
 /**
  * Gives back what a booking that ended without a cancel owes its customer. refundForBooking never throws; when a
  * business's couldn't be made, whoever handles its money hears (bookingMoney.refundNotMade).
+ * @returns {Promise<Object>} refundForBooking's answer
  */
 async function giveBack(booking, options) {
   const refund = await payments.refundForBooking({ booking, ...options });
@@ -1420,6 +1421,7 @@ async function giveBack(booking, options) {
   if ((refund.error || refused) && booking.owner_type === 'business' && schedulingOn()) {
     await bookingMoney.refundNotMade(booking, { reason: options.reason });
   }
+  return refund;
 }
 
 /** A request turned down gives back all of what was taken to book it. */
@@ -1703,9 +1705,15 @@ async function markNoShow(bookingId, actorUserId) {
   if (!updated) throw new BookingError("This booking can't be marked a no-show any more.", 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'no_show' });
   // Winner-only, so a double-tap can't issue the no-show fee/refund adjustment twice.
-  if (ctx.booking.payment_id) await giveBack(ctx.booking, { initiatedBy: actorUserId, reason: 'no_show', noShow: true });
-  // Nobody owes the rest of a visit that didn't happen: a bill for it that isn't paid yet is cancelled.
-  if (updated.owner_type === 'business' && schedulingOn()) await bookingMoney.dropUnpaidBill(updated);
+  const refund = ctx.booking.payment_id ? await giveBack(ctx.booking, { initiatedBy: actorUserId, reason: 'no_show', noShow: true }) : null;
+  if (updated.owner_type === 'business' && schedulingOn()) {
+    // Nobody owes the rest of a visit that didn't happen: a bill for it that isn't paid yet is cancelled.
+    await bookingMoney.dropUnpaidBill(updated);
+    // Its customer hears what comes back to their card, over the no-show fee: only from a refund made or on its way.
+    const made = refund?.refundRequest?.operation === 'refund' ? refund.refundRequest : null;
+    const back = payments.backText(made && { status: made.status, operation: made.operation, amount_cents: made.amountCents });
+    if (back) await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'no_show', back });
+  }
   return updated;
 }
 
@@ -1738,6 +1746,9 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
     throw new BookingError('Could not reassign.', 500, 'REASSIGN_FAILED');
   }
   if (!updated) throw new BookingError('Cannot reassign: the booking is no longer active.', 409, 'BAD_STATE');
+  if (newHostId !== ctx.booking.host_user_id) {
+    await notify.notifyBookingReassigned({ booking: updated, eventType: ctx.eventType, page: ctx.page, actorUserId, was: ctx.booking.updated_at });
+  }
   return updated;
 }
 
