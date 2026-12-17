@@ -12,6 +12,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const guestCheckout = require('../guestCheckout');
 const rules = require('./planRules');
 
@@ -100,9 +101,24 @@ async function pay(postId, body = {}, { io = null } = {}) {
   assertOpen(plan);
   await guestCheckout.checkLimits({ email: guest.email, businessId: plan.business_user_id });
   // Whether there is room comes first, their own held spot counted as theirs to use: a spot they can pay for is never
-  // given up for more than the plan has.
+  // given up for more than the plan has. The people waiting who fit come before a guest, as before anyone new
+  // (planActions.seatsForNewcomer); a hold that ran out is no longer theirs.
+  const holding = mine?.status === 'paying' && Date.parse(mine.hold_expires_at) > Date.now();
   const others = (await actions()._activeRequests(postId)).filter((r) => r.id !== mine?.id);
-  if (seats > plan.spots - (await actions()._seatsNow(plan, others))) fail(409, 'full', 'This plan is full.');
+  const taken = holding ? [...others, mine] : others;
+  const { free, left } = await actions()._seatsForNewcomer(plan, taken);
+  const heldSeats = holding ? rules.seatsFor(plan, mine.party_size, mine.kids_count) : 0;
+  const offerLine = () => actions()._offerOpenSpots(plan, { io }).catch((err) => logger.warn('plans.guest_spots.offer_failed', { planId: postId, error: err.message }));
+  if (seats > left + heldSeats) {
+    // Their own hold that ran out, unpaid, ends here; then the line has whatever is free.
+    const lapsed = mine?.status === 'paying' && !holding;
+    if (lapsed) {
+      await planPaid().letGoFirst(mine);
+      await supabaseAdmin.from('PlanRequest').update({ status: 'expired', updated_at: nowIso() }).eq('id', mine.id).eq('status', 'paying').lt('hold_expires_at', nowIso());
+    }
+    if (lapsed || free > left) await offerLine();
+    fail(409, 'full', 'This plan is full.');
+  }
   if (mine) await planPaid().letGoFirst(mine);
 
   const stamp = nowIso();
@@ -126,6 +142,8 @@ async function pay(postId, body = {}, { io = null } = {}) {
   // Two people can take the last spot at once: one of them keeps it, before any card is asked for.
   const held = await planPaid().payForHeldSpot(plan, saved, payer);
   if (held.full) fail(409, 'full', 'This plan is full.');
+  // Seats set aside for the line, or given up by a guest now bringing fewer people: the line has them.
+  if (free > left || seats < heldSeats) await offerLine();
   return { ...held, guest_receipt_token: receipt.token };
 }
 
