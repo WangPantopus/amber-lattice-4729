@@ -1747,7 +1747,9 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
   }
   if (!updated) throw new BookingError('Cannot reassign: the booking is no longer active.', 409, 'BAD_STATE');
   if (newHostId !== ctx.booking.host_user_id) {
-    await notify.notifyBookingReassigned({ booking: updated, eventType: ctx.eventType, page: ctx.page, actorUserId, was: ctx.booking.updated_at });
+    await notify.notifyBookingReassigned({
+      booking: updated, eventType: ctx.eventType, page: ctx.page, actorUserId, was: ctx.booking.updated_at, previousHostId: ctx.booking.host_user_id,
+    });
   }
   return updated;
 }
