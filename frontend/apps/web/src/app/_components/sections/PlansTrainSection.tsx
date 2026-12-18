@@ -42,7 +42,7 @@ export default function PlansTrainSection() {
         <header className={styles.head}>
           <span className={styles.eyebrow}>Level 3 · The town · Plans · Support Train</span>
           <h2 className={styles.title} id="home-plans-title">
-            Plans people actually show up to — and help when <em>life happens.</em>
+            Plans people actually show up to&nbsp;— and help when <em>life happens.</em>
           </h2>
           <p className={styles.lede}>
             Private, repeating or online plans, game-day watch parties, a business’s group deal, or two weeks of dinners

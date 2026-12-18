@@ -21,9 +21,9 @@ export default function HomeDaySection({ data }: { data: HomePageData }) {
     <section id="place" className={styles.section} aria-labelledby="home-day-title">
       <div className={styles.wrap}>
         <div id="today" className={styles.head}>
-          <span className={styles.eyebrow}>One home · Place · Today · Around you · Verified</span>
+          <span className={styles.eyebrow}>Level 1 · One home · Place · Today · Around you · Verified</span>
           <h2 id="home-day-title" className={styles.h2}>
-            Everything true about your home—and what’s due <em>today.</em>
+            Everything true about your home&nbsp;— and what’s due <em>today.</em>
           </h2>
           <p className={styles.lede}>
             Start with one address or just your city. See your Living Sky, your household’s tasks, local Around You briefs
@@ -52,10 +52,10 @@ export default function HomeDaySection({ data }: { data: HomePageData }) {
 
             <div id="real" className={`${styles.glass} ${styles.verified}`}>
               <span className={`${styles.eyebrow} ${styles.eyebrowGreen}`}>Verified · privacy first</span>
-              <h3 className={styles.h3}>Proven by where you live—without exposing your door.</h3>
+              <h3 className={styles.h3}>Proven by where you live&nbsp;— without exposing your door.</h3>
               <p className={styles.sideText}>
                 Verify in about a minute by phone, location or a utility bill, or with the code on a mailed postcard. Others
-                see your first name and street—never your house number, unit or a dot on a map.
+                see your first name and street&nbsp;— never your house number, unit or a dot on a map.
               </p>
               <div className={styles.cells} role="img" aria-label="Verified homes are shown as a range for each area, never as dots">
                 <i />

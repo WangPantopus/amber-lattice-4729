@@ -18,7 +18,7 @@
   position: relative;
   z-index: 2;
   pointer-events: auto;
-  padding: clamp(44px, 5.5vw, 72px) 0;
+  padding: var(--section-y) 0;
   color: var(--hd-ink);
   font-family: var(--hd-sans);
   line-height: 1.55;
@@ -38,9 +38,10 @@
 
 .wrap {
   width: 100%;
-  max-width: 1240px;
+  max-width: var(--page-w);
   margin-inline: auto;
-  padding-inline: max(clamp(18px, 3vw, 32px), env(safe-area-inset-left, 0px)) max(clamp(18px, 3vw, 32px), env(safe-area-inset-right, 0px));
+  padding-left: var(--gutter-l);
+  padding-right: var(--gutter-r);
 }
 
 .srOnly {
@@ -272,7 +273,7 @@
 }
 
 .scrubLabel {
-  line-height: 40px;
+  line-height: 44px;
   font-family: var(--hd-mono);
   font-size: 0.7rem;
   letter-spacing: 0.1em;
@@ -292,7 +293,7 @@
 .range {
   display: block;
   width: 100%;
-  height: 40px;
+  height: 44px;
   margin: 0;
   background: transparent;
   cursor: pointer;
@@ -365,7 +366,7 @@
 }
 
 .phase {
-  line-height: 40px;
+  line-height: 44px;
   min-width: 92px;
   text-align: right;
   font-weight: 700;
@@ -717,6 +718,7 @@
   display: grid;
   gap: 10px;
   padding: 20px 22px;
+  scroll-margin-top: 84px;
 }
 
 .h3 {

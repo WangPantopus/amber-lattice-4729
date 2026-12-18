@@ -11,13 +11,14 @@
 //   tiles/{day,night}/z1_x{0..7}_y{0..3}.webp   8 × 4 tiles of 2048 × 2048, each 45° × 45° plus a 1-px gutter
 //   tiles/manifest.json          the grid, the gutter's UV formula, channel layouts and the posters' camera
 //   earth-hero-poster.{avif,webp}, earth-close-poster.{avif,webp}   2400 × 1600 first-paint stills (night, dawn)
+//   og-earth.jpg                 1200 × 630   the share cards' background: the same night Earth, framed whole
 //
 // Every map is equirectangular: longitude −180° → +180° left to right, latitude +90° → −90° top to bottom, the layout
 // three.js SphereGeometry reads with a texture's default flipY. The posters are drawn here, ray by ray, with the
 // prototype's camera (docs/product/homepage-redesign/prototype/index.html) and the contract's colour pipeline
 // (ACES Filmic, exposure 1.12, sRGB out), so the WebGL Earth can take over from them in place.
 //
-//   node scripts/build-retina-earth-tiles.mjs [--cache <dir>] [--out <dir>] [--only tiles,tier0,milkyway,posters]
+//   node scripts/build-retina-earth-tiles.mjs [--cache <dir>] [--out <dir>] [--only tiles,tier0,milkyway,posters,share]
 //   node scripts/build-retina-earth-tiles.mjs --check      # byte budgets of what is in public/home, nothing built
 //
 // The NASA sources (about 720 MB) are downloaded once into --cache (default ~/.cache/pantopus-retina-earth, or
@@ -47,7 +48,7 @@ const option = (name, fallback) => {
 };
 const CACHE = resolve(option('cache', process.env.RETINA_EARTH_CACHE || join(homedir(), '.cache', 'pantopus-retina-earth')));
 const OUT = resolve(option('out', join(WEB, 'public/home')));
-const STEPS = new Set(option('only', 'tiles,tier0,milkyway,posters').split(','));
+const STEPS = new Set(option('only', 'tiles,tier0,milkyway,posters,share').split(','));
 const CHECK_ONLY = args.includes('--check');
 
 // ── Sources (public domain, NASA; see public/home/README.md) ───────────────────────────────────────────────────────
@@ -74,6 +75,8 @@ const GRID = { columns: 8, rows: 4, tile: 2048, gutter: 1 };
 const INNER = GRID.tile - 2 * GRID.gutter; // 2046 texels of each tile cover its 45° × 45°
 const MOSAIC = { width: GRID.columns * INNER, height: GRID.rows * INNER }; // 16368 × 8184
 const POSTER = { width: 2400, height: 1600, pixelRatio: 2 };
+/** The share cards' picture, drawn at twice its size (1200 × 630) and halved. */
+const SHARE = { width: 2400, height: 1260, pixelRatio: 2 };
 
 /** Bytes; the four Tier-0 maps and the Milky Way together stay within 1.3 MB (CONTRACT.md 3.1). */
 const BUDGETS = {
@@ -87,6 +90,7 @@ const BUDGETS = {
   // The dawn still sits below the fold (not the page's first paint), so it may carry more of the sunlit detail.
   'earth-close-poster.avif': 90 * KB,
   'earth-close-poster.webp': 140 * KB,
+  'og-earth.jpg': 130 * KB,
 };
 const TIER0_TOTAL = 1300 * KB;
 const TIER0_FILES = ['earth-day-4k.webp', 'earth-night-4k.webp', 'earth-normal-4k.webp', 'earth-spec-clouds-4k.webp', 'milkyway-2k.webp'];
@@ -113,6 +117,13 @@ const VIEWS = {
   hero: { file: 'earth-hero-poster', fov: 31, distance: 3.22, center: [0.76, 0.52], lon: -102, lat: 35, tilt: 0.85, sunTheta: 142, sunY: 0.26 },
   close: { file: 'earth-close-poster', fov: 31, distance: 3.25, center: [0.76, 0.52], lon: 22, lat: 28, tilt: 0.85, sunTheta: 48, sunY: 0.26 },
 };
+/**
+ * The share cards' view (/api/og/*, the public pages' cards): the hero's night Earth set lower, whole enough that a small
+ * thumbnail reads as a planet, with all of the lit United States in frame and dawn on the limb. The hero's scrim, lighter,
+ * keeps the left side calm behind the cards' words: stops of its dark ink, left to right.
+ */
+const SHARE_VIEW = { file: 'og-earth', size: SHARE, fov: 31, distance: 3.05, center: [0.8, 0.7], lon: -78, lat: 34, tilt: 0.85, sunTheta: 134, sunY: 0.3 };
+const SHARE_SCRIM = [[0, 0.62], [0.45, 0.46], [0.62, 0.2], [0.8, 0]];
 const SHADE = {
   exposure: 1.12,
   ambient: 0.06,
@@ -507,7 +518,7 @@ function acesToSrgb(rgb, exposure, out, o) {
 
 /** The prototype's 2,200 stars (its seeded generator, positions, colours and sizes), drawn as its point sprites. */
 function drawStars(view, background, occupied) {
-  const { width: W, height: H, pixelRatio } = POSTER;
+  const { width: W, height: H, pixelRatio } = view.size ?? POSTER;
   const tanH = Math.tan(((view.fov / 2) * Math.PI) / 180), aspect = W / H;
   let seed = 42026;
   const rnd = () => {
@@ -563,7 +574,7 @@ function galacticFrame() {
 }
 
 function renderPoster(view, maps) {
-  const { width: W, height: H } = POSTER, SS = 2, aspect = W / H;
+  const { width: W, height: H } = view.size ?? POSTER, SS = 2, aspect = W / H;
   const DEG = Math.PI / 180, tanH = Math.tan((view.fov / 2) * DEG), d = view.distance;
   const half = tanH * d;
   const C = [(view.center[0] - 0.5) * 2 * half * aspect, -(view.center[1] - 0.5) * 2 * half, 0];
@@ -780,7 +791,7 @@ async function main() {
 
   if (STEPS.has('tiles')) await buildTiles();
 
-  const needsMaps = STEPS.has('tier0') || STEPS.has('posters');
+  const needsMaps = STEPS.has('tier0') || STEPS.has('posters') || STEPS.has('share');
   let day8, night8, normal, specClouds, milkyway;
   if (needsMaps) {
     log('Shared 8192 × 4096 day and night…');
@@ -799,7 +810,7 @@ async function main() {
     await encodeWithin('earth-normal-4k.webp', normal, 'webp', BUDGETS['earth-normal-4k.webp'], { options: { smartSubsample: false } });
     await encodeWithin('earth-spec-clouds-4k.webp', specClouds, 'webp', BUDGETS['earth-spec-clouds-4k.webp'], { options: { smartSubsample: false } });
   }
-  if (STEPS.has('milkyway') || STEPS.has('posters')) {
+  if (STEPS.has('milkyway') || STEPS.has('posters') || STEPS.has('share')) {
     log('Milky Way…');
     milkyway = await buildMilkyWay();
     // dim, so it is encoded near lossless: lossy steps show as blocks in a dark gradient
@@ -814,6 +825,14 @@ async function main() {
       await encodeWithin(`${view.file}.avif`, img, 'avif', BUDGETS[`${view.file}.avif`], { lo: 30, hi: 80 });
       await encodeWithin(`${view.file}.webp`, img, 'webp', BUDGETS[`${view.file}.webp`], { lo: 30, hi: 90 });
     }
+  }
+  if (STEPS.has('share')) {
+    log(`Share card picture (${SHARE.width / 2} × ${SHARE.height / 2})…`);
+    const img = renderPoster(SHARE_VIEW, { day: day8, night: night8, normal, specClouds, milkyway });
+    const stops = SHARE_SCRIM.map(([at, a]) => `<stop offset="${at}" stop-color="rgb(2,4,10)" stop-opacity="${a}"/>`).join('');
+    const scrim = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE.width}" height="${SHARE.height}"><defs><linearGradient id="s">${stops}</linearGradient></defs><rect width="100%" height="100%" fill="url(#s)"/></svg>`);
+    const shaded = await sharp(img.data, rawInput(img)).composite([{ input: scrim }]).png().toBuffer();
+    write('og-earth.jpg', await sharp(shaded).resize(SHARE.width / 2).jpeg({ quality: 86, mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer());
   }
   writeManifest();
   log(`\nWrote ${relative(ROOT, OUT)} in ${((Date.now() - started) / 1000).toFixed(0)} s`);
