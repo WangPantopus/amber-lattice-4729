@@ -476,9 +476,10 @@ function formatLead(min) {
  * owners (appRecipients). Never throws.
  * A business's booking also tells the person it was with, while they are still on its team, that it isn't theirs any
  * more, as their Cancellation setting allows: it comes off their schedule. Not someone who gave it away themself, nor the
- * business itself, which hosted some older bookings; a person's or a home's booking tells only the new host.
+ * business itself, which hosted some older bookings. Only a business's booking can say who is still on its team
+ * (withCurrentTeam), so a person's or a home's tells only the new host: a home's could reach someone who has left it.
  * @param {Object} args.booking  as it is now
- * @param {string} args.was  its updated_at before it was given: two taps at once tell them once
+ * @param {string} args.was  its updated_at before it was given: two taps at once tell each of them once
  * @param {string|null} [args.previousHostId]  who it was with
  */
 async function notifyBookingReassigned({ booking, eventType, page, actorUserId, was, previousHostId = null }) {
@@ -510,7 +511,7 @@ async function notifyBookingReassigned({ booking, eventType, page, actorUserId, 
       body: `${guest} — ${when}. Someone else on your team has it now.`,
       link: hostBookingLink(booking),
       metadata: { ...metadata, role: 'previous_host' },
-      idempotencyKey: `booking-reassigned-away:${booking.id}:${before}:${was}`,
+      idempotencyKey: `booking-reassigned:${booking.id}:${before}:${was}`,
     });
   } catch (err) {
     logger.error('[bookingNotifyService] notifyBookingReassigned failed', { error: err.message, bookingId: booking && booking.id });
