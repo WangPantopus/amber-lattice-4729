@@ -891,7 +891,9 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   if (cityShown) {
     const tz = STATE_TZ[String(placeState || '').toUpperCase()] || null;
     const clock = tz ? localClock(now, tz) : { time: null, sky: null };
-    place = { label: placeLabel, tz, time: clock.time, sky: clock.sky };
+    // "evening", or "evening_rain" when the weather over the city is already known (citySky; only where the city shows).
+    const weather = clock.sky && ctx.weatherOver ? ctx.weatherOver(placeLabel) : null;
+    place = { label: placeLabel, tz, time: clock.time, sky: weather ? `${clock.sky}_${weather}` : clock.sky };
   }
 
   const header = {

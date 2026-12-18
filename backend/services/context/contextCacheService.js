@@ -140,4 +140,28 @@ async function getContextCacheStale(provider, contextType, geohash, maxAgeMinute
   }
 }
 
-module.exports = { getContextCache, getContextCacheStale, setContextCache, purgeExpiredContext };
+/**
+ * Every cell's current sky read in the last maxAgeMinutes, newest first, whichever provider wrote it (expires_at is
+ * ignored, as in getContextCacheStale): [{ geohash, condition_code, fetched_at }]. Empty when the read fails.
+ */
+async function recentConditions(maxAgeMinutes) {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('ContextCache')
+      .select('geohash, fetched_at, condition_code:payload_json->>condition_code')
+      .eq('context_type', 'weather_current')
+      .gte('fetched_at', new Date(Date.now() - maxAgeMinutes * 60 * 1000).toISOString())
+      .order('fetched_at', { ascending: false })
+      .limit(1000);
+    if (error) {
+      logger.warn('ContextCache recent read error', { error: error.message });
+      return [];
+    }
+    return data || [];
+  } catch (err) {
+    logger.warn('ContextCache recent read exception', { error: err.message });
+    return [];
+  }
+}
+
+module.exports = { getContextCache, getContextCacheStale, recentConditions, setContextCache, purgeExpiredContext };
