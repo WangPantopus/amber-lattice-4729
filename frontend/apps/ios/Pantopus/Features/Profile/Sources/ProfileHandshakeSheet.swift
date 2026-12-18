@@ -47,6 +47,9 @@ struct ProfileHandshakeSheet: View {
         .onChange(of: shownCode, initial: true) { _, code in model.holdTogether(showing: code) }
         .onDisappear { model.close() }
         .sensoryFeedback(.success, trigger: model.touch.passed)
+        .onChange(of: model.problem) { _, problem in
+            if let problem { AccessibilityNotification.Announcement(problem).post() }
+        }
         .accessibilityIdentifier("profileHandshakeSheet")
     }
 
@@ -57,6 +60,8 @@ struct ProfileHandshakeSheet: View {
     }
 
     @ViewBuilder private var content: some View {
+        // Over a code it comes first: two people holding their phones together look at the top of the screen.
+        if model.offer?.state == .showing { problem }
         switch model.phase {
         case .starting:
             Shimmer(height: 28, cornerRadius: 6).frame(width: 200)
@@ -89,6 +94,10 @@ struct ProfileHandshakeSheet: View {
                 PrimaryButton(title: "Start again") { await model.start() }
             }
         }
+        if model.offer?.state != .showing { problem }
+    }
+
+    @ViewBuilder private var problem: some View {
         if let problem = model.problem {
             Text(problem)
                 .scaledFont(14)
