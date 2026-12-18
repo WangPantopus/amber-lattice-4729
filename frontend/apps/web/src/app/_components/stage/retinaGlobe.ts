@@ -980,7 +980,8 @@ export function createRetinaGlobe(canvas: HTMLCanvasElement, gl: WebGL2Rendering
     sky.update({ t: f.t, dt: f.dt, pointerX: f.pointerX, pointerY: f.pointerY, fade: handoff.sky, pixelRatio, reduced: f.reduced });
 
     // ---- the beacon: the home light, or the searched place ----
-    const beaconOn = lower ? 0 : handoff.earth;
+    // on a narrow screen the home light is always behind the hero's words, so only a searched place gets its beacon
+    const beaconOn = lower || (view.narrow && !focus) ? 0 : handoff.earth;
     if (focus) {
       const arrived = Math.abs(turnTo(curLon, focus.turnLon)) < 4 && Math.abs(curLat - focus.turnLat) < 4;
       if (arrived && beaconPop < 1) {

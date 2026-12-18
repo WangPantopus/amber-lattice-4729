@@ -409,7 +409,8 @@ function startStage(els: StageElements): () => void {
     }
   });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null;
-  ro?.observe(document.body);
+  // the page itself, not <body>: the site's styles hold <body> at the screen's height, so it never grows with a result
+  ro?.observe(els.stage.parentElement ?? document.body);
   cleanups.push(() => ro?.disconnect());
 
   // ---------- the town (light, at once) and the Earth (after the page has loaded) ----------
