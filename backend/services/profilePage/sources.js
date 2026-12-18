@@ -258,4 +258,4 @@ function relationshipStatus(row, viewerId, { forViewer = false } = {}) {
   return 'none';
 }
 
-module.exports = { readRows, sourcesFrom, creditsFrom, knownForFrom, handshakesFrom, homesFrom, viewerDistance, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };
+module.exports = { readRows, sourcesFrom, creditsFrom, withTiesFrom, knownForFrom, handshakesFrom, homesFrom, viewerDistance, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };
