@@ -306,209 +306,209 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
   return (
     <div className={styles.heroGrid}>
       <div className={styles.heroCopy}>
-      {intro}
-      <div className={styles.launcher} id="try-pantopus">
-        <div className={styles.doorBar} role="tablist" aria-label="Choose what to try first">
-          {DOORS.map((d, i) => (
-            <button
-              key={d.key}
-              ref={(el) => {
-                tabs.current[i] = el;
-              }}
-              id={tabId(d.key)}
-              type="button"
-              role="tab"
-              aria-selected={door === d.key}
-              aria-controls={panelId}
-              tabIndex={door === d.key ? 0 : -1}
-              className={styles.doorPill}
-              onClick={() => choose(d.key)}
-              onKeyDown={(e) => onTabKey(e, i)}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
+        {intro}
+        <div className={styles.launcher} id="try-pantopus">
+          <div className={styles.doorBar} role="tablist" aria-label="Choose what to try first">
+            {DOORS.map((d, i) => (
+              <button
+                key={d.key}
+                ref={(el) => {
+                  tabs.current[i] = el;
+                }}
+                id={tabId(d.key)}
+                type="button"
+                role="tab"
+                aria-selected={door === d.key}
+                aria-controls={panelId}
+                tabIndex={door === d.key ? 0 : -1}
+                className={styles.doorPill}
+                onClick={() => choose(d.key)}
+                onKeyDown={(e) => onTabKey(e, i)}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
 
-        <div id={panelId} role="tabpanel" aria-labelledby={tabId(door)} className={styles.doorPanel}>
-          {door === 'address' && (
-            <>
-              <div className={styles.inputRow}>
-                <div className={home.field}>
-                  <AddressAutocomplete
-                    key={fieldKey}
-                    initialValue={submitted?.sample?.address ?? picked?.sample?.address}
-                    ariaLabel="Your address"
-                    placeholder="Start typing any U.S. address"
-                    onSelect={(place) => {
-                      const next = { address: place.label, lat: place.latitude, lon: place.longitude };
-                      setPicked(next);
-                      lookUp(next);
-                    }}
-                    onFallbackChange={setFallbackAddress}
-                    onClear={() => {
-                      setPicked(null);
-                      if (submitted) closeAddress();
-                    }}
-                    onSubmit={goAddress}
+          <div id={panelId} role="tabpanel" aria-labelledby={tabId(door)} className={styles.doorPanel}>
+            {door === 'address' && (
+              <>
+                <div className={styles.inputRow}>
+                  <div className={home.field}>
+                    <AddressAutocomplete
+                      key={fieldKey}
+                      initialValue={submitted?.sample?.address ?? picked?.sample?.address}
+                      ariaLabel="Your address"
+                      placeholder="Start typing any U.S. address"
+                      onSelect={(place) => {
+                        const next = { address: place.label, lat: place.latitude, lon: place.longitude };
+                        setPicked(next);
+                        lookUp(next);
+                      }}
+                      onFallbackChange={setFallbackAddress}
+                      onClear={() => {
+                        setPicked(null);
+                        if (submitted) closeAddress();
+                      }}
+                      onSubmit={goAddress}
+                    />
+                  </div>
+                  <button type="button" className={styles.goBtn} onClick={goAddress}>
+                    {looking ? 'Looking…' : 'See your place'}
+                  </button>
+                </div>
+                <div className={styles.sampleRow}>
+                  <span>Try a real preview:</span>
+                  {ADDRESS_SAMPLES.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={styles.sampleChip}
+                      aria-pressed={submitted?.sample?.id === s.id}
+                      onClick={() => trySample(s)}
+                    >
+                      {s.pill}
+                    </button>
+                  ))}
+                </div>
+                {submitted ? (
+                  <div className={home.scanTrack} aria-hidden="true">
+                    <div key={submitted.address} className={looking || facts.length ? home.scanBarRunning : home.scanBar} />
+                  </div>
+                ) : null}
+                <p className={styles.doorNote}>
+                  {looking ? (
+                    <span className={home.heroStatus} role="status">Reading public records, values and risks for this address…</span>
+                  ) : preview.isError ? (
+                    <span role="alert">
+                      {lookupLimitMessage(preview.error) ?? (
+                        <>
+                          We couldn’t load this address just now.{' '}
+                          <button type="button" className={home.textBtn} onClick={() => preview.refetch()}>Try again</button>
+                        </>
+                      )}
+                    </span>
+                  ) : data?.status === 'could_not_place' ? (
+                    <span role="alert">We couldn’t find that address. Adding the city and state usually does it.</span>
+                  ) : data?.status === 'unsupported_region' ? (
+                    <span role="alert">Home records are U.S.-only for now. Facts and risks come from U.S. public sources.</span>
+                  ) : (
+                    <span>Up to {stats.homeFactsMax} facts about one home from the county’s own record, with risks from FEMA, EPA and USGS.</span>
+                  )}
+                </p>
+              </>
+            )}
+
+            {door === 'plan' && (
+              <form onSubmit={goPlan} className={styles.doorForm}>
+                <div className={styles.inputRow}>
+                  <input
+                    type="text"
+                    className={home.doorInput}
+                    value={planTitle}
+                    onChange={(e) => setPlanTitle(e.target.value)}
+                    placeholder="Friday taco night, Maya’s birthday, pickleball…"
+                    aria-label="Plan title"
+                    maxLength={120}
                   />
-                </div>
-                <button type="button" className={styles.goBtn} onClick={goAddress}>
-                  {looking ? 'Looking…' : 'See your place'}
-                </button>
-              </div>
-              <div className={styles.sampleRow}>
-                <span>Try a real preview:</span>
-                {ADDRESS_SAMPLES.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={styles.sampleChip}
-                    aria-pressed={submitted?.sample?.id === s.id}
-                    onClick={() => trySample(s)}
-                  >
-                    {s.pill}
+                  <button type="submit" className={styles.goBtn}>
+                    Draft invite link →
                   </button>
-                ))}
-              </div>
-              {submitted ? (
-                <div className={home.scanTrack} aria-hidden="true">
-                  <div key={submitted.address} className={looking || facts.length ? home.scanBarRunning : home.scanBar} />
                 </div>
-              ) : null}
-              <p className={styles.doorNote}>
-                {looking ? (
-                  <span className={home.heroStatus} role="status">Reading public records, values and risks for this address…</span>
-                ) : preview.isError ? (
-                  <span role="alert">
-                    {lookupLimitMessage(preview.error) ?? (
-                      <>
-                        We couldn’t load this address just now.{' '}
-                        <button type="button" className={home.textBtn} onClick={() => preview.refetch()}>Try again</button>
-                      </>
-                    )}
-                  </span>
-                ) : data?.status === 'could_not_place' ? (
-                  <span role="alert">We couldn’t find that address. Adding the city and state usually does it.</span>
-                ) : data?.status === 'unsupported_region' ? (
-                  <span role="alert">Home records are U.S.-only for now. Facts and risks come from U.S. public sources.</span>
-                ) : (
-                  <span>Up to {stats.homeFactsMax} facts about one home from the county’s own record, with risks from FEMA, EPA and USGS.</span>
-                )}
-              </p>
-            </>
-          )}
+                <div className={styles.sampleRow} role="group" aria-label="Occasion">
+                  <span>Occasion:</span>
+                  {PLAN_OCCASIONS.map((occ) => (
+                    <button key={occ} type="button" className={styles.sampleChip} aria-pressed={planOccasion === occ} onClick={() => setPlanOccasion(occ)}>
+                      {occ}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.doorNote}>Bring list, date poll and chip-in included. Guests RSVP from one link, with no app.</p>
+              </form>
+            )}
 
-          {door === 'plan' && (
-            <form onSubmit={goPlan} className={styles.doorForm}>
-              <div className={styles.inputRow}>
-                <input
-                  type="text"
-                  className={home.doorInput}
-                  value={planTitle}
-                  onChange={(e) => setPlanTitle(e.target.value)}
-                  placeholder="Friday taco night, Maya’s birthday, pickleball…"
-                  aria-label="Plan title"
-                  maxLength={120}
-                />
-                <button type="submit" className={styles.goBtn}>
-                  Draft invite link →
-                </button>
-              </div>
-              <div className={styles.sampleRow} role="group" aria-label="Occasion">
-                <span>Occasion:</span>
-                {PLAN_OCCASIONS.map((occ) => (
-                  <button key={occ} type="button" className={styles.sampleChip} aria-pressed={planOccasion === occ} onClick={() => setPlanOccasion(occ)}>
-                    {occ}
-                  </button>
-                ))}
-              </div>
-              <p className={styles.doorNote}>Bring list, date poll and chip-in included. Guests RSVP from one link, with no app.</p>
-            </form>
-          )}
-
-          {door === 'card' && (
-            <div className={styles.doorForm}>
-              <div className={styles.cardTiles}>
-                {cardTiles(spotlight, stats.mailDeliveryTime).map((tile) => (
-                  <Link key={tile.title} href="/cards" className={styles.cardTile}>
-                    <b>{tile.title}</b>
-                    <span>{tile.sub}</span>
+            {door === 'card' && (
+              <div className={styles.doorForm}>
+                <div className={styles.cardTiles}>
+                  {cardTiles(spotlight, stats.mailDeliveryTime).map((tile) => (
+                    <Link key={tile.title} href="/cards" className={styles.cardTile}>
+                      <b>{tile.title}</b>
+                      <span>{tile.sub}</span>
+                    </Link>
+                  ))}
+                </div>
+                <div className={styles.inputRow}>
+                  <Link href="/cards" className={styles.goBtn}>
+                    Pick a card &amp; write a note →
                   </Link>
-                ))}
+                </div>
+                <p className={styles.doorNote}>
+                  {stats.cardsCatalogDisplay} cards. They open on a real table in any browser, with no account. Your first {stats.freeCardsCount} are free.
+                </p>
               </div>
-              <div className={styles.inputRow}>
-                <Link href="/cards" className={styles.goBtn}>
-                  Pick a card &amp; write a note →
-                </Link>
-              </div>
-              <p className={styles.doorNote}>
-                {stats.cardsCatalogDisplay} cards. They open on a real table in any browser, with no account. Your first {stats.freeCardsCount} are free.
-              </p>
-            </div>
-          )}
+            )}
 
-          {door === 'business' && (
-            <form onSubmit={goBusiness} className={styles.doorForm}>
-              <div className={styles.inputRow}>
-                <input
-                  type="text"
-                  className={home.doorInput}
-                  value={bizInput}
-                  onChange={(e) => setBizInput(e.target.value)}
-                  placeholder="Type any business name or state license #"
-                  aria-label="Search U.S. businesses"
-                  maxLength={100}
-                />
-                <button type="submit" className={styles.goBtn}>
-                  {bizSearching ? 'Searching…' : 'Check record'}
-                </button>
-              </div>
-              <div className={styles.sampleRow}>
-                <span>Try live lookup:</span>
-                {BUSINESS_SAMPLES.map((s) => (
-                  <button
-                    key={s.pill}
-                    type="button"
-                    className={styles.sampleChip}
-                    aria-pressed={bizQuery?.label === s.label}
-                    onClick={() => {
-                      setBizInput(s.q);
-                      setBizQuery({ q: s.q, city: s.city, state: s.state, label: s.label });
-                    }}
-                  >
-                    {s.pill}
+            {door === 'business' && (
+              <form onSubmit={goBusiness} className={styles.doorForm}>
+                <div className={styles.inputRow}>
+                  <input
+                    type="text"
+                    className={home.doorInput}
+                    value={bizInput}
+                    onChange={(e) => setBizInput(e.target.value)}
+                    placeholder="Type any business name or state license #"
+                    aria-label="Search U.S. businesses"
+                    maxLength={100}
+                  />
+                  <button type="submit" className={styles.goBtn}>
+                    {bizSearching ? 'Searching…' : 'Check record'}
                   </button>
-                ))}
-              </div>
-              <p className={styles.doorNote}>
-                {bizSearching ? (
-                  <span className={home.heroStatus} role="status">
-                    Searching {stats.businessesDisplay} U.S. businesses and {stats.registriesCount} public registries…
-                  </span>
-                ) : bizPhoneBlocked ? (
-                  <span role="status">Phone searches need you signed in. Search by business name or license number instead.</span>
-                ) : bizSearch.isError ? (
-                  <span role="alert">
-                    Couldn’t search right now. <Link href="/businesses" className={home.textBtn}>Open Businesses</Link>
-                  </span>
-                ) : bizQuery && bizSearch.data && bizResults.length === 0 ? (
-                  <span role="status">
-                    No public match for “{bizQuery.label}”.{' '}
-                    <Link href="/list-your-business" className={home.textBtn}>List your business free →</Link>
-                  </span>
-                ) : (
-                  <span>
-                    {stats.businessesDisplay} businesses and {stats.registriesCount} public registries. Nobody pays to rank.
-                    {foundingText ? ` ${foundingText}` : ''}
-                  </span>
-                )}
-              </p>
-            </form>
-          )}
+                </div>
+                <div className={styles.sampleRow}>
+                  <span>Try live lookup:</span>
+                  {BUSINESS_SAMPLES.map((s) => (
+                    <button
+                      key={s.pill}
+                      type="button"
+                      className={styles.sampleChip}
+                      aria-pressed={bizQuery?.label === s.label}
+                      onClick={() => {
+                        setBizInput(s.q);
+                        setBizQuery({ q: s.q, city: s.city, state: s.state, label: s.label });
+                      }}
+                    >
+                      {s.pill}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.doorNote}>
+                  {bizSearching ? (
+                    <span className={home.heroStatus} role="status">
+                      Searching {stats.businessesDisplay} U.S. businesses and {stats.registriesCount} public registries…
+                    </span>
+                  ) : bizPhoneBlocked ? (
+                    <span role="status">Phone searches need you signed in. Search by business name or license number instead.</span>
+                  ) : bizSearch.isError ? (
+                    <span role="alert">
+                      Couldn’t search right now. <Link href="/businesses" className={home.textBtn}>Open Businesses</Link>
+                    </span>
+                  ) : bizQuery && bizSearch.data && bizResults.length === 0 ? (
+                    <span role="status">
+                      No public match for “{bizQuery.label}”.{' '}
+                      <Link href="/list-your-business" className={home.textBtn}>List your business free →</Link>
+                    </span>
+                  ) : (
+                    <span>
+                      {stats.businessesDisplay} businesses and {stats.registriesCount} public registries. Nobody pays to rank.
+                      {foundingText ? ` ${foundingText}` : ''}
+                    </span>
+                  )}
+                </p>
+              </form>
+            )}
+          </div>
         </div>
-      </div>
-      {meta}
+        {meta}
       </div>
 
       <div className={styles.resultSlot}>
