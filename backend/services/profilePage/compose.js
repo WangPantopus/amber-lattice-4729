@@ -458,9 +458,10 @@ function circleOf(ctx, record) {
       const group = SIGNED_GROUP[t.relation];
       if (!group) continue;
       const o = t.owner_shown || {};
-      if (!p.piece.with.user_id) { // a link: by what they did
+      if (!p.piece.with.user_id) {
+        // A link: by what they did, and never joined to the same person named for another piece, which would say who.
         const did = ownerDid(t, first);
-        add(group, `u:${t.owner_id}`, { kind: 'person', name: null, user_id: null, username: null, portrait_url: null,
+        add(group, `w:${t.owner_id}`, { kind: 'person', name: null, user_id: null, username: null, portrait_url: null,
           did: did[0].toUpperCase() + did.slice(1) }, 'signed', p.row.id);
         continue;
       }
@@ -1240,13 +1241,13 @@ function composeMonth(ctx, record, month) {
 
 /**
  * GET …/v/:key/piece/:id for a chosen piece this person signed on someone else's work (CONTRACT P6.3): its title,
- * pictures, words and skills. Nobody else's credit, no link card and no review: they would name or lead to its owner.
+ * pictures and words. Nobody else's credit, no link card and no review (they would name or lead to its owner), and not
+ * its skills, which are its owner's words about themself.
  */
 function composeWithPiece(ctx, row, tie, attachments = []) {
   const { piece } = pieceOf(row, '', false);
   const words = linkWithWords(tie, ctx.firstName);
   const description = String(row.description || '').trim();
-  const skills = (row.skills_used || []).filter(Boolean).slice(0, 5);
   return {
     v: 1,
     view: ctx.view,
@@ -1254,9 +1255,9 @@ function composeWithPiece(ctx, row, tie, attachments = []) {
       ...piece, ...words, link: null,
       description: description ? line('said', description, `In the words of ${ownerDid(tie, ctx.firstName)}`, 'work', null) : null,
       how_we_know: [line('signed', `Signed by ${ctx.firstName}`, [String(tie.role || '').trim(), monthLabel(monthOf(tie.signed_at))].filter(Boolean).join(', '), 'work', null)],
-      shows_can: skills,
+      shows_can: [],
       media: attachments.filter((a) => a.kind === 'photo' || a.kind === 'video').map((a) => ({ kind: a.kind, url: a.url, thumbnail_url: a.thumbnail_url })),
-      attachments, owner_role: null, links: [], credits: [], written: [], kept_once: null, skills,
+      attachments, owner_role: null, links: [], credits: [], written: [], kept_once: null, skills: [],
     },
   };
 }
