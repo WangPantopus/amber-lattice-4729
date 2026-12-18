@@ -233,9 +233,10 @@ platform :ios do
     identifier = APP_STORE_TARGETS.fetch("Pantopus")
     profile = ENV["sigh_#{identifier}_appstore_profile-path"].to_s
     app_root = File.expand_path("..", __dir__)
-    if profile.empty? || !system(File.join(app_root, "scripts/add-nfc-reading.sh"), "--if-profile-has-it", profile)
-      UI.user_error!("Could not look for NFC Tag Reading in the app's store profile (#{profile.empty? ? "no profile path" : profile})")
-    end
+    next if !profile.empty? && system(File.join(app_root, "scripts/add-nfc-reading.sh"), "--if-profile-has-it", profile)
+
+    # An extra, never a reason to stop a release: the script changes nothing when it can't read the profile.
+    UI.important("Could not look for NFC Tag Reading in the app's store profile: this build ships without it.")
   end
 
   # Upload the freshly-built dSYMs to Sentry so release crashes symbolicate
