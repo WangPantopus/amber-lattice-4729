@@ -156,21 +156,7 @@ fun PersonMoneySheet(
                         modifier = Modifier.testTag("personMoney.noFee"),
                     )
                 }
-                if (askAdult) {
-                    Notice(
-                        icon = PantopusIcon.Shield,
-                        title = "Are you 18 or older?",
-                        body = "Money between people is for adults. Confirm once and try again.",
-                        tag = "personMoney.adult",
-                    ) {
-                        GhostButton(
-                            title = "I'm 18 or older",
-                            onClick = viewModel::confirmAdult,
-                            isLoading = sending,
-                            modifier = Modifier.padding(top = Spacing.s1).testTag("personMoney.adultConfirm"),
-                        )
-                    }
-                }
+                if (askAdult) AdultConfirmNotice(tag = "personMoney.adult", isLoading = sending, onConfirm = viewModel::confirmAdult)
                 error?.let {
                     Text(
                         text = it,
@@ -190,6 +176,27 @@ fun PersonMoneySheet(
             }
         }
         Spacer(Modifier.height(Spacing.s6))
+    }
+}
+
+/**
+ * "I'm 18 or older", asked once before money between people: in this sheet, and on a person's request when its Pay is
+ * refused for it (the invoice screen, where [body] is the server's sentence). The button is tagged `<tag>Confirm`.
+ */
+@Composable
+fun AdultConfirmNotice(
+    tag: String,
+    isLoading: Boolean,
+    onConfirm: () -> Unit,
+    body: String = "Money between people is for adults. Confirm once and try again.",
+) {
+    Notice(icon = PantopusIcon.Shield, title = "Are you 18 or older?", body = body, tag = tag) {
+        GhostButton(
+            title = "I'm 18 or older",
+            onClick = onConfirm,
+            isLoading = isLoading,
+            modifier = Modifier.padding(top = Spacing.s1).testTag("${tag}Confirm"),
+        )
     }
 }
 

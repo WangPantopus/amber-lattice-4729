@@ -59,6 +59,12 @@ public final class InvoiceDetailViewModel {
     /// A refused custom tip, a changed total or a failed start, said in the sheet.
     public internal(set) var tipMessage: String?
 
+    /// Pay on a person's request was refused until the payer says they are 18
+    /// or older: the server's sentence, kept over Pay with "I'm 18 or older"
+    /// (`InvoiceDetailViewModel+Request.swift`).
+    public internal(set) var adultAsk: String?
+    public internal(set) var isConfirmingAdult = false
+
     /// The verified review a paid invoice offers — see `InvoiceDetailViewModel+Review.swift`.
     var reviewOffer: PaidInvoiceReviewOffer = .none
 
@@ -112,11 +118,14 @@ public final class InvoiceDetailViewModel {
         let payment: PayInvoiceResponse
         do {
             // The total the payer saw goes with every pay: a changed one answers 409 QUOTE_CHANGED.
-            payment = try await api.request(BusinessInvoicesEndpoints.payInvoice(
-                id: invoiceId,
-                body: PayInvoiceRequest(expectedTotalCents: quote?.totalCents)
-            ))
+            payment = try await startPayment(PayInvoiceRequest(expectedTotalCents: quote?.totalCents))
+            adultAsk = nil
+        } catch let ask as InvoiceAdultConfirmNeeded {
+            adultAsk = ask.message
+            paymentStatus = .idle
+            return
         } catch {
+            adultAsk = nil
             paymentStatus = .declined(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't start this payment. Please try again."

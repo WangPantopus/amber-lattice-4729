@@ -6,11 +6,56 @@
 //  added. You pay $160.00." under the total, and a person's request read as a
 //  request (from a person, Decline beside Pay, cancelled or declined when
 //  closed). `POST /api/money/requests/:id/decline`; the server checks again.
+//  A payer who never said they are 18 or older is asked where Pay refuses it
+//  (403 `ADULT_CONFIRM_NEEDED`), and says so with `POST /api/money/adult-confirm`.
 //
 
 import Foundation
 
+/// Pay was refused until the payer says they are 18 or older; `message` is the server's sentence.
+struct InvoiceAdultConfirmNeeded: Error {
+    let message: String
+}
+
 extension InvoiceDetailViewModel {
+    /// `POST /api/businesses/invoices/:id/pay`. The client's 403 error keeps the
+    /// refusal's sentence and drops its code, so the answer is read here: a 403
+    /// that asks for "I'm 18 or older" is thrown as that, any other as before.
+    func startPayment(_ body: PayInvoiceRequest) async throws -> PayInvoiceResponse {
+        let reply = try await api.requestDataResponse(
+            BusinessInvoicesEndpoints.payInvoice(id: invoiceId, body: body),
+            includingForbidden: true
+        )
+        guard reply.response.statusCode == 403 else {
+            do {
+                return try JSONDecoder().decode(PayInvoiceResponse.self, from: reply.data)
+            } catch {
+                throw APIError.decoding(underlying: error)
+            }
+        }
+        let sentence = APIError.readableForbiddenMessage(reply.data)
+        if (try? JSONDecoder().decode(MoneyErrorBody.self, from: reply.data))?.code == "ADULT_CONFIRM_NEEDED" {
+            throw InvoiceAdultConfirmNeeded(message: sentence ?? "Confirm you're 18 or older to send or pay money.")
+        }
+        throw APIError.forbidden(message: sentence)
+    }
+
+    /// "I'm 18 or older": says so to the server (as the chat's money sheet does), then starts the payment again.
+    func confirmAdult() async {
+        guard adultAsk != nil, !isConfirmingAdult else { return }
+        isConfirmingAdult = true
+        do {
+            _ = try await api.request(MoneyEndpoints.adultConfirm(), as: JSONValue.self)
+        } catch {
+            isConfirmingAdult = false
+            paymentStatus = .declined(message: MoneyErrorBody.message(for: error, fallback: "Couldn't confirm your age. Try again."))
+            return
+        }
+        isConfirmingAdult = false
+        adultAsk = nil
+        await payNow()
+    }
+
     /// The payer's words before paying: nothing is added to what they owe.
     static func noFeeModule(_ quote: InvoicePayQuoteDTO?) -> ContentDetailModule? {
         guard let noFee = quote?.noFeeText?.trimmingCharacters(in: .whitespacesAndNewlines), !noFee.isEmpty else { return nil }
@@ -72,6 +117,7 @@ extension InvoiceDetailViewModel {
 
     /// `POST /api/money/requests/:id/decline`, then the request is read again.
     func decline() async -> String? {
+        adultAsk = nil
         do {
             _ = try await api.request(MoneyEndpoints.decline(invoiceId: invoiceId), as: MoneyCardResponse.self)
             if api === APIClient.shared { ToPayCountStore.shared.moneyChanged() }
