@@ -223,6 +223,19 @@ platform :ios do
         profile_name: app_store_profile_name(identifier)
       )
     end
+    add_nfc_reading
+  end
+
+  # A handshake between an iPhone and an Android phone held together: the iPhone reads the other over NFC, which takes
+  # Apple's "NFC Tag Reading" capability. An entitlement the profile doesn't have stops the archive, so it goes in only
+  # when the app's store profile carries it. Until then the app ships without it and doesn't offer it.
+  private_lane :add_nfc_reading do
+    identifier = APP_STORE_TARGETS.fetch("Pantopus")
+    profile = ENV["sigh_#{identifier}_appstore_profile-path"].to_s
+    app_root = File.expand_path("..", __dir__)
+    if profile.empty? || !system(File.join(app_root, "scripts/add-nfc-reading.sh"), "--if-profile-has-it", profile)
+      UI.user_error!("Could not look for NFC Tag Reading in the app's store profile (#{profile.empty? ? "no profile path" : profile})")
+    end
   end
 
   # Upload the freshly-built dSYMs to Sentry so release crashes symbolicate

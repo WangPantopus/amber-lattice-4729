@@ -134,7 +134,16 @@ targets:
         # No App Transport Security exception: every build reaches its API over https, and
         # since iOS 10 ATS doesn't apply to plain http to an IP address (the dev server at
         # 127.0.0.1 or the Mac's LAN address in Debug builds).
-        NSLocalNetworkUsageDescription: "Pantopus connects to the local development server on your Mac while testing."
+        # Two iPhones held together in a handshake find each other here and measure how near they are
+        # (HandshakeNearby.swift); a Debug build also reaches the dev server on the Mac.
+        NSLocalNetworkUsageDescription: "When you shake hands, Pantopus looks for the phone beside yours so you can hold the two together."
+        NSBonjourServices:
+          - _pantopus-meet._tcp
+        NSNearbyInteractionUsageDescription: "When you shake hands, Pantopus measures how near the other phone is, so it only counts while you hold the two together."
+        # An iPhone reads an Android phone held to it (HandshakeCardReader.swift). Reading needs Apple's "NFC Tag
+        # Reading" capability: the release build adds the entitlement and its two Info.plist keys when the store
+        # profile carries it (scripts/add-nfc-reading.sh), and without them the app doesn't offer it.
+        NFCReaderUsageDescription: "When you shake hands, Pantopus reads the Android phone you hold your iPhone against."
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:

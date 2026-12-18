@@ -41,18 +41,26 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands.</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>When you shake hands, Pantopus reads the Android phone you hold your iPhone against.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_pantopus-meet._tcp</string>
+	</array>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>Pantopus adds the local events and deadlines you choose to your calendar. It never reads your calendar.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Pantopus uses Face ID to continue signed in after a reinstall, to unlock the app, and to confirm sensitive actions like payments and removing devices.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Pantopus connects to the local development server on your Mac while testing.</string>
+	<string>When you shake hands, Pantopus looks for the phone beside yours so you can hold the two together.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Pantopus uses your location to help find your address and show nearby activity.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Pantopus uses the microphone for voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post.</string>
+	<key>NSNearbyInteractionUsageDescription</key>
+	<string>When you shake hands, Pantopus measures how near the other phone is, so it only counts while you hold the two together.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Pantopus saves images you choose to export, like a QR code or your own Moment, to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
