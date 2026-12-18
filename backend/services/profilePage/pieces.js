@@ -158,7 +158,11 @@ async function linkCards(userId, links, existing) {
   const words = await Promise.all(urls.map((url) => (byUrl.has(url) ? null
     : Promise.race([previewFor(url, userId).catch(() => null), deadline]))));
   return urls.map((url, i) => {
-    if (byUrl.has(url)) return byUrl.get(url);
+    if (byUrl.has(url)) {
+      // A sign-in that ran out leaves nothing behind (linkSignIn.js).
+      const { sign_in: attempt, ...card } = byUrl.get(url);
+      return Date.parse(attempt?.until) > Date.now() ? { ...card, sign_in: attempt } : card;
+    }
     const host = new URL(url).hostname.replace(/^www\./, '');
     return { id: crypto.randomUUID(), url, site: host, kind: kindOf(host), title: words[i]?.title || null,
       description: words[i]?.description || null, proof_token: null, proven_at: null };
@@ -503,10 +507,15 @@ async function checkProof(userId, id, linkId) {
   }
   if (!found) throw new PieceRefusal(409, 'PROOF_NOT_FOUND', 'Your line isn\'t in the page\'s title or description yet.');
   card.proven_at = card.proven_at || new Date().toISOString();
+  delete card.sign_in;
   const { error } = await supabaseAdmin.from('UserPortfolio').update({ links }).eq('id', id).eq('user_id', userId);
   if (error) throw error;
-  const rows = await ownRows(userId);
-  return require('./compose').cardOf(card, firstNameOf(rows), true);
+  return cardFor(userId, card);
+}
+
+/** A link's card as its owner reads it. */
+async function cardFor(userId, card) {
+  return require('./compose').cardOf(card, firstNameOf(await ownRows(userId)), true);
 }
 
 /** POST /me/pieces/preview: how a piece with these fields would show; nothing saved. */
@@ -592,6 +601,6 @@ async function attachmentsOf(row) {
 }
 
 module.exports = {
-  PieceRefusal, listMine, saveWork, publicGridFilter, proofLine, checkProof, createPiece, updatePiece, deletePiece, previewPiece, attachmentsOf, howItWillShow, monthLabel,
+  PieceRefusal, ownPiece, cardFor, listMine, saveWork, publicGridFilter, proofLine, checkProof, createPiece, updatePiece, deletePiece, previewPiece, attachmentsOf, howItWillShow, monthLabel,
   localDate,
 };

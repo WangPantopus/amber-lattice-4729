@@ -527,7 +527,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
         verification_status: profile.verification_status,
         boost_multiplier: profile.boost_multiplier,
       },
-      portfolio: portfolio || [],
+      // A piece's link cards carry how each page is being proven: only the profile page sends them, as cards.
+      portfolio: (portfolio || []).map(({ links: _links, ...item }) => item),
       skills: (skills || []).map(s => s.skill_name),
       review_stats: {
         count: numbers.review_count,

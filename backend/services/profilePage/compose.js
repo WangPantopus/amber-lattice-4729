@@ -5,6 +5,7 @@
  */
 
 const { reaches, readShare } = require('./parts');
+const { offerFor, nameOf } = require('./linkSites');
 
 const INK_LEVEL = { said: 1, signed: 2, seen: 3 };
 const LEVEL_INK = { 1: 'said', 2: 'signed', 3: 'seen' };
@@ -1340,16 +1341,20 @@ function provable(card) {
 
 /**
  * A link card as the piece read sends it (CONTRACT P2.4): words only, never the proof line, never a page picture.
- * The owner's card also says whether the page can be proven theirs at all (`provable`).
+ * The owner's card also says whether the page can be proven theirs at all (`provable`) and, until it is, whether signing
+ * in to its site can do it (`sign_in`, only where the site's keys are on the server; absent otherwise).
  */
 function cardOf(card, first, owner = false) {
   const pm = monthOf(card.proven_at);
+  const by = nameOf(card.proven_by);
+  const offer = owner && !card.proven_at ? offerFor(card) : null;
   return {
     id: card.id, url: card.url, site: card.site, kind: card.kind || 'site', title: card.title || null,
     description: card.description || null, picture_url: null,
     ink: card.proven_at ? 'seen' : 'said',
-    how: card.proven_at ? `Proven ${first}'s, ${monthLabel(pm)}` : (owner ? 'Not proven yours yet' : `Not proven ${first}'s yet`),
+    how: card.proven_at ? `Proven ${first}'s${by ? ` by signing in to ${by}` : ''}, ${monthLabel(pm)}` : (owner ? 'Not proven yours yet' : `Not proven ${first}'s yet`),
     ...(owner ? { provable: provable(card) } : {}),
+    ...(offer ? { sign_in: offer } : {}),
   };
 }
 
