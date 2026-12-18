@@ -276,6 +276,18 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
     resetGlobe();
   };
 
+  // Narrow screens put the result under the doors, usually below the fold: bring it up, so a tap on a sample or
+  // "See your place" is answered where the person is looking. Wide ones open it beside the doors and move nothing.
+  const slot = useRef<HTMLDivElement>(null);
+  const shown = ready && submitted ? submitted.address : bizQuery && bizResults.length > 0 ? bizQuery.label : null;
+  useEffect(() => {
+    const el = slot.current;
+    if (!shown || !el || window.matchMedia('(min-width: 960px)').matches) return;
+    if (el.getBoundingClientRect().top < window.innerHeight * 0.5) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  }, [shown]);
+
   // ---------- the doors ----------
   const choose = (key: DoorKey) => {
     if (key === door) return;
@@ -511,7 +523,10 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
         {meta}
       </div>
 
-      <div className={styles.resultSlot}>
+      {/* Where the stage brings a looked-up place to rest (stage/HomeStage.tsx): the open sky beside the headline. */}
+      <span className={styles.globeSpot} data-globe-spot="" aria-hidden="true" />
+
+      <div ref={slot} className={styles.resultSlot}>
         {ready && submitted ? (
           <section className={styles.result} aria-live="polite" aria-label={`Public preview of ${placeLine}`}>
             <div className={styles.resultHead}>
@@ -523,20 +538,28 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
             <span className={styles.resultTitle}>{placeLine}</span>
             {submitted.sample ? <span className={styles.resultNote}>A public building, looked up live as a sample.</span> : null}
 
-            {map3d === 'open' && lat != null && lon != null ? (
-              <HeroMap3D lat={lat} lon={lon} label={placeLine ?? 'this address'} onUnavailable={() => setMap3d('unavailable')} />
-            ) : picture?.above ? (
-              <figure className={styles.aerial}>
-                {/* Our own API's picture of the block (services/homeRecord/aerial.js), already sized. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={picture.above.image_url} alt={picture.caption || 'Photo from above of the block around this address'} />
-                {picture.above.chips.map((chip) => (
-                  <span key={chip.at} className={chip.at === 'bl' ? styles.aerialChipLeft : styles.aerialChipRight}>
-                    {chip.text}
-                  </span>
-                ))}
-              </figure>
-            ) : null}
+            <div className={styles.picture}>
+              {map3d === 'open' && lat != null && lon != null ? (
+                <HeroMap3D lat={lat} lon={lon} label={placeLine ?? 'this address'} onUnavailable={() => setMap3d('unavailable')} />
+              ) : picture?.above ? (
+                <figure className={styles.aerial}>
+                  {/* Our own API's picture of the block (services/homeRecord/aerial.js), already sized. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={picture.above.image_url} alt={picture.caption || 'Photo from above of the block around this address'} />
+                  {picture.above.chips.map((chip) => (
+                    <span key={chip.at} className={chip.at === 'bl' ? styles.aerialChipLeft : styles.aerialChipRight}>
+                      {chip.text}
+                    </span>
+                  ))}
+                </figure>
+              ) : null}
+              {canMap && map3d !== 'unavailable' ? (
+                <button type="button" className={styles.mapBtn} onClick={() => setMap3d(map3d === 'open' ? 'closed' : 'open')}>
+                  {map3d === 'open' ? 'Back to the photo' : 'Explore on 3D map'}
+                </button>
+              ) : null}
+            </div>
+            {map3d === 'unavailable' ? <span className={styles.resultNote}>The 3D map can’t open on this device right now.</span> : null}
 
             {facts.map((f, i) => (
               <div key={f.key} className={home.fact} style={{ '--delay': `${i * 0.25}s` } as CSSProperties}>
@@ -554,17 +577,7 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
               <Link href={startHref(submitted.address)} className={styles.goldBtn}>
                 See everything for this address →
               </Link>
-              {canMap && map3d === 'closed' ? (
-                <button type="button" className={styles.ghostBtn} onClick={() => setMap3d('open')}>
-                  Explore on 3D map
-                </button>
-              ) : canMap && map3d === 'open' ? (
-                <button type="button" className={styles.ghostBtn} onClick={() => setMap3d('closed')}>
-                  Back to the photo
-                </button>
-              ) : null}
             </div>
-            {map3d === 'unavailable' ? <span className={styles.resultNote}>The 3D map can’t open on this device right now.</span> : null}
           </section>
         ) : null}
 

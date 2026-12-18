@@ -13,8 +13,7 @@ import styles from './homeShell.module.css';
 
 export default function HomeHero({ data }: { data: HomePageData }) {
   return (
-    // data-u / data-scrim: the stage's scale and scrim keys for this section (stage/controller.ts).
-    <header className={styles.hero} data-u="5" data-scrim=".5" data-stage="hero-night">
+    <header className={styles.hero}>
       <HeroLookup
         stats={data.stats}
         spotlight={data.spotlight}
@@ -31,7 +30,7 @@ export default function HomeHero({ data }: { data: HomePageData }) {
             </h1>
             <p className={home.lede}>
               Check any U.S. address, make plans friends actually answer, send tactile keepsake cards, or verify a local
-              business’s state license—free, with nobody paying to rank.
+              business’s state license&nbsp;— free, with nobody paying to rank.
             </p>
           </>
         }

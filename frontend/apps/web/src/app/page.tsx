@@ -1,15 +1,14 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Pantopus homepage — real people, real places, right now.
+// Pantopus homepage: "Real people. Real places. Zero ads." (docs/product/homepage-redesign, December 2026)
 //
-// One fixed night sky behind the whole page (HomeStage: stars, a real 3D Earth and a drawn town with one lit window),
-// and one camera that scroll moves between five scales: the page opens on the Earth, dives to one lit window, then
-// pulls back out level by level, and each part of the app appears at its own scale. Level 1, one home: Verified,
-// Place, Today, Mail. Level 2, the street: Pulse, Support Train. Level 3, the town: Plans, Moments. Level 4, the
-// world; then the numbers, Pantopus AI as the hub, and a closing with dawn coming round the Earth.
+// One fixed stage behind the whole page (stage/HomeStage: the Retina Earth over the Milky Way, and the lit home,
+// street and town at night) and nine sections on frosted glass over it. Scroll moves the stage with the sections:
+// the Earth behind the hero and the proof strip, one home for Home & Day and Mail & Cards, the street for
+// Businesses, the town for Plans & Support Train, orbit again for Pulse, Atlas & AI, and dawn at the close.
 //
-// Built from the design session's sample, approved by the founder on 2026-11-18 ("Yes, build it"). Every word is
-// server-rendered; the sky and three.js start on the client after first paint. The page shows everything inside
-// Place, Today, Mail, Pulse, Moments, Plans and Support Train as on (the founder's decision, 2026-11-18).
+// Every heading, sentence and number is server-rendered from one read (getHomePageData), so no two places on the
+// page can say different numbers and no fee is typed here. First paint is the words and the Earth's still picture;
+// three.js, the sandboxes' art and the film load later, and Mapbox only when someone asks for the 3D map.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { Metadata } from 'next';
@@ -18,16 +17,17 @@ import localFont from 'next/font/local';
 import { IOS_APP_STORE_APP_ID } from '@pantopus/utils';
 import { getHomePageData } from '@/lib/site/homePageData';
 import { jsonLd, siteLd } from '@/lib/site/jsonLd';
-import HomeStage from './_components/HomeStage';
+import HomeStage from './_components/stage/HomeStage';
 import HomeNav from './_components/HomeNav';
 import HomeHero from './_components/HomeHero';
 import ProofStrip from './_components/ProofStrip';
-import LevelOne, { Dive } from './_components/HomeLevelOne';
-import { LevelThree, LevelTwo } from './_components/HomeLevelsTwoThree';
-import HomeWorld from './_components/HomeWorld';
+import HomeDaySection from './_components/sections/HomeDaySection';
+import MailCardsSection from './_components/sections/MailCardsSection';
+import BusinessesSection from './_components/sections/BusinessesSection';
+import PlansTrainSection from './_components/sections/PlansTrainSection';
+import PulseAiSection from './_components/sections/PulseAiSection';
 import CloseSection from './_components/CloseSection';
 import HomeFooter from './_components/HomeFooter';
-import { IconSprite } from './_components/HomeIcons';
 import styles from './_components/home.module.css';
 
 // Newsreader with every weight, optical size and both styles. The page loads a cut of Google's Latin file holding
@@ -78,7 +78,7 @@ export const metadata: Metadata = {
     siteName: 'Pantopus',
     title: SHARE_TITLE,
     description: DESCRIPTION,
-    images: [{ url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Right now.”' }],
+    images: [{ url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Zero ads.”' }],
   },
   twitter: { card: 'summary_large_image', title: SHARE_TITLE, description: DESCRIPTION, images: ['/api/og/home'] },
   // Safari on an iPhone offers the app in its own banner above the page.
@@ -92,7 +92,6 @@ export default async function HomePage() {
   const data = await getHomePageData();
   return (
     <div className={`${styles.page} ${serif.variable} ${mono.variable}`}>
-      <IconSprite />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(siteLd(DESCRIPTION)) }} />
       <HomeStage />
 
@@ -101,11 +100,11 @@ export default async function HomePage() {
       <main id="top" className={styles.main}>
         <HomeHero data={data} />
         <ProofStrip stats={data.stats} />
-        <Dive />
-        <LevelOne />
-        <LevelTwo />
-        <LevelThree />
-        <HomeWorld />
+        <HomeDaySection data={data} />
+        <MailCardsSection data={data} />
+        <BusinessesSection data={data} />
+        <PlansTrainSection />
+        <PulseAiSection />
         <CloseSection />
       </main>
       <HomeFooter variant="home" />

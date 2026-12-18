@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.routing.InstallReferrerLink
+import app.pantopus.android.core.routing.ProfileWebLink
 import app.pantopus.android.core.routing.WebLinkFallback
 import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.SecureWindowController
@@ -39,6 +40,7 @@ import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.saved_places.TodayAreaStore
 import app.pantopus.android.data.scheduling.PublicSchedulingSwitch
+import app.pantopus.android.data.social.UserSocialRepository
 import app.pantopus.android.data.store.SavedCopyReadAhead
 import app.pantopus.android.data.store.StoreSync
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
@@ -56,6 +58,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -101,6 +104,12 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var authRepository: AuthRepository
 
     @Inject lateinit var tokenStorage: TokenStorage
+
+    /** Whether a pantopus.com/<username> link is a person's ([ProfileWebLink]). */
+    @Inject lateinit var userSocial: UserSocialRepository
+
+    /** The pantopus.com/<username> link being looked up; a newer one takes its place. */
+    private var profileLink: Job? = null
 
     /** Instant Screens §8: the change signal and the catch-up marks for the screens' store. */
     @Inject lateinit var storeSync: StoreSync
@@ -336,9 +345,32 @@ class MainActivity : FragmentActivity() {
             return
         }
         val handled =
-            forwardWebOnlyLink(intent, uri) || forwardOpenLink(intent, uri) ||
+            forwardProfileLink(intent, uri) || forwardWebOnlyLink(intent, uri) || forwardOpenLink(intent, uri) ||
                 forwardReminderAction(intent, uri) || forwardAccountScopedPush(intent, uri)
         if (!handled) DeepLinkRouter.handle(uri)
+    }
+
+    /**
+     * A person's own address (`https://pantopus.com/<username>`): their profile in the app for someone signed in, else
+     * the web's page ([ProfileWebLink]). A cold start waits for the saved session first. True when [uri] is such a link.
+     */
+    private fun forwardProfileLink(
+        intent: Intent,
+        uri: Uri,
+    ): Boolean {
+        val username = ProfileWebLink.username(uri) ?: return false
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        profileLink?.cancel()
+        profileLink =
+            lifecycleScope.launch {
+                val state = authRepository.state.first { it != AuthRepository.State.Unknown }
+                when {
+                    state is AuthRepository.State.SignedIn && ProfileWebLink.isPerson(username, userSocial) ->
+                        DeepLinkRouter.handle(ProfileWebLink.inApp(username, uri))
+                    !fromHistory -> WebLinkFallback.open(this@MainActivity, uri)
+                }
+            }
+        return true
     }
 
     /**

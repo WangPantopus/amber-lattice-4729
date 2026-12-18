@@ -324,10 +324,10 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const [linkNote, setLinkNote] = useState<string | null>(null);
   const [showsLines, setShowsLines] = useState<string[] | null>(editing?.how_it_will_show ?? null);
   const [saving, setSaving] = useState<'draft' | 'work' | 'remove' | null>(null);
-  // "Who was on it?": a saved piece's credits change at once (`creditsTouched` reads the piece again on close); a new
+  // "Who was on it?": a saved piece's credits change at once and so does a link proven yours (`pieceTouched` reads the piece again on close); a new
   // piece's names wait in `queued` and are asked once it is on the Work.
   const [queued, setQueued] = useState<QueuedCredit[]>([]);
-  const creditsTouched = useRef(false);
+  const pieceTouched = useRef(false);
   const showCredits = tiesOn && (editing ? Array.isArray(editing.credits) : true);
   const [error, setError] = useState<string | null>(null);
   const pickers = { photo: useRef<HTMLInputElement>(null), video: useRef<HTMLInputElement>(null), document: useRef<HTMLInputElement>(null) };
@@ -442,8 +442,8 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     if (saving) return;
     if ((dirty || queued.length > 0) && !window.confirm('Leave without saving? What you added here won’t be kept.')) return;
     dropUploads(items.map((i) => i.fileId));
-    // Credits already changed on a saved piece: read it again on the way out.
-    if (editing && creditsTouched.current) { onSaved({ id: editing.id }); return; }
+    // Credits or a proof already changed on a saved piece: read it again on the way out.
+    if (editing && pieceTouched.current) { onSaved({ id: editing.id }); return; }
     onClose();
   };
 
@@ -698,7 +698,10 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
                 <LinkCardView
                   link={card}
                   footer={editing && link.card?.id ? (
-                    <ProveLink pieceId={editing.id} card={link.card} onProven={(proven) => setLinks((list) => list.map((l) => (l.key === link.key ? { ...l, card: proven } : l)))} />
+                    <ProveLink pieceId={editing.id} card={link.card} onProven={(proven) => {
+                      pieceTouched.current = true;
+                      setLinks((list) => list.map((l) => (l.key === link.key ? { ...l, card: proven } : l)));
+                    }} />
                   ) : !link.card ? <p className="text-xs leading-4 text-app-muted">You can prove the page is yours once the piece is saved.</p> : null}
                 />
                 <button type="button" onClick={() => setLinks((list) => list.filter((l) => l.key !== link.key))} aria-label={`Remove the link ${card.title || card.site || link.url}`} className="absolute right-1 top-1 w-9 h-9 rounded-full flex items-center justify-center text-app-secondary hover-bg-app">
@@ -716,7 +719,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
             suggested={(editing ? editing.suggested_credits : fromOffer ? offer?.suggested_credits : null) || []}
             queued={queued}
             onQueued={setQueued}
-            onChanged={() => { creditsTouched.current = true; }}
+            onChanged={() => { pieceTouched.current = true; }}
             waiting={editing && (editing.draft || editing.hidden) ? 'Put the piece on your Work (not hidden) to ask anyone to sign it.' : null}
           />
         ) : null}

@@ -13,7 +13,7 @@ const { readShare, applyShareChange, PART_KEYS, CHOICES, oldSetting } = require(
 const links = require('./links');
 const citySky = require('./citySky');
 const { profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../../utils/featureFlags');
-const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
+const { buildRecord, composePage, composeMonth, composePiece, composeWithPiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
 const { reaches } = require('./parts');
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -231,6 +231,16 @@ function contextFrom(opened, stored, found) {
 }
 
 /**
+ * The pieces this link's maker chose for it (CONTRACT P6), read by compose.buildRecord and the piece read as
+ * `ctx.linkPieces`; null leaves every piece the link may show. With none of them left there is no Work at all.
+ */
+async function applyPieceChoice(ctx, linkRow, rows) {
+  if (!reaches(ctx.parts, 'work', 'link')) return;
+  ctx.linkPieces = await links.choiceOf(linkRow, rows);
+  if (ctx.linkPieces && !ctx.linkPieces.own.size && !ctx.linkPieces.with.size) ctx.parts.work = 'connections';
+}
+
+/**
  * Reads everything for one request. `view` forces a view (the share read's visitor). `keyed` opens a link for one
  * purpose: the link view, with that link's parts.
  */
@@ -279,6 +289,7 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     // The person switched the city on for this one link: that decides, not "Who sees your city" (founder 9.2; the
     // main link keeps both checks).
     ctx.cityByPrivacy = true;
+    await applyPieceChoice(ctx, keyed.row, rows);
   }
   // No profile city: the verified home's city may stand in, only where the home part reaches the view too (compose).
   const home = (sources.homes || []).find((h) => h.city);
@@ -334,7 +345,18 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
   const missing = () => new PageRefusal(404, 'PIECE_NOT_FOUND', 'That piece isn\'t here.');
   const ctx = contextFrom(opened, rows.share || null, found);
   ctx.viewerId = viewing ? String(viewing) : null;
-  if (keyed) ctx.parts = Object.fromEntries(PART_KEYS.map((key) => [key, keyed.row.parts?.[key] === true ? 'anyone' : 'connections']));
+  if (keyed) {
+    ctx.parts = Object.fromEntries(PART_KEYS.map((key) => [key, keyed.row.parts?.[key] === true ? 'anyone' : 'connections']));
+    await applyPieceChoice(ctx, keyed.row, rows);
+    // A chosen piece they signed on someone else's work: opened from this link, its owner never named.
+    const theirs = ctx.linkPieces?.with.get(String(pieceId));
+    if (theirs) {
+      const { attachmentsOf } = require('./pieces');
+      const { withTiesFrom } = require('./sources');
+      const tie = withTiesFrom(rows).find((t) => String(t.piece?.id) === String(pieceId));
+      return composeWithPiece(ctx, theirs, tie, await attachmentsOf(theirs));
+    }
+  }
   // The owner may open their drafts and hidden pieces; nobody else's rows carry them (sources.js).
   const owner = ctx.view === 'owner';
   const candidates = owner ? [...(rows.pieces || []), ...(rows.owner_only_pieces || [])] : (rows.pieces || []);
@@ -354,9 +376,10 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
       ? require('./ties').suggestionsFor(String(found.userData.id), [row.source_gig_id]).then((m) => m.get(String(row.source_gig_id)) || [])
       : Promise.resolve([]))
     : Promise.resolve(null);
-  const [attachments, suggested] = await Promise.all([attachmentsOf(row), suggest]);
+  const chosenOn = owner && profileLinksEnabled() ? links.listRows(String(found.userData.id)).then((list) => links.linksChoosing(list, row.id, ctx.linksEnabled)) : 0;
+  const [attachments, suggested, onLinks] = await Promise.all([attachmentsOf(row), suggest, chosenOn]);
   const answer = composePiece(ctx, row, {
-    attachments, reviews: sources.reviews?.rows || [], credits: tiesOn ? sources.credits : null, party, suggested,
+    attachments, reviews: sources.reviews?.rows || [], credits: tiesOn ? sources.credits : null, party, suggested, onLinks,
   });
   if (!answer) throw missing();
   return ctx.preview ? { ...answer, preview_as: ctx.preview } : answer;
@@ -452,13 +475,16 @@ async function shareBody(req) {
   const distancesApp = Boolean(namedParts(req)?.has('distances'));
   // A link for one purpose opens whatever the profile's visibility (founder, SPEC 9.11). Someone whose profile is
   // private or for people on Pantopus only is told so plainly, so nobody shares a link without knowing it opens.
+  const items = linksOn ? await links.pickable(loaded.rows) : [];
   const linkFields = linksOn ? {
     links_enabled: ctx.linksEnabled,
     links_open: true,
     links_note: linksNote(ctx.userData.profile_visibility),
     links: linkRows.map((row) => links.serialize(row, {
-      username: ctx.username, webBase: webBase(), linksEnabled: ctx.linksEnabled, day: links.today(),
+      username: ctx.username, webBase: webBase(), linksEnabled: ctx.linksEnabled, day: links.today(), items,
     })),
+    link_pieces: links.choicesOf(items),
+    link_pieces_note: links.CHOICE_NOTE,
   } : {};
   return {
     v: 1,
@@ -537,22 +563,33 @@ function linksNote(visibility) {
 // The owner's switch for links and the name in their link (the handle others see).
 async function ownerLinkFields(req) {
   const [stored, found] = await Promise.all([readShareColumn(req.user.id), findPerson({ id: req.user.id })]);
+  // What they can pick for a link, read at most once and only when a link has, or is given, a chosen list.
+  let items;
+  const readItems = () => { items ||= personRows(req.user.id, null).then((rows) => links.pickable(rows)); return items; };
   return {
     linksEnabled: readShare(stored).links_enabled,
     username: await handleOthersSee(found.userData),
+    readItems,
   };
+}
+
+async function linkAnswer(row, owner) {
+  return links.serialize(row, {
+    username: owner.username, webBase: webBase(), linksEnabled: owner.linksEnabled, day: links.today(),
+    items: row.pieces ? await owner.readItems() : [],
+  });
 }
 
 async function makeLink(req) {
   const owner = await ownerLinkFields(req);
   const row = await links.createLink(req.user.id, req.body, owner);
-  return links.serialize(row, { username: owner.username, webBase: webBase(), linksEnabled: owner.linksEnabled, day: links.today() });
+  return linkAnswer(row, owner);
 }
 
 async function changeLink(req) {
   const owner = await ownerLinkFields(req);
-  const row = await links.updateLink(req.user.id, req.params.id, req.body);
-  return links.serialize(row, { username: owner.username, webBase: webBase(), linksEnabled: owner.linksEnabled, day: links.today() });
+  const row = await links.updateLink(req.user.id, req.params.id, req.body, owner);
+  return linkAnswer(row, owner);
 }
 
 async function removeLink(req) {

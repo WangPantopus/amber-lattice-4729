@@ -19,7 +19,8 @@
   --mono-face:
     var(--home-mono, 'IBM Plex Mono'), 'Plex Mono Fallback', 'Plex Mono Arial Fallback', ui-monospace, Menlo, monospace;
   position: relative;
-  padding: clamp(58px, 7.5vw, 96px) 0;
+  padding: var(--section-y) 0;
+  scroll-margin-top: 64px;
   color: var(--text);
   font-family:
     system-ui,
@@ -29,6 +30,10 @@
     'Helvetica Neue',
     sans-serif;
   line-height: 1.55;
+}
+/* the parts with an anchor of their own land under the fixed top bar */
+.section [id] {
+  scroll-margin-top: 84px;
 }
 .section *,
 .section *::before,
@@ -56,9 +61,11 @@
 
 .wrap {
   width: 100%;
-  max-width: 1220px;
+  max-width: var(--page-w);
   margin-inline: auto;
-  padding-inline: max(clamp(18px, 3vw, 32px), env(safe-area-inset-left, 0px));
+  padding-left: var(--gutter-l);
+  padding-right: var(--gutter-r);
+  pointer-events: auto;
 }
 
 .head {

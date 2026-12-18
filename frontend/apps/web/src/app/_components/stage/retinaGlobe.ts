@@ -93,6 +93,12 @@ export interface GlobeView {
   handheld: boolean;
 }
 
+/** A point of the stage, in CSS pixels from its top left. */
+export interface StagePoint {
+  x: number;
+  y: number;
+}
+
 export interface GlobeFrame {
   /** Seconds since the stage started, and since the last frame. */
   t: number;
@@ -135,7 +141,10 @@ export interface RetinaGlobe {
   resize(view: GlobeView): void;
   /** Draws a frame. Returns true while something is still settling (a turn, a fade, a tile coming in). */
   render(f: GlobeFrame): boolean;
-  focus(lat: number, lon: number, zoom: GlobeZoom): void;
+  /** Turns to a place and drops the beacon on it, `at` a point of the stage (CSS px) or, without one, at the disk's centre. */
+  focus(lat: number, lon: number, zoom: GlobeZoom, at?: StagePoint | null): void;
+  /** Moves the searched place to another point of the stage (the window was resized). */
+  aim(at: StagePoint | null): void;
   reset(): void;
   setMode(mode: GlobeMode | null): void;
   /** A drag on the open globe, in CSS pixels. */
@@ -237,15 +246,36 @@ const TO_CAMERA = new Vector3(
 ).normalize();
 
 /**
- * The turn (as the stage's lon/lat parameters, with the full tilt) that puts a place exactly at the disk's centre:
- * spin about the globe's axis until the place's x matches TO_CAMERA's, then tilt it onto that direction.
+ * The direction, from the Earth's centre, of the ground seen at a point of the stage with the camera `dist` away: the
+ * ray through that point, met with the unit sphere. TO_CAMERA (the disk's centre) where the ray misses the Earth.
  */
-function centreOn(lat: number, lon: number) {
+function groundAt(at: StagePoint, view: GlobeView, dist: number) {
+  const { ax, ay, frameH } = stageFrame(view.W, view.H, view.narrow);
+  const half = Math.tan((FOV / 2) * DEG);
+  const ray = new Vector3(
+    ((at.x - ax * view.W) / frameH + (FRAME_CENTER[0] - 0.5) * FRAME_ASPECT) * 2 * half,
+    -((at.y - ay * view.H) / frameH + (FRAME_CENTER[1] - 0.5)) * 2 * half,
+    -1,
+  ).normalize();
+  // the camera as seen from the Earth's centre
+  const from = TO_CAMERA.clone().multiplyScalar(dist / TO_CAMERA.z);
+  const b = from.dot(ray);
+  const hit = b * b - from.lengthSq() + 1;
+  if (hit <= 0) return TO_CAMERA;
+  return from.addScaledVector(ray, -b - Math.sqrt(hit)).normalize();
+}
+
+/**
+ * The turn (as the stage's lon/lat parameters, with the full tilt) that brings a place to face `to` (a direction from
+ * the Earth's centre; TO_CAMERA is the disk's centre): spin about the globe's axis until the place's x matches, then
+ * tilt it onto that direction.
+ */
+function turnOnto(lat: number, lon: number, to: Vector3) {
   const n = ll(lat, lon, 1);
   const r = Math.max(Math.hypot(n.x, n.z), 1e-6);
-  const spinY = Math.asin(clamp(TO_CAMERA.x / r, -1, 1)) - Math.atan2(n.x, n.z);
-  const z1 = Math.sqrt(Math.max(0, r * r - TO_CAMERA.x * TO_CAMERA.x));
-  const tiltX = Math.atan2(TO_CAMERA.z, TO_CAMERA.y) - Math.atan2(z1, n.y);
+  const spinY = Math.asin(clamp(to.x / r, -1, 1)) - Math.atan2(n.x, n.z);
+  const z1 = Math.sqrt(Math.max(0, r * r - to.x * to.x));
+  const tiltX = Math.atan2(to.z, to.y) - Math.atan2(z1, n.y);
   return { lon: -spinY / DEG - 90, lat: tiltX / DEG };
 }
 
@@ -950,7 +980,8 @@ export function createRetinaGlobe(canvas: HTMLCanvasElement, gl: WebGL2Rendering
     sky.update({ t: f.t, dt: f.dt, pointerX: f.pointerX, pointerY: f.pointerY, fade: handoff.sky, pixelRatio, reduced: f.reduced });
 
     // ---- the beacon: the home light, or the searched place ----
-    const beaconOn = lower ? 0 : handoff.earth;
+    // on a narrow screen the home light is always behind the hero's words, so only a searched place gets its beacon
+    const beaconOn = lower || (view.narrow && !focus) ? 0 : handoff.earth;
     if (focus) {
       const arrived = Math.abs(turnTo(curLon, focus.turnLon)) < 4 && Math.abs(curLat - focus.turnLat) < 4;
       if (arrived && beaconPop < 1) {
@@ -1001,14 +1032,21 @@ export function createRetinaGlobe(canvas: HTMLCanvasElement, gl: WebGL2Rendering
       layout();
     },
     render,
-    focus(lat, lon, zoom) {
+    focus(lat, lon, zoom, at) {
       dragLon = dragLat = 0;
       mode = null;
       const la = clamp(lat, -80, 80);
-      const turn = centreOn(la, lon);
-      focus = { lat: la, lon, dist: zoom === 'orbit' ? HERO.dist : REGION_DIST, turnLon: turn.lon, turnLat: turn.lat };
+      const dist = zoom === 'orbit' ? HERO.dist : REGION_DIST;
+      const turn = turnOnto(la, lon, at ? groundAt(at, view, dist) : TO_CAMERA);
+      focus = { lat: la, lon, dist, turnLon: turn.lon, turnLat: turn.lat };
       placeBeacon(lat, lon);
       beaconPop = 0;
+    },
+    aim(at) {
+      if (!focus) return;
+      const turn = turnOnto(focus.lat, focus.lon, at ? groundAt(at, view, focus.dist) : TO_CAMERA);
+      focus.turnLon = turn.lon;
+      focus.turnLat = turn.lat;
     },
     reset() {
       focus = null;

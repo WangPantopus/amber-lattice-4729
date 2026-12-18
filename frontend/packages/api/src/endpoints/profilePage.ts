@@ -72,7 +72,7 @@ export interface ProfilePlace {
   tz?: string | null;
   /** The city's time when the page was composed, "7:12 PM"; null when unknown (draw the label alone). */
   time?: string | null;
-  /** dawn | day | evening | night; later values may add "_rain" and the like (draw the part before "_"). */
+  /** dawn | day | evening | night, then "_cloudy" | "_fog" | "_rain" | "_snow" | "_storm" when it is known and not clear (draw the part before "_" for any other). */
   sky?: string | null;
 }
 
@@ -572,6 +572,10 @@ export interface ProfileShare {
   /** Links for one purpose (v1.3). Absent while the server's PROFILE_LINKS is off: no section is drawn. */
   links_enabled?: boolean;
   links?: ProfileShareLink[];
+  /** The Work pieces a link can be given (P6.2), in the page's order; none: no chooser. */
+  link_pieces?: ProfileLinkPiece[];
+  /** Said before a save that picks a piece kept narrower than anyone with the link. */
+  link_pieces_note?: string | null;
   /** Phase 2 (P2.5): the Work row's "<shown> of your <total> pieces". */
   work_pieces?: { shown: number; total: number } | null;
   /** "Let people name me on their work"; absent while the server's PROFILE_TIES is off. */
@@ -586,6 +590,22 @@ export interface ProfileShare {
   ask_enabled?: boolean;
 }
 
+/** One piece the chooser of a link for one purpose lists (P6.2). */
+export interface ProfileLinkPiece {
+  id: string;
+  title: string;
+  kind: string | null;
+  year: string | null;
+  cover_url: string | null;
+  /** The piece's own "who sees it". */
+  audience: 'anyone' | 'members' | 'connections';
+  /** Whose work it is, for a piece they signed. */
+  with: string | null;
+  /** False: drawn with its note, but it can't be picked. */
+  can_show: boolean;
+  note: string | null;
+}
+
 /** A link for one purpose: its own parts, an optional last day, and how often it was opened (never by whom). */
 export interface ProfileShareLink {
   id: string;
@@ -593,6 +613,8 @@ export interface ProfileShareLink {
   /** https://pantopus.com/<username>/v/<key>: the key is shown only to the owner. */
   url: string;
   parts: Partial<Record<ProfileSharePartKey, boolean>>;
+  /** The Work pieces chosen for it that show now (P6.1); null or absent: every piece it may show. */
+  pieces?: string[] | null;
   /** YYYY-MM-DD: the link works through that Pacific day; null for no end. */
   ends_on: string | null;
   switched_off: boolean;
@@ -640,12 +662,12 @@ export async function getLinkPiece(username: string, key: string, pieceId: strin
 }
 
 /** Make a link for one purpose: parts not sent are off. */
-export async function createLink(body: { name: string; parts: Partial<Record<ProfileSharePartKey, boolean>>; ends_on: string | null }): Promise<ProfileShareLink> {
+export async function createLink(body: { name: string; parts: Partial<Record<ProfileSharePartKey, boolean>>; pieces?: string[] | null; ends_on: string | null }): Promise<ProfileShareLink> {
   return post<ProfileShareLink>('/api/profile-page/me/links', body);
 }
 
-/** Rename, change parts (merged), change or clear the last day, switch off or on. */
-export async function updateLink(id: string, body: { name?: string; parts?: Partial<Record<ProfileSharePartKey, boolean>>; ends_on?: string | null; switched_off?: boolean }): Promise<ProfileShareLink> {
+/** Rename, change parts (merged), choose its pieces (left out: the choice stays), change or clear the last day, switch off or on. */
+export async function updateLink(id: string, body: { name?: string; parts?: Partial<Record<ProfileSharePartKey, boolean>>; pieces?: string[] | null; ends_on?: string | null; switched_off?: boolean }): Promise<ProfileShareLink> {
   return patch<ProfileShareLink>(`/api/profile-page/me/links/${encodeURIComponent(id)}`, body);
 }
 

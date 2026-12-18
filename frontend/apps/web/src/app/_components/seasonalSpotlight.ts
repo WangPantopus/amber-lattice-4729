@@ -57,7 +57,7 @@ const SEASONS: Season[] = [
     to: '01-05',
     label: 'New Year',
     eyebrow: 'New Year · Keepsake Cards',
-    headline: 'Start the year with a real note—sealed by hand.',
+    headline: 'Start the year with a real note — sealed by hand.',
   },
   {
     occasion: 'valentine',
@@ -65,7 +65,7 @@ const SEASONS: Season[] = [
     to: '02-14',
     label: 'Valentine’s',
     eyebrow: 'Valentine’s · Keepsake Cards',
-    headline: 'A real card on linen—with your voice and photo inside.',
+    headline: 'A real card on linen — with your voice and photo inside.',
   },
 ];
 
@@ -73,7 +73,7 @@ const EVERY_DAY = {
   occasion: 'thank_you' as const,
   label: 'Thank You',
   eyebrow: 'Keepsake Cards',
-  headline: 'A real card they open by hand—in any browser.',
+  headline: 'A real card they open by hand — in any browser.',
 };
 
 const EVERGREEN_PILLS: OccasionPill[] = [

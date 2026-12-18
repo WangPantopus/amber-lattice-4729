@@ -12,7 +12,7 @@ import home from '../../_components/home.module.css';
 import type { PillarContent } from '../_components/PillarPage';
 import styles from '../_components/public.module.css';
 
-// The homepage's drawn card (_components/HomeLevelsTwoThree.tsx), with its made-up family and organizer.
+// A drawn Support Train with a made-up family and organizer, the same one the homepage's section lets people try.
 const TRAIN_DAYS: Array<[string, boolean]> = [
   ['S', true], ['M', true], ['T', false], ['W', true], ['T', true], ['F', false], ['S', true],
   ['S', true], ['M', false], ['T', true], ['W', true], ['T', false], ['F', true], ['S', false],

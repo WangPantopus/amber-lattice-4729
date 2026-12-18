@@ -32,8 +32,8 @@ export default function CloseSection() {
   };
 
   return (
-    // data-close / data-u / data-scrim: the stage's dawn and scale keys for this section (stage/controller.ts).
-    <section className={styles.close} id="get-the-app" data-close="" data-u="5" data-scrim=".4" data-stage="close-dawn" aria-labelledby="close-title">
+    // The stage turns to dawn as this id comes into view (stage/HomeStage.tsx).
+    <section className={styles.close} id="get-the-app" aria-labelledby="close-title">
       <div className={styles.closeBox}>
         <h2 id="close-title" className={styles.closeTitle}>
           <span>Social media gave everyone a feed.</span>Pantopus gives everyone <em>a place.</em>
