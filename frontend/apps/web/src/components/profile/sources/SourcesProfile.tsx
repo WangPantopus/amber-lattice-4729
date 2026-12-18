@@ -28,20 +28,19 @@ import { HandshakesScreen, MetSheet, findMetWith, type Face } from './Handshakes
 import AskRecord from './AskRecord';
 import { toast } from '@/components/ui/toast-store';
 
-export const SKIES: Record<string, string> = {
-  day: '/profile-sources/sky-day.svg',
-  dawn: '/profile-sources/sky-dawn.svg',
-  evening: '/profile-sources/sky-evening-rain.svg',
-  night: '/profile-sources/sky-night.svg',
-};
+const SKY_TIMES = new Set(['day', 'dawn', 'evening', 'night']);
+const SKY_WEATHERS = new Set(['cloudy', 'fog', 'rain', 'snow', 'storm']);
 
-/** The phone hero's skies (below `lg`): a shorter band, its horizon two soft hills and a mist strip, not firs. */
-const SOFT_SKIES: Record<string, string> = {
-  day: '/profile-sources/sky-day-soft.svg',
-  dawn: '/profile-sources/sky-dawn-soft.svg',
-  evening: '/profile-sources/sky-evening-rain-soft.svg',
-  night: '/profile-sources/sky-night-soft.svg',
-};
+/**
+ * The picture of the server's sky word, "<time>" or "<time>_<weather>" ("evening_rain"): the time's plain sky for a
+ * weather this page doesn't know, none for a time it doesn't. `soft` is the phone hero's (below `lg`): a shorter band,
+ * its horizon two soft hills and a mist strip, not firs. Drawn by scripts/build-profile-skies.mjs.
+ */
+export function skyPicture(word: string | null | undefined, soft = false): string | null {
+  const [time, weather] = String(word || '').split('_');
+  if (!SKY_TIMES.has(time)) return null;
+  return `/profile-sources/sky-${time}${SKY_WEATHERS.has(weather) ? `-${weather}` : ''}${soft ? '-soft' : ''}.svg`;
+}
 
 const LG_UP = '(min-width: 1024px)';
 
@@ -465,8 +464,8 @@ export default function SourcesProfile({
   const tabsRef = useRef<HTMLDivElement>(null);
   const shownKey = tabs.some((tab) => tab.key === activeKey) ? activeKey! : tabs[0]?.key ?? null;
   const place = header.place && header.place.label ? header.place : null;
-  const sky = place ? SKIES[String(place.sky || '').split('_')[0]] ?? null : null;
-  const softSky = place ? SOFT_SKIES[String(place.sky || '').split('_')[0]] ?? null : null;
+  const sky = skyPicture(place?.sky);
+  const softSky = skyPicture(place?.sky, true);
   const clock = useCityClock(place?.time ? place.tz : null, place?.time);
   const placeText = place ? [place.label, clock].filter(Boolean).join(' · ') : null;
   const seenAs = header.seen_as?.trim() || null;
