@@ -32,6 +32,13 @@ const businessReviews = require('../services/businessReviews');
 const { canViewProfessionalProfile, isBlocked, isScopedBlocked, canViewProfileField } = require('../utils/visibilityPolicy');
 const { hasBlocked } = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
+const { openPieceIds } = require('../services/profilePage');
+
+// What this page sends of a piece, named so a column added later isn't sent by itself. The job or plan it came from, its
+// city, who sees it and how its links are proven are the profile page's to show, under its own rules.
+const PORTFOLIO_COLUMNS = 'id, user_id, title, description, portfolio_type, media_urls, thumbnail_url, file_ids, tags, '
+  + 'skills_used, external_url, github_url, demo_url, completed_at, display_order, is_featured, is_visible, view_count, '
+  + 'like_count, created_at, updated_at';
 
 // Where a professional lives (the account's city and state) shows as on their profile (routes/users.js
 // canSeeProfileArea): to the people their Neighborhood privacy setting names, to themselves, and always for a business.
@@ -483,12 +490,14 @@ router.get('/:username', optionalAuth, async (req, res) => {
       return res.status(403).json({ error: 'Cannot view this profile' });
     }
 
-    // Get portfolio items
-    const { data: portfolio } = await supabaseAdmin
+    // Their finished pieces, only those that open for this viewer on their profile page: never a draft, a hidden one,
+    // or one kept to connections or to people signed in.
+    const openPieces = await openPieceIds(viewerId, user.id);
+    const { data: portfolio } = openPieces.length === 0 ? { data: [] } : await supabaseAdmin
       .from('UserPortfolio')
-      .select('*')
+      .select(PORTFOLIO_COLUMNS)
       .eq('user_id', user.id)
-      .eq('is_visible', true)
+      .in('id', openPieces)
       .order('display_order', { ascending: true })
       .limit(12);
 
@@ -527,8 +536,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
         verification_status: profile.verification_status,
         boost_multiplier: profile.boost_multiplier,
       },
-      // A piece's link cards carry how each page is being proven: only the profile page sends them, as cards.
-      portfolio: (portfolio || []).map(({ links: _links, ...item }) => item),
+      portfolio: portfolio || [],
       skills: (skills || []).map(s => s.skill_name),
       review_stats: {
         count: numbers.review_count,
