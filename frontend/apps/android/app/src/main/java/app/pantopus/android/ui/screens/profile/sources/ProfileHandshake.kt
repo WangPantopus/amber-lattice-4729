@@ -402,6 +402,9 @@ internal fun ProfileHandshakeSheet(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Over a code it comes first: two people holding their phones together look at the top of the screen.
+            val showing = s.offer?.state == ProfileHandshakeRepository.SHOWING
+            if (showing) Problem(s.problem)
             when (val phase = s.phase) {
                 HandshakePhase.Starting -> {
                     Shimmer(width = 200.dp, height = 28.dp)
@@ -414,13 +417,7 @@ internal fun ProfileHandshakeSheet(
                 }
                 is HandshakePhase.Offer -> OfferContent(phase.offer, s, vm, me, onDone = close)
             }
-            s.problem?.let {
-                Text(
-                    it,
-                    style = SourcesType.secondary.copy(color = PantopusColors.error),
-                    modifier = Modifier.testTag("profileSources.handshake.problem"),
-                )
-            }
+            if (!showing) Problem(s.problem)
         }
         // Made: Undo (it asks first) beside Done, as the web's handshake sheet ends.
         val met = s.offer?.met?.takeIf { made && !s.undone }
@@ -438,6 +435,17 @@ internal fun ProfileHandshakeSheet(
             )
         }
     }
+}
+
+/** What went wrong, in the server's words or this app's; read out when it appears. */
+@Composable
+private fun Problem(text: String?) {
+    text ?: return
+    Text(
+        text,
+        style = SourcesType.secondary.copy(color = PantopusColors.error),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("profileSources.handshake.problem"),
+    )
 }
 
 @Composable
