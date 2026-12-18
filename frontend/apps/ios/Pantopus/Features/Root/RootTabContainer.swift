@@ -88,6 +88,12 @@ final class RootTabContainerController: UIViewController {
     private var roots: [RootTab: AnyView] = [:]
     private(set) var selectedTab: RootTab?
     private var environment: RootTabEnvironment?
+    /// What the tabs inherit from this container on iOS 27, once it is in the window. There, whenever the environment
+    /// SwiftUI hands down to a hosted NavigationStack changes (the app leaving or coming back, a system prompt over it,
+    /// dark mode, a text size), every sheet and cover open in it is built again, and what was typed in it is gone
+    /// (seen on 27.0). So the tabs keep the environment they first got and only the traits they draw by change;
+    /// `RootTabEnvironment` passes on the rest.
+    private var inherited: UITraitCollection?
     private var barSpace = RootTabBarSpace.none
     /// The bottom inset each tab's screens get for the bar, from `barSpace`
     /// and this screen's bottom safe area.
@@ -124,6 +130,16 @@ final class RootTabContainerController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .clear
         scrollWatcher.install(on: view)
+        guard #available(iOS 27, *) else { return }
+        registerForTraitChanges(Self.drawnBy) { (container: RootTabContainerController, _: UITraitCollection) in
+            if container.inherited != nil { container.passTraits() }
+        }
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        guard #available(iOS 27, *), inherited == nil else { return }
+        passTraits()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -220,6 +236,37 @@ final class RootTabContainerController: UIViewController {
         }
     }
 
+    /// The traits the tabs' screens draw by.
+    private static let drawnBy: [UITrait] = [
+        UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self,
+        UITraitAccessibilityContrast.self, UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self,
+        UITraitLayoutDirection.self, UITraitUserInterfaceLevel.self, UITraitActiveAppearance.self,
+        UITraitDisplayScale.self, UITraitDisplayGamut.self, UITraitImageDynamicRange.self, UITraitSceneCaptureState.self
+    ]
+
+    private func passTraits() {
+        let now = traitCollection
+        let passed = (inherited ?? now).modifyingTraits { traits in
+            traits.userInterfaceStyle = now.userInterfaceStyle
+            traits.preferredContentSizeCategory = now.preferredContentSizeCategory
+            traits.legibilityWeight = now.legibilityWeight
+            traits.accessibilityContrast = now.accessibilityContrast
+            traits.horizontalSizeClass = now.horizontalSizeClass
+            traits.verticalSizeClass = now.verticalSizeClass
+            traits.layoutDirection = now.layoutDirection
+            traits.userInterfaceLevel = now.userInterfaceLevel
+            traits.activeAppearance = now.activeAppearance
+            traits.displayScale = now.displayScale
+            traits.displayGamut = now.displayGamut
+            traits.imageDynamicRange = now.imageDynamicRange
+            traits.sceneCaptureState = now.sceneCaptureState
+        }
+        inherited = passed
+        for host in hosts.values {
+            setOverrideTraitCollection(passed, forChild: host)
+        }
+    }
+
     private var insets: UIEdgeInsets {
         UIEdgeInsets(
             top: 0,
@@ -274,6 +321,7 @@ final class RootTabContainerController: UIViewController {
         host.additionalSafeAreaInsets = insets
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addChild(host)
+        if let inherited { setOverrideTraitCollection(inherited, forChild: host) }
         host.didMove(toParent: self)
         roots[tab] = root
         hosts[tab] = host

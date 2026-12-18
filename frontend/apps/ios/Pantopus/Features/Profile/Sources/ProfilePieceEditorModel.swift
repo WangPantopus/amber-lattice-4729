@@ -169,8 +169,10 @@ final class ProfilePieceEditorModel {
 
     // MARK: Loading a piece to change
 
+    /// Once: the editor asks again each time it comes back from a screen over it ("Prove it's yours", a person), and
+    /// another read would put the saved piece over what was typed.
     func load() async {
-        guard case let .change(pieceId) = start, let ownerId else { return }
+        guard case let .change(pieceId) = start, let ownerId, loadedBody == nil else { return }
         loading = true
         loadFailed = false
         defer { loading = false }
