@@ -740,6 +740,8 @@
   pointer-events: auto;
 }
 .closeTitle {
+  /* two lines a thought, and never out over the sunlit side of the Earth */
+  max-width: 10em;
   font-family: var(--serif);
   font-weight: 400;
   letter-spacing: -0.022em;

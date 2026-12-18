@@ -365,6 +365,7 @@
 }
 .searchStatus a,
 .feeSource a {
+  white-space: nowrap;
   color: var(--gold);
   text-decoration: underline;
   text-underline-offset: 2px;
