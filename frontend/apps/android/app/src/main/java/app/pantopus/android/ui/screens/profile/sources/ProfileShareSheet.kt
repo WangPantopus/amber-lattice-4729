@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -176,6 +177,8 @@ internal fun ProfileShareSheet(
             val loaded = state as? ProfileShareUiState.Loaded
             val visitor = loaded?.share?.visitor
             val linkPage = (linkPreview as? LinkPreviewState.Ready)?.page
+            // The tab a visitor's view is on; each view starts on its first.
+            var previewTab by remember(linkPage, showVisitor) { mutableStateOf<String?>(null) }
             // Back ends a visitor's view first; only then does it close the sheet.
             BackHandler(enabled = linkPage != null) { model.endLinkPreview() }
             BackHandler(enabled = linkPage == null && showVisitor) { showVisitor = false }
@@ -183,8 +186,8 @@ internal fun ProfileShareSheet(
             if (linkPage != null) {
                 ProfileSourcesFrame(
                     page = linkPage,
-                    selectedTab = null,
-                    onSelectTab = {},
+                    selectedTab = previewTab,
+                    onSelectTab = { previewTab = it },
                     slots =
                         SourcesFrameSlots(
                             topBar = { PreviewBanner(audience = PreviewAudience.Anyone, onDone = model::endLinkPreview) },
@@ -208,8 +211,8 @@ internal fun ProfileShareSheet(
             } else if (showVisitor && visitor != null) {
                 ProfileSourcesFrame(
                     page = visitor,
-                    selectedTab = null,
-                    onSelectTab = {},
+                    selectedTab = previewTab,
+                    onSelectTab = { previewTab = it },
                     slots =
                         SourcesFrameSlots(
                             topBar = { PreviewBanner(audience = PreviewAudience.Anyone, onDone = { showVisitor = false }) },
