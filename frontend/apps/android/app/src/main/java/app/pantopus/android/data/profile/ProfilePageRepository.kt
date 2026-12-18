@@ -23,6 +23,7 @@ import app.pantopus.android.ui.screens.profile.sources.mapProfilePiece
 import com.squareup.moshi.Moshi
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -130,6 +131,7 @@ class ProfilePageRepository
 
         /**
          * Changes a link for one purpose (v1.3): only the keys given are sent; [clearEnd] sends `"ends_on": null`.
+         * Its pieces have their own call ([setLinkPieces]), so no other change touches the choice.
          */
         suspend fun updateLink(
             id: String,
@@ -149,6 +151,15 @@ class ProfilePageRepository
             switchedOff?.let { json.put("switched_off", it) }
             val body = json.toString().toRequestBody(JSON)
             return safeApiCall { api.updateLink(id, body) }
+        }
+
+        /** P6.1: the Work pieces a link shows; null, every piece it may show. */
+        suspend fun setLinkPieces(
+            id: String,
+            pieces: List<String>?,
+        ): NetworkResult<ProfileShareLinkDto> {
+            val json = JSONObject().put("pieces", pieces?.let { JSONArray(it) } ?: JSONObject.NULL)
+            return safeApiCall { api.updateLink(id, json.toString().toRequestBody(JSON)) }
         }
 
         suspend fun deleteLink(id: String): NetworkResult<Unit> =

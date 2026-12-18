@@ -58,16 +58,19 @@ import java.util.Locale
 
 private const val NAME_MOST = 60
 
-/** The short words for a link's parts on its row: "Work, Known for, Record". */
-private fun partsSummary(parts: Map<String, Boolean>): String {
-    val on = parts.filterValues { it }.keys
+/** The short words for a link's parts on its row: "Work (3 of 5 pieces), Known for, Record". */
+private fun partsSummary(
+    link: ShareLink,
+    share: ProfileShareState,
+): String {
+    val on = link.parts.filterValues { it }.keys
     val words =
         listOfNotNull(
             "Says".takeIf { "says" in on },
             "Get to know".takeIf { "prompts" in on },
             "Shelf".takeIf { "shelf" in on },
             "City".takeIf { "city" in on },
-            "Work".takeIf { "work" in on },
+            (chosenPiecesText(link, share)?.let { "Work ($it)" } ?: "Work").takeIf { "work" in on },
             "Known for".takeIf { "known_for" in on },
             "Record".takeIf { on.any { it.startsWith("record_") } },
             "Met in person".takeIf { "met" in on },
@@ -148,7 +151,7 @@ internal fun ShareLinksSection(
                                         color = if (link.live) PantopusColors.appText else PantopusColors.appTextMuted,
                                     ),
                             )
-                            Text("${partsSummary(link.parts)} · ${linkStatus(link)}", style = SourcesType.caption)
+                            Text("${partsSummary(link, share)} · ${linkStatus(link)}", style = SourcesType.caption)
                         }
                         PantopusIconImage(
                             icon = PantopusIcon.ChevronRight,
@@ -205,8 +208,9 @@ internal fun ShareLinkSheet(
     link: ShareLink?,
     share: ProfileShareState,
     saving: Boolean,
-    onCreate: (name: String, parts: Map<String, Boolean>, endsOn: LocalDate?) -> Unit,
+    onCreate: (name: String, parts: Map<String, Boolean>, pieces: List<String>?, endsOn: LocalDate?) -> Unit,
     onUpdate: (parts: Map<String, Boolean>?, endsOn: LocalDate?, clearEnd: Boolean, switchedOff: Boolean?) -> Unit,
+    onPieces: (List<String>?) -> Unit,
     onDelete: () -> Unit,
     onCopy: (ShareLink) -> Unit,
     onSend: (ShareLink) -> Unit,
@@ -216,6 +220,8 @@ internal fun ShareLinkSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by rememberSaveable { mutableStateOf("") }
     var draftParts by remember { mutableStateOf(emptyMap<String, Boolean>()) }
+    // Ticks are saved together, so a link somebody has never shows a half-made choice. Starts again after each save.
+    var draftPieces by remember(link?.id, link?.pieces) { mutableStateOf(link?.pieces) }
     var draftEnd by rememberSaveable { mutableStateOf(EndChoice.None) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val parts = link?.parts ?: draftParts
@@ -285,6 +291,21 @@ internal fun ShareLinkSheet(
                             if (link == null) draftParts = draftParts + (key to on) else onUpdate(mapOf(key to on), null, false, null)
                         },
                     )
+                    if (key == "work" && parts[key] == true && share.linkPieces.isNotEmpty()) {
+                        LinkPiecesChooser(share, draftPieces, enabled = !saving) { draftPieces = it }
+                        if (link != null && draftPieces?.toSet() != link.pieces?.toSet()) {
+                            LinkButton(
+                                "Save pieces",
+                                primary = true,
+                                enabled = !saving,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                                        .testTag("profileSources.share.linkPieces.save"),
+                            ) { onPieces(draftPieces) }
+                        }
+                    }
                 }
             }
             Column(Modifier.sourcesCard().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -308,7 +329,8 @@ internal fun ShareLinkSheet(
             }
             if (link == null) {
                 LinkButton("Make the link", primary = true, enabled = name.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth()) {
-                    onCreate(name, shown.associateWith { draftParts[it] == true }, draftEnd.days?.let { LocalDate.now().plusDays(it) })
+                    val endsOn = draftEnd.days?.let { LocalDate.now().plusDays(it) }
+                    onCreate(name, shown.associateWith { draftParts[it] == true }, draftPieces, endsOn)
                 }
             } else {
                 Column(Modifier.sourcesCard()) {
