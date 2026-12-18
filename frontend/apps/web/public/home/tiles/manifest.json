@@ -1,0 +1,140 @@
+{
+  "about": "Made by scripts/build-retina-earth-tiles.mjs from NASA public-domain maps; sources and credits in public/home/README.md.",
+  "projection": "equirectangular: u = (lon + 180) / 360 west to east, image rows run north (+90) to south (-90); three.js SphereGeometry uv with the default flipY",
+  "tier0": {
+    "size": [
+      4096,
+      2048
+    ],
+    "day": {
+      "file": "earth-day-4k.webp",
+      "colorSpace": "srgb"
+    },
+    "night": {
+      "file": "earth-night-4k.webp",
+      "colorSpace": "srgb",
+      "note": "city lights only (NASA Black Marble 2016 with its blue moonlit base taken out); black elsewhere"
+    },
+    "normal": {
+      "file": "earth-normal-4k.webp",
+      "colorSpace": "none",
+      "channels": "tangent space, OpenGL: R = east, G = north, B = up; flat over water",
+      "reliefExaggeration": 9
+    },
+    "specClouds": {
+      "file": "earth-spec-clouds-4k.webp",
+      "colorSpace": "none",
+      "channels": {
+        "r": "ocean glint mask (open water and lakes, less over sea ice)",
+        "g": "MODIS cloud cover",
+        "b": "land"
+      }
+    },
+    "milkyway": {
+      "file": "milkyway-2k.webp",
+      "size": [
+        2048,
+        1024
+      ],
+      "colorSpace": "srgb",
+      "projection": "galactic plate carrée: galactic longitude 0 at the centre, increasing to the left; latitude +90 at the top",
+      "note": "already graded to the design's dim band (brightest about 0.16); draw as-is, without tone mapping",
+      "posterOrientation": {
+        "galacticX": [
+          -0.48372,
+          0.1579,
+          -0.86086
+        ],
+        "galacticY": [
+          0.77536,
+          -0.37894,
+          -0.50519
+        ],
+        "galacticZ": [
+          -0.40598,
+          -0.91185,
+          0.06087
+        ],
+        "lookup": "for a world view direction d (camera at +z looking at the origin, as the hero): b = asin(d·galacticZ), l = atan2(d·galacticY, d·galacticX); u = fract(0.5 − l / 2π), v = 0.5 − b / π (v down from the top)"
+      }
+    }
+  },
+  "tier1": {
+    "columns": 8,
+    "rows": 4,
+    "tileSize": 2048,
+    "gutter": 1,
+    "patchDegrees": 45,
+    "layers": {
+      "day": "srgb",
+      "night": "srgb"
+    },
+    "path": "tiles/{layer}/z1_x{x}_y{y}.webp",
+    "tile": "x = 0 starts at 180° W, y = 0 starts at 90° N; tile (x, y) covers longitude −180 + 45x … −135 + 45x and latitude 90 − 45y … 45 − 45y",
+    "uv": "each tile holds a 1-px copy of its neighbours around its 2046 × 2046 patch (wrapped across the date line, the edge row repeated at the poles); a patch-local p in [0, 1] samples the tile at (gutter + p·2046) / 2048 with ClampToEdgeWrapping, so neighbouring patches filter to the same texel values along their shared edge",
+    "effectiveResolution": [
+      16368,
+      8184
+    ]
+  },
+  "posters": {
+    "hero": {
+      "files": [
+        "earth-hero-poster.avif",
+        "earth-hero-poster.webp"
+      ],
+      "size": [
+        2400,
+        1600
+      ],
+      "devicePixelRatio": 2,
+      "camera": {
+        "fovDegrees": 31,
+        "distance": 3.22,
+        "earthCenterOnFrame": [
+          0.76,
+          0.52
+        ],
+        "lon": -102,
+        "lat": 35,
+        "tiltFactor": 0.85,
+        "sun": "normalize(−sin(142°), 0.26, cos(142°))"
+      },
+      "earthRadiusOfFrameHeight": 0.589,
+      "shading": {
+        "toneMapping": "ACESFilmic",
+        "exposure": 1.12,
+        "atmosphereRadius": 1.06
+      }
+    },
+    "close": {
+      "files": [
+        "earth-close-poster.avif",
+        "earth-close-poster.webp"
+      ],
+      "size": [
+        2400,
+        1600
+      ],
+      "devicePixelRatio": 2,
+      "camera": {
+        "fovDegrees": 31,
+        "distance": 3.25,
+        "earthCenterOnFrame": [
+          0.76,
+          0.52
+        ],
+        "lon": 22,
+        "lat": 28,
+        "tiltFactor": 0.85,
+        "sun": "normalize(−sin(48°), 0.26, cos(48°))"
+      },
+      "earthRadiusOfFrameHeight": 0.583,
+      "shading": {
+        "toneMapping": "ACESFilmic",
+        "exposure": 1.12,
+        "atmosphereRadius": 1.06
+      }
+    }
+  }
+}
