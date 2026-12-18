@@ -21,10 +21,10 @@ export default function MailCardsSection({ data }: { data: HomePageData }) {
         <div id="cards" className={styles.head}>
           <span className={styles.eyebrow}>{spotlight.eyebrow} · Morning Mail</span>
           <h2 id="mail-cards-title" className={styles.h2}>
-            Mail that feels worth opening—delivered <em>at {stats.mailDeliveryTime}</em>
+            Mail that feels worth opening&nbsp;— delivered <em>at {stats.mailDeliveryTime}</em>
           </h2>
           <p className={styles.lede}>
-            A calm household mailbox on your phone, plus keepsake cards people open by hand on a real table—in any
+            A calm household mailbox on your phone, plus keepsake cards people open by hand on a real table&nbsp;— in any
             browser, with no account.
           </p>
         </div>
@@ -45,7 +45,7 @@ export default function MailCardsSection({ data }: { data: HomePageData }) {
             <div className={`${styles.glass} ${styles.info}`}>
               <span className={styles.infoTag}>Cards</span>
               <b>
-                {stats.cardsCatalogDisplay} keepsake cards—your first {stats.freeCardsCount} free
+                {stats.cardsCatalogDisplay} keepsake cards&nbsp;— your first {stats.freeCardsCount} free
               </b>
               <p>
                 Holiday editions, museum paintings, thank-you notes, your own photos and Travelling Cards that collect town

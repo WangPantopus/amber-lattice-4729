@@ -128,7 +128,7 @@ export default function PulseAiSection() {
         <header className={styles.head} id="moments">
           <span className={styles.eyebrow}>Level 4 · The world · Pulse · Atlas · Pantopus AI</span>
           <h2 className={styles.title} id="home-pulse-title">
-            What’s alive around you — and one AI that <em>connects it all.</em>
+            What’s alive around you&nbsp;— and one AI that <em>connects it all.</em>
           </h2>
           <p className={styles.lede}>
             Switch between the List, a live Map and the 3D Atlas of Moments. Ask Pantopus on any screen: it drafts

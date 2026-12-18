@@ -288,7 +288,7 @@
 }
 .heroGrid {
   width: 100%;
-  max-width: 1240px;
+  max-width: var(--page-w);
   margin-inline: auto;
   padding-left: var(--gutter-l);
   padding-right: var(--gutter-r);
@@ -302,6 +302,8 @@
   display: grid;
   gap: 20px;
   min-width: 0;
+  /* the open sky beside it lets the pointer reach the Earth (.main in home.module.css) */
+  pointer-events: auto;
 }
 .hero h1 {
   font-size: clamp(3rem, 6.4vw, 5.65rem);
@@ -484,6 +486,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   translate: 0 -50%;
+  pointer-events: auto;
 }
 .resultSlot:empty {
   display: none;
@@ -599,6 +602,7 @@
 }
 .proofShell {
   composes: glass;
+  pointer-events: auto;
   width: calc(100% - var(--gutter-l) - var(--gutter-r));
   max-width: 1200px;
   margin-inline: auto;
@@ -675,7 +679,7 @@
 }
 .closeBox {
   width: 100%;
-  max-width: 1240px;
+  max-width: var(--page-w);
   margin-inline: auto;
   padding-left: var(--gutter-l);
   padding-right: var(--gutter-r);
@@ -686,6 +690,7 @@
 .closeBox > * {
   max-width: 720px;
   width: 100%;
+  pointer-events: auto;
 }
 .closeTitle {
   font-family: var(--serif);
@@ -743,6 +748,8 @@
   font-weight: 600;
 }
 .closeActions {
+  /* wide enough for the app card and the film side by side */
+  max-width: 780px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -761,7 +768,7 @@
   color: var(--muted);
 }
 .footerGrid {
-  max-width: 1240px;
+  max-width: var(--page-w);
   margin-inline: auto;
   padding-left: var(--gutter-l);
   padding-right: var(--gutter-r);

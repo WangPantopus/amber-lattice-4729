@@ -18,8 +18,8 @@ export default function ProofStrip({ stats }: { stats: HomePageData['stats'] }) 
     { value: '0', line: 'Ads sold on your address. Paid rankings. Crime-panic alerts.' },
   ];
   return (
-    // data-u: the stage stays on the Earth behind the numbers (stage/controller.ts).
-    <section className={styles.proof} id="how-it-works" data-u="5" data-scrim=".45" aria-labelledby="how-it-works-title">
+    // The stage holds the Earth behind the numbers (stage/HomeStage.tsx finds this section by its id).
+    <section className={styles.proof} id="how-it-works" aria-labelledby="how-it-works-title">
       <div className={styles.proofShell}>
         <h2 id="how-it-works-title" className={styles.srOnly}>
           Pantopus by the numbers

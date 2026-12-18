@@ -8,7 +8,7 @@ export function shareImage(path: string) {
   const card = shareCards()[path];
   return card
     ? { url: `/api/og/page?path=${encodeURIComponent(path)}`, width: 1200, height: 630, alt: card.line ? `${card.heading} ${card.line}` : card.heading }
-    : { url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Right now.”' };
+    : { url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Zero ads.”' };
 }
 
 /**
