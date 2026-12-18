@@ -58,6 +58,21 @@ data class ShareLink(
     val lastOpenedOn: LocalDate?,
 )
 
+/** A piece a link can be given. [canShow] false: drawn with its [note], but it can't be picked. */
+data class LinkPiece(
+    val id: String,
+    val title: String,
+    val kind: String?,
+    val year: String?,
+    val coverUrl: String?,
+    /** The piece's own "who sees it" isn't anyone with the link. */
+    val narrower: Boolean,
+    /** Whose work it is, for a piece they signed. */
+    val with: String?,
+    val canShow: Boolean,
+    val note: String?,
+)
+
 /** The share sheet's state: the link, its parts, the page a visitor gets, and the links for one purpose. */
 data class ProfileShareState(
     val url: String,

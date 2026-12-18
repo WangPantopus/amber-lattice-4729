@@ -40,21 +40,6 @@ import coil.compose.AsyncImage
  * title, kind, year and picture. Drawn under Work in the link's sheet; only the owner sees it.
  */
 
-/** A piece a link can be given. [canShow] false: drawn with its [note], but it can't be picked. */
-data class LinkPiece(
-    val id: String,
-    val title: String,
-    val kind: String?,
-    val year: String?,
-    val coverUrl: String?,
-    /** The piece's own "who sees it" isn't anyone with the link. */
-    val narrower: Boolean,
-    /** Whose work it is, for a piece they signed. */
-    val with: String?,
-    val canShow: Boolean,
-    val note: String?,
-)
-
 /** "Work (3 of 5 pieces)" in the person's own list, for a link whose pieces were chosen; null for one that shows them all. */
 internal fun chosenPiecesText(
     link: ShareLink,
