@@ -37,10 +37,12 @@ enum ProfileSharePart {
     }
 
     /// Short names for a link's row: "Work, Known for, Record".
-    static func summary(_ parts: [String: Bool]) -> String {
+    /// `chosen`: "3 of 5 pieces", beside Work on a link whose pieces were chosen.
+    static func summary(_ parts: [String: Bool], chosen: String?) -> String {
         var names: [String] = []
         for key in order where parts[key] == true {
-            let name = key.hasPrefix("record_") ? "Record" : title(key)
+            var name = key.hasPrefix("record_") ? "Record" : title(key)
+            if key == "work", let chosen { name += " (\(chosen))" }
             if !names.contains(name) { names.append(name) }
         }
         return names.isEmpty ? "Portrait, name and rings" : names.joined(separator: ", ")
@@ -54,9 +56,9 @@ extension ProfileShareLinkDTO {
         return URL(string: InviteLinks.publicPageURLString(path: url.path))
     }
 
-    /// "Work, Known for, Record · ends December 31 · opened 3 times".
-    var detail: String {
-        var bits = [ProfileSharePart.summary(parts)]
+    /// "Work (3 of 5 pieces), Known for, Record · ends December 31 · opened 3 times".
+    func detail(in share: ProfileShareDTO) -> String {
+        var bits = [ProfileSharePart.summary(parts, chosen: share.chosenText(self))]
         if switchedOff {
             bits.append("switched off")
         } else if !live {
@@ -113,7 +115,7 @@ struct ProfileShareLinksSection: View {
                     if enabled, share.linksOpen {
                         ForEach(Array(share.links.enumerated()), id: \.element.id) { index, link in
                             if index > 0 { ProfileRowDivider(inset: 0) }
-                            ProfileTileRow(title: link.name, detail: link.detail) { onOpen(link) }
+                            ProfileTileRow(title: link.name, detail: link.detail(in: share)) { onOpen(link) }
                                 .accessibilityIdentifier("profileShareLink_\(index)")
                         }
                         if !share.links.isEmpty { ProfileRowDivider(inset: 0) }
@@ -173,6 +175,7 @@ struct ProfileShareLinkEditor: View {
 
     @State private var name = ""
     @State private var parts: [String: Bool] = [:]
+    @State private var pieces: [String]?
     @State private var ends = false
     @State private var endsOn = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
     @State private var working = false
@@ -196,7 +199,7 @@ struct ProfileShareLinkEditor: View {
             Form {
                 if let link = current, let url = link.appURL {
                     Section {
-                        Text(link.detail).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+                        Text(link.detail(in: model.share ?? share)).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Text(link.opensLine).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Button("Copy link") { UIPasteboard.general.url = url }
                         Button("Send") { sendItems = [url] }
@@ -220,6 +223,9 @@ struct ProfileShareLinkEditor: View {
                         ))
                         .tint(Theme.Color.primarySolid)
                         .accessibilityIdentifier("profileShareLinkPart_\(key)")
+                        if key == "work", parts[key] == true, !share.linkPieces.isEmpty {
+                            ProfileLinkPiecesChooser(share: share, pieces: $pieces)
+                        }
                     }
                 }
                 Section {
@@ -282,6 +288,7 @@ struct ProfileShareLinkEditor: View {
         guard let link else { return }
         name = link.name
         parts = link.parts
+        pieces = link.pieces
         if let day = ProfileShareLinkDTO.day(link.endsOn) {
             ends = true
             endsOn = day
@@ -295,7 +302,12 @@ struct ProfileShareLinkEditor: View {
     }
 
     private func saveAll() async {
-        await save(ProfileShareLinkBody(name: trimmedName, parts: parts, endsOn: .some(endsOnString)), closes: true)
+        // Only a changed choice is sent, so a save of something else leaves it as it is.
+        let changed = pieces.map(Set.init) != link?.pieces.map(Set.init)
+        await save(
+            ProfileShareLinkBody(name: trimmedName, parts: parts, pieces: changed ? .some(pieces) : nil, endsOn: .some(endsOnString)),
+            closes: true
+        )
     }
 
     private func save(_ body: ProfileShareLinkBody, closes: Bool = false) async {
