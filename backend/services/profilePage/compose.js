@@ -1116,7 +1116,9 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     const kindsHere = ['did', 'built', 'owns'].filter((k) => live.some((p) => p.piece.kind === k));
     const filters = kindsHere.length ? ['all', ...kindsHere] : null;
     if (pinned.length) {
-      work.push({ kind: 'pieces', id: 'pinned', title: `Pinned by ${ctx.firstName}`, style: 'pinned', subtitle: `${pinned.length} of 3`,
+      work.push({ kind: 'pieces', id: 'pinned', title: `Pinned by ${ctx.firstName}`, style: 'pinned',
+        // "2 of 3" beside chosen pieces would read as one left out (rule 4.3).
+        subtitle: ctx.linkPieces ? null : `${pinned.length} of 3`,
         pieces: pinned.map(withPlace), filters: null, more: null });
     }
     // The work line of this tab: its pieces and skills (the `work` part), whether or not record_work is on.
