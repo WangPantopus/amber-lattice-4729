@@ -539,7 +539,7 @@ private fun Showing(
     if (touch == HandshakeTouch.Ready) HandshakeTouching(code = offer.code, onCode = onTouch)
     if (touch == HandshakeTouch.Ready && !large) {
         HoldTogether(me)
-        offer.code?.let { code -> CodeBeside(onLarger = { large = true }) { ShownCode(code, it, padding = 8, corner = 8) } }
+        offer.code?.let { code -> CodeBeside(onLarger = { large = true }) { ShownCode(code, it, padding = 0, corner = 8) } }
         TimeLeft(offer)
     } else {
         if (touch == HandshakeTouch.Off) NfcIsOff()

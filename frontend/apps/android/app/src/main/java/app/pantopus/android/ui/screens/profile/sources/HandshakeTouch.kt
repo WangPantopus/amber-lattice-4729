@@ -157,6 +157,10 @@ private class HandshakeRadio(
     @Volatile
     private var settled = false
 
+    /** This turn was already made longer for a phone found during it. Once only: a card left against the phone, or one
+     *  that comes and goes, must not keep it from ever answering. */
+    private var longer = false
+
     /** A phone Android itself found during this one's turn as a card: read here, so nothing else opens over the sheet. */
     private val found =
         object : BroadcastReceiver() {
@@ -225,6 +229,7 @@ private class HandshakeRadio(
 
     private fun begin() {
         settled = false
+        longer = false
         HandshakeCard.offer(code)
     }
 
@@ -233,7 +238,12 @@ private class HandshakeRadio(
         val phone = IsoDep.get(tag) ?: return
         if (settled) return
         // Not cut off by this phone's next turn.
-        main.post { next(after = READ_MS, ::takeTurnAnswering) }
+        main.post {
+            if (!longer && !settled) {
+                longer = true
+                next(after = READ_MS, ::takeTurnAnswering)
+            }
+        }
         val theirs =
             runCatching {
                 phone.use {
