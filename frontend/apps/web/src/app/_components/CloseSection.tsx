@@ -1,59 +1,98 @@
 'use client';
 
 // ============================================================
-// The close, as dawn comes round the Earth: the address field again (picking an address opens its preview on
-// /start), then the app — the phone's own store badge on a phone, or the QR code that opens /get and both badges on
-// a computer — and the film. /get sends computers here (#get-the-app).
+// Section 8, the close, as dawn comes round the Retina Earth (docs/product/homepage-redesign/DESIGN.md, section 3.2):
+// one more way in (an address opens its preview on /start, a business name opens the business search), then the app
+// (AppDownload: the phone's own store badge on a phone, the QR code that opens /get and both badges on a computer)
+// and the film. /get sends computers here (#get-the-app).
 // ============================================================
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AddressAutocomplete, { type SelectedAddress } from '@/components/place/AddressAutocomplete';
 import AppDownload from './AppDownload';
-import styles from './home.module.css';
+import FilmButton from './FilmModal';
+import home from './home.module.css';
+import styles from './homeShell.module.css';
+
+type Start = 'address' | 'business';
 
 export default function CloseSection() {
   const router = useRouter();
+  const [start, setStart] = useState<Start>('address');
   const [selected, setSelected] = useState<SelectedAddress | null>(null);
   const [fallbackAddress, setFallbackAddress] = useState<string | null>(null);
-  const open = (address: string | null) => router.push(address ? `/start?address=${encodeURIComponent(address)}` : '/start');
+  const [business, setBusiness] = useState('');
+
+  const openAddress = (address: string | null) => router.push(address ? `/start?address=${encodeURIComponent(address)}` : '/start');
+  const openBusiness = (e: FormEvent) => {
+    e.preventDefault();
+    const q = business.trim();
+    router.push(q ? `/businesses?q=${encodeURIComponent(q)}` : '/businesses');
+  };
 
   return (
-    <section className={styles.close} id="get-the-app" data-close="" data-u="5" data-scrim=".4" aria-labelledby="close-title">
-      <div className={styles.wrap}>
-        <div className={styles.closeBox}>
-          <h2 id="close-title" className={styles.closeTitle}>
-            <span>Social media gave everyone a feed.</span>Pantopus gives everyone <em>a place.</em>
-          </h2>
-          <div className={styles.promise}>
-            <span>Your address is never sold</span>
-            <span>Never used for ads</span>
-            <span>Free on iPhone and Android</span>
+    // data-close / data-u / data-scrim: the stage's dawn and scale keys for this section (stage/controller.ts).
+    <section className={styles.close} id="get-the-app" data-close="" data-u="5" data-scrim=".4" data-stage="close-dawn" aria-labelledby="close-title">
+      <div className={styles.closeBox}>
+        <h2 id="close-title" className={styles.closeTitle}>
+          <span>Social media gave everyone a feed.</span>Pantopus gives everyone <em>a place.</em>
+        </h2>
+        <div className={styles.promise}>
+          <span>Your address is never sold</span>
+          <span>Zero ads or paid rankings</span>
+          <span>Free on Web, iPhone &amp; Android</span>
+        </div>
+
+        <div className={styles.quickStart}>
+          <div className={styles.quickToggle} role="group" aria-label="Start with">
+            <button type="button" aria-pressed={start === 'address'} onClick={() => setStart('address')}>
+              An address
+            </button>
+            <button type="button" aria-pressed={start === 'business'} onClick={() => setStart('business')}>
+              A business
+            </button>
           </div>
-          <div className={styles.closeLookup}>
-            <div className={styles.field}>
-              <AddressAutocomplete
-                ariaLabel="Your address"
-                placeholder="Start with your address"
-                onSelect={(place) => {
-                  setSelected(place);
-                  open(place.label);
-                }}
-                onClear={() => setSelected(null)}
-                onFallbackChange={setFallbackAddress}
-                onSubmit={() => open(selected?.label ?? fallbackAddress)}
-              />
+          {start === 'address' ? (
+            <div className={styles.inputRow}>
+              <div className={home.field}>
+                <AddressAutocomplete
+                  ariaLabel="Your address"
+                  placeholder="Start with any U.S. address"
+                  onSelect={(place) => {
+                    setSelected(place);
+                    openAddress(place.label);
+                  }}
+                  onClear={() => setSelected(null)}
+                  onFallbackChange={setFallbackAddress}
+                  onSubmit={() => openAddress(selected?.label ?? fallbackAddress)}
+                />
+              </div>
+              <button type="button" className={styles.goBtn} onClick={() => openAddress(selected?.label ?? fallbackAddress)}>
+                See your place
+              </button>
             </div>
-            <button type="button" className={styles.lookupBtn} onClick={() => open(selected?.label ?? fallbackAddress)}>
-              See your place
-            </button>
-          </div>
-          <div className={styles.closeActions}>
-            <AppDownload variant="close" />
-            <button className={styles.btnGhost} type="button" data-film>
-              Watch the film
-            </button>
-          </div>
+          ) : (
+            <form className={styles.inputRow} onSubmit={openBusiness}>
+              <input
+                type="text"
+                className={home.doorInput}
+                value={business}
+                onChange={(e) => setBusiness(e.target.value)}
+                placeholder="Any business name or state license #"
+                aria-label="Search U.S. businesses"
+                maxLength={100}
+              />
+              <button type="submit" className={styles.goBtn}>
+                Check record
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className={styles.closeActions}>
+          <AppDownload variant="close" />
+          <FilmButton look="ghost" />
         </div>
       </div>
     </section>

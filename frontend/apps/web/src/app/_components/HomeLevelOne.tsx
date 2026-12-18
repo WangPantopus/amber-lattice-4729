@@ -10,7 +10,7 @@ import styles from './home.module.css';
 /** "/#how-it-works" (the other pages' footers) lands on the dive. */
 export function Dive() {
   return (
-    <section className={styles.dive} id="how-it-works" data-dive="" data-u="0:5,.26:4,.46:3,.66:2,.84:1,1:0" data-scrim=".3">
+    <section className={styles.dive} data-dive="" data-u="0:5,.26:4,.46:3,.66:2,.84:1,1:0" data-scrim=".3">
       <div className={styles.stick}>
         <div className={styles.wrap}>
           <ul className={styles.ladder} data-ladder="">

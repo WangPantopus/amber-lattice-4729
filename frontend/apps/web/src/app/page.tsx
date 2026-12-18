@@ -13,21 +13,20 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { IBM_Plex_Mono } from 'next/font/google';
 import localFont from 'next/font/local';
 import { IOS_APP_STORE_APP_ID } from '@pantopus/utils';
-import { PantopusMark } from '@/components/brand/PantopusMark';
-import { fetchBusinessFees } from '@/lib/site/businessFees';
+import { getHomePageData } from '@/lib/site/homePageData';
 import { jsonLd, siteLd } from '@/lib/site/jsonLd';
 import HomeStage from './_components/HomeStage';
+import HomeNav from './_components/HomeNav';
 import HomeHero from './_components/HomeHero';
+import ProofStrip from './_components/ProofStrip';
 import LevelOne, { Dive } from './_components/HomeLevelOne';
 import { LevelThree, LevelTwo } from './_components/HomeLevelsTwoThree';
 import HomeWorld from './_components/HomeWorld';
 import CloseSection from './_components/CloseSection';
 import HomeFooter from './_components/HomeFooter';
-import { HOME_MENU } from './_components/pillarLinks';
 import { IconSprite } from './_components/HomeIcons';
 import styles from './_components/home.module.css';
 
@@ -90,43 +89,18 @@ export const metadata: Metadata = {
 export const revalidate = 3600;
 
 export default async function HomePage() {
-  const fees = await fetchBusinessFees();
+  const data = await getHomePageData();
   return (
     <div className={`${styles.page} ${serif.variable} ${mono.variable}`}>
       <IconSprite />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(siteLd(DESCRIPTION)) }} />
       <HomeStage />
 
-      <nav className={styles.nav} data-nav="" aria-label="Main">
-        <div className={styles.navWrap}>
-          <a className={styles.brand} href="#top" aria-label="Pantopus">
-            <PantopusMark size={26} variant="reverse" />
-            Pantopus
-          </a>
-          <div className={styles.navLinks}>
-            {HOME_MENU.map(({ href, label, page }) =>
-              page ? (
-                <Link key={href} href={href}>
-                  {label}
-                </Link>
-              ) : (
-                <a key={href} href={href}>
-                  {label}
-                </a>
-              ),
-            )}
-          </div>
-          <Link className={styles.signIn} href="/login">
-            Sign in
-          </Link>
-          <Link className={styles.navBtn} href="/start">
-            Try free
-          </Link>
-        </div>
-      </nav>
+      <HomeNav />
 
       <main id="top" className={styles.main}>
-        <HomeHero foundingText={fees?.summary.founding} />
+        <HomeHero data={data} />
+        <ProofStrip stats={data.stats} />
         <Dive />
         <LevelOne />
         <LevelTwo />
@@ -134,7 +108,7 @@ export default async function HomePage() {
         <HomeWorld />
         <CloseSection />
       </main>
-      <HomeFooter />
+      <HomeFooter variant="home" />
     </div>
   );
 }

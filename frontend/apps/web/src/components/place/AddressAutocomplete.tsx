@@ -34,6 +34,8 @@ export interface AddressAutocompleteProps {
   ariaLabel?: string;
   /** The words on the button beside the field, which the hint tells people to choose when suggestions fail. */
   submitLabel?: string;
+  /** Text the field opens with, as if typed and chosen (the homepage's sample addresses); remount with a new `key` to change it. */
+  initialValue?: string;
 }
 
 const DEBOUNCE_MS = 200;
@@ -48,13 +50,14 @@ export default function AddressAutocomplete({
   autoFocus = false,
   ariaLabel,
   submitLabel = 'See your place',
+  initialValue,
 }: AddressAutocompleteProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialValue ?? '');
   const [suggestions, setSuggestions] = useState<GeoSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const [selected, setSelected] = useState(false);
+  const [selected, setSelected] = useState(Boolean(initialValue));
   // A failed suggestions read must not look like "no matches".
   const [lookupFailed, setLookupFailed] = useState(false);
   // Out of today's suggestions, or suggestions are busy: the server's sentence, no Try again.
