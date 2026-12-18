@@ -11,7 +11,8 @@
 //   for reduced motion, three.js is imported and the Earth takes over from the poster in place (retinaGlobe.ts).
 //   Otherwise the posters stay: the night hero, and the dawn close near the end of the page. No error is logged.
 // - Scroll moves one camera scale `u` through the sections' keys: the hero 5 (the Earth), the proof strip 4.3,
-//   Home & Day 1 (one home, 15 m), Mail & Cards 1.25, Businesses 2.1 (the street, 300 m), Plans 3 (the town, 5 km),
+//   Home & Day 1 (one home, 15 m), Mail & Cards 1.25, Businesses 2.1 (the street, 300 m), Plans 3 (the town, 5 km,
+//   held until Pulse comes up),
 //   Pulse, Atlas & AI 4.75 (the orbital Earth with city pings), the close 5.3 (dawn). Sections are found by the ids
 //   CONTRACT.md §4 fixes; an element with `data-stage-scale` overrides them (the prototype's `data-scale`, renamed
 //   because the cards' StyleFace already puts a `data-scale` of its own on the page).
@@ -35,13 +36,15 @@ import styles from './earthStage.module.css';
 const MEDIA = '/home';
 const NARROW_QUERY = '(max-width: 959.98px)';
 
+/** The town, 5 km across. */
+const PLANS_SCALE = 3;
 /** The camera's scale where each section starts (CONTRACT.md §4 ids; the prototype's data-scale values). */
 const SECTION_SCALES: Array<[string, number]> = [
   ['how-it-works', 4.3],
   ['place', 1],
   ['mail', 1.25],
   ['businesses', 2.1],
-  ['plans', 3],
+  ['plans', PLANS_SCALE],
   ['pulse', 4.75],
   ['get-the-app', 5.3],
 ];
@@ -212,8 +215,13 @@ function startStage(els: StageElements): () => void {
       const el = byId(id);
       if (el) keys.push([top(el), s]);
     }
-    keys.sort((a, b) => a[0] - b[0]);
     const plans = byId('plans'), pulse = byId('pulse'), close = byId('get-the-app');
+    // the town holds all through Plans & Support Train (DESIGN.md §3.2); the climb back to orbit is Pulse's arrival
+    if (!marked.length && plans && pulse) {
+      const leave = top(pulse) - window.innerHeight * 0.9;
+      if (leave > top(plans)) keys.push([leave, PLANS_SCALE]);
+    }
+    keys.sort((a, b) => a[0] - b[0]);
     lowerFrom = plans ? top(plans) : pulse ? top(pulse) - window.innerHeight : Infinity;
     closeTop = close ? top(close) : Infinity;
   }

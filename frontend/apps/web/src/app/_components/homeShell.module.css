@@ -803,6 +803,13 @@
   gap: 14px;
 }
 
+/* over the dawn's bright clouds */
+.closeActions .ghostBtn {
+  background: rgba(7, 12, 27, 0.74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
 /* ---------- footer ---------- */
 .footer {
   position: relative;
@@ -932,13 +939,14 @@
   .heroGrid {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* Narrow: under the doors, in the page's flow. */
+  /* Narrow: under the doors, in the page's flow; a lookup scrolls it up to just under the bar (HeroLookup). */
   .globeSpot {
     display: none;
   }
   .resultSlot {
     justify-self: stretch;
     width: 100%;
+    scroll-margin-top: 76px;
   }
   .resultSlot > * {
     position: static;
@@ -962,7 +970,16 @@
     min-height: auto;
     padding-block: 72px;
   }
-  /* Touch: every pill, chip and footer link at least 44 px tall. */
+  /* Touch: every link, pill and chip at least 44 px tall. */
+  .brand,
+  .navCta {
+    min-height: 44px;
+  }
+  .credit a {
+    display: inline-block;
+    padding-block: 14px;
+    margin-block: -14px;
+  }
   .doorPill,
   .sampleChip,
   .quickToggle button {

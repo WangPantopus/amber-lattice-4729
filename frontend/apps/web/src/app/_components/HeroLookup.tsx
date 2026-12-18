@@ -276,6 +276,18 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
     resetGlobe();
   };
 
+  // Narrow screens put the result under the doors, usually below the fold: bring it up, so a tap on a sample or
+  // "See your place" is answered where the person is looking. Wide ones open it beside the doors and move nothing.
+  const slot = useRef<HTMLDivElement>(null);
+  const shown = ready && submitted ? submitted.address : bizQuery && bizResults.length > 0 ? bizQuery.label : null;
+  useEffect(() => {
+    const el = slot.current;
+    if (!shown || !el || window.matchMedia('(min-width: 960px)').matches) return;
+    if (el.getBoundingClientRect().top < window.innerHeight * 0.5) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  }, [shown]);
+
   // ---------- the doors ----------
   const choose = (key: DoorKey) => {
     if (key === door) return;
@@ -514,7 +526,7 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
       {/* Where the stage brings a looked-up place to rest (stage/HomeStage.tsx): the open sky beside the headline. */}
       <span className={styles.globeSpot} data-globe-spot="" aria-hidden="true" />
 
-      <div className={styles.resultSlot}>
+      <div ref={slot} className={styles.resultSlot}>
         {ready && submitted ? (
           <section className={styles.result} aria-live="polite" aria-label={`Public preview of ${placeLine}`}>
             <div className={styles.resultHead}>

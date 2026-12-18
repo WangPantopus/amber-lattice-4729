@@ -847,6 +847,12 @@
     align-items: center;
     min-height: 44px;
   }
+  /* a link inside a sentence: a taller target without moving the lines */
+  .feeSource a {
+    display: inline-block;
+    padding-block: 15px;
+    margin-block: -15px;
+  }
 }
 @media (max-width: 959px) {
   /* One column: each panel at its own height, the hidden ones out of the flow (stacked, the map tab would sit in
