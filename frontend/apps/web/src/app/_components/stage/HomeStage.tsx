@@ -21,10 +21,12 @@
 // - `homeGlobe` (below) is the page-wide RetinaGlobeController. The stage hands it to the hero's globeFocus.ts
 //   (registerGlobe), so the address and business doors' focusGlobe() turns this Earth; a focus asked for before the
 //   Earth is ready is applied once it is. Where only the posters show, a focus changes nothing on screen.
+// - On a wide screen a searched place comes to rest at the hero's `data-globe-spot`, the open sky between the headline
+//   and the result card, so its beacon is never behind the card; on a narrow one, at the Earth's centre.
 // ============================================================
 
 import { useEffect, useRef } from 'react';
-import type { GlobeMode, GlobeState, GlobeView, GlobeZoom, RetinaGlobe, RetinaGlobeController } from './retinaGlobe';
+import type { GlobeMode, GlobeState, GlobeView, GlobeZoom, RetinaGlobe, RetinaGlobeController, StagePoint } from './retinaGlobe';
 import type { HomeTownStage } from './homeTownStage';
 import { registerGlobe } from '../globeFocus';
 import styles from './earthStage.module.css';
@@ -186,7 +188,16 @@ function startStage(els: StageElements): () => void {
     handheld = hh;
     town?.resize(W, H);
     globe?.resize(view());
+    globe?.aim(openSpot());
     return true;
+  }
+
+  /** Where a searched place should come to rest: the hero's open spot, kept on screen; null for the Earth's centre. */
+  function openSpot(): StagePoint | null {
+    const spot = narrow ? null : document.querySelector('[data-globe-spot]');
+    if (!spot?.getClientRects().length) return null;
+    const { left, top } = spot.getBoundingClientRect();
+    return { x: left, y: clamp(top, H * 0.2, H * 0.6) };
   }
 
   function buildKeys() {
@@ -422,7 +433,7 @@ function startStage(els: StageElements): () => void {
   function applyWanted() {
     if (!globe) return;
     globe.setMode(wanted.mode);
-    if (wanted.focus) globe.focus(wanted.focus[0], wanted.focus[1], wanted.focus[2]);
+    if (wanted.focus) globe.focus(...wanted.focus, openSpot());
   }
 
   let booting = false;
@@ -488,7 +499,7 @@ function startStage(els: StageElements): () => void {
   // ---------- the handle ----------
   const stageHandle: LiveStage = {
     focus(lat, lon, zoom) {
-      globe?.focus(lat, lon, zoom);
+      globe?.focus(lat, lon, zoom, openSpot());
       wake();
     },
     reset() {

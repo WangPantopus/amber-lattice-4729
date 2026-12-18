@@ -285,8 +285,10 @@
   display: flex;
   align-items: center;
   padding-block: 100px 56px;
+  --hero-title: clamp(3rem, 6.4vw, 5.65rem);
 }
 .heroGrid {
+  position: relative;
   width: 100%;
   max-width: var(--page-w);
   margin-inline: auto;
@@ -306,7 +308,7 @@
   pointer-events: auto;
 }
 .hero h1 {
-  font-size: clamp(3rem, 6.4vw, 5.65rem);
+  font-size: var(--hero-title);
   line-height: 0.97;
   text-shadow: 0 2px 26px rgba(2, 4, 10, 0.85);
 }
@@ -315,6 +317,12 @@
 }
 .hero p {
   text-shadow: 0 1px 16px rgba(2, 4, 10, 0.85);
+}
+/* Halfway between the headline (its longest line is about 5.2 em) and the result card, level with its middle line. */
+.globeSpot {
+  position: absolute;
+  top: calc(44px + 1.46 * var(--hero-title));
+  left: calc((100% + var(--gutter-l) - var(--gutter-r) + 5.2 * var(--hero-title) - 400px) / 2);
 }
 .heroMeta {
   display: flex;
@@ -542,6 +550,40 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Wide: the card scrolls inside when it is taller than the doors; what to do next stays in view at its foot. */
+@media (min-width: 960px) {
+  .resultActions {
+    position: sticky;
+    bottom: -17px;
+    z-index: 1;
+    margin: 0 -17px -17px;
+    padding: 12px 17px 17px;
+    background: linear-gradient(to top, rgba(6, 11, 24, 0.98) 72%, transparent);
+  }
+  .resultActions > * {
+    flex: 1 1 auto;
+  }
+}
+/* The photo from above or the 3D map, and the button between them (on the picture, or in its place without one). */
+.picture {
+  position: relative;
+}
+.picture:empty {
+  display: none;
+}
+.mapBtn {
+  composes: ghostBtn;
+  padding: 8px 15px;
+  font-size: 0.84rem;
+}
+.aerial + .mapBtn,
+.map3d + .mapBtn {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  background: rgba(4, 6, 13, 0.82);
+}
 .aerial {
   position: relative;
   margin: 0;
@@ -550,6 +592,11 @@
   aspect-ratio: 800 / 523;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(160, 195, 255, 0.16);
+}
+@media (min-width: 960px) {
+  .aerial {
+    aspect-ratio: 800 / 420;
+  }
 }
 .aerial img {
   display: block;
@@ -886,6 +933,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
   /* Narrow: under the doors, in the page's flow. */
+  .globeSpot {
+    display: none;
+  }
   .resultSlot {
     justify-self: stretch;
     width: 100%;

@@ -718,6 +718,7 @@
   display: grid;
   gap: 10px;
   padding: 20px 22px;
+  scroll-margin-top: 84px;
 }
 
 .h3 {

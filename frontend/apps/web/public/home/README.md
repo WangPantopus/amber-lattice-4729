@@ -9,7 +9,7 @@ under Sources. Run it again to rebuild every file below; it downloads the source
 repository, and ends with the byte budgets (`--check` reads them without building anything).
 
 ```
-node scripts/build-retina-earth-tiles.mjs [--cache <dir>] [--only tiles,tier0,milkyway,posters]
+node scripts/build-retina-earth-tiles.mjs [--cache <dir>] [--only tiles,tier0,milkyway,posters,share]
 node scripts/build-retina-earth-tiles.mjs --check
 ```
 
@@ -61,7 +61,7 @@ the page gives it in its footer ("Earth imagery: NASA"). The script downloads th
 
 | File | What it is | Source |
 |---|---|---|
-| `og-earth.jpg` | The background of the homepage's and the public pages' share cards (`/api/og/home`, `/api/og/page`, `/api/og/business`, `/api/og/property-records`, `src/app/(public)/_lib/shareImage.tsx`) and the guides' structured data, 1200×630 | A still of the homepage's own Retina Earth at the hero (`stage/retinaGlobe.ts`), words hidden: captured at 2400×1260 once its 2048² tiles had faded in, then reduced |
+| `og-earth.jpg` | The background of the homepage's and the public pages' share cards (`/api/og/home`, `/api/og/page`, `/api/og/business`, `/api/og/property-records`, `src/app/(public)/_lib/shareImage.tsx`) and the guides' structured data, 1200×630: the Retina Earth at night with the whole lit United States in frame, dawn on its limb, dark on the left for the words | `scripts/build-retina-earth-tiles.mjs --only share`, drawn at 2400×1260 from the NASA maps above (`SHARE_VIEW`) and halved |
 | `film.mp4`, `film-poster.jpg` | The whole launch film with its sound, re-encoded smaller (1920×1080, 70 s), for "Watch the film" (`FilmModal.tsx`) | Pantopus launch film |
 | `clip-place.mp4`, `poster-place.jpg` | Place tab, 0–10 s of the film | Pantopus launch film (`Pantopus-launch-v2-16x9.mp4`), cut with `crop=1020:1080:850:0,scale=816:864`, no sound |
 | `clip-today.mp4`, `poster-today.jpg` | Today tab, 18.75–23.75 s | the same film and cut |
