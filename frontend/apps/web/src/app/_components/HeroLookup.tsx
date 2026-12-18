@@ -1,24 +1,45 @@
 'use client';
 
 // ============================================================
-// The hero's 4-door launcher — makes Pantopus's 4 driving engines
-// playable right over the night sky with zero sign-up wall:
-//   1. Check an address  (existing AddressAutocomplete + 3 sourced facts → /start)
-//   2. Make a plan       (quick title + occasion → /plans?title=&occasion=)
-//   3. Send a card       (4 keepsake quick-picks → /cards)
-//   4. Check a business  (live signed-out search over 30.9M US businesses → /businesses)
+// The hero's 4-door launcher (docs/product/homepage-redesign/DESIGN.md, section 3.2): the four driving engines,
+// playable over the night sky with no sign-up wall.
+//   1. Check an address  AddressAutocomplete, or one tap on a sample, then three sourced facts and the photo from
+//                        above (GET /api/public/place, then the free repeat GET /api/public/home-record) → /start
+//   2. Make a plan       a title and an occasion → /plans?title=&occasion= (PublicPlanBuilder reads both)
+//   3. Send a card       the season's card first, then the photo and travelling cards → /cards
+//   4. Check a business  live signed-out search of the public catalog and registries, or one tap on a sample →
+//                        claim links and /businesses
+//
+// A door that finds a place turns the Earth behind the page toward it (globeFocus.ts). The address door keeps the
+// funnel as it was: `t0_preview_viewed` with `surface: 'home'`, the route kept unless a mailed card already set one,
+// and a slow preview hands over to /start after 2.5 s. Mapbox loads only on "Explore on 3D map" (HeroMap3D).
+//
+// Every number it shows comes from HomePageData (lib/site/homePageData.ts), never typed here.
 // ============================================================
 
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import AddressAutocomplete, { type SelectedAddress } from '@/components/place/AddressAutocomplete';
+import AddressAutocomplete from '@/components/place/AddressAutocomplete';
 import { lookupLimitMessage } from '@/components/place/lookupLimit';
+import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
+import type { HomePageData } from '@/lib/site/homePageData';
+import type { OccasionPillId, SeasonalSpotlight } from './seasonalSpotlight';
 import ScaleGlyph from './ScaleGlyph';
 import { heroFacts, scaleWord } from './heroFacts';
-import styles from './home.module.css';
+import { focusGlobe, resetGlobe } from './globeFocus';
+import { stateCenter } from './stateCenters';
+import home from './home.module.css';
+import styles from './homeShell.module.css';
+
+// Fetched only when someone asks for the 3D map.
+const HeroMap3D = dynamic(() => import('./HeroMap3D'), {
+  ssr: false,
+  loading: () => <div className={styles.map3d} aria-hidden="true" />,
+});
 
 const LOOKUP_PATIENCE_MS = 2500;
 
@@ -31,16 +52,51 @@ const DOORS: { key: DoorKey; label: string }[] = [
   { key: 'business', label: 'Check a business' },
 ];
 
+/**
+ * One tap to a real preview. Each is a public building, never a person's home (CONTRACT.md, section 5.4): the page
+ * looks it up live like any typed address. `lat`/`lon` turn the Earth at once, before the preview arrives.
+ */
+const ADDRESS_SAMPLES = [
+  { id: 'camas', pill: 'Camas, WA', name: 'Camas City Hall', address: '616 NE 4th Ave, Camas, WA 98607', lat: 45.5873, lon: -122.4012 },
+  { id: 'austin', pill: 'Austin, TX', name: 'Texas State Capitol', address: '1100 Congress Ave, Austin, TX 78701', lat: 30.2747, lon: -97.7404 },
+  { id: 'brooklyn', pill: 'Brooklyn, NY', name: 'Brooklyn Borough Hall', address: '209 Joralemon St, Brooklyn, NY 11201', lat: 40.6928, lon: -73.9903 },
+] as const;
+type AddressSample = (typeof ADDRESS_SAMPLES)[number];
+
+interface BusinessQuery {
+  q: string;
+  city?: string;
+  state?: string;
+  /** How the search is named over its results. */
+  label: string;
+}
+
+/** One tap to a live business search: a trade in a state, a kind of shop in a city, a state license number. */
+const BUSINESS_SAMPLES: Array<BusinessQuery & { pill: string }> = [
+  { pill: 'HVAC · Seattle', q: 'HVAC', city: 'Seattle', state: 'WA', label: 'HVAC in Seattle, WA' },
+  { pill: 'Coffee · Portland', q: 'coffee', city: 'Portland', state: 'OR', label: 'Coffee in Portland, OR' },
+  { pill: 'State license #', q: 'SERVIFH928J4', label: 'WA L&I license SERVIFH928J4' },
+];
+
+/** PublicPlanBuilder's occasions (components/plans/PublicPlanBuilder.tsx), so /plans opens on the one picked. */
 const PLAN_OCCASIONS = ['Dinner', 'Birthday', 'Potluck', 'Playdate', 'Watch party', 'Pickleball'] as const;
 
-const CARD_TILES = [
-  { title: 'Christmas cards', sub: 'Wax seal · Live Photo & voice', href: '/cards' },
-  { title: 'Thank-you cards', sub: 'Handwritten note on cream linen', href: '/cards' },
-  { title: 'Open in browser', sub: 'Recipients need no account', href: '/cards' },
-];
+interface Submitted {
+  address: string;
+  lat?: number;
+  lon?: number;
+  sample?: AddressSample;
+}
 
 function startHref(label: string): string {
   return `/start?address=${encodeURIComponent(label)}`;
+}
+
+function businessesHref(query: BusinessQuery): string {
+  const qs = new URLSearchParams({ q: query.q });
+  if (query.city) qs.set('city', query.city);
+  if (query.state) qs.set('state', query.state);
+  return `/businesses?${qs.toString()}`;
 }
 
 function claimHref(c: api.businesses.PublicBusinessSearchCandidate): string {
@@ -51,312 +107,503 @@ function claimHref(c: api.businesses.PublicBusinessSearchCandidate): string {
   return api.hasActiveSession() ? dest : `/register?redirectTo=${encodeURIComponent(dest)}`;
 }
 
-export default function HeroLookup({ foundingText }: { foundingText?: string }) {
+/** The card door's three tiles: the season's card, then the photo and travelling cards, all opening /cards. */
+function cardTiles(spotlight: SeasonalSpotlight, mailTime: string): Array<{ title: string; sub: string }> {
+  const sub: Record<OccasionPillId, string> = {
+    seasonal:
+      spotlight.occasion === 'christmas'
+        ? `Wax seal · opens at ${mailTime}`
+        : spotlight.occasion === 'thank_you'
+          ? 'Handwritten note on cream linen'
+          : 'Sealed by hand · voice & photo inside',
+    photo: 'Your own photo & voice inside',
+    travelling: 'Collects town postmarks',
+    any_day: 'Any day, any reason',
+  };
+  return spotlight.pills.slice(0, 3).map((pill) => ({ title: pill.id === 'seasonal' ? `${pill.label} cards` : pill.label, sub: sub[pill.id] }));
+}
+
+export interface HeroLookupProps {
+  stats: HomePageData['stats'];
+  spotlight: SeasonalSpotlight;
+  /** What founding gives a business, in the server's words (lib/site/businessFees). */
+  foundingText?: string;
+  /** The hero's words over the doors (server-rendered by HomeHero). */
+  intro: ReactNode;
+  /** The row under the doors: the film and the promise. */
+  meta: ReactNode;
+}
+
+/**
+ * The hero's two columns: the words, the doors and the film on the left; a door's live result on the right. The result
+ * has a column of its own so it never moves the doors when it opens.
+ */
+export default function HeroLookup({ stats, spotlight, foundingText, intro, meta }: HeroLookupProps) {
   const router = useRouter();
   const [door, setDoor] = useState<DoorKey>('address');
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const baseId = useId();
+  const tabId = (key: DoorKey) => `${baseId}-tab-${key}`;
+  const panelId = `${baseId}-panel`;
 
-  // Door 1: Address lookup (exact existing behavior preserved)
-  const [selected, setSelected] = useState<SelectedAddress | null>(null);
+  // ---------- Door 1: the address ----------
+  const [picked, setPicked] = useState<Submitted | null>(null);
   const [fallbackAddress, setFallbackAddress] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState<string | null>(null);
-
-  // Door 2: Plan quick draft
-  const [planTitle, setPlanTitle] = useState('');
-  const [planOccasion, setPlanOccasion] = useState<string>('Dinner');
-
-  // Door 4: Live business search
-  const [bizInput, setBizInput] = useState('');
-  const [bizQuery, setBizQuery] = useState('');
+  const [submitted, setSubmitted] = useState<Submitted | null>(null);
+  const [fieldKey, setFieldKey] = useState('typed');
+  const [map3d, setMap3d] = useState<'closed' | 'open' | 'unavailable'>('closed');
 
   const preview = useQuery({
-    queryKey: ['place', 'public-preview', submitted],
-    queryFn: () => api.place.getPublicPlacePreview(submitted as string),
+    queryKey: ['place', 'public-preview', submitted?.address],
+    queryFn: () => api.place.getPublicPlacePreview(submitted!.address),
     enabled: door === 'address' && !!submitted,
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
   const looking = door === 'address' && !!submitted && preview.isFetching && !preview.data;
+  const data = preview.data;
+  const ready = door === 'address' && !!submitted && !!data && (data.status === 'ready' || data.status === 'partial');
 
-  const bizSearch = useQuery({
-    queryKey: ['public', 'businesses', 'find', bizQuery],
-    queryFn: () => api.businesses.findPublicBusinesses({ q: bizQuery }),
-    enabled: door === 'business' && bizQuery.trim().length >= 2,
-    staleTime: 60 * 1000,
+  // The photo from above: the same address again (a person's own repeat within ten minutes costs no lookup), asked
+  // only once the preview is in.
+  const record = useQuery({
+    queryKey: ['home-record', 'public', submitted?.address],
+    queryFn: () => api.homeRecord.getPublicHomeRecord(submitted!.address),
+    enabled: ready,
+    staleTime: 10 * 60 * 1000,
     retry: false,
   });
-  const bizSearching = door === 'business' && bizQuery.trim().length >= 2 && bizSearch.isFetching && !bizSearch.data;
+  const picture = record.data?.blocks.find((b): b is api.homeRecord.PictureBlock => b.kind === 'picture') ?? null;
+  const lat = submitted?.lat ?? picture?.street?.lat;
+  const lon = submitted?.lon ?? picture?.street?.lng;
+  const cityLine = data?.place ? [data.place.city, data.place.state].filter(Boolean).join(', ') : '';
 
-  // A slow address preview shouldn't keep anyone waiting on the homepage.
+  // A slow preview shouldn't keep anyone waiting on the homepage.
   useEffect(() => {
     if (door !== 'address' || !submitted || !looking) return;
-    const id = window.setTimeout(() => router.push(startHref(submitted)), LOOKUP_PATIENCE_MS);
+    const id = window.setTimeout(() => router.push(startHref(submitted.address)), LOOKUP_PATIENCE_MS);
     return () => window.clearTimeout(id);
   }, [door, submitted, looking, router]);
 
-  // Funnel: a preview seen on the homepage. The route is kept unless an
-  // earlier visit (a mailed card's ?r=) already set one.
-  const status = preview.data?.status ?? null;
+  // Funnel: a preview seen on the homepage. The route is kept unless an earlier visit (a mailed card's ?r=) set one.
+  const status = data?.status ?? null;
   useEffect(() => {
     if (!submitted || !status) return;
     if (!api.getFunnelRoute()) api.rememberFunnelRoute('home');
     api.recordFunnelEvent('t0_preview_viewed', { status, surface: 'home' });
   }, [submitted, status]);
 
-  const choose = (place: SelectedAddress) => {
-    setSelected(place);
-    setSubmitted(place.label);
+  // Turn the Earth to the address as soon as there is a point; name it once the preview says where it is.
+  useEffect(() => {
+    if (door !== 'address' || !submitted || lat == null || lon == null) return;
+    focusGlobe({ lat, lon, zoom: 'region', label: submitted.sample?.pill ?? (cityLine || 'This address') });
+  }, [door, submitted, lat, lon, cityLine]);
+
+  const lookUp = (next: Submitted) => {
+    setMap3d('closed');
+    setSubmitted(next);
   };
   const goAddress = () => {
-    const address = selected?.label ?? fallbackAddress;
+    const address = picked?.address ?? fallbackAddress;
     if (!address) {
       router.push('/start');
-    } else if (submitted === address && preview.data) {
+    } else if (submitted?.address === address && data) {
       router.push(startHref(address));
     } else {
-      setSubmitted(address);
+      lookUp(picked?.address === address ? picked : { address });
     }
   };
+  const trySample = (sample: AddressSample) => {
+    const next: Submitted = { address: sample.address, lat: sample.lat, lon: sample.lon, sample };
+    setFieldKey(sample.id);
+    setPicked(next);
+    setFallbackAddress(null);
+    lookUp(next);
+  };
+  const closeAddress = () => {
+    setSubmitted(null);
+    setMap3d('closed');
+    resetGlobe();
+  };
 
+  // ---------- Door 2: a plan ----------
+  const [planTitle, setPlanTitle] = useState('');
+  const [planOccasion, setPlanOccasion] = useState<string>('Dinner');
   const goPlan = (e: FormEvent) => {
     e.preventDefault();
     const qs = new URLSearchParams();
     if (planTitle.trim()) qs.set('title', planTitle.trim());
     if (planOccasion) qs.set('occasion', planOccasion);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    router.push(`/plans${suffix}`);
+    router.push(`/plans?${qs.toString()}`);
   };
+
+  // ---------- Door 4: a business ----------
+  const [bizInput, setBizInput] = useState('');
+  const [bizQuery, setBizQuery] = useState<BusinessQuery | null>(null);
+  const bizSearch = useQuery({
+    queryKey: ['public', 'businesses', 'find', bizQuery?.q, bizQuery?.city, bizQuery?.state],
+    queryFn: () => api.businesses.findPublicBusinesses({ q: bizQuery!.q, city: bizQuery!.city, state: bizQuery!.state }),
+    enabled: door === 'business' && !!bizQuery && bizQuery.q.trim().length >= 2,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const bizSearching = door === 'business' && !!bizQuery && bizSearch.isFetching && !bizSearch.data;
+  const bizResults = door === 'business' && bizQuery ? (bizSearch.data?.results ?? []).slice(0, 3) : [];
+  const bizPhoneBlocked = door === 'business' && Boolean(bizSearch.data?.phone_requires_signin);
+
+  // Turn the Earth to the first match's state (a public record gives a city and state, not a point).
+  const firstPlace = bizResults.find((b) => stateCenter(b.state));
+  useEffect(() => {
+    if (!firstPlace) return;
+    const center = stateCenter(firstPlace.state);
+    if (!center) return;
+    focusGlobe({ ...center, zoom: 'region', label: [firstPlace.city, firstPlace.state].filter(Boolean).join(', ') });
+  }, [firstPlace]);
 
   const goBusiness = (e: FormEvent) => {
     e.preventDefault();
     const q = bizInput.trim();
     if (!q) {
       router.push('/businesses');
-      return;
+    } else if (bizQuery?.q === q && !bizQuery.city && !bizQuery.state && bizSearch.data) {
+      router.push(businessesHref(bizQuery));
+    } else {
+      setBizQuery({ q, label: q });
     }
-    if (bizQuery === q && bizSearch.data) {
-      router.push(`/businesses?q=${encodeURIComponent(q)}`);
-      return;
-    }
-    setBizQuery(q);
+  };
+  const closeBusiness = () => {
+    setBizQuery(null);
+    resetGlobe();
   };
 
-  const data = preview.data;
-  const ready = door === 'address' && data && (data.status === 'ready' || data.status === 'partial');
-  const facts = ready ? heroFacts(data) : [];
-  const placeLine = data?.place ? [data.place.address, data.place.city].filter(Boolean).join(', ') : submitted;
+  // ---------- the doors ----------
+  const choose = (key: DoorKey) => {
+    if (key === door) return;
+    setDoor(key);
+    resetGlobe();
+  };
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const last = DOORS.length - 1;
+    const to = e.key === 'ArrowRight' ? (index === last ? 0 : index + 1)
+      : e.key === 'ArrowLeft' ? (index === 0 ? last : index - 1)
+        : e.key === 'Home' ? 0
+          : e.key === 'End' ? last
+            : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    choose(DOORS[to].key);
+    tabs.current[to]?.focus();
+  };
 
-  const bizResults = door === 'business' ? (bizSearch.data?.results || []).slice(0, 3) : [];
-  const bizPhoneBlocked = door === 'business' && Boolean(bizSearch.data?.phone_requires_signin);
+  const facts = ready && data ? heroFacts(data) : [];
+  const placeLine = submitted?.sample
+    ? `${submitted.sample.name} · ${submitted.sample.pill}`
+    : data?.place
+      ? [data.place.address, data.place.city].filter(Boolean).join(', ')
+      : submitted?.address;
+  const canMap = Boolean(MAP_PUBLIC_TOKEN) && lat != null && lon != null;
 
   return (
-    <>
-      <div className={styles.lookupBlock} id="try-pantopus">
-        <div className={styles.doorBar} role="tablist" aria-label="Choose what to try first">
-          {DOORS.map((d) => (
-            <button
-              key={d.key}
-              type="button"
-              role="tab"
-              aria-selected={door === d.key}
-              className={door === d.key ? styles.doorPillActive : styles.doorPill}
-              onClick={() => setDoor(d.key)}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
-
-        {door === 'address' && (
-          <>
-            <div className={styles.lookup}>
-              <div className={styles.field}>
-                <AddressAutocomplete
-                  ariaLabel="Your address"
-                  placeholder="Start typing any U.S. address"
-                  onSelect={choose}
-                  onFallbackChange={setFallbackAddress}
-                  onClear={() => {
-                    setSelected(null);
-                    setSubmitted(null);
-                  }}
-                  onSubmit={goAddress}
-                />
-              </div>
-              <button type="button" className={styles.lookupBtn} onClick={goAddress}>
-                {looking ? 'Looking…' : 'See your place'}
+    <div className={styles.heroGrid}>
+      <div className={styles.heroCopy}>
+        {intro}
+        <div className={styles.launcher} id="try-pantopus">
+          <div className={styles.doorBar} role="tablist" aria-label="Choose what to try first">
+            {DOORS.map((d, i) => (
+              <button
+                key={d.key}
+                ref={(el) => {
+                  tabs.current[i] = el;
+                }}
+                id={tabId(d.key)}
+                type="button"
+                role="tab"
+                aria-selected={door === d.key}
+                aria-controls={panelId}
+                tabIndex={door === d.key ? 0 : -1}
+                className={styles.doorPill}
+                onClick={() => choose(d.key)}
+                onKeyDown={(e) => onTabKey(e, i)}
+              >
+                {d.label}
               </button>
-            </div>
-            {submitted ? (
-              <div className={styles.scanTrack} aria-hidden="true">
-                <div key={submitted} className={looking || facts.length ? styles.scanBarRunning : styles.scanBar} />
-              </div>
-            ) : null}
-            <div className={styles.heroMeta}>
-              <button className={styles.play} type="button" data-film>
-                <i aria-hidden="true" />
-                Watch the film · 70 s
-              </button>
-              {looking ? (
-                <span className={styles.heroStatus} role="status">Reading public records, values and risks for this address…</span>
-              ) : preview.isError ? (
-                <span role="alert">
-                  {lookupLimitMessage(preview.error) ?? (
-                    <>
-                      We couldn’t load this address just now.{' '}
-                      <button type="button" className={styles.textBtn} onClick={() => preview.refetch()}>Try again</button>
-                    </>
-                  )}
-                </span>
-              ) : data?.status === 'could_not_place' ? (
-                <span role="alert">We couldn’t find that address. Adding the city and state usually does it.</span>
-              ) : data?.status === 'unsupported_region' ? (
-                <span role="alert">Home records are U.S.-only for now. Facts and risks come from U.S. public sources.</span>
-              ) : (
-                <span>Free to look. No account needed.</span>
-              )}
-            </div>
-          </>
-        )}
-
-        {door === 'plan' && (
-          <form onSubmit={goPlan} className={styles.lookupBlock} style={{ marginTop: 0 }}>
-            <div className={styles.lookup}>
-              <input
-                type="text"
-                className={styles.doorInput}
-                value={planTitle}
-                onChange={(e) => setPlanTitle(e.target.value)}
-                placeholder="Friday taco night, Maya’s birthday, pickleball…"
-                aria-label="Plan title"
-              />
-              <button type="submit" className={styles.lookupBtn}>
-                Draft invite link →
-              </button>
-            </div>
-            <div className={styles.doorChips} role="group" aria-label="Occasion">
-              {PLAN_OCCASIONS.map((occ) => (
-                <button
-                  key={occ}
-                  type="button"
-                  className={planOccasion === occ ? styles.doorChipActive : styles.doorChip}
-                  onClick={() => setPlanOccasion(occ)}
-                >
-                  {occ}
-                </button>
-              ))}
-            </div>
-            <div className={styles.heroMeta}>
-              <span>Bring list, date poll &amp; chip-in included. Guests RSVP from one link with no app.</span>
-            </div>
-          </form>
-        )}
-
-        {door === 'card' && (
-          <div className={styles.lookupBlock} style={{ marginTop: 0 }}>
-            <div className={styles.doorCardsGrid}>
-              {CARD_TILES.map((tile) => (
-                <Link key={tile.title} href={tile.href} className={styles.doorCardTile}>
-                  <span className={styles.doorCardTitle}>{tile.title}</span>
-                  <span className={styles.doorCardSub}>{tile.sub}</span>
-                </Link>
-              ))}
-            </div>
-            <div className={styles.heroMeta}>
-              <Link href="/cards" className={styles.lookupBtn} style={{ height: 44, paddingInline: 20 }}>
-                Pick a card &amp; write a note →
-              </Link>
-              <span>Opens on a real table in any browser — free, no account needed.</span>
-            </div>
+            ))}
           </div>
-        )}
 
-        {door === 'business' && (
-          <form onSubmit={goBusiness} className={styles.lookupBlock} style={{ marginTop: 0 }}>
-            <div className={styles.lookup}>
-              <input
-                type="text"
-                className={styles.doorInput}
-                value={bizInput}
-                onChange={(e) => setBizInput(e.target.value)}
-                placeholder="Type any business name or state license #"
-                aria-label="Search U.S. businesses"
-              />
-              <button type="submit" className={styles.lookupBtn}>
-                {bizSearching ? 'Searching…' : 'Check record'}
-              </button>
-            </div>
-            <div className={styles.heroMeta}>
-              {bizSearching ? (
-                <span className={styles.heroStatus} role="status">Searching 30.9M U.S. businesses and 50 public registries…</span>
-              ) : bizPhoneBlocked ? (
-                <span role="status">Phone searches require sign-in. Search by business name or license number instead.</span>
-              ) : bizSearch.isError ? (
-                <span role="alert">Couldn’t search right now. <Link href="/businesses" className={styles.textBtn}>Open Businesses</Link></span>
-              ) : bizQuery && bizSearch.data && bizResults.length === 0 ? (
-                <span role="status">
-                  No public match for “{bizQuery}”.{' '}
-                  <Link href="/list-your-business" className={styles.textBtn}>List your business free →</Link>
-                </span>
-              ) : (
-                <span>
-                  30.9M businesses &amp; 50 public registries. Zero ads.{foundingText ? ` ${foundingText}` : ''}{' '}
-                  <Link href="/businesses" className={styles.textBtn}>Full search →</Link>
-                </span>
-              )}
-            </div>
-          </form>
-        )}
+          <div id={panelId} role="tabpanel" aria-labelledby={tabId(door)} className={styles.doorPanel}>
+            {door === 'address' && (
+              <>
+                <div className={styles.inputRow}>
+                  <div className={home.field}>
+                    <AddressAutocomplete
+                      key={fieldKey}
+                      initialValue={submitted?.sample?.address ?? picked?.sample?.address}
+                      ariaLabel="Your address"
+                      placeholder="Start typing any U.S. address"
+                      onSelect={(place) => {
+                        const next = { address: place.label, lat: place.latitude, lon: place.longitude };
+                        setPicked(next);
+                        lookUp(next);
+                      }}
+                      onFallbackChange={setFallbackAddress}
+                      onClear={() => {
+                        setPicked(null);
+                        if (submitted) closeAddress();
+                      }}
+                      onSubmit={goAddress}
+                    />
+                  </div>
+                  <button type="button" className={styles.goBtn} onClick={goAddress}>
+                    {looking ? 'Looking…' : 'See your place'}
+                  </button>
+                </div>
+                <div className={styles.sampleRow}>
+                  <span>Try a real preview:</span>
+                  {ADDRESS_SAMPLES.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={styles.sampleChip}
+                      aria-pressed={submitted?.sample?.id === s.id}
+                      onClick={() => trySample(s)}
+                    >
+                      {s.pill}
+                    </button>
+                  ))}
+                </div>
+                {submitted ? (
+                  <div className={home.scanTrack} aria-hidden="true">
+                    <div key={submitted.address} className={looking || facts.length ? home.scanBarRunning : home.scanBar} />
+                  </div>
+                ) : null}
+                <p className={styles.doorNote}>
+                  {looking ? (
+                    <span className={home.heroStatus} role="status">Reading public records, values and risks for this address…</span>
+                  ) : preview.isError ? (
+                    <span role="alert">
+                      {lookupLimitMessage(preview.error) ?? (
+                        <>
+                          We couldn’t load this address just now.{' '}
+                          <button type="button" className={home.textBtn} onClick={() => preview.refetch()}>Try again</button>
+                        </>
+                      )}
+                    </span>
+                  ) : data?.status === 'could_not_place' ? (
+                    <span role="alert">We couldn’t find that address. Adding the city and state usually does it.</span>
+                  ) : data?.status === 'unsupported_region' ? (
+                    <span role="alert">Home records are U.S.-only for now. Facts and risks come from U.S. public sources.</span>
+                  ) : (
+                    <span>Up to {stats.homeFactsMax} facts about one home from the county’s own record, with risks from FEMA, EPA and USGS.</span>
+                  )}
+                </p>
+              </>
+            )}
+
+            {door === 'plan' && (
+              <form onSubmit={goPlan} className={styles.doorForm}>
+                <div className={styles.inputRow}>
+                  <input
+                    type="text"
+                    className={home.doorInput}
+                    value={planTitle}
+                    onChange={(e) => setPlanTitle(e.target.value)}
+                    placeholder="Friday taco night, Maya’s birthday, pickleball…"
+                    aria-label="Plan title"
+                    maxLength={120}
+                  />
+                  <button type="submit" className={styles.goBtn}>
+                    Draft invite link →
+                  </button>
+                </div>
+                <div className={styles.sampleRow} role="group" aria-label="Occasion">
+                  <span>Occasion:</span>
+                  {PLAN_OCCASIONS.map((occ) => (
+                    <button key={occ} type="button" className={styles.sampleChip} aria-pressed={planOccasion === occ} onClick={() => setPlanOccasion(occ)}>
+                      {occ}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.doorNote}>Bring list, date poll and chip-in included. Guests RSVP from one link, with no app.</p>
+              </form>
+            )}
+
+            {door === 'card' && (
+              <div className={styles.doorForm}>
+                <div className={styles.cardTiles}>
+                  {cardTiles(spotlight, stats.mailDeliveryTime).map((tile) => (
+                    <Link key={tile.title} href="/cards" className={styles.cardTile}>
+                      <b>{tile.title}</b>
+                      <span>{tile.sub}</span>
+                    </Link>
+                  ))}
+                </div>
+                <div className={styles.inputRow}>
+                  <Link href="/cards" className={styles.goBtn}>
+                    Pick a card &amp; write a note →
+                  </Link>
+                </div>
+                <p className={styles.doorNote}>
+                  {stats.cardsCatalogDisplay} cards. They open on a real table in any browser, with no account. Your first {stats.freeCardsCount} are free.
+                </p>
+              </div>
+            )}
+
+            {door === 'business' && (
+              <form onSubmit={goBusiness} className={styles.doorForm}>
+                <div className={styles.inputRow}>
+                  <input
+                    type="text"
+                    className={home.doorInput}
+                    value={bizInput}
+                    onChange={(e) => setBizInput(e.target.value)}
+                    placeholder="Type any business name or state license #"
+                    aria-label="Search U.S. businesses"
+                    maxLength={100}
+                  />
+                  <button type="submit" className={styles.goBtn}>
+                    {bizSearching ? 'Searching…' : 'Check record'}
+                  </button>
+                </div>
+                <div className={styles.sampleRow}>
+                  <span>Try live lookup:</span>
+                  {BUSINESS_SAMPLES.map((s) => (
+                    <button
+                      key={s.pill}
+                      type="button"
+                      className={styles.sampleChip}
+                      aria-pressed={bizQuery?.label === s.label}
+                      onClick={() => {
+                        setBizInput(s.q);
+                        setBizQuery({ q: s.q, city: s.city, state: s.state, label: s.label });
+                      }}
+                    >
+                      {s.pill}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.doorNote}>
+                  {bizSearching ? (
+                    <span className={home.heroStatus} role="status">
+                      Searching {stats.businessesDisplay} U.S. businesses and {stats.registriesCount} public registries…
+                    </span>
+                  ) : bizPhoneBlocked ? (
+                    <span role="status">Phone searches need you signed in. Search by business name or license number instead.</span>
+                  ) : bizSearch.isError ? (
+                    <span role="alert">
+                      Couldn’t search right now. <Link href="/businesses" className={home.textBtn}>Open Businesses</Link>
+                    </span>
+                  ) : bizQuery && bizSearch.data && bizResults.length === 0 ? (
+                    <span role="status">
+                      No public match for “{bizQuery.label}”.{' '}
+                      <Link href="/list-your-business" className={home.textBtn}>List your business free →</Link>
+                    </span>
+                  ) : (
+                    <span>
+                      {stats.businessesDisplay} businesses and {stats.registriesCount} public registries. Nobody pays to rank.
+                      {foundingText ? ` ${foundingText}` : ''}
+                    </span>
+                  )}
+                </p>
+              </form>
+            )}
+          </div>
+        </div>
+        {meta}
       </div>
 
-      {ready && submitted ? (
-        <div className={styles.facts}>
-          <div className={styles.factsStack} aria-live="polite">
-            <span className={styles.factsHead}>{placeLine}</span>
+      <div className={styles.resultSlot}>
+        {ready && submitted ? (
+          <section className={styles.result} aria-live="polite" aria-label={`Public preview of ${placeLine}`}>
+            <div className={styles.resultHead}>
+              <span>Live public preview</span>
+              <button type="button" className={styles.resultClose} onClick={closeAddress} aria-label="Close the preview">
+                ✕
+              </button>
+            </div>
+            <span className={styles.resultTitle}>{placeLine}</span>
+            {submitted.sample ? <span className={styles.resultNote}>A public building, looked up live as a sample.</span> : null}
+
+            {map3d === 'open' && lat != null && lon != null ? (
+              <HeroMap3D lat={lat} lon={lon} label={placeLine ?? 'this address'} onUnavailable={() => setMap3d('unavailable')} />
+            ) : picture?.above ? (
+              <figure className={styles.aerial}>
+                {/* Our own API's picture of the block (services/homeRecord/aerial.js), already sized. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={picture.above.image_url} alt={picture.caption || 'Photo from above of the block around this address'} />
+                {picture.above.chips.map((chip) => (
+                  <span key={chip.at} className={chip.at === 'bl' ? styles.aerialChipLeft : styles.aerialChipRight}>
+                    {chip.text}
+                  </span>
+                ))}
+              </figure>
+            ) : null}
+
             {facts.map((f, i) => (
-              <div key={f.key} className={styles.fact} style={{ '--delay': `${i * 0.3}s` } as CSSProperties}>
+              <div key={f.key} className={home.fact} style={{ '--delay': `${i * 0.25}s` } as CSSProperties}>
                 <ScaleGlyph scale={f.scale} size={24} />
-                <div className={styles.factText}>
-                  <span className={styles.factLabel}>{f.label} · {scaleWord(f.scale)}</span>
-                  <span className={styles.factValue}>{f.value}</span>
-                  <span className={styles.factSource}>{f.source}</span>
+                <div className={home.factText}>
+                  <span className={home.factLabel}>
+                    {f.label} · {scaleWord(f.scale)}
+                  </span>
+                  <span className={home.factValue}>{f.value}</span>
+                  <span className={home.factSource}>{f.source}</span>
                 </div>
               </div>
             ))}
-            <Link href={startHref(submitted)} className={styles.factsMore} style={{ '--delay': `${facts.length * 0.3}s` } as CSSProperties}>
-              See everything for this address →
-            </Link>
-          </div>
-        </div>
-      ) : null}
+            <div className={styles.resultActions}>
+              <Link href={startHref(submitted.address)} className={styles.goldBtn}>
+                See everything for this address →
+              </Link>
+              {canMap && map3d === 'closed' ? (
+                <button type="button" className={styles.ghostBtn} onClick={() => setMap3d('open')}>
+                  Explore on 3D map
+                </button>
+              ) : canMap && map3d === 'open' ? (
+                <button type="button" className={styles.ghostBtn} onClick={() => setMap3d('closed')}>
+                  Back to the photo
+                </button>
+              ) : null}
+            </div>
+            {map3d === 'unavailable' ? <span className={styles.resultNote}>The 3D map can’t open on this device right now.</span> : null}
+          </section>
+        ) : null}
 
-      {door === 'business' && bizResults.length > 0 ? (
-        <div className={styles.facts}>
-          <div className={styles.factsStack} aria-live="polite">
-            <span className={styles.factsHead}>Public record matches · {bizQuery}</span>
+        {door === 'business' && bizQuery && bizResults.length > 0 ? (
+          <section className={styles.result} aria-live="polite" aria-label={`Public record matches for ${bizQuery.label}`}>
+            <div className={styles.resultHead}>
+              <span>Public record matches</span>
+              <button type="button" className={styles.resultClose} onClick={closeBusiness} aria-label="Close the matches">
+                ✕
+              </button>
+            </div>
+            <span className={styles.resultTitle}>{bizQuery.label}</span>
             {bizResults.map((b, i) => {
               const place = [b.city, b.state].filter(Boolean).join(', ');
               const badgeLine = b.badges.map((x) => (x.status ? `${x.label} (${x.status})` : x.label)).join(' · ');
               return (
-                <div key={b.candidate_id} className={styles.fact} style={{ '--delay': `${i * 0.15}s` } as CSSProperties}>
-                  <div className={styles.factText}>
-                    <span className={styles.factLabel}>
-                      {b.already_claimed ? 'On Pantopus' : 'Unclaimed listing'}{place ? ` · ${place}` : ''}
+                <div key={b.candidate_id} className={home.fact} style={{ '--delay': `${i * 0.15}s` } as CSSProperties}>
+                  <div className={home.factText}>
+                    <span className={home.factLabel}>
+                      {b.already_claimed ? 'On Pantopus' : 'Unclaimed listing'}
+                      {place ? ` · ${place}` : ''}
                     </span>
-                    <span className={styles.factValue}>{b.name}</span>
-                    {badgeLine ? <span className={styles.factSource}>{badgeLine}</span> : null}
-                    <Link href={claimHref(b)} className={styles.doorBizAction}>
-                      {b.already_claimed && b.claimed_username ? `View /b/${b.claimed_username} →` : 'This is mine — Claim free →'}
+                    <span className={home.factValue}>{b.name}</span>
+                    {badgeLine ? <span className={home.factSource}>{badgeLine}</span> : null}
+                    <Link href={claimHref(b)} className={home.doorBizAction}>
+                      {b.already_claimed && b.claimed_username ? `View /b/${b.claimed_username} →` : 'This is mine: claim it free →'}
                     </Link>
                   </div>
                 </div>
               );
             })}
-            <Link href={`/businesses?q=${encodeURIComponent(bizQuery)}`} className={styles.factsMore} style={{ '--delay': `${bizResults.length * 0.15}s` } as CSSProperties}>
-              See all matches on /businesses →
-            </Link>
-          </div>
-        </div>
-      ) : null}
-    </>
+            <div className={styles.resultActions}>
+              <Link href={businessesHref(bizQuery)} className={styles.goldBtn}>
+                See every match →
+              </Link>
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </div>
   );
 }

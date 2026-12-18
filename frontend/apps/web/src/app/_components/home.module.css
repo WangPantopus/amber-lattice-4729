@@ -1496,8 +1496,11 @@
   opacity: 0;
   transition: opacity 0.5s;
 }
+/* The scale pill in the top bar (HomeNav, docs/product/homepage-redesign) replaces this rail, which collided with the
+   page's cards; it stays in the DOM only because stage/controller.ts still drives it, until Stream 5 removes both. */
+.rail,
 .rail[data-show] {
-  opacity: 1;
+  display: none;
 }
 .rail::before {
   content: '';
