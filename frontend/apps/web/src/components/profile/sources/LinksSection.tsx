@@ -315,18 +315,22 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
               <div className="min-w-0 flex-1"><p className="text-sm leading-5 font-semibold text-app">Portrait, name and rings</p><p className="text-xs leading-4 text-app-muted">Always shown</p></div>
             </div>
             {shown.map((p) => {
-              const cityHeld = p.key === 'city' && share.city_limit !== 'anyone';
+              // City switched on here is the person's yes for this one link, whatever "Who sees your city" says (the server
+              // and both phone apps hold it so); only the main link follows that setting.
+              const detail = p.key === 'city' && share.city_limit !== 'anyone'
+                ? (parts.city ? 'Your city and state, never more' : 'Your privacy settings keep your city off your main link. You can show it on this one.')
+                : p.detail;
               return (
                 <div key={p.key}>
                 <div className="flex items-center gap-3 px-4 py-3 min-h-[3.25rem]">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm leading-5 font-semibold text-app">{p.label}</p>
-                    {cityHeld ? <p className="text-xs leading-4 text-app-muted">Your privacy settings keep your city off links.</p> : p.detail ? <p className="text-xs leading-4 text-app-muted">{p.detail}</p> : null}
+                    {detail ? <p className="text-xs leading-4 text-app-muted">{detail}</p> : null}
                   </div>
                   <Check
-                    on={Boolean(parts[p.key as ProfileSharePartKey]) && !cityHeld}
+                    on={Boolean(parts[p.key as ProfileSharePartKey])}
                     label={p.label}
-                    disabled={cityHeld || busy}
+                    disabled={busy}
                     onChange={(on) => setParts((prev) => ({ ...prev, [p.key]: on }))}
                   />
                 </div>
