@@ -68,13 +68,18 @@ not go back to Safari. Someone texted a payment link couldn't pay.
 site is built, so set it and redeploy. Unset, the file above is served byte for byte.
 
 - **When:** once the new build is out on the App Store and most people have it. The file can't tell one version from another.
+- **People's own addresses too.** With it on, `pantopus.com/<username>` opens the person's profile in the iPhone app, from the first
+  build after 2.3.0 (`Core/Routing/ProfileWebLink.swift`); builds 2.0.3 to 2.3.0 open and send it straight on to Safari. The rule comes last
+  and leaves out the site's own one-word pages, which the route reads from `src/app` when the site is built, so a new page needs
+  nothing here. Android claims every path already, so its next build opens these addresses without any change on the web.
 - **What else it changes:** the rules are also written as `components`, which iOS 13 and later read instead of `paths`. Two things
   stay in the browser: any address with `payment_intent`, which Stripe adds when a bank's own page sends someone back (the tab that
   is paying has their receipt; this covers `/plans/*` too), and `/book/<page>/packages/<id>`, which the app has no screen for.
 - **How fast:** Apple's copy can take a day to follow, and a phone reads it when the app is installed or updated and now and then
   after that. Switching it off is as slow, so try it on a phone first.
 - **Check:** the steps below, with `https://pantopus.com/pay/b/<username>` (opens the app) and the same address with
-  `?payment_intent=x` (stays in Safari).
+  `?payment_intent=x` (stays in Safari). Then `https://pantopus.com/<username>`, signed in (opens the profile), and
+  `https://pantopus.com/pricing` (stays in Safari).
 
 ## Verify after deploy
 
