@@ -3,12 +3,13 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ChevronRight, Copy, ExternalLink, IdCard, Plus } from 'lucide-react';
 import * as api from '@pantopus/api';
-import type { ProfileShare, ProfileShareLink, ProfileSharePartKey } from '@pantopus/api';
+import type { ProfileLinkPiece, ProfileShare, ProfileShareLink, ProfileSharePartKey } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { extractApiError } from '@/lib/auth-utils';
 import { card, overline } from './blocks';
 import { GROUPS, PART_SHORT } from './parts';
+import Picture from './Picture';
 
 type Parts = Partial<Record<ProfileSharePartKey, boolean>>;
 
@@ -26,13 +27,26 @@ function opensText(link: ProfileShareLink): string {
   return link.opens === 1 ? 'opened once' : `opened ${link.opens} times`;
 }
 
-/** "Work, Known for, Record · ends December 31 · opened 3 times" (board 21). */
-function summary(link: ProfileShareLink): string {
-  const parts = [...new Set(Object.entries(link.parts || {}).filter(([, on]) => on).map(([key]) => PART_SHORT[key]).filter(Boolean))];
+const showable = (share: ProfileShare) => (share.link_pieces || []).filter((piece) => piece.can_show);
+
+/** "3 of 5 pieces" for a link whose pieces were chosen; nothing for one that shows them all. Only its owner reads it. */
+function chosenText(link: ProfileShareLink, share: ProfileShare): string | null {
+  if (!link.parts?.work || !Array.isArray(link.pieces)) return null;
+  const total = showable(share).length;
+  return link.pieces.length ? `${link.pieces.length} of ${total} ${total === 1 ? 'piece' : 'pieces'}` : 'no pieces';
+}
+
+/** "Work (3 of 5 pieces), Known for, Record · ends December 31 · opened 3 times" (board 21). */
+function summary(link: ProfileShareLink, share: ProfileShare): string {
+  const chosen = chosenText(link, share);
+  const parts = [...new Set(Object.entries(link.parts || {}).filter(([, on]) => on)
+    .map(([key]) => (key === 'work' && chosen ? `${PART_SHORT.work} (${chosen})` : PART_SHORT[key])).filter(Boolean))];
   const state = link.switched_off ? 'switched off' : !link.live ? 'ended' : null;
   const ends = link.ends_on && !state ? `ends ${shortDay(link.ends_on)}` : null;
   return [parts.join(', ') || 'Portrait, name and rings', state, ends, opensText(link)].filter(Boolean).join(' · ');
 }
+
+const samePieces = (a: string[] | null, b: string[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((id) => b.includes(id)));
 
 /** The link's own path, so it opens on whichever web this is (the server's address names pantopus.com). */
 function linkPath(url: string): string {
@@ -62,6 +76,85 @@ function Check({ on, label, disabled, onChange }: { on: boolean; label: string; 
 
 const button = 'min-h-[2.75rem] px-3.5 rounded-xl text-[0.9375rem] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60';
 
+const KIND_WORD: Record<string, string> = { did: 'Did', built: 'Built', owns: 'Owns' };
+
+function PieceChoice({ piece, on, disabled, onChange }: { piece: ProfileLinkPiece; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  const [failed, setFailed] = useState(false);
+  const about = [piece.kind ? KIND_WORD[piece.kind] : null, piece.year, piece.with ? `With ${piece.with}` : null].filter(Boolean).join(' · ');
+  return (
+    <label className={`flex items-center gap-3 pl-6 pr-4 py-2.5 min-h-[3.25rem] ${piece.can_show ? 'cursor-pointer hover-bg-app' : ''}`}>
+      <input
+        type="checkbox"
+        checked={on && piece.can_show}
+        disabled={disabled || !piece.can_show}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-5 h-5 shrink-0 accent-[color:var(--color-link)] disabled:opacity-50"
+      />
+      {piece.cover_url && !failed ? (
+        <span className="relative block w-11 h-11 shrink-0 overflow-hidden rounded-[10px] bg-app-surface-sunken">
+          <Picture src={piece.cover_url} onFail={() => setFailed(true)} className="absolute inset-0 w-full h-full object-cover" />
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm leading-5 font-semibold [overflow-wrap:anywhere] ${piece.can_show ? 'text-app' : 'text-app-muted'}`}>{piece.title}</span>
+        {about ? <span className="block text-xs leading-4 text-app-muted">{about}</span> : null}
+        {piece.note ? <span className="block text-xs leading-4 text-app-secondary">{piece.note}</span> : null}
+      </span>
+    </label>
+  );
+}
+
+/** Under Work (contract P6): every piece, or the ones ticked. */
+function PiecesChooser({ share, pieces, disabled, onChange }: {
+  share: ProfileShare;
+  /** null: every piece the link may show. */
+  pieces: string[] | null;
+  disabled: boolean;
+  onChange: (pieces: string[] | null) => void;
+}) {
+  const group = useId();
+  const all = share.link_pieces || [];
+  const can = showable(share);
+  const ticked = new Set(pieces || []);
+  const count = can.filter((piece) => ticked.has(piece.id)).length;
+  const narrower = all.some((piece) => ticked.has(piece.id) && piece.audience !== 'anyone');
+  // Choosing starts from what the link shows now, so nothing changes until a tick does.
+  const shownNow = can.filter((piece) => piece.audience === 'anyone' && !piece.with).map((piece) => piece.id);
+  const set = (id: string, on: boolean) => onChange(all.filter((piece) => (piece.id === id ? on : ticked.has(piece.id))).map((piece) => piece.id));
+  const option = 'flex items-center gap-3 pl-6 pr-4 py-2.5 min-h-[2.75rem] cursor-pointer hover-bg-app';
+  return (
+    <fieldset className="min-w-0 pb-1" disabled={disabled}>
+      <legend className="sr-only">Which pieces this link shows</legend>
+      <label className={option}>
+        <input type="radio" name={group} checked={pieces === null} onChange={() => onChange(null)} className="w-5 h-5 shrink-0 accent-[color:var(--color-link)]" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm leading-5 text-app">All pieces</span>
+          <span className="block text-xs leading-4 text-app-muted">The ones you show to anyone with your link, and those you add later</span>
+        </span>
+      </label>
+      <label className={option}>
+        <input type="radio" name={group} checked={pieces !== null} onChange={() => onChange(shownNow)} className="w-5 h-5 shrink-0 accent-[color:var(--color-link)]" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm leading-5 text-app">Choose pieces</span>
+          {pieces !== null ? (
+            <span className="block text-xs leading-4 text-app-muted" aria-live="polite">
+              {count ? `${count} of ${can.length} chosen` : 'None chosen, so this link shows no Work'}
+            </span>
+          ) : null}
+        </span>
+      </label>
+      {pieces !== null ? (
+        <>
+          {narrower && share.link_pieces_note ? <p role="status" className="pl-6 pr-4 py-2 text-xs leading-4 text-app">{share.link_pieces_note}</p> : null}
+          {all.map((piece) => (
+            <PieceChoice key={piece.id} piece={piece} on={ticked.has(piece.id)} disabled={disabled} onChange={(on) => set(piece.id, on)} />
+          ))}
+        </>
+      ) : null}
+    </fieldset>
+  );
+}
+
 /** Make or change one link for one purpose: its name, its parts, its last day; copy it, open it, switch it off. */
 function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
   open: boolean;
@@ -76,6 +169,7 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
   const endsId = useId();
   const [name, setName] = useState('');
   const [parts, setParts] = useState<Parts>({});
+  const [pieces, setPieces] = useState<string[] | null>(null);
   const [endsOn, setEndsOn] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -87,6 +181,7 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
     if (!open) return;
     setName(link?.name ?? '');
     setParts({ ...(link?.parts ?? {}) });
+    setPieces(link?.pieces ?? null);
     setEndsOn(link?.ends_on ?? '');
     setError('');
     if (!linkId) setStatus('');
@@ -96,7 +191,8 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
   const shown = GROUPS.flatMap((group) => group.parts).filter((p) => share.parts.some((part) => part.key === p.key && part.has_content));
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, this browser's day
   const trimmed = name.trim();
-  const changed = !link || trimmed !== link.name || (endsOn || null) !== (link.ends_on ?? null)
+  const piecesChanged = !samePieces(pieces, link?.pieces ?? null);
+  const changed = !link || piecesChanged || trimmed !== link.name || (endsOn || null) !== (link.ends_on ?? null)
     || shown.some((p) => Boolean(parts[p.key as ProfileSharePartKey]) !== Boolean(link.parts?.[p.key as ProfileSharePartKey]));
 
   const save = async () => {
@@ -104,8 +200,11 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
     setBusy(true);
     setError('');
     try {
-      const body = { name: trimmed, parts: Object.fromEntries(shown.map((p) => [p.key, Boolean(parts[p.key as ProfileSharePartKey])])) as Parts, ends_on: endsOn || null };
+      const body = { name: trimmed, parts: Object.fromEntries(shown.map((p) => [p.key, Boolean(parts[p.key as ProfileSharePartKey])])) as Parts, ends_on: endsOn || null,
+        // Only a changed choice is sent, so a save of something else leaves it as it is.
+        ...(piecesChanged ? { pieces } : {}) };
       const saved = link ? await api.profilePage.updateLink(link.id, body) : await api.profilePage.createLink(body);
+      setPieces(saved.pieces ?? null);
       onSaved(saved);
       setStatus(link ? 'Saved.' : 'Made. Copy it to send it.');
     } catch (err) {
@@ -178,7 +277,7 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
         {link ? (
           <div className={`${card} p-4 flex flex-col gap-3`}>
             <p className="text-xs leading-4 text-app-muted">
-              {summary(link)}{link.last_opened_on ? ` · last ${shortDay(link.last_opened_on)}` : ''}. Never who opened it.
+              {summary(link, share)}{link.last_opened_on ? ` · last ${shortDay(link.last_opened_on)}` : ''}. Never who opened it.
             </p>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2">
               <button type="button" onClick={() => void copy()} disabled={!link.live} className={`${button} bg-primary-600 text-white hover:bg-primary-700`}>
@@ -218,7 +317,8 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
             {shown.map((p) => {
               const cityHeld = p.key === 'city' && share.city_limit !== 'anyone';
               return (
-                <div key={p.key} className="flex items-center gap-3 px-4 py-3 min-h-[3.25rem]">
+                <div key={p.key}>
+                <div className="flex items-center gap-3 px-4 py-3 min-h-[3.25rem]">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm leading-5 font-semibold text-app">{p.label}</p>
                     {cityHeld ? <p className="text-xs leading-4 text-app-muted">Your privacy settings keep your city off links.</p> : p.detail ? <p className="text-xs leading-4 text-app-muted">{p.detail}</p> : null}
@@ -229,6 +329,8 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
                     disabled={cityHeld || busy}
                     onChange={(on) => setParts((prev) => ({ ...prev, [p.key]: on }))}
                   />
+                </div>
+                {p.key === 'work' && parts.work && share.link_pieces?.length ? <PiecesChooser share={share} pieces={pieces} disabled={busy} onChange={setPieces} /> : null}
                 </div>
               );
             })}
@@ -307,7 +409,7 @@ export default function LinksSection({ share, onShare, onError }: {
         <button type="button" onClick={() => setEditing(link)} className="flex items-center gap-3 px-4 py-3 min-h-[3.25rem] w-full text-left hover-bg-app">
           <span className="min-w-0 flex-1">
             <span className={`block text-sm leading-5 font-semibold [overflow-wrap:anywhere] ${link.live ? 'text-app' : 'text-app-muted'}`}>{link.name}</span>
-            <span className="block text-xs leading-4 text-app-muted">{summary(link)}</span>
+            <span className="block text-xs leading-4 text-app-muted">{summary(link, share)}</span>
           </span>
           <ChevronRight aria-hidden="true" className="w-[1.125rem] h-[1.125rem] shrink-0 text-app-muted" />
         </button>
