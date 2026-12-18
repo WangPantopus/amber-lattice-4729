@@ -72,7 +72,7 @@ export interface ProfilePlace {
   tz?: string | null;
   /** The city's time when the page was composed, "7:12 PM"; null when unknown (draw the label alone). */
   time?: string | null;
-  /** dawn | day | evening | night; later values may add "_rain" and the like (draw the part before "_"). */
+  /** dawn | day | evening | night, then "_cloudy" | "_fog" | "_rain" | "_snow" | "_storm" when it is known and not clear (draw the part before "_" for any other). */
   sky?: string | null;
 }
 
