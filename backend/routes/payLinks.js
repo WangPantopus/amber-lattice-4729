@@ -152,7 +152,7 @@ router.post('/:token/pay', payerOrGuest, financialWriteLimiter, couponCodeLimite
     const invoice = await payableLink(req, res);
     if (!invoice) return;
     const guest = req.user ? null : guestCheckout.guestFrom(req.body);
-    const receipt = guest ? guestCheckout.receiptToken('invoice', invoice.id, guest.requestId) : null;
+    const receipt = guest ? await guestCheckout.receiptTokenFor('invoice', invoice.id, guest.requestId) : null;
     const viewer = guest ? guestCheckout.guestPayer(guest, receipt) : { id: req.user.id };
     // The viewer's hold, made or refreshed now, so it outlasts making the payment.
     const held = await payLinks.claim(invoice.id, viewer);
@@ -257,7 +257,7 @@ router.post('/b/:username/guest-counter-pay', payerOrGuest, financialWriteLimite
       const businessId = await guestCounter(req, res);
       if (!businessId) return;
       const guest = guestCheckout.guestFrom(req.body);
-      const receipt = guestCheckout.receiptToken('invoice', `counter:${businessId}`, guest.requestId);
+      const receipt = await guestCheckout.receiptTokenFor('invoice', `counter:${businessId}`, guest.requestId);
       const sheet = await payLinks.startCounter({
         businessId, viewer: guestCheckout.guestPayer(guest, receipt), amountCents: req.body.amount_cents, memo: req.body.memo || null,
         tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null, clientRequestId: guest.requestId,
