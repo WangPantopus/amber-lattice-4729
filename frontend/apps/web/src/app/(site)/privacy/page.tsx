@@ -145,6 +145,14 @@ export default function PrivacyPage() {
                 <p className="font-semibold text-app-text dark:text-white text-sm mb-1">Third-party service providers.</p>
                 <p className="text-app-text-secondary dark:text-app-text-muted text-sm">We use trusted vendors (e.g., Stripe for payments, Supabase for database infrastructure, and Anthropic for AI features) who process data on our behalf and are bound by data processing agreements.</p>
               </div>
+              <div className="bg-app-surface-raised/60 border border-app-border-subtle rounded-xl p-5">
+                <p className="font-semibold text-app-text dark:text-white text-sm mb-1">Proving a link is yours with GitHub or YouTube.</p>
+                <p className="text-app-text-secondary dark:text-app-text-muted text-sm">
+                  If you choose to prove that a page linked from your Work is yours by signing in to the site it is on, that site tells Pantopus once which account or channel you signed in with, and we compare it with the page. We keep only that the link was proven, with which site and when; not your account&apos;s name, your access or anything else from the site. We give the access back straight after, share nothing from it with anyone, and never post or change anything there. Removing the link or the piece deletes the record. Proving a video or a channel uses YouTube API Services and is also covered by the{' '}
+                  <a href="https://policies.google.com/privacy" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">Google Privacy Policy</a>. You can see and end any access you gave at your{' '}
+                  <a href="https://security.google.com/settings/security/permissions" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">Google security settings</a>. Questions: privacy@pantopus.com.
+                </p>
+              </div>
             </div>
           </PolicySection>
 

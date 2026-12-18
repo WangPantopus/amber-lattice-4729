@@ -210,6 +210,12 @@ export default function TermsPage() {
             <p>
               We are not liable for the actions of other users, the outcome of gig transactions, or content posted by third parties on the platform.
             </p>
+            <p>
+              If you prove that a YouTube video or channel on your profile is yours by signing in to YouTube, you are also agreeing to the{' '}
+              <a href="https://www.youtube.com/t/terms" className="text-rose-600 dark:text-rose-400 underline underline-offset-2 hover:decoration-2">
+                YouTube Terms of Service
+              </a>.
+            </p>
           </TermsSection>
 
           <TermsSection title="12. Limitation of liability">
