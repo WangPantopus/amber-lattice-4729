@@ -1677,6 +1677,7 @@ Write these as `KEY=value` lines (no quotes, one line each) into
 | `TRUST_PROXY` | `1` | `1` (or `2` behind Cloudflare's proxy, P1) | |
 | `INTERNAL_API_KEY`, `CSRF_SECRET`, `STEP_UP_SECRET`, `LOCATION_JITTER_SECRET`, `EMAIL_INBOUND_HMAC_SECRET`, `HOME_POSTCARD_CODE_KEYS_JSON`, `HOME_POSTCARD_CODE_ACTIVE_KEY` | gen | gen | `hosted-secrets/` |
 | `EDGE_PROXY_SECRET` | gen | gen | `hosted-secrets/`; the same value goes into Vercel (S7, P9) |
+| `LINK_PROOF_GITHUB_CLIENT_ID`, `LINK_PROOF_GITHUB_CLIENT_SECRET`, `LINK_PROOF_YOUTUBE_CLIENT_ID`, `LINK_PROOF_YOUTUBE_CLIENT_SECRET` | optional | optional | Proving a link on a profile by signing in to its site (`backend/services/profilePage/linkSites.js`). A GitHub OAuth app and a Google Cloud project kept for this alone; a site is offered only when both of its values are set |
 | `GOOGLE_ADDRESS_VALIDATION_API_KEY`, `GOOGLE_PLACES_API_KEY` | required | deferred for first web release | Google Cloud (restrict to the server's IP) |
 | `SMARTY_AUTH_ID`, `SMARTY_AUTH_TOKEN` | required | deferred for first web release | Smarty (subscription must be active; S4 checks it) |
 | `DEFER_ADDRESS_PROVIDER_SETUP` | unset | `true` until the live Google, Smarty and Lob settings are ready; then remove | production-only startup switch, D5 |
