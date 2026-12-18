@@ -137,8 +137,29 @@ class ProfilePieceRepository
         suspend fun check(
             id: String,
             linkId: String,
+        ): NetworkResult<PieceLinkCard> = proven(safeApiCall { api.checkLink(id, linkId) })
+
+        /** Where to sign in to the link's site: an https page, good for ten minutes and used once. */
+        suspend fun startSignIn(
+            id: String,
+            linkId: String,
+        ): NetworkResult<String> =
+            when (val result = safeApiCall { api.startLinkSignIn(id, linkId, JSONObject().put("return_to", "app").toBody()) }) {
+                is NetworkResult.Success ->
+                    (result.data["url"] as? String)?.let { NetworkResult.Success(it) } ?: NetworkResult.Failure(NetworkError.NotFound)
+                is NetworkResult.Failure -> result
+            }
+
+        /** Back from the site: the card, Seen; a 409 says in plain words why it proved nothing. */
+        suspend fun finishSignIn(
+            id: String,
+            linkId: String,
+            ticket: String,
         ): NetworkResult<PieceLinkCard> =
-            when (val result = safeApiCall { api.checkLink(id, linkId) }) {
+            proven(safeApiCall { api.finishLinkSignIn(id, linkId, JSONObject().put("ticket", ticket).toBody()) })
+
+        private fun proven(result: NetworkResult<Map<String, Any?>>): NetworkResult<PieceLinkCard> =
+            when (result) {
                 is NetworkResult.Success -> {
                     store.markEdited(StoreTopics.PROFILE_ME)
                     mapLinkCard(result.data)?.let { NetworkResult.Success(it) } ?: NetworkResult.Failure(NetworkError.NotFound)

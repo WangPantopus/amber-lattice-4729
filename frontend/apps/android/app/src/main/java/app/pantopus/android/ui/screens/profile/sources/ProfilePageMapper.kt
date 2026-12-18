@@ -614,6 +614,19 @@ fun mapLinkCard(link: Map<String, Any?>): PieceLinkCard? {
         ink = ProfileInk.fromApi(link.str("ink")),
         how = link.str("how"),
         provable = link["provable"] as? Boolean,
+        signIn = link.obj("sign_in")?.let(::mapLinkSignIn),
+    )
+}
+
+private fun mapLinkSignIn(offer: Map<String, Any?>): LinkSignIn? {
+    val terms = offer.obj("terms")
+    val termsUrl = terms?.str("url")?.takeIf { it.startsWith("https://") }
+    return LinkSignIn(
+        name = offer.str("name") ?: return null,
+        text = offer.str("text") ?: return null,
+        note = offer.str("note"),
+        termsText = terms?.str("text").takeIf { termsUrl != null },
+        termsUrl = termsUrl,
     )
 }
 
