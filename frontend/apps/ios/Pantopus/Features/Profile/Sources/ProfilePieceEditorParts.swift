@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  The parts of the piece editor (boards 10 and 11): the job or plan it starts from, When and Where, the attachments
-//  as they upload, a link's card with "Prove it's yours", "How this piece will show", and proving a page.
+//  as they upload, a link's card with "Prove it's yours", and "How this piece will show".
 //
 
 import SwiftUI
@@ -331,105 +331,6 @@ struct ProfileHowItWillShow: View {
         if line.hasPrefix("Signed") { return .signed }
         if line.hasPrefix("Said") { return .said }
         return nil
-    }
-}
-
-// MARK: - Proving a page (board 11)
-
-/// "Prove it's yours": the line to put on the page, then "Check now". Pushed inside the editor's own stack.
-struct ProfileLinkProofView: View {
-    let model: ProfilePieceEditorModel
-    let link: ProfilePieceEditorModel.Link
-
-    @State private var proof: ProfileLinkProofDTO?
-    @State private var linkId: String?
-    @State private var checking = false
-    @State private var answer: String?
-    @State private var proven = false
-    @State private var copied: String?
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text("Prove the page is yours")
-                    .scaledFont(22, weight: .bold)
-                    .foregroundStyle(Theme.Color.appText)
-                    .accessibilityAddTraits(.isHeader)
-                Text(link.url)
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .textSelection(.enabled)
-                if let proof {
-                    if let how = proof.how {
-                        Text(how).scaledFont(15).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
-                    }
-                    copyRow(proof.line, label: "For the page's title or description")
-                    if let meta = proof.meta {
-                        copyRow(meta, label: "For your own site")
-                    }
-                    if proven {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            ProfileInkGlyph(ink: .seen)
-                            Text("Seen: the page carries your line. The card shows it.")
-                                .scaledFont(15, weight: .semibold)
-                                .foregroundStyle(Theme.Color.appText)
-                        }
-                        PrimaryButton(title: "Done") { dismiss() }
-                    } else {
-                        if let answer {
-                            Text(answer).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
-                        }
-                        PrimaryButton(title: "Check now", isLoading: checking, isEnabled: linkId != nil) {
-                            guard let linkId else { return }
-                            checking = true
-                            defer { checking = false }
-                            answer = await model.check(linkId: linkId)
-                            proven = answer == nil
-                        }
-                    }
-                } else if let problem = model.problem {
-                    Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
-                Text("No picture is loaded from the page itself, so the site never learns who looked.")
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.top, Spacing.s2)
-            }
-            .padding(Spacing.s4)
-        }
-        .background(Theme.Color.appBg)
-        .navigationTitle("Prove it's yours")
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            guard proof == nil, let got = await model.proof(for: link) else { return }
-            proof = got.0
-            linkId = got.linkId
-        }
-    }
-
-    private func copyRow(_ text: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(label).scaledFont(13, weight: .semibold).foregroundStyle(Theme.Color.appTextSecondary)
-            HStack(spacing: Spacing.s2) {
-                Text(text)
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(Theme.Color.appText)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(copied == text ? "Copied" : "Copy") {
-                    UIPasteboard.general.string = text
-                    copied = text
-                }
-                .scaledFont(14, weight: .semibold)
-                .frame(minWidth: 44, minHeight: 44)
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
     }
 }
 

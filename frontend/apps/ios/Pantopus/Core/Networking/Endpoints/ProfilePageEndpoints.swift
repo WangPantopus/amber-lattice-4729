@@ -153,6 +153,24 @@ public enum ProfilePageEndpoints {
         )
     }
 
+    /// `POST /api/profile-page/me/pieces/:id/links/:linkId/sign-in` — the link's site to sign in to, and come back from.
+    public static func linkSignIn(pieceId: String, linkId: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/profile-page/me/pieces/\(Endpoint.pathSegment(pieceId))/links/\(Endpoint.pathSegment(linkId))/sign-in",
+            body: ProfileLinkSignInStartBody()
+        )
+    }
+
+    /// `POST …/sign-in/finish` — hands in the one-time ticket the site's return carried; the card, Seen, or why not.
+    public static func finishLinkSignIn(pieceId: String, linkId: String, ticket: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/profile-page/me/pieces/\(Endpoint.pathSegment(pieceId))/links/\(Endpoint.pathSegment(linkId))/sign-in/finish",
+            body: ProfileLinkSignInFinishBody(ticket: ticket)
+        )
+    }
+
     // MARK: - Credits, asks and ties (CONTRACT P2.5, p2.7; 404 PROFILE_TIES_OFF while the server's switch is off)
 
     /// `POST /api/profile-page/me/pieces/:id/credits` — names a person (who is asked to sign) or a typed name.

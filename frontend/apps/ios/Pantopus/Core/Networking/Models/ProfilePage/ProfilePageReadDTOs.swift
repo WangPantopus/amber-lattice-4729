@@ -58,9 +58,27 @@ public struct ProfilePieceReadDTO: Decodable, Sendable, Hashable {
         public let how: String?
         /// The owner's card only: false where a page can't be proven theirs (an encyclopedia, a wiki).
         public let provable: Bool
+        /// The owner's card only, and only where the server can ask the link's site: signing in there proves the page.
+        public let signIn: SignIn?
+
+        /// The other way to prove a page: signing in to the site it is on.
+        public struct SignIn: Decodable, Sendable, Hashable {
+            public struct Terms: Decodable, Sendable, Hashable {
+                public let text: String
+                public let url: String
+            }
+
+            /// "GitHub"
+            public let name: String
+            /// "Sign in to GitHub"
+            public let text: String
+            public let note: String?
+            public let terms: Terms?
+        }
 
         enum CodingKeys: String, CodingKey {
             case id, url, site, kind, title, description, ink, how, provable
+            case signIn = "sign_in"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -74,6 +92,7 @@ public struct ProfilePieceReadDTO: Decodable, Sendable, Hashable {
             ink = (try? c.decodeIfPresent(String.self, forKey: .ink)) ?? "said"
             how = try? c.decodeIfPresent(String.self, forKey: .how)
             provable = (try? c.decodeIfPresent(Bool.self, forKey: .provable)) ?? true
+            signIn = try? c.decodeIfPresent(SignIn.self, forKey: .signIn)
         }
     }
 
