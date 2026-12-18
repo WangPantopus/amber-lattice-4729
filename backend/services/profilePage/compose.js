@@ -280,10 +280,12 @@ function pieceOf(row, first, owner, credits = []) {
 /**
  * The "With <owner>" ties this viewer may see: all of them for the person and for the piece's owner; for any other
  * signed-in viewer only where the owner's piece opens for them (a public or members-only profile they may find, no
- * block either way, and the owner's Work part and the piece's "who sees it" both reaching them); none on a link view.
+ * block either way, and the owner's Work part and the piece's "who sees it" both reaching them); on a link view, only
+ * the ones chosen for that link (links.choiceOf checked each opens signed out on its owner's own page).
  */
 function withTiesFor(ctx, list, view) {
-  if (view === 'link' || !(list || []).length) return [];
+  if (view === 'link') return (list || []).filter((t) => t.piece?.title && ctx.linkPieces?.with.has(String(t.piece.id)));
+  if (!(list || []).length) return [];
   const viewerId = ctx.viewerId ? String(ctx.viewerId) : null;
   return list.filter((t) => {
     if (!t.piece?.title) return false;
@@ -296,6 +298,17 @@ function withTiesFor(ctx, list, view) {
     return reaches(readShare(t.owner_share).parts, 'work', ownerView)
       && reaches({ piece: t.piece.audience || 'anyone' }, 'piece', ownerView);
   });
+}
+
+/**
+ * What the owner of a piece this person signed did, for a link, where they are never named (rule 4.5): "a lead
+ * carpenter", else by the tie, turned round (`led`: the owner led this person).
+ */
+function ownerDid(tie, first) {
+  const role = String(tie.piece?.owner_role || '').trim();
+  if (role) return `${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${lowerFirst(role)}`;
+  return { led: `someone who led ${first}`, learned_from: `someone ${first} taught`, for: `someone ${first} hired` }[tie.relation]
+    || `someone who worked with ${first}`;
 }
 
 // ---------- roles and schools, and the work circle (phase 2B, CONTRACT P2.6) ----------
@@ -445,6 +458,12 @@ function circleOf(ctx, record) {
       const group = SIGNED_GROUP[t.relation];
       if (!group) continue;
       const o = t.owner_shown || {};
+      if (!p.piece.with.user_id) { // a link: by what they did
+        const did = ownerDid(t, first);
+        add(group, `u:${t.owner_id}`, { kind: 'person', name: null, user_id: null, username: null, portrait_url: null,
+          did: did[0].toUpperCase() + did.slice(1) }, 'signed', p.row.id);
+        continue;
+      }
       add(group, `u:${t.owner_id}`, { kind: 'person', name: o.name || null, user_id: t.owner_id, username: o.username || null,
         portrait_url: o.avatar || null, did: String(t.piece.owner_role || '').trim() || `Worked with ${first}` }, 'signed', p.row.id);
       continue;
@@ -684,18 +703,26 @@ function buildRecord(ctx, sources, { now }) {
   // A caller that forgets the view gets the narrowest one, so it can only show less.
   const viewOf = ctx.view || 'link';
   const creditsOf = (id) => creditsFor(sources.credits, id, { view: viewOf, viewerId: ctx.viewerId, first, now });
-  const pieces = (sources.pieces || []).filter((row) => row.title && reaches({ piece: row.audience || 'anyone' }, 'piece', viewOf))
+  // A link for one purpose with chosen pieces (CONTRACT P6) shows exactly those: choosing one is the person's yes for it
+  // there, whatever its own "who sees it".
+  const mayShow = (row) => (ctx.linkPieces ? ctx.linkPieces.own.has(String(row.id)) : reaches({ piece: row.audience || 'anyone' }, 'piece', viewOf));
+  const pieces = (sources.pieces || []).filter((row) => row.title && mayShow(row))
     .map((row) => {
       const credits = creditsOf(row.id);
       return { ...pieceOf(row, first, viewOf === 'owner', credits), credits };
     });
   // "With <owner>" (phase 2B): a piece of someone else's that this person signed and shows on their Work, kept once
   // (the owner's piece, never a copy), only where this viewer may open the owner's piece; Signed in this person's
-  // record. Never on a page opened without signing in: the owner never allowed their name there.
+  // record. On a page opened without signing in, only one chosen for that link, its owner by what they did: they never
+  // allowed their name there.
   for (const t of withTiesFor(ctx, sources.withTies, viewOf)) {
     const ownerName = t.owner_shown?.name || null;
     const base = pieceOf(t.piece, firstWord(ownerName) || 'them', false);
     const username = t.owner_shown?.username || null;
+    if (viewOf === 'link') {
+      pieces.push({ row: t.piece, month: base.month, with: true, tie: t, piece: { ...base.piece, ...linkWithWords(t, first), media: { ...base.piece.media, links: 0 } } });
+      continue;
+    }
     pieces.push({
       row: t.piece,
       month: base.month,
@@ -729,7 +756,12 @@ function buildRecord(ctx, sources, { now }) {
       skillPieces.get(key).pieces.push(p);
     }
   }
-  const listed = new Map((sources.skills || []).map((skill) => [String(skill.skill_name || '').trim().toLowerCase(), skill]));
+  // On a link with chosen pieces, a listed skill that only left-out pieces name goes with them ("no pieces yet" would be
+  // untrue); one somebody confirmed stays, the confirming being its own fact.
+  const leftOut = new Set(!ctx.linkPieces ? [] : (sources.pieces || []).filter((row) => row.title && !mayShow(row))
+    .flatMap((row) => (row.skills_used || []).slice(0, 5).map((raw) => String(raw || '').trim().toLowerCase())));
+  const listed = new Map((sources.skills || []).map((skill) => [String(skill.skill_name || '').trim().toLowerCase(), skill])
+    .filter(([key, skill]) => skill.is_verified || !leftOut.has(key) || skillPieces.has(key)));
   const names = [...new Set([...listed.keys(), ...skillPieces.keys()])].filter(Boolean);
   const skills = names.map((key) => {
     const skill = listed.get(key);
@@ -797,6 +829,14 @@ function buildRecord(ctx, sources, { now }) {
   roles.forEach((ln, i) => entries.push({ id: `role_${i}`, parts: ['record_work'], place: 'record_work', order: 5, line: ln }));
 
   return { entries, months, events, pieces, skills, roles };
+}
+
+/** How a piece signed on someone else's work reads on a link it was chosen for: Signed, its owner by what they did. */
+function linkWithWords(tie, first) {
+  return {
+    ink: 'signed', how: `With ${ownerDid(tie, first)}`, pinned: false, link: { kind: 'piece', id: tie.piece.id },
+    with: { name: null, user_id: null, username: null },
+  };
 }
 
 const SOCIAL_LINKS = [['website', 'Website'], ['linkedin', 'LinkedIn'], ['twitter', 'X'], ['instagram', 'Instagram'], ['facebook', 'Facebook']];
@@ -1197,14 +1237,39 @@ function composeMonth(ctx, record, month) {
 }
 
 /**
+ * GET …/v/:key/piece/:id for a chosen piece this person signed on someone else's work (CONTRACT P6.3): its title,
+ * pictures, words and skills. Nobody else's credit, no link card and no review: they would name or lead to its owner.
+ */
+function composeWithPiece(ctx, row, tie, attachments = []) {
+  const { piece } = pieceOf(row, '', false);
+  const words = linkWithWords(tie, ctx.firstName);
+  const description = String(row.description || '').trim();
+  const skills = (row.skills_used || []).filter(Boolean).slice(0, 5);
+  return {
+    v: 1,
+    view: ctx.view,
+    piece: {
+      ...piece, ...words, link: null,
+      description: description ? line('said', description, `In the words of ${ownerDid(tie, ctx.firstName)}`, 'work', null) : null,
+      how_we_know: [line('signed', `Signed by ${ctx.firstName}`, [String(tie.role || '').trim(), monthLabel(monthOf(tie.signed_at))].filter(Boolean).join(', '), 'work', null)],
+      shows_can: skills,
+      media: attachments.filter((a) => a.kind === 'photo' || a.kind === 'video').map((a) => ({ kind: a.kind, url: a.url, thumbnail_url: a.thumbnail_url })),
+      attachments, owner_role: null, links: [], credits: [], written: [], kept_once: null, skills,
+    },
+  };
+}
+
+/**
  * GET …/piece/:id: one piece, opened (CONTRACT P2.2). Null when the Work part or the piece's own "who sees it" doesn't
  * reach the view. Never the job's address, price or poster: the job appears only as "a paid job, completed".
  */
-function composePiece(ctx, row, { attachments = [], reviews = [], credits = null, party = false, suggested = null, now = new Date() } = {}) {
+function composePiece(ctx, row, { attachments = [], reviews = [], credits = null, party = false, suggested = null, onLinks = 0, now = new Date() } = {}) {
   const view = ctx.view;
   // `party`: the viewer was asked to sign a credit on this piece, or signed one; they may open it whatever its "who sees
-  // it" (they were shown it when asked). Everyone else by the Work part and the piece's own setting.
-  if (!party && (!reaches(ctx.parts, 'work', view, ctx.distance) || !reaches({ piece: row.audience || 'anyone' }, 'piece', view))) return null;
+  // it" (they were shown it when asked). Everyone else by the Work part and the piece's own setting, or, on a link with
+  // chosen pieces, by that choice.
+  const mayShow = ctx.linkPieces ? ctx.linkPieces.own.has(String(row.id)) : reaches({ piece: row.audience || 'anyone' }, 'piece', view);
+  if (!party && (!reaches(ctx.parts, 'work', view, ctx.distance) || !mayShow)) return null;
   const first = ctx.firstName;
   const owner = view === 'owner';
   // `credits` null: after the emergency off PROFILE_TIES=0, and the answer has no `credits` key at all.
@@ -1264,7 +1329,7 @@ function composePiece(ctx, row, { attachments = [], reviews = [], credits = null
   };
   if (owner) {
     const { howItWillShow } = require('./pieces');
-    answer.piece.how_it_will_show = howItWillShow(row, ctx.parts.work, shownCredits.map((c) => c.credit));
+    answer.piece.how_it_will_show = howItWillShow(row, ctx.parts.work, shownCredits.map((c) => c.credit), onLinks);
     // Who hired them, when they could be asked now (owner only; ties.suggestionsFor).
     if (suggested) answer.piece.suggested_credits = suggested;
   }
@@ -1309,7 +1374,7 @@ function composeCirclePieces(ctx, record, userId) {
   const cityOk = on('city') && ctx.cityByPrivacy;
   const id = String(userId);
   const pieces = record.pieces.filter((p) => !p.row.is_draft && p.row.is_visible !== false).filter((p) => (p.with
-    ? String(p.tie.owner_id) === id
+    ? String(p.piece.with.user_id) === id
     : (p.credits || []).some(({ raw, credit }) => credit.status === 'signed' && String(raw.party_user_id) === id && credit.party.user_id)));
   return { v: 1, pieces: pieces.map((p) => ({ ...p.piece, place: !p.with && cityOk && p.row.place_city ? [p.row.place_city, p.row.place_state].filter(Boolean).join(', ') : null })) };
 }
@@ -1356,6 +1421,6 @@ function dayLabel(at) {
 }
 
 module.exports = {
-  metHow, metNamesReach, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthOfUtc, monthLabel, localDate, firstWord,
+  metHow, metNamesReach, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, composeWithPiece, partContent, ringsFor, monthOf, monthOfUtc, monthLabel, localDate, firstWord,
   PACIFIC,
 };

@@ -273,9 +273,10 @@ function namesList(names) {
 
 /**
  * What a piece will be on the page, worked out by the server (board 10's foot). `credits`: the owner's view of its
- * credits (compose.creditOf); a "Not me" is never counted here.
+ * credits (compose.creditOf); a "Not me" is never counted here. `onLinks`: how many links for one purpose it was chosen
+ * for, said when the piece is otherwise kept narrower than them.
  */
-function howItWillShow(row, workSetting, credits = []) {
+function howItWillShow(row, workSetting, credits = [], onLinks = 0) {
   const lines = [];
   // The one who hired first, as the piece's own words name them.
   const signed = [...credits.filter((c) => c.relation === 'for'), ...credits.filter((c) => c.relation !== 'for')]
@@ -299,6 +300,9 @@ function howItWillShow(row, workSetting, credits = []) {
     const reach = order[Math.min(order.indexOf(row.audience || 'anyone'), order.indexOf(workSetting || 'members'))];
     lines.push({ anyone: 'Shows to anyone with your link.', members: 'Shows to people on Pantopus.',
       connections: 'Shows to your connections.' }[reach]);
+    if (onLinks && reach !== 'anyone') {
+      lines.push(onLinks === 1 ? 'Also on a link you made for one purpose.' : `Also on ${onLinks} links you made for one purpose.`);
+    }
   }
   return lines;
 }
@@ -361,6 +365,15 @@ async function offeredFor(userId, rows) {
   ];
 }
 
+/** On how many of the person's links for one purpose a piece was chosen, as a function of its id. */
+async function chosenOnLinks(userId, rows) {
+  const { profileLinksEnabled } = require('../../utils/featureFlags');
+  if (!profileLinksEnabled()) return () => 0;
+  const links = require('./links');
+  const linkRows = await links.listRows(userId);
+  return (id) => links.linksChoosing(linkRows, id, readShare(rows.share).links_enabled);
+}
+
 /** GET /me/pieces: every piece (owner view), the offers and the share sheet's counts. */
 async function listMine(userId) {
   const rows = await ownRows(userId);
@@ -368,9 +381,10 @@ async function listMine(userId) {
   const workSetting = readShare(rows.share).parts.work;
   const all = [...(rows.pieces || []), ...(rows.owner_only_pieces || [])];
   const credits = creditsFrom(rows, { owner: true });
+  const onLinks = await chosenOnLinks(userId, rows);
   const pieces = all.map((row) => {
     const shown = creditsFor(credits, row.id, { view: 'owner', first });
-    return { ...pieceOf(row, first, true, shown).piece, how_it_will_show: howItWillShow(row, workSetting, shown.map((c) => c.credit)) };
+    return { ...pieceOf(row, first, true, shown).piece, how_it_will_show: howItWillShow(row, workSetting, shown.map((c) => c.credit), onLinks(row.id)) };
   });
   const live = all.filter((row) => !row.is_draft && row.is_visible !== false);
   const linkShown = (row) => reaches({ work: workSetting }, 'work', 'link') && reaches({ piece: row.audience || 'anyone' }, 'piece', 'link');
@@ -384,7 +398,8 @@ async function answerFor(userId, id) {
   const first = firstNameOf(rows);
   const shown = creditsFor(creditsFrom(rows, { owner: true }), row.id, { view: 'owner', first });
   const piece = pieceOf(row, first, true, shown).piece;
-  return { ...piece, how_it_will_show: howItWillShow(row, readShare(rows.share).parts.work, shown.map((c) => c.credit)) };
+  const onLinks = await chosenOnLinks(userId, rows);
+  return { ...piece, how_it_will_show: howItWillShow(row, readShare(rows.share).parts.work, shown.map((c) => c.credit), onLinks(row.id)) };
 }
 
 async function pinRoom(userId, exceptId) {
