@@ -2,8 +2,9 @@
 //  ProfileHandshakeSheet.swift
 //  Pantopus
 //
-//  "Shake hands" (boards 18 and 19). This phone shows a code at once; the other person's camera reads it, or "Scan
-//  their code" reads theirs. The one who read sees who they are about to shake hands with and taps "We met"; the one
+//  "Shake hands" (boards 18 and 19). This phone shows a code at once; the other phone reads it when the two are held
+//  together (ProfileHandshakeTouch) or with its camera, or "Scan their code" reads theirs. The one who read sees who they are about to
+//  shake hands with and taps "We met"; the one
 //  who showed sees them and taps "Yes". Made, it says what is kept and who sees it, with Undo for 24 hours. The code
 //  is drawn exactly as the server sends it and turns over every 20 seconds; the whole offer ends after two minutes.
 //
@@ -16,6 +17,9 @@ struct ProfileHandshakeSheet: View {
     let onClose: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    /// The large code, asked for on a phone that can be held to another one.
+    @State private var wantsLarge = false
 
     var body: some View {
         NavigationStack {
@@ -40,11 +44,24 @@ struct ProfileHandshakeSheet: View {
             }
         }
         .task { if case .starting = model.phase { await model.open() } }
+        .onChange(of: shownCode, initial: true) { _, code in model.holdTogether(showing: code) }
         .onDisappear { model.close() }
+        .sensoryFeedback(.success, trigger: model.touch.passed)
+        .onChange(of: model.problem) { _, problem in
+            if let problem { AccessibilityNotification.Announcement(problem).post() }
+        }
         .accessibilityIdentifier("profileHandshakeSheet")
     }
 
+    /// The code this sheet has up now, which is while this phone can be held to another: not over the camera.
+    private var shownCode: String? {
+        guard !model.scanning, let offer = model.offer, offer.state == .showing else { return nil }
+        return offer.code
+    }
+
     @ViewBuilder private var content: some View {
+        // Over a code it comes first: two people holding their phones together look at the top of the screen.
+        if model.offer?.state == .showing { problem }
         switch model.phase {
         case .starting:
             Shimmer(height: 28, cornerRadius: 6).frame(width: 200)
@@ -77,6 +94,10 @@ struct ProfileHandshakeSheet: View {
                 PrimaryButton(title: "Start again") { await model.start() }
             }
         }
+        if model.offer?.state != .showing { problem }
+    }
+
+    @ViewBuilder private var problem: some View {
         if let problem = model.problem {
             Text(problem)
                 .scaledFont(14)
@@ -90,15 +111,17 @@ struct ProfileHandshakeSheet: View {
 
     @ViewBuilder
     private func showing(_ offer: ProfileHandshakeOfferDTO) -> some View {
-        Text("Show this code")
-            .scaledFont(22, weight: .bold)
-            .foregroundStyle(Theme.Color.appText)
-            .accessibilityAddTraits(.isHeader)
-        words("Each of you confirms on your own phone. Pantopus keeps that you met, the day and the city, and nothing else.")
-        if let code = offer.code {
-            ProfileHandshakeCode(code: code)
-                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 280)
-                .frame(maxWidth: .infinity)
+        let touch = model.touch
+        let holding = touch.isPossible && !touch.blocked && !wantsLarge
+        if holding {
+            ProfileHoldTogether(touch: touch) { await model.readAndroid() }
+            if let code = offer.code {
+                ProfileCodeBeside(code: code) { wantsLarge = true }
+            }
+        } else {
+            // iOS's own question is up while the app isn't active: not yet an answer.
+            if touch.blocked, scenePhase == .active { ProfileTouchBlocked() }
+            largeCode(offer)
         }
         if let ends = offer.endsAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -110,9 +133,25 @@ struct ProfileHandshakeSheet: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        words("The other person points a camera at it. It works for two minutes, and only while you are side by side.")
+        if !holding {
+            words("The other person points a camera at it. It works for two minutes, and only while you are side by side.")
+        }
         scanButton
         notes
+    }
+
+    @ViewBuilder
+    private func largeCode(_ offer: ProfileHandshakeOfferDTO) -> some View {
+        Text("Show this code")
+            .scaledFont(22, weight: .bold)
+            .foregroundStyle(Theme.Color.appText)
+            .accessibilityAddTraits(.isHeader)
+        words("Each of you confirms on your own phone. Pantopus keeps that you met, the day and the city, and nothing else.")
+        if let code = offer.code {
+            ProfileHandshakeCode(code: code)
+                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 280)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private var scanButton: some View {
@@ -126,6 +165,7 @@ struct ProfileHandshakeSheet: View {
             note(.home, "Both of you need a verified home. That is what makes it count.")
         }
         .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -208,22 +248,24 @@ struct ProfileHandshakeSheet: View {
 /// The code as a QR, on white so any camera reads it, in light and dark. Drawn exactly as sent.
 struct ProfileHandshakeCode: View {
     let code: String
+    var inset: CGFloat = Spacing.s4
+    var corner: CGFloat = 20
 
     @State private var image: CGImage?
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.white)
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(.white)
             if let image {
                 Image(decorative: image, scale: 1)
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .padding(Spacing.s4)
+                    .padding(inset)
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .task(id: code) { image = Self.render(code) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Your handshake code. The other person points their camera at it.")

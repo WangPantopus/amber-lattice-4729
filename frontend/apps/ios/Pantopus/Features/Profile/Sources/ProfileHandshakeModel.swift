@@ -2,10 +2,10 @@
 //  ProfileHandshakeModel.swift
 //  Pantopus
 //
-//  The handshake (CONTRACT P4.2, board 18) from this phone's side. The sheet opens showing a code at once (phone-to-
-//  phone tap is a later step); the other phone's camera reads it, or this phone reads theirs. Both phones read the
-//  offer every 2 seconds while the sheet is open: the code turns over every 20 seconds, and each side sees the other
-//  say yes. Both yeses within two minutes make it. Nothing is read about where the phones are.
+//  The handshake (CONTRACT P4.2, board 18) from this phone's side. The sheet opens showing a code at once; the other
+//  phone reads it when the two are held together (ProfileHandshakeTouch) or with its camera, or this phone reads theirs.
+//  Both phones read the offer every 2 seconds while the sheet is open: the code turns over every 20 seconds, and each
+//  side sees the other say yes. Both yeses within two minutes make it. Nothing is read about where the phones are.
 //
 
 import Foundation
@@ -28,6 +28,8 @@ final class ProfileHandshakeModel {
     var problem: String?
     /// The camera is open over the code.
     var scanning = false
+    /// Holding the two phones together, as far as this one can.
+    let touch = ProfileHandshakeTouch()
     @ObservationIgnored private var polling: Task<Void, Never>?
 
     init(withUserId: String?) {
@@ -70,10 +72,26 @@ final class ProfileHandshakeModel {
         }
     }
 
-    /// The code read off the other phone, exactly as scanned.
-    func read(code: String) async {
+    /// Looks for the phone beside this one while `code` is on screen, and stops when it isn't.
+    func holdTogether(showing code: String?) {
+        if let code {
+            touch.look(code: code) { [weak self] theirs in
+                Task { await self?.read(code: theirs, touched: true) }
+            }
+        } else {
+            touch.stop()
+        }
+    }
+
+    /// "Their phone is an Android": this iPhone reads the other phone's code over NFC.
+    func readAndroid() async {
+        if let code = await touch.readAndroid() { await read(code: code, touched: true) }
+    }
+
+    /// The code read off the other phone, exactly as scanned, or as it came when the phones were held together.
+    func read(code: String, touched: Bool = false) async {
         let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !working else { return }
         working = true
         problem = nil
         defer { working = false }
@@ -84,7 +102,12 @@ final class ProfileHandshakeModel {
             scanning = false
             show(offer)
         } catch {
-            problem = Self.sentence(error, otherwise: "That code didn't work. Ask them to show it again.")
+            problem = Self.sentence(
+                error,
+                otherwise: touched
+                    ? "That didn't work. Hold your phones together again, or use the code."
+                    : "That code didn't work. Ask them to show it again."
+            )
         }
     }
 
@@ -130,6 +153,7 @@ final class ProfileHandshakeModel {
     /// both phones.
     func close() {
         polling?.cancel()
+        touch.stop()
         if let offer, offer.state != .made, offer.state != .ended { stopUnfinished(offer.id) }
     }
 

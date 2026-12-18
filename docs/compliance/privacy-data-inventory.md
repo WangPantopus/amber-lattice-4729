@@ -91,6 +91,14 @@ track across apps/sites owned by other companies (always *No* here).
 > Android's post composer holds `ACCESS_MEDIA_LOCATION` only if the person allows it, and asks only after they attach
 > a photo whose location Android hides. It gives the app no other photos, despite the wording of Android's prompt.
 >
+> **2026-12-18:** Holding two phones together in a profile handshake reads and sends no location, and adds nothing to
+> declare. Android holds `NFC` (granted at install) and answers as a card only while the handshake sheet is open. Two
+> iPhones find each other over the local connection under a name made up for that one sheet
+> (`NSLocalNetworkUsageDescription`, `NSBonjourServices`) and measure how far apart they are with the ultra wideband
+> chip (`NSNearbyInteractionUsageDescription`); an iPhone reads an Android phone by NFC (`NFCReaderUsageDescription`,
+> only in builds signed with Apple's NFC Tag Reading). The distance is used on the phone and never stored or sent to the
+> backend, which gets the same one-time code a camera would read.
+>
 > **2026-10-06:** iOS device location is wired (`Core/Location/DeviceLocationProvider.swift`
 > requests when-in-use authorization for address lookup and nearby surfaces), so the
 > location entries describe the shipped binary. The app never requests "always" access.
