@@ -6,7 +6,7 @@ import type {
   ProfileBadgeLine, ProfileBlock, ProfileCanDoBlock, ProfileCircleBlock, ProfileDoor, ProfileDoorsBlock, ProfileInCommonBlock,
   ProfileCardsBlock, ProfileInk, ProfileKnownForBlock, ProfileOpenDoorsBlock, ProfileKnownForLine, ProfileKnownForWriteBlock, ProfileKnownForHiddenBlock, ProfileLane, ProfileLinesForYouBlock, ProfileLink, ProfileLinesBlock, ProfileMore, ProfileMoreCloserBlock,
   ProfileOwnsBlock, ProfilePiece, ProfilePiecesBlock, ProfilePinnedPostsBlock, ProfilePromptsBlock,
-  ProfileRecordChartBlock, ProfileRoleLine, ProfileRowsBlock, ProfileSaysBlock, ProfileShelfBlock, ProfileWorkRingsBlock,
+  ProfileRecordChartBlock, ProfileRings, ProfileRoleLine, ProfileRowsBlock, ProfileSaysBlock, ProfileShelfBlock, ProfileWorkRingsBlock,
 } from '@pantopus/api';
 import * as api from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
@@ -34,6 +34,8 @@ export interface BlockContext {
   inert: boolean;
   /** Where a server link goes on the web; null draws it without a tap. */
   target: (link: ProfileLink | null | undefined) => Target | null;
+  /** The month open over the page ("2026-08"), marked on the Record chart. */
+  openedMonth?: string | null;
   /** A door or Leave your card (phase 3): the page decides (sign in first, a card, a link). */
   onDoor: (door: ProfileDoor | { key: 'leave_card' }) => void;
   /** More closer's Ask to connect. */
@@ -960,14 +962,27 @@ function CircleBlock({ block, ctx }: { block: ProfileCircleBlock; ctx: BlockCont
   );
 }
 
-function RecordChartBlock({ block, ctx }: { block: ProfileRecordChartBlock; ctx: BlockContext }) {
+/** The Record chart's rings, from the lanes this viewer may see; null for a block this page can't draw. */
+export function recordRings(block: ProfileRecordChartBlock): ProfileRings | null {
   if (typeof block.from !== 'number' || !Array.isArray(block.lanes)) return null;
-  const rings = { from: block.from, now: block.now, ...Object.fromEntries(block.lanes.filter((l) => l && Array.isArray(l.months)).map((l) => [l.lane, l.months])) };
+  return { from: block.from, now: block.now, ...Object.fromEntries(block.lanes.filter((l) => l && Array.isArray(l.months)).map((l) => [l.lane, l.months])) };
+}
+
+function RecordChartBlock({ block, ctx }: { block: ProfileRecordChartBlock; ctx: BlockContext }) {
+  const rings = recordRings(block);
+  if (!rings) return null;
   return (
     <Section title={block.title} className="!px-3" aside={block.subtitle ? <span className="text-xs leading-4 text-app-muted">{block.subtitle}</span> : null}>
-      {/* The server's note ends "Open a ring to see what happened in it.", but on the web the chart is a picture, not a
-          control (a month opens from its line below), so the web writes the caption without that sentence. */}
-      <RecordChart rings={rings} firstName={ctx.firstName} />
+      <RecordChart
+        rings={rings}
+        firstName={ctx.firstName}
+        note={block.note}
+        openedMonth={ctx.openedMonth}
+        onOpenMonth={(month) => {
+          const opens = ctx.target({ kind: 'month', month });
+          if (opens && 'onClick' in opens) opens.onClick();
+        }}
+      />
     </Section>
   );
 }

@@ -2,18 +2,19 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronRight, Eye, Info, Lock, Mail, Phone, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Info, Lock, Mail, Phone, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type {
   ProfileDoor, ProfileLink, ProfileLinesBlock, ProfileMonthRead, ProfilePage, ProfilePageSummary, ProfilePageTab,
-  ProfilePieceRead, ProfilePreviewView, ProfileRings, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
+  ProfilePieceRead, ProfilePreviewView, ProfileRecordChartBlock, ProfileRings, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
 } from '@pantopus/api';
 import { buildGigPath, buildPlanPath, buildSupportTrainPath, buildUserProfilePath } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { MomentAvatar } from '@/components/moments/MomentLinks';
-import { Blocks, HeaderLines, drawable, pieceInks, type BlockContext } from './blocks';
+import { Blocks, HeaderLines, drawable, pieceInks, recordRings, type BlockContext } from './blocks';
 import { InkGlyph, InkLine, howText, type Target } from './ink';
 import { RingMark, yearsText } from './RingArt';
+import { ringMonthKey, ringMonthWords, ringMonths } from './rings';
 import PieceView from './PieceView';
 import PieceEditor, { type PieceEditorStart } from './PieceEditor';
 import OwnerWork from './OwnerWork';
@@ -282,9 +283,32 @@ type Opened =
   | { kind: 'month'; month: string; state: 'loading' | 'gone' | 'failed' | ProfileMonthRead }
   | { kind: 'piece'; id: string; state: 'loading' | 'gone' | 'failed' | ProfilePieceRead };
 
-function OpenedSheet({ opened, onClose, onRetry }: { opened: Opened | null; onClose: () => void; onRetry: () => void }) {
+/** To the month with something in it on either side (board 13); dimmed at the first and the last. */
+function MonthStep({ month, later, onOpen }: { month: string | null; later?: boolean; onOpen: (month: string) => void }) {
+  const Arrow = later ? ChevronRight : ChevronLeft;
+  return (
+    <button
+      type="button"
+      disabled={!month}
+      onClick={() => { if (month) onOpen(month); }}
+      aria-label={month ? ringMonthWords(month) : later ? 'No later month' : 'No earlier month'}
+      className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center bg-app-surface-sunken text-app hover-bg-app disabled:opacity-40"
+    >
+      <Arrow aria-hidden="true" className="w-[1.125rem] h-[1.125rem]" />
+    </button>
+  );
+}
+
+function OpenedSheet({ opened, months, onOpenMonth, onClose, onRetry }: {
+  opened: Opened | null;
+  /** The months with something in them, oldest first ("2026-08"). */
+  months: string[];
+  onOpenMonth: (month: string) => void;
+  onClose: () => void;
+  onRetry: () => void;
+}) {
   const state = opened?.state;
-  let title = opened?.kind === 'month' ? 'This month' : 'This piece';
+  let title = opened?.kind === 'month' ? ringMonthWords(opened.month) : 'This piece';
   let body: ReactNode = null;
   if (state === 'loading') {
     body = <div className="py-10 flex justify-center" role="status"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600" aria-hidden="true" /><span className="sr-only">Loading</span></div>;
@@ -306,9 +330,16 @@ function OpenedSheet({ opened, onClose, onRetry }: { opened: Opened | null; onCl
       </div>
     );
   }
+  const month = opened?.kind === 'month' ? opened.month : null;
   return (
     <BottomSheet open={Boolean(opened)} onClose={onClose} title={title}>
       <div className="pb-2">{body}</div>
+      {month && months.length > 1 ? (
+        <div className="flex justify-between pt-2">
+          <MonthStep month={months.filter((m) => m < month).pop() ?? null} onOpen={onOpenMonth} />
+          <MonthStep later month={months.find((m) => m > month) ?? null} onOpen={onOpenMonth} />
+        </div>
+      ) : null}
     </BottomSheet>
   );
 }
@@ -756,7 +787,11 @@ export default function SourcesProfile({
     },
     onConnect: onConnect ?? (() => {}),
     onYouMet: viewerId && !inert && !viaLink && page.view !== 'owner' ? openYouMet : null,
+    openedMonth: opened?.kind === 'month' ? opened.month : null,
   };
+  const recordChart = tabs.flatMap((tab) => tab.blocks).find((block) => block.kind === 'record_chart') as ProfileRecordChartBlock | undefined;
+  const chartRings = recordChart ? recordRings(recordChart) : null;
+  const recordMonths = chartRings ? ringMonths(chartRings).map(ringMonthKey) : [];
   const connectState = (page.actions || []).find((action) => action.kind === 'connect')?.state;
 
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -988,6 +1023,8 @@ export default function SourcesProfile({
       <InksExplainer open={explainerOpen} onClose={() => setExplainerOpen(false)} firstName={firstName} />
       <OpenedSheet
         opened={opened?.kind === 'month' ? opened : null}
+        months={recordMonths}
+        onOpenMonth={(month) => load({ kind: 'month', month })}
         onClose={closeOpened}
         onRetry={() => { if (opened?.kind === 'month') load({ kind: 'month', month: opened.month }); }}
       />
