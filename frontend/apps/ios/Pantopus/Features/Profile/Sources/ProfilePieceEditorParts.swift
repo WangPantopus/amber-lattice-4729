@@ -347,7 +347,15 @@ struct ProfileLinkProofView: View {
     @State private var answer: String?
     @State private var proven = false
     @State private var copied: String?
+    @State private var signingIn = false
+    /// How signing in to the link's site ended, when it proved nothing.
+    @State private var signInAnswer: String?
+    @State private var browser = OAuthWebAuthenticationCoordinator()
     @Environment(\.dismiss) private var dismiss
+
+    private var card: ProfilePieceReadDTO.LinkCard? {
+        model.links.first { $0.card?.id == linkId }?.card
+    }
 
     var body: some View {
         ScrollView {
@@ -360,7 +368,25 @@ struct ProfileLinkProofView: View {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .textSelection(.enabled)
-                if let proof {
+                if proven {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        ProfileInkGlyph(ink: .seen)
+                        Text("Seen: \(card?.how ?? "the page is proven yours"). The card shows it.")
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    PrimaryButton(title: "Done") { dismiss() }
+                } else if let proof {
+                    if let site = card?.signIn {
+                        signInPart(site)
+                        Text("Or put a line on the page")
+                            .scaledFont(17, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.top, Spacing.s2)
+                    }
                     if let how = proof.how {
                         Text(how).scaledFont(15).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
                     }
@@ -368,25 +394,13 @@ struct ProfileLinkProofView: View {
                     if let meta = proof.meta {
                         copyRow(meta, label: "For your own site")
                     }
-                    if proven {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            ProfileInkGlyph(ink: .seen)
-                            Text("Seen: the page carries your line. The card shows it.")
-                                .scaledFont(15, weight: .semibold)
-                                .foregroundStyle(Theme.Color.appText)
-                        }
-                        PrimaryButton(title: "Done") { dismiss() }
+                    if let answer {
+                        Text(answer).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
+                    }
+                    if card?.signIn == nil {
+                        PrimaryButton(title: "Check now", isLoading: checking, isEnabled: linkId != nil, action: check)
                     } else {
-                        if let answer {
-                            Text(answer).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
-                        }
-                        PrimaryButton(title: "Check now", isLoading: checking, isEnabled: linkId != nil) {
-                            guard let linkId else { return }
-                            checking = true
-                            defer { checking = false }
-                            answer = await model.check(linkId: linkId)
-                            proven = answer == nil
-                        }
+                        GhostButton(title: "Check now", isLoading: checking, isEnabled: !signingIn, action: check)
                     }
                 } else if let problem = model.problem {
                     Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error)
@@ -407,6 +421,43 @@ struct ProfileLinkProofView: View {
             guard proof == nil, let got = await model.proof(for: link) else { return }
             proof = got.0
             linkId = got.linkId
+        }
+    }
+
+    private func check() async {
+        guard let linkId else { return }
+        checking = true
+        defer { checking = false }
+        answer = await model.check(linkId: linkId)
+        proven = answer == nil
+    }
+
+    /// Board 11's other way: sign in to the site that hosts the page, in the system's sign-in browser.
+    private func signInPart(_ site: ProfilePieceReadDTO.LinkCard.SignIn) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let note = site.note {
+                Text(note).scaledFont(15).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
+            }
+            if let signInAnswer {
+                Text(signInAnswer)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextStrong)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            PrimaryButton(title: site.text, isLoading: signingIn, isEnabled: !checking) {
+                guard let linkId, !signingIn else { return }
+                signingIn = true
+                signInAnswer = nil
+                let ended = await model.signIn(to: site, linkId: linkId, browser: browser)
+                signingIn = false
+                signInAnswer = ended
+                proven = ended == nil
+                AccessibilityNotification.Announcement(ended ?? "The page is proven yours.").post()
+            }
+            .accessibilityIdentifier("profileLinkSignIn")
+            if let terms = site.terms, let url = URL(string: terms.url), url.scheme == "https" {
+                Link(terms.text, destination: url).scaledFont(13).frame(minHeight: 44)
+            }
         }
     }
 

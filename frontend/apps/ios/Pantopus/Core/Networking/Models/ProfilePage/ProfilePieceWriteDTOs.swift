@@ -164,3 +164,20 @@ public struct ProfileLinkProofDTO: Decodable, Sendable, Hashable {
     /// Where to put it, in the server's words.
     public let how: String?
 }
+
+/// Signing in to a link's site to prove the page: the address to open, good for ten minutes and used once.
+public struct ProfileLinkSignInDTO: Decodable, Sendable {
+    public let url: URL
+}
+
+struct ProfileLinkSignInStartBody: Encodable {
+    let returnTo = "app"
+
+    enum CodingKeys: String, CodingKey {
+        case returnTo = "return_to"
+    }
+}
+
+struct ProfileLinkSignInFinishBody: Encodable {
+    let ticket: String
+}

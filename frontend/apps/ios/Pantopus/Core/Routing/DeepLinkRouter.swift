@@ -368,7 +368,7 @@ final class DeepLinkRouter {
     func handle(url: URL) {
         // Browser OAuth callbacks are owned by ASWebAuthenticationSession /
         // AuthManager — never park them as content destinations.
-        if AuthManager.isOAuthCallback(url) { return }
+        if AuthManager.isOAuthCallback(url) || ProfileLinkReturn.matches(url) { return }
 
         let destination = resolve(url: url)
         // `/b/:username?review=1` (a review reminder): the page opens the review once it has loaded.

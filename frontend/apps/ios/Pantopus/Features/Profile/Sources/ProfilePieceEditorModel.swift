@@ -385,6 +385,14 @@ final class ProfilePieceEditorModel {
 
 // MARK: - Proving a page
 
+/// `pantopus://link-proof?…`: the return from a link's site. Only the sign-in browser that started it reads it, so a
+/// stray one opens nothing.
+enum ProfileLinkReturn {
+    static func matches(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "pantopus" && url.host?.lowercased() == "link-proof"
+    }
+}
+
 extension ProfilePieceEditorModel {
     // MARK: Links
 
@@ -439,15 +447,41 @@ extension ProfilePieceEditorModel {
     func check(linkId: String) async -> String? {
         guard let pieceId else { return "Save the piece first." }
         do {
-            let card: ProfilePieceReadDTO.LinkCard = try await client.request(
-                ProfilePageEndpoints.linkCheck(pieceId: pieceId, linkId: linkId)
-            )
-            if let index = links.firstIndex(where: { $0.card?.id == linkId }) { links[index].card = card }
-            NotificationCenter.default.post(name: .profilePiecesChanged, object: nil)
-            refreshPreview()
+            try await proven(linkId, client.request(ProfilePageEndpoints.linkCheck(pieceId: pieceId, linkId: linkId)))
             return nil
         } catch {
             return Self.sentence(error, otherwise: "Couldn't read the page. Try again later.")
         }
+    }
+
+    /// Signs in to the link's site in the system's sign-in browser and comes back to this piece. Nil when the page is
+    /// Seen now; else what happened, in plain words. The site never signs anyone in to Pantopus.
+    func signIn(to site: ProfilePieceReadDTO.LinkCard.SignIn, linkId: String, browser: OAuthWebAuthenticationCoordinator) async -> String? {
+        guard let pieceId else { return "Save the piece first." }
+        do {
+            let start: ProfileLinkSignInDTO = try await client.request(
+                ProfilePageEndpoints.linkSignIn(pieceId: pieceId, linkId: linkId)
+            )
+            let back = try await browser.authenticate(at: start.url)
+            let values = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let value = { (name: String) in values.first { $0.name == name }?.value }
+            guard ProfileLinkReturn.matches(back), value("link")?.lowercased() == linkId.lowercased() else {
+                return "That sign-in didn't come back to this link. Nothing changed. Try again."
+            }
+            try await proven(linkId, client.request(
+                ProfilePageEndpoints.finishLinkSignIn(pieceId: pieceId, linkId: linkId, ticket: value("ticket") ?? "")
+            ))
+            return nil
+        } catch OAuthWebAuthenticationError.cancelled {
+            return "You closed \(site.name) before it finished. Nothing changed."
+        } catch {
+            return Self.sentence(error, otherwise: "Couldn't finish with \(site.name). Nothing changed. Try again.")
+        }
+    }
+
+    private func proven(_ linkId: String, _ card: ProfilePieceReadDTO.LinkCard) {
+        if let index = links.firstIndex(where: { $0.card?.id == linkId }) { links[index].card = card }
+        NotificationCenter.default.post(name: .profilePiecesChanged, object: nil)
+        refreshPreview()
     }
 }
