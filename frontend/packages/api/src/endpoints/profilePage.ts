@@ -320,6 +320,17 @@ export interface ProfileLinkCard {
   how?: string | null;
   /** The owner's card only: false for pages anyone can edit (wikis), which can't be proven (p2.5). */
   provable?: boolean | null;
+  /** The owner's card only, and only where the server can ask the link's site: signing in there proves the page. */
+  sign_in?: ProfileLinkSignIn | null;
+}
+
+/** The other way to prove a page: signing in to the site it is on (CONTRACT "Proving a link by signing in"). */
+export interface ProfileLinkSignIn {
+  site: string;
+  name: string;
+  text: string;
+  note?: string | null;
+  terms?: { text: string; url: string } | null;
 }
 
 /** A person, business or typed name on a piece (P2.5). Others see only signed people and typed names. */
@@ -750,6 +761,16 @@ export async function proveLink(pieceId: string, linkId: string): Promise<{ line
 /** Reads the page for the line; Seen when it is there, else 409 PROOF_NOT_FOUND. */
 export async function checkLink(pieceId: string, linkId: string): Promise<ProfileLinkCard> {
   return post<ProfileLinkCard>(`${ME_PIECES}/${encodeURIComponent(pieceId)}/links/${encodeURIComponent(linkId)}/check`, {});
+}
+
+/** Starts signing in to the link's site: the address to open in a new tab, good for ten minutes and used once. */
+export async function startLinkSignIn(pieceId: string, linkId: string): Promise<{ url: string; site: string; name: string; expires_at: string }> {
+  return post<{ url: string; site: string; name: string; expires_at: string }>(`${ME_PIECES}/${encodeURIComponent(pieceId)}/links/${encodeURIComponent(linkId)}/sign-in`, { return_to: 'web' });
+}
+
+/** Back from the site with its one-time ticket: the card, Seen, or a 409 whose sentence says why not. */
+export async function finishLinkSignIn(pieceId: string, linkId: string, ticket: string): Promise<ProfileLinkCard> {
+  return post<ProfileLinkCard>(`${ME_PIECES}/${encodeURIComponent(pieceId)}/links/${encodeURIComponent(linkId)}/sign-in/finish`, { ticket });
 }
 
 // ── Phase 2: credits, signing and "Asked of you" (CONTRACT P2.5, p2.5; behind PROFILE_TIES) ──
