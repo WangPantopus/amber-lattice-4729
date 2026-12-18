@@ -1,0 +1,113 @@
+/* ============================================================
+   The homepage's continuous fixed stage (stage/HomeStage.tsx): deep space, the posters, the Retina Earth canvas,
+   the Home/Street/Town canvas, and the scrim that keeps the page's words legible.
+   The stage is as tall as the large viewport (lvh), so phones' collapsing address bars never resize the canvases.
+   ============================================================ */
+
+.stage {
+  --stage-h: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: 100%;
+  height: var(--stage-h);
+  overflow: hidden;
+  pointer-events: none;
+  /* the prototype's deep space with its glow behind the Earth (the posters' backdrop) */
+  background: radial-gradient(ellipse 85% 75% at 72% 48%, #0a1432 0%, #02040a 68%);
+  contain: strict;
+  /* the posters below size themselves against the stage (cqw, cqh) */
+  container-type: size;
+}
+
+@supports (height: 100lvh) {
+  .stage {
+    --stage-h: 100lvh;
+  }
+}
+
+/* The posters were ray-traced in a 3:2 frame with the Earth's centre at 76 % / 52 % of it; their Earth runs off the
+   frame's top, bottom and right. Each is laid like a "cover" image: the frame as tall as the stage or taller, just
+   enough that those edges never show, with the Earth's centre at 76 % / 52 % of the stage (50 % / 62 % on narrow
+   screens). retinaGlobe.ts stageFrame() is the same rule, so the WebGL Earth lands exactly on the posters'. */
+.poster {
+  --fh: max(100cqh, 100cqw / 1.5);
+  position: absolute;
+  top: calc(52cqh - var(--fh) * 0.52);
+  left: calc(76cqw - var(--fh) * 1.14);
+  z-index: 1;
+  display: block;
+  width: calc(var(--fh) * 1.5);
+  height: var(--fh);
+}
+
+.poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.poster[data-close] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.earth,
+.town {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.earth {
+  z-index: 2;
+  /* a vertical swipe still scrolls the page; a sideways one turns the globe */
+  touch-action: pan-y;
+}
+
+.stage[data-drag] .earth {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.stage[data-dragging] .earth {
+  cursor: grabbing;
+}
+
+.town {
+  z-index: 3;
+}
+
+/* Deep space to the left of the hero's words, fading to the open globe on the right. */
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background:
+    linear-gradient(90deg, rgba(2, 4, 10, 0.9) 0%, rgba(2, 4, 10, 0.72) 42%, rgba(2, 4, 10, 0.22) 74%, rgba(2, 4, 10, 0.08) 100%),
+    linear-gradient(180deg, rgba(2, 4, 10, 0.45) 0%, transparent 16%, transparent 82%, rgba(2, 4, 10, 0.72) 100%);
+}
+
+.vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: radial-gradient(ellipse 100% 90% at 50% 50%, transparent 55%, rgba(2, 4, 10, 0.62) 100%);
+}
+
+@media (max-width: 959.98px) {
+  .poster {
+    --fh: max(100cqh * 1.19231, 100cqw * 1.38889);
+    top: calc(62cqh - var(--fh) * 0.52);
+    left: calc(50cqw - var(--fh) * 1.14);
+  }
+
+  .scrim {
+    background: linear-gradient(180deg, rgba(2, 4, 10, 0.82) 0%, rgba(2, 4, 10, 0.68) 55%, rgba(2, 4, 10, 0.84) 100%);
+  }
+}
