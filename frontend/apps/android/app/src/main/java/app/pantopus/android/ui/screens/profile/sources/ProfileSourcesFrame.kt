@@ -6,7 +6,6 @@ package app.pantopus.android.ui.screens.profile.sources
 import android.app.Activity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,11 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInRoot
@@ -82,7 +77,6 @@ import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
-import app.pantopus.android.ui.theme.SkyPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -268,7 +262,7 @@ internal fun ProfileSourcesFrame(
     val headerGone by remember { derivedStateOf { nameBottom < barBottom } }
     val tabBarPassed by remember(overBar) { derivedStateOf { tabBarY >= 0 && scroll.value > tabBarY - overBar } }
     if (bar != null && place != null) {
-        SkyUnderStatusBar(color = skyOf(place).top.takeIf { onSky && !covered })
+        SkyUnderStatusBar(color = profileSky(place.sky).colors.top.takeIf { onSky && !covered })
     }
     Column(
         modifier =
@@ -521,7 +515,12 @@ private fun Hero(
             // The sky runs under the bar (about 76 of it below the bar); the mark sits half over it.
             val skyHeight = if (barHeight > 0.dp) barHeight + SKY_BELOW_BAR else PREVIEW_SKY
             Box(Modifier.fillMaxWidth().height(skyHeight + markSize / 2)) {
-                SkyBand(place = place, height = skyHeight, modifier = Modifier.align(Alignment.TopCenter), underBar = barHeight)
+                ProfileSkyBand(
+                    sky = profileSky(place.sky),
+                    height = skyHeight,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    underBar = barHeight,
+                )
                 Box(Modifier.align(Alignment.BottomCenter)) { mark() }
             }
         } else {
@@ -580,92 +579,6 @@ private fun Hero(
             }
         }
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-/** The sky's colours for the city's time of day. */
-private fun skyOf(place: ProfilePlace): SkyPalette.Sky {
-    val phase =
-        when (place.sky) {
-            "dawn" -> SkyPalette.Phase.DAWN
-            "evening" -> SkyPalette.Phase.DUSK
-            "night" -> SkyPalette.Phase.NIGHT
-            else -> SkyPalette.Phase.DAY
-        }
-    return SkyPalette.sky(phase, SkyPalette.Weather.CLEAR)
-}
-
-/**
- * The sky over the person's city right now (board 1): its colours by the time of day, stars at night, and two soft
- * hills with a mist along the horizon. Nothing is drawn on it. Only when the city reaches this viewer.
- */
-@Composable
-private fun SkyBand(
-    place: ProfilePlace,
-    height: Dp,
-    modifier: Modifier = Modifier,
-    /** The top of the sky the bar lies over: the stars keep clear of its controls. */
-    underBar: Dp = 0.dp,
-) {
-    val sky = skyOf(place)
-    val night = place.sky == "night"
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(height)
-            .testTag("profileSources.sky")
-            .clearAndSetSemantics { },
-    ) {
-        drawRect(Brush.verticalGradient(listOf(sky.top, sky.mid, sky.bottom)))
-        if (night) {
-            val top = underBar.toPx()
-            listOf(0.08f to 0.2f, 0.22f to 0.12f, 0.37f to 0.3f, 0.61f to 0.16f, 0.78f to 0.26f, 0.9f to 0.1f).forEach { (x, y) ->
-                drawCircle(
-                    PantopusColors.appTextInverse.copy(alpha = 0.8f),
-                    radius = 1.2.dp.toPx(),
-                    center = Offset(size.width * x, top + (size.height - top) * y),
-                )
-            }
-        }
-        // Two soft hills along the bottom (the sketch's 340-wide horizon), the horizon's colour darkened, then a mist.
-        val w = size.width / 340f
-        val b = size.height
-        val u = 1.dp.toPx()
-
-        fun shade(k: Float) = Color(red = sky.bottom.red * k, green = sky.bottom.green * (k + 0.05f), blue = sky.bottom.blue * (k + 0.04f))
-
-        val back =
-            Path().apply {
-                moveTo(0f, b)
-                lineTo(0f, b - 26 * u)
-                quadraticTo(58 * w, b - 42 * u, 118 * w, b - 24 * u)
-                quadraticTo(178 * w, b - 6 * u, 248 * w, b - 29 * u)
-                quadraticTo(318 * w, b - 52 * u, 340 * w, b - 20 * u)
-                lineTo(340 * w, b)
-                close()
-            }
-        drawPath(back, shade(0.4f), alpha = 0.4f)
-        val front =
-            Path().apply {
-                moveTo(0f, b)
-                lineTo(0f, b - 15 * u)
-                quadraticTo(82 * w, b - 27 * u, 166 * w, b - 15 * u)
-                quadraticTo(250 * w, b - 3 * u, 340 * w, b - 17 * u)
-                lineTo(340 * w, b)
-                close()
-            }
-        drawPath(front, shade(0.28f), alpha = 0.6f)
-        // The mist fades up from the bottom (a flat strip read as a grey bar over the night sky).
-        val mist = PantopusColors.appTextInverse
-        drawRect(
-            Brush.verticalGradient(
-                listOf(mist.copy(alpha = 0f), mist.copy(alpha = if (night) 0.1f else 0.18f)),
-                startY = b - 16 * u,
-                endY = b,
-            ),
-            topLeft = Offset(0f, b - 16 * u),
-            size = Size(size.width, 16 * u),
-        )
     }
 }
 

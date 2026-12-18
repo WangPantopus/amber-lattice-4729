@@ -50,7 +50,7 @@ data class ProfilePagePlaceDto(
     val tz: String? = null,
     /** The city's time when the page was composed. */
     val time: String? = null,
-    /** dawn | day | evening | night; later values may add "_rain" etc. (draw the part before "_"). */
+    /** dawn | day | evening | night, then "_cloudy", "_fog", "_rain", "_snow" or "_storm" when it is known and not clear. */
     val sky: String? = null,
 )
 

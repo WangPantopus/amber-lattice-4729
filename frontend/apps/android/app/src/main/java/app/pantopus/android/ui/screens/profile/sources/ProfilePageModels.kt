@@ -113,7 +113,7 @@ data class ProfilePlace(
     val label: String,
     val time: String?,
     val zone: String?,
-    /** dawn | day | evening | night: the part before "_". */
+    /** "evening", or "evening_rain" when the city's weather is known (read by `profileSky`). */
     val sky: String?,
 )
 
