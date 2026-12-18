@@ -30,6 +30,11 @@ const PINS_MAX = 300;
 const KEEP_MS = 60 * 1000;
 const KEEP_MAX = 500;
 
+// Only the directory's own routes are answered here. Anything else under /api/public/businesses (the signed-out search,
+// GET /find in routes/public.js) goes on to its own router, with the directory on or off, and past this one's limiter.
+const OWN_ROUTES = /^\/(?:directory|map|sitemap-entries)\/?$/i;
+router.use((req, res, next) => (OWN_ROUTES.test(req.path) ? next() : next('router')));
+
 router.use((req, res, next) => {
   if (!isLaunchFeatureEnabled('business_directory')) return res.status(404).json({ error: "The directory isn't open yet.", code: 'DIRECTORY_OFF' });
   return next();
