@@ -11,6 +11,7 @@ const { findPerson, openFor, PageRefusal, cityLimit, handleOthersSee } = require
 const { readRows, sourcesFrom, relationshipStatus, bounded } = require('./sources');
 const { readShare, applyShareChange, PART_KEYS, CHOICES, oldSetting } = require('./parts');
 const links = require('./links');
+const citySky = require('./citySky');
 const { profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../../utils/featureFlags');
 const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
 const { reaches } = require('./parts');
@@ -234,6 +235,7 @@ function contextFrom(opened, stored, found) {
  * purpose: the link view, with that link's parts.
  */
 async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommon = true, notices = false } = {}) {
+  citySky.begin(); // the weather already known, read beside everything else and never waited for
   const found = keyed ? keyed.found : await findPerson(lookup);
   const userId = found.userData.id;
   const signedIn = req.user?.id ? String(req.user.id) : null;
@@ -284,6 +286,7 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     ctx.homePlaceLabel = [home.city, home.state].filter(Boolean).join(', ');
     ctx.homePlaceState = home.state;
   }
+  ctx.weatherOver = citySky.weatherOver;
   // Phase 5: the parts this app draws, and a member's distance from the person (from verified homes; never sent).
   ctx.appParts = namedParts(req);
   Object.assign(ctx, await distanceFor(ctx, rows, sources, { keyed: Boolean(keyed) }));

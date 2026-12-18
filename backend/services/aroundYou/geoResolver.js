@@ -141,6 +141,17 @@ function placeIdFor(city, state) {
   return placeData().byName.get(`${String(city || '').trim().toLowerCase()}|${String(state || '').trim().toUpperCase()}`) || null;
 }
 
+// People write "Saint Paul", "Ft Worth" or "Mt. Vernon"; the Census writes "St. Paul", "Fort Worth", "Mount Vernon".
+const TOWN_SPELLINGS = [[/^(saint|st) /i, 'St. '], [/^(ft\.?) /i, 'Fort '], [/^(mt\.?) /i, 'Mount ']];
+
+/** The Census point of the town of that name in that state as { latitude, longitude }, or null: names only, no outlines read. */
+function placePoint(city, state) {
+  const name = String(city || '').trim().replace(/\s+/g, ' ');
+  const spelled = TOWN_SPELLINGS.reduce((text, [from, to]) => text.replace(from, to), name);
+  const place = placeData().byGeoid.get(placeIdFor(name, state) || placeIdFor(spelled, state));
+  return place ? { latitude: place.lat, longitude: place.lng } : null;
+}
+
 /** Every state, DC and Puerto Rico in the reference data, by code. */
 function stateCodes() {
   return Object.keys(referenceTables().states);
@@ -619,6 +630,7 @@ module.exports = {
   countiesInState,
   placeInfo,
   placeIdFor,
+  placePoint,
   countyAt,
   placeAt,
   kmFromCounty,
