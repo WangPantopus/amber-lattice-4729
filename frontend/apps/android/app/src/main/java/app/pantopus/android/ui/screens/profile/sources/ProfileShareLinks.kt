@@ -329,7 +329,8 @@ internal fun ShareLinkSheet(
             }
             if (link == null) {
                 LinkButton("Make the link", primary = true, enabled = name.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth()) {
-                    onCreate(name, shown.associateWith { draftParts[it] == true }, draftPieces, draftEnd.days?.let { LocalDate.now().plusDays(it) })
+                    val endsOn = draftEnd.days?.let { LocalDate.now().plusDays(it) }
+                    onCreate(name, shown.associateWith { draftParts[it] == true }, draftPieces, endsOn)
                 }
             } else {
                 Column(Modifier.sourcesCard()) {
