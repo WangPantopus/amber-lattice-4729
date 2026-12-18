@@ -46,7 +46,13 @@ public struct InvoiceDetailView: View {
             },
             onRetry: { Task { await viewModel.refresh() } },
             // A paid invoice from a business: the payer's verified review, asked for where the payment shows.
-            scrollFooter: { PaidInvoiceReviewSection(offer: viewModel.reviewOffer) { await viewModel.postReview() } }
+            scrollFooter: {
+                // A person's request, when Pay asked for it: the server's sentence and "I'm 18 or older".
+                if let ask = viewModel.adultAsk {
+                    InvoiceAdultAskCard(message: ask, isLoading: viewModel.isConfirmingAdult) { await confirmAdult() }
+                }
+                PaidInvoiceReviewSection(offer: viewModel.reviewOffer) { await viewModel.postReview() }
+            }
         )
         .task { await viewModel.load() }
         // Marks the surface as checkout-enabled (the Stripe sheet itself is
@@ -87,6 +93,14 @@ public struct InvoiceDetailView: View {
         }
     }
 
+    /// "I'm 18 or older", then the payment again: one at a time with Pay.
+    private func confirmAdult() async {
+        guard !isPaying else { return }
+        isPaying = true
+        await viewModel.confirmAdult()
+        isPaying = false
+    }
+
     private func handle(_ status: InvoicePaymentStatus) {
         switch status {
         case .idle, .paying:
@@ -121,6 +135,49 @@ public struct InvoiceDetailView: View {
         case .error: "checkout.payDeclined"
         case .neutral: "checkout.cancel"
         }
+    }
+}
+
+/// "Are you 18 or older?" on a person's request: the same words and tags as Android's `AdultConfirmNotice`.
+private struct InvoiceAdultAskCard: View {
+    let message: String
+    let isLoading: Bool
+    let onConfirm: @MainActor () async -> Void
+    private static let cardId = "invoiceDetail.adult"
+
+    var body: some View {
+        // It appears at the foot of the page, where the dock can cover it: it moves up into view.
+        ScrollViewReader { proxy in
+            card
+                .id(Self.cardId)
+                .onAppear { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.cardId, anchor: .center) } }
+        }
+    }
+
+    private var card: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            Icon(.shield, size: 18, color: Theme.Color.primary600)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text("Are you 18 or older?")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                GhostButton(title: "I'm 18 or older", isLoading: isLoading) { await onConfirm() }
+                    .padding(.top, Spacing.s1)
+                    .accessibilityIdentifier("invoiceDetail.adultConfirm")
+            }
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(Spacing.s3)
+        .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, Spacing.s3)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(Self.cardId)
     }
 }
 

@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
@@ -78,6 +79,10 @@ class InvoiceDetailViewModel
             /** The offer ([COUPON_KEY]'s delivery) the coupon came from. */
             const val COUPON_OFFER_KEY = "couponOffer"
             private const val COUPON_UNCHECKED = "We couldn't check your coupon, so it isn't off the total yet. Pay checks it again first."
+            private const val ADULT_CONFIRM_NEEDED = "ADULT_CONFIRM_NEEDED"
+
+            /** The server's own sentence for it, for an answer that came without one. */
+            private const val ADULT_CONFIRM_WORDS = "Confirm you're 18 or older to send or pay money."
             private const val HTTP_BAD_REQUEST = 400
             private const val HTTP_CONFLICT = 409
             private const val MAX_STARS = 5
@@ -139,6 +144,7 @@ class InvoiceDetailViewModel
             val repo = money ?: return
             if (_declining.value || !canDecline()) return
             _declining.value = true
+            _adultAsk.value = null
             viewModelScope.launch {
                 when (val result = repo.decline(invoiceId)) {
                     is NetworkResult.Success -> _notice.emit("Request declined.")
@@ -152,6 +158,37 @@ class InvoiceDetailViewModel
 
         fun refresh() {
             fetch(showLoading = true)
+        }
+
+        /** "I'm 18 or older", over Pay on a person's request, once the server asked for it; null otherwise. */
+        private val _adultAsk = MutableStateFlow<InvoiceAdultAsk?>(null)
+        val adultAsk: StateFlow<InvoiceAdultAsk?> = _adultAsk.asStateFlow()
+
+        /** The refusal that asks for it keeps its sentence on screen with the button; any other clears it. */
+        private fun asksAdult(error: NetworkError): Boolean {
+            val asked = money != null && error.serverCode == ADULT_CONFIRM_NEEDED
+            _adultAsk.value = if (asked) InvoiceAdultAsk(error.moneyMessage(ADULT_CONFIRM_WORDS)) else null
+            if (asked) _paymentStatus.value = InvoicePaymentStatus.Idle
+            return asked
+        }
+
+        /** Says so to the server (`POST api/money/adult-confirm`, as the chat's money sheet does), then pays again. */
+        fun confirmAdult() {
+            val repo = money ?: return
+            val ask = _adultAsk.value?.takeIf { !it.confirming } ?: return
+            _adultAsk.value = ask.copy(confirming = true)
+            viewModelScope.launch {
+                when (val result = repo.adultConfirm()) {
+                    is NetworkResult.Success -> {
+                        _adultAsk.value = null
+                        pay()
+                    }
+                    is NetworkResult.Failure -> {
+                        _adultAsk.value = ask
+                        _notice.emit(result.error.moneyMessage("Couldn't confirm. Try again."))
+                    }
+                }
+            }
         }
 
         /**
@@ -229,6 +266,8 @@ class InvoiceDetailViewModel
                 _paymentStatus.value = InvoicePaymentStatus.Declined(unpayableMessage(current))
                 return
             }
+            // "I'm 18 or older" is being saved: the payment it asked for starts when that is done.
+            if (_adultAsk.value?.confirming == true) return
             if (couponUnpriced) return priceCouponFirst(current)
             val tip = _tip.value
             // With tips on, Pay sends the choice and the total the payer saw; it stays off until there is one.
@@ -239,7 +278,8 @@ class InvoiceDetailViewModel
             _paymentStatus.value = InvoicePaymentStatus.Paying
             viewModelScope.launch {
                 when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal, couponId)) {
-                    is NetworkResult.Success ->
+                    is NetworkResult.Success -> {
+                        _adultAsk.value = null
                         _events.emit(
                             InvoiceDetailEvent.PresentCheckout(
                                 // The invoice pay route returns no customer /
@@ -251,6 +291,7 @@ class InvoiceDetailViewModel
                                 ),
                             ),
                         )
+                    }
                     is NetworkResult.Failure -> {
                         val fresh = if (expectedTotal != null) invoicesRepository.changedQuote(result.error) else null
                         if (fresh != null) {
@@ -258,6 +299,7 @@ class InvoiceDetailViewModel
                             showChangedQuote(fresh, tip, result.error.moneyMessage("The total changed. Check it and pay again."))
                             return@launch
                         }
+                        if (asksAdult(result.error)) return@launch
                         _paymentStatus.value =
                             InvoicePaymentStatus.Declined(
                                 result.error.displayMessage("Couldn't start this payment. Please try again."),

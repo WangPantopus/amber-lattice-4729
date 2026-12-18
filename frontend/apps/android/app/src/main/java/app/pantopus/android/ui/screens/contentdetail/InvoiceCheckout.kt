@@ -27,6 +27,12 @@ sealed interface InvoicePaymentStatus {
     data class Declined(val message: String) : InvoicePaymentStatus
 }
 
+/**
+ * Pay on a person's request was refused until the payer says they are 18 or older (403 `ADULT_CONFIRM_NEEDED`):
+ * the server's [message] stays on screen with "I'm 18 or older".
+ */
+data class InvoiceAdultAsk(val message: String, val confirming: Boolean = false)
+
 /** One-shot effects the [InvoiceDetailViewModel] asks the screen to perform. */
 sealed interface InvoiceDetailEvent {
     /** Present Stripe PaymentSheet for the created PaymentIntent. */
