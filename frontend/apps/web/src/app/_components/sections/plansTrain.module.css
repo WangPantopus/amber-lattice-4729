@@ -1,0 +1,669 @@
+/* ============================================================
+   Section 6, Plans & Support Train (PlansTrainSection.tsx).
+   Frosted night glass over the stage's town panorama: no background of its own, so the town lights show between
+   the two cards. Amber rings and approval light for Plans, golden calendar days for Support Train.
+   ============================================================ */
+
+.section {
+  --text: #f4f1e8;
+  --soft: #c4cee6;
+  --muted: #94a2c4;
+  --gold: #ffc867;
+  --sky: #5cc8ff;
+  --emerald: #3ddc84;
+  --line: rgba(160, 195, 255, 0.16);
+  --line-bright: rgba(160, 195, 255, 0.28);
+  --glass: rgba(7, 12, 27, 0.76);
+  --serif-face:
+    var(--home-serif, 'Newsreader'), 'Newsreader Web', 'Newsreader Fallback', 'Iowan Old Style', Georgia, serif;
+  --mono-face:
+    var(--home-mono, 'IBM Plex Mono'), 'Plex Mono Fallback', 'Plex Mono Arial Fallback', ui-monospace, Menlo, monospace;
+  position: relative;
+  padding: clamp(58px, 7.5vw, 96px) 0;
+  color: var(--text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    sans-serif;
+  line-height: 1.55;
+}
+.section *,
+.section *::before,
+.section *::after {
+  box-sizing: border-box;
+}
+.section :where(h2, h3, p, ul) {
+  margin: 0;
+}
+.section :where(ul) {
+  padding: 0;
+  list-style: none;
+}
+.section :where(button) {
+  font: inherit;
+  color: inherit;
+}
+.section :where(a) {
+  color: inherit;
+}
+.section :where(a, button):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1220px;
+  margin-inline: auto;
+  padding-inline: max(clamp(18px, 3vw, 32px), env(safe-area-inset-left, 0px));
+}
+
+.head {
+  display: grid;
+  gap: 14px;
+  max-width: 760px;
+  margin-bottom: clamp(26px, 3.5vw, 40px);
+}
+.eyebrow {
+  font-family: var(--mono-face);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+  text-shadow: 0 1px 12px rgba(2, 4, 10, 0.9);
+}
+.title {
+  font-family: var(--serif-face);
+  font-weight: 400;
+  font-size: clamp(2.15rem, 4vw, 3.35rem);
+  letter-spacing: -0.022em;
+  line-height: 1.04;
+  text-wrap: balance;
+  text-shadow: 0 2px 26px rgba(2, 4, 10, 0.85);
+}
+.title em {
+  font-style: italic;
+  font-weight: 300;
+  color: #fff8e8;
+}
+.lede {
+  font-size: clamp(1.02rem, 1.3vw, 1.18rem);
+  max-width: 40em;
+  color: var(--soft);
+  text-shadow: 0 1px 16px rgba(2, 4, 10, 0.9);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 26px;
+  align-items: stretch;
+}
+
+.planBox,
+.trainBox {
+  padding: clamp(18px, 2.4vw, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-radius: 22px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow:
+    inset 0 1px 0 rgba(210, 228, 255, 0.1),
+    0 26px 64px rgba(0, 0, 0, 0.52);
+}
+
+.kickerGold,
+.kickerGreen,
+.kickerSky {
+  font-family: var(--mono-face);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.kickerGreen {
+  color: var(--emerald);
+}
+.kickerSky {
+  color: var(--sky);
+}
+.cardTitle {
+  margin-top: 3px;
+  font-family: var(--serif-face);
+  font-weight: 400;
+  font-size: clamp(1.4rem, 2.3vw, 1.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+.meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* ---------- plan ---------- */
+.planTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.planTop > div:first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+}
+.segBtn {
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
+}
+.segBtn:hover {
+  color: var(--text);
+}
+.segBtn[aria-selected='true'] {
+  background: var(--text);
+  color: #080d1d;
+}
+.segBtn[aria-selected='true']:last-child {
+  background: var(--emerald);
+  color: #04170c;
+}
+
+.planBody {
+  display: grid;
+  gap: 14px;
+}
+.planMap {
+  position: relative;
+  height: 180px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  /* clip, not hidden: the drawn roads overflow, and a hidden box can still be scrolled by focus or scrollIntoView */
+  overflow: hidden;
+  overflow: clip;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(92, 200, 255, 0.12), transparent 65%),
+    linear-gradient(rgba(160, 195, 255, 0.08) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(160, 195, 255, 0.08) 1px, transparent 1px) 0 0 / 28px 28px,
+    rgba(4, 8, 20, 0.88);
+  transition: background 0.4s ease;
+}
+.planMap[data-approved] {
+  background:
+    radial-gradient(circle at 50% 46%, rgba(255, 200, 103, 0.16), transparent 55%),
+    linear-gradient(rgba(160, 195, 255, 0.08) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(160, 195, 255, 0.08) 1px, transparent 1px) 0 0 / 28px 28px,
+    rgba(4, 8, 20, 0.88);
+}
+.road,
+.roadCross {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(160, 195, 255, 0.12);
+}
+.road {
+  left: -5%;
+  right: -5%;
+  top: 62%;
+  height: 8px;
+  transform: rotate(-6deg);
+}
+.roadCross {
+  top: -5%;
+  bottom: -5%;
+  left: 38%;
+  width: 6px;
+  transform: rotate(14deg);
+}
+.ring {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  border-radius: 50%;
+  border: 2px dashed var(--sky);
+  background: rgba(92, 200, 255, 0.14);
+  box-shadow: 0 0 36px rgba(92, 200, 255, 0.24);
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #d4f0ff;
+  animation: ringPulse 3.4s ease-in-out infinite;
+}
+.exactPin {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding-inline: 10px;
+  text-align: center;
+  animation: pinDrop 0.42s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.pinDot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--gold);
+  box-shadow: 0 0 22px rgba(255, 200, 103, 0.75);
+}
+.pinBadge {
+  padding: 8px 15px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1f1402;
+  font-size: 0.82rem;
+  font-weight: 700;
+  box-shadow: 0 0 28px rgba(255, 200, 103, 0.45);
+}
+.unlocked {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #bbf7d0;
+  background: rgba(5, 12, 26, 0.88);
+  border: 1px solid rgba(61, 220, 132, 0.4);
+}
+.askBtn {
+  justify-self: start;
+  min-height: 44px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--gold);
+  color: #211502;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.askBtn:hover {
+  background: #ffd88d;
+  box-shadow: 0 0 24px rgba(255, 200, 103, 0.34);
+}
+.unlockRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  animation: fadeUp 0.3s ease;
+}
+.unlockRow span {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(61, 220, 132, 0.4);
+  background: rgba(61, 220, 132, 0.1);
+  color: #c8f7da;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.bringList {
+  display: grid;
+  gap: 8px;
+}
+.bringRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.88rem;
+  color: var(--soft);
+}
+.bringRow strong {
+  color: var(--text);
+}
+.covered {
+  flex: none;
+  font-family: var(--mono-face);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--emerald);
+}
+.locked {
+  flex: none;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.claimBtn {
+  flex: none;
+  min-height: 36px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 200, 103, 0.45);
+  background: rgba(255, 200, 103, 0.12);
+  color: #ffe3ae;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.claimBtn[aria-pressed='true'] {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #041910;
+}
+
+.deal {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: rgba(92, 200, 255, 0.07);
+  border: 1px solid rgba(92, 200, 255, 0.28);
+}
+.deal b {
+  font-size: 0.92rem;
+}
+.dealTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dealCount {
+  font-family: var(--mono-face);
+  font-size: 0.72rem;
+  color: #dff3ff;
+}
+.bar,
+.trainBar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.bar i,
+.trainBar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sky);
+  box-shadow: 0 0 12px rgba(92, 200, 255, 0.6);
+  transition: width 0.45s cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+.trainBar i {
+  background: linear-gradient(90deg, #f6b445, var(--gold));
+  box-shadow: 0 0 14px rgba(255, 200, 103, 0.6);
+}
+
+.planFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 0.79rem;
+  color: var(--soft);
+}
+.browserBadge {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(61, 220, 132, 0.12);
+  border: 1px solid rgba(61, 220, 132, 0.36);
+  color: #c8f7da;
+  font-weight: 600;
+}
+
+.cardLink {
+  margin-top: auto;
+  align-self: flex-start;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--gold);
+  text-decoration: none;
+}
+.cardLink:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Support Train ---------- */
+.trainNote {
+  margin-top: 4px;
+  font-size: 0.88rem;
+  color: var(--soft);
+}
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 7px;
+}
+.day {
+  aspect-ratio: 1;
+  min-height: 44px;
+  border-radius: 11px;
+  border: 1px solid rgba(180, 208, 255, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--soft);
+  display: grid;
+  place-content: center;
+  gap: 0;
+  line-height: 1.1;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+.day b {
+  font-size: 0.86rem;
+}
+.day small {
+  font-family: var(--mono-face);
+  font-size: 0.62rem;
+  opacity: 0.8;
+}
+.day[data-state='open'] {
+  border-style: dashed;
+  border-color: rgba(255, 200, 103, 0.55);
+  color: #ffe3ae;
+}
+.day[data-state='open']:hover {
+  background: rgba(255, 200, 103, 0.14);
+  transform: translateY(-2px);
+}
+.day[data-state='taken'] {
+  background: rgba(255, 200, 103, 0.26);
+  border-color: rgba(255, 200, 103, 0.4);
+  color: #ffe9c2;
+  cursor: default;
+}
+.day[data-state='mine'] {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #211502;
+  box-shadow: 0 0 18px rgba(255, 200, 103, 0.5);
+  animation: claim 0.38s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.trainCount {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  font-family: var(--mono-face);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.trainCount strong {
+  color: var(--gold);
+  font-weight: 500;
+}
+.trainStatus {
+  min-height: 2.8em;
+  font-size: 0.86rem;
+  color: #fde4b0;
+}
+.week {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+}
+.weekHead {
+  font-family: var(--mono-face);
+  font-size: 0.66rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.week ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+}
+.week li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--soft);
+}
+.week li b {
+  flex: none;
+  width: 3.6em;
+  font-family: var(--mono-face);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.75;
+  color: var(--muted);
+}
+.week li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.week li[data-state='open'] span {
+  color: #d9b878;
+  font-style: italic;
+}
+.week li[data-state='mine'] span {
+  color: var(--gold);
+  font-weight: 700;
+}
+.trainFacts {
+  display: grid;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--soft);
+}
+.trainFacts li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.trainFacts li::before {
+  content: '✓';
+  color: var(--emerald);
+  font-weight: 700;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes pinDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-26px) scale(0.92);
+  }
+}
+@keyframes ringPulse {
+  50% {
+    box-shadow: 0 0 52px rgba(92, 200, 255, 0.36);
+  }
+}
+@keyframes claim {
+  from {
+    transform: scale(0.82);
+  }
+}
+
+@media (max-width: 959px), (pointer: coarse) {
+  .segBtn,
+  .claimBtn {
+    min-height: 44px;
+  }
+  .cardLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+@media (max-width: 959px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .bringRow {
+    flex-wrap: wrap;
+  }
+  /* Seven 44 px days across a 390 px phone. */
+  .planBox,
+  .trainBox {
+    padding: 14px;
+  }
+  .days {
+    gap: 3px;
+  }
+  .week ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .section *,
+  .section *::before,
+  .section *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
