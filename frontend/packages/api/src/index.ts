@@ -447,7 +447,7 @@ export type {
   ProfileLinesBlock, ProfileSaysBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileKnownForHiddenBlock, ProfileLinesForYouBlock, ProfileKnownForRead, ProfileKnownForSheet, ProfileOpenDoorsBlock, ProfileLeaveCard, ProfileCardSheet, ProfileCard, ProfileCardsBlock, ProfileDoorSetting, ProfileInCommonBlock, ProfileDoorsBlock,
   ProfileDoor, ProfileShelfBlock, ProfileNoticeBlock, ProfilePromptsBlock, ProfilePinnedPostsBlock, ProfileRowsBlock, ProfileCanDoBlock,
   ProfileSkill, ProfilePiecesBlock, ProfilePiece, ProfileWorkRingsBlock, ProfileCircleBlock, ProfileCirclePerson,
-  ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileShareLink, ProfileMark,
+  ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileLinkPiece, ProfileShareLink, ProfileMark,
   ProfileLinkCard, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
   ProfileAsk, ProfileSuggestedCredit, ProfileRoleLine, ProfileRoleFields,
   ProfileCircleRead, ProfileCircleGroup, ProfileShelfObject,
