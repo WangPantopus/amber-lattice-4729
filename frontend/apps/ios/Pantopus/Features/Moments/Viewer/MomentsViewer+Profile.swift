@@ -29,10 +29,17 @@ struct MomentsViewerProfile: Identifiable, Hashable {
         self.initialChat = initialChat
     }
 
-    /// A chat with a business, started (or found again) as its page's Message button starts one.
-    static func chat(with businessId: String, name: String, initials: String, verified: Bool) async throws -> MomentsViewerProfile {
+    /// A chat with a business, started (or found again) as its page's Message button starts one. `source` says where it
+    /// was opened from (Wave F: a Moment's chip, a Pulse reply's).
+    static func chat(
+        with businessId: String,
+        name: String,
+        initials: String,
+        verified: Bool,
+        source: BusinessPageSource? = nil
+    ) async throws -> MomentsViewerProfile {
         let response: StartBusinessInquiryResponse = try await APIClient.shared.request(
-            BusinessesEndpoints.startInquiry(businessId: businessId, subject: "Inquiry for \(name)")
+            BusinessesEndpoints.startInquiry(businessId: businessId, subject: "Inquiry for \(name)", source: source)
         )
         let chat = InboxConversationDestination(
             mode: .room(id: response.roomId),
@@ -102,6 +109,7 @@ extension MomentsViewer {
         case "pay_link": .creditCard
         case "booking": .calendarCheck
         case "catalog_item": .shoppingBag
+        case "coupon": .ticket
         default: .building2
         }
     }
@@ -120,7 +128,8 @@ extension MomentsViewer {
                         with: businessId,
                         name: moment.author.name,
                         initials: moment.author.initials,
-                        verified: moment.author.verified
+                        verified: moment.author.verified,
+                        source: .businessMoment
                     )
                 } catch {
                     model.show(.init(text: (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Try again."))
@@ -132,9 +141,19 @@ extension MomentsViewer {
             model.close()
             DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
         case "pay_link":
-            // Paying is the website's page.
+            // Paid over the Moment, which waits under it.
             guard let url = action.href.flatMap({ URL(string: InviteLinks.publicPageURLString(path: $0)) }) else { return }
-            UIApplication.shared.open(url)
+            session.isPaying = true
+            if !CheckoutLinks.open(url, onClosed: { session.isPaying = false }) {
+                session.isPaying = false
+                UIApplication.shared.open(url)
+            }
+        // A coupon is clipped from the person's own offers, in their home's mail. Its own people see the page.
+        case "coupon" where !model.isMine && LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
+            model.close()
+            MailboxRootViewModel.pendingShowOffers = true
+            NotificationCenter.default.post(name: .mailboxShowOffers, object: nil)
+            DeepLinkRouter.shared.handle(path: "/mailbox")
         default:
             session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
         }
@@ -221,7 +240,9 @@ struct MomentsProfilePage: View {
                 onBack: back,
                 onOpenMessages: { path.append(.chat($0)) },
                 onShare: { shared = SharedLink(link: $0) },
-                onEdit: { _ in }
+                onEdit: { _ in },
+                // A business page opened over its Moment (Wave F).
+                source: .businessMoment
             )
             .toolbar(.hidden, for: .navigationBar)
         case let .chat(destination):

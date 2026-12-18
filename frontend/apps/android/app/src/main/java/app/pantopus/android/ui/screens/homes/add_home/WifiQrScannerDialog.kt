@@ -6,13 +6,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +21,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,23 +30,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import app.pantopus.android.ui.components.QrCameraPreview
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
-import java.util.concurrent.Executors
 
 /**
  * A12.2 — the Add-Home wizard's Wi-Fi QR scanner. Ports RN's
@@ -218,84 +204,3 @@ internal fun WifiQrScannerDialog(
 }
 
 private const val SCRIM_ALPHA = 0.55f
-
-/**
- * CameraX preview + `ImageAnalysis` pipeline that hands frames to ML
- * Kit's QR-only barcode scanner.
- */
-@OptIn(ExperimentalGetImage::class)
-@Composable
-private fun QrCameraPreview(
-    isPaused: Boolean,
-    onPayload: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val scanner =
-        remember {
-            BarcodeScanning.getClient(
-                BarcodeScannerOptions
-                    .Builder()
-                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                    .build(),
-            )
-        }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            analysisExecutor.shutdown()
-            scanner.close()
-        }
-    }
-
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { viewContext ->
-            val previewView = PreviewView(viewContext)
-            val providerFuture = ProcessCameraProvider.getInstance(viewContext)
-            providerFuture.addListener({
-                val provider = providerFuture.get()
-                val preview =
-                    Preview.Builder().build().also {
-                        it.setSurfaceProvider(previewView.surfaceProvider)
-                    }
-                val analysis =
-                    ImageAnalysis
-                        .Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
-                analysis.setAnalyzer(analysisExecutor) { proxy ->
-                    val mediaImage = proxy.image
-                    if (mediaImage == null) {
-                        proxy.close()
-                        return@setAnalyzer
-                    }
-                    val input =
-                        InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
-                    scanner
-                        .process(input)
-                        .addOnSuccessListener { barcodes ->
-                            barcodes.firstNotNullOfOrNull { it.rawValue }?.let(onPayload)
-                        }.addOnCompleteListener { proxy.close() }
-                }
-                runCatching {
-                    provider.unbindAll()
-                    provider.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        analysis,
-                    )
-                }
-            }, ContextCompat.getMainExecutor(viewContext))
-            previewView
-        },
-        update = {
-            // `isPaused` is read so recomposition after a lock still
-            // re-runs this block; the lock itself is enforced by the
-            // caller before it consumes a payload.
-            it.tag = isPaused
-        },
-    )
-}

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,9 +40,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.profile.sources.AskedOfYou
+import app.pantopus.android.ui.screens.profile.sources.CardsForYouActions
 import app.pantopus.android.ui.screens.profile.sources.CirclePerson
+import app.pantopus.android.ui.screens.profile.sources.HandshakeFace
 import app.pantopus.android.ui.screens.profile.sources.KnownForActions
 import app.pantopus.android.ui.screens.profile.sources.KnownForListScreen
+import app.pantopus.android.ui.screens.profile.sources.LeaveCardSheet
 import app.pantopus.android.ui.screens.profile.sources.OwnerRolesCard
 import app.pantopus.android.ui.screens.profile.sources.OwnerWorkStart
 import app.pantopus.android.ui.screens.profile.sources.PieceCreditActions
@@ -49,10 +53,15 @@ import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequest
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequestSaver
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorResult
 import app.pantopus.android.ui.screens.profile.sources.PieceOffer
+import app.pantopus.android.ui.screens.profile.sources.ProfileAskRecordScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileBlock
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleState
+import app.pantopus.android.ui.screens.profile.sources.ProfileDoorsEditor
+import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakeSheet
+import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakesList
 import app.pantopus.android.ui.screens.profile.sources.ProfileKnownForViewModel
+import app.pantopus.android.ui.screens.profile.sources.ProfileMetSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthState
 import app.pantopus.android.ui.screens.profile.sources.ProfileOwnerWorkViewModel
@@ -63,6 +72,7 @@ import app.pantopus.android.ui.screens.profile.sources.ProfilePieceEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceState
 import app.pantopus.android.ui.screens.profile.sources.ProfileRoleEditor
+import app.pantopus.android.ui.screens.profile.sources.ProfileShelfEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesFrame
 import app.pantopus.android.ui.screens.profile.sources.ProfileTiesViewModel
 import app.pantopus.android.ui.screens.profile.sources.RecordMonth
@@ -70,13 +80,15 @@ import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequest
 import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequestSaver
 import app.pantopus.android.ui.screens.profile.sources.RoleEditorResult
 import app.pantopus.android.ui.screens.profile.sources.RoleSignatureActions
+import app.pantopus.android.ui.screens.profile.sources.SourcesBar
 import app.pantopus.android.ui.screens.profile.sources.SourcesBlockActions
 import app.pantopus.android.ui.screens.profile.sources.SourcesFrameSlots
 import app.pantopus.android.ui.screens.profile.sources.SourcesType
-import app.pantopus.android.ui.screens.profile.sources.SourcesVisitorBar
 import app.pantopus.android.ui.screens.profile.sources.WORKED_LEARNED
 import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
 import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
+import app.pantopus.android.ui.screens.profile.sources.withOwnDoors
+import app.pantopus.android.ui.screens.profile.sources.withOwnShelf
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import kotlinx.coroutines.flow.StateFlow
@@ -117,6 +129,10 @@ internal class SourcesHostCallbacks(
     val onOpenCircle: () -> Unit = {},
     val onChooseInCircle: (CirclePerson) -> Unit = {},
     val onCloseCircle: () -> Unit = {},
+    /** Today's conversation with someone ([userId], their [name]), with [draft] in the box, unsent (a door, a write back). */
+    val onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
+    /** Today's card flow, to someone (a "Send a card" door). */
+    val onSendCard: (userId: String, name: String?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -144,6 +160,8 @@ internal fun ProfileSourcesPage(
     month: ProfileMonthState?,
     viewerId: String?,
     host: SourcesHostCallbacks,
+    /** The signed-in viewer's own face, beside the other person's on a handshake (board 19). */
+    viewerFace: HandshakeFace? = null,
     piece: ProfilePieceState? = null,
     circle: ProfileCircleState? = null,
 ) {
@@ -193,6 +211,34 @@ internal fun ProfileSourcesPage(
     LaunchedEffect(knownForChanged) { if (knownForChanged > 0) host.onPiecesChanged() }
     // Roles and schools (P2.6): the owner's role editor over the page.
     var roleEditor by rememberSaveable(stateSaver = RoleEditorRequestSaver) { mutableStateOf<RoleEditorRequest?>(null) }
+    // The shelf (P3.1) and doors (P3.3): the owner's editors over the page (each session keys its view-model).
+    var shelfEditor by rememberSaveable { mutableStateOf<String?>(null) }
+    var doorsEditor by rememberSaveable { mutableStateOf<String?>(null) }
+    // Leave your card (P3.3, board 20) on someone else's page.
+    var leaveCard by rememberSaveable { mutableStateOf<String?>(null) }
+    // The handshake (P4.2): its sheet over the page, and your own handshakes (Met in person).
+    var handshake by rememberSaveable { mutableStateOf<String?>(null) }
+    var handshakesList by rememberSaveable { mutableStateOf<String?>(null) }
+    // "You and Maria have met" opened (board 19): the viewer's own handshake with the person.
+    var youMet by rememberSaveable { mutableStateOf<String?>(null) }
+    val ownFace = HandshakeFace(header.name, header.portraitUrl)
+    // Ask the record (P5.3): its screen over the page, on someone else's page only.
+    var askRecord by rememberSaveable { mutableStateOf<String?>(null) }
+    val askAction =
+        page.actions
+            .filterIsInstance<ProfilePageAction.Ask>()
+            .firstOrNull()
+            ?.takeIf { owner == null && preview == null && viewerId != null }
+    val shakeHands =
+        page.actions
+            .filterIsInstance<ProfilePageAction.Handshake>()
+            .firstOrNull()
+            ?.takeIf { preview == null && viewerId != null }
+    val ownPage = owner != null && preview == null
+    // A signed-in visitor on a page with a username to leave the card at.
+    val canLeaveCard = viewerId != null && header.username != null
+    // The owner's first tab has a shelf and doors to fill even where the server sent none.
+    val drawnPage = remember(page, ownPage) { if (ownPage) page.withOwnShelf().withOwnDoors() else page }
 
     fun openEditor(
         pieceId: String?,
@@ -221,9 +267,12 @@ internal fun ProfileSourcesPage(
             is ProfilePageLink.Posts -> host.onOpenPosts()
             is ProfilePageLink.Moments -> host.onOpenMoments(link.userId)
             is ProfilePageLink.Url -> host.onOpenUrl(link.url)
+            is ProfilePageLink.Message -> host.onOpenConversation(link.userId, header.name, link.text)
+            is ProfilePageLink.SendCard -> host.onSendCard(link.userId, link.name ?: header.name)
             ProfilePageLink.Circle -> host.onOpenCircle()
             ProfilePageLink.KnownFor -> knownFor?.openList(header.userId, owner = owner != null, audience = null)
             ProfilePageLink.KnownForWrite -> header.username?.let { knownFor?.openSheet(it) }
+            ProfilePageLink.Handshakes -> if (owner != null && preview == null) handshakesList = UUID.randomUUID().toString()
         }
     }
     val blockActions =
@@ -247,25 +296,60 @@ internal fun ProfileSourcesPage(
                         busy = knownForBusy,
                     )
                 },
+            onEditShelf = if (ownPage) ({ shelfEditor = UUID.randomUUID().toString() }) else null,
+            onEditDoors = if (ownPage) ({ doorsEditor = UUID.randomUUID().toString() }) else null,
+            onOpenYouMet = if (owner == null && preview == null && viewerId != null) ({ youMet = UUID.randomUUID().toString() }) else null,
+            onLeaveCard =
+                if (owner == null && preview == null && canLeaveCard) {
+                    { leaveCard = UUID.randomUUID().toString() }
+                } else {
+                    null
+                },
+            cardsForYou =
+                if (ownPage) {
+                    CardsForYouActions(
+                        onReply = { userId, name -> host.onOpenConversation(userId, name, null) },
+                        onChanged = host.onPiecesChanged,
+                    )
+                } else {
+                    null
+                },
         )
     // With no roles yet, the owner's Work still ends with the way to add one.
     val workHasRoles = page.tabs.firstOrNull { it.key == "work" }?.blocks?.any { it.id == WORKED_LEARNED } == true
     val slots =
         SourcesFrameSlots(
-            topBar = {
+            // A preview's banner sits above the page; your own page and someone else's have the bar over it ([bar]).
+            topBar = { (mode as? ProfileFrameMode.Preview)?.let { PreviewBanner(audience = it.audience, onDone = it.onDone) } },
+            bar =
                 when (mode) {
-                    is ProfileFrameMode.Preview -> PreviewBanner(audience = mode.audience, onDone = mode.onDone)
+                    is ProfileFrameMode.Preview -> null
+                    // Shake hands moved from under the name into the bar (phone profile spec §5), the same sheet.
                     is ProfileFrameMode.Owner ->
-                        OwnerTopBar(cover = mode.cover, onClose = host.onBack, onShare = host.onOpenShareSheet, onMenu = mode.onMenu)
-                    ProfileFrameMode.Visitor ->
-                        SourcesVisitorBar(
-                            firstName = header.firstName,
+                        SourcesBar(
+                            onMenu = mode.onMenu,
                             onBack = host.onBack,
+                            closes = mode.cover,
+                            backTag = "ownerProfileClose",
+                            onShakeHands = shakeHands?.let { { handshake = UUID.randomUUID().toString() } },
+                            shakeHandsLabel = shakeHands?.text ?: "Shake hands",
+                            onShare = host.onOpenShareSheet,
+                            shareLabel = "Share your profile",
+                            shareTag = "ownerProfileShare",
+                            tag = "ownerProfileTopBar",
+                        )
+                    ProfileFrameMode.Visitor ->
+                        SourcesBar(
+                            onMenu = null,
+                            onBack = host.onBack,
+                            backTag = "publicProfileBack",
+                            onShakeHands = shakeHands?.let { { handshake = UUID.randomUUID().toString() } },
+                            shakeHandsLabel = "Shake hands with ${header.firstName}",
                             onShare = shareUrl?.let { url -> { host.onShareLink(url) } },
+                            shareLabel = "Share ${header.firstName}'s page",
                             onMore = host.onOverflow,
                         )
-                }
-            },
+                },
             headerActions = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileFrameHeaderActions(
@@ -275,7 +359,19 @@ internal fun ProfileSourcesPage(
                         actions = actions,
                         callbacks = callbacks,
                         hasNoPins = pinned?.isEmpty() == true,
+                        // The web's SourcesProfile draws the owner's tips on the first tab, not under the name.
+                        withTips = false,
                     )
+                    askAction?.let { action ->
+                        ProfileActionButton(
+                            title = action.text,
+                            icon = PantopusIcon.Sparkles,
+                            primary = false,
+                            onClick = { askRecord = UUID.randomUUID().toString() },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "profileSources.askRecord",
+                        )
+                    }
                     if (mode == ProfileFrameMode.Visitor) {
                         ReachButtons(
                             page = page,
@@ -287,6 +383,16 @@ internal fun ProfileSourcesPage(
                         )
                     }
                 }
+            },
+            afterHeader = {
+                ProfileFrameOwnerTips(
+                    mode = mode,
+                    content = content,
+                    header = owner?.extras?.let { ownerHeader(content.header, it) } ?: content.header,
+                    callbacks = callbacks,
+                    hasNoPins = pinned?.isEmpty() == true,
+                    topPadding = 0.dp,
+                )
             },
             pinnedPosts = {
                 PinnedRow(
@@ -349,16 +455,30 @@ internal fun ProfileSourcesPage(
     // An opened piece covers the page, which stays where it was underneath (its scroll, its tab) for Back.
     Box(Modifier.fillMaxSize()) {
         // Whatever is open over the page hides the page from TalkBack.
-        val covered = listOfNotNull(piece, editor, circle, roleEditor, knownForList).isNotEmpty()
+        val covered =
+            listOfNotNull(
+                piece,
+                editor,
+                circle,
+                roleEditor,
+                knownForList,
+                shelfEditor,
+                doorsEditor,
+                handshake,
+                handshakesList,
+                youMet,
+                askRecord,
+            ).isNotEmpty()
         Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
-                page = page,
+                page = drawnPage,
                 selectedTab = selectedTab,
                 onSelectTab = host.onSelectTab,
                 slots = slots,
                 actions = blockActions,
                 month = month?.takeIf { it !is ProfileMonthState.Empty }?.at,
                 scrollToTop = owner?.scrollToTop,
+                covered = covered,
             )
         }
         if (knownForList != null) {
@@ -428,6 +548,83 @@ internal fun ProfileSourcesPage(
                 },
             )
         }
+        shelfEditor?.let { session ->
+            ProfileShelfEditor(
+                session = session,
+                onClose = { saved ->
+                    shelfEditor = null
+                    if (saved) host.onPiecesChanged()
+                },
+            )
+        }
+        doorsEditor?.let { session ->
+            ProfileDoorsEditor(
+                session = session,
+                firstName = header.firstName,
+                onClose = { saved ->
+                    doorsEditor = null
+                    if (saved) host.onPiecesChanged()
+                },
+            )
+        }
+        handshakesList?.let { session ->
+            Box(if (handshake != null) Modifier.clearAndSetSemantics { } else Modifier) {
+                ProfileHandshakesList(
+                    session = session,
+                    me = ownFace,
+                    shaking = handshake != null,
+                    onShakeHands = { handshake = UUID.randomUUID().toString() },
+                    onOpenPerson = host.onOpenProfile,
+                    // "Who sees it: Change": your Share your profile, as on the web.
+                    onChangeWho = {
+                        handshakesList = null
+                        host.onOpenShareSheet()
+                    },
+                    onChanged = host.onPiecesChanged,
+                    onClose = { handshakesList = null },
+                )
+            }
+        }
+        askRecord?.let { session ->
+            ProfileAskRecordScreen(
+                session = session,
+                userId = header.userId,
+                firstName = header.firstName,
+                onClose = { askRecord = null },
+            )
+        }
+        handshake?.let { session ->
+            ProfileHandshakeSheet(
+                session = session,
+                // From someone's page, only that person can read the code.
+                withUserId = header.userId.takeIf { owner == null },
+                me = if (owner != null) ownFace else viewerFace,
+                onChanged = host.onPiecesChanged,
+                onClose = { handshake = null },
+            )
+        }
+        youMet?.let { session ->
+            ProfileMetSheet(
+                session = session,
+                met = null,
+                personId = header.userId,
+                me = viewerFace,
+                onChangeWho = null,
+                // "Ask Maria to connect" while the viewer isn't connected (the web's sheet does the same).
+                onConnect =
+                    callbacks.onConnect.takeIf { actions.connection == ProfileConnection.None }?.let { connect ->
+                        {
+                            youMet = null
+                            connect()
+                        }
+                    },
+                onGone = {
+                    youMet = null
+                    host.onPiecesChanged()
+                },
+                onClose = { youMet = null },
+            )
+        }
         roleEditor?.let { request ->
             ProfileRoleEditor(
                 request = request,
@@ -435,6 +632,18 @@ internal fun ProfileSourcesPage(
                     roleEditor = null
                     if (result != RoleEditorResult.Cancelled) host.onPiecesChanged()
                 },
+            )
+        }
+    }
+    leaveCard?.let { session ->
+        header.username?.let { username ->
+            LeaveCardSheet(
+                session = session,
+                username = username,
+                firstName = header.firstName,
+                viewerId = viewerId,
+                onChanged = host.onPiecesChanged,
+                onDismiss = { leaveCard = null },
             )
         }
     }

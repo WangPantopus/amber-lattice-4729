@@ -55,7 +55,7 @@ class NavigationDrawerProjectionTest {
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
-                "to-pay", "my-bookings",
+                "to-pay", "orders-and-receipts", "my-bookings",
                 "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
                 "beacon-updates", "search", "discover-people",
                 "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
@@ -135,24 +135,27 @@ class NavigationDrawerProjectionTest {
         assertEquals(listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings"), slugs(context.sections()))
 
         // The owner, with the business file on and Money off: Invoices and Payments.
-        val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, businessFileOn = true)
-        assertEquals(listOf(null, "Manage", "Settings"), context.sections(access = owner).map { it.overline })
+        val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, businessFileOn = true, insightsOn = true)
+        assertEquals(listOf(null, "Customers", "Manage", "Settings"), context.sections(access = owner).map { it.overline })
         assertEquals(
             listOf(
-                "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings",
-                "post-task",
-                "team", "invoices", "payments",
+                "overview", "insights", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings",
+                "booking-setup", "post-task",
+                "people-you-know", "quotes", "reviews",
+                "team", "invoices", "payments", "activity-log",
                 "legal", "settings",
             ),
             slugs(context.sections(access = owner)),
         )
 
         // Money on: it takes Invoices and Payments in.
-        val withMoney = NavigationDrawerAccess(hasAccess = true, isOwner = true, moneyHubOn = true)
+        val withMoney = NavigationDrawerAccess(hasAccess = true, isOwner = true, moneyHubOn = true, insightsOn = true)
         assertEquals(
             listOf(
-                "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "post-task",
-                "team", "money",
+                "overview", "insights", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "booking-setup",
+                "post-task",
+                "people-you-know", "quotes", "reviews",
+                "team", "money", "activity-log",
                 "legal", "settings",
             ),
             slugs(context.sections(access = withMoney)),

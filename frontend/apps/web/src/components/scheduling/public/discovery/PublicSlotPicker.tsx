@@ -10,11 +10,11 @@
 // A month with no open times offers "Get notified when times open", which
 // opens the E13 waitlist sheet and joins the event type's waitlist.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
-import type { BookingSlot, PublicEventType } from "@pantopus/types";
+import type { BookingSlot, PublicEventType, PublicBookingHost } from "@pantopus/types";
 import { hasActiveSession, publicBooking } from "@pantopus/api";
 import { buildBookingEventPath } from "@pantopus/utils";
 import {
@@ -25,6 +25,7 @@ import {
 } from "@/components/scheduling";
 import WaitlistJoinSheet from "@/components/scheduling/bookings-extras/WaitlistJoinSheet";
 import { priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
+import HostChoice from "@/components/scheduling/public/HostChoice";
 import { durationLabel, locationIcon } from "./discoveryUtils";
 import { fetchMe } from "@/lib/me";
 
@@ -94,6 +95,23 @@ export default function PublicSlotPicker({
     return { notifyVia: linked ? ("app" as const) : ("email" as const) };
   };
 
+  // Opened from a mail coupon's "Order" (Wave E); read after mount, the server renders this page without it.
+  const [hasCoupon, setHasCoupon] = useState(false);
+  useEffect(() => {
+    const here = new URLSearchParams(window.location.search);
+    setHasCoupon(Boolean(here.get("coupon") && here.get("offer")));
+  }, []);
+
+  // Who does it, where the customer may choose: the times are then the ones that person is free.
+  const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
+  const [hostId, setHostId] = useState<string | null>(null);
+  const fetchSlots = useCallback(async (range: { from: string; to: string; tz: string }) => {
+    const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, range);
+    setHosts(res.hosts ?? []);
+    const slots = res.slots ?? [];
+    return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
+  }, [slug, eventTypeSlug, hostId]);
+
   const handlePick = (slot: BookingSlot) => {
     setPicked(slot.start);
     // Hand off to W6 (confirm). The route 404s until W6 merges — expected
@@ -104,6 +122,13 @@ export default function PublicSlotPicker({
       tz,
       duration: String(eventType.default_duration),
     });
+    if (hostId) params.set("host", hostId);
+    // Opened from a mail coupon (Wave E): the coupon goes on to the checkout.
+    const here = new URLSearchParams(window.location.search);
+    for (const key of ["coupon", "offer"]) {
+      const value = here.get(key);
+      if (value) params.set(key, value);
+    }
     router.push(
       `${buildBookingEventPath(slug, eventTypeSlug)}/confirm?${params.toString()}`,
     );
@@ -111,6 +136,11 @@ export default function PublicSlotPicker({
 
   return (
     <div className="space-y-3">
+      {hasCoupon ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" role="status" data-testid="booking-coupon-hint">
+          Pick a time. Your coupon is taken off before you pay.
+        </p>
+      ) : null}
       {/* Event-type summary */}
       <div className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 shadow-sm">
         <span
@@ -136,9 +166,10 @@ export default function PublicSlotPicker({
         </div>
       </div>
 
+      <HostChoice hosts={hosts} value={hostId} onChange={(id) => { setHostId(id); setPicked(null); }} pillar={pillar} />
+
       <SlotPicker
-        slug={slug}
-        eventTypeSlug={eventTypeSlug}
+        fetchSlots={fetchSlots}
         pillar={pillar}
         tz={tz}
         onTzChange={setTz}

@@ -59,6 +59,15 @@ public final class InvoiceDetailViewModel {
     /// A refused custom tip, a changed total or a failed start, said in the sheet.
     public internal(set) var tipMessage: String?
 
+    /// Pay on a person's request was refused until the payer says they are 18
+    /// or older: the server's sentence, kept over Pay with "I'm 18 or older"
+    /// (`InvoiceDetailViewModel+Request.swift`).
+    public internal(set) var adultAsk: String?
+    public internal(set) var isConfirmingAdult = false
+
+    /// The verified review a paid invoice offers — see `InvoiceDetailViewModel+Review.swift`.
+    var reviewOffer: PaidInvoiceReviewOffer = .none
+
     let invoiceId: String
     let api: APIClient
     let checkout: CheckoutCoordinator
@@ -97,7 +106,7 @@ public final class InvoiceDetailViewModel {
     /// the backend says it is.
     public func payNow() async {
         guard let invoice, Self.isPayable(invoice.status) else {
-            paymentStatus = .declined(message: Self.unpayableMessage(for: invoice?.status))
+            paymentStatus = .declined(message: Self.unpayableMessage(for: invoice))
             return
         }
         // An invoice that takes a tip asks for one first (the server's choices, none picked).
@@ -109,11 +118,14 @@ public final class InvoiceDetailViewModel {
         let payment: PayInvoiceResponse
         do {
             // The total the payer saw goes with every pay: a changed one answers 409 QUOTE_CHANGED.
-            payment = try await api.request(BusinessInvoicesEndpoints.payInvoice(
-                id: invoiceId,
-                body: PayInvoiceRequest(expectedTotalCents: quote?.totalCents)
-            ))
+            payment = try await startPayment(PayInvoiceRequest(expectedTotalCents: quote?.totalCents))
+            adultAsk = nil
+        } catch let ask as InvoiceAdultConfirmNeeded {
+            adultAsk = ask.message
+            paymentStatus = .idle
+            return
         } catch {
+            adultAsk = nil
             paymentStatus = .declined(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't start this payment. Please try again."
@@ -137,6 +149,7 @@ public final class InvoiceDetailViewModel {
             )
             invoice = response.invoice
             quote = response.pay
+            readReview(response)
             state = .loaded(Self.project(response.invoice, quote: response.pay))
         } catch {
             state = .error(
@@ -151,8 +164,9 @@ public final class InvoiceDetailViewModel {
         ["sent", "viewed", "overdue"].contains(status)
     }
 
-    private static func unpayableMessage(for status: String?) -> String {
-        switch status {
+    private static func unpayableMessage(for invoice: BusinessInvoiceDTO?) -> String {
+        if invoice?.isRefunded == true { return "This invoice was refunded in full." }
+        return switch invoice?.status {
         case "paid": "This invoice has already been paid."
         case "void": "This invoice has been voided."
         case .none: "Couldn't load this invoice."
@@ -167,7 +181,8 @@ public final class InvoiceDetailViewModel {
     /// With the server's quote, the total and the lines (sales tax, a paid
     /// tip) are the quote's.
     static func project(_ invoice: BusinessInvoiceDTO, quote: InvoicePayQuoteDTO? = nil) -> ContentDetailContent {
-        let isPaid = invoice.status == "paid"
+        let isRefunded = invoice.isRefunded
+        let isPaid = invoice.status == "paid" && !isRefunded
         let isVoid = invoice.status == "void"
         let total = quote.flatMap { $0.totalText.isEmpty ? nil : $0.totalText } ?? money(invoice.totalCents)
         let businessName = invoice.askerName
@@ -186,16 +201,9 @@ public final class InvoiceDetailViewModel {
             ))
         ]
         if isPaid {
-            modules.append(.callout(ContentDetailCallout(
-                identifier: "invoice-paid",
-                style: .banner,
-                tone: .success,
-                icon: .checkCircle,
-                iconTone: .successOutline,
-                title: isRequest ? "Paid" : "Invoice paid",
-                subtitle: paidSubtitle(invoice),
-                subtitleMono: false
-            )))
+            modules.append(paidModule(invoice))
+        } else if isRefunded {
+            modules.append(refundedModule(invoice))
         } else if isVoid {
             modules.append(.callout(ContentDetailCallout(
                 identifier: "invoice-void",
@@ -208,7 +216,7 @@ public final class InvoiceDetailViewModel {
             )))
         }
         modules.append(lineItemsModule(invoice, isPaid: isPaid, quote: quote, total: total))
-        if !isPaid, !isVoid, let noFee = noFeeModule(quote) { modules.append(noFee) }
+        if isPayable(invoice.status), let noFee = noFeeModule(quote) { modules.append(noFee) }
         if let memo = invoice.memo?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
             modules.append(.description(ContentDetailDescription(
                 title: "Note from sender",
@@ -226,7 +234,7 @@ public final class InvoiceDetailViewModel {
                 priceLine: total,
                 priceCaption: isPaid ? nil : "total · \(currencyCode(invoice))",
                 priceTone: isPaid ? .success : .auto,
-                priceTrailingLabel: isPaid ? "paid in full" : nil,
+                priceTrailingLabel: isPaid ? (invoice.refund == nil ? "paid in full" : "paid") : nil,
                 priceCheckDisc: isPaid
             ),
             modules: modules,
@@ -245,7 +253,7 @@ public final class InvoiceDetailViewModel {
     private static func monoId(_ invoice: BusinessInvoiceDTO) -> String {
         var parts = [reference(for: invoice.id)]
         if let issued = shortDate(invoice.createdAt) { parts.append("issued \(issued)") }
-        if invoice.status == "paid", let paid = shortDate(invoice.paidAt) {
+        if invoice.status == "paid" || invoice.isRefunded, let paid = shortDate(invoice.paidAt) {
             parts.append("paid \(paid)")
         } else if let due = shortDate(invoice.dueDate, preservingDay: true) {
             parts.append("due \(due)")
@@ -254,6 +262,9 @@ public final class InvoiceDetailViewModel {
     }
 
     private static func statusPill(_ invoice: BusinessInvoiceDTO) -> ContentDetailPill {
+        if let refund = invoice.refund {
+            return ContentDetailPill(label: refund.label, icon: .undo2, tone: refund == .full ? .neutral : .info)
+        }
         switch invoice.status {
         case "paid":
             let suffix = shortDate(invoice.paidAt).map { " · \($0)" } ?? ""
@@ -311,13 +322,13 @@ public final class InvoiceDetailViewModel {
             icon: .file,
             rows: rows,
             fees: fees,
-            totalLabel: isPaid ? "Paid" : "Total",
+            totalLabel: isPaid || invoice.isRefunded ? "Paid" : "Total",
             totalValue: total,
             totalTone: isPaid ? .success : .primary
         ))
     }
 
-    private static func paidSubtitle(_ invoice: BusinessInvoiceDTO) -> String? {
+    static func paidSubtitle(_ invoice: BusinessInvoiceDTO) -> String? {
         shortDate(invoice.paidAt).map { "Paid on \($0)" }
     }
 

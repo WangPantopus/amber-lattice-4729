@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CATEGORY_MAP } from './constants';
 import type { DiscoverySearchResult, CatalogPreviewItem } from '@pantopus/api';
 import { EndorsementBadge } from '@/components/endorsement';
+import { businessPagePath } from '@/components/business/public/publicEvents';
 
 function formatDistance(miles: number): string {
   if (miles < 0.1) return '< 0.1 mi';
@@ -165,7 +166,7 @@ export default function BusinessResultCard({
           Contact
         </button>
         <button
-          onClick={() => router.push(`/b/${result.username}`)}
+          onClick={() => router.push(businessPagePath(result.username, 'search'))}
           className="flex-1 py-2 bg-surface-muted text-app-strong rounded-lg text-xs font-semibold hover:bg-surface-raised transition"
           aria-label={`View ${result.name} profile`}
         >

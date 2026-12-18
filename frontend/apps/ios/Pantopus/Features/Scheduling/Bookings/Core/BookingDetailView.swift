@@ -38,6 +38,8 @@ struct BookingDetailView: View {
                 owner: viewModel.owner,
                 eventName: viewModel.eventName,
                 cancelText: viewModel.detail?.cancelText,
+                knowsDetail: viewModel.detail != nil,
+                quoteVisit: viewModel.detail?.quoteVisit,
                 onCompleted: { await viewModel.handleSheetCompleted() },
                 onSwitchToReschedule: viewModel.rescheduler
             )

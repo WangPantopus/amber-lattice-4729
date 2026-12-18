@@ -39,9 +39,18 @@ final class InviteeReviewConfirmViewModel {
     var state: State = .loading
     /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
     var unpaidToken: String?
+    /// Its payment is still going through (`PAYMENT_IN_PROGRESS`): the button is Check again.
+    var settles = false
     private(set) var eventType: PublicEventTypeView?
     private(set) var page: PublicPageView?
     private(set) var draft = InviteeBookingDraft()
+    /// Who the customer picked to do it; nil is anyone.
+    private(set) var host: BookingHostDTO?
+    /// The package of theirs that can pay for it (`InviteeReviewConfirmViewModel+Credits.swift`), and whether it does.
+    var credit: PackageCreditDTO?
+    var usesCredit = false
+    /// Their packages are being read: the button waits, so what it does never changes under a tap.
+    var waitsForCredits = false
 
     // Transient (over .ready)
     var showSlotTakenSheet = false
@@ -93,7 +102,8 @@ final class InviteeReviewConfirmViewModel {
     /// Paid surfaces only appear with the flag on, for what is paid now. A business's service says what that is (its
     /// price can also be paid after the visit); a person's or a home's is the event's own price.
     var showsPaidSurfaces: Bool {
-        guard SchedulingFeatureFlags.paidEnabled else { return false }
+        // A session of a package pays for it: there is nothing to charge.
+        guard SchedulingFeatureFlags.paidEnabled, !usesCredit else { return false }
         return eventType?.payNowText != nil || (!isBusiness && (eventType?.priceCents ?? 0) > 0)
     }
 
@@ -168,8 +178,12 @@ final class InviteeReviewConfirmViewModel {
     }
 
     var ctaLabel: String {
+        if settles { return "Check again" }
         if asksAgain { return "Try again" }
-        guard showsPaidSurfaces else { return asksApproval ? "Send request" : "Confirm booking" }
+        guard showsPaidSurfaces else {
+            if asksApproval { return "Send request" }
+            return usesCredit ? "Book with 1 session" : "Confirm booking"
+        }
         return unpaidToken == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
     }
 
@@ -202,6 +216,11 @@ final class InviteeReviewConfirmViewModel {
     func load() async {
         guard !didLoad else { return }
         didLoad = true
+        host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
+        defer {
+            waitsForCredits = mayHaveCredits
+            Task { await readCredits() }
+        }
         if let context = InviteeBookingDraftStore.shared.context(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart) {
             eventType = context.eventType
             page = context.page
@@ -249,10 +268,15 @@ final class InviteeReviewConfirmViewModel {
         asksAgain = false
         slotTakenActive = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
+        // Its payment is still going through: the booking's own page asks the server again; nothing is paid twice.
+        if settles, let unpaidToken {
+            settles = false
+            return finish(manageToken: unpaidToken)
+        }
         // Already made, and only waiting to be paid for.
         if let unpaidToken { return await pay(manageToken: unpaidToken) }
         state = .confirming
-        let request = PublicBookingCreateRequest(
+        var request = PublicBookingCreateRequest(
             startAt: bookingStart,
             name: draft.fullName,
             email: draft.email,
@@ -262,6 +286,13 @@ final class InviteeReviewConfirmViewModel {
             answers: draft.answersJSON(event.questions ?? []),
             address: event.addressNeeded == true ? draft.address : nil
         )
+        request.requestedHostId = host?.id
+        if usesCredit {
+            request.creditId = credit?.id
+        } else {
+            // A local offer's coupon opened this booking (Wave E): it comes off the price at payment.
+            request.offerRedemptionId = BookingCoupon.shared.coupon(pageSlug: slug, eventTypeSlug: eventTypeSlug)?.redemptionId
+        }
         do {
             let response: PublicBookingCreateResponse = try await client.request(
                 SchedulingPublicEndpoints.createBooking(
@@ -287,6 +318,10 @@ final class InviteeReviewConfirmViewModel {
 
     private func handle(_ error: SchedulingError) {
         state = .ready
+        if usesCredit, let code = error.code, Self.creditRefusals.contains(code) {
+            creditRefused(error.userMessage)
+            return
+        }
         switch error {
         case let .slotConflict(_, message, alternatives):
             slotTakenAlternatives = alternatives
@@ -387,47 +422,6 @@ extension InviteeReviewConfirmViewModel {
             return "Someone booked \(when) before you finished. Nothing was charged."
         }
         return "Someone booked it before you finished. Nothing was charged."
-    }
-}
-
-private extension InviteeReviewConfirmViewModel {
-    // MARK: - Helpers
-
-    func answerPairs() -> [(question: String, answer: String)] {
-        let questions = (eventType?.questions ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
-        return questions.compactMap { question -> (String, String)? in
-            let key = question.id ?? question.label
-            guard let value = draft.answers[key], value.isAnswered else { return nil }
-            switch value {
-            case let .text(text): return (question.label, text)
-            case let .choices(values): return (question.label, values.joined(separator: ", "))
-            case let .flag(flag): return (question.label, flag ? "Yes" : "No")
-            }
-        }
-    }
-
-    func phoneQuestionKey() -> String? {
-        guard let phone = (eventType?.questions ?? []).first(where: { ($0.fieldType ?? "").lowercased() == "phone" }) else {
-            return nil
-        }
-        return phone.id ?? phone.label
-    }
-
-    func refundCopy(for policy: String?) -> String? {
-        switch (policy ?? "").lowercased() {
-        case "full": "Full refund before the cutoff"
-        case "partial": "Partial refund before the cutoff"
-        case "none": "Non-refundable after booking"
-        case "deposit_only": "Deposit is non-refundable"
-        default: nil
-        }
-    }
-
-    func endISO(for start: Date, durationMin: Int) -> String {
-        let end = start.addingTimeInterval(TimeInterval(durationMin * 60))
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: end)
     }
 }
 

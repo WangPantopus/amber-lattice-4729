@@ -558,12 +558,13 @@ function getRoleRank(roleBase) {
  * @param {string|null} targetType
  * @param {string|null} targetId
  * @param {object} metadata
+ * @param {string|null} knownUserId - The acting user, for a caller whose seat binding may already be gone
  */
-async function writeSeatAuditLog(businessUserId, actorSeatId, action, targetType, targetId, metadata = {}) {
+async function writeSeatAuditLog(businessUserId, actorSeatId, action, targetType, targetId, metadata = {}, knownUserId = null) {
   try {
     // Resolve actor_user_id from seat binding (for backward compat)
-    let actorUserId = null;
-    if (actorSeatId) {
+    let actorUserId = knownUserId;
+    if (!actorUserId && actorSeatId) {
       const { data: binding } = await supabaseAdmin
         .from('SeatBinding')
         .select('user_id')

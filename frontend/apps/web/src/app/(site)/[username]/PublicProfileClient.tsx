@@ -1503,17 +1503,19 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     // Your own profile never offers Message or Connect; Edit profile and Preview as are first.
     actions = (
       <div className={`mt-[1.125rem] ${buttonRow}`}>
-        <button type="button" onClick={() => router.push('/app/profile/edit')} className={primaryButton}>
+        {/* Phones: the two share one row (the profile with sources' hero), a little narrower so "Preview as" fits. */}
+        <button type="button" onClick={() => router.push('/app/profile/edit')} className={withSources ? `${primaryButton} max-lg:px-3 max-lg:gap-1.5` : primaryButton}>
           <Pencil aria-hidden="true" className="w-[1.125rem] h-[1.125rem] shrink-0" strokeWidth={2.25} />
           Edit profile
         </button>
-        <button type="button" onClick={() => setPreviewSheetOpen(true)} aria-haspopup="dialog" className={secondaryButton}>
+        <button type="button" onClick={() => setPreviewSheetOpen(true)} aria-haspopup="dialog" className={withSources ? `${secondaryButton} max-lg:px-3 max-lg:gap-1.5` : secondaryButton}>
           <Eye aria-hidden="true" className="w-[1.1875rem] h-[1.1875rem] shrink-0" strokeWidth={2.25} />
           Preview as
           <ChevronDown aria-hidden="true" className="w-[0.9375rem] h-[0.9375rem] shrink-0" strokeWidth={2.5} />
         </button>
         {withSources ? (
-          <button type="button" onClick={() => void handleShare()} aria-haspopup="dialog" className={secondaryButton}>
+          // Phones: Edit profile and Preview as only; Share is the top row's (the profile with sources' hero, spec 5).
+          <button type="button" onClick={() => void handleShare()} aria-haspopup="dialog" className={`${secondaryButton} max-lg:hidden`}>
             <Share aria-hidden="true" className="w-[1.1875rem] h-[1.1875rem] shrink-0" strokeWidth={2.25} />
             Share
           </button>

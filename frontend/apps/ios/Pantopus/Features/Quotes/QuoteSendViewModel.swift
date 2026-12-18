@@ -266,9 +266,7 @@ final class QuoteSendViewModel: Identifiable {
 
     /// The lengths offered, with the changed quote's own.
     var durations: [Int] {
-        let usual = [30, 60, 90, 120, 180, 240, 360, 480]
-        guard let duration, !usual.contains(duration) else { return usual }
-        return (usual + [duration]).sorted()
+        QuoteTime.durations(with: duration)
     }
 
     /// A deposit can't be asked for before payouts are set up; a quote without one can.
@@ -395,14 +393,14 @@ final class QuoteSendViewModel: Identifiable {
 // MARK: - The business's services, and where it is
 
 private extension QuoteSendViewModel {
-    /// Best effort: without them the line is typed. False when they couldn't be read.
+    /// The featured ones first. Best effort: without them the line is typed. False when they couldn't be read.
     func loadServices() async -> Bool {
         do {
             let answer: BusinessCatalogItemsResponse = try await api.request(
                 BusinessesEndpoints.catalogItems(businessId: businessId, status: "active")
             )
             let named = answer.items.filter { !$0.name.isEmpty && $0.kind != "donation" }
-            services = Array((named.filter { $0.isFeatured == true } + named.filter { $0.isFeatured != true }).prefix(6))
+            services = named.filter { $0.isFeatured == true } + named.filter { $0.isFeatured != true }
             return true
         } catch {
             logger.debug("services not read: \(error)")

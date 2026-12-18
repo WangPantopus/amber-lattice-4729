@@ -112,6 +112,8 @@ final class MyBookingsViewModel {
                 toastMessage = "Nothing was charged."
             case let .declined(message), let .closed(message), let .refused(message), let .tryAgain(message):
                 toastMessage = message
+            case .settling:
+                toastMessage = BookingPayment.settlingWords
             }
             await reread()
         } catch {

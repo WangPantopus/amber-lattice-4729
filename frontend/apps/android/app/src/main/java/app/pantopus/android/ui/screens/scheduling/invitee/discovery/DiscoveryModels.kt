@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 
+import app.pantopus.android.data.api.models.scheduling.BookableHostDto
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -59,6 +60,16 @@ data class SlotSelection(
     val dayLabel: String,
     val durationMin: Int?,
     val timezone: String,
+    /** Who they asked for; null: anyone. */
+    val host: BookableHostDto? = null,
+)
+
+/** A package a business's booking page sells. */
+data class PackageRowUi(
+    val id: String,
+    val name: String,
+    /** "3 sessions · $150 · Haircut". */
+    val detail: String,
 )
 
 /** Map a public page `owner_type` to its identity pillar (accent source). */

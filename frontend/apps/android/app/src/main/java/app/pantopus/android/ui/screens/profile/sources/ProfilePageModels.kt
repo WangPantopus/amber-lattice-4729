@@ -85,6 +85,21 @@ sealed interface ProfilePageLink {
         val url: String,
         val site: String?,
     ) : ProfilePageLink
+
+    /** A door (P3.3): today's conversation with the person, the door's sentence in the box, unsent. */
+    data class Message(
+        val userId: String,
+        val text: String?,
+    ) : ProfilePageLink
+
+    /** Your own handshakes ("Met in person" on your page, P4.2 `GET /me/handshakes`). */
+    data object Handshakes : ProfilePageLink
+
+    /** "Send a card" (P3.3): today's card flow, to the person. */
+    data class SendCard(
+        val userId: String,
+        val name: String?,
+    ) : ProfilePageLink
 }
 
 /** "All 6 lines" and where it goes. */
@@ -121,6 +136,8 @@ sealed interface ProfilePageAction {
 
     data class PreviewAs(
         val views: List<ProfileView>,
+        /** Phase 5: the server lists the distances too (`nearby` … `world`), so a preview at each can be chosen. */
+        val distances: Boolean = false,
     ) : ProfilePageAction
 
     data class Share(
@@ -144,6 +161,16 @@ sealed interface ProfilePageAction {
 
     data class LeaveCard(
         val note: String?,
+    ) : ProfilePageAction
+
+    /** "Shake hands" (P4.1): on your own page while you may, on someone's while you both may and haven't met. */
+    data class Handshake(
+        val text: String,
+    ) : ProfilePageAction
+
+    /** "Ask the record" (P5.3): a signed-in viewer other than the person, the person's switch on, no block. */
+    data class Ask(
+        val text: String,
     ) : ProfilePageAction
 }
 
@@ -181,10 +208,29 @@ data class ProfileDoor(
     val link: ProfilePageLink?,
 )
 
+/** A card left for the person (P3.3): who left it (as their page shows them to the person), their words, the day. */
+data class ProfileCard(
+    val id: String,
+    val fromName: String?,
+    val fromUserId: String?,
+    val fromUsername: String?,
+    val fromPortraitUrl: String?,
+    /** `GET /me/cards` only: the visitor's strongest line as their page shows it to the person. */
+    val seenAs: String?,
+    val text: String?,
+    /** `YYYY-MM-DD` */
+    val leftAt: String?,
+    val writtenBack: Boolean,
+) {
+    val displayName: String get() = fromName ?: "Someone on Pantopus"
+}
+
 data class ShelfObject(
     val id: String,
     val pictureUrl: String?,
     val caption: String,
+    /** The server's ink for the caption (`said`: the person's own words). */
+    val ink: ProfileInk = ProfileInk.Said,
 )
 
 /** A Get to know answer: the catalog key (the app owns the question) and the person's words. */
@@ -443,6 +489,17 @@ sealed interface ProfileBlock {
         val write: KnownForWrite,
     ) : ProfileBlock
 
+    /**
+     * The person's own page with every line about them hidden (`known_for_hidden`, #5955): the server's note where
+     * Known for would be, and "Show or hide lines" back to the list. Only they see it.
+     */
+    data class KnownForHidden(
+        override val id: String,
+        override val title: String?,
+        val text: String,
+        val more: ProfileMore?,
+    ) : ProfileBlock
+
     /** The person's own page: lines waiting for them to show or keep hidden (`lines_for_you`). */
     data class LinesForYou(
         override val id: String,
@@ -463,6 +520,15 @@ sealed interface ProfileBlock {
         val leaveCardText: String?,
         val leaveCardNote: String?,
         val signInNote: String?,
+        /** The day (`YYYY-MM-DD`) this viewer left a card in the last 30 days, when they did. */
+        val leaveCardLeftAt: String? = null,
+    ) : ProfileBlock
+
+    /** "Cards left for you" (P3.3): the person's own page only, while there are cards. */
+    data class Cards(
+        override val id: String,
+        override val title: String?,
+        val cards: List<ProfileCard>,
     ) : ProfileBlock
 
     data class Shelf(
@@ -578,6 +644,8 @@ data class ProfilePage(
     val actions: List<ProfilePageAction>,
     val footer: String?,
     val previewAs: ProfileView?,
+    /** The owner's preview as the server named it (`link`, `member`, `connection`, or a distance such as `nearby`). */
+    val previewKey: String? = null,
 ) {
     val isOwner: Boolean get() = view == ProfileView.Owner && previewAs == null
 }

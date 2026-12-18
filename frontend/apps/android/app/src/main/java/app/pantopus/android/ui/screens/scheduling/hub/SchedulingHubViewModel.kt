@@ -21,6 +21,7 @@ import app.pantopus.android.data.homes.HomeMembersRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -64,6 +65,7 @@ class SchedulingHubViewModel
         private val errors: SchedulingErrorDecoder,
         private val homeAdmin: HomeAdminRepository,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
     ) : ViewModel() {
         private var owner: SchedulingOwner =
             SchedulingOwner.fromRoute(
@@ -97,7 +99,9 @@ class SchedulingHubViewModel
          */
         private val _hasBusiness = MutableStateFlow(false)
         val hasBusiness: StateFlow<Boolean> = _hasBusiness.asStateFlow()
-        private var businessOwnerId: String? = null
+
+        /** The business the hub was opened for (its side menu or dashboard); without one, the person's first. */
+        private var businessOwnerId: String? = (owner as? SchedulingOwner.Business)?.businessUserId
 
         private var started = false
         private var fetchJob: Job? = null
@@ -128,7 +132,7 @@ class SchedulingHubViewModel
                     val business = async { resolveFirstBusinessId() }
                     fetch()
                     business.await()?.let {
-                        businessOwnerId = it
+                        businessOwnerId = businessOwnerId ?: it
                         _hasBusiness.value = true
                     }
                 }
@@ -622,9 +626,12 @@ class SchedulingHubViewModel
                     HubManageItem(
                         id = "memberAvailability",
                         icon = PantopusIcon.Users,
-                        label = "Member availability",
+                        label = if (owner is SchedulingOwner.Business) "Team availability" else "Member availability",
                         value = null,
-                        route = SchedulingRoutes.AVAILABILITY_LIST,
+                        // A business's is its team's week; a household's is each member's own.
+                        route =
+                            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.teamAvailability(it.businessUserId) }
+                                ?: SchedulingRoutes.AVAILABILITY_LIST,
                     )
                 }
             rows +=
@@ -643,9 +650,10 @@ class SchedulingHubViewModel
                         label = "Bookings",
                         value = if (pending.size == 1) "1 needs approval" else "${pending.size} need approval",
                         alert = true,
-                        route = SchedulingRoutes.BOOKINGS_INBOX,
+                        route = bookingsRoute(),
                     )
             }
+            (owner as? SchedulingOwner.Business)?.takeIf { canEdit }?.let { rows += businessRows(it) }
             if (canEdit) {
                 rows +=
                     HubManageItem(
@@ -660,6 +668,32 @@ class SchedulingHubViewModel
             }
             return rows
         }
+
+        /** What only a business has: a booking taken by phone, session packages (while bookings are paid for) and its own rules. */
+        private fun businessRows(business: SchedulingOwner.Business): List<HubManageItem> =
+            listOfNotNull(
+                HubManageItem(
+                    id = "manualBooking",
+                    icon = PantopusIcon.CalendarPlus,
+                    label = "Add a booking",
+                    value = null,
+                    route = SchedulingRoutes.manualBooking(business.routeKind, business.ownerRouteId),
+                ),
+                HubManageItem(
+                    id = "packages",
+                    icon = PantopusIcon.Package,
+                    label = "Session packages",
+                    value = null,
+                    route = SchedulingRoutes.packagesList(business.businessUserId),
+                ).takeIf { flags.paidSchedulingEnabled },
+                HubManageItem(
+                    id = "businessSettings",
+                    icon = PantopusIcon.SlidersHorizontal,
+                    label = "Booking rules",
+                    value = null,
+                    route = SchedulingRoutes.businessSettings(business.businessUserId),
+                ),
+            )
 
         // Mirrors iOS SchedulingHubModel.summarizeRules: real day label + earliest–latest hours
         // from the actual rules, not the hardcoded "Mon–Fri, 9–5" / "N days set" that ignored
@@ -711,7 +745,9 @@ class SchedulingHubViewModel
                     SchedulingRoutes.onboarding(SchedulingRoutes.FLOW_HOME, current.routeKind, current.ownerRouteId)
             }
 
-        fun bookingsRoute(): String = SchedulingRoutes.BOOKINGS_INBOX
+        fun bookingsRoute(): String =
+            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.businessBookings(it.businessUserId) }
+                ?: SchedulingRoutes.BOOKINGS_INBOX
 
         /** Top-bar overflow → Settings, carrying the current owner (its danger zone is owner-scoped). */
         fun settingsRoute(): String = SchedulingRoutes.settings(owner.routeKind, owner.ownerRouteId)

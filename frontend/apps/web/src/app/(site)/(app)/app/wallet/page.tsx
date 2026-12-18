@@ -11,9 +11,11 @@ import {
   FileText,
 } from "lucide-react";
 import { getAuthToken } from "@pantopus/api";
+import { useQueryClient } from "@tanstack/react-query";
 import WalletBalanceCard from "@/components/wallet/WalletBalanceCard";
 import WalletTransactionList from "@/components/wallet/WalletTransactionList";
 import WithdrawModal from "@/components/wallet/WithdrawModal";
+import EarnWalletSection from "@/components/wallet/EarnWalletSection";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
 
 function WalletContent() {
@@ -21,6 +23,7 @@ function WalletContent() {
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!getAuthToken()) router.push("/login");
@@ -58,7 +61,10 @@ function WalletContent() {
         />
       </div>
 
-      {/* Invoices businesses sent you: the way back to one once its notification is gone. */}
+      {/* Earn (Wave E, Tier E3): drawn only where the server's Earn summary answers for this person. */}
+      <EarnWalletSection key={`earn-${refreshKey}`} onCashOut={() => setShowWithdraw(true)} />
+
+      {/* What you pay businesses: the way back to an invoice, a booking or a receipt once its notification is gone. */}
       <Link
         href="/app/invoices"
         data-testid="wallet-invoices"
@@ -68,9 +74,9 @@ function WalletContent() {
           <FileText className="w-5 h-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-app-text">Invoices</p>
+          <p className="text-sm font-semibold text-app-text">Orders &amp; payments</p>
           <p className="text-xs text-app-text-secondary">
-            Pay or look back at invoices from businesses you hire.
+            Invoices, bookings, quotes and receipts from businesses.
           </p>
         </div>
         <ChevronRight className="w-4 h-4 text-app-text-muted" />
@@ -113,6 +119,8 @@ function WalletContent() {
           onSuccess={() => {
             setShowWithdraw(false);
             setRefreshKey((k) => k + 1);
+            // The Earn section shows the same Wallet: read it again.
+            void queryClient.invalidateQueries({ queryKey: ["mailbox", "earn-summary"] });
           }}
           onUnsettled={() => setRefreshKey((k) => k + 1)}
         />

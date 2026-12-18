@@ -115,7 +115,11 @@ final class MailSentPieceViewModel {
     /// opens: never a picture taken out of Pantopus (founder, 2026-11-30), which would open Pick a card empty.
     func offers(_ design: String) -> Bool {
         guard let cards else { return false }
-        return cards.sendsNow(design) || (cards.improved && design == cards.photoCard?.design)
+        guard !cards.sendsNow(design) else { return true }
+        // A photo card opens the studio of the photo card offered now: the Christmas one while Christmas cards are
+        // open, the year-round one while the server offers it.
+        guard cards.improved, CardPhotoFrontSpec.isPhotoCard(design: design) else { return false }
+        return cards.everydayPhoto != nil || (!cards.christmasClosed && cards.photoCard != nil)
     }
 
     /// After "Take your card back?". True when it's gone; too late, the

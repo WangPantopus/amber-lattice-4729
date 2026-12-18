@@ -23,6 +23,8 @@ public struct BusinessTeamMemberRow: Identifiable, Sendable, Equatable {
     /// True when the viewer can change/remove this member (gated on
     /// `team.manage` and never true for the owner row).
     public let canManage: Bool
+    /// The owner can hand the business to them.
+    public var canBecomeOwner = false
 }
 
 /// One role group section (owner → viewer order).
@@ -397,7 +399,8 @@ public final class BusinessTeamViewModel {
             joinedText: joinedText(for: member),
             canManage: canManage && role != .owner && (
                 access?.isOwner == true || role.rank < BusinessRole.parse(access?.roleBase).rank
-            )
+            ),
+            canBecomeOwner: access?.isOwner == true && role != .owner && user != nil
         )
     }
 
@@ -430,6 +433,32 @@ public final class BusinessTeamViewModel {
             return nil
         }
         return "Invited \(relative)"
+    }
+}
+
+// MARK: - Handing the business over
+
+extension BusinessTeamViewModel {
+    /// Hands the business to a teammate: they own it and the viewer stays as an admin. Returns whether it went
+    /// through; only the server's answer changes the roster.
+    func transferOwnership(to row: BusinessTeamMemberRow) async -> Bool {
+        guard !isMutating else { return false }
+        isMutating = true
+        mutationError = nil
+        defer { isMutating = false }
+        do {
+            _ = try await api.request(
+                BusinessTeamEndpoints.transferOwnership(businessId: businessId, toUserId: row.userId),
+                as: EmptyResponse.self
+            )
+        } catch {
+            // The answer may have been lost after it went through: the team is read again either way.
+            await fetch()
+            mutationError = MoneyErrorBody.message(for: error, fallback: "Couldn't transfer ownership. Check who owns it now.")
+            return false
+        }
+        await fetch()
+        return true
     }
 }
 

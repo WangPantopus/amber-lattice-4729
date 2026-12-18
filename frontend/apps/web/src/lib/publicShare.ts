@@ -1,4 +1,5 @@
 import type { plans } from '@pantopus/api';
+import type { PublicPackage } from '@pantopus/types';
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { CardJourneyGoal } from '@pantopus/api';
@@ -85,6 +86,13 @@ export type PublicCardDesigns = {
     designs: { id: string; number: number | null; slug: string; caption: string; paper: string; collection?: string | null; table: string;
       mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
   };
+  /**
+   * The year-round photo card (December 13; only while the server's CARD_EVERYDAY switch is on): the sender's own photo
+   * in a plain frame, any day of the year; `open` by Pacific time. It has no public page of its own (no slug), so
+   * nothing here builds one or lists one for search.
+   */
+  photo_card_everyday?: { design: string; entry: string; name: string; plural: string; caption: string; envelope: 'cream';
+    opens_on: string; closes_on: string | null; open: boolean };
   /**
    * The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: their old
    * pages go to /cards, except a card already sent with one whose sender made it public (`?card=`), which still shows.
@@ -224,13 +232,24 @@ export const fetchPublicBooking = cache(
   }
 );
 
-/** One service with the questions its business asks: the page's list doesn't carry them. No times, so it costs little. */
+/** A session package on sale at a booking page, at today's price. */
+export const fetchPublicPackage = cache(
+  async (slug: string, packageId: string): Promise<PublicFetchResult<PublicPackage>> => {
+    const result = await fetchPublicJson<{ package: PublicPackage }>(
+      `/api/public/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}`
+    );
+    return { data: result.data?.package ?? null, status: result.status };
+  }
+);
+
+/** One service with the questions its business asks and who can do it: the page's list carries neither. No times, so it costs little. */
 export const fetchPublicEventType = cache(
   async (slug: string, eventType: string): Promise<PublicFetchResult<any>> => {
     const result = await fetchPublicJson<any>(
       `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`
     );
-    return { data: result.data?.eventType ?? null, status: result.status };
+    const service = result.data?.eventType;
+    return { data: service ? { ...service, hosts: result.data.hosts ?? [] } : null, status: result.status };
   }
 );
 
@@ -307,6 +326,8 @@ export type PublicPlan = {
   place?: { name: string; address: string | null } | null;
   /** A business's plan: null is Free. */
   price?: PublicPlanPrice | null;
+  /** A business's priced plan that lets people in right away: whether it can be paid for without an account. */
+  guest_checkout?: { available: boolean };
   /** A repeating plan: how often ("Every Tue and Thu") and its last date (YYYY-MM-DD). */
   repeat?: { text: string; short: string; last_on: string } | null;
   /** A private plan. Without a live invitation in the link this is the only key, and there is no card to show. */
@@ -547,6 +568,11 @@ export function buildShareMetadata(opts: {
    * new to Pantopus (an invitation) sends them through its own app buttons, which carry the link.
    */
   smartBanner?: boolean;
+  /**
+   * The page's own address when `path` carries what the preview needs to be read again (a plan's way in): phones share
+   * the canonical address, and one person's invitation is theirs alone.
+   */
+  canonicalPath?: string;
 }): Metadata {
   const url = `${CANONICAL_SITE_URL}${opts.path}`;
   const imageList =
@@ -566,7 +592,7 @@ export function buildShareMetadata(opts: {
     title: `${opts.title} | ${APP_NAME}`,
     description: opts.description,
     alternates: {
-      canonical: opts.path,
+      canonical: opts.canonicalPath ?? opts.path,
     },
     openGraph: {
       title: opts.title,

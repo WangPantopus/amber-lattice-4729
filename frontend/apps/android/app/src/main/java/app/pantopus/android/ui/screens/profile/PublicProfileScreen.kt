@@ -65,6 +65,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.moments.MomentRingsHolder
+import app.pantopus.android.ui.screens.profile.sources.ProfilePageAction
 import app.pantopus.android.ui.screens.profile.sources.ProfileShareSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesState
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
@@ -103,6 +104,8 @@ import kotlinx.coroutines.flow.Flow
 fun PublicProfileScreen(
     onBack: () -> Unit,
     onOpenMessages: (app.pantopus.android.data.api.models.profile.PublicProfileDto) -> Unit = {},
+    /** A door or a card's write back (profile with sources, P3.3): the conversation with someone, words in the box, unsent. */
+    onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
     onOpenHandshake: (String, Int?) -> Unit = { _, _ -> },
     onOpenInsights: () -> Unit = {},
     onEditPersona: () -> Unit = {},
@@ -185,6 +188,16 @@ fun PublicProfileScreen(
         mutableStateOf(viewModel.initialTab?.takeIf { it in KNOWN_SOURCES_TABS })
     }
     var sourcesPreviewAudience by remember { mutableStateOf<PreviewAudience?>(null) }
+
+    // Preview as on the new page: the server's `?as=` answer, exactly what that viewer gets.
+    fun startSourcesPreview(audience: PreviewAudience) {
+        sourcesPreviewAudience = audience
+        sourcesTab = null
+        viewModel.sources.startPreview(audience) {
+            sourcesPreviewAudience = null
+            viewModel.showToast("That preview can't be loaded right now.")
+        }
+    }
     var showSourcesShare by rememberSaveable { mutableStateOf(false) }
     var showPersonPosts by rememberSaveable { mutableStateOf(false) }
     var shareReload by remember { mutableIntStateOf(0) }
@@ -421,6 +434,7 @@ fun PublicProfileScreen(
                                         piece = sourcesPiece,
                                         circle = sourcesCircle,
                                         viewerId = viewerId,
+                                        viewerFace = viewModel.viewerFace(),
                                         host =
                                             SourcesHostCallbacks(
                                                 onBack = onBack,
@@ -451,6 +465,8 @@ fun PublicProfileScreen(
                                                 onOpenMoments = { userId ->
                                                     MomentRingsHolder.current?.let { entry -> entry.rings.value[userId]?.let(entry.play) }
                                                 },
+                                                onOpenConversation = onOpenConversation,
+                                                onSendCard = { userId, name -> onSendCard?.invoke(userId, name.orEmpty()) },
                                             ),
                                     )
                                 else ->
@@ -595,6 +611,16 @@ fun PublicProfileScreen(
                     onPickUsername = { current -> usernameShare.open(page.header.userId, current) },
                     onDismiss = { showSourcesShare = false },
                     reloadKey = shareReload,
+                    // Who sees what's "See your profile as" (board 15): the page as that viewer, from here.
+                    onPreview = { audience ->
+                        showSourcesShare = false
+                        startSourcesPreview(audience)
+                    },
+                    // Who sees what's "Change it" on the city note: "Who sees your city", which Android keeps in Edit profile.
+                    onOpenCitySetting = {
+                        showSourcesShare = false
+                        ownerNavigation.onOpenCitySetting()
+                    },
                 )
             }
         }
@@ -826,22 +852,25 @@ fun PublicProfileScreen(
             )
         }
         if (showPreviewSheet) {
+            // Phase 5: the profile with sources offers a preview at each distance while its `preview_as` names them.
+            val distances =
+                (sourcesState as? ProfileSourcesState.Ready)
+                    ?.page
+                    ?.actions
+                    ?.filterIsInstance<ProfilePageAction.PreviewAs>()
+                    ?.firstOrNull()
+                    ?.distances == true
             PreviewAsSheet(
                 onPick = { audience ->
                     showPreviewSheet = false
                     if (sourcesState is ProfileSourcesState.Ready) {
-                        // Preview as on the new page: the server's `?as=` answer, exactly what that viewer gets.
-                        sourcesPreviewAudience = audience
-                        sourcesTab = null
-                        viewModel.sources.startPreview(audience) {
-                            sourcesPreviewAudience = null
-                            viewModel.showToast("That preview can't be loaded right now.")
-                        }
+                        startSourcesPreview(audience)
                     } else {
                         viewModel.startPreview(audience)
                     }
                 },
                 onDismiss = { showPreviewSheet = false },
+                audiences = if (distances) PreviewAudience.WITH_DISTANCES else PreviewAudience.CLASSIC,
             )
         }
         ownerExtras?.receipt?.takeIf { showReceipt }?.let { receipt ->
@@ -1277,7 +1306,10 @@ private fun ProfileFrameTopBar(
     }
 }
 
-/** Under the name: a preview's note, your Edit profile and Preview as (then your tips), or a visitor's actions. */
+/**
+ * Under the name: a preview's note, your Edit profile and Preview as (then your tips, unless [withTips] is false and
+ * they go under the header card, as the profile with sources draws them), or a visitor's actions.
+ */
 @Composable
 internal fun ProfileFrameHeaderActions(
     mode: ProfileFrameMode,
@@ -1286,21 +1318,37 @@ internal fun ProfileFrameHeaderActions(
     actions: ProfileActionsState,
     callbacks: ProfileActionCallbacks,
     hasNoPins: Boolean,
+    withTips: Boolean = true,
 ) {
     val firstName = profileFirstName(header)
     when (mode) {
         is ProfileFrameMode.Preview -> PreviewHeaderActions(audience = mode.audience, firstName = firstName)
         is ProfileFrameMode.Owner -> {
             OwnerHeaderActions(onEditProfile = callbacks.onEditProfile, onPreviewAs = mode.actions.onPreviewAs)
-            OwnerTips(
-                tips = ownerTips(content, header, mode.extras, hasNoPins),
-                // Pins come from a post's ⋯ menu: "Pin a post" opens My posts; the rest open the editor.
-                onOpen = { tip -> if (tip == OwnerTip.Pin) mode.navigation.onSeeAllPosts() else callbacks.onEditProfile() },
-                onDismiss = mode.actions.onDismissTip,
-            )
+            if (withTips) ProfileFrameOwnerTips(mode, content, header, callbacks, hasNoPins)
         }
         ProfileFrameMode.Visitor -> ProfileHeaderActions(state = actions, callbacks = callbacks, firstName = firstName)
     }
+}
+
+/** Your tips, only you see them (nothing for anyone else). [topPadding] is the gap above them. */
+@Composable
+internal fun ProfileFrameOwnerTips(
+    mode: ProfileFrameMode,
+    content: PublicProfileContent,
+    header: PublicProfileHeader,
+    callbacks: ProfileActionCallbacks,
+    hasNoPins: Boolean,
+    topPadding: androidx.compose.ui.unit.Dp = Spacing.s4,
+) {
+    if (mode !is ProfileFrameMode.Owner) return
+    OwnerTips(
+        tips = ownerTips(content, header, mode.extras, hasNoPins),
+        // Pins come from a post's ⋯ menu: "Pin a post" opens My posts; the rest open the editor.
+        onOpen = { tip -> if (tip == OwnerTip.Pin) mode.navigation.onSeeAllPosts() else callbacks.onEditProfile() },
+        onDismiss = mode.actions.onDismissTip,
+        topPadding = topPadding,
+    )
 }
 
 /** Your own Posts tab: your latest two, then "See all N posts" (My posts). */

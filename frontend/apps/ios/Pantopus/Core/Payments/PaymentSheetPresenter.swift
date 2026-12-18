@@ -111,7 +111,7 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
     // MARK: - Presentation
 
     private func present(_ sheet: PaymentSheet) async -> PaymentSheetOutcome {
-        guard let presenter = Self.topViewController() else {
+        guard let presenter = AppWindow.topViewController else {
             return .failed(message: "Couldn't present the payment sheet. Please try again.")
         }
         return await withCheckedContinuation { continuation in
@@ -128,27 +128,5 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
                 }
             }
         }
-    }
-
-    private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-        let windowScene = (scenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)
-            ?? scenes.first as? UIWindowScene
-        let window = windowScene?.windows.first { $0.isKeyWindow } ?? windowScene?.windows.first
-        guard let root = window?.rootViewController else { return nil }
-        return topMost(of: root)
-    }
-
-    private static func topMost(of controller: UIViewController) -> UIViewController {
-        if let presented = controller.presentedViewController {
-            return topMost(of: presented)
-        }
-        if let nav = controller as? UINavigationController, let visible = nav.visibleViewController {
-            return topMost(of: visible)
-        }
-        if let tab = controller as? UITabBarController, let selected = tab.selectedViewController {
-            return topMost(of: selected)
-        }
-        return controller
     }
 }

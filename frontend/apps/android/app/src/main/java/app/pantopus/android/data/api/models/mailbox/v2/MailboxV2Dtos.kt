@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.mailbox.v2
 
+import app.pantopus.android.data.api.models.businesses.InvoiceRefund
 import app.pantopus.android.data.api.models.common.JsonArrayValue
 import app.pantopus.android.data.api.models.common.JsonValue
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
@@ -138,7 +139,10 @@ data class MailCard(
      */
     val front: MailCardFront? = null,
     @Json(name = "front_thumb") val frontThumb: MailCardFrontThumb? = null,
-    /** A thank-you card (cards-next Wave 5): `thank_you`, what to call it, its strip and its envelope (`cream`). */
+    /**
+     * A thank-you card (`thank_you`, cards-next Wave 5) or a year-round photo card (`photo`): what to call it, its strip
+     * and its envelope (`cream`). [strip] may come on any card and is printed as sent.
+     */
     val kind: String? = null,
     val name: String? = null,
     val strip: String? = null,
@@ -147,6 +151,18 @@ data class MailCard(
     @Json(name = "send_thank_you") val sendThankYou: MailCardSendThankYou? = null,
 ) {
     val isThankYou: Boolean get() = kind == "thank_you"
+
+    /**
+     * What a card of a kind the server names is called ("thank-you card", "photo card", and any later kind's; year-round
+     * photo card, 2026-12-13); null for a Christmas card, which carries no `kind`.
+     */
+    val ownName: String? get() = name?.takeIf { kind != null && it.isNotBlank() }
+
+    /** The line printed under its picture, exactly as the server sent it, on any card; null: CHRISTMAS and the year. */
+    val ownStrip: String? get() = strip?.takeIf { it.isNotBlank() }
+
+    /** It comes in the cream envelope (`envelope: "cream"`). */
+    val cream: Boolean get() = envelope == "cream"
 }
 
 /** `send_thank_you`: its label and the card's sender, who the thank-you card goes to. */
@@ -250,9 +266,17 @@ data class MailInvoice(
     val currency: String? = null,
     @Json(name = "due_date") val dueDate: String? = null,
     @Json(name = "business_name") val businessName: String? = null,
+    /** `refunded` ([status] is then `void`) or `partly_refunded` (still `paid`); null for anything else and from an older server. */
+    val state: String? = null,
+    @Json(name = "refunded_cents") val refundedCents: Long? = null,
 ) {
     /** Still to pay: sent, viewed or overdue. */
     val owed: Boolean get() = status in setOf("sent", "viewed", "overdue")
+
+    val refund: InvoiceRefund? get() = InvoiceRefund.of(state)
+
+    /** "Paid", "Refunded" or "Partly refunded"; null while nothing was paid. */
+    val settledWords: String? get() = refund?.label ?: "Paid".takeIf { status == "paid" }
 }
 
 /** `summary` on a piece (SRV-2): "Pantopus read this for you", a short note and key facts; null when there's none. */
@@ -309,6 +333,8 @@ data class DrawerItemsResponse(
     val mail: List<DrawerMail>,
     val total: Int,
     val drawer: String,
+    /** Wave E: the Home drawer's "Local Offers" shelf (first Incoming page); absent while the switch is off. */
+    @Json(name = "local_offers_shelf") val localOffersShelf: app.pantopus.android.data.api.models.mailoffers.LocalOffersShelfDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -356,6 +382,8 @@ data class DrawerMail(
     @Json(name = "bundle_item_count") val bundleItemCount: Int? = null,
     /** A booklet's pages. */
     @Json(name = "page_count") val pageCount: Int? = null,
+    /** Wave E: a coupon saved to the Vault or a coupon order's receipt; absent on any other piece. */
+    @Json(name = "local_offer") val localOffer: app.pantopus.android.data.api.models.mailoffers.MailLocalOfferRef? = null,
     /** The business invoice a bill was made from (SRV-7); null for everything else. */
     val invoice: MailInvoice? = null,
     /** `delivered`, `opened`, `filed` (in the Vault) … */

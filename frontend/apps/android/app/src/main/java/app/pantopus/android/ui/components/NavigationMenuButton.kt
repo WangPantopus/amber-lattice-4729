@@ -41,6 +41,8 @@ fun NavigationMenuButton(
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
+    /** The icon's colour: the app's text, or light over a picture (the profile's sky). */
+    tint: Color = PantopusColors.appText,
 ) {
     IconButton(
         onClick = onClick,
@@ -50,7 +52,7 @@ fun NavigationMenuButton(
             icon = PantopusIcon.Menu,
             contentDescription = "Menu",
             size = Spacing.s5,
-            tint = PantopusColors.appText,
+            tint = tint,
         )
     }
 }

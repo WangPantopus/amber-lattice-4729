@@ -3,7 +3,7 @@
 // One-off / single-use link landing (/book/o/:token). Reuses the W0 SlotPicker
 // (slots fetched via getOneOff — offered slots or computed availability), then a
 // the booking form → create. Single-use/expired links and 409 conflicts surface
-// here (D5/D7). Paid one-offs (TEST, behind schedulingPaid) hand off to the
+// here (D5/D7). Paid one-offs (what the server says is paid) hand off to the
 // Stripe CheckoutPanel. The confirmed page says how it went: booked, or a request.
 
 import { useEffect, useMemo, useState } from "react";
@@ -12,6 +12,7 @@ import { ChevronLeft, Ticket, ArrowLeft } from "lucide-react";
 import type {
   BookingSlot,
   PublicEventType,
+  PublicBookingHost,
   SlotConflict,
 } from "@pantopus/types";
 import { getAuthToken, publicBooking } from "@pantopus/api";
@@ -20,13 +21,14 @@ import {
   decodeError,
   asSlotConflict,
   type Pillar,
-  UnavailableView,
 } from "@/components/scheduling";
 import { authPageHref } from "@/lib/auth-utils";
-import { webFeatureFlags } from "@/lib/featureFlags";
 import { useMe } from "@/lib/me";
+import HostChoice from "../HostChoice";
 import ConflictView from "./ConflictView";
-import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, forgetLinkBooking, guestScope as bookingScope, keepGuestBooking, keepLinkBooking, keepPayment, linkBooking, sendsAgain } from "../confirm/bookingPayment";
+import { requestId } from "@/components/money/money";
+import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import {
   buildBookingInput,
   emptyIntake,
@@ -58,6 +60,29 @@ interface CreatedState {
   clientSecret: string;
 }
 
+/**
+ * On the page of a link that is used up: the one whose booking this tab made goes on to it, to finish paying or see it.
+ * Once that booking is over there is nothing to go on to.
+ */
+export function ResumeLinkBooking({ token }: { token: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    const made = linkBooking(token);
+    if (!made) return;
+    let here = true;
+    void publicBooking.getBookingByToken(made).then(
+      ({ booking }) => booking.status === "cancelled" || booking.status === "declined",
+      // Not read just now: its own page says so, and tries again.
+      () => false,
+    ).then((over) => {
+      if (over) forgetLinkBooking(token);
+      else if (here) router.replace(confirmedPath(made));
+    });
+    return () => { here = false; };
+  }, [router, token]);
+  return null;
+}
+
 export default function OneOffLanding({
   token,
   eventType,
@@ -83,7 +108,6 @@ export default function OneOffLanding({
 
   const LocationIcon = locationIcon(eventType.location_mode);
   const priced = priceMode(eventType) !== "free";
-  const paidEnabled = webFeatureFlags.schedulingPaid;
   const questions = useMemo(() => readQuestions(eventType), [eventType]);
   const addressNeeded = Boolean(eventType.address_needed);
 
@@ -101,15 +125,24 @@ export default function OneOffLanding({
     if (homeAddress) setValues((v) => (v.address ? v : { ...v, address: homeAddress }));
   }, [homeAddress]);
   const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
-  const mustSignIn = priced && paidEnabled && signedIn === false;
+  // Paying to book without an account, where the server takes it.
+  const [guestsOff, setGuestsOff] = useState(false);
+  const asGuest = priced && signedIn === false && !guestsOff && eventType.guest_checkout?.available === true;
+  const guestScope = `book:o/${token}`;
+  const mustSignIn = priced && signedIn === false && !asGuest;
   const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
+  // Who does it, where the customer may choose: the times are then the ones that person is free.
+  const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
+  const [hostId, setHostId] = useState<string | null>(null);
   const fetchSlots = useMemo(
     () => async (range: { from: string; to: string; tz: string }) => {
       const res = await publicBooking.getOneOff(token, range);
-      return res.slots ?? [];
+      setHosts(res.hosts ?? []);
+      const slots = res.slots ?? [];
+      return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
     },
-    [token],
+    [token, hostId],
   );
 
   const create = async (slot: BookingSlot) => {
@@ -119,10 +152,20 @@ export default function OneOffLanding({
     setTryAgain(false);
     setConflict(null);
     try {
-      await renewSignIn();
-      const body = buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded });
-      const res = await publicBooking.createOneOffBooking(token, priced && me?.email ? { ...body, email: me.email } : body);
-      if (res.clientSecret && priced && paidEnabled) {
+      const renewed = await renewSignIn();
+      const body = { ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }), ...(hostId ? { requested_host_id: hostId } : {}) };
+      // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a corrected
+      // email or another person changes the one that holds the time.
+      const guest = asGuest && !renewed;
+      const what = slot.start;
+      const kept = keptPurchase(guestScope);
+      const guestRequestId = kept?.what === what ? kept.requestId : requestId();
+      if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
+      const res = await publicBooking.createOneOffBooking(token, guest ? { ...body, guest_email: body.email, client_request_id: guestRequestId }
+        : priced && me?.email ? { ...body, email: me.email } : body);
+      if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
+      keepLinkBooking(token, res.manageToken);
+      if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
         setCreated({ manageToken: res.manageToken, clientSecret: res.clientSecret });
         setStep("checkout");
@@ -151,8 +194,9 @@ export default function OneOffLanding({
         setErrors({ address: d.message });
         return;
       }
-      if (d.kind === "error" && d.code === "PAYMENT_REQUIRES_SIGNIN") {
+      if (d.kind === "error" && (d.code === "PAYMENT_REQUIRES_SIGNIN" || d.code === "GUEST_CHECKOUT_OFF")) {
         setSignedIn(false);
+        setGuestsOff(true);
         return;
       }
       setSubmitError(d.message);
@@ -168,13 +212,6 @@ export default function OneOffLanding({
     create(picked);
   };
 
-  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
-  if (priced && !paidEnabled) {
-    return (
-      <UnavailableView title="This can't be booked here yet" message="Ask your host for a time instead." pillar={pillar} />
-    );
-  }
-
   if (step === "used") {
     return (
       <StateRouter
@@ -189,6 +226,15 @@ export default function OneOffLanding({
   if (step === "checkout" && created) {
     return (
       <div className="mx-auto w-full max-w-md px-4 py-6">
+        {/* Their time is held: their details can still be corrected. */}
+        <button
+          type="button"
+          onClick={() => setStep("intake")}
+          className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-app-personal"
+        >
+          <ArrowLeft className="h-3 w-3" aria-hidden />
+          Your details
+        </button>
         <h1 className="text-lg font-bold text-app-text-strong">
           Complete your payment
         </h1>
@@ -202,10 +248,12 @@ export default function OneOffLanding({
             payLabel={`Pay ${payNowText(eventType)}`}
             pillar={pillar}
             returnUrl={bankReturnUrl(created.manageToken)}
+            purchaseScope={bookingScope(created.manageToken)}
             // Stripe has the card; the server says whether it's paid, and the next page says whether it's booked.
             onPaid={async () => {
               const check = await checkPayment(created.manageToken);
               if (check.state === "unpaid" || check.state === "unknown") throw new Error(check.message);
+              dropPurchase(guestScope);
               router.push(confirmedPath(created.manageToken));
             }}
           />
@@ -244,8 +292,8 @@ export default function OneOffLanding({
         {step === "intake" ? (
           <button
             type="button"
-            aria-label="Back to times"
-            onClick={() => setStep("pick")}
+            aria-label={created ? "Back to payment" : "Back to times"}
+            onClick={() => setStep(created ? "checkout" : "pick")}
             className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden />
@@ -261,13 +309,6 @@ export default function OneOffLanding({
 
       <div className="space-y-4 px-4 py-4">
         {summary}
-
-        {priced && !paidEnabled && (
-          <div className="rounded-xl border border-app-warning-light bg-app-warning-bg p-3 text-xs font-semibold text-app-warning">
-            Online payment isn’t available right now. Reach out to your host to
-            book this paid time.
-          </div>
-        )}
 
         {mustSignIn ? (
           <div className="rounded-xl border border-app-border bg-app-surface px-4 py-4 text-center" data-testid="booking-sign-in">
@@ -296,14 +337,15 @@ export default function OneOffLanding({
                 <span className="text-[13px] font-semibold text-app-text">
                   {formatRange(picked.start, picked.end, tz)}
                 </span>
-                <button
+                {/* A time that is held is the link's one booking: the link has no others to offer. */}
+                {!created && <button
                   type="button"
                   onClick={() => setStep("pick")}
                   className="inline-flex items-center gap-1 text-xs font-bold text-app-personal"
                 >
                   <ArrowLeft className="h-3 w-3" aria-hidden />
                   Change
-                </button>
+                </button>}
               </div>
             )}
             <IntakeForm
@@ -333,19 +375,21 @@ export default function OneOffLanding({
             <button
               type="button"
               onClick={submitIntake}
-              disabled={submitting || (priced && !paidEnabled)}
+              disabled={submitting}
               className="w-full rounded-xl bg-app-personal-solid px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
             >
               {submitting
                 ? "Booking…"
                 : tryAgain
                   ? "Try again"
-                : priced && paidEnabled
+                : priced
                   ? `Continue to payment`
                   : "Confirm booking"}
             </button>
           </div>
         ) : (
+          <>
+          <HostChoice hosts={hosts} value={hostId} onChange={setHostId} pillar={pillar} />
           <SlotPicker
             fetchSlots={fetchSlots}
             pillar={pillar}
@@ -357,6 +401,7 @@ export default function OneOffLanding({
               setStep("intake");
             }}
           />
+          </>
         )}
       </div>
     </div>

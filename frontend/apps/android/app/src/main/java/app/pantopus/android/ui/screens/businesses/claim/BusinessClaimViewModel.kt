@@ -66,6 +66,10 @@ open class BusinessClaimViewModel
         WizardModel {
         private val existingBusinessId: String? = savedStateHandle.get<String>(EXISTING_BUSINESS_KEY)?.takeIf { it.isNotBlank() }
 
+        /** A listing chosen on the business map (`cat:<pantopus_id>`): the flow opens at "Is this you?" with it. */
+        private val chosenCandidate: String? = savedStateHandle.get<String>(CLAIM_CANDIDATE_KEY)?.takeIf { it.isNotBlank() }
+        private val chosenName: String? = savedStateHandle.get<String>(CLAIM_NAME_KEY)?.takeIf { it.isNotBlank() }
+
         private val _state = MutableStateFlow(ClaimUiState(existingBusinessId = existingBusinessId, businessId = existingBusinessId))
         val state: StateFlow<ClaimUiState> = _state.asStateFlow()
 
@@ -99,6 +103,7 @@ open class BusinessClaimViewModel
 
         init {
             if (existingBusinessId == null) readGate()
+            if (existingBusinessId == null && chosenCandidate != null) openChosen(chosenCandidate, chosenName)
             if (existingBusinessId != null) {
                 resumePending(existingBusinessId)
                 viewModelScope.launch {
@@ -116,6 +121,24 @@ open class BusinessClaimViewModel
                 val on = withTimeoutOrNull(GATE_TIMEOUT_MS) { claims.isOn(BusinessSwitch.Claim) } ?: false
                 // Once the page is drawn the switch doesn't move it; only the first answer decides.
                 if (_gate.value == ClaimGate.Checking) _gate.value = if (on) ClaimGate.Claim else ClaimGate.Manual
+            }
+        }
+
+        /**
+         * The business map's Claim it: Find's answer for exactly the chosen listing, picked, so the flow stands at "Is this
+         * you?". When the server no longer answers it (claimed meanwhile, or gone), Find opens with its name.
+         */
+        private fun openChosen(
+            candidate: String,
+            name: String?,
+        ) {
+            viewModelScope.launch {
+                val found = (claims.findCandidate(candidate) as? NetworkResult.Success)?.data?.results.orEmpty()
+                val hit = found.firstOrNull { it.candidateId == candidate }
+                when {
+                    hit != null -> pick(hit)
+                    name != null && _state.value.query.isBlank() -> setQuery(name)
+                }
             }
         }
 
@@ -771,6 +794,10 @@ open class BusinessClaimViewModel
         companion object {
             /** Nav arg: the business the banner claims. */
             const val EXISTING_BUSINESS_KEY = "claimBusinessId"
+
+            /** Nav arg: the listing a business map card claims (`cat:<pantopus_id>`), and its name for Find's box. */
+            const val CLAIM_CANDIDATE_KEY = "claimCandidateId"
+            const val CLAIM_NAME_KEY = "claimName"
 
             const val CHANNEL_SMS = "sms"
             const val CHANNEL_CALL = "call"

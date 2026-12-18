@@ -58,6 +58,24 @@ has nothing to write. Optional: `AASA_PATHS="/a/*,/b"` to override the applinks
 path list (default = copy of the legacy entry's paths); `WELL_KNOWN_DIR` to write
 elsewhere (used by the tests/scratch runs).
 
+## The checkout pages (`IOS_CHECKOUT_LINKS`, off)
+
+The iPhone app opens `/pay/*`, `/book/*`, `/booking/*` and `/claim-receipt` from its December 2026 build on (Phase A). They are not
+in the file yet, and must not be while people still have an older build: it takes the link, opens, and does nothing, and iOS does
+not go back to Safari. Someone texted a payment link couldn't pay.
+
+`IOS_CHECKOUT_LINKS=1` on the web's Vercel project adds them (`frontend/apps/web/src/app/api/ios-links/route.ts`). It is read when the
+site is built, so set it and redeploy. Unset, the file above is served byte for byte.
+
+- **When:** once the new build is out on the App Store and most people have it. The file can't tell one version from another.
+- **What else it changes:** the rules are also written as `components`, which iOS 13 and later read instead of `paths`. Two things
+  stay in the browser: any address with `payment_intent`, which Stripe adds when a bank's own page sends someone back (the tab that
+  is paying has their receipt; this covers `/plans/*` too), and `/book/<page>/packages/<id>`, which the app has no screen for.
+- **How fast:** Apple's copy can take a day to follow, and a phone reads it when the app is installed or updated and now and then
+  after that. Switching it off is as slow, so try it on a phone first.
+- **Check:** the steps below, with `https://pantopus.com/pay/b/<username>` (opens the app) and the same address with
+  `?payment_intent=x` (stays in Safari).
+
 ## Verify after deploy
 
 **Apple (AASA)**

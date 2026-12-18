@@ -1,16 +1,32 @@
 'use client';
 
+import dynamic from 'next/dynamic';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   InquiryChatDrawer,
   DiscoverMapView,
   DiscoverListView,
   useDiscoverData,
 } from '@/components/discover';
+import { opensBusinessMap, useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
+
+// The business map (founder, December 9): the whole screen is a map, read in the browser only (Mapbox GL and Leaflet touch
+// `window` as they load).
+const BusinessMapScreen = dynamic(() => import('@/components/businessMap/BusinessMapScreen'), { ssr: false });
+
+// While `business_map` is on for the person, Discover opens on the business map; the top bar's search (words or a scope in
+// the link) keeps today's search. With the switch off, this page is today's exactly.
+export default function DiscoverPage() {
+  const on = useBusinessMapOn();
+  const map = opensBusinessMap(usePathname(), useSearchParams());
+  if (on && map) return <BusinessMapScreen />;
+  return <DiscoverBusinessesPage />;
+}
 
 // ═══════════════════════════════════════════════════════════════
 // MAIN DISCOVER PAGE
 // ═══════════════════════════════════════════════════════════════
-export default function DiscoverBusinessesPage() {
+function DiscoverBusinessesPage() {
   const data = useDiscoverData();
 
   const {

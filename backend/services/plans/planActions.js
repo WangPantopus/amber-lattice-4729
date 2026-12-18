@@ -97,6 +97,20 @@ async function seatsNow(plan, requests) {
   return planService.seatsTaken(plan, requests, await planGuests.guestSeats(plan.post_id));
 }
 
+/**
+ * The seats someone new may take, from the plan's active requests: { free, left }. `free` is what nobody holds. `left` is
+ * what remains of it once the people already waiting who fit have theirs, in their order: a spot someone gave up is
+ * offered to the line a moment later (offerOpenSpots), so it isn't a newcomer's to take.
+ */
+async function seatsForNewcomer(plan, requests) {
+  const free = plan.spots - (await seatsNow(plan, requests));
+  const left = planService.waitlistOrder(requests).reduce((room, r) => {
+    const seatsWanted = rules.seatsFor(plan, r.party_size, r.kids_count);
+    return seatsWanted <= room ? room - seatsWanted : room;
+  }, free);
+  return { free, left };
+}
+
 async function activeRequests(postId) {
   const { data, error } = await supabaseAdmin
     .from('PlanRequest')
@@ -1264,8 +1278,8 @@ async function admit(plan, request, { byRule, hostFirst, io, viaWaitlist = false
   const roomId = await planChat.ensureRoom(plan, { io });
   await planChat.addMember(roomId, request.user_id, { io });
   const names = await userNames([request.user_id]);
-  const who = partyLabel(names.get(String(request.user_id)), rules.seatsFor(plan, request.party_size, request.kids_count));
-  await planChat.systemLine(roomId, byRule ? request.user_id : plan.host_user_id,
+  const who = partyLabel(request.user_id ? names.get(String(request.user_id)) : request.guest_name, rules.seatsFor(plan, request.party_size, request.kids_count));
+  await planChat.systemLine(roomId, byRule && request.user_id ? request.user_id : plan.host_user_id,
     byRule ? `${who} ${who.includes(' + ') ? 'are' : 'is'} in` : `${hostFirst} let in ${who}`);
   if (viaWaitlist) {
     await planNotify.spotOpened({ plan, request, hostFirst, nowIn: true });
@@ -1312,6 +1326,12 @@ async function offerOpenSpots(plan, { io = null } = {}) {
         .update({ ...fields, status: 'paying', payment_id: null, updated_at: stamp })
         .eq('id', next.id).eq('status', 'waitlisted').select(planService.REQUEST_COLUMNS);
       if (!held || held.length === 0) continue;
+      if (!(await planPaid().everyoneFits(plan))) {
+        // Someone joining at this moment took it: back to their place in line.
+        await supabaseAdmin.from('PlanRequest').update({ status: 'waitlisted', hold_expires_at: null, updated_at: nowIso() })
+          .eq('id', next.id).eq('status', 'paying').is('payment_id', null);
+        continue;
+      }
       await planNotify.spotOpened({ plan, request: held[0], hostFirst, nowIn: false, price: planPaid().priceText(plan.price_cents) });
       continue;
     }
@@ -1430,6 +1450,38 @@ async function quoteToJoin(user, postId, body = {}) {
   return planPaid().quoteFor(plan, ask, { unitCents, dealsOn, going });
 }
 
+/**
+ * Someone who held a spot of a paid plan asks again: what became of their payment. `isIn`: it went through, and they are
+ * in. `held`: their spot, still held, to pay for with that same payment. Neither: it has been let go (or is on its way
+ * back), so another can be started. Throws while it may still be taken, or can't be let go: never a second beside it.
+ */
+async function earlierPayment(plan, mine, { io }) {
+  const read = async () => {
+    const { data, error } = await supabaseAdmin.from('PlanRequest')
+      .select(`${planService.REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, hold_expires_at`).eq('id', mine.id).single();
+    if (error) throw new Error(`Failed to read the held spot: ${error.message}`);
+    return data;
+  };
+  const inProgress = () => fail(409, 'payment_in_progress', 'Your payment is still being processed. Try again in a moment.');
+  if ((await read()).payment_id) {
+    const outcome = await planPaid().finalize(plan.post_id, mine.id, { io, waits: false }).catch((err) => {
+      logger.warn('plans.ask.payment_unread', { requestId: mine.id, error: err.message });
+      return inProgress();
+    });
+    if (outcome === 'in') return { isIn: true };
+    if (outcome === 'ended') fail(409, 'ended', REASON_ERRORS.ended[1]);
+  }
+  const now = await read();
+  if (now.status === 'paying' && new Date(now.hold_expires_at).getTime() > Date.now()) return { held: now };
+  if (now.status === 'paying') {
+    const { error } = await supabaseAdmin.from('PlanRequest').update({ status: 'expired', updated_at: nowIso() })
+      .eq('id', mine.id).eq('status', 'paying').lt('hold_expires_at', nowIso());
+    if (error) throw new Error(`Failed to end the hold: ${error.message}`);
+  }
+  await planPaid().letGoFirst(now);
+  return {};
+}
+
 async function askToJoin(user, postId, body, { io = null } = {}) {
   const viewer = await loadViewer(user, { gps: body.gps });
   const plan = await loadVisiblePlan(postId, viewer);
@@ -1440,18 +1492,16 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
   if (plan.business_user_id && !planBusiness.hostsNow(plan)) fail(409, 'ended', REASON_ERRORS.ended[1]);
   const ctx = await planService.loadCardContext([plan], viewer);
   let mine = ctx.myRequestByPlan.get(postId) || null;
-  // A spot held while paying (B2): the same payment again while the hold lasts; after it, a fresh start.
-  if (mine && mine.status === 'paying') {
-    const { data: held } = await supabaseAdmin.from('PlanRequest')
-      .select(`${planService.REQUEST_COLUMNS}, payment_id, unit_price_cents, fee_basis, hold_expires_at`).eq('id', mine.id).maybeSingle();
-    if (held && new Date(held.hold_expires_at).getTime() > Date.now()) {
-      const payment = await planPaid().paymentFor(plan, held, viewer.id);
+  // A spot held while paying (B2): the same payment again while the hold lasts; after it, a fresh start. Their payment may
+  // have gone through meanwhile, which is asked first.
+  if (mine && plan.price_cents && ['paying', 'expired'].includes(mine.status)) {
+    const before = await earlierPayment(plan, mine, { io });
+    if (before.isIn) return { status: 200, body: await requestResult(postId, viewer, mine.id) };
+    if (before.held) {
+      const payment = await planPaid().paymentFor(plan, before.held, viewer.id);
       return { status: 200, body: { ...(await requestResult(postId, viewer, mine.id)), payment } };
     }
-    const { data: lapsed } = await supabaseAdmin.from('PlanRequest').update({ status: 'expired', updated_at: nowIso() })
-      .eq('id', mine.id).eq('status', 'paying').select(planService.REQUEST_COLUMNS);
-    if (held?.payment_id) await require('../../stripe/stripeService').cancelAuthorization(held.payment_id).catch(() => null);
-    mine = lapsed?.[0] || { ...mine, status: 'expired' };
+    mine = { ...mine, status: 'expired' };
   }
   // A payment hold that ran out (B2) is not another ask: starting again keeps the count, so a guest whose payment
   // took too long can always try again while there is room.
@@ -1478,8 +1528,9 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
   }
   if (isIn) return changeWhoIsComing(plan, mine, ask, body, { viewer, io });
 
-  const requests = ctx.requestsByPlan.get(postId) || [];
-  const spotsLeft = plan.spots - (await seatsNow(plan, requests));
+  // Read before their own lapsed hold was ended above: it is no seat taken from them.
+  const requests = (ctx.requestsByPlan.get(postId) || []).filter((r) => r.id !== mine?.id);
+  const { free, left: spotsLeft } = await seatsForNewcomer(plan, requests);
   const state = rules.planState(plan, plan.post.event_date, plan.post.event_end_date);
   const eligibility = planService.askEligibility(plan, viewer, ctx, { myRequest: mine, spotsLeft, state });
   if (!eligibility.can_ask && eligibility.cannot_ask_reason !== 'full_use_waitlist') {
@@ -1566,9 +1617,17 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
     plan_id: postId, kind: plan.kind, status: request.status, ...(plan.business_user_id ? { business: true, way_in: row.way_in } : {}),
   } });
   if (request.status === 'paying') {
-    const payment = await planPaid().paymentFor(plan, { ...request, unit_price_cents: row.unit_price_cents, fee_basis: row.fee_basis,
+    const held = await planPaid().payForHeldSpot(plan, { ...request, unit_price_cents: row.unit_price_cents, fee_basis: row.fee_basis,
       hold_expires_at: row.hold_expires_at, payment_id: null, spots_bought: row.spots_bought || null }, viewer.id);
-    return { status: mine ? 200 : 201, body: { ...(await requestResult(postId, viewer, request.id)), payment } };
+    if (held.full) {
+      // Someone joining at the same moment has the last spot: the waitlist, as for anyone who finds the plan full.
+      if (linkBuy) fail(409, 'full', 'There aren’t enough spots left to buy for a group.', { field: 'spots' });
+      await supabaseAdmin.from('PlanRequest').update({ status: 'waitlisted', hold_expires_at: null, updated_at: nowIso() }).eq('id', request.id).eq('status', 'expired');
+      // That spot may have been let go again meanwhile.
+      await offerOpenSpots(plan, { io });
+      return { status: mine ? 200 : 201, body: await requestResult(postId, viewer, request.id) };
+    }
+    return { status: mine ? 200 : 201, body: { ...(await requestResult(postId, viewer, request.id)), payment: held.payment } };
   }
   if (invite) await planInvites.markAccepted(plan, viewer.id, request);
   const names = await userNames([viewer.id]);
@@ -1585,6 +1644,9 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
       // An address invited from an earlier plan's guest is named, never shown (08-extras section 6).
       invitedEmail: invite?.needs_host_ok && invite.channel === 'email' ? invite.known_name || invite.email : null,
     });
+  } else if (free > spotsLeft) {
+    // Behind the line for a spot that is free: the line has it now.
+    await offerOpenSpots(plan, { io });
   }
   return { status: mine ? 200 : 201, body: await requestResult(postId, viewer, request.id) };
 }
@@ -1782,9 +1844,9 @@ async function decide(user, postId, requestId, action, body = {}, { io = null } 
         .eq('id', request.id).eq('status', 'accepted').select('id');
       if (error) throw new Error(`Failed to remove: ${error.message}`);
       if (moved && moved.length > 0) {
-        await planInvites.cancelForPerson(postId, request.user_id);
+        if (request.user_id) await planInvites.cancelForPerson(postId, request.user_id);
         await require('./planBring').clearClaims(postId, 'user', request.id);
-        await require('./planGift').onLeave(postId, require('./planExtras').personKey(request.user_id));
+        if (request.user_id) await require('./planGift').onLeave(postId, require('./planExtras').personKey(request.user_id));
         // The business removed a guest who paid (B2): all of it back.
         if (plan.price_cents) await planPaid().onBusinessEnds(plan, [request.id], 'removed');
         await planNotify.declined({ plan, request, hostFirst });
@@ -1884,9 +1946,11 @@ module.exports = {
   // For planPaid (paid spots): the same steps a join takes.
   _activeRequests: activeRequests,
   _seatsNow: seatsNow,
+  _seatsForNewcomer: seatsForNewcomer,
   _admit: admit,
   _hostFirstOf: hostFirstOf,
   _offerOpenSpots: offerOpenSpots,
+  cleanAsk,
   seatsNow,
   PlanError,
   hostFirstOf,

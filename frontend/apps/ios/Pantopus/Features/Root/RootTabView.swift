@@ -346,6 +346,8 @@ public struct RootTabView: View {
             // The app-wide tint also reaches the dialogs UIKit presents; primaryTint resolves for dark mode there.
             .tint(Theme.Color.primaryTint)
             .environment(model)
+            // A tapped link to pay a business or book with one opens in the app (PA-13), not in the browser.
+            .environment(\.openURL, CheckoutLinks.openURL)
             // The side menu, above every tab and the bar (founder, 2026-10-20).
             .overlay { navigationMenu }
             .background {
@@ -375,6 +377,12 @@ public struct RootTabView: View {
             .task(id: signedInUserID) { await PulseReinventedFlags.shared.refresh(account: signedInUserID) }
             // Fast business onboarding (founder plan, 2026-12-02): `business_claim` and `business_file`.
             .task(id: signedInUserID) { await BusinessClaimFlags.shared.refresh(account: signedInUserID) }
+            // The business map (founder, 2026-12-09): `business_map` shows "Discover businesses" in the side menu.
+            .task(id: signedInUserID) { await BusinessMapFlags.shared.refresh(account: signedInUserID) }
+            // Wave E: `business_mail_campaigns` shows a business's "Mail & Offers" and "Scan coupon".
+            .task(id: signedInUserID) { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
+            // The server's `public_scheduling`: whether bookings that take money are open.
+            .task(id: signedInUserID) { await PaidSchedulingFlag.shared.refresh(account: signedInUserID) }
             // The guidance cards for new accounts (founder, 2026-11-16): this account's, read on each sign-in.
             .task(id: signedInUserID) { await GuidanceCenter.shared.start(account: signedInUserID) }
             .onChange(of: model.showsNavigationMenu) { _, open in GuidanceCenter.shared.sideMenuOpen = open }
@@ -401,6 +409,9 @@ public struct RootTabView: View {
                 Task { await momentsFlags.refresh(account: signedInUserID) }
                 Task { await PulseReinventedFlags.shared.refresh(account: signedInUserID) }
                 Task { await BusinessClaimFlags.shared.refresh(account: signedInUserID) }
+                Task { await BusinessMapFlags.shared.refresh(account: signedInUserID) }
+                Task { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
+                Task { await PaidSchedulingFlag.shared.refresh(account: signedInUserID) }
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
@@ -490,12 +501,7 @@ public struct RootTabView: View {
     // swiftlint:disable:next cyclomatic_complexity
     private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == router.pending else { return }
-        // First-launch scope: a link (URL, push tap, in-app) into a feature
-        // hidden for the first launch is dropped; the app stays where it is.
-        guard pending.isAvailableAtLaunch else {
-            _ = router.consume()
-            return
-        }
+        guard isInThisBuild(pending) else { return }
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -597,6 +603,10 @@ public struct RootTabView: View {
             openMoments(nil)
         case let .moment(id):
             openMoments(id)
+        // Paying a business or booking with one opens over whatever is on screen.
+        case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking, .claimReceipt:
+            _ = router.consume()
+            CheckoutLinks.present(pending)
         case .resetPassword, .verifyEmail, .unknown:
             _ = router.consume()
         }
@@ -714,6 +724,21 @@ public struct RootTabView: View {
         case .today: true
         default: false
         }
+    }
+}
+
+private extension RootTabView {
+    /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
+    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it. For any
+    /// other screen, a checkout that is open steps aside first: its window is above the tabs.
+    func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
+        guard !pending.isAvailableAtLaunch else {
+            if !CheckoutLinks.isCheckout(pending) { CheckoutWindow.shared.stepAside() }
+            return true
+        }
+        _ = router.consume()
+        CheckoutLinks.openOnWeb(pending)
+        return false
     }
 }
 

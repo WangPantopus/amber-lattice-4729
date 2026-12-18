@@ -27,10 +27,13 @@ public struct CreateBusinessWizardView: View {
     private let onClose: @MainActor () -> Void
     private let onOpenBusiness: @MainActor (String) -> Void
     private let onOpenDocumentUpload: (@MainActor (String) -> Void)?
+    /// A listing chosen on the business map: the claim steps open at "Is this you?" with it.
+    private let claimCandidateId: String?
 
     init(
         api: APIClient = .shared,
         claimBusinessId: String? = nil,
+        claimCandidateId: String? = nil,
         onClose: @escaping @MainActor () -> Void,
         onOpenBusiness: @escaping @MainActor (String) -> Void,
         onOpenDocumentUpload: (@MainActor (String) -> Void)? = nil
@@ -41,7 +44,8 @@ public struct CreateBusinessWizardView: View {
             api: api
         ))
         // The last answer this account got, so the first frame is the right one.
-        _showsClaim = State(initialValue: claimBusinessId != nil || BusinessClaimFlags.shared.claim)
+        _showsClaim = State(initialValue: claimBusinessId != nil || claimCandidateId != nil || BusinessClaimFlags.shared.claim)
+        self.claimCandidateId = claimCandidateId
         self.onClose = onClose
         self.onOpenBusiness = onOpenBusiness
         self.onOpenDocumentUpload = onOpenDocumentUpload
@@ -59,6 +63,9 @@ public struct CreateBusinessWizardView: View {
             }
         }
         .task { await claimFlags.refreshCurrent() }
+        .task {
+            if let claimCandidateId { await claimModel.open(candidateId: claimCandidateId) }
+        }
         .onChange(of: claimFlags.claim) { _, isOn in
             // A late answer only switches a wizard nobody has touched yet, either way; claiming an existing page
             // always stays on the claim steps.
@@ -66,7 +73,8 @@ public struct CreateBusinessWizardView: View {
                 guard !showsClaim, viewModel.currentStep == .pickCategory, !viewModel.chrome.dirty else { return }
                 showsClaim = true
             } else {
-                guard showsClaim, claimModel.mode == .create, claimModel.step == .find, claimModel.query.isEmpty else { return }
+                guard showsClaim, claimCandidateId == nil, claimModel.mode == .create, claimModel.step == .find,
+                      claimModel.query.isEmpty else { return }
                 showsClaim = false
             }
         }

@@ -2,10 +2,15 @@
 // /businesses: public landing page for local businesses on Pantopus (claiming your business, official licence/bond/
 // insurance verification, your Business File, free public pages at pantopus.com/b/<name>, invoicing, Plans and Mail).
 // Describes ONLY live features (business_claim and business_file turned on globally Dec 4, 2026; business pages,
-// invoices, Plans and Mail live). Does not promise switched-off directory search.
+// invoices, Plans and Mail live). The directory (/businesses/explore) is linked only
+// while its launch key is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { Suspense } from 'react';
 import Link from 'next/link';
+import BusinessLookupHero from '@/components/business/BusinessLookupHero';
+import { isLaunchCutPath } from '@/lib/featureFlags';
+import { feeAnswer, fetchBusinessFees, type BusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import { AppButtons, Breadcrumb, Close, Deeper, FeatureGroups, Kicker, MorePillars, Privacy, Questions, Section, Steps } from '../_components/parts';
 import styles from '../_components/public.module.css';
@@ -72,11 +77,11 @@ const GROUPS = [
   },
 ];
 
-const STEPS = [
-  { title: 'Find or add your business', text: 'Create a free Pantopus account, open the side menu, and choose Add a business to search public business records or enter your own details.' },
-  { title: 'Claim and verify', text: 'Prove ownership by phone, domain email, DNS or postcard. Official license, bond and registration records link straight to your page.' },
+const steps = (fees: BusinessFees | null) => [
+  { title: 'Search your business above — no account needed', text: 'Type your business name or state license number right on this page to see what official records are already on file.' },
+  { title: 'Claim and verify in minutes', text: 'Prove ownership by phone, domain email, DNS or postcard. Official license, bond, health inspection and registration records link straight to your page.' },
   { title: 'Review your Business File', text: 'Check every public fact Pantopus holds for your business, fix anything outdated, and choose whether to show or hide optional contact lines.' },
-  { title: 'Publish your page', text: 'Share pantopus.com/b/your-name anywhere — customers see verified trust records, hours, services and reviews without needing an account.' },
+  { title: 'Publish & get paid by card', text: `Share pantopus.com/b/your-name or your printable Counter QR — customers see verified records, pay by card with zero added fee, and leave verified paying-customer reviews.${fees ? ` ${fees.summary.founding}` : ''}` },
 ];
 
 const PRIVACY_ITEMS = [
@@ -86,10 +91,10 @@ const PRIVACY_ITEMS = [
   { title: 'Pulse stays for people.', text: 'Businesses do not interrupt local Pulse feeds with ads — trust comes from verified pages, real reviews, Plans and Mail.' },
 ];
 
-const QUESTIONS = [
+const questions = (fees: BusinessFees | null) => [
   {
     q: 'Is a Pantopus business page free?',
-    a: 'Yes. Creating and publishing a business page at pantopus.com/b/your-name, claiming your business, and reviewing your Business File are free. Card payments on business invoices carry a payout fee (10% for the first 50 founding businesses, 15% for standard home services, and reduced rates for verified nonprofits and community groups).',
+    a: `Yes. Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. ${feeAnswer(fees)}`,
   },
   {
     q: 'How do I verify my business on Pantopus?',
@@ -110,13 +115,18 @@ const QUESTIONS = [
 ];
 
 const DEEPER = [
+  ...(isLaunchCutPath('/businesses/explore') ? [] : [{ href: '/businesses/explore', label: 'Find a business', text: 'Businesses with a page on Pantopus, by place and kind, with hours and reviews.' }]),
   { href: '/pricing', label: 'Pricing', text: 'What is free on Pantopus and what costs money.' },
   { href: '/mail', label: 'Mail', text: 'Bills, notices and offers delivered to verified homes at 7 a.m.' },
   { href: '/plans', label: 'Plans', text: 'Host local events, classes and group plans.' },
   { href: '/about/data-sources', label: 'Data sources', text: 'The public registries and official files Pantopus reads.' },
 ];
 
-export default function BusinessesPage() {
+// The fees are read again within the hour, sooner when a build could not reach the server.
+export const revalidate = 600;
+
+export default async function BusinessesPage() {
+  const fees = await fetchBusinessFees();
   return (
     <>
       <script
@@ -147,44 +157,64 @@ export default function BusinessesPage() {
             />
             <Kicker icon="shield">Businesses</Kicker>
             <h1 className={styles.h1}>
-              Verified local businesses, <em>backed by public records.</em>
+              Your business is probably <em>already on Pantopus.</em>
             </h1>
             <p className={styles.lede}>
-              Claim your business on Pantopus, verify your licenses, bond and insurance from official registries, and
-              publish a free public page built for local search.
+              Check your official license, bond and inspection records from 50 public registries, claim your free page
+              in 60 seconds, and get paid by card — zero ads, nobody pays to rank.{fees ? ` ${fees.summary.founding}` : ''}
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '24px', alignItems: 'center' }}>
+            <Suspense fallback={null}>
+              <BusinessLookupHero />
+            </Suspense>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '20px', alignItems: 'center' }}>
               <Link
-                href="/register"
+                href="/list-your-business"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  padding: '12px 22px',
+                  padding: '10px 18px',
                   borderRadius: '10px',
-                  background: '#0284c7',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '15px',
-                  textDecoration: 'none',
-                }}
-              >
-                Claim your business free
-              </Link>
-              <Link
-                href="/login"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: '12px 18px',
-                  borderRadius: '10px',
-                  border: '1px solid rgba(255,255,255,0.2)',
+                  border: '1px solid rgba(255,255,255,0.22)',
                   color: 'inherit',
                   fontWeight: 600,
-                  fontSize: '15px',
+                  fontSize: '14px',
                   textDecoration: 'none',
                 }}
               >
-                Sign in
+                Not listed? Add your business free
+              </Link>
+              {isLaunchCutPath('/businesses/explore') ? null : (
+                <Link
+                  href="/businesses/explore"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '10px 18px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(255,255,255,0.22)',
+                    color: 'inherit',
+                    fontWeight: 600,
+                    fontSize: '14px',
+                    textDecoration: 'none',
+                  }}
+                >
+                  Looking for a business?
+                </Link>
+              )}
+              <Link
+                href="/pricing#businesses"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '10px 16px',
+                  borderRadius: '10px',
+                  color: '#ffc867',
+                  fontWeight: 600,
+                  fontSize: '14px',
+                  textDecoration: 'none',
+                }}
+              >
+                See honest fees →
               </Link>
             </div>
             <AppButtons caption="Manage your business on iPhone, Android or the web:" />
@@ -203,7 +233,7 @@ export default function BusinessesPage() {
       </Section>
 
       <Section id="how-it-works" kicker="How it works" title={<>Claim your page <em>in minutes.</em></>}>
-        <Steps items={STEPS} />
+        <Steps items={steps(fees)} />
       </Section>
 
       <Privacy
@@ -217,7 +247,7 @@ export default function BusinessesPage() {
       </Section>
 
       <Section id="questions" kicker="Questions people ask" title={<>Questions about <em>Pantopus for businesses</em></>}>
-        <Questions items={QUESTIONS} />
+        <Questions items={questions(fees)} />
       </Section>
 
       <Section id="more" kicker="More of Pantopus" title={<>One app for the place where your life <em>actually happens.</em></>}>

@@ -27,6 +27,8 @@ const {
 const { submitDisputeEvidence } = require('./disputeService');
 const stripeService = require('./stripeService');
 const walletSettlement = require('../services/walletSettlementService');
+const { paymentSubject } = require('../services/paymentSubject');
+const { capturedFeeCents } = require('./gigPaymentProof');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
 const {
   getAudienceIdentityById,
@@ -161,6 +163,8 @@ router.post('/', async (req, res) => {
       // ============ PAYMENT INTENT EVENTS ============
 
       case 'payment_intent.succeeded':
+        // A mail campaign's prepaid budget (Wave E): a platform charge with no Payment row.
+        if (await require('../services/campaignMoney/funding').stripePaymentIntentSucceeded(event.data.object)) break;
         await handlePaymentIntentSucceeded(event.data.object);
         break;
 
@@ -205,6 +209,7 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.created':
         if (await require('../services/mailStamps').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
+        if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
         await handleDisputeCreated(event.data.object);
         await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
@@ -214,6 +219,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'charge.dispute.closed':
+        if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
         await handleDisputeClosed(event.data.object);
         break;
 
@@ -255,6 +261,7 @@ router.post('/', async (req, res) => {
       case 'refund.updated':
       case 'refund.failed':
       case 'charge.refund.updated':
+        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object)) break;
         await handleRefundUpdated(event.data.object);
         break;
 
@@ -752,8 +759,7 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
       const gig = await getGigInfo(payment.gig_id);
       notifyPaymentCaptured({
         userId: payment.payer_id,
-        gigId: payment.gig_id,
-        gigTitle: gig?.title,
+        about: paymentSubject(payment, { gigTitle: gig?.title }),
         amount: payment.amount_total,
       });
     } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING && !payment.gig_id) {
@@ -1001,9 +1007,13 @@ function isBusinessBooking(payment) {
   return payment?.payment_type === 'booking_payment' && Boolean(payment.metadata?.business_user_id);
 }
 
-/** A business's invoice or booking is paid at a card form: after a declined card, the next one goes on the same PaymentIntent. */
+/**
+ * Everything but a task is paid at a card form (an invoice, a booking, a session package, a plan's spot, bill or tip, a
+ * marketplace listing, a gift): after a declined card, the next one goes on the same PaymentIntent. Only a task's card is
+ * also charged while its payer is away, and only a task's payment (a tip included) has a gig.
+ */
 function takesAnotherCard(payment) {
-  return isInvoicePayment(payment) || isBusinessBooking(payment);
+  return Boolean(payment) && !payment.gig_id;
 }
 
 /**
@@ -1090,10 +1100,14 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   const isGiftFund = payment.metadata?.type === 'support_train_gift_fund' || payment.metadata?.kind === 'package';
   // A package's capture also fixes its card-fee share and records the buyer as the business's customer (Wave A).
   const captureAtOnce = async () => {
-    await stripeService.capturePayment(payment.id);
-    if (payment.metadata?.kind === 'package') {
-      const packages = require('../services/scheduling/packageService');
-      await packages.onCaptured(await findPaymentByField('id', payment.id));
+    if (payment.metadata?.kind !== 'package') {
+      await stripeService.capturePayment(payment.id);
+      return;
+    }
+    // The buyer's confirm may be taking it at this moment. Still not captured: the event comes back.
+    const now = await require('../services/scheduling/packageService').captureHeld(payment.id);
+    if (now?.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
+      throw Object.assign(new Error('Capture still in progress'), { statusCode: 503 });
     }
   };
   if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
@@ -1276,18 +1290,63 @@ async function handleChargeRefunded(charge) {
  * so nobody reads its notices.
  */
 async function payeeNoticeTarget(payment) {
-  const businessId = payment.metadata?.type === 'invoice_payment' || isBusinessBooking(payment) ? payment.metadata.business_user_id : null;
+  const payeeId = payment.payee_id;
+  const toPerson = { userId: payeeId, walletLink: undefined };
   // A person paid by a person (money loop) reads their own notices, in their wallet.
-  const personWay = ['person_request', 'person_pay'].includes(payment.metadata?.way_in);
-  if (!businessId || payment.payee_id !== businessId || personWay) return { userId: payment.payee_id, walletLink: undefined };
+  if (['person_request', 'person_pay'].includes(payment.metadata?.way_in)) return toPerson;
+  // Every kind a business is paid for (an invoice, a booking, a package, a plan's spot or bill, a sale). When the account
+  // can't be read, the payment's own note of its business answers.
+  const isBusiness = await require('../services/businessMoney/shared').isBusinessAccount(payeeId);
+  if (!(isBusiness ?? payment.metadata?.business_user_id === payeeId)) return toPerson;
   const { getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
-  const ownerId = await getBusinessPrimaryOwnerId(businessId).catch(() => null);
-  return { userId: ownerId || payment.payee_id, walletLink: `/app/businesses/${businessId}/dashboard?tab=payments` };
+  const ownerId = await getBusinessPrimaryOwnerId(payeeId).catch(() => null);
+  return { userId: ownerId || payeeId, walletLink: `/app/businesses/${payeeId}/dashboard?tab=payments` };
 }
 
-/** The booking a payment is for, or null. Like an invoice's, its dispute notices have no gig to name or open. */
-function bookingIdOf(payment) {
-  return payment.payment_type === 'booking_payment' ? payment.booking_id || payment.metadata?.booking_id || null : null;
+/** What a disputed payment was for, for its notices. */
+async function disputeSubjectOf(payment) {
+  return paymentSubject(payment, { gigTitle: (await getGigInfo(payment.gig_id))?.title });
+}
+
+/**
+ * Where a payment goes back to once its dispute is won. Refunded before (or while) it was disputed, it is still refunded,
+ * in part or in full: a business payment refunded in part is paid out only from refunded_partial, at its re-priced share,
+ * and once that share was paid out it is transferred. Otherwise transferred when the payee already has the money, else the
+ * hold, which the payout job takes up.
+ */
+async function stateAfterWonDispute(payment) {
+  const refunded = payment.refunded_amount || 0;
+  if (refunded >= (capturedFeeCents(payment) ?? payment.amount_total)) return PAYMENT_STATES.REFUNDED_FULL;
+  if (refunded > 0) {
+    const shareWasPaidOut = !payment.gig_id && payment.transfer_completed_at
+      && String(payment.metadata?.repriced_refunded_amount ?? '') === String(refunded);
+    return shareWasPaidOut ? PAYMENT_STATES.TRANSFERRED : PAYMENT_STATES.REFUNDED_PARTIAL;
+  }
+  if (payment.stripe_transfer_id
+    || (await walletSettlement.readProjection(payment)).payee_release_status === 'wallet_credited') {
+    return PAYMENT_STATES.TRANSFERRED;
+  }
+  return PAYMENT_STATES.CAPTURED_HOLD;
+}
+
+/**
+ * What has come back to the payer in all once a dispute is lost: the refunds made before it plus what the bank took, never
+ * more than was charged. While the payment is frozen, refunded_amount is its refunds alone. In any other state this event
+ * may already have added its part (it is sent again when a later step failed), so the refunds are read from their own
+ * receipts, and the same event always comes to the same total.
+ */
+async function refundedAfterLostDispute(payment, dispute) {
+  const recorded = payment.refunded_amount || 0;
+  let refunds = recorded;
+  if (payment.payment_status !== PAYMENT_STATES.DISPUTED) {
+    const { data, error } = await supabaseAdmin.from('PaymentRefundReceipt').select('amount_cents')
+      .eq('payment_id', payment.id).eq('status', 'succeeded');
+    if (error) throw lookupUnavailable('Refund receipt lookup failed', { paymentId: payment.id }, error);
+    refunds = (data || []).reduce((sum, r) => sum + r.amount_cents, 0);
+  }
+  const charged = capturedFeeCents(payment) ?? payment.amount_total;
+  const refundedAmount = Math.max(recorded, Math.min(charged, refunds + dispute.amount));
+  return { refundedAmount, status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
 }
 
 async function handleDisputeCreated(dispute) {
@@ -1355,6 +1414,7 @@ async function handleDisputeCreated(dispute) {
     PAYMENT_STATES.TRANSFER_SCHEDULED,
     PAYMENT_STATES.TRANSFER_PENDING,
     PAYMENT_STATES.TRANSFERRED,
+    PAYMENT_STATES.REFUNDED_PARTIAL,
   ];
 
   if (freezableStates.includes(payment.payment_status)) {
@@ -1377,7 +1437,7 @@ async function handleDisputeCreated(dispute) {
   }
 
   // Check if we already transferred funds to the provider
-  const alreadyTransferred = payment.payment_status === PAYMENT_STATES.TRANSFERRED;
+  const alreadyTransferred = payment.payment_status === PAYMENT_STATES.TRANSFERRED || Boolean(payment.transfer_completed_at);
 
   if (alreadyTransferred) {
     logger.error('CRITICAL: Dispute on already-transferred payment. Provider may owe platform.', {
@@ -1388,32 +1448,17 @@ async function handleDisputeCreated(dispute) {
   }
 
   // Notify both parties
-  const gig = await getGigInfo(payment.gig_id);
-  const gigTitle = gig?.title || 'a gig';
+  const about = await disputeSubjectOf(payment);
 
-  // An invoice payment has no gig, so its notices name the invoice.
-  const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-  const bookingId = bookingIdOf(payment);
-
-  // Notify requester (payer)
-  notifyDisputeCreated({
-    userId: payment.payer_id,
-    gigId: payment.gig_id,
-    gigTitle,
-    role: 'requester',
-    invoiceId,
-    bookingId,
-  });
+  // Notify requester (payer); a guest has no account to notify
+  notifyDisputeCreated({ userId: payment.payer_id, about, role: 'requester' });
 
   // Notify provider (payee)
   const payeeTarget = await payeeNoticeTarget(payment);
   notifyDisputeCreated({
     userId: payeeTarget.userId,
-    gigId: payment.gig_id,
-    gigTitle,
+    about,
     role: 'provider',
-    invoiceId,
-    bookingId,
     walletLink: payeeTarget.walletLink,
   });
 
@@ -1448,19 +1493,17 @@ async function handleDisputeCreated(dispute) {
         })
         .eq('id', payment.id);
 
-      // Notify the payer so a human is aware. An invoice or booking payment has no gig: like the other
-      // dispute notices, this one names and opens the invoice or the booking (it opened /gigs/null).
+      // Notify the payer so a human is aware (a guest has no account). Like the other dispute notices, this one
+      // names and opens what was paid for.
+      if (!payment.payer_id) return;
       await createNotification({
         userId: payment.payer_id,
         type: 'dispute_evidence_failed',
         title: 'Action may be needed on your dispute',
-        body: `A dispute was filed on your payment for ${invoiceId ? 'an invoice' : bookingId ? 'a booking' : `"${gigTitle}"`}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
+        body: `A dispute was filed on your payment for ${about.words}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
         icon: '⚠️',
-        link: invoiceId ? `/app/invoice/${invoiceId}` : bookingId ? '/app/scheduling/my-bookings' : `/gigs/${payment.gig_id}`,
-        metadata: {
-          payment_id: payment.id, dispute_id: dispute.id,
-          ...(invoiceId ? { invoice_id: invoiceId } : bookingId ? { booking_id: bookingId } : { gig_id: payment.gig_id }),
-        },
+        link: about.link,
+        metadata: { payment_id: payment.id, dispute_id: dispute.id, ...about.ids },
       });
     } catch (fallbackErr) {
       logger.error('Failed to record dispute evidence fallback', {
@@ -1501,7 +1544,7 @@ async function handleDisputeUpdated(dispute) {
 
 /**
  * charge.dispute.closed
- * Resolve dispute: if won → restore previous state; if lost → finalize.
+ * Resolve dispute: if won (or an inquiry that ended without a dispute) → restore previous state; if lost → finalize.
  */
 async function handleDisputeClosed(dispute) {
   const status = dispute.status; // 'won', 'lost', 'warning_closed'
@@ -1518,24 +1561,19 @@ async function handleDisputeClosed(dispute) {
     return;
   }
 
-  const gig = await getGigInfo(payment.gig_id);
-  const gigTitle = gig?.title || 'a gig';
+  const about = await disputeSubjectOf(payment);
   const nowIso = new Date().toISOString();
 
-  if (status === 'won') {
+  // A bank's inquiry that ended without a dispute (warning_closed) took nothing: its payment goes back like a won one, and
+  // is stored as won, the only closed status the payout and the wallet let through.
+  if (status === 'won' || status === 'warning_closed') {
     logger.info('Dispute WON — restoring payment state', {
       paymentId: payment.id,
       disputeId: dispute.id,
+      status,
     });
 
-    // Determine what state to restore to
-    // If a transfer or verified wallet credit was already done, restore it.
-    // If not, go back to captured_hold so the transfer job picks it up
-    let restoreState = PAYMENT_STATES.CAPTURED_HOLD;
-    if (payment.stripe_transfer_id
-      || (await walletSettlement.readProjection(payment)).payee_release_status === 'wallet_credited') {
-      restoreState = PAYMENT_STATES.TRANSFERRED;
-    }
+    const restoreState = await stateAfterWonDispute(payment);
 
     let restored = true;
     try {
@@ -1573,12 +1611,15 @@ async function handleDisputeClosed(dispute) {
         .eq('payment_id', payment.id);
       if (gigError) throw new Error('Won dispute gig update failed');
     }
+    // A refund recorded while the payment was frozen is settled on its invoice now (nothing changes when it already was).
+    if (restored && payment.refunded_amount > 0) {
+      await require('../services/paymentRefundService').settleInvoiceAfterRefund({ ...payment, dispute_status: 'won', payment_status: restoreState });
+    }
 
     // Notify both parties — dispute won
-    const wonInvoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: false, invoiceId: wonInvoiceId, bookingId: bookingIdOf(payment) });
+    notifyDisputeResolved({ userId: payment.payer_id, about, won: false });
     const wonPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: wonPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: true, invoiceId: wonInvoiceId, bookingId: bookingIdOf(payment), isProvider: true, walletLink: wonPayeeTarget.walletLink });
+    notifyDisputeResolved({ userId: wonPayeeTarget.userId, about, won: true, isProvider: true, walletLink: wonPayeeTarget.walletLink });
 
   } else if (status === 'lost') {
     logger.error('Dispute LOST — funds are gone', {
@@ -1587,22 +1628,23 @@ async function handleDisputeClosed(dispute) {
       amount: dispute.amount,
     });
 
-    // Transition to refunded_full (money was taken by the bank)
+    // The bank took the money: refunded in full, or in part when the dispute was over less than was left.
+    const { refundedAmount, status: refundedStatus } = await refundedAfterLostDispute(payment, dispute);
     try {
-      // disputed → refund_pending → refunded_full
+      // disputed → refund_pending → refunded_full or refunded_partial
       await transitionPaymentStatus(payment.id, PAYMENT_STATES.REFUND_PENDING, {
         dispute_status: 'lost',
       });
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.REFUNDED_FULL, {
-        refunded_amount: dispute.amount,
+      await transitionPaymentStatus(payment.id, refundedStatus, {
+        refunded_amount: refundedAmount,
       });
     } catch (transErr) {
       const { error: updateError } = await supabaseAdmin
         .from('Payment')
         .update({
-          payment_status: PAYMENT_STATES.REFUNDED_FULL,
+          payment_status: refundedStatus,
           dispute_status: 'lost',
-          refunded_amount: dispute.amount,
+          refunded_amount: refundedAmount,
           updated_at: nowIso,
         })
         .eq('id', payment.id)
@@ -1635,9 +1677,16 @@ async function handleDisputeClosed(dispute) {
       }
     }
 
-    // The bank took the money back, so an invoice that was paid is not.
+    // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
     await require('../services/paymentRefundService')
-      .settleInvoiceAfterRefund({ ...payment, payment_status: PAYMENT_STATES.REFUNDED_FULL });
+      .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    // What is left of a business payment not paid out yet is re-priced now, so its page and the statement show the share
+    // that will be paid. A share already paid out never changes. If this can't be done yet, the payout does it first.
+    if (refundedStatus === PAYMENT_STATES.REFUNDED_PARTIAL && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
+      await require('../services/businessMoney/refunds').repriceAfterPartialRefund(payment.id).catch((err) => {
+        logger.warn('Lost dispute: what is left is re-priced at the payout', { paymentId: payment.id, error: err.message });
+      });
+    }
 
     // If we already paid the provider, they now owe us
     if (payment.stripe_transfer_id) {
@@ -1650,13 +1699,12 @@ async function handleDisputeClosed(dispute) {
     }
 
     // Notify both parties — dispute lost
-    const lostInvoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: true, invoiceId: lostInvoiceId, bookingId: bookingIdOf(payment) });
+    notifyDisputeResolved({ userId: payment.payer_id, about, won: true });
     const lostPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: lostPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: false, invoiceId: lostInvoiceId, bookingId: bookingIdOf(payment), isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
+    notifyDisputeResolved({ userId: lostPayeeTarget.userId, about, won: false, isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
 
   } else {
-    // warning_closed or other status
+    // any other status
     assertSupabaseOk(await supabaseAdmin
       .from('Payment')
       .update({

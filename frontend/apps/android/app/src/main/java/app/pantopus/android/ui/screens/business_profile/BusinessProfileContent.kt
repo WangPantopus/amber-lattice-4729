@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.business_profile
 
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessBookingPageDto
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.businesses.BusinessTrustLineDto
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -80,13 +82,13 @@ data class BusinessServiceArea(
     val serviceArea: String?,
     val latitude: Double?,
     val longitude: Double?,
-    /** The point is a home-based business's approximate one. */
+    /** The point is only near the place: a home-based business's, or one nobody comes to, whose street isn't told. */
     val isApproximate: Boolean = false,
 ) {
     val hasCoordinates: Boolean
         get() = latitude != null && longitude != null
 
-    /** Directions go to an exact point only, never to the area around someone's home. */
+    /** Directions go to an exact point only, never to the area around a home or a place nobody comes to. */
     val offersDirections: Boolean
         get() = hasCoordinates && !isApproximate
 }
@@ -180,17 +182,36 @@ data class BusinessActionDock(
     enum class Secondary { Book, Call }
 }
 
+/** One of a business's places besides its main one. */
+data class BusinessOtherLocation(
+    val id: String,
+    /** "Eastside shop". */
+    val name: String,
+    val place: BusinessServiceArea,
+    /** Its own number; the main place's is on the dock's Call. */
+    val phoneNumber: String?,
+    val status: BusinessOpenState?,
+    val hours: List<BusinessHoursRow>,
+    val holidayHours: List<BusinessHolidayRow>,
+)
+
 /** Render-ready payload emitted by [BusinessProfileViewModel]. */
 data class BusinessProfileContent(
     val businessId: String,
     val header: BusinessProfileHeader,
     val stats: List<BusinessStatCell>,
     val categories: List<BusinessCategoryChip>,
+    /** Every category it named, as saved: what it can be endorsed for. */
+    val allCategories: List<String> = emptyList(),
     val about: String?,
     val aboutChips: List<BusinessAboutChip>,
     val status: BusinessOpenState?,
     val hours: List<BusinessHoursRow>,
+    /** The coming days whose hours aren't the week's (30 days ahead), soonest first. */
+    val holidayHours: List<BusinessHolidayRow> = emptyList(),
     val serviceArea: BusinessServiceArea?,
+    /** Where else it is, under its main place; empty with one location. */
+    val otherLocations: List<BusinessOtherLocation> = emptyList(),
     val services: List<BusinessServiceRow>,
     val gallery: List<BusinessGalleryItem>,
     val reviewSummary: BusinessReviewSummary?,
@@ -210,6 +231,12 @@ data class BusinessProfileContent(
     val hasPublicPage: Boolean = false,
     /** P1: licence, bond and insurance from the linked official record; null draws nothing. */
     val trust: BusinessTrustCard? = null,
+    /** On the business's team (the owner included): no customer's buttons (Book, Ask for a quote, Message, Follow). */
+    val viewerOnTeam: Boolean = false,
+    /** Its newest live Business Moments this person may see (the business map's card, CONTRACT 11). */
+    val liveMoments: List<BusinessLiveMomentDto> = emptyList(),
+    /** Its booking page while customers can book it (CONTRACT 11); null for its own team. */
+    val bookingPage: BusinessBookingPageDto? = null,
 )
 
 /** P1's card: each official line with its state, and the record's source and date. */
@@ -230,13 +257,10 @@ sealed interface BusinessProfileUiState {
     data class Error(val message: String) : BusinessProfileUiState
 }
 
-/** Save action state. */
-sealed interface BusinessProfileSaveState {
-    data object Idle : BusinessProfileSaveState
-
-    data object InFlight : BusinessProfileSaveState
-
-    data object Saved : BusinessProfileSaveState
-
-    data class Failed(val message: String) : BusinessProfileSaveState
-}
+/** The customer's pills under the stats: what each needs to show, and nothing for the business's own team. */
+data class BusinessProfileActions(
+    /** Whether the viewer follows it; null until it's known, and for its team, which draws no button. */
+    val following: Boolean? = null,
+    /** Its counter takes payments now, and from this viewer. */
+    val canPay: Boolean = false,
+)

@@ -12,7 +12,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { businessCardFee } = require('../businessStatement');
+const { businessCardFee, disputeHolds } = require('../businessStatement');
 const shared = require('./shared');
 const refunds = require('./refunds');
 
@@ -29,7 +29,7 @@ function kindOf(payment) {
 /** paid_out | on_its_way | disputed | refunded */
 function payoutState(p) {
   if (p.payment_status === 'refunded_full') return 'refunded';
-  if (p.dispute_id && p.dispute_status !== 'won') return 'disputed';
+  if (disputeHolds(p)) return 'disputed';
   if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
   return 'on_its_way';
 }
@@ -42,6 +42,8 @@ function payoutText(p, timeZone = 'UTC') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
   }
+  // Held for a job whose visit was unscheduled (quotes.holdPayouts): until a new one is booked.
+  if (String(p.payout_after) === 'infinity') return 'Held until a new visit is booked.';
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
   return when ? `On its way: paid out after ${when}.` : 'On its way.';
@@ -89,7 +91,7 @@ function summary(p, names) {
     id: p.id,
     kind,
     kind_text: KIND_LABEL[kind] || 'Sale',
-    customer: { user_id: p.payer_id, name: names.get(p.payer_id) || 'A customer' },
+    customer: { user_id: p.payer_id, name: p.payer_id ? names.get(p.payer_id) || 'A customer' : require('../guestCheckout').guestShortName(p.metadata?.guest_name) },
     brought_by: p.fee_basis === 'pantopus' ? 'pantopus' : 'own',
     paid_cents: f.paid, paid_text: shared.money(f.paid),
     tip_cents: f.tip, refunded_cents: f.refunded, yours_cents: f.share, yours_text: shared.money(f.share),

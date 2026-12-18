@@ -476,8 +476,8 @@ class WalletService {
   }
 
   /**
-   * The payments this user is owed that are under an open dispute, and (per payment id) what was already credited to
-   * their wallet for each.
+   * The payments this user is owed that are under an open dispute, and (per payment id) what is in their wallet for
+   * each: what was credited, less what an earlier refund already took back.
    * @returns {Promise<{disputed: Array<{id: string, amount_to_payee: number}>, held: Map<string, number>}>}
    */
   async getDisputedPayments(userId) {
@@ -507,6 +507,20 @@ class WalletService {
     }
     for (const credit of credits || []) {
       held.set(credit.payment_id, (held.get(credit.payment_id) || 0) + Number(credit.amount || 0));
+    }
+    if (held.size === 0) return { disputed, held };
+
+    const { data: recoveries, error: recoveryError } = await supabaseAdmin
+      .from('PaymentRefundRecovery')
+      .select('payment_id, recovered_amount')
+      .eq('kind', 'wallet')
+      .in('payment_id', [...held.keys()]);
+    if (recoveryError) {
+      logger.error('Failed to read what refunds took back', { userId, error: recoveryError.message });
+      throw new Error('Failed to check funds on hold');
+    }
+    for (const recovery of recoveries || []) {
+      held.set(recovery.payment_id, Math.max(0, (held.get(recovery.payment_id) || 0) - Number(recovery.recovered_amount || 0)));
     }
     return { disputed, held };
   }
@@ -618,12 +632,17 @@ class WalletService {
       });
     }
 
-    // Money the payer's bank is disputing stays in the wallet until the dispute is settled.
+    // Money the payer's bank is disputing stays in the wallet until the dispute is settled. The debit below checks it
+    // again under the wallet's lock, so withdrawals made at once can't each take it.
     const hold = await this.getDisputeHold(userId);
     if (hold.cents > 0) {
       const wallet = await this.getWallet(userId);
       const availableCents = Math.max(0, Number(wallet?.balance || 0) - hold.cents);
       if (amount > availableCents) {
+        // The same key sent again while its first request was debiting: that debit is why less is free now. Its
+        // answer is that first withdrawal (the lookup above ran before the row was there).
+        const raced = await findWithdrawalByKey(idempotencyKey);
+        if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
         throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
           code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents,
         });
@@ -639,6 +658,10 @@ class WalletService {
       p_stripe_transfer: null,
       p_idempotency_key: idempotencyKey,
       p_metadata: { stripe_account_id: stripeAccount.stripe_account_id, request_nonce: requestNonce },
+      // With a hold, the wallet_debit that keeps it in the wallet (20261210040000); it takes every parameter.
+      ...(hold.cents > 0 ? {
+        p_payment_id: null, p_gig_id: null, p_counterparty_id: null, p_min_remaining_balance: hold.cents,
+      } : {}),
     });
 
     if (error) {
@@ -646,6 +669,17 @@ class WalletService {
       if (error.code === '23505' || /WalletTransaction_idempotency_key/.test(error.message || '')) {
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
+      }
+      // Another withdrawal took the balance first and the rest is held: 'Funds on hold. Available: <cents>, ...'.
+      if (/funds on hold/i.test(error.message || '')) {
+        // The same key sent twice at once: the first took the balance, so the second meets the hold before the
+        // unique key. Its answer is that first withdrawal.
+        const raced = await findWithdrawalByKey(idempotencyKey);
+        if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
+        const available = Number((error.message.match(/Available:\s*(-?\d+)/) || [])[1]);
+        throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
+          code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents: Number.isFinite(available) ? Math.max(available, 0) : 0,
+        });
       }
       logger.error('Failed to debit wallet for withdrawal', { userId, amount, error: error.message });
       throw new Error(error.message || 'Insufficient balance');

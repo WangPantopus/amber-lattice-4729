@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,13 +40,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +63,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.firstTapClosesKeyboard
+import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
+import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -88,7 +99,9 @@ fun MyBookingsScreen(
     onNavigate: (String) -> Unit = {},
     onMessage: (BookedBusiness) -> Unit = {},
     viewModel: MyBookingsViewModel = hiltViewModel(),
+    review: BusinessReviewViewModel = hiltViewModel(),
 ) {
+    val query by viewModel.query.collectAsStateWithLifecycle()
     val tab by viewModel.tab.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val openManage by viewModel.openManage.collectAsStateWithLifecycle()
@@ -117,6 +130,8 @@ fun MyBookingsScreen(
             viewModel.toastConsumed()
         }
     }
+    LaunchedEffect(Unit) { review.notices.collect { toastText = it } }
+    LaunchedEffect(Unit) { review.posted.collect { viewModel.readReviewable() } }
     LaunchedEffect(toastText) {
         if (toastText != null) {
             delay(TOAST_MS)
@@ -156,9 +171,13 @@ fun MyBookingsScreen(
                 onNavigate(SchedulingRoutes.publicBooking(slug))
             },
             onPay = rememberOpenBill(onNavigate),
+            query = query,
+            onSearch = viewModel::search,
+            onReview = { review.open(it.businessId, it.about) },
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
+    BusinessReviewSheetHost(review)
 }
 
 @Composable
@@ -174,9 +193,12 @@ fun MyBookingsContent(
     onPay: (bill: String) -> Unit = {},
     /** Pays for a booking left unpaid. */
     onPayNow: (bookingId: String) -> Unit = {},
+    query: String = "",
+    onSearch: (String) -> Unit = {},
+    onReview: (BookingReview) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
-        TopBar(onBack = onBack)
+        TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded })
         if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab)
         when (state) {
             is MyBookingsUiState.Loading -> LoadingSkeleton()
@@ -189,13 +211,31 @@ fun MyBookingsContent(
                     onRow = onRow,
                     onBookAgain = onBookAgain,
                     onPay = { row, bill -> if (bill == null) onPayNow(row.id) else onPay(bill) },
+                    onReview = onReview,
                 )
         }
     }
 }
 
 @Composable
-private fun TopBar(onBack: () -> Unit) {
+private fun TopBar(
+    onBack: () -> Unit,
+    query: String,
+    /** Null while there is no list to search. */
+    onSearch: ((String) -> Unit)?,
+) {
+    var searching by rememberSaveable { mutableStateOf(false) }
+    if (searching && onSearch != null) {
+        SearchBar(
+            query = query,
+            onSearch = onSearch,
+            onClose = {
+                onSearch("")
+                searching = false
+            },
+        )
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = Spacing.s2, vertical = Spacing.s3),
         verticalAlignment = Alignment.CenterVertically,
@@ -215,9 +255,70 @@ private fun TopBar(onBack: () -> Unit) {
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Center,
         )
-        Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-            PantopusIconImage(icon = PantopusIcon.Search, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
+        if (onSearch == null) {
+            Spacer(modifier = Modifier.size(34.dp))
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .clickable(role = Role.Button, onClickLabel = "Search", onClick = { searching = true })
+                        .testTag("myBookings.search"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(icon = PantopusIcon.Search, contentDescription = "Search", size = 18.dp, tint = PantopusColors.appText)
+            }
         }
+    }
+}
+
+/** The top bar while searching: the field in the title's place, and a way back to the list. */
+@Composable
+private fun SearchBar(
+    query: String,
+    onSearch: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BackHandler(onBack = onClose)
+    Row(
+        modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = onSearch,
+            singleLine = true,
+            textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
+            cursorBrush = SolidColor(PantopusColors.primary600),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
+            modifier = Modifier.weight(1f).focusRequester(focus).testTag("myBookings.searchField"),
+            decorationBox = { field ->
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(SEGMENT_CONTAINER_RADIUS))
+                            .background(PantopusColors.appSurfaceSunken)
+                            .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+                ) {
+                    if (query.isEmpty()) {
+                        Text("Service, business or day", style = PantopusTextStyle.body, color = PantopusColors.appTextMuted)
+                    }
+                    field()
+                }
+            },
+        )
+        Text(
+            text = "Cancel",
+            style = PantopusTextStyle.small,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.primary600,
+            modifier = Modifier.clickable(role = Role.Button, onClick = onClose).padding(Spacing.s2),
+        )
     }
 }
 
@@ -272,6 +373,7 @@ private fun Groups(
     onRow: (String) -> Unit,
     onBookAgain: (String) -> Unit,
     onPay: (row: MyBookingRow, bill: String?) -> Unit,
+    onReview: (BookingReview) -> Unit,
 ) {
     val inList = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
 
@@ -284,15 +386,25 @@ private fun Groups(
                 modifier = inList,
                 onBookAgain = onBookAgain,
                 onPay = { bill -> onPay(row, bill) },
+                onReview = onReview,
             )
         }
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.s8)) {
+    val page = Modifier.fillMaxSize()
+    LazyColumn(
+        modifier = if (state.searching) page.firstTapClosesKeyboard() else page,
+        contentPadding = PaddingValues(bottom = Spacing.s8),
+    ) {
         if (state.toPay.isNotEmpty()) group(MyBookingGroup("To pay", state.toPay, attention = true))
-        stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab) }
-        if (state.groups.isEmpty()) {
-            item { NothingInTab(state.tab) }
+        // A search looks in both tabs.
+        if (!state.searching) stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab) }
+        if (state.searching && state.groups.isEmpty()) {
+            item { NothingHere("No bookings match") }
+        } else if (state.searching) {
+            Unit
+        } else if (state.groups.isEmpty()) {
+            item { NothingHere(if (state.tab == MyBookingsTab.Upcoming) "No upcoming bookings" else "No past bookings") }
         } else if (state.tab == MyBookingsTab.Upcoming) {
             item {
                 Text(
@@ -308,9 +420,9 @@ private fun Groups(
     }
 }
 
-/** They have bookings, only none on this tab. */
+/** They have bookings, only none on this tab or in this search. */
 @Composable
-private fun NothingInTab(tab: MyBookingsTab) {
+private fun NothingHere(words: String) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s10),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -318,7 +430,7 @@ private fun NothingInTab(tab: MyBookingsTab) {
     ) {
         PantopusIconImage(icon = PantopusIcon.Calendar, contentDescription = null, size = 26.dp, tint = PantopusColors.appTextMuted)
         Text(
-            text = if (tab == MyBookingsTab.Upcoming) "No upcoming bookings" else "No past bookings",
+            text = words,
             style = PantopusTextStyle.small,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.appTextSecondary,
@@ -357,8 +469,9 @@ private fun BookingRow(
     modifier: Modifier = Modifier,
     onBookAgain: (String) -> Unit = {},
     onPay: (bill: String?) -> Unit = {},
+    onReview: (BookingReview) -> Unit = {},
 ) {
-    val hasFooter = row.footer != null
+    val hasFooter = row.footer != null || row.review != null
     Column(
         modifier =
             modifier
@@ -412,9 +525,14 @@ private fun BookingRow(
             }
         }
         when (val footer = row.footer) {
-            is BookingRowFooter.BookAgain -> BookAgainFooter(onClick = { onBookAgain(footer.slug) })
             is BookingRowFooter.Pay -> PayFooter(footer = footer, onPay = { onPay(footer.bill) })
-            null -> Unit
+            is BookingRowFooter.BookAgain, null ->
+                if (hasFooter) {
+                    PastFooter(
+                        onBookAgain = (footer as? BookingRowFooter.BookAgain)?.let { { onBookAgain(it.slug) } },
+                        onReview = row.review?.let { { onReview(it) } },
+                    )
+                }
         }
     }
 }
@@ -430,33 +548,37 @@ private fun Modifier.footerDivider(): Modifier =
         )
     }.padding(top = Spacing.s2)
 
-/** Past-row "Book again" link with a top-border divider (spec FramePast). */
+/** A past row's links under a top-border divider (spec FramePast): "Write a review" while one can be, and "Book again". */
 @Composable
-private fun BookAgainFooter(onClick: () -> Unit) {
+private fun PastFooter(
+    onBookAgain: (() -> Unit)?,
+    onReview: (() -> Unit)?,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().footerDivider(),
-        horizontalArrangement = Arrangement.End,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s4, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.clickable(onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-        ) {
-            // Spec uses rotate-ccw; the icon set ships RefreshCw as the closest "again" glyph.
-            PantopusIconImage(
-                icon = PantopusIcon.RefreshCw,
-                contentDescription = null,
-                size = 12.dp,
-                tint = PantopusColors.primary600,
-            )
-            Text(
-                text = "Book again",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.primary600,
-            )
-        }
+        onReview?.let { FooterLink("Write a review", PantopusIcon.Star, "myBookings.review", it) }
+        // Spec uses rotate-ccw; the icon set ships RefreshCw as the closest "again" glyph.
+        onBookAgain?.let { FooterLink("Book again", PantopusIcon.RefreshCw, "myBookings.bookAgain", it) }
+    }
+}
+
+@Composable
+private fun FooterLink(
+    label: String,
+    icon: PantopusIcon,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+    ) {
+        PantopusIconImage(icon = icon, contentDescription = null, size = 12.dp, tint = PantopusColors.primary600)
+        Text(text = label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PantopusColors.primary600)
     }
 }
 
@@ -557,6 +679,8 @@ private fun StatusPill(kind: BookingPillKind) {
             )
         BookingPillKind.Past -> SchedulingStatusPill(status = SchedulingPillStatus.Past)
         BookingPillKind.Cancelled -> SchedulingStatusPill(status = SchedulingPillStatus.Cancelled)
+        BookingPillKind.Declined -> SchedulingStatusPill(status = SchedulingPillStatus.Declined)
+        BookingPillKind.NoShow -> SchedulingStatusPill(status = SchedulingPillStatus.NoShow)
         // "Balance due" / "Approve pending" are my-bookings-specific labels not in the
         // shared enum's grammar, so they use a local pill that mirrors the shared pill's
         // geometry (10sp/700, 8×3 padding, tinted fill + hairline border, capsule).

@@ -321,10 +321,18 @@ extension PlanScreenViewModel {
             } catch {
                 payHoldExpires = nil
                 await load()
-                return .problem(PlanErrors.sentence(for: error))
+                return .problem(Self.notInWords(for: error))
             }
         }
         return .problem("This payment hasn't gone through yet.")
+    }
+
+    /// Not in after paying: the server's whole sentence, which says whether the card was charged ("That plan just
+    /// filled up." is for someone who hasn't paid).
+    private static func notInWords(for error: any Error) -> String {
+        if case let APIError.clientError(_, body) = error, PlanErrors.code(in: body) == "full",
+           let words = (error as? APIError)?.errorDescription { return words }
+        return PlanErrors.sentence(for: error)
     }
 }
 

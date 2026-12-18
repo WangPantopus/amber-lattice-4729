@@ -65,10 +65,10 @@ function bookingWayIn(booking) {
 
 /**
  * Create a manual-capture PaymentIntent for a priced booking and link it to the Payment row.
- * Requires a signed-in invitee (a Stripe customer cannot be created for an anonymous email).
+ * Paid by its signed-in invitee, or for a business's service by a guest without an account (`guest`, guestCheckout).
  * @returns {Promise<{ success, clientSecret?, paymentId?, error? }>}
  */
-async function createPaymentForBooking({ booking, eventType }) {
+async function createPaymentForBooking({ booking, eventType, coupon = null, guest = null }) {
   if (!isPriced(eventType)) return { success: true, clientSecret: null, paymentId: null };
   // Wallets, payouts and refunds are in US dollars: a booking priced in another currency is never charged.
   if (String(eventType.currency || 'USD').toUpperCase() !== 'USD') {
@@ -77,7 +77,7 @@ async function createPaymentForBooking({ booking, eventType }) {
 
   const payerId = booking.invitee_user_id;
   const payeeId = resolvePayeeId(booking);
-  if (!payerId) {
+  if (!payerId && !(guest && booking.owner_type === 'business')) {
     return { success: false, error: 'PAYMENT_REQUIRES_SIGNIN', message: 'Paid bookings require a signed-in guest.' };
   }
   if (!payeeId) {
@@ -101,8 +101,18 @@ async function createPaymentForBooking({ booking, eventType }) {
     sale = { ...sale, basis, payoutAfter: payoutAfter(booking) };
   }
 
+  const guestCheckout = require('../guestCheckout');
+  if (!payerId) {
+    try {
+      await guestCheckout.checkLimits({ email: guest.email, businessId });
+    } catch (err) {
+      return { success: false, status: err.statusCode, error: err.code, message: err.message };
+    }
+  }
+
   const res = await stripeService.createPaymentIntentForGig({
     payerId,
+    guest: payerId ? null : guestCheckout.paymentGuest({ guest }),
     payeeId,
     gigId: null,
     amount: chargeNowCents(eventType),
@@ -110,7 +120,9 @@ async function createPaymentForBooking({ booking, eventType }) {
     homeId: null,
     feeRateSubjectId: businessId || payeeId,
     metadata: { kind: 'booking', booking_id: booking.id, event_type_id: booking.event_type_id,
-      ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}) },
+      ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}),
+      // Booked with a mail coupon (Wave E): `eventType` already carries the price less the coupon.
+      ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}) },
     description: `Pantopus booking${chargeNowCents(eventType) < eventType.price_cents ? ' deposit' : ''} — ${eventType.name || 'Appointment'}`,
     sale,
     paymentType: 'booking_payment',
@@ -143,12 +155,85 @@ async function createPaymentForBooking({ booking, eventType }) {
     }
   }
 
+  // The coupon is held for this checkout for as long as the booking waits to be paid. Another checkout has it: this
+  // payment is let go and the booking isn't made.
+  if (coupon) {
+    const kept = await coupons().reserve({
+      redemptionId: coupon.redemption.id, paymentIntentId: res.paymentIntentId, attach: { booking_id: booking.id }, holdMinutes: COUPON_HOLD_MINUTES,
+    });
+    if (!kept.ok) {
+      await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
+        logger.error('[schedulingPaymentsService] payment without its coupon not let go', { paymentId: res.paymentId, error: err.message });
+      });
+      if (kept.error === 'redeemed') return { success: false, status: 409, error: 'ALREADY_REDEEMED', message: 'This coupon has already been used.' };
+      if (kept.error === 'unavailable') return { success: false, status: 503, error: 'COUPON_UNAVAILABLE', message: "We couldn't check your coupon. Please try again." };
+      return { success: false, status: 409, error: 'COUPON_IN_USE', message: 'This coupon is being used in another checkout right now.' };
+    }
+  }
+
   return { success: true, clientSecret: res.clientSecret, paymentId: res.paymentId };
+}
+
+const coupons = () => require('../coupons/offerRedemptions');
+// A booking waits half an hour to be paid for (bookingMoney.CHECKOUT_HOLD_MS): its coupon is held as long.
+const COUPON_HOLD_MINUTES = 30;
+
+/** The mail coupon a booking's payment was made with: { redemptionId, discountCents, paymentIntentId, payerId } or null. */
+async function couponOfPayment(paymentId) {
+  const { data, error } = await supabaseAdmin.from('Payment')
+    .select('id, payer_id, amount_total, stripe_payment_intent_id, metadata').eq('id', paymentId).maybeSingle();
+  if (error) throw error;
+  const redemptionId = data?.metadata?.offer_redemption_id;
+  if (!redemptionId) return null;
+  return { redemptionId, discountCents: Number(data.metadata.coupon_discount_cents) || 0, paymentIntentId: data.stripe_payment_intent_id,
+    payerId: data.payer_id, paymentId: data.id };
+}
+
+/**
+ * Before a booking paid with a coupon is charged: the coupon must still be this checkout's (its hold is taken again).
+ * Used elsewhere meanwhile: the charge is refused (`captureRefused`, code COUPON_NO_LONGER_AVAILABLE), so the card is
+ * never charged a discounted price for a coupon spent on another sale. A booking without a coupon passes untouched.
+ */
+async function checkCouponCapture(booking) {
+  if (!booking.policy_snapshot?.coupon) return;
+  const used = await couponOfPayment(booking.payment_id);
+  if (!used) return;
+  const kept = await coupons().reserve({ redemptionId: used.redemptionId, paymentIntentId: used.paymentIntentId, holdMinutes: COUPON_HOLD_MINUTES });
+  if (kept.ok) return;
+  if (kept.error === 'unavailable') throw new Error('Coupon check unavailable');
+  throw Object.assign(new Error('The coupon was used on another purchase.'), { captureRefused: true, code: 'COUPON_NO_LONGER_AVAILABLE' });
+}
+
+/**
+ * A booking's payment was captured: its coupon is used up (once; a repeat finds it done). False when it should be
+ * tried again, so the booking isn't confirmed with its coupon still usable.
+ */
+async function burnCouponOfBooking(booking) {
+  if (!booking.policy_snapshot?.coupon) return true;
+  const used = await couponOfPayment(booking.payment_id);
+  if (!used) return true;
+  const outcome = await coupons().burnCaptured({
+    redemptionId: used.redemptionId, paymentId: used.paymentId, payerId: used.payerId,
+    // The sale is the whole service at its price less the coupon, whether or not a deposit was all that was taken now.
+    orderTotalCents: booking.policy_snapshot.total_cents ?? booking.policy_snapshot.price_cents ?? null, discountCents: used.discountCents,
+  });
+  return outcome !== 'retry';
+}
+
+/** A booking that won't be paid for no longer holds its coupon (a used one stays used). Never throws. */
+async function releaseCouponOfBooking(booking) {
+  try {
+    if (!booking?.policy_snapshot?.coupon || !booking.payment_id) return;
+    const used = await couponOfPayment(booking.payment_id);
+    if (used) await coupons().release({ redemptionId: used.redemptionId, paymentIntentId: used.paymentIntentId });
+  } catch (err) {
+    logger.warn('[schedulingPaymentsService] coupon not released', { bookingId: booking?.id, error: err.message });
+  }
 }
 
 /**
  * A business's booking moved: its payout (for a quote's visit, the deposit's) waits for the new time, and so does that of
- * a bill paid before the visit. Only a
+ * a bill paid before the visit (the booking's, or the quote's final bill). Only a
  * payment that already waits for its visit (a person's doesn't) and hasn't been paid out. Never fails the move.
  */
 async function movePayout(booking) {
@@ -157,7 +242,9 @@ async function movePayout(booking) {
     ? await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('id', booking.balance_invoice_id).maybeSingle() : {};
   if (bill.error) unmoved(bill.error);
   const quoteId = booking.policy_snapshot?.quote_id;
-  const paymentIds = [booking.payment_id || (quoteId ? await require('../quotes/quotes').depositPaymentOf(quoteId) : null), bill.data?.payment_id].filter(Boolean);
+  const quotes = quoteId ? require('../quotes/quotes') : null;
+  const [deposit, quoteBill] = quotes ? await Promise.all([quotes.depositPaymentOf(quoteId), quotes.billPaymentOf(quoteId)]) : [null, null];
+  const paymentIds = [booking.payment_id || deposit, bill.data?.payment_id, quoteBill].filter(Boolean);
   if (!paymentIds.length) return;
   const { error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
     .in('id', paymentIds).not('payout_after', 'is', null).is('transfer_completed_at', null);
@@ -264,6 +351,15 @@ function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
     default:
       return amountTotal;
   }
+}
+
+/**
+ * Until when cancelling gives back all that was paid: when free cancellation ends, or the start where the policy gives
+ * all of it back after that too. The date beside what refundText says before they pay.
+ */
+function fullRefundUntilMs(policy, startAtMs, amountTotal) {
+  const always = amountTotal > 0 && computeRefundCents({ policy, amountTotal, startAtMs, nowMs: startAtMs }) >= amountTotal;
+  return always ? startAtMs : freeCancelUntilMs(policy, startAtMs);
 }
 
 /**
@@ -387,8 +483,14 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
   return data;
 }
 
-const CARD_NOT_CHARGED = "Your booking is cancelled. Your card wasn't charged.";
-const REFUND_SENT = 'Your booking is cancelled. We sent your refund. Your bank can take a few days to show it.';
+const CARD_NOT_CHARGED = "Your card wasn't charged.";
+const REFUND_SENT = 'We sent your refund. Your bank can take a few days to show it.';
+
+// Why a request turned down is refunded (refundForBooking): kept on its refund request, which says whose it is.
+const DECLINED = 'booking_declined';
+// What was taken for a declined booking and can still be given back here: a card held, or money not paid out yet (and
+// never disputed, which only support refunds).
+const CAN_GIVE_BACK = new Set(['authorize_pending', 'authorized', 'captured_hold']);
 
 /**
  * What a cancelled or declined booking gives back, as its customer reads it: "$60.00 comes back to your card." Null when
@@ -420,10 +522,12 @@ function backTextForBusiness(booking, refund) {
     case 'succeeded':
       return release ? starts(`${whose} card wasn't charged.`) : starts(`${whose} ${sum}refund was sent. Their bank can take a few days to show it.`);
     case 'pending':
-      return `${release ? `The hold on ${whose} card hasn't come off yet.` : starts(`${whose} ${sum}refund hasn't gone through yet.`)} We'll keep trying, and you can try again here.`;
+      return `${release ? `The hold on ${whose} card hasn't come off yet.` : starts(`${whose} ${sum}refund hasn't gone through yet.`)} We'll keep trying${
+        refund.can_retry ? ', and you can try again here' : ''}.`;
     case 'not_required':
       return "There's nothing to refund for this booking.";
     case 'needs_review':
+      if (refund.can_retry) return `${release ? `The hold on ${whose} card didn't come off.` : starts(`${whose} ${sum}refund didn't go through.`)} Try again here.`;
       return "There's a problem with this booking's payment. Contact Pantopus support.";
     case 'unavailable':
       return "We can't check this booking's payment right now. Look again in a moment.";
@@ -432,14 +536,32 @@ function backTextForBusiness(booking, refund) {
   }
 }
 
-/** Read-only public projection; a manage-page GET must never contact Stripe. */
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@pantopus.com';
+
+/**
+ * What "Contact Pantopus support" opens, for a sentence that says it: an email to support, its subject naming what it is
+ * about ("Refund for booking 1a2b3c4d"). Null when none of `texts` says it.
+ * @param {'booking'|'quote'} what
+ */
+function supportUrl(what, id, ...texts) {
+  if (!texts.some((text) => /Pantopus support/.test(String(text || '')))) return null;
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Refund for ${what} ${String(id || '').slice(0, 8)}`)}`;
+}
+
+/**
+ * Read-only public projection; a manage-page GET must never contact Stripe. A cancelled booking's refund is the one its
+ * cancel reserved with it; a declined one's is the one its decline asked for (DECLINED), never another refund of the same
+ * payment. A decline whose refund couldn't even be asked for is asked again by `retry`: it gives back all that was taken.
+ */
 async function cancellationPayment(booking, retry = false) {
   if (!booking.payment_id || !['cancelled', 'declined'].includes(booking.status)) return null;
+  const declined = booking.status === 'declined';
+  const ended = declined ? 'Your booking was declined' : 'Your booking is cancelled';
   const contact = `Contact ${booking.owner_type === 'business' ? 'the business' : 'the host'} or Pantopus support`;
   const unavailable = { status: 'unavailable', can_retry: false,
-    message: "Your booking is cancelled. We can't check its payment right now. Look again before you book another time." };
+    message: `${ended}. We can't check its payment right now. Look again before you book another time.` };
   try {
-    const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, metadata')
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, dispute_id, metadata')
       .eq('id', booking.payment_id).maybeSingle();
     if (error || !payment) return unavailable;
     const decision = payment.metadata?.booking_cancellation;
@@ -454,7 +576,8 @@ async function cancellationPayment(booking, retry = false) {
     const { data: requests, error: readError } = await supabaseAdmin.from('PaymentRefundRequest').select('*')
       .eq('payment_id', payment.id).eq('actor_mode', 'policy').order('created_at', { ascending: false });
     if (readError) return unavailable;
-    let request = (requests || []).find(r => r.id === decision?.request_id && decision?.booking_id === booking.id);
+    const request = (requests || []).find(r => (declined ? r.description === DECLINED
+      : r.id === decision?.request_id && decision?.booking_id === booking.id));
     if (retry && request && ['pending', 'requires_action'].includes(request.status)) {
       try { await refunds.recoverRequest(request); }
       catch (err) { logger.warn('[schedulingPaymentsService] cancellation payment remains pending', { bookingId: booking.id, errorCode: err.code }); }
@@ -463,19 +586,30 @@ async function cancellationPayment(booking, retry = false) {
     // Preserve verified legacy successes, but do not invent a missing historic
     // cancellation time/amount or create another operation from today's policy.
     if (!request && payment.payment_status === 'canceled') {
-      return { status: 'succeeded', operation: 'release', can_retry: false, message: CARD_NOT_CHARGED };
+      return { status: 'succeeded', operation: 'release', can_retry: false, message: `${ended}. ${CARD_NOT_CHARGED}` };
     }
-    if (!request && ['refunded', 'refunded_full'].includes(payment.payment_status)) {
-      return { status: 'succeeded', operation: 'refund', can_retry: false, message: REFUND_SENT };
+    // Given back another way since (the business's own refund), where Stripe refused this one.
+    const refused = request && ['failed', 'canceled'].includes(request.status);
+    if ((!request || refused) && ['refunded', 'refunded_full'].includes(payment.payment_status)) {
+      return { status: 'succeeded', operation: 'refund', can_retry: false, message: `${ended}. ${REFUND_SENT}` };
+    }
+    if (!request && declined && CAN_GIVE_BACK.has(payment.payment_status) && !payment.refunded_amount && !payment.dispute_id) {
+      if (retry) {
+        await refundForBooking({ booking, initiatedBy: booking.cancelled_by, reason: DECLINED, inFull: true });
+        return cancellationPayment(booking);
+      }
+      const held = payment.payment_status !== 'captured_hold';
+      return { status: 'needs_review', operation: held ? 'release' : 'refund', amount_cents: payment.amount_total, can_retry: true,
+        message: `${ended}. ${held ? "The hold on your card didn't come off" : "Your refund didn't go through"}. Try again here, or ${contact[0].toLowerCase()}${contact.slice(1)}.` };
     }
     if (!request) return { status: 'needs_review', can_retry: false,
-      message: `Your booking is cancelled, but there's a problem with its payment. ${contact} before you book another time.` };
+      message: `${ended}, but there's a problem with its payment. ${contact} before you book another time.` };
     const release = request.operation === 'release';
     const pending = ['pending', 'requires_action'].includes(request.status);
     const message = request.status === 'succeeded'
-      ? (release ? CARD_NOT_CHARGED : REFUND_SENT)
-      : pending ? `Your booking is cancelled. ${release ? "We're still taking the hold off your card." : "We're still sending your refund."} We'll keep trying, and you can try again here.`
-        : `Your booking is cancelled, but there's a problem with its payment. ${contact}.`;
+      ? `${ended}. ${release ? CARD_NOT_CHARGED : REFUND_SENT}`
+      : pending ? `${ended}. ${release ? "We're still taking the hold off your card." : "We're still sending your refund."} We'll keep trying, and you can try again here.`
+        : `${ended}, but there's a problem with its payment. ${contact}.`;
     return { status: request.status === 'succeeded' ? 'succeeded' : pending ? 'pending' : 'needs_review',
       operation: request.operation, amount_cents: request.amount_cents, can_retry: pending, message };
   } catch (err) {
@@ -485,6 +619,7 @@ async function cancellationPayment(booking, retry = false) {
 }
 
 module.exports = {
+  checkCouponCapture, burnCouponOfBooking, releaseCouponOfBooking,
   MIN_CARD_CENTS,
   isPriced,
   chargeNowCents,
@@ -496,15 +631,19 @@ module.exports = {
   isHeldOrPaid,
   payoutAfter,
   movePayout,
+  DECLINED,
   refundForBooking,
+  missedRefundCents,
   computeRefundCents,
   cancelRefundCents,
   freeCancelUntilMs,
+  fullRefundUntilMs,
   spanText,
   refundText,
   cancelPaidBooking,
   cancellationPayment,
   backText,
   backTextForBusiness,
+  supportUrl,
   wayToPay,
 };

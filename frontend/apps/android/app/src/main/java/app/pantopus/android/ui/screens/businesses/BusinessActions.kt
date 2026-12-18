@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.businesses
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +32,8 @@ data class BusinessActionLink(
     val businessName: String,
     /** The server's web path for it; only a pay link, which has no screen in the app, opens by it. */
     val href: String? = null,
+    /** Wave F: where the chip was tapped (`business_moment`, `pulse_reply`, `business_map`), the chat's way in. */
+    val source: String? = null,
 )
 
 /** Where a business's action chips lead, given by the host's navigation: each opens over the post or the Moment. */
@@ -38,6 +41,8 @@ data class BusinessActionRoutes(
     val openBusiness: (businessId: String) -> Unit = {},
     val openPlan: (planId: String) -> Unit = {},
     val openChat: (BusinessChat) -> Unit = {},
+    /** Opens a payment page's address in the app; false when the host can't, and the browser does. */
+    val openPayment: (url: String) -> Boolean = { false },
 )
 
 /** The chat with a business that its "Message" chip opened. */
@@ -68,7 +73,15 @@ class BusinessActionViewModel
             if (starting) return
             starting = true
             viewModelScope.launch {
-                when (val result = businesses.startInquiry(link.businessId, "Inquiry for ${link.businessName}")) {
+                val result =
+                    businesses.startInquiry(
+                        link.businessId,
+                        "Inquiry for ${link.businessName}",
+                        source = link.source,
+                        // An "Ask for a quote" chip is a quote request in the business's Insights (Wave F).
+                        asksForQuote = link.type == "message_quote",
+                    )
+                when (result) {
                     is NetworkResult.Success -> _chats.emit(BusinessChat(result.data.roomId, link.businessName))
                     is NetworkResult.Failure -> _problems.emit(result.error.displayMessage("Couldn't open the chat. Try again."))
                 }
@@ -96,12 +109,23 @@ fun rememberBusinessActionOpener(
         { link ->
             val planId = link.id?.takeIf { link.type == "plan" && it.isNotBlank() && DeepLinkRouter.plansEnabled() }
             val payPath = link.href?.takeIf { link.type == "pay_link" && it.startsWith("/") }
+            val ownScreen = link.href?.takeIf { link.type in OWN_SCREEN_TYPES && it.startsWith("/") && opensInApp(it) }
             when {
                 link.type == "message" || link.type == "message_quote" -> viewModel.message(link)
                 planId != null -> to.openPlan(planId)
-                payPath != null -> runCatching { web.openUri(InviteLinks.publicPageUrl(payPath)) }
+                payPath != null -> {
+                    val url = InviteLinks.publicPageUrl(payPath)
+                    if (!to.openPayment(url)) runCatching { web.openUri(url) }
+                }
+                ownScreen != null -> DeepLinkRouter.handle(ownScreen)
                 else -> to.openBusiness(link.businessId)
             }
         }
     }
 }
+
+/** Actions whose address is a screen of its own: a service's times, and where a person's coupons are. */
+private val OWN_SCREEN_TYPES = setOf("booking", "coupon")
+
+private fun opensInApp(path: String): Boolean =
+    !DeepLinkRouter.opensOnWeb(DeepLinkRouter.resolve(Uri.parse(InviteLinks.publicPageUrl(path))))

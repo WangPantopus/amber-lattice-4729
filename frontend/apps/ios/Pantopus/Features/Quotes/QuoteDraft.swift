@@ -109,6 +109,13 @@ enum QuoteTime {
         return formatter
     }
 
+    /// The usual lengths a job takes, with this one among them.
+    static func durations(with duration: Int?) -> [Int] {
+        let usual = [30, 60, 90, 120, 180, 240, 360, 480]
+        guard let duration, !usual.contains(duration) else { return usual }
+        return (usual + [duration]).sorted()
+    }
+
     /// "45 min", "1 hr", "2.5 hr".
     static func length(_ minutes: Int) -> String {
         if minutes < 60 { return "\(minutes) min" }

@@ -50,7 +50,9 @@ import {
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
-import { webFeatureFlags } from "@/lib/featureFlags";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
+import CancelJobButton from "@/components/quotes/CancelJobButton";
+import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { confirmedPath } from "./bookingPayment";
 import MessageBusiness from "./MessageBusiness";
@@ -393,13 +395,19 @@ export default function ManageBookingPanel({ token }: { token: string }) {
 
         {view.money && <BookingMoneyLine money={view.money} canPay />}
 
-        {view.money?.pay_now_text && webFeatureFlags.schedulingPaid && (
+        {view.money?.pay_now_text && (
           <Link href={confirmedPath(token)} data-testid="finish-paying" className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
             Pay {view.money.pay_now_text}
           </Link>
         )}
 
         {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
+
+        {/* Only who booked is told of the business here: the receipts and the review are theirs. */}
+        {view.business && (
+          <BookingAfterVisit bookingId={booking.id} businessId={view.business.id} businessName={view.business.name} money={view.money}
+            paidToBook={Boolean(view.payment)} past={isPast && !isCancelled} className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3" />
+        )}
 
         {isCancelled ? (
           <div className="flex items-start gap-2.5 rounded-xl border border-app-error-light bg-app-error-bg px-3.5 py-3">
@@ -412,9 +420,17 @@ export default function ManageBookingPanel({ token }: { token: string }) {
                 {status === "declined" ? "This booking was declined" : "This booking was cancelled"}
               </p>
               <p className="mt-0.5 text-[11px] leading-[15px] text-app-error">
-                {view.cancellation_payment?.message ||
-                  "This time is no longer reserved."}
+                {view.cancellation_payment?.message
+                  ? <SupportLinkedText text={view.cancellation_payment.message} url={view.cancellation_payment.support_url} />
+                  : view.quote_job?.visit_text || "This time is no longer reserved."}
               </p>
+              {/* A quote's visit the business dropped: the job is still on, and its customer can call it off and get the
+                  deposit back at once (the server's words). */}
+              {view.quote_job?.cancel_job && (
+                <CancelJobButton quoteId={view.quote_job.quote_id} label={view.quote_job.cancel_job_text} cancelText={view.quote_job.cancel_text}
+                  otherSide={view.business?.name} onCard={() => setAttempt((n) => n + 1)}
+                  className="mt-2 inline-flex h-9 items-center rounded-lg border border-app-error px-3 text-[12px] font-bold text-app-error hover:bg-app-surface disabled:opacity-60" />
+              )}
               {view.cancellation_payment &&
                 !["succeeded", "not_required"].includes(
                   view.cancellation_payment.status,
@@ -426,7 +442,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
                     Check again
                   </Link>
                 )}
-              {page?.slug && (
+              {page?.slug && !view.quote_job && (
                 <Link
                   href={buildBookingPagePath(page.slug)}
                   className={clsx(

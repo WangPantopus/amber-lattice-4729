@@ -79,6 +79,8 @@ const REQUEST_COLUMNS = [
   'created_at', 'decided_at', 'updated_at',
   // One person pays for the group (the extras, planGroupPay.js): the buyer's spots and link, a claimer's buyer.
   'spots_bought', 'spots_token', 'paid_by_request_id',
+  // Someone who paid for a spot without an account (planGuestSpots.js): no user_id, the name they gave.
+  'guest_name',
 ].join(', ');
 const USER_COLUMNS = 'id, name, first_name, last_name, profile_picture_url, created_at';
 
@@ -409,14 +411,14 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
   if (withPeople) {
     for (const plan of plans) {
       for (const request of ctx.requestsByPlan.get(plan.post_id) || []) {
-        if (request.status === 'accepted') userIds.add(String(request.user_id));
+        if (request.status === 'accepted' && request.user_id) userIds.add(String(request.user_id));
       }
     }
   }
   // The host sees, for each person in, whether they've hosted them before and how many plans they've joined.
   const hostedPlans = withPeople ? plans.filter((plan) => planBusiness.runsPlan(plan, viewer)) : [];
   const hostedPeople = hostedPlans
-    .flatMap((plan) => (ctx.requestsByPlan.get(plan.post_id) || []).filter((r) => r.status === 'accepted').map((r) => String(r.user_id)));
+    .flatMap((plan) => (ctx.requestsByPlan.get(plan.post_id) || []).filter((r) => r.status === 'accepted' && r.user_id).map((r) => String(r.user_id)));
   // "Hosted before" is about the plan's host: the business, for a plan the viewer runs for one.
   const statsHostId = hostedPlans[0] ? String(hostedPlans[0].host_user_id) : viewer.id;
   const [users, names, people, verified, mutual, answerMinutes, peopleStats] = await Promise.all([
@@ -771,6 +773,8 @@ function buildCard(plan, viewer, ctx) {
       cannot_ask_reason: eligibility.cannot_ask_reason,
       auto_rule: autoRule,
       feedback_given: Boolean(myRequest?.feedback),
+      // Their own answer, so what follows it is the same when they come back.
+      ...(myRequest?.feedback ? { feedback: myRequest.feedback } : {}),
     },
     my_request: myRequestView(plan, myRequest, { waitlistPosition, guestOn }),
     // The viewer's invitation (planInvites.js), or null: the app says "Sam invited you" and offers I'm in.
@@ -868,7 +872,7 @@ function buildCard(plan, viewer, ctx) {
 /** The people in, as the extras count them (planExtras.keysIn), from what the card already read. */
 function extrasKeysIn(plan, requests, guestRows) {
   const extras = require('./planExtras');
-  const accounts = requests.filter((r) => r.status === 'accepted' && String(r.user_id) !== String(plan.host_user_id))
+  const accounts = requests.filter((r) => r.status === 'accepted' && r.user_id && String(r.user_id) !== String(plan.host_user_id))
     .map((r) => extras.personKey(r.user_id));
   const rows = (guestRows || []).filter((r) => r.status === 'accepted' && !r.needs_host_ok).map((r) => extras.guestKey(r.id));
   return [...accounts, ...rows];
@@ -1063,11 +1067,15 @@ function buildDetail(plan, viewer, ctx) {
     .filter((r) => r.status === 'accepted')
     .sort((a, b) => new Date(a.decided_at || a.created_at) - new Date(b.decided_at || b.created_at));
   for (const request of accepted) {
-    const userId = String(request.user_id);
-    if (userId !== viewer.id && viewer.blockedUserIds.has(userId)) continue;
-    const person = ctx.users.get(userId);
+    // A guest with no account is listed, as an answer without one is, only for an app that can draw a person with none
+    // (`guests=1`); everyone's counts have them either way.
+    if (!request.user_id && !viewer.guests) continue;
+    const userId = request.user_id ? String(request.user_id) : null;
+    if (userId && userId !== viewer.id && viewer.blockedUserIds.has(userId)) continue;
+    const person = userId ? ctx.users.get(userId) : { name: request.guest_name };
     const entry = {
       user_id: userId,
+      ...(userId ? {} : { guest_id: request.id, guest: true }),
       display_name: displayName(person),
       avatar_url: avatarUrl(person),
       party_size: request.party_size,

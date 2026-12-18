@@ -341,9 +341,11 @@ struct ProfileKnownForLineCard<Actions: View>: View {
     }
 }
 
-/// "Signed · Dan R. · hired Maria · August 2026": the ink's word first, then who as the server names them.
+/// "Signed · Dan R. · hired Maria · August 2026": the ink's word first, then who as the server names them (the web's
+/// WhoRow: the writer's face at 28 pt on All lines, 22 on the first tab).
 struct ProfileKnownForWho: View {
     let line: ProfileKnownForLineDTO
+    var size: CGFloat = 28
 
     var body: some View {
         let ink = ProfileInk(serverValue: line.line.ink)
@@ -355,8 +357,8 @@ struct ProfileKnownForWho: View {
         HStack(spacing: Spacing.s2) {
             if let name = who?.name, !name.isEmpty {
                 ProfileCreditAvatar(name: name, url: who?.portraitURL.flatMap(URL.init(string:)))
-                    .scaleEffect(0.7)
-                    .frame(width: 28, height: 28)
+                    .scaleEffect(size / 40)
+                    .frame(width: size, height: size)
             } else {
                 ProfileInkGlyph(ink: ink)
             }

@@ -241,9 +241,11 @@ public struct BusinessMomentActionChoicesDTO: Decodable, Sendable, Hashable {
     public let plans: [BusinessMomentActionChoiceItemDTO]
     public let payLinks: [BusinessMomentActionChoiceItemDTO]
     public let bookings: [BusinessMomentActionChoiceItemDTO]
+    /// The mail coupons running now that anyone may be shown.
+    public let coupons: [BusinessMomentActionChoiceItemDTO]
 
     private enum CodingKeys: String, CodingKey {
-        case plans, bookings
+        case plans, bookings, coupons
         case catalogItems = "catalog_items"
         case payLinks = "pay_links"
     }
@@ -254,18 +256,21 @@ public struct BusinessMomentActionChoicesDTO: Decodable, Sendable, Hashable {
         plans = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .plans)) ?? []
         payLinks = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .payLinks)) ?? []
         bookings = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .bookings)) ?? []
+        coupons = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .coupons)) ?? []
     }
 
     public init(
         catalogItems: [BusinessMomentActionChoiceItemDTO] = [],
         plans: [BusinessMomentActionChoiceItemDTO] = [],
         payLinks: [BusinessMomentActionChoiceItemDTO] = [],
-        bookings: [BusinessMomentActionChoiceItemDTO] = []
+        bookings: [BusinessMomentActionChoiceItemDTO] = [],
+        coupons: [BusinessMomentActionChoiceItemDTO] = []
     ) {
         self.catalogItems = catalogItems
         self.plans = plans
         self.payLinks = payLinks
         self.bookings = bookings
+        self.coupons = coupons
     }
 }
 

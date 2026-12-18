@@ -86,11 +86,13 @@ interface BusinessPagesApi {
     /**
      * `GET /api/b/:username/:slug` — the public read for one named page plus
      * its published blocks. No auth. Route
-     * `backend/routes/businessPublicPage.js:62`.
+     * `backend/routes/businessPublicPage.js:62`. This route counts a page view
+     * on every read unless `count_view=0` (Wave F).
      */
     @GET("api/b/{username}/{slug}")
     suspend fun publicPage(
         @Path("username") username: String,
         @Path("slug") slug: String,
+        @Query("count_view") countView: Int? = null,
     ): PublicBusinessPageResponse
 }

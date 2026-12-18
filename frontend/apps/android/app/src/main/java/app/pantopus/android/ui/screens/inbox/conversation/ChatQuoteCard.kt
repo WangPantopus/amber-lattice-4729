@@ -56,6 +56,10 @@ data class ChatQuoteCardActions(
     val onBill: (BusinessQuoteCardDto) -> Unit = {},
     val onDone: (BusinessQuoteCardDto) -> Unit = {},
     val onCalendar: (BusinessQuoteCardDto) -> Unit = {},
+    /** The business books the job's visit (Wave C follow-up 1). */
+    val onBookVisit: (BusinessQuoteCardDto) -> Unit = {},
+    /** The customer calls off a job whose visit was unscheduled. */
+    val onCancelJob: (BusinessQuoteCardDto) -> Unit = {},
     /** "See the new quote": the message that took this one's place. */
     val onSeeNew: (messageId: String) -> Unit = {},
 )
@@ -121,6 +125,14 @@ internal fun ChatQuoteCardRow(
                     QuoteWhen(card)
                     card.detailText?.takeIf { it.isNotBlank() }?.let {
                         Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                    }
+                    card.visitText?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            fontSize = 13.sp,
+                            color = PantopusColors.appText,
+                            modifier = Modifier.testTag("chatQuoteCard.visit"),
+                        )
                     }
                 }
             }
@@ -243,11 +255,14 @@ internal fun QuoteButtons(
         listOfNotNull(
             QuoteButton(card.acceptWords(), "accept", main = true, onClick = actions.onAccept).takeIf { allowed?.accept == true },
             QuoteButton("Send the final bill", "bill", main = true, onClick = actions.onBill).takeIf { allowed?.bill == true },
+            QuoteButton("Book a visit", "bookVisit", main = allowed?.bill != true, onClick = actions.onBookVisit)
+                .takeIf { allowed?.bookVisit == true },
             QuoteButton("Mark as done", "done", main = allowed?.bill != true, onClick = actions.onDone).takeIf { allowed?.done == true },
             QuoteButton("Add to calendar", "calendar", onClick = actions.onCalendar).takeIf { allowed?.addToCalendar == true },
             QuoteButton("Change quote", "revise", onClick = actions.onRevise).takeIf { allowed?.revise == true },
             QuoteButton(card.withdrawWords(), "withdraw", onClick = actions.onWithdraw).takeIf { allowed?.withdraw == true },
             QuoteButton("Decline", "decline", onClick = actions.onDecline).takeIf { allowed?.decline == true },
+            QuoteButton(card.cancelJobWords(), "cancelJob", onClick = actions.onCancelJob).takeIf { allowed?.cancelJob == true },
             card.replacedByMessageId
                 ?.takeIf { it.isNotBlank() }
                 ?.let { newer -> QuoteButton("See the new quote", "seeNew") { actions.onSeeNew(newer) } },
@@ -278,6 +293,9 @@ private fun BusinessQuoteCardDto.acceptWords(): String {
     val deposit = depositText?.takeIf { it.isNotBlank() && actions?.payDeposit == true }
     return fromServer ?: deposit?.let { "Accept and pay $it deposit" } ?: "Accept"
 }
+
+/** The customer's Cancel job, in the server's words: "Cancel job & get refund" while a deposit is held (the founder's). */
+internal fun BusinessQuoteCardDto.cancelJobWords(): String = cancelJobText?.takeIf { it.isNotBlank() } ?: "Cancel job"
 
 private fun BusinessQuoteCardDto.withdrawWords(): String =
     withdrawText?.takeIf { it.isNotBlank() } ?: if (cancelsTheJob) "Cancel the job" else "Withdraw"

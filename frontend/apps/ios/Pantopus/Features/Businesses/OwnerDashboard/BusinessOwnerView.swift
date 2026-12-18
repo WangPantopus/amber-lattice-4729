@@ -32,7 +32,16 @@ public struct BusinessOwnerView: View {
     @State private var isVisible = false
     @State private var wasInBackground = false
     @State private var claimFlags = BusinessClaimFlags.shared
+    /// Wave E — "Mail & Offers" and "Scan coupon" show only while `business_mail_campaigns` is on for the person.
+    @State private var mailFlags = MailCampaignFlags.shared
+    @State private var scansCoupon = false
     @State private var momentComposer: MomentsComposerModel?
+    /// What a notice opened this view on, until the dashboard is there to show it.
+    @State private var opening: BusinessOwnerOpening?
+    /// The dashboard scrolls to its reviews when it shows.
+    @State private var showsReviews = false
+    /// The inbox frame's first section: Mentions when it opens from a Pulse ask.
+    @State private var inboxSection: BusinessInboxSection = .messages
     /// The server lists this business among those the person may post Moments for (verified, with a public storefront).
     @State private var canShareMoment = false
 
@@ -41,9 +50,6 @@ public struct BusinessOwnerView: View {
     /// Opens Edit Business Page (A13.10) — the "Edit page" primary + every
     /// owner edit affordance.
     private let onEditPage: @MainActor () -> Void
-    /// Owner-only deep dives. There's no native Insights screen yet, so hosts
-    /// pass nil and its entries stay hidden (the tiles still show the numbers).
-    private let onOpenInsights: (@MainActor () -> Void)?
     private let onOpenSettings: @MainActor () -> Void
     /// B2C — opens the Team & roles management screen.
     private let onOpenTeam: @MainActor () -> Void
@@ -57,10 +63,19 @@ public struct BusinessOwnerView: View {
     /// Wave A — the Money hub (shown when the server's money switches say
     /// this member can see the business's money).
     private let onOpenMoney: @MainActor () -> Void
+    /// Wave F — "People you know", straight from the dashboard (`insights.view`, `business_insights_v2` on); nil
+    /// hides its row.
+    private let onOpenCustomers: (@MainActor () -> Void)?
     /// Find your business and prove it's yours (`business_claim`), for an unverified page.
     private let onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" (`business_file`).
     private let onOpenFile: (@MainActor () -> Void)?
+    /// "Locations & Hours"; nil hides its row.
+    private let onOpenLocations: (@MainActor () -> Void)?
+    /// The business's bookings, and setting up what can be booked, while online booking is in this build; nil hides
+    /// the rows.
+    private let onOpenBookings: (@MainActor () -> Void)?
+    private let onOpenBookingSetup: (@MainActor () -> Void)?
     /// Business-inbox row taps — opens a chat room (`roomId`, counterpart
     /// name, counterpart handle) or a matched neighborhood post.
     private let onOpenChatRoom: @MainActor (String, String, String) -> Void
@@ -68,9 +83,9 @@ public struct BusinessOwnerView: View {
 
     public init(
         businessId: String,
+        opening: BusinessOwnerOpening? = nil,
         onBack: @escaping @MainActor () -> Void,
         onEditPage: @escaping @MainActor () -> Void = {},
-        onOpenInsights: (@MainActor () -> Void)? = nil,
         onOpenSettings: @escaping @MainActor () -> Void = {},
         onOpenTeam: @escaping @MainActor () -> Void = {},
         onOpenPages: @escaping @MainActor () -> Void = {},
@@ -78,17 +93,21 @@ public struct BusinessOwnerView: View {
         onOpenInvoices: @escaping @MainActor () -> Void = {},
         onOpenLegal: @escaping @MainActor () -> Void = {},
         onOpenMoney: @escaping @MainActor () -> Void = {},
+        onOpenCustomers: (@MainActor () -> Void)? = nil,
         onOpenClaim: (@MainActor () -> Void)? = nil,
         onOpenFile: (@MainActor () -> Void)? = nil,
+        onOpenLocations: (@MainActor () -> Void)? = nil,
+        onOpenBookings: (@MainActor () -> Void)? = nil,
+        onOpenBookingSetup: (@MainActor () -> Void)? = nil,
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
         content: BusinessOwnerContent? = nil
     ) {
         _viewModel = State(initialValue: BusinessOwnerViewModel(businessId: businessId, content: content))
+        _opening = State(initialValue: opening)
         self.businessId = businessId
         self.onBack = onBack
         self.onEditPage = onEditPage
-        self.onOpenInsights = onOpenInsights
         self.onOpenSettings = onOpenSettings
         self.onOpenTeam = onOpenTeam
         self.onOpenPages = onOpenPages
@@ -96,8 +115,12 @@ public struct BusinessOwnerView: View {
         self.onOpenInvoices = onOpenInvoices
         self.onOpenLegal = onOpenLegal
         self.onOpenMoney = onOpenMoney
+        self.onOpenCustomers = onOpenCustomers
         self.onOpenClaim = onOpenClaim
         self.onOpenFile = onOpenFile
+        self.onOpenLocations = onOpenLocations
+        self.onOpenBookings = onOpenBookings
+        self.onOpenBookingSetup = onOpenBookingSetup
         self.onOpenChatRoom = onOpenChatRoom
         self.onOpenPost = onOpenPost
     }
@@ -122,8 +145,14 @@ public struct BusinessOwnerView: View {
             // Preview, catalog and inbox draw over the dashboard, and their Back
             // returns to it; a swipe from the edge would close the dashboard too.
             .swipeBackDisabled(mode != .owner)
-            .task { await viewModel.load() }
+            .sheet(isPresented: $scansCoupon) { couponScanner }
+            .task {
+                await viewModel.load()
+                // After the dashboard's cards are in, so nothing pushes the reviews away again.
+                showOpeningOnceRead()
+            }
             .task { await claimFlags.refreshCurrent() }
+            .task(id: isDashboardLoaded) { if isDashboardLoaded { await showMailOpening() } }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
@@ -154,9 +183,11 @@ public struct BusinessOwnerView: View {
                 case .owner:
                     OwnerEditFrame(
                         content: payload,
+                        startsAtReviews: $showsReviews,
                         onBack: onBack,
                         onEditPage: onEditPage,
-                        onOpenInsights: onOpenInsights,
+                        // Wave F: Business Insights opens as a frame of the dashboard.
+                        onOpenInsights: { mode = .insights },
                         onOpenSettings: onOpenSettings,
                         onOpenTeam: onOpenTeam,
                         onOpenPages: onOpenPages,
@@ -166,12 +197,19 @@ public struct BusinessOwnerView: View {
                         canViewMoney: viewModel.canViewMoney,
                         foundingMoneyText: viewModel.foundingMoneyText,
                         onOpenMoney: onOpenMoney,
+                        onOpenCustomers: onOpenCustomers,
                         onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
                             ? onOpenClaim : nil,
                         onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
+                        onOpenLocations: onOpenLocations,
+                        onOpenBookings: onOpenBookings,
+                        onOpenBookingSetup: payload.allows("bookings.manage") ? onOpenBookingSetup : nil,
+                        onOpenMailOffers: openMailOffers(payload),
+                        onScanCoupon: scanCoupon(payload),
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
-                        onOpenInbox: { mode = .inbox },
+                        onOpenInbox: { openInbox(.messages) },
+                        onOpenMentions: { openInbox(.mentions) },
                         onShareMoment: shareMoment,
                         onSubmitReply: { reviewId, text in
                             viewModel.submitReply(reviewId: reviewId, text: text)
@@ -194,11 +232,18 @@ public struct BusinessOwnerView: View {
                 case .inbox:
                     BusinessInboxView(
                         businessId: payload.businessId,
+                        initialSection: inboxSection,
                         onBack: { mode = .owner },
                         onOpenRoom: onOpenChatRoom,
                         onOpenPost: onOpenPost
                     )
                     .transition(.opacity)
+                case .insights:
+                    insightsFrame(payload)
+                        .transition(.opacity)
+                case .mailOffers:
+                    mailOffersFrame(payload)
+                        .transition(.opacity)
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: mode)
@@ -208,15 +253,88 @@ public struct BusinessOwnerView: View {
                 headline: "Business not found",
                 subcopy: "This business may have moved or unpublished its page.",
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         case let .error(message):
             OwnerMessageLayout(
                 icon: .alertCircle,
                 headline: "Couldn't load your business",
                 subcopy: message,
                 onBack: onBack
-            ) { Task { await viewModel.refresh() } }
+            ) { Task { await retry() } }
         }
+    }
+
+    /// Wave F — Business Insights, opened on the 7 days the dashboard already read. Back reads the dashboard again.
+    private func insightsFrame(_ payload: BusinessOwnerContent) -> BusinessInsightsView {
+        var openAsks: (@MainActor () -> Void)?
+        if payload.allows("inbox.reply") {
+            openAsks = { openInbox(.mentions) }
+        }
+        let customers = payload.allows("insights.view") ? onOpenCustomers : nil
+        return BusinessInsightsView(
+            businessId: payload.businessId,
+            period: .week,
+            seed: payload.liveInsights,
+            shareText: pageShareText(payload.publicProfile),
+            onBack: {
+                mode = .owner
+                Task { await viewModel.refresh() }
+            },
+            onShareMoment: shareMoment,
+            onOpenAsks: openAsks,
+            onOpenCustomers: customers,
+            onSendMailer: openMailOffers(payload)
+        )
+    }
+
+    private func retry() async {
+        await viewModel.refresh()
+        showOpeningOnceRead()
+    }
+
+    /// What needs the dashboard's own reads first: a review's notice scrolls to the reviews, and the menu's Insights
+    /// opens its frame. Neither happens when the person has gone somewhere else meanwhile.
+    private func showOpeningOnceRead() {
+        guard opening == .reviews || opening == .insights, case let .loaded(payload) = viewModel.state else { return }
+        let wanted = opening
+        opening = nil
+        guard mode == .owner else { return }
+        if wanted == .reviews {
+            showsReviews = true
+        } else if payload.hasInsightsV2, payload.allows("insights.view") {
+            mode = .insights
+        }
+    }
+
+    /// A campaign's notice opens Mail & Offers, and the menu's Scan coupon the scanner, as soon as the dashboard is
+    /// there, for a member who may (their switch may not have been read yet when a notice starts the app), unless the
+    /// person has gone somewhere else meanwhile.
+    private func showMailOpening() async {
+        guard opening == .mailOffers || opening == .scanCoupon else { return }
+        if !mailFlags.isOn { await mailFlags.recheck() }
+        guard !Task.isCancelled, let wanted = opening, case let .loaded(payload) = viewModel.state else { return }
+        opening = nil
+        guard mode == .owner else { return }
+        if wanted == .scanCoupon {
+            scanCoupon(payload)?()
+        } else if openMailOffers(payload) != nil {
+            mode = .mailOffers
+        }
+    }
+
+    private func openInbox(_ section: BusinessInboxSection) {
+        inboxSection = section
+        mode = .inbox
+    }
+
+    /// "Share your page link" on an empty Insights: the public page once it's live, else the app's link.
+    private func pageShareText(_ profile: BusinessProfileContent) -> String {
+        let link = if profile.hasPublicPage, let handle = profile.header.handle, !handle.isEmpty {
+            InviteLinks.businessURLString(username: handle)
+        } else {
+            InviteLinks.siteURLString
+        }
+        return "Check out \(profile.header.displayName) on Pantopus \u{2014} \(link)"
     }
 
     private var isDashboardLoaded: Bool {
@@ -264,6 +382,51 @@ public struct BusinessOwnerView: View {
     }
 }
 
+// MARK: - Mail & Offers (Wave E)
+
+private extension BusinessOwnerView {
+    /// Opens the Mail & Offers frame, for a member with `ads.view` while the switch is on; nil hides its row.
+    func openMailOffers(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard mailFlags.isOn, payload.allows("ads.view") else { return nil }
+        return { mode = .mailOffers }
+    }
+
+    /// Opens the staff scanner, for anyone on the team who serves customers while the switch is on; nil hides it.
+    func scanCoupon(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard mailFlags.isOn,
+              payload.allows("ads.view") || payload.allows("finance.view") || payload.allows("inbox.reply")
+        else { return nil }
+        return { scansCoupon = true }
+    }
+
+    func mailOffersFrame(_ payload: BusinessOwnerContent) -> MailCampaignsView {
+        MailCampaignsView(
+            businessId: payload.businessId,
+            businessName: payload.publicProfile.header.displayName,
+            canManage: payload.allows("ads.manage"),
+            isVerified: payload.isVerified
+        ) { mode = .owner }
+    }
+
+    @ViewBuilder var couponScanner: some View {
+        if case let .loaded(payload) = viewModel.state {
+            CouponScanSheet(businessId: payload.businessId, businessName: payload.publicProfile.header.displayName)
+        }
+    }
+}
+
+/// What a business's notice, or the side menu, opens the owner view on.
+public enum BusinessOwnerOpening: Hashable, Sendable {
+    /// Mail & Offers (a campaign closed or wasn't sent).
+    case mailOffers
+    /// The dashboard's reviews (a new one came).
+    case reviews
+    /// Business Insights.
+    case insights
+    /// The staff's coupon scanner.
+    case scanCoupon
+}
+
 /// Which frame the owner dashboard is showing.
 enum OwnerViewMode: Hashable {
     case owner
@@ -273,6 +436,10 @@ enum OwnerViewMode: Hashable {
     /// The business-side inbox — rooms addressed to the business identity
     /// plus neighborhood posts matched to it.
     case inbox
+    /// Wave F — Business Insights.
+    case insights
+    /// Wave E — Mail & Offers (the campaign list, its composer and each campaign's numbers).
+    case mailOffers
 }
 
 // MARK: - Owner / edit frame
@@ -280,6 +447,8 @@ enum OwnerViewMode: Hashable {
 @MainActor
 struct OwnerEditFrame: View {
     let content: BusinessOwnerContent
+    /// A new review's notice opened the dashboard: it scrolls to the reviews once and turns this off.
+    var startsAtReviews: Binding<Bool> = .constant(false)
     let onBack: @MainActor () -> Void
     let onEditPage: @MainActor () -> Void
     let onOpenInsights: (@MainActor () -> Void)?
@@ -295,15 +464,28 @@ struct OwnerEditFrame: View {
     var canViewMoney = false
     var foundingMoneyText: String?
     var onOpenMoney: @MainActor () -> Void = {}
+    /// Wave F — "People you know" straight from the dashboard; nil hides its row.
+    var onOpenCustomers: (@MainActor () -> Void)?
     /// The claim banner, for an unverified page while `business_claim` is on; nil hides it.
     var onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" while `business_file` is on; nil hides its row.
     var onOpenFile: (@MainActor () -> Void)?
+    /// "Locations & Hours"; nil hides its row.
+    var onOpenLocations: (@MainActor () -> Void)?
+    /// The business's bookings and their setup, while online booking is in this build; nil hides each row.
+    var onOpenBookings: (@MainActor () -> Void)?
+    var onOpenBookingSetup: (@MainActor () -> Void)?
+    /// Wave E — "Mail & Offers" while `business_mail_campaigns` is on, for a member with `ads.view`; nil hides it.
+    var onOpenMailOffers: (@MainActor () -> Void)?
+    /// Wave E — "Scan coupon" in the top bar; nil hides it.
+    var onScanCoupon: (@MainActor () -> Void)?
     let onPreview: @MainActor () -> Void
     /// C2 — opens the catalog manager frame ("Manage" / "Add a service").
     var onManageCatalog: @MainActor () -> Void = {}
     /// Opens the business inbox frame (Messages + Mentions).
     var onOpenInbox: @MainActor () -> Void = {}
+    /// Opens the inbox frame on Mentions (the action queue's nearby Pulse asks).
+    var onOpenMentions: @MainActor () -> Void = {}
     /// Wave B: opens the Moments composer pre-selected to this verified storefront business; nil hides its row.
     var onShareMoment: (@MainActor () -> Void)?
     let onSubmitReply: @MainActor (String, String) -> Void
@@ -319,7 +501,8 @@ struct OwnerEditFrame: View {
         VStack(spacing: Spacing.s0) {
             OwnerTopBar(
                 onBack: onBack,
-                onOpenInsights: content.allows("insights.view") ? onOpenInsights : nil,
+                onOpenInsights: openInsights,
+                onScanCoupon: onScanCoupon,
                 onOpenSettings: onOpenSettings,
                 canEdit: content.allows("profile.edit"),
                 roleLabel: "\(BusinessRole.parse(content.access.roleBase).label.uppercased()) VIEW"
@@ -329,23 +512,32 @@ struct OwnerEditFrame: View {
                 editedMeta: content.editedMeta,
                 onPreview: onPreview
             )
-            ScrollView {
-                VStack(spacing: Spacing.s0) {
-                    OwnerHeaderBanner(
-                        name: profile.header.displayName,
-                        handle: profile.header.handle.map { "@\($0)" } ?? "",
-                        locality: profile.header.locality ?? "",
-                        logoIcon: profile.header.logoIcon,
-                        status: bannerStatus,
-                        isVerified: content.isVerified,
-                        logoImageURL: profile.header.logoImageURL,
-                        bannerImageURL: profile.header.bannerImageURL,
-                        onEdit: onEditPage
-                    )
-                    .disabled(!content.allows("profile.edit"))
-                    scrollBody(in: profile)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(spacing: Spacing.s0) {
+                        OwnerHeaderBanner(
+                            name: profile.header.displayName,
+                            handle: profile.header.handle.map { "@\($0)" } ?? "",
+                            locality: profile.header.locality ?? "",
+                            logoIcon: profile.header.logoIcon,
+                            status: bannerStatus,
+                            isVerified: content.isVerified,
+                            logoImageURL: profile.header.logoImageURL,
+                            bannerImageURL: profile.header.bannerImageURL,
+                            onEdit: onEditPage
+                        )
+                        .disabled(!content.allows("profile.edit"))
+                        scrollBody(in: profile) {
+                            withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(Self.reviewsAnchor, anchor: .top) }
+                        }
                         .padding(.horizontal, Spacing.s4)
                         .padding(.bottom, 130)
+                    }
+                }
+                .task(id: startsAtReviews.wrappedValue) {
+                    guard startsAtReviews.wrappedValue else { return }
+                    startsAtReviews.wrappedValue = false
+                    withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(Self.reviewsAnchor, anchor: .top) }
                 }
             }
         }
@@ -374,23 +566,9 @@ struct OwnerEditFrame: View {
         }
     }
 
-    private func scrollBody(in profile: BusinessProfileContent) -> some View {
+    private func scrollBody(in profile: BusinessProfileContent, onOpenReviews: @escaping @MainActor () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            if let onOpenClaim {
-                ClaimBusinessBanner(onVerify: onOpenClaim)
-                    .padding(.top, 14)
-            }
-            if let offer = content.foundingOffer, content.access.isOwner == true {
-                FoundingOfferBanner(
-                    offer: offer,
-                    moneyText: foundingMoneyText,
-                    onClaim: onClaimFounding,
-                    onDismiss: onDismissFounding
-                )
-                .padding(.top, 14)
-            }
-            InsightTiles(insights: content.insights, onOpenInsights: content.allows("insights.view") ? onOpenInsights : nil)
-                .padding(.top, 14)
+            topCards(onOpenReviews: onOpenReviews)
             ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
                 .disabled(!content.allows("profile.edit"))
                 .padding(.top, Spacing.s3)
@@ -408,6 +586,8 @@ struct OwnerEditFrame: View {
                 .disabled(!content.allows("profile.edit"))
             hoursSection
                 .disabled(!content.allows("profile.edit"))
+
+            locationsSection
 
             OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
                 .disabled(!content.allows("profile.edit"))
@@ -444,7 +624,7 @@ struct OwnerEditFrame: View {
 
             shareMomentSection
 
-            if content.allows("mail.view") {
+            if content.allows("inbox.reply") {
                 OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
                 OwnerNavRow(
                     icon: .inbox,
@@ -455,6 +635,12 @@ struct OwnerEditFrame: View {
                 )
             }
 
+            bookingsSection
+
+            mailOffersSection
+
+            insightsAndCustomersSection
+
             moneyAndLegalSection
 
             OwnerSectionHeader(
@@ -462,63 +648,8 @@ struct OwnerEditFrame: View {
                 actionLabel: content.reviewsToReplyLabel,
                 actionIcon: .messageSquare
             )
+            .id(Self.reviewsAnchor)
             reviewsSection
-        }
-    }
-
-    @ViewBuilder private var moneyAndLegalSection: some View {
-        // Money follows the server's own answer (`GET …/money` → `can_view`); invoices follow its finance.view gate;
-        // "Your business file" shows for whoever may open it (profile.edit), whatever their money permissions.
-        if content.access.isOwner == true || canViewMoney || content.allows("finance.view")
-            || content.allows("sensitive.view") || onOpenFile != nil {
-            OwnerSectionHeader(title: "Money & legal")
-            VStack(spacing: Spacing.s2) {
-                if canViewMoney {
-                    OwnerNavRow(
-                        icon: .wallet,
-                        title: "Money",
-                        subtitle: "Get paid and see what came in",
-                        identifier: "businessOwner.moneyRow",
-                        onOpen: onOpenMoney
-                    )
-                }
-                if let onOpenFile {
-                    OwnerNavRow(
-                        icon: .fileSearch,
-                        title: "Your business file",
-                        subtitle: "What public records say about you: confirm, fix or hide",
-                        identifier: "businessOwner.fileRow",
-                        onOpen: onOpenFile
-                    )
-                }
-                if content.access.isOwner == true {
-                    OwnerNavRow(
-                        icon: .creditCard,
-                        title: "Payments",
-                        subtitle: "Connect Stripe so this business can get paid",
-                        identifier: "businessOwner.paymentsRow",
-                        onOpen: onOpenPayments
-                    )
-                }
-                if content.allows("finance.view") {
-                    OwnerNavRow(
-                        icon: .receiptText,
-                        title: "Invoices",
-                        subtitle: "Bill a customer and track what's been paid",
-                        identifier: "businessOwner.invoicesRow",
-                        onOpen: onOpenInvoices
-                    )
-                }
-                if content.allows("sensitive.view") {
-                    OwnerNavRow(
-                        icon: .shieldCheck,
-                        title: "Legal & verification",
-                        subtitle: "Legal name, tax ID and verification documents",
-                        identifier: "businessOwner.legalRow",
-                        onOpen: onOpenLegal
-                    )
-                }
-            }
         }
     }
 
@@ -594,6 +725,191 @@ struct OwnerEditFrame: View {
     }
 }
 
+// MARK: - Owner / edit frame: the cards above the page, Insights and money
+
+private extension OwnerEditFrame {
+    /// Wave F: Business Insights, while the server answers in the Wave F shape (`business_insights_v2` on) for a
+    /// member with `insights.view`; nil hides every way in, as before.
+    var openInsights: (@MainActor () -> Void)? {
+        guard content.hasInsightsV2, content.allows("insights.view") else { return nil }
+        return onOpenInsights
+    }
+
+    static let reviewsAnchor = "businessOwner.reviewsAnchor"
+
+    /// The banners, the action queue (Wave F) and the insight tiles, above the profile-strength card.
+    @ViewBuilder
+    func topCards(onOpenReviews: @escaping @MainActor () -> Void) -> some View {
+        if let onOpenClaim {
+            ClaimBusinessBanner(onVerify: onOpenClaim)
+                .padding(.top, 14)
+        }
+        if let offer = content.foundingOffer, content.access.isOwner == true {
+            FoundingOfferBanner(
+                offer: offer,
+                moneyText: foundingMoneyText,
+                onClaim: onClaimFounding,
+                onDismiss: onDismissFounding
+            )
+            .padding(.top, 14)
+        }
+        if let queue = content.liveInsights?.actionQueue {
+            OwnerActionQueue(
+                queue: queue,
+                canOpenInbox: content.allows("inbox.reply"),
+                onOpenMessages: onOpenInbox,
+                onOpenMentions: onOpenMentions,
+                onOpenReviews: onOpenReviews
+            )
+            .padding(.top, 14)
+        }
+        InsightTiles(
+            insights: content.insights,
+            onOpenInsights: openInsights,
+            title: content.hasInsightsV2 ? "Last 7 days" : "This week"
+        )
+        .padding(.top, 14)
+    }
+
+    /// Every location with its own hours and holidays (Hours above is the main one's).
+    @ViewBuilder var locationsSection: some View {
+        if let onOpenLocations {
+            OwnerNavRow(
+                icon: .mapPin,
+                title: "Locations & Hours",
+                subtitle: "Other locations, split hours and holidays",
+                identifier: "businessOwner.locationsRow",
+                onOpen: onOpenLocations
+            )
+            .padding(.top, Spacing.s2)
+        }
+    }
+
+    @ViewBuilder var bookingsSection: some View {
+        if onOpenBookings != nil || onOpenBookingSetup != nil {
+            OwnerSectionHeader(title: "Bookings")
+            VStack(spacing: Spacing.s2) {
+                if let onOpenBookings {
+                    OwnerNavRow(
+                        icon: .calendarCheck,
+                        title: "Bookings",
+                        subtitle: "Requests, upcoming and past",
+                        identifier: "businessOwner.bookingsRow",
+                        onOpen: onOpenBookings
+                    )
+                }
+                if let onOpenBookingSetup {
+                    OwnerNavRow(
+                        icon: .calendarClock,
+                        title: "Booking setup",
+                        subtitle: "Your booking page, services and the team\u{2019}s times",
+                        identifier: "businessOwner.bookingSetupRow",
+                        onOpen: onOpenBookingSetup
+                    )
+                }
+            }
+        }
+    }
+
+    /// Wave E: mail to verified homes nearby, coupons and their numbers. Nothing is drawn while the switch is off.
+    @ViewBuilder var mailOffersSection: some View {
+        if let onOpenMailOffers {
+            OwnerSectionHeader(title: "Mail & Offers")
+            OwnerNavRow(
+                icon: .mail,
+                title: "Mail & Offers",
+                subtitle: "Send a coupon or a note to verified homes nearby",
+                identifier: "businessOwner.mailOffersRow",
+                onOpen: onOpenMailOffers
+            )
+        }
+    }
+
+    /// Wave F: Insights and "People you know" a tap from the dashboard, not through Money.
+    @ViewBuilder var insightsAndCustomersSection: some View {
+        let customers = content.hasInsightsV2 && content.allows("insights.view") ? onOpenCustomers : nil
+        if openInsights != nil || customers != nil {
+            OwnerSectionHeader(title: "Insights & customers")
+            VStack(spacing: Spacing.s2) {
+                if let openInsights {
+                    OwnerNavRow(
+                        icon: .barChart3,
+                        title: "Insights",
+                        subtitle: "Views, taps, quotes and customers over time",
+                        identifier: "businessOwner.insightsRow",
+                        onOpen: openInsights
+                    )
+                }
+                if let customers {
+                    OwnerNavRow(
+                        icon: .users,
+                        title: "People you know",
+                        subtitle: "Your customers by first name, with your team\u{2019}s tags and notes",
+                        identifier: "businessOwner.customersRow",
+                        onOpen: customers
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder var moneyAndLegalSection: some View {
+        // Money follows the server's own answer (`GET …/money` → `can_view`); invoices follow its finance.view gate;
+        // "Your business file" shows for whoever may open it (profile.edit), whatever their money permissions.
+        if content.access.isOwner == true || canViewMoney || content.allows("finance.view")
+            || content.allows("sensitive.view") || onOpenFile != nil {
+            OwnerSectionHeader(title: "Money & legal")
+            VStack(spacing: Spacing.s2) {
+                if canViewMoney {
+                    OwnerNavRow(
+                        icon: .wallet,
+                        title: "Money",
+                        subtitle: "Get paid and see what came in",
+                        identifier: "businessOwner.moneyRow",
+                        onOpen: onOpenMoney
+                    )
+                }
+                if let onOpenFile {
+                    OwnerNavRow(
+                        icon: .fileSearch,
+                        title: "Your business file",
+                        subtitle: "What public records say about you: confirm, fix or hide",
+                        identifier: "businessOwner.fileRow",
+                        onOpen: onOpenFile
+                    )
+                }
+                if content.access.isOwner == true {
+                    OwnerNavRow(
+                        icon: .creditCard,
+                        title: "Payments",
+                        subtitle: "Connect Stripe so this business can get paid",
+                        identifier: "businessOwner.paymentsRow",
+                        onOpen: onOpenPayments
+                    )
+                }
+                if content.allows("finance.view") {
+                    OwnerNavRow(
+                        icon: .receiptText,
+                        title: "Invoices",
+                        subtitle: "Bill a customer and track what's been paid",
+                        identifier: "businessOwner.invoicesRow",
+                        onOpen: onOpenInvoices
+                    )
+                }
+                if content.allows("sensitive.view") {
+                    OwnerNavRow(
+                        icon: .shieldCheck,
+                        title: "Legal & verification",
+                        subtitle: "Legal name, tax ID and verification documents",
+                        identifier: "businessOwner.legalRow",
+                        onOpen: onOpenLegal
+                    )
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Preview-as-neighbor frame
 
 /// The exact A10.6 public render (B3.1) under a dark preview bar. Reusing
@@ -617,7 +933,8 @@ struct OwnerPreviewFrame: View {
                 onToggleSavedPlace: {},
                 onContact: {},
                 onBook: {},
-                onCall: {}
+                onCall: {},
+                links: .preview(of: content)
             )
         }
         .background(Theme.Color.appBg)
@@ -756,11 +1073,10 @@ struct OwnerServiceAreaCard: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            MapPreview(
-                identity: .business,
-                serviceAreaRadius: area.hasCoordinates ? 56 : nil,
-                pinGlyph: .building2
-            )
+            // A place nobody comes to has no point: its city is said, with no map or pin.
+            if area.hasCoordinates {
+                MapPreview(identity: .business, serviceAreaRadius: 56, pinGlyph: .building2)
+            }
             HStack(alignment: .top, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(area.title)

@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.models.businesses
 
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessBookingPageDto
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.common.JsonValue
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -162,6 +164,10 @@ data class BusinessLocationDto(
     /** The team's own rows carry the type and exact-location switch instead. */
     @Json(name = "location_type") val locationType: String? = null,
     @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    /** Public pages only: open at this moment, its holiday hours counted; null when that isn't known. */
+    @Json(name = "is_open_now") val isOpenNow: Boolean? = null,
+    @Json(name = "is_customer_facing") val isCustomerFacing: Boolean? = null,
+    @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
 ) {
     /**
      * A home-based business's location that the public sees only approximately (the API's rule:
@@ -181,6 +187,14 @@ data class BusinessLocationDto(
                 .joinToString(", ")
                 .ifEmpty { null }
 }
+
+/** How far from a location the business travels (`BusinessLocation.service_area`). */
+@JsonClass(generateAdapter = true)
+data class BusinessLocationAreaDto(
+    @Json(name = "radius_miles") val radiusMiles: Double? = null,
+    @Json(name = "center_lat") val centerLat: Double? = null,
+    @Json(name = "center_lng") val centerLng: Double? = null,
+)
 
 /**
  * Full `BusinessProfile` row returned by `GET /api/businesses/:businessId`
@@ -277,6 +291,8 @@ data class BusinessDetailResponse(
     val access: BusinessAccessDto? = null,
     /** Whether the viewer can ask it for a quote (Wave C); absent for its own team. */
     @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
+    /** Whether its counter takes payments now; absent for its own team, and from a server that doesn't say. */
+    @Json(name = "takes_payments") val takesPayments: Boolean? = null,
 )
 
 /**
@@ -289,6 +305,20 @@ data class BusinessHoursDto(
     val id: String? = null,
     @Json(name = "location_id") val locationId: String? = null,
     @Json(name = "day_of_week") val dayOfWeek: Int,
+    @Json(name = "open_time") val openTime: String? = null,
+    @Json(name = "close_time") val closeTime: String? = null,
+    @Json(name = "is_closed") val isClosed: Boolean? = null,
+    val notes: String? = null,
+)
+
+/** One day whose hours differ from the week's: a holiday closure, or hours of its own (`BusinessSpecialHours`). */
+@JsonClass(generateAdapter = true)
+data class BusinessSpecialHoursDto(
+    val id: String? = null,
+    @Json(name = "location_id") val locationId: String? = null,
+    /** `YYYY-MM-DD`, the business's own calendar day. */
+    val date: String,
+    val label: String? = null,
     @Json(name = "open_time") val openTime: String? = null,
     @Json(name = "close_time") val closeTime: String? = null,
     @Json(name = "is_closed") val isClosed: Boolean? = null,
@@ -358,6 +388,13 @@ data class BusinessPublicResponse(
     @Json(name = "trust_lines") val trustLines: List<BusinessTrustLineDto>? = null,
     @Json(name = "trust_source") val trustSource: String? = null,
     @Json(name = "trust_checked_on") val trustCheckedOn: String? = null,
+    /** Its booking page while customers can book it (business map CONTRACT 11); null from an older server. */
+    @Json(name = "booking") val booking: BusinessBookingPageDto? = null,
+    /** Its newest live Business Moments the reader may see, at most two (CONTRACT 11). */
+    @Json(name = "active_moments") val activeMoments: List<BusinessLiveMomentDto> = emptyList(),
+    /** Its holiday hours over the next 30 days; none from an older server. */
+    @Json(name = "special_hours") val specialHours: List<BusinessSpecialHoursDto> = emptyList(),
+    val locations: List<BusinessLocationDto> = emptyList(),
 )
 
 // ---------------------------------------------------------------------------
@@ -407,42 +444,86 @@ data class BusinessDashboardResponse(
     val profile: BusinessDashboardProfileDto? = null,
     val onboarding: BusinessOnboardingDto? = null,
     val access: BusinessAccessDto? = null,
+    /** Wave F: the business's switches the app's navigation needs before Insights loads; null from an older server. */
+    val features: BusinessDashboardFeaturesDto? = null,
 )
 
-/** `views` block — total + week-over-week trend percentage. */
+/** `GET /:businessId/dashboard` → `features` (Wave F). */
+@JsonClass(generateAdapter = true)
+data class BusinessDashboardFeaturesDto(
+    /** `business_insights_v2` for this business: the Insights screen, the queue and the Customers row. */
+    @Json(name = "insights_v2") val insightsV2: Boolean = false,
+)
+
+/**
+ * `views` block — total + trend against the previous window of equal length. [trend] stays a whole number for older
+ * apps (0 when there is nothing to compare); a Wave F server adds [trendPct], the honest trend, null when the previous
+ * window counted nothing (no pill then). [byDay] is the server's zero-filled calendar days in its `timezone`, drawn as
+ * given.
+ */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsViewsDto(
     val total: Int = 0,
-    val trend: Int = 0,
+    val trend: Int? = null,
+    @Json(name = "trend_pct") val trendPct: Int? = null,
+    @Json(name = "by_day") val byDay: List<BusinessInsightsDayDto>? = null,
+    @Json(name = "by_source") val bySource: List<BusinessInsightsSourceDto>? = null,
 )
 
-/** `followers` block — running total, new in-period, and trend. */
+/** `followers` block — running total (all-time), new in-period, and trend ([trendPct] on a Wave F server). */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsFollowersDto(
     val total: Int = 0,
     val new: Int = 0,
-    val trend: Int = 0,
+    val trend: Int? = null,
+    @Json(name = "trend_pct") val trendPct: Int? = null,
 )
 
-/** `reviews` block — in-period count, trend, and period average. */
+/** `reviews` block — in-period count, trend, and period average; v2 adds the all-time count and unreplied ones. */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsReviewsDto(
     val count: Int = 0,
-    val trend: Int = 0,
+    val trend: Int? = null,
+    @Json(name = "trend_pct") val trendPct: Int? = null,
     @Json(name = "average_rating") val averageRating: Double? = null,
+    /** Wave F: the rating the public page shows (all-time); null with no reviews. */
+    @Json(name = "average_rating_all_time") val averageRatingAllTime: Double? = null,
+    @Json(name = "total_count") val totalCount: Int? = null,
+    @Json(name = "unreplied_count") val unrepliedCount: Int? = null,
 )
 
 /**
- * `GET /api/businesses/:businessId/insights` response (subset) — drives the
- * owner dashboard's "This week" tiles. Route
- * `backend/routes/businesses.js:3915`.
+ * `GET /api/businesses/:businessId/insights?period=7d|30d|90d` — the owner dashboard's "This week" tiles and, on a
+ * Wave F server (`business_insights_v2` on), the Insights screen. An older server always sends [views], [followers]
+ * and [reviews]; a Wave F server sends `null` for any section that failed or timed out (named in [unavailable]), so
+ * every section is nullable here. [capabilities] marks the v2 shape. Route `backend/routes/businesses.js:4506`
+ * (`backend/services/businessInsights/` on a Wave F server).
  */
 @JsonClass(generateAdapter = true)
 data class BusinessInsightsResponse(
-    val views: BusinessInsightsViewsDto = BusinessInsightsViewsDto(),
-    val followers: BusinessInsightsFollowersDto = BusinessInsightsFollowersDto(),
-    val reviews: BusinessInsightsReviewsDto = BusinessInsightsReviewsDto(),
-)
+    val period: String? = null,
+    val days: Int? = null,
+    @Json(name = "generated_at") val generatedAt: String? = null,
+    /** The IANA time zone the days are counted in (the business's own; Wave F). */
+    val timezone: String? = null,
+    val capabilities: BusinessInsightsCapabilitiesDto? = null,
+    val views: BusinessInsightsViewsDto? = null,
+    val followers: BusinessInsightsFollowersDto? = null,
+    val reviews: BusinessInsightsReviewsDto? = null,
+    val funnel: BusinessInsightsFunnelDto? = null,
+    val presence: BusinessInsightsPresenceDto? = null,
+    val services: BusinessInsightsServicesDto? = null,
+    val customers: BusinessInsightsCustomersDto? = null,
+    /** Null whenever the caller lacks `finance.view` (F-INV-4): never shown as $0. */
+    val revenue: BusinessInsightsRevenueDto? = null,
+    @Json(name = "local_potential") val localPotential: BusinessLocalPotentialDto? = null,
+    @Json(name = "action_queue") val actionQueue: BusinessActionQueueDto? = null,
+    /** The sections that failed or timed out this time (each is null above). */
+    val unavailable: List<String>? = null,
+) {
+    /** A Wave F server answered: the sections, the zero-filled days and the honest (nullable) trends apply. */
+    val isV2: Boolean get() = capabilities != null
+}
 
 /**
  * One enriched `Review` row from the owner reviews endpoint. `comment` is the
@@ -461,6 +542,7 @@ data class BusinessOwnerReviewDto(
     @Json(name = "gig_title") val gigTitle: String? = null,
     /** This person paid the business through Pantopus before writing (Wave C). */
     @Json(name = "paid_customer") val paidCustomer: Boolean? = null,
+    @Json(name = "media_urls") val mediaUrls: List<String>? = null,
 )
 
 /** `GET /api/businesses/:businessId/reviews` response (subset). */
@@ -476,10 +558,12 @@ data class BusinessReviewRespondRequest(
     val response: String,
 )
 
-/** `POST /api/businesses/:businessId/follow` response. */
+/** `POST` and `DELETE /api/businesses/:businessId/follow` and `GET …/follow/status` responses. */
 @JsonClass(generateAdapter = true)
 data class BusinessFollowResponse(
     val following: Boolean = true,
+    /** Only `GET …/follow/status` counts them. */
+    @Json(name = "follower_count") val followerCount: Int? = null,
 )
 
 /**
@@ -489,6 +573,10 @@ data class BusinessFollowResponse(
 @JsonClass(generateAdapter = true)
 data class StartBusinessInquiryRequest(
     val subject: String? = null,
+    /** Wave F: `quote` when this open is "Ask for a quote", so Insights counts a quote request. */
+    val intent: String? = null,
+    /** Wave F: where the person opened the chat from (allowlisted); a customer's way in if they accept a quote. */
+    val source: String? = null,
 )
 
 /**
@@ -621,6 +709,13 @@ data class CreateBusinessLocationRequest(
     /** The listing's own point, when it has one: the route stores it as given instead of geocoding the address. */
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val address2: String? = null,
+    val phone: String? = null,
+    /** What the place is (`CUSTOMER_FACING`, `HOME_BASED_PRIVATE`…), which decides what customers see of it. */
+    @Json(name = "location_intent") val locationIntent: String? = null,
+    @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
+    @Json(name = "place_id") val placeId: String? = null,
 )
 
 /** Generic `{ message }` envelope from publish / update success paths. */
@@ -667,6 +762,20 @@ data class UpdateBusinessLocationRequest(
     val city: String? = null,
     val state: String? = null,
     val zipcode: String? = null,
+    val label: String? = null,
+    val phone: String? = null,
+    @Json(name = "is_primary") val isPrimary: Boolean? = null,
+    /** Left out while the owner didn't change what the place is: sending it runs the whole address check again. */
+    @Json(name = "location_intent") val locationIntent: String? = null,
+    @Json(name = "show_exact_location") val showExactLocation: Boolean? = null,
+    @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
+    @Json(name = "place_id") val placeId: String? = null,
+)
+
+/** `GET …/special-hours`: every special day the location has, past ones too. */
+@JsonClass(generateAdapter = true)
+data class BusinessSpecialHoursResponse(
+    val specialHours: List<BusinessSpecialHoursDto> = emptyList(),
 )
 
 /** Envelope for location PATCH. */

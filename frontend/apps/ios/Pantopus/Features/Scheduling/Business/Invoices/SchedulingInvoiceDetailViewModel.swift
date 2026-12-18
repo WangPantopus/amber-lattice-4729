@@ -5,8 +5,8 @@
 //  G13 Invoice Detail (owner) — Stream I15. Renders `GET /invoices/:id` and the
 //  owner "send" action (`POST /invoices/:id/send`). Behind
 //  `SchedulingFeatureFlags.paidEnabled`. Matches `invoicedetail-frames.jsx`
-//  within the InvoiceDTO's fields (see InvoicesKit note: no status / timeline /
-//  due date / memo / payer name → those design sections are omitted).
+//  within the InvoiceDTO's fields (see InvoicesKit note: no due date / memo /
+//  payer name → those design sections are omitted).
 //
 
 import Foundation
@@ -88,18 +88,26 @@ final class SchedulingInvoiceDetailViewModel {
         )
     }
 
-    /// Payment-timeline events (`invoicedetail-frames.jsx` `Timeline`). The DTO
-    /// has no lifecycle field, so the rail is fed by the data that does exist:
-    /// `Created` (always, from `created_at`) plus a `Sent to customer` dot once
-    /// the in-session `send()` succeeds. The richer Paid/Deposit/Refunded/Voided
-    /// events from the design need the absent `status`/`paid_at` and stay
-    /// deferred — but the section chrome + real Created/Sent dots render now.
+    /// Payment-timeline events (`invoicedetail-frames.jsx` `Timeline`), from the
+    /// row's `created_at`, `status` and `paid_at`: Created, Sent (a send made
+    /// here says when), then Paid and what was refunded, or Voided. No day is
+    /// kept for a refund, so its row says how much went back.
     var timelineEvents: [TimelineEvent] {
-        var events: [TimelineEvent] = [
-            TimelineEvent(label: "Created", time: issuedLabel, tone: .neutral)
-        ]
+        var events = [TimelineEvent(label: "Created", time: issuedLabel, tone: .neutral)]
+        let refund = invoice?.refund
+        let status = invoice?.status?.lowercased() ?? ""
         if didSend {
             events.append(TimelineEvent(label: "Sent to customer", time: sentLabel ?? "Just now", tone: .accent))
+        } else if refund != nil || ["sent", "viewed", "paid", "overdue"].contains(status) {
+            events.append(TimelineEvent(label: "Sent", time: "—", tone: .accent))
+        }
+        if status == "paid" || refund != nil {
+            events.append(TimelineEvent(label: "Paid", time: PackagesFormat.dayString(invoice?.paidAt) ?? "—", tone: .success))
+        }
+        if let refund {
+            events.append(TimelineEvent(label: refund.label, time: "−\(refundedLabel)", tone: .neutral))
+        } else if status == "void" {
+            events.append(TimelineEvent(label: "Voided", time: "—", tone: .neutral))
         }
         return events
     }
@@ -130,46 +138,39 @@ final class SchedulingInvoiceDetailViewModel {
         return line
     }
 
+    private var refundedLabel: String {
+        SchedulingMoney.format(cents: invoice?.refundedBackCents, currency: invoice?.currency)
+    }
+
     var shareText: String {
-        "\(reference) · \(totalLabel)"
+        switch invoice?.refund {
+        case .full: "\(reference) · \(totalLabel) refunded in full"
+        case .partial: "\(reference) · \(totalLabel), \(refundedLabel) refunded"
+        case nil: "\(reference) · \(totalLabel)"
+        }
     }
 
-    /// Best-available invoice status for the top-bar pill and dock CTA set.
-    /// The DTO carries no `status` field; we derive the lifecycle state from
-    /// the data that does exist:
-    ///   • After a successful in-session `send()` → "sent"
-    ///   • Otherwise → "draft" (the safest pre-send state)
-    /// Wire directly to `invoice.status` once the DTO gap is resolved.
+    /// The top-bar pill: the invoice's status, or what a refund made of it. A
+    /// row without one is "draft" until it is sent here.
     var invoiceStatusString: String {
-        didSend ? "sent" : "draft"
+        invoice?.shownStatus ?? (didSend ? "sent" : "draft")
     }
 
-    /// Dock CTA configuration per invoice status (`invoicedetail-frames.jsx`
-    /// lines 196–202). Seven variants:
-    ///   draft   → Send only
-    ///   sent    → Mark paid + Resend + Overflow
-    ///   paid    → Share + Download PDF
-    ///   partial → Mark paid + Send balance
-    ///   overdue → Mark paid + Resend + Overflow
-    ///   void    → Share only
-    ///   refunded→ Share + Download PDF
-    /// Until the DTO exposes `status`, this is driven by `invoiceStatusString`
-    /// (draft → Send; sent → Mark paid + Resend + Overflow).
+    /// Dock buttons. The server sends again only an invoice sent by name that
+    /// is still owed (`POST /invoices/:id/send`); anything paid, refunded, void
+    /// or paid from a link is only shared.
     enum DockConfig {
         case sendOnly
-        case markPaidResendOverflow
-        case shareDownload
-        case markPaidSendBalance
+        case shareResend
         case shareOnly
     }
 
     var dockConfig: DockConfig {
-        switch invoiceStatusString {
-        case "sent", "overdue": .markPaidResendOverflow
-        case "paid", "refunded": .shareDownload
-        case "partial": .markPaidSendBalance
-        case "void": .shareOnly
-        default: .sendOnly // draft (and any unknown)
+        guard ["invoice", nil].contains(invoice?.wayIn) else { return .shareOnly }
+        return switch invoiceStatusString {
+        case "draft": .sendOnly
+        case "sent", "viewed", "overdue": .shareResend
+        default: .shareOnly
         }
     }
 
@@ -209,19 +210,6 @@ final class SchedulingInvoiceDetailViewModel {
     }
 
     // MARK: Actions
-
-    /// Mark the invoice as paid (dock CTA for sent/overdue/partial states).
-    /// Deferred — no backend endpoint exposed yet; placeholder keeps the dock
-    /// CTA set structurally faithful to the design.
-    func markPaid() {}
-
-    /// Download a PDF receipt (dock CTA for paid/refunded states).
-    /// Deferred — no PDF endpoint exposed yet; placeholder for design parity.
-    func downloadPDF() {}
-
-    /// Show the overflow menu (dock CTA for sent/overdue states — Void, etc.).
-    /// Deferred — no actions sheet built yet; placeholder for design parity.
-    func showOverflow() {}
 
     /// Send the invoice to its recipient (in-app notification; does not mutate
     /// invoice state server-side).

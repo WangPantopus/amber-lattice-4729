@@ -7,10 +7,12 @@
 // with the day it was mailed. Sizes scale with the card's width.
 // ============================================================
 
+import { useContext } from 'react';
 import { cardPicture, cardTrimmedPicture, paperStyle, postmarkDay, POSTMARK_RED, SERIF } from './cardArt';
 import { cardHand } from './cardFont';
 import { launchFeatures } from '@/lib/featureFlags';
 import { PaperFront } from './CardPaper';
+import { CardStripContext } from './cardKind';
 
 export type CardFrontProps = {
   design: string;
@@ -43,6 +45,8 @@ function Postmark({ day, year }: { day: string; year: number }) {
 }
 
 export default function CardFront({ design, caption, paper, year, mailedOn, size = 'full', className = '' }: CardFrontProps) {
+  // What the card's read says to print under the picture; none: "CHRISTMAS, {year}" as before.
+  const pageStrip = useContext(CardStripContext);
   if (launchFeatures.cardTable) return <PaperFront design={design} caption={caption} paper={paper} year={year} mailedOn={mailedOn} className={className} />;
   const text = caption || '';
   // About the size the original cards printed it; a long caption gets smaller so it stays on one line beside the
@@ -74,7 +78,7 @@ export default function CardFront({ design, caption, paper, year, mailedOn, size
           className="absolute text-center"
           style={{ left: '4cqw', right: '22cqw', top: '10.2cqw', fontFamily: SERIF, fontSize: '2.2cqw', letterSpacing: '0.42em', color: '#2b2622' }}
         >
-          CHRISTMAS, {year}
+          {pageStrip ?? `CHRISTMAS, ${year}`}
         </p>
         <div className="absolute" style={{ right: '2cqw', top: '1.8cqw', width: '20cqw', height: '12cqw' }}>
           <Postmark day={postmarkDay(mailedOn)} year={year} />

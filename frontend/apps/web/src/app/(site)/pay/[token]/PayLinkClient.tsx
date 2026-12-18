@@ -2,20 +2,26 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { businessMoney } from '@pantopus/api';
+import { businessMoney, getAuthToken, guestCheckout, mailCoupons } from '@pantopus/api';
+import CouponField from '@/components/money/CouponField';
+import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
+import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import QuoteLines from '@/components/money/QuoteLines';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import PayWithStripe from '@/components/money/PayWithStripe';
 import PaidScreen from '@/components/money/PaidScreen';
-import { apiError } from '@/components/money/money';
+import { apiError, requestId } from '@/components/money/money';
+import { renewSignIn } from '@/components/scheduling/public/confirm/renewSignIn';
+import { authPageHref } from '@/lib/auth-utils';
+import { keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { Notice, PayShell, SignInToPay } from '../PayShell';
 
 type Preview = businessMoney.PayLinkPreview;
 
 /**
- * A single-use pay-link (pantopus.com/pay/<token>). Signed out: the business and what it asks for, then sign in. Signed
- * in: the server's lines and tip choices (none chosen; Pay waits for one), Stripe's form, and the green paid screen.
- * Only one payer holds the checkout at a time; the server says when someone else is paying.
+ * A single-use pay-link (pantopus.com/pay/<token>): the server's lines and tip choices (none chosen; Pay waits for one),
+ * Stripe's form, and the green paid screen. Signed out, it is paid with an email address where the server takes guests,
+ * otherwise after signing in. Only one payer holds the checkout at a time; the server says when someone else is paying.
  */
 export default function PayLinkClient({ token }: { token: string }) {
   const searchParams = useSearchParams();
@@ -29,19 +35,73 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState('');
   const resumed = useRef(false);
+  // Paying without an account: who, and what opens their receipt once it is started.
+  const scope = `link:${token}`;
+  const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
+  const [receiptToken, setReceiptToken] = useState<string | null>(null);
+  const [claimToken, setClaimToken] = useState<string | undefined>();
+  // A mail coupon brought from a Local Offer (Wave E): the server takes it off the sale in its own lines.
+  const [couponId, setCouponId] = useState<string | null>(() => searchParams.get('coupon'));
+  const [offerId, setOfferId] = useState<string | null>(() => searchParams.get('offer'));
+  const couponQuery = couponId ? `?coupon=${encodeURIComponent(couponId)}${offerId ? `&offer=${encodeURIComponent(offerId)}` : ''}` : '';
 
   // Signed in as the server sees it (a stale browser flag never hides the sign-in button).
   const signedIn = Boolean(preview) && !preview?.sign_in_required;
+  const guest = !signedIn && preview?.guest_checkout?.available === true;
 
   const load = async () => {
     try {
-      const view = await businessMoney.getPayLink(token);
+      let view = await businessMoney.getPayLink(token);
+      // A sign-in that ran out while the page was away is renewed, so its owner isn't taken for a guest.
+      if (view.sign_in_required && getAuthToken() !== null && await renewSignIn().catch(() => false)) view = await businessMoney.getPayLink(token);
       setPreview(view);
       setQuote(view.pay || null);
       if (view.paid_screen) setPaid(view.paid_screen);
+      // Price it again with the coupon; a coupon that can't be used here is said so, and the full price stays.
+      if (couponId && view.pay && view.status === 'open' && view.checkout?.state === 'available') {
+        try {
+          setQuote((await businessMoney.quotePayLink(token, 0, couponId)).pay);
+        } catch (error) {
+          setMessage(apiError(error).message);
+          setCouponId(null);
+        }
+      }
     } catch (error) {
       setLoadError(apiError(error).message);
     }
+  };
+
+  // The guest's payment this tab started, as the server knows it: its paid screen when it went through. A refresh in the
+  // middle of paying, or the bank's page coming back, lands here; nothing is charged by asking.
+  const confirmAsGuest = async (kept: string) => {
+    const result = await guestCheckout.confirmLink(token, kept);
+    setClaimToken(result.claim_token);
+    setPaid(result.paid_screen);
+    return result;
+  };
+
+  const resume = async () => {
+    const back = searchParams.get('paid') === '1';
+    const kept = keptPurchase(scope);
+    if (kept) setPerson({ email: kept.email, name: kept.name });
+    // Signed in meanwhile, it is read as that person's below.
+    if (kept?.receiptToken && !(getAuthToken() !== null && (await renewSignIn().catch(() => false), getAuthToken() !== null))) {
+      setReceiptToken(kept.receiptToken);
+      try {
+        await confirmAsGuest(kept.receiptToken);
+      } catch (e) {
+        // Not paid yet is the usual answer to a refresh: the form is there, filled in. Anything else is said.
+        if (back || apiError(e).code !== 'PAYMENT_NOT_COMPLETE') setMessage(apiError(e).message);
+      }
+    } else if (back) {
+      // Back from the bank's 3-D Secure page: the same confirm step finishes it.
+      await businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => {
+        setMessage(apiError(e).message);
+        // The bank's check didn't go through: that checkout lets the coupon go, so it can be used on the next try.
+        if (apiError(e).code === 'PAYMENT_NOT_COMPLETE' && couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+      });
+    }
+    if (back) window.history.replaceState(window.history.state, '', `/pay/${token}`);
   };
 
   useEffect(() => {
@@ -50,11 +110,9 @@ export default function PayLinkClient({ token }: { token: string }) {
     if (searchParams.get('stop_emails') === '1') {
       businessMoney.stopPayLinkEmails(token).then((r) => setStopped(r.text)).catch(() => setStopped(''));
     }
-    // Back from the bank's 3-D Secure page: the same confirm step finishes it.
-    if (searchParams.get('paid') === '1' && !resumed.current) {
+    if (!resumed.current) {
       resumed.current = true;
-      businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => setMessage(apiError(e).message))
-        .finally(() => window.history.replaceState(window.history.state, '', `/pay/${token}`));
+      void resume();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
@@ -73,16 +131,32 @@ export default function PayLinkClient({ token }: { token: string }) {
   const needsChoice = Boolean(quote?.tips_on) && (!choice || (choice.key === 'custom' && choice.tipCents < 0));
 
   const startPay = async () => {
-    if (!quote || needsChoice || totalCents == null) return;
+    if (!quote || needsChoice || totalCents == null || (guest && !guestEmailOk(person.email))) return;
     setBusy(true);
     setMessage('');
+    const tip = choice?.tipCents && choice.tipCents > 0 ? choice.tipCents : 0;
     try {
-      setSheet(await businessMoney.payPayLink(token, choice?.tipCents && choice.tipCents > 0 ? choice.tipCents : 0, totalCents));
+      if (guest) {
+        // One checkout for this link in this tab, whatever changes: the link is held for it while it is paid.
+        const kept = keptPurchase(scope);
+        const purchase = { requestId: kept?.requestId ?? requestId(), what: '', email: person.email.trim(), name: person.name.trim(), receiptToken: kept?.receiptToken };
+        keepPurchase(scope, purchase);
+        const started = await guestCheckout.payLink(token, { guest_email: purchase.email, ...(purchase.name ? { guest_name: purchase.name } : {}),
+          client_request_id: purchase.requestId, tip_cents: tip, expected_total_cents: totalCents });
+        // Without one, someone signed in meanwhile in another tab: it is that account's payment.
+        if (started.guest_receipt_token) keepPurchase(scope, { ...purchase, receiptToken: started.guest_receipt_token });
+        setReceiptToken(started.guest_receipt_token ?? null);
+        setSheet(started);
+        return;
+      }
+      setReceiptToken(null);
+      setSheet(await businessMoney.payPayLink(token, tip, totalCents, couponId));
     } catch (error) {
       const problem = apiError(error);
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
       setMessage(problem.message);
-      if (['already_paid', 'void', 'unavailable'].includes(String(problem.code))) void load();
+      // Guests stopped meanwhile: read again, it asks to sign in.
+      if (['already_paid', 'void', 'unavailable', 'GUEST_CHECKOUT_OFF'].includes(String(problem.code))) void load();
     } finally {
       setBusy(false);
     }
@@ -94,7 +168,12 @@ export default function PayLinkClient({ token }: { token: string }) {
   return (
     <PayShell business={preview.business}>
       {stopped && <div className="mb-4"><Notice>{stopped}</Notice></div>}
-      {paid ? <PaidScreen paid={paid} /> : (
+      {paid ? (
+        <>
+          <PaidScreen paid={paid} guest={Boolean(receiptToken)} />
+          {receiptToken && <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email} saveText={paid.state === 'refunded' ? 'Keep this receipt with your others.' : undefined} />}
+        </>
+      ) : (
         <section className="space-y-5 rounded-2xl border border-app-border bg-app-surface p-5">
           <QuoteLines lines={lines} />
           {preview.memo && <p className="text-sm text-app-text-secondary">{preview.memo}</p>}
@@ -102,14 +181,19 @@ export default function PayLinkClient({ token }: { token: string }) {
             <p className="text-sm text-app-text-secondary">Due {new Date(preview.due_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}</p>
           )}
           {preview.status === 'paid' && <Notice>This has already been paid.</Notice>}
-          {preview.status === 'void' && <Notice tone="warn">The business cancelled this payment request.</Notice>}
+          {preview.status === 'void' && (preview.refunded ? <Notice>This was paid, and the business has refunded it.</Notice>
+            : <Notice tone="warn">The business cancelled this payment request.</Notice>)}
           {preview.status === 'unavailable' && <Notice tone="warn">This payment link isn&apos;t available.</Notice>}
-          {preview.status === 'open' && !signedIn && (
+          {preview.status === 'open' && !signedIn && (!guest || couponId) && (
             <>
               <QuoteLines lines={[{ key: 'subtotal', label: 'Subtotal', cents: preview.subtotal_cents, text: preview.subtotal_text },
                 ...(preview.tax_text ? [{ key: 'tax', label: 'Sales tax', cents: preview.tax_cents, text: preview.tax_text }] : [])]} />
               {preview.tips_on && <p className="text-sm text-app-text-secondary">You can add a tip when you pay; all of it goes to {preview.business.name}.</p>}
-              <SignInToPay returnPath={`/pay/${token}`} totalText={preview.total_text} />
+              <SignInToPay returnPath={`/pay/${token}${couponQuery}`} totalText={preview.total_text}
+                reason={couponId ? 'Your coupon belongs to your account: sign in to use it.' : undefined} />
+              {guest && (
+                <button type="button" onClick={() => setCouponId(null)} className="block w-full text-center text-sm font-semibold text-app-text underline">Pay {preview.total_text} without the coupon</button>
+              )}
             </>
           )}
           {preview.status === 'open' && signedIn && preview.checkout?.state === 'own_business' && <Notice tone="warn">{preview.checkout.text}</Notice>}
@@ -119,28 +203,54 @@ export default function PayLinkClient({ token }: { token: string }) {
               <button type="button" onClick={() => void load()} className="h-11 w-full rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover">Try again</button>
             </div>
           )}
-          {preview.status === 'open' && signedIn && preview.checkout?.state === 'available' && quote && !sheet && (
+          {preview.status === 'open' && (guest ? !couponId : signedIn && preview.checkout?.state === 'available') && quote && !sheet && (
             <div className="space-y-4">
               <TipPicker quote={quote} choice={choice} onChoose={(c) => { setChoice(c); setMessage(''); }}
                 onCustom={async (cents) => {
                   try {
-                    const { pay } = await businessMoney.quotePayLink(token, cents);
+                    const { pay } = await businessMoney.quotePayLink(token, cents, couponId);
                     setQuote(pay);
                     setChoice({ key: 'custom', tipCents: cents });
                   } catch (error) { setMessage(apiError(error).message); }
                 }} />
+              {!guest && !quote.coupon && preview.business.username && (
+                <CouponField username={preview.business.username} disabled={busy}
+                  onUse={async (taken) => {
+                    const { pay } = await businessMoney.quotePayLink(token, 0, taken.redemptionId);
+                    setQuote(pay); setCouponId(taken.redemptionId); setOfferId(taken.deliveryId); setChoice(null); setMessage('');
+                  }} />
+              )}
+              {quote.coupon && (
+                <p className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="coupon-attached">
+                  <span><strong>{quote.coupon.label}</strong> coupon applied · −{quote.coupon.discount_text.replace(/^[−-]/, '')}</span>
+                  <button type="button" disabled={busy} className="flex-shrink-0 text-xs font-semibold underline disabled:opacity-50"
+                    onClick={async () => {
+                      try {
+                        setQuote((await businessMoney.quotePayLink(token, 0, null)).pay);
+                        setCouponId(null); setChoice(null); setMessage('');
+                      } catch (error) { setMessage(apiError(error).message); }
+                    }}>Remove</button>
+                </p>
+              )}
               <QuoteLines lines={quote.lines.filter((l) => l.key !== 'total')} />
+              {guest && <GuestDetails value={person} onChange={setPerson} disabled={busy} signInHref={authPageHref('/login', `/pay/${token}`)} />}
               {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
-              <button type="button" disabled={busy || needsChoice} onClick={() => void startPay()}
+              <button type="button" disabled={busy || needsChoice || (guest && !guestEmailOk(person.email))} onClick={() => void startPay()}
                 className="h-12 w-full rounded-xl bg-emerald-600 text-base font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
-                {busy ? 'Starting…' : needsChoice ? 'Choose a tip to continue' : `Pay ${total}`}
+                {busy ? 'Starting…' : needsChoice ? 'Choose a tip to continue' : guest && !guestEmailOk(person.email) ? 'Add your email to continue' : `Pay ${total}`}
               </button>
             </div>
           )}
           {sheet && (
-            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/${token}?paid=1`}
-              confirm={() => businessMoney.confirmPayLink(token)} onPaid={(r) => { setPaid(r.paid_screen); setSheet(null); }}
-              onCancel={() => setSheet(null)} />
+            <PayWithStripe sheet={sheet} returnUrl={`${window.location.origin}/pay/${token}${couponQuery ? `${couponQuery}&` : '?'}paid=1`}
+              purchaseScope={receiptToken ? scope : undefined}
+              confirm={async () => (receiptToken ? confirmAsGuest(receiptToken) : businessMoney.confirmPayLink(token))}
+              onPaid={(r) => { setPaid(r.paid_screen); setSheet(null); }}
+              onCancel={() => {
+                setSheet(null);
+                // Backing out lets the coupon go, so it can be used in store or on another try.
+                if (couponId && offerId) void mailCoupons.releaseOffer(offerId).catch(() => {});
+              }} />
           )}
           {message && sheet && <p role="alert" className="text-sm text-red-600">{message}</p>}
         </section>

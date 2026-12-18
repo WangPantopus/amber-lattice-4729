@@ -121,6 +121,10 @@ open class BusinessClaimRepository
             businessId: String? = null,
         ): NetworkResult<BusinessFindResponse> = safeApiCall { api.find(query = query, lat = lat, lng = lng, businessId = businessId) }
 
+        /** The one candidate a business map card chose (`cat:<pantopus_id>`), in Find's own shape. */
+        open suspend fun findCandidate(candidate: String): NetworkResult<BusinessFindResponse> =
+            safeApiCall { api.findCandidate(candidate) }
+
         open suspend fun enrichPreview(body: BusinessEnrichPreviewRequest): NetworkResult<BusinessEnrichPreviewResponse> =
             safeApiCall { api.enrichPreview(body) }
 

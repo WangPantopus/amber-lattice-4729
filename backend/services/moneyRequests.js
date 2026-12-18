@@ -484,16 +484,32 @@ async function refundRequest({ invoiceId, userId, clientRequestId }) {
   const { data: payment } = await supabaseAdmin.from('Payment').select('refunded_amount').eq('id', row.payment_id).maybeSingle();
   await supabaseAdmin.from('BusinessInvoice').update({ refunded_cents: Math.min(Number(payment?.refunded_amount || row.total_cents), row.total_cents) })
     .eq('id', row.id).eq('payment_id', row.payment_id);
-  const payeeName = await nameOf(row.business_user_id);
-  void notify(row.recipient_user_id, {
-    type: 'money_request_refunded',
-    title: `${payeeName} refunded ${shared.money(row.total_cents)}`,
-    body: 'Your bank can take a few days to show it.',
-    link: `/app/invoice/${row.id}`,
-    key: `money-request-refunded:${row.id}`,
-    row,
-  });
+  void tellRefunded(row.id);
   return readRow(row.id);
+}
+
+/**
+ * The payer hears that all of it came back, once by its key: from refundRequest, and wherever a refund is recorded (one
+ * Stripe settled later: refunds.tellPayer). Never throws. Answers false when it wasn't said (not saved as paid yet, or
+ * the notice failed).
+ */
+async function tellRefunded(invoiceId) {
+  try {
+    const row = await readRow(invoiceId);
+    if (!row?.paid_at) return false;
+    const payeeName = await nameOf(row.business_user_id);
+    return await notify(row.recipient_user_id, {
+      type: 'money_request_refunded',
+      title: `${payeeName} refunded ${shared.money(row.total_cents)}`,
+      body: 'Your bank can take a few days to show it.',
+      link: `/app/invoice/${row.id}`,
+      key: `money-request-refunded:${row.id}`,
+      row,
+    });
+  } catch (err) {
+    logger.warn('moneyRequests.refund_notice_skipped', { invoiceId, error: err.message });
+    return false;
+  }
 }
 
 // ── Notices ──────────────────────────────────────────────────
@@ -511,6 +527,7 @@ async function cardRoom(row) {
   return data?.room_id || null;
 }
 
+/** Sends one notice. Never throws: answers whether it was saved (or had been already). */
 async function notify(userId, { type, title, body, link = null, key, row, roomId: knownRoomId = null }) {
   try {
     const roomId = link ? null : (knownRoomId || await cardRoom(row));
@@ -523,9 +540,12 @@ async function notify(userId, { type, title, body, link = null, key, row, roomId
       metadata: { invoice_id: row.id, amount_cents: row.total_cents, ...(roomId ? { room_id: roomId } : {}) },
       context: 'personal',
       idempotencyKey: key,
+      orThrow: true,
     });
+    return true;
   } catch (err) {
     logger.warn('moneyRequests.notice_skipped', { type, invoiceId: row?.id, error: err.message });
+    return false;
   }
 }
 
@@ -582,6 +602,6 @@ async function checkPayable(row, payerId) {
 }
 
 module.exports = {
-  LIMITS, SETUP_PATH, eligibility, createRequest, startPay, closeRequest, refundRequest, afterPersonPaid, requestQuote,
+  LIMITS, SETUP_PATH, eligibility, createRequest, startPay, closeRequest, refundRequest, tellRefunded, afterPersonPaid, requestQuote,
   confirmAdult, checkPayable, checkPair, nameOf, reserveForCapture,
 };

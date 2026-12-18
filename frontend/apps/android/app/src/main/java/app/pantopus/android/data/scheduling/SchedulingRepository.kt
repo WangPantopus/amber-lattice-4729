@@ -64,6 +64,7 @@ import app.pantopus.android.data.api.models.scheduling.OneOffLinkRequest
 import app.pantopus.android.data.api.models.scheduling.OneOffLinkResponse
 import app.pantopus.android.data.api.models.scheduling.OverridesRequest
 import app.pantopus.android.data.api.models.scheduling.OverridesResponse
+import app.pantopus.android.data.api.models.scheduling.PackagePaidResponse
 import app.pantopus.android.data.api.models.scheduling.PackageResponse
 import app.pantopus.android.data.api.models.scheduling.PaymentStatusResponse
 import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
@@ -373,7 +374,10 @@ open class SchedulingRepository
             owner: SchedulingOwner,
             bookingId: String,
             reason: String? = null,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason)) }
+            /** On a quote's visit: `unschedule` or `cancel_job`. */
+            intent: String? = null,
+        ): NetworkResult<BookingResponse> =
+            safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason, intent)) }
 
         open suspend fun rescheduleBooking(
             owner: SchedulingOwner,
@@ -437,7 +441,7 @@ open class SchedulingRepository
         open suspend fun getInvoice(
             owner: SchedulingOwner,
             invoiceId: String,
-        ): NetworkResult<InvoiceResponse> = safeApiCall { api.getInvoice(owner.basePath, invoiceId) }
+        ): NetworkResult<InvoiceResponse> = safeApiCall { api.getInvoice(owner.basePath, invoiceId, owner.ownerType, owner.ownerId) }
 
         open suspend fun sendInvoice(
             owner: SchedulingOwner,
@@ -475,7 +479,12 @@ open class SchedulingRepository
             owner: SchedulingOwner,
             packageId: String,
             clientRequestId: String? = null,
-        ): NetworkResult<BuyPackageResponse> = safeApiCall { api.buyPackage(owner.basePath, packageId, BuyPackageRequest(clientRequestId)) }
+            expectedPriceCents: Int? = null,
+        ): NetworkResult<BuyPackageResponse> =
+            safeApiCall { api.buyPackage(owner.basePath, packageId, BuyPackageRequest(clientRequestId, expectedPriceCents)) }
+
+        /** Has the server look at a package's payment: only then can its sessions be used. */
+        open suspend fun confirmPackage(creditId: String): NetworkResult<PackagePaidResponse> = safeApiCall { api.confirmPackage(creditId) }
 
         open suspend fun getMyPackages(): NetworkResult<MyPackagesResponse> = safeApiCall { api.getMyPackages() }
 

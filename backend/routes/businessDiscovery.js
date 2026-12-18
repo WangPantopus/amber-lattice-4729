@@ -17,10 +17,13 @@ const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
+const { isFeatureEnabled } = require('../services/featureFlagService');
+const businessGroups = require('../services/businessCatalog/groups');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
-const { VERIFICATION_MULTIPLIERS } = require('../utils/businessConstants');
+const { VERIFICATION_MULTIPLIERS, PANTOPUS_VERIFIED_STATUSES, HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
 const { checkBusinessPermission, getActiveMembership } = require('../utils/businessPermissions');
 const { getSeatForUser } = require('../utils/seatPermissions');
 const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
@@ -347,7 +350,23 @@ function formatSearchResult(row, kThreshold) {
  *   open_now                 — boolean
  *   limit                    — max results (default 500)
  */
-router.get('/map', async (req, res) => {
+// With listings=1 the caller is read (optional sign-in) to check the business_map switch; without it nothing about
+// the caller is read and the answer is today's.
+const readCallerForListings = (req, res, next) => (req.query.listings === '1' ? optionalAuth(req, res, next) : next());
+
+/** Is the business map on for this signed-in caller? Anything but a clear yes is off. */
+async function businessMapOn(user) {
+  if (!user?.id) return false;
+  try {
+    // Optional sign-in carries no role: by id, the flag service reads it (for the internal-team setting).
+    return (await isFeatureEnabled('business_map', user.role === undefined ? user.id : user)) === true;
+  } catch (err) {
+    logger.warn('business_map.flag_failed', { error: err.message });
+    return false;
+  }
+}
+
+router.get('/map', readCallerForListings, async (req, res) => {
   const startTime = process.hrtime.bigint();
   try {
     const south = parseFloat(req.query.south);
@@ -373,6 +392,30 @@ router.get('/map', async (req, res) => {
     const openNow = req.query.open_now === 'true';
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 500, 1), 1000);
 
+    // The business map (switch business_map, CONTRACT.md §5): catalog listings beside the markers, read at the same
+    // time as them.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const listingsPart = listingsOn ? (() => {
+      const businessMap = require('../services/businessMap/reads');
+      const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
+      if (!view) return Promise.resolve(null);
+      return businessMap.listingsForMap({
+        view,
+        zoom: req.query.zoom,
+        groups: mapGroups,
+        openNow,
+        onPantopus: req.query.on_pantopus === 'true',
+        verified: req.query.verified === 'true',
+      });
+    })().catch((err) => {
+      logger.warn('business_map.listings_failed', { error: err.message });
+      return undefined; // not read: not the same as none
+    }) : null;
+
+    // The map's Verified chip keeps only businesses Pantopus verified. The read that takes every parameter
+    // (20261210051500) decides it before its limit, so a busy view doesn't lose the ones past the cut.
+    const verifiedChip = listingsOn && req.query.verified === 'true';
     const { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
       'find_businesses_in_bounds',
       {
@@ -383,6 +426,7 @@ router.get('/map', async (req, res) => {
         p_categories: categories,
         p_open_now_only: openNow,
         p_limit: limit,
+        ...(verifiedChip ? { p_verified_only: true } : {}),
       },
     );
 
@@ -391,23 +435,38 @@ router.get('/map', async (req, res) => {
       return res.status(500).json({ error: 'Map query failed' });
     }
 
-    // Batch-fetch verified address status for returned businesses
+    // Which of the returned businesses Pantopus verified (a reviewed document or a registry check). An address
+    // that was accepted says nothing about the business, and self_attested is the owner's own word.
     const businessIds = (rows || []).map(r => r.business_user_id);
     let verifiedSet = new Set();
+    let homeBasedSet = new Set();
     if (businessIds.length > 0) {
-      const { data: verifiedRows } = await supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id')
-        .in('business_user_id', businessIds)
-        .eq('is_primary', true)
-        .eq('decision_status', 'ok');
-      if (verifiedRows) {
-        verifiedSet = new Set(verifiedRows.map(r => r.business_user_id));
+      const { readByIds } = require('../services/businessMoney/shared');
+      let verifiedRows;
+      try {
+        // And which keep their address private (nobody comes to them): their point is near them, not at them, so the apps
+        // give no directions to it.
+        let homeRows;
+        [verifiedRows, homeRows] = await Promise.all([
+          readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessProfile')
+            .select('business_user_id, verification_status').in('business_user_id', ids)),
+          listingsOn ? readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessLocation')
+            .select('business_user_id').eq('is_active', true).eq('is_primary', true).in('location_type', [...HIDDEN_ADDRESS_TYPES])
+            .not('show_exact_location', 'is', true).in('business_user_id', ids)) : [],
+        ]);
+        homeBasedSet = new Set(homeRows.map(r => r.business_user_id));
+      } catch (err) {
+        // Unread, nobody is said to be unverified: the map fails instead.
+        logger.error('business map verification read error', { error: err.message });
+        return res.status(500).json({ error: 'Map query failed' });
       }
+      verifiedSet = new Set(verifiedRows
+        .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
+        .map(r => r.business_user_id));
     }
 
     // Compute pin tier and verified flag for each marker
-    const markers = (rows || []).map(row => {
+    let markers = (rows || []).map(row => {
       const gigs = parseInt(row.completed_gigs, 10) || 0;
       let pinTier = 'small';
       if (gigs >= 10) pinTier = 'large';
@@ -431,6 +490,32 @@ router.get('/map', async (req, res) => {
         verified: verifiedSet.has(row.business_user_id),
       };
     });
+
+    // The business map: each marker says the catalog listing it claimed and its group, and takes the map's chips.
+    let listings = null;
+    if (listingsOn) {
+      const exclusions = require('../services/businessMap/exclusions');
+      const ex = await exclusions.current().catch(() => null);
+      markers = markers
+        .map(marker => ({
+          ...marker,
+          listing_id: ex?.byBusiness.get(marker.business_user_id) || null,
+          is_home_based: homeBasedSet.has(marker.business_user_id),
+          group: businessGroups.groupOf(marker.categories) || 'other',
+        }))
+        .filter(marker => (!mapGroups || mapGroups.includes(marker.group))
+          && (req.query.verified !== 'true' || marker.verified));
+      // Their live Business Moments, as this viewer may see them (one batched read; CONTRACT §5), beside the listings.
+      [markers, listings] = await Promise.all([
+        require('../services/businessMap/live').withLiveMoments(markers, req.user?.id),
+        listingsPart,
+      ]);
+    }
+
+    // Nothing to show only because the listings couldn't be read: the apps offer to try again, not an empty area.
+    if (listingsOn && listings === undefined && markers.length === 0) {
+      return res.status(503).json({ error: "We couldn't load the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+    }
 
     // When viewport is empty, find the nearest activity center
     let nearest_activity_center = null;
@@ -460,6 +545,16 @@ router.get('/map', async (req, res) => {
       zoom_level: zoomLevel,
     });
 
+    if (listingsOn) {
+      const businessMap = require('../services/businessMap/map');
+      return res.json({
+        markers, count: markers.length, nearest_activity_center,
+        ...(listings || {
+          listings_mode: 'pins', listings: [], cells: [], listings_total: 0, listings_truncated: false,
+          release: null, attribution: businessMap.ATTRIBUTION,
+        }),
+      });
+    }
     res.json({ markers, count: markers.length, nearest_activity_center });
   } catch (err) {
     const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
@@ -530,10 +625,28 @@ router.get('/search', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
 
+    // The business map (switch business_map, CONTRACT.md §7): catalog listings beside the results, `groups`, and a box
+    // (south, west, north, east) as another way to say where. Off, none of these is read.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const box = listingsOn
+      ? require('../services/businessCatalog').viewOf({
+        south: req.query.south, west: req.query.west, north: req.query.north, east: req.query.east,
+      })
+      : null;
+
     // 2. Resolve center point and viewer home
     let viewerHomeId = await resolveViewerHomeId(userId);
     let centerLat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
     let centerLon = parseFloat(req.query.lon) || parseFloat(req.query.longitude) || parseFloat(req.query.lng) || null;
+    if (box && (centerLat == null || centerLon == null)) {
+      centerLat = (box.south + box.north) / 2;
+      centerLon = (box.west + box.east) / 2;
+      // The box's corner from its middle, as the radius the businesses are found in.
+      const halfDiagonalMiles = Math.hypot((box.north - box.south) * 69 / 2,
+        (box.east - box.west) * 69 * Math.cos(centerLat * Math.PI / 180) / 2);
+      radiusMiles = Math.min(Math.max(halfDiagonalMiles, 0.5), SEARCH_MAX_RADIUS_MILES);
+    }
 
     // If no explicit center, resolve from viewer's home
     if (centerLat == null || centerLon == null) {
@@ -558,11 +671,12 @@ router.get('/search', verifyToken, async (req, res) => {
       {
         p_center_lat: centerLat,
         p_center_lon: centerLon,
-        p_radius_meters: radiusMeters,
+        p_radius_meters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
         p_viewer_home_id: viewerHomeId,
         p_categories: categories,
         p_rating_min: ratingMin,
-        p_limit: 200,
+        // A Verified filter keeps few of them, so it reads as many of the nearest as one read answers.
+        p_limit: req.query.verified_only === 'true' || (listingsOn && req.query.verified === 'true') ? 1000 : 200,
         p_entity_types: entityTypes,
       },
     );
@@ -605,10 +719,17 @@ router.get('/search', verifyToken, async (req, res) => {
     }
     const verifiedOnly = req.query.verified_only === 'true';
     if (verifiedOnly) {
-      results = results.filter(r => ['document_verified', 'government_verified'].includes(r.verification_status));
+      results = results.filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status));
     }
     if (foundingOnly) {
       results = results.filter(r => r.founding_badge === true);
+    }
+    if (mapGroups) {
+      results = results.filter(r => mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'));
+    }
+    // The map's Verified chip: the same tick its markers carry (Pantopus verified the business).
+    if (listingsOn && req.query.verified === 'true') {
+      results = results.filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status));
     }
 
     // Filter out pop-up businesses outside their active window
@@ -654,18 +775,14 @@ router.get('/search', verifyToken, async (req, res) => {
         break;
     }
 
-    // 6. Reserved new-business slot: insert one new business per page if available
+    // 6. Reserved new-business slot: the best new business is fourth at the latest. Every other one, new or not, keeps
+    // its place.
     if (sort === 'relevance' && !newOnly) {
-      const newBizPool = results.filter(r => r._isNew);
-      const nonNew = results.filter(r => !r._isNew);
-
-      if (newBizPool.length > 0 && nonNew.length > 0) {
-        // Pick the best new business not already in the first page
-        const insertIdx = Math.min(3, nonNew.length); // Position 4 (0-indexed 3)
-        const bestNew = newBizPool[0];
-        // Remove it from its current position and insert at reserved slot
-        results = nonNew.filter(r => r.business_user_id !== bestNew.business_user_id);
-        results.splice(insertIdx, 0, bestNew);
+      const at = results.findIndex((r) => r._isNew);
+      const RESERVED = 3;
+      if (at > RESERVED) {
+        const [bestNew] = results.splice(at, 1);
+        results.splice(RESERVED, 0, bestNew);
       }
     }
 
@@ -764,6 +881,29 @@ router.get('/search', verifyToken, async (req, res) => {
       fastest_response: 'Fastest response',
     }[sort] || 'Most hired nearby';
 
+    let listingsPart = {};
+    if (listingsOn) {
+      try {
+        const { listingsForSearch } = require('../services/businessMap/reads');
+        const halfLat = radiusMiles / 69;
+        const halfLng = radiusMiles / (69 * Math.max(0.1, Math.cos(centerLat * Math.PI / 180)));
+        const view = box || require('../services/businessCatalog').viewOf({
+          south: centerLat - halfLat, north: centerLat + halfLat, west: centerLon - halfLng, east: centerLon + halfLng,
+        });
+        listingsPart = await listingsForSearch({
+          q: req.query.q || '', view, center: { lat: centerLat, lng: centerLon }, groups: mapGroups,
+          page: req.query.listings_page, pageSize: req.query.page_size,
+          openNow, onPantopus: req.query.on_pantopus === 'true', verified: req.query.verified === 'true',
+        });
+      } catch (err) {
+        logger.warn('business_map.search_listings_failed', { error: err.message });
+        if (!formattedResults.length) {
+          return res.status(503).json({ error: "We couldn't search the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+        }
+        listingsPart = { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
+      }
+    }
+
     res.json({
       results: formattedResults,
       pagination: {
@@ -788,6 +928,7 @@ router.get('/search', verifyToken, async (req, res) => {
         founding_only: foundingOnly,
       },
       banner: workedNearby ? 'Showing businesses with verified local work history' : null,
+      ...listingsPart,
     });
   } catch (err) {
     logger.error('Business search error', { error: err.message, stack: err.stack });
@@ -1058,7 +1199,7 @@ router.get('/:businessId/endorsements', verifyToken, async (req, res) => {
     res.json({
       count,
       by_category: byCategory,
-      show: count >= 2, // Only display if >= 2 endorsements (meaningful signal)
+      show: count > 0, // every app shows one as it is ("1 neighbor")
     });
   } catch (err) {
     logger.error('endorsements error', { error: err.message, stack: err.stack });

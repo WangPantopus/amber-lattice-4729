@@ -393,7 +393,24 @@ const PHOTO_CARD_CAPTION_LIMIT = 42;
 // photo is one of them, within PHOTO_CARD_SHAPE_SLACK.
 const PHOTO_CARD_SHAPES = [{ id: 'portrait', w: 4, h: 5 }, { id: 'square', w: 1, h: 1 }, { id: 'landscape', w: 4, h: 3 }];
 const PHOTO_CARD_SHAPE_SLACK = 0.02;
-const isPhotoCardDesign = (id) => String(id || '') === PHOTO_CARD.id;
+// The year-round photo card (founder, December 13, 2026; docs/product/card-improvements-2026-11-28/
+// server-everyday-photo-fields.md): the same card, the sender's own photo in one of the three plain frames with a line
+// of their own, for any day of the year. A design of its own, never `christmas-2026-photo` and never in DESIGNS: it
+// has no decorated style, lies on the cream envelope, and is told apart on a read by the new fields kindFields adds,
+// as a thank-you card is. It can be sent from January 1, 2027 where the sender lives, with no end, behind
+// CARD_EVERYDAY. Like the Christmas one it never travels and has no public page, share picture or video; it stands on
+// no mantel. The website serves one stock picture at its address (photo-card.jpg, 960 × 1056) for lists and for apps
+// from before it; `caption` is what they print under it.
+const EVERYDAY_PHOTO_CARD = Object.freeze({
+  id: 'photo-card', number: null, caption: 'A note for you', paper: '#f7f0e2', collection: null, height: 1056,
+  slug: null, table: '#3b4c6e', mood: 'nostalgia',
+});
+const EVERYDAY_PHOTO = Object.freeze({ kind: 'photo', name: 'photo card', plural: 'photo cards', envelope: 'cream',
+  entry: 'Send a photo card', subject: 'A photo card', replySubject: 'A reply to a photo card', tag: 'photo_card',
+  opens_on: '2027-01-01', closes_on: null });
+const isEverydayPhotoDesign = (id) => String(id || '') === EVERYDAY_PHOTO_CARD.id;
+/** Whether this design's front is the sender's own photo: the Christmas photo card, or the year-round one. */
+const isPhotoCardDesign = (id) => String(id || '') === PHOTO_CARD.id || isEverydayPhotoDesign(id);
 /** What GET /cards tells the apps of the photo card (`photo_card`). */
 const photoCardControls = () => ({ design: PHOTO_CARD.id, frames: PHOTO_CARD_FRAMES, default_frame: PHOTO_CARD_FRAMES[0],
   caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES,
@@ -412,9 +429,10 @@ function photoCardShape(width, height) {
  * or { front: { frame, style, caption } } (caption '' for none), or { refusal: 'CARD_FRONT_STYLE_UNKNOWN' |
  * 'CARD_FRONT_FRAME_UNKNOWN' | 'CARD_FRONT_CAPTION_TOO_LONG' }.
  */
-function cleanFront(raw) {
+function cleanFront(raw, { plain = false } = {}) {
   const asked = typeof raw?.style === 'string' && raw.style ? raw.style : null;
-  const style = asked ? PHOTO_CARD_STYLE_BY_ID.get(asked) : null;
+  // `plain` (the year-round photo card): the three frames alone, so any style is one it doesn't have.
+  const style = asked && !plain ? PHOTO_CARD_STYLE_BY_ID.get(asked) : null;
   if (asked && !style) return { refusal: 'CARD_FRONT_STYLE_UNKNOWN' };
   const frame = style ? style.frame : (typeof raw?.frame === 'string' ? raw.frame : '');
   if (!PHOTO_CARD_FRAMES.includes(frame)) return { refusal: 'CARD_FRONT_FRAME_UNKNOWN' };
@@ -546,12 +564,64 @@ function thankYouSendable(id, timeZone, now = new Date()) {
   if (window === 'open') return 'open';
   return window === 'after' ? 'closed' : 'unknown';
 }
-/** Whether any card can be sent from this time zone now: a Christmas card, or a thank-you card. */
+/**
+ * Whether the year-round photo card can be sent from this time zone now: from January 1, 2027 there, with no end,
+ * while CARD_EVERYDAY is on (which counts only while the card round is on). Before that, and while the switch is off,
+ * nothing about it is in any answer and its design is unknown to the send routes.
+ */
+function everydayPhotoOpen(timeZone, now = new Date()) {
+  return cardEverydayOn() && collectionWindow(EVERYDAY_PHOTO, timeZone, now) === 'open';
+}
+/** Whether any card can be sent from this time zone now: a Christmas card, a thank-you card or the year-round photo card. */
 function sendingOpen(timeZone, now = new Date()) {
-  return seasonOpen(timeZone, now) || thankYouOpen(timeZone, now).length > 0;
+  return seasonOpen(timeZone, now) || thankYouOpen(timeZone, now).length > 0 || everydayPhotoOpen(timeZone, now);
 }
 /** What a thank-you card sent in this year prints under its picture. */
 const thankYouStrip = (year) => `THANK YOU, ${year}`;
+/** The kind a design is, with its words: THANK_YOU, EVERYDAY_PHOTO, or null for a Christmas card (which has no kind). */
+const kindOf = (cardOrDesign) => {
+  const id = cardOrDesign?.design || cardOrDesign;
+  return isThankYouDesign(id) ? THANK_YOU : isEverydayPhotoDesign(id) ? EVERYDAY_PHOTO : null;
+};
+// The strip: the short line a card prints under its picture, which the apps print as sent (front, back footer, link
+// page, share picture). A card of a kind has one by default, from the year it was sent: "THANK YOU, 2027" on a
+// thank-you card, the year alone ("2027") on the year-round photo card. A card may also carry one of its own
+// (`mail_extracted.card.strip`, the server's alone), which then is what every read says: so a later change here can
+// give a card another strip (an occasion's) and no app changes. A Christmas card without one has no `strip` on its
+// reads and is drawn as ever.
+const STRIP_LIMIT = 40;
+const defaultStrip = (kind, year) => (kind === THANK_YOU ? thankYouStrip(year) : String(year));
+function stripOf(card) {
+  const own = typeof card?.strip === 'string' ? card.strip.replace(/\s+/g, ' ').trim() : '';
+  if (own) return [...own].slice(0, STRIP_LIMIT).join('');
+  const kind = kindOf(card);
+  return kind ? defaultStrip(kind, card.year || SEASON.year) : null;
+}
+/**
+ * GET /cards `photo_card_everyday`: what the apps need to offer the year-round photo card now, or null while it can't
+ * be sent (everydayPhotoOpen). `only`: Christmas cards are closed, so this and the thank-you cards are all there is.
+ */
+function everydayPhotoControls(timeZone, now = new Date()) {
+  if (!everydayPhotoOpen(timeZone, now)) return null;
+  const { id, caption, paper, height, table, mood } = EVERYDAY_PHOTO_CARD;
+  return {
+    only: !seasonOpen(timeZone, now), entry: EVERYDAY_PHOTO.entry, name: EVERYDAY_PHOTO.name, plural: EVERYDAY_PHOTO.plural,
+    design: id, caption, paper, height, table, mood,
+    frames: PHOTO_CARD_FRAMES, default_frame: PHOTO_CARD_FRAMES[0], styles: [],
+    caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES,
+    strip: defaultStrip(EVERYDAY_PHOTO, DateTime.fromJSDate(now, { zone: timeZone }).year), envelope: EVERYDAY_PHOTO.envelope,
+    opens_on: EVERYDAY_PHOTO.opens_on, closes_on: EVERYDAY_PHOTO.closes_on,
+    // Nothing sealed, as thank-you cards. A link goes when its sender shares it.
+    arrivals: { person: ['next_morning', 'now'], email: ['next_morning', 'now'], link: ['now'] },
+  };
+}
+/** The public list's `photo_card_everyday` (GET /cards/designs): there while CARD_EVERYDAY is on, `open` by `timeZone`. */
+function everydayPhotoPublic(timeZone, now = new Date()) {
+  if (!cardEverydayOn()) return null;
+  return { design: EVERYDAY_PHOTO_CARD.id, entry: EVERYDAY_PHOTO.entry, name: EVERYDAY_PHOTO.name, plural: EVERYDAY_PHOTO.plural,
+    caption: EVERYDAY_PHOTO_CARD.caption, envelope: EVERYDAY_PHOTO.envelope,
+    opens_on: EVERYDAY_PHOTO.opens_on, closes_on: EVERYDAY_PHOTO.closes_on, open: everydayPhotoOpen(timeZone, now) };
+}
 /**
  * GET /cards `thank_you`: what the apps need to offer a thank-you card now, or null while none can be sent. `only`:
  * Christmas cards are closed, so the entry reads `entry` and Pick a card shows these collections alone.
@@ -589,15 +659,20 @@ function thankYouPublic(timeZone, now = new Date()) {
  * what it is and its name, for the rows that list cards.
  */
 function kindFields(card, { short = false } = {}) {
-  if (!isThankYouDesign(card?.design)) return {};
-  return { kind: THANK_YOU.kind, name: THANK_YOU.name,
-    ...(short ? {} : { strip: thankYouStrip(card.year || SEASON.year), envelope: THANK_YOU.envelope }) };
+  const kind = kindOf(card);
+  // The year-round photo card is one too ("photo", "photo card", the year alone, the cream envelope). A Christmas card
+  // has no kind; it has a `strip` only if it carries one of its own (stripOf), which none does today.
+  if (!kind) return !short && stripOf(card) ? { strip: stripOf(card) } : {};
+  return { kind: kind.kind, name: kind.name,
+    ...(short ? {} : { strip: stripOf(card), envelope: kind.envelope }) };
 }
-/** What to call this card, one and several: "Christmas card(s)" or "thank-you card(s)" (a design id works too). */
-const cardWords = (cardOrDesign) => (isThankYouDesign(cardOrDesign?.design || cardOrDesign) ? THANK_YOU : CHRISTMAS_WORDS);
+/** What to call this card, one and several: "Christmas card(s)", "thank-you card(s)" or "photo card(s)" (a design id works too). */
+const cardWords = (cardOrDesign) => kindOf(cardOrDesign) || CHRISTMAS_WORDS;
 /** A card's subject as its piece carries it, and the subject of a reply to it. */
-const subjectOf = (cardOrDesign) => (isThankYouDesign(cardOrDesign?.design || cardOrDesign) ? THANK_YOU.subject : SUBJECT);
-const replySubjectOf = (cardOrDesign) => (isThankYouDesign(cardOrDesign?.design || cardOrDesign) ? THANK_YOU.replySubject : REPLY_SUBJECT);
+const subjectOf = (cardOrDesign) => kindOf(cardOrDesign)?.subject || SUBJECT;
+const replySubjectOf = (cardOrDesign) => kindOf(cardOrDesign)?.replySubject || REPLY_SUBJECT;
+/** The tag beside CARD_TAG on a card's row: the season's on a Christmas card, its kind's on any other. */
+const tagOf = (cardOrDesign) => kindOf(cardOrDesign)?.tag || SEASON.tag;
 /** The collection a design is from, among the Christmas ones and the thank-you ones (for "Help me write it"). */
 const collectionOf = (design) => COLLECTIONS.find((c) => c.id === design?.collection)
   || THANK_YOU_COLLECTIONS.find((c) => c.id === design?.collection) || null;
@@ -617,6 +692,7 @@ function pickableDesign(id) {
  * alone, for everything a photo card never has (a public page, a share picture, a video, an email picture, a journey).
  */
 function designOf(id) {
+  if (isEverydayPhotoDesign(id)) return EVERYDAY_PHOTO_CARD;
   return isPhotoCardDesign(id) ? PHOTO_CARD : (THANK_YOU_BY_ID.get(String(id || '')) || designById(id));
 }
 /**
@@ -714,6 +790,11 @@ function emailTrouble(mail, now = new Date()) {
  * know gets the sealed envelope too. Answers { path, alt, caption }.
  */
 function emailPicture({ design, sealed }) {
+  // The year-round photo card: its stock picture on the open cream envelope, never the sender's photo and never the
+  // red sealed envelope (nothing about it is sealed). No caption: the picture is not this card's own front.
+  if (isEverydayPhotoDesign(design)) {
+    return { path: `/holiday-cards/share/${EVERYDAY_PHOTO_CARD.id}-link.jpg`, alt: 'A photo card on a cream envelope', caption: null };
+  }
   const picked = sealed ? null : pictureDesign(design);
   if (!picked) return { path: '/holiday-cards/share/sealed-link.jpg', alt: 'A sealed red envelope with a gold wax seal', caption: null };
   const called = isThankYouDesign(picked.id) ? 'A thank-you card' : 'A Christmas card';
@@ -821,7 +902,7 @@ async function joinedFor(mail, readerId, now = new Date()) {
  * Null when it can't be read: the action is then just not offered.
  */
 async function sendThankYou(mail, readerId, now = new Date()) {
-  if (!cardImprovementsOn() || !isCard(mail) || isThankYou(mail) || !mail.sender_user_id || mail.sender_entity_id) return null;
+  if (!cardImprovementsOn() || !isCard(mail) || kindOf(mail.mail_extracted.card) || !mail.sender_user_id || mail.sender_entity_id) return null;
   if (!readerId || String(mail.recipient_user_id) !== String(readerId)) return null;
   if (!(Date.parse(mail.delivered_at) <= now.getTime()) || isSealed(mail, now)) return null;
   try {
@@ -1015,8 +1096,10 @@ function replyView(mail) {
     table: design?.table || null,
     mood: design?.mood || null,
     year: reply.year || SEASON.year,
-    // A reply to a thank-you card says so (a reply to a Christmas card has neither).
+    // A reply to a thank-you card or a photo card says so (a reply to a Christmas card has neither), and what that card
+    // prints under its picture: the reply is drawn on it where the card itself is gone.
     ...kindFields({ design: reply.design }, { short: true }),
+    ...(stripOf(reply) ? { strip: stripOf(reply) } : {}),
     signature: mail.card_signature || signatureOf(mail.object_payload) || null,
     photo: null,
     voice: null,
@@ -1157,7 +1240,10 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
   const notDelivered = notDeliveredOf(mail);
   if (notDelivered) {
     // Couldn't be delivered: its picture and the name it went to, nothing of when or why.
-    const view = cardView({ mail_extracted: { card: { design: notDelivered.design } } }, now) || {};
+    // The record keeps no year: a card of a kind prints the one it was sent in, by the clock its days are told by.
+    const sentYear = kindOf(notDelivered.design) ? Number((dayIn(mail.created_at, zone) || '').slice(0, 4)) : 0;
+    const kept = { design: notDelivered.design, ...(sentYear ? { year: sentYear } : {}) };
+    const view = cardView({ mail_extracted: { card: kept } }, now) || {};
     return {
       id: mail.id, kind: 'card', subject: subjectOf(notDelivered.design), sent_at: instant(mail.created_at), to_name: notDelivered.to_name || toName || null,
       to_household: false, by_email: false, arrival: null, status: 'not_delivered', arrives_at: null, arrives_on: null,
@@ -1166,7 +1252,7 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
       card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null,
         ...(view.credit ? { credit: view.credit } : {}), paper: view.paper || null,
         year: view.year || null, height: view.height ?? null, slug: view.slug || null, table: view.table || null,
-        mood: view.mood || null, verse: null, ...kindFields({ design: notDelivered.design }, { short: true }) },
+        mood: view.mood || null, verse: null, ...kindFields(kept) },
     };
   }
   const isHolidayCard = isCard(mail);
@@ -1315,6 +1401,8 @@ module.exports = {
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
+  EVERYDAY_PHOTO_CARD, EVERYDAY_PHOTO, isEverydayPhotoDesign, everydayPhotoOpen, everydayPhotoControls, everydayPhotoPublic,
+  kindOf, tagOf, stripOf,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,
   designById, pickableDesign, RETIRED_DESIGNS, RETIRED_COLLECTION_SLUGS, isCard, isByLink, cardLinkToken, cardEmailToken, EMAIL_TRIES, emailTrouble, emailPicture, emailWent, emailSendAt, requestRowId, requestDigest, isSealed, sealedView, christmasMorning, seasonOpen, dayStart,
   daysBetween, arrivalsFor,

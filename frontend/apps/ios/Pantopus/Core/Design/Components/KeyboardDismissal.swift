@@ -198,7 +198,7 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
                 if field !== editing { field.becomeFirstResponder() }
                 return
             }
-            window.endEditing(true)
+            tap.closesKeyboard = true
         }
         window.addGestureRecognizer(tap)
     }
@@ -283,6 +283,10 @@ private final class ClosingTap: UIGestureRecognizer {
     weak var editing: UIView?
     /// The tap, and where in the window the finger lifted.
     var onTap: (@MainActor (ClosingTap, CGPoint) -> Void)?
+    /// Set by `onTap` to close the keyboard once the button under the finger has had the tap too. Any sooner and a
+    /// button in a bar above the keyboard can drop away from the finger; any later and a screen it opened is already
+    /// on its way, and the keyboard comes back on return.
+    var closesKeyboard = false
 
     /// How far a finger may move and still tap, as UIKit's own tap allows.
     private static let slop: CGFloat = 10
@@ -320,6 +324,8 @@ private final class ClosingTap: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
+        if closesKeyboard, let editing, FirstResponder.current === editing { view?.endEditing(true) }
+        closesKeyboard = false
         finger = nil
         editing = nil
     }

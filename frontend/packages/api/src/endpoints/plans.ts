@@ -145,6 +145,8 @@ export interface Card {
     waitlist_position: number | null;
     friend_invite?: { can_invite: boolean; used: boolean } | null;
     feedback_given?: boolean;
+    /** The viewer's own answer, once given. */
+    feedback?: 'great' | 'ok' | 'not_right';
     can_ask: boolean;
     cannot_ask_reason: string | null;
   };

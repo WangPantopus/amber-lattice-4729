@@ -434,8 +434,131 @@
 }
 .lookupBlock {
   display: grid;
-  gap: 18px;
+  gap: 16px;
   margin-top: 6px;
+}
+.doorBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.doorPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(9, 14, 32, 0.56);
+  color: var(--soft);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+  text-shadow: none;
+}
+.doorPill:hover {
+  border-color: rgba(255, 200, 103, 0.55);
+  color: var(--text);
+}
+.doorPillActive {
+  composes: doorPill;
+  background: var(--text);
+  border-color: var(--text);
+  color: #0b1020;
+  font-weight: 600;
+}
+.doorPillActive:hover {
+  border-color: var(--text);
+  color: #0b1020;
+}
+.doorInput {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 50px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(9, 14, 32, 0.78);
+  color: var(--text);
+  font-size: 1rem;
+  outline: none;
+  text-shadow: none;
+}
+.doorInput::placeholder {
+  color: var(--muted);
+}
+.doorInput:focus {
+  border-color: var(--gold);
+}
+.doorChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.doorChip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(13, 20, 44, 0.65);
+  color: var(--soft);
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-shadow: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.doorChip:hover {
+  border-color: var(--gold);
+  color: var(--text);
+}
+.doorChipActive {
+  composes: doorChip;
+  border-color: var(--gold);
+  background: rgba(255, 200, 103, 0.16);
+  color: var(--gold);
+  font-weight: 600;
+}
+.doorCardsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  max-width: 660px;
+  text-shadow: none;
+}
+.doorCardTile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(13, 20, 44, 0.74);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.doorCardTile:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+.doorCardTitle {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.doorCardSub {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.doorBizAction {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--gold);
+  text-decoration: none;
+}
+.doorBizAction:hover {
+  text-decoration: underline;
 }
 .lookup {
   display: flex;

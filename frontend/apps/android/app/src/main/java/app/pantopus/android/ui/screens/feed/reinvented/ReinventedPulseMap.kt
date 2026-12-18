@@ -422,7 +422,7 @@ private fun ReinventedMapPins(
  * moves with the map, so its own coordinates are not used): the speed comes from the steps added up.
  */
 @Composable
-private fun rememberPinDrag(camera: CameraPositionState): Modifier {
+internal fun rememberPinDrag(camera: CameraPositionState): Modifier {
     val scope = rememberCoroutineScope()
     return remember(camera) {
         Modifier.pointerInput(camera) {

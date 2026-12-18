@@ -26,6 +26,7 @@ import app.pantopus.android.data.analytics.PilotEvents
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatOutbox
 import app.pantopus.android.data.guidance.GuidanceRepository
@@ -37,6 +38,7 @@ import app.pantopus.android.data.plans.PlansFeature
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.saved_places.TodayAreaStore
+import app.pantopus.android.data.scheduling.PublicSchedulingSwitch
 import app.pantopus.android.data.store.SavedCopyReadAhead
 import app.pantopus.android.data.store.StoreSync
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
@@ -118,6 +120,12 @@ class MainActivity : FragmentActivity() {
     /** "Pulse, reinvented"'s one server switch (founder, 2026-11-26): read at sign-in and on every foreground. */
     @Inject lateinit var pulseReinvented: PulseReinventedFeature
 
+    /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
+    @Inject lateinit var businessMap: BusinessMapFeature
+
+    /** Whether the server takes bookings (`public_scheduling`), which is what opens paying for them here. */
+    @Inject lateinit var publicScheduling: PublicSchedulingSwitch
+
     /** "Pulse, reinvented"'s postcard widget (CONTRACT 8j): follows the switch above; reads nothing unless one is placed. */
     @Inject lateinit var postcardWidget: PostcardWidgetSync
 
@@ -154,6 +162,8 @@ class MainActivity : FragmentActivity() {
         plansFeature.start()
         momentsFeature.start()
         pulseReinvented.start()
+        businessMap.start()
+        publicScheduling.start()
         postcardWidget.start()
         guidance.start()
         observeAppLockPrivacyHold()
@@ -237,6 +247,8 @@ class MainActivity : FragmentActivity() {
         plansFeature.foregrounded()
         momentsFeature.foregrounded()
         pulseReinvented.foregrounded()
+        businessMap.foregrounded()
+        publicScheduling.foregrounded()
         postcardWidget.foregrounded()
         guidance.foregrounded()
         launchPushTokenSync()

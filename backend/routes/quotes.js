@@ -7,15 +7,21 @@
  *     POST /:businessId/quotes/preview              what the customer pays and the business gets (quotes.manage)
  *     POST /:businessId/quotes                      send a quote, or change one with replaces_quote_id (quotes.manage)
  *     GET  /:businessId/quotes?status=&cursor=      its quotes (quotes.manage or finance.view)
- *     POST /:businessId/quotes/:quoteId/withdraw    take it back, or call off an accepted job nobody has paid for (quotes.manage)
+ *     POST /:businessId/quotes/:quoteId/withdraw    take it back, or call off an accepted job, its deposit refunded first
+ *                                                   (quotes.manage; with a paid deposit or a bill out, finance.manage too)
  *     POST /:businessId/quotes/:quoteId/bill/preview  the final bill, priced (finance.manage)
  *     POST /:businessId/quotes/:quoteId/bill        send the final bill (finance.manage)
  *     POST /:businessId/quotes/:quoteId/done        nothing is left to pay (quotes.manage)
+ *     POST /:businessId/quotes/:quoteId/visit       book the job's visit at a time the business picks (quotes.manage)
  *
  *   Either side, mounted at /api/quotes
+ *     GET  /mine?status=&cursor=&limit=             the signed-in customer's quotes from every business
  *     GET  /:quoteId                                the whole quote
+ *     GET  /:quoteId/pdf                            the same on paper
  *     POST /:quoteId/accept { expected_total_cents }  the customer accepts; with a deposit, the invoice to pay
  *     POST /:quoteId/decline { reason? }            the customer says no
+ *     POST /:quoteId/cancel                         the customer calls off a job whose visit was unscheduled
+ *     POST /:quoteId/visit-address { address }      the customer says where a visit to them is
  */
 
 const express = require('express');
@@ -36,7 +42,8 @@ async function sendError(req, res, err, side, fallback) {
   if (err?.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't check this right now. Please try again.", code: err.code });
   if (err?.statusCode && (err.statusCode < 500 || err.statusCode === 503) && !isStripeFault(err)) {
     const card = err.quoteId && err.statusCode === 409 ? await quotes.cardFor(err.quoteId, req.user.id, side).catch(() => null) : null;
-    return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}), ...(card ? { card } : {}) });
+    return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}), ...(card ? { card } : {}),
+      ...(err.support_url ? { support_url: err.support_url } : {}) });
   }
   logger.error(fallback, { error: err?.message });
   return res.status(500).json({ error: `${fallback}. Please try again.`, code: 'INTERNAL_ERROR' });
@@ -167,7 +174,40 @@ businessRouter.post('/:businessId/quotes/:quoteId/done', verifyToken, async (req
   }
 });
 
+businessRouter.post('/:businessId/quotes/:quoteId/visit', verifyToken, contentCreationLimiter, validate(Joi.object({
+  start_at: Joi.date().iso().required(),
+  duration_min: Joi.number().integer().min(15).max(10_080).allow(null).optional(),
+  client_request_id: Joi.string().uuid().required(),
+})), async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'quotes.manage'))) return;
+    const { bookingId, made } = await quotes.bookVisitFor({ businessId: req.params.businessId, quoteId: req.params.quoteId, actorId: req.user.id, body: req.body });
+    res.status(made ? 201 : 200).json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'business'), booking_id: bookingId });
+  } catch (err) {
+    await sendError(req, res, err, 'business', "Couldn't book this visit");
+  }
+});
+
 // ============ EITHER SIDE ============
+
+router.get('/mine', verifyToken, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await quotes.listMine(req.user.id, { status: req.query.status, cursor: req.query.cursor, limit: req.query.limit }));
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't load your quotes");
+  }
+});
+
+router.get('/:quoteId/pdf', verifyToken, async (req, res) => {
+  const receipts = require('../services/receipts/receiptAccess');
+  try {
+    const detail = await quotes.detail(req.params.quoteId, req.user.id);
+    await receipts.send(req, res, await require('../services/receipts/receiptData').documentForQuote(detail));
+  } catch (err) {
+    receipts.sendError(res, err);
+  }
+});
 
 router.get('/:quoteId', verifyToken, async (req, res) => {
   try {
@@ -193,6 +233,27 @@ router.post('/:quoteId/decline', verifyToken, validate(Joi.object({ reason: Joi.
     res.json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'customer') });
   } catch (err) {
     await sendError(req, res, err, 'customer', "Couldn't decline this quote");
+  }
+});
+
+router.post('/:quoteId/cancel', verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    await quotes.customerCancel({ quoteId: req.params.quoteId, customerId: req.user.id });
+    res.json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'customer') });
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't cancel this job");
+  }
+});
+
+// The address is checked by the service, not by Joi, whose refusals are logged with what was typed.
+router.post('/:quoteId/visit-address', verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    const address = typeof req.body?.address === 'string' ? req.body.address : '';
+    await quotes.setVisitAddress({ quoteId: req.params.quoteId, customerId: req.user.id, address });
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await quotes.detail(req.params.quoteId, req.user.id));
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't save your address");
   }
 });
 

@@ -5,6 +5,8 @@
 
 import { get, post } from '../client';
 import { patch } from '../client';
+import type { CardKind } from './mailbox';
+import type { LocalOffersShelf } from './mailCampaigns';
 
 // ============ TYPES ============
 
@@ -97,6 +99,11 @@ export interface MailItemV2 {
   bundle_item_count?: number | null;
   /** "Pantopus read this for you": made once and kept; null means no note. */
   summary?: { text: string; key_facts: { label: string; value: string }[] } | null;
+  /**
+   * A coupon saved to the Vault or the receipt of an order paid with one (Wave E): call the row `label` ("Coupon",
+   * "Receipt") instead of naming it by `kind`; `delivery_id` opens the live offer. Absent on any other piece.
+   */
+  local_offer?: { kind: 'coupon' | 'receipt'; label: string; delivery_id: string };
   /** Bills from business invoices; the status is read live from the invoice. */
   invoice?: {
     id: string;
@@ -105,6 +112,10 @@ export interface MailItemV2 {
     currency: string;
     due_date: string | null;
     business_name: string | null;
+    /** What was refunded of it (absent from older servers): all of it leaves `status` void, part of it paid. */
+    state?: 'refunded' | 'partly_refunded' | null;
+    paid_at?: string | null;
+    refunded_cents?: number;
   } | null;
   /** Detail only: what's in the envelope; fetch a short-lived link per enclosure. */
   enclosures?: { id: string; name: string; mime_type: string; size_bytes: number }[];
@@ -162,7 +173,7 @@ export interface MailCard {
    * ("thank-you card"), what prints under its picture ("THANK YOU, 2026", the year it was sent) and its envelope
    * ('cream'). A Christmas card has none of them and is drawn exactly as before.
    */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   strip?: string;
   envelope?: 'cream';
@@ -235,8 +246,10 @@ export interface MailCardReply {
   card_id: string;
   design: string | null;
   /** A reply to a thank-you card (Wave 5). */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
+  /** What that card prints under its picture, verbatim; absent on a Christmas card and from older servers. */
+  strip?: string;
   number: number | null;
   caption: string | null;
   paper: string;
@@ -344,7 +357,13 @@ export async function getDrawerMail(drawer: Drawer, params?: {
   tab?: Tab;
   limit?: number;
   offset?: number;
-}): Promise<{ mail: MailItemV2[]; total: number; drawer: Drawer }> {
+}): Promise<{
+  mail: MailItemV2[];
+  total: number;
+  drawer: Drawer;
+  /** The Home drawer's first Incoming page only, and only while `business_mail_campaigns` is on (Wave E). */
+  local_offers_shelf?: LocalOffersShelf;
+}> {
   return get(`/api/mailbox/v2/drawer/${drawer}`, params);
 }
 

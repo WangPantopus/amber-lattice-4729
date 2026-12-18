@@ -169,7 +169,10 @@ private fun ServiceBookingForm(
         saved.bookUrl?.takeIf { saved.on && it.isNotBlank() }?.let {
             LinkActions(url = it, onCopied = onCopied, testTagPrefix = "serviceBooking.link")
         }
-        ui.error?.let { QuoteSheetError(it, "serviceBooking.error") }
+        ui.error?.let { error ->
+            QuoteSheetError(error, "serviceBooking.error")
+            fixWords(ui.errorFix)?.let { FixButton(it) { onFix(ui.errorFix.orEmpty()) } }
+        }
         if (saved.canChange) {
             PrimaryButton(
                 title = "Save",
@@ -203,13 +206,7 @@ private fun BlockNote(
 ) {
     val text = block.text?.takeIf { it.isNotBlank() } ?: return
     val fix = block.fix
-    val fixWords =
-        when (fix) {
-            "hours" -> "Add your hours"
-            "location" -> "Add your address"
-            "payouts" -> "Set up payouts"
-            else -> null
-        }
+    val words = fixWords(fix)
     Column(
         modifier =
             Modifier
@@ -230,14 +227,26 @@ private fun BlockNote(
                     isEnabled = !isLoading,
                     modifier = Modifier.fillMaxWidth().testTag("serviceBooking.reopen"),
                 )
-            fix != null && fixWords != null ->
-                GhostButton(
-                    title = fixWords,
-                    onClick = { onFix(fix) },
-                    modifier = Modifier.fillMaxWidth().testTag("serviceBooking.fix"),
-                )
+            fix != null && words != null -> FixButton(words) { onFix(fix) }
         }
     }
+}
+
+private fun fixWords(fix: String?): String? =
+    when (fix) {
+        "hours" -> "Add your hours"
+        "location" -> "Add your address"
+        "payouts" -> "Set up payouts"
+        else -> null
+    }
+
+/** Opens the screen where what stands in the way is mended. */
+@Composable
+private fun FixButton(
+    words: String,
+    onClick: () -> Unit,
+) {
+    GhostButton(title = words, onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("serviceBooking.fix"))
 }
 
 /** A few ways to do it, as the server sends them: one that isn't possible says why. */

@@ -14,7 +14,7 @@ extension InviteeReviewConfirmViewModel {
     /// Money is asked for and this app takes none for bookings: it isn't booked here, so nobody holds a time they
     /// can't pay for.
     var cannotBePaidHere: Bool {
-        eventType?.isBookableHere == false
+        !usesCredit && eventType?.isBookableHere == false
     }
 
     func sayItCannotBePaidHere() {
@@ -48,6 +48,9 @@ extension InviteeReviewConfirmViewModel {
             show(title: "That time was let go", message: message)
         case let .refused(message), let .tryAgain(message):
             show(title: "Not paid yet", message: message)
+        case .settling:
+            settles = true
+            show(title: "Not paid yet", message: BookingPayment.settlingWords)
         }
     }
 

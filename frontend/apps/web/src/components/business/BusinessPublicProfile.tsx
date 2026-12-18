@@ -28,12 +28,14 @@ import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
 import ErrorState from '@/components/ui/ErrorState';
 import { streetLine } from './shared/streetLine';
+import HolidayHours, { HolidayHoursList, type SpecialDay } from './public/HolidayHours';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ShieldCheck } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
-import { AskForQuoteButton, ServiceAction } from './public/AskForQuote';
+import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
+import { ctaEventOf, takePageSource, trackBusinessTap } from './public/publicEvents';
 
 interface BusinessPublicProfileProps {
   username: string;
@@ -60,6 +62,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [profile, setProfile] = useState<BusinessProfile | null>(() => (seeded ? initialData.profile : null));
   const [locations, setLocations] = useState<BusinessLocation[]>(() => (seeded ? initialData.locations || [] : []));
   const [hours, setHours] = useState<BusinessHours[]>(() => (seeded ? initialData.hours || [] : []));
+  // Holidays in the next 30 days, in the server's order.
+  const [specialHours, setSpecialHours] = useState(() => (seeded ? initialData.special_hours || [] : []));
   const [pages, setPages] = useState<BusinessPage[]>(() => (seeded ? initialData.pages || [] : []));
   const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(() => (seeded ? initialData.defaultPage || null : null));
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
@@ -98,9 +102,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [reviewAsked, setReviewAsked] = useState(false);
   // Asked once: after the sheet has shown, coming back to the Reviews tab doesn't open it again.
   const reviewShown = useCallback(() => setReviewAsked(false), []);
+  // "The business replied to your review" links here with ?reviews=1: the same tab, with nothing to write.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('review') !== '1') return;
-    setReviewAsked(true);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('review') !== '1' && params.get('reviews') !== '1') return;
+    setReviewAsked(params.get('review') === '1');
     setActiveTab('reviews');
   }, []);
   const businessPlans = useFeatureFlag('plans_business', { enabled: !!currentUser?.id });
@@ -111,16 +117,49 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     retry: false,
   });
 
+  // Pay: the business takes payments at its counter now (the counter page's own answer), and this viewer isn't its team.
+  const counter = useQuery({
+    queryKey: ['business', 'counter-pay', username, currentUser?.id ?? null],
+    queryFn: () => api.businessMoney.getCounterPage(username),
+    enabled: !!business?.id,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const canPayHere = counter.data?.open === true && !counter.data.checkout && currentUser?.id !== business?.id;
+
+  // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
+  // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
+  // The page's origin is read from the address once (and taken out of it); the visit's count and every conversation
+  // started here use it.
+  const origin = useRef<api.BusinessPageSource | null | undefined>(undefined);
+  const pageOrigin = useCallback((): api.BusinessPageSource | null => {
+    if (origin.current === undefined) origin.current = takePageSource();
+    return origin.current;
+  }, []);
+  const sourceRead = useRef(false);
+  const consumeSource = useCallback((): api.BusinessPageSource | null => {
+    if (sourceRead.current) return null;
+    sourceRead.current = true;
+    return pageOrigin() || 'direct_link';
+  }, [pageOrigin]);
+  // Where a conversation started here came from (Wave F): what opened the page, else the page itself.
+  const inquirySource = useCallback((): api.InquirySource => {
+    const from = pageOrigin();
+    return from && from !== 'direct_link' ? from : 'business_page';
+  }, [pageOrigin]);
+
   const loadBusinessProfile = useCallback(async (background = false) => {
     if (!background) setLoading(true);
     setError('');
     setLoadFailed(false);
     try {
-      const res = await api.businesses.getPublicBusinessPage(username);
+      const source = consumeSource();
+      const res = await api.businesses.getPublicBusinessPage(username, source ? { source } : { countView: false });
       setBusiness(res.business);
       setProfile(res.profile);
       setLocations(res.locations || []);
       setHours(res.hours || []);
+      setSpecialHours(res.special_hours || []);
       setPages(res.pages || []);
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
@@ -138,7 +177,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         }
         // A background refresh keeps the tab the viewer has open.
         if (!background) setActiveTab(`page:${initialSlug}`);
-      } else if (!background && new URLSearchParams(window.location.search).get('review') !== '1') {
+      } else if (!background && !/[?&]reviews?=1(?:&|$)/.test(window.location.search)) {
         setActiveTab('overview');
       }
     } catch (e: unknown) {
@@ -149,13 +188,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     } finally {
       setLoading(false);
     }
-  }, [username, initialSlug]);
+  }, [username, initialSlug, consumeSource]);
 
   // A tap on "Ask for a quote" before this viewer's own answer is in (the read above hasn't landed, or failed) waits
   // for that answer, so the business's own team, or someone blocked, never gets a conversation out of the first page.
   const confirmCanAsk = useCallback(async (): Promise<boolean> => {
     if (askAnswered.current || !api.getAuthToken()) return true;
-    const res = await api.businesses.getPublicBusinessPage(username);
+    const res = await api.businesses.getPublicBusinessPage(username, { countView: false });
     const can = Boolean(res.can_ask_quote ?? res.business?.can_ask_quote);
     askAnswered.current = true;
     setCanAskQuote(can);
@@ -179,8 +218,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   useEffect(() => {
     if (!seededBusinessId || lastLoggedBizId.current === seededBusinessId || api.getAuthToken()) return;
     lastLoggedBizId.current = seededBusinessId;
-    api.businesses.logProfileView(seededBusinessId, 'public_page').catch(() => {});
-  }, [seededBusinessId]);
+    api.businesses.logProfileView(seededBusinessId, consumeSource() || 'direct_link').catch(() => {});
+  }, [seededBusinessId, consumeSource]);
 
   useEffect(() => {
     let ignore = false;
@@ -258,6 +297,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   }
 
   const primaryLocation = locations.find((l) => l.is_primary) || locations[0];
+  const bookPage = businessBookPath(catalog);
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
@@ -265,7 +305,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     if (!business?.id) return;
     setOpeningChat(true);
     try {
-      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`) as Record<string, any>;
+      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       router.push(`/app/chat/${resp.roomId}`);
     } catch (e: unknown) {
@@ -279,7 +319,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     if (!currentUser) { router.push(authPageHref('/login', pathname)); return false; }
     if (!business?.id) return false;
     try {
-      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`) as Record<string, any>;
+      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       await api.chat.sendMessage({ roomId: resp.roomId, messageText: text, messageType: 'text' });
       router.push(`/app/chat/${resp.roomId}`);
@@ -327,6 +367,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const blockCtx = {
     locations,
     hours,
+    specialHours,
     catalog,
     business,
     profile,
@@ -336,11 +377,21 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     signedIn: !!currentUser,
     canAskQuote,
     confirmCanAsk,
+    getInquirySource: inquirySource,
   };
   const websiteHref = safeHttpUrl(profile.website);
+  const socials = socialLinksOf(profile.social_links);
 
   return (
-    <div className="bg-app-surface-raised min-h-screen">
+    <div
+      className="bg-app-surface-raised min-h-screen"
+      // Wave F: a tap on Call, Directions, Website, Message, Ask for a quote or Book is counted for the business
+      // (never who tapped), on its way to where the button goes. Its own team's taps aren't counted.
+      onClickCapture={(e) => {
+        const event = ctaEventOf(e.target);
+        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, 'business_page');
+      }}
+    >
       {/* ===== Business Header ===== */}
       <div className="bg-app-surface border-b border-app-border">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
@@ -422,9 +473,21 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
             {/* CTAs */}
             <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
-              {canAskQuote && (
-                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk}
+              {/* The main button: Book where a service books online, otherwise Ask for a quote (as on Android). */}
+              {bookPage ? (
+                <Link href={bookPage} data-testid="business-book"
+                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
+                  Book
+                </Link>
+              ) : canAskQuote && (
+                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk} getSource={inquirySource}
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
+              )}
+              {canPayHere && (
+                <Link href={`/pay/b/${encodeURIComponent(username)}`} data-testid="business-pay"
+                  className="px-4 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text-strong hover:bg-app-hover transition text-center">
+                  Pay
+                </Link>
               )}
               {currentUser?.id !== business.id && (
                 <button
@@ -450,8 +513,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               <button
                 onClick={handleOpenInquiry}
                 disabled={openingChat}
-                // One filled button: Ask for a quote where there is one, otherwise Message.
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
+                data-cta="cta_message"
+                // One filled button: Book or Ask for a quote where there is one, otherwise Message.
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
               >
                 {openingChat ? 'Opening…' : 'Message'}
               </button>
@@ -546,15 +610,33 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                   businessOwnerId={String(business.id)}
                 />
               </div>
+              {/* Where the page's own hours block doesn't already show them. */}
+              {specialHours.length > 0 && !defaultPage?.blocks?.some((block: PageBlock) => block.block_type === 'hours') && (
+                <InfoCard icon="🗓️" label="Holiday hours" wide>
+                  <HolidayHoursList days={specialHours} places={new Map(locations.map((l) => [l.id, l.label]))} />
+                </InfoCard>
+              )}
               {profile.website && (
                 <InfoCard icon="🌐" label="Website">
                   {websiteHref ? (
-                    <a href={websiteHref} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline text-sm truncate">
+                    <a href={websiteHref} target="_blank" rel="noopener noreferrer" data-cta="cta_website" className="text-violet-600 hover:underline text-sm truncate">
                       {profile.website.replace(/^https?:\/\//, '')}
                     </a>
                   ) : (
                     <span className="text-sm truncate">{profile.website}</span>
                   )}
+                </InfoCard>
+              )}
+              {socials.length > 0 && (
+                <InfoCard icon="🔗" label="Social">
+                  <ul className="space-y-1" data-testid="business-social-links">
+                    {socials.map((link) => (
+                      <li key={link.key} className="flex gap-2 text-sm">
+                        <span className="flex-shrink-0 text-app-text-secondary">{link.label}</span>
+                        <a href={link.href} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-violet-600 hover:underline">{link.text}</a>
+                      </li>
+                    ))}
+                  </ul>
                 </InfoCard>
               )}
               {profile.public_email && (
@@ -582,12 +664,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Locations & Hours */}
         {activeTab === 'locations' && (
-          <LocationsHoursTab locations={locations} hours={hours} />
+          <LocationsHoursTab locations={locations} hours={hours} specialHours={specialHours} />
         )}
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -615,13 +697,29 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 }
 
 
+/* ─── Social links ─────────────────────────── */
+
+// The four an owner can add on the Profile tab (tabs/profileForm.ts). Other keys here are the apps' own.
+const SOCIAL_KEYS = [['instagram', 'Instagram'], ['facebook', 'Facebook'], ['twitter', 'X'], ['linkedin', 'LinkedIn']] as const;
+
+/** Each one's web address, and that address as its text: an owner can type any, so the page shows where it goes. */
+function socialLinksOf(links: Record<string, unknown> | null | undefined) {
+  return SOCIAL_KEYS.flatMap(([key, label]) => {
+    const href = safeHttpUrl(links?.[key]);
+    if (!href) return [];
+    const url = new URL(href);
+    return [{ key, label, href, text: `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}` }];
+  });
+}
+
+
 /* ─── Info Card ────────────────────────────── */
 
-function InfoCard({ icon, label, children }: { icon: string; label: string; children: React.ReactNode }) {
+function InfoCard({ icon, label, wide = false, children }: { icon: string; label: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-app-border bg-app-surface p-4 flex items-start gap-3">
+    <div className={`rounded-xl border border-app-border bg-app-surface p-4 flex items-start gap-3 ${wide ? 'sm:col-span-2' : ''}`}>
       <span className="text-lg">{icon}</span>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="text-xs text-app-text-muted font-medium uppercase tracking-wider">{label}</div>
         <div className="mt-0.5">{children}</div>
       </div>
@@ -632,7 +730,7 @@ function InfoCard({ icon, label, children }: { icon: string; label: string; chil
 
 /* ─── Locations & Hours Tab ────────────────── */
 
-function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]; hours: BusinessHours[] }) {
+function LocationsHoursTab({ locations, hours, specialHours }: { locations: BusinessLocation[]; hours: BusinessHours[]; specialHours: SpecialDay[] }) {
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   const hoursByLocation: Record<string, BusinessHours[]> = {};
@@ -692,6 +790,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
                 </div>
               </div>
             )}
+            <HolidayHours days={specialHours.filter((day) => day.location_id === loc.id)} />
           </div>
         );
       })}
@@ -702,7 +801,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean> }) {
+function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -761,7 +860,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
-                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} />
+                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
                 </div>
               </div>
             ))}
@@ -799,7 +898,8 @@ function CustomPageTab({
     (async () => {
       setLoading(true);
       try {
-        const res = await api.businesses.getPublicBusinessPageBySlug(username, pageSlug);
+        // Another tab of the page already open: not a new visit.
+        const res = await api.businesses.getPublicBusinessPageBySlug(username, pageSlug, { countView: false });
         setBlocks(res.currentPage?.blocks || []);
       } catch {
         setBlocks([]);

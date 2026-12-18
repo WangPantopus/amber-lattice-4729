@@ -3,10 +3,12 @@
 //  Pantopus
 //
 //  A10.7 — the owner's "This week" insight strip: a bordered card with a
-//  header row ("This week" + an "Insights" link) over equal-width Views /
-//  Saves / Contacts tiles, each a value with an optional week-over-week
-//  delta pill. Sample-driven in B3.2 (no analytics backend); the "Insights"
-//  link shows only when the host has a deep-dive to open.
+//  header row ("This week" + an "Insights" link) over equal-width tiles,
+//  each a value with an optional trend pill. Wave F fills them from the
+//  7-day Insights read (Views · Actions · Customers, headed "Last 7 days",
+//  with up, down or flat pills and a note such as "all-time"); an older
+//  server's Views · Followers · Reviews keep the upward-only pills. The
+//  "Insights" link shows only when the host has Business Insights to open.
 //
 //  Design reference: `docs/designs/A10/business-owner-frames.jsx`
 //  (InsightsStrip). The design's sky `primary` accent renders as business
@@ -18,8 +20,11 @@ import SwiftUI
 @MainActor
 struct InsightTiles: View {
     let insights: [OwnerInsightTile]
-    /// Nil hides the "Insights" link (no native Insights screen yet).
+    /// Nil hides the "Insights" link (no Business Insights for this business).
     var onOpenInsights: (@MainActor () -> Void)?
+    /// The strip's heading: "Last 7 days" for the Wave F read.
+    var title = "This week"
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -39,8 +44,8 @@ struct InsightTiles: View {
 
     private var header: some View {
         HStack {
-            Text("This week")
-                .font(.system(size: 11, weight: .bold))
+            Text(title)
+                .scaledFont(11, weight: .bold)
                 .tracking(0.3)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             Spacer()
@@ -48,12 +53,15 @@ struct InsightTiles: View {
                 Button { onOpenInsights() } label: {
                     HStack(spacing: 3) {
                         Text("Insights")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .scaledFont(11.5, weight: .semibold)
                         Icon(.chevronRight, size: 12, color: Theme.Color.business)
                     }
                     .foregroundStyle(Theme.Color.business)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Open Insights")
                 .accessibilityIdentifier("businessOwner.openInsights")
             }
         }
@@ -62,14 +70,17 @@ struct InsightTiles: View {
         .padding(.bottom, 7)
     }
 
+    /// Side by side; one above the other at the accessibility text sizes.
     private var tiles: some View {
-        HStack(spacing: Spacing.s0) {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: Spacing.s0)) : AnyLayout(HStackLayout(spacing: Spacing.s0))
+        return layout {
             ForEach(Array(insights.enumerated()), id: \.element.id) { index, tile in
                 if index > 0 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)
-                        .frame(width: 1)
-                        .frame(maxHeight: .infinity)
+                        .frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
+                        .frame(maxWidth: stacked ? .infinity : nil, maxHeight: stacked ? nil : .infinity)
                 }
                 metric(tile)
                     .frame(maxWidth: .infinity)
@@ -83,25 +94,26 @@ struct InsightTiles: View {
             HStack(spacing: Spacing.s1) {
                 Icon(tile.icon, size: 13, strokeWidth: 2, color: Theme.Color.business)
                 Text(tile.value)
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(15, weight: .bold)
                     .tracking(-0.3)
                     .foregroundStyle(Theme.Color.appText)
                     .monospacedDigit()
             }
             HStack(spacing: Spacing.s1) {
                 Text(tile.label.uppercased())
-                    .font(.system(size: 10, weight: .semibold))
+                    .scaledFont(10, weight: .semibold)
                     .tracking(0.3)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                if let delta = tile.delta {
-                    HStack(spacing: Spacing.s0) {
-                        Icon(.arrowUp, size: 9, strokeWidth: 3, color: Theme.Color.success)
-                        Text(delta)
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(Theme.Color.success)
-                    }
-                    .accessibilityLabel("up \(delta)")
+                if let trend = tile.trend {
+                    trendPill(trend)
                 }
+            }
+            if let note = tile.note {
+                Text(note)
+                    .scaledFont(9.5)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, Spacing.s2)
@@ -110,9 +122,25 @@ struct InsightTiles: View {
         .accessibilityLabel(metricLabel(tile))
     }
 
+    /// Up in green; down and flat in grey (Wave F sends all three; an older server's tiles only ever go up).
+    private func trendPill(_ trend: BusinessTrendPill) -> some View {
+        let color = trend.direction == .up ? Theme.Color.success : Theme.Color.appTextSecondary
+        return HStack(spacing: Spacing.s0) {
+            switch trend.direction {
+            case .up: Icon(.arrowUp, size: 9, strokeWidth: 3, color: color)
+            case .down: Icon(.arrowDown, size: 9, strokeWidth: 3, color: color)
+            case .flat: EmptyView()
+            }
+            Text(trend.text)
+                .scaledFont(9.5, weight: .bold)
+                .foregroundStyle(color)
+        }
+    }
+
     private func metricLabel(_ tile: OwnerInsightTile) -> String {
+        if let spoken = tile.spoken { return spoken }
         var label = "\(tile.value) \(tile.label)"
-        if let delta = tile.delta { label += ", up \(delta)" }
+        if let trend = tile.trend { label += ", \(trend.direction == .down ? "down" : "up") \(trend.text)" }
         return label
     }
 }

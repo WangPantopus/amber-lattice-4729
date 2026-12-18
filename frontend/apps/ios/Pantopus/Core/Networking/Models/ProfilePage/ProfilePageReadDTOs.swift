@@ -141,12 +141,16 @@ public struct ProfilePieceReadDTO: Decodable, Sendable, Hashable {
 public struct ProfileShareDTO: Decodable, Sendable, Hashable {
     public struct Part: Decodable, Sendable, Hashable {
         public let key: String
-        /// anyone | members | connections
+        /// anyone | members | connections, or a distance (nearby | town | city | region | country | world) for an app
+        /// that names `distances` (P5.1).
         public let setting: String
         public let hasContent: Bool
+        /// The settings it may take, closest first (board 15): sent only to an app that names `distances`. The city's
+        /// list stops at `world` (it never goes wider than people signed in).
+        public let choices: [String]?
 
         enum CodingKeys: String, CodingKey {
-            case key, setting
+            case key, setting, choices
             case hasContent = "has_content"
         }
 
@@ -155,6 +159,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
             key = try c.decode(String.self, forKey: .key)
             setting = (try? c.decode(String.self, forKey: .setting)) ?? "members"
             hasContent = (try? c.decode(Bool.self, forKey: .hasContent)) ?? true
+            let choices = try? c.decodeIfPresent([String].self, forKey: .choices)
+            self.choices = choices?.isEmpty == false ? choices : nil
         }
     }
 
@@ -184,6 +190,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
     public let cardsEnabled: Bool?
     /// "Let people shake hands with me" (P4.5); nil while the server sends none.
     public let handshakesEnabled: Bool?
+    /// "Let people ask about my record" (P5.3); nil while the server sends none.
+    public let askEnabled: Bool?
 
     public struct WorkPieces: Decodable, Sendable, Hashable {
         public let shown: Int
@@ -204,6 +212,7 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         case knownForEnabled = "known_for_enabled"
         case cardsEnabled = "cards_enabled"
         case handshakesEnabled = "handshakes_enabled"
+        case askEnabled = "ask_enabled"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -225,5 +234,6 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         knownForEnabled = try? c.decodeIfPresent(Bool.self, forKey: .knownForEnabled)
         cardsEnabled = try? c.decodeIfPresent(Bool.self, forKey: .cardsEnabled)
         handshakesEnabled = try? c.decodeIfPresent(Bool.self, forKey: .handshakesEnabled)
+        askEnabled = try? c.decodeIfPresent(Bool.self, forKey: .askEnabled)
     }
 }

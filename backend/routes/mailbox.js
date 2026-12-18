@@ -34,7 +34,7 @@ const emailService = require('../services/emailService');
 const smsService = require('../services/smsService');
 const { isBlocked } = require('../services/blockService');
 const cardNotice = require('../services/cardNotice');
-const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardGuestOpenEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
+const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardEverydayOn, cardGuestOpenEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
@@ -1897,8 +1897,12 @@ const CARD_REQUEST_SELECT = 'id, sender_user_id, recipient_user_id, sender_displ
 const cardNote = (message) => String(message || '').replace(/\r\n?/g, '\n').trim();
 // A send for the photo card (holidayCards.PHOTO_CARD), which is one only while the card round is on: its front as
 // asked, { front } or { refusal } (holidayCards.cleanFront). { front: null } for every other card.
-const isPhotoCardSend = (body) => cardImprovementsOn() && holidayCards.isPhotoCardDesign(body.design);
-const photoCardFront = (body) => (isPhotoCardSend(body) ? holidayCards.cleanFront(body.front) : { front: null });
+// The year-round photo card (holidayCards.EVERYDAY_PHOTO_CARD) is one only while CARD_EVERYDAY is on as well; it has
+// the three plain frames alone, so a `style` is refused for it.
+const isPhotoCardSend = (body) => cardImprovementsOn() && holidayCards.isPhotoCardDesign(body.design)
+  && (!holidayCards.isEverydayPhotoDesign(body.design) || cardEverydayOn());
+const photoCardFront = (body) => (isPhotoCardSend(body)
+  ? holidayCards.cleanFront(body.front, { plain: holidayCards.isEverydayPhotoDesign(body.design) }) : { front: null });
 
 // The name a send asks to have on its link's envelope: { name } ('' for none, for a card that isn't by link, and
 // while the card round is off), or { refusal } when it is too long (holidayCards.cleanToName).
@@ -2125,9 +2129,15 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
   // told by the sender's clock, below, where the season is.
   const thankYou = cardImprovementsOn() && holidayCards.isThankYouDesign(body.design);
   // A retired picture (holidayCards RETIRED_NUMBERS) is no card to send any more, as an unknown id isn't.
-  const design = photoCard ? holidayCards.PHOTO_CARD
+  const everydayPhoto = photoCard && holidayCards.isEverydayPhotoDesign(body.design);
+  const design = photoCard ? holidayCards.designOf(body.design)
     : thankYou ? holidayCards.designOf(body.design) : holidayCards.pickableDesign(body.design);
   if (!design) return refuse(400, 'Pick one of the Christmas cards.', 'CARD_DESIGN_UNKNOWN');
+  // The year-round photo card: before January 1, 2027 where the sender lives it is no design yet, so it is refused as
+  // one before anything else about it is said. It has no end.
+  if (everydayPhoto && !holidayCards.everydayPhotoOpen((await mailDelivery.personTimeZone(senderId)) || mailDelivery.FALLBACK_TIME_ZONE, now)) {
+    return refuse(400, 'Pick one of the Christmas cards.', 'CARD_DESIGN_UNKNOWN');
+  }
   if (thankYou && body.travel === true) {
     return refuse(400, 'A thank-you card doesn’t travel. Turn that off to send it.', 'CARD_THANK_YOU_NO_TRAVEL');
   }
@@ -2143,7 +2153,7 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
       return refuse(400, `Keep the line under your photo to ${holidayCards.photoCardControls().caption_limit} letters.`, asked.refusal);
     }
     // An unknown frame or style (CARD_FRONT_FRAME_UNKNOWN, CARD_FRONT_STYLE_UNKNOWN).
-    if (asked.refusal) return refuse(400, 'Choose a style for your photo card.', asked.refusal);
+    if (asked.refusal) return refuse(400, everydayPhoto ? 'Choose one of the frames for your photo card.' : 'Choose a style for your photo card.', asked.refusal);
     front = asked.front;
   } else if (cardImprovementsOn() && body.front) {
     return refuse(400, 'Only a photo card has a front of its own. Make a photo card, or pick this card again.', 'CARD_FRONT_NOT_PHOTO_CARD');
@@ -2192,7 +2202,7 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
     .select('id, email, account_type').eq('id', senderId).maybeSingle();
   if (senderError) throw new Error(senderError.message);
   if (!sender || sender.account_type === 'business') {
-    return refuse(403, `${thankYou ? 'Thank-you cards' : 'Christmas cards'} are sent from a personal account.`, 'CARD_SENDER_NOT_PERSON');
+    return refuse(403, `${thankYou ? 'Thank-you cards' : everydayPhoto ? 'Photo cards' : 'Christmas cards'} are sent from a personal account.`, 'CARD_SENDER_NOT_PERSON');
   }
 
   const senderZone = (await mailDelivery.personTimeZone(senderId)) || mailDelivery.FALLBACK_TIME_ZONE;
@@ -2202,6 +2212,8 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
     const days = holidayCards.thankYouSendable(design.id, senderZone, now);
     if (days === 'unknown') return refuse(400, 'Pick one of the Christmas cards.', 'CARD_DESIGN_UNKNOWN');
     if (days !== 'open') return refuse(410, 'Thank-you cards are done for this season.', 'CARDS_CLOSED');
+  } else if (everydayPhoto) {
+    // The year-round photo card's day was checked above, and it has no end: Christmas cards closing doesn't close it.
   } else if (!holidayCards.seasonOpen(senderZone, now)) return refuse(410, 'Christmas cards are done for this year.', 'CARDS_CLOSED');
   if (!mailStamps.enabled(senderId) && (await cardsSentToday(senderId, senderZone, now)).length) {
     return refuse(429, 'You’ve sent today’s card. You can send another tomorrow.', 'CARD_DAILY_LIMIT');
@@ -2270,9 +2282,9 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
   const arrivalClosed = () => refuse(400, 'That choice isn’t open any more. Choose when it arrives again.', 'CARD_ARRIVAL_CLOSED');
   const card = {
     design: design.id, caption: design.caption, holiday: holidayCards.SEASON.holiday,
-    // A thank-you card carries the year it was sent, where its sender lives ("THANK YOU, 2027"); `holiday` stays what
-    // apps from before it read on every card.
-    year: holidayCards.isThankYouDesign(design.id) ? Number(mailDelivery.localDate(now, senderZone).slice(0, 4)) : holidayCards.SEASON.year,
+    // A thank-you card, and the year-round photo card, carry the year they were sent, where the sender lives ("THANK
+    // YOU, 2027", "2027"); `holiday` stays what apps from before them read on every card.
+    year: holidayCards.kindOf(design.id) ? Number(mailDelivery.localDate(now, senderZone).slice(0, 4)) : holidayCards.SEASON.year,
     arrival, sealed_until: null, take_back_until: null, to_name: null,
     // A photo card in a style that opens on another table (a faith style's candlelit one): that table's name, never the
     // style or the line, which stay in its private copy (holidayCards.photoCardMood, cardView).
@@ -2436,6 +2448,8 @@ router.get('/cards', verifyToken, async (req, res) => {
     const freeMedia = await freeMediaRead;
     const welcome = await welcomeRead;
     const thankYou = improved ? holidayCards.thankYouControls(timeZone, now) : null;
+    // The year-round photo card, while it can be sent now by their clock and a photo can be added at all.
+    const everydayPhoto = improved && controls.photo.usable ? holidayCards.everydayPhotoControls(timeZone, now) : null;
     return res.json({
       // The apps draw the round's experience only from an answer that says so (absent while it is off).
       ...(improved ? { improved: true } : {}),
@@ -2465,6 +2479,11 @@ router.get('/cards', verifyToken, async (req, res) => {
       // The photo card (the card round, Wave 4.2), while a photo can be added at all: its design id (it is never among
       // `designs`), frames, the longest line under the photo and the shapes a photo is cropped to. Absent: no pill.
       ...(improved && controls.photo.usable ? { photo_card: holidayCards.photoCardControls() } : {}),
+      // The year-round photo card (founder, December 13; server-everyday-photo-fields.md), while one can be sent now:
+      // a design of its own (never `photo_card.design`), its three frames and no styles, what to call it, what it
+      // prints under the photo, its envelope, its arrivals, and whether Christmas cards are over (`only`). `photo_card`
+      // above stays the Christmas one, to the letter. Absent: none can be sent.
+      ...(everydayPhoto ? { photo_card_everyday: everydayPhoto } : {}),
       // "{first name}’s card is on your mantel" (Wave 4.1): the card, whose it is, whether they can write back to it,
       // and the stamps they can send with (null when the balance can't be read). Absent: no strip.
       ...(welcome ? { welcome: { ...welcome, stamps: stamps ? stamps.available : null } } : {}),
@@ -2598,6 +2617,9 @@ router.get('/cards/designs', (req, res) => {
     // with its days and whether it is open now by Pacific time (nobody is signed in here), and their designs. The
     // fields above stay Christmas alone. Absent while the round is off.
     ...(holidayCards.thankYouPublic(mailDelivery.FALLBACK_TIME_ZONE) ? { thank_you: holidayCards.thankYouPublic(mailDelivery.FALLBACK_TIME_ZONE) } : {}),
+    // The year-round photo card, while CARD_EVERYDAY is on: what to call it and whether it is open now by Pacific
+    // time, so the pages can offer it. It has no page or picture of its own here (its front is the sender's photo).
+    ...(holidayCards.everydayPhotoPublic(mailDelivery.FALLBACK_TIME_ZONE) ? { photo_card_everyday: holidayCards.everydayPhotoPublic(mailDelivery.FALLBACK_TIME_ZONE) } : {}),
     // With digital stamps on for everyone: the free cards an account starts with, for the pages' "first 7 are free".
     ...(mailStamps.enabled() ? { free_cards: mailStamps.FREE_CARDS } : {}),
     // The card round (cardImprovementsOn), for the public pages (the pricing page, polish P1): `improved`, as on
@@ -3033,7 +3055,7 @@ async function storeCardOnce({ senderId, checked, requestId, rowId, digest, now,
     // "A Christmas card", or "A thank-you card": what every list, and an app that doesn't know cards, shows.
     type: 'letter', subject: holidayCards.subjectOf(card), display_title: holidayCards.subjectOf(card), content: '', content_excerpt: '',
     preview_text: null, attachments: [], payout_amount: null, category: holidayCards.CARD_TAG,
-    tags: [holidayCards.CARD_TAG, holidayCards.isThankYou(card) ? holidayCards.THANK_YOU.tag : holidayCards.SEASON.tag], priority: 'normal', expires_at: null,
+    tags: [holidayCards.CARD_TAG, holidayCards.tagOf(card)], priority: 'normal', expires_at: null,
     object_id: objectResult.objectId, mail_type: 'letter', primary_action: 'open', action_required: false,
     ack_required: false, ack_status: null, mail_object_type: 'envelope',
     // By email, where its email is (services/cardEmail): its first try starts once the card is settled, or at its 7 a.m.
@@ -3727,6 +3749,8 @@ async function checkReply(userId, cardId, body, now, { look = false } = {}) {
   const data = {
     card_id: original.id, design: original.mail_extracted.card.design,
     year: original.mail_extracted.card.year || holidayCards.SEASON.year,
+    // A strip of the card's own (none today), so the reply is drawn on the card as it was.
+    ...(original.mail_extracted.card.strip ? { strip: original.mail_extracted.card.strip } : {}),
     request: { id: requestId, digest },
     to_name: people.get(String(toUserId))?.displayName || original.sender_display || null,
     arrives_on: mailDelivery.localDate(new Date(timing.delivered_at), zone),
@@ -5335,6 +5359,15 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
         return res.status(400).json({ error: 'This person has opted out of receiving ads.', code: 'MAIL_ADS_OPTED_OUT' });
       }
     }
+    // A household's own say (Wave E, HomeMailPreferences): local offers turned off, or this sender stopped. A Home
+    // with no preferences row (every Home until its household sets one) refuses nothing.
+    if (type === 'ad' && recipientHomeId) {
+      // eslint-disable-next-line global-require
+      const { homeRefusesBusiness } = require('../services/mailCampaigns/homePreferences');
+      if (await homeRefusesBusiness(recipientHomeId, senderBusiness?.id || senderId)) {
+        return res.status(400).json({ error: 'This household has opted out of receiving ads.', code: 'MAIL_ADS_OPTED_OUT' });
+      }
+    }
 
     let objectResult = null;
     try {
@@ -5894,7 +5927,7 @@ router.post('/claim/:mailId/code', mailCodeNetworkLimiter, validate(mailCodeSche
       : null;
     // A thank-you card's code email names it (mailClaimCode.codeEmail); a Christmas card's is what it was.
     const sent = await mailClaimCode.sendCode({ address, senderName,
-      card: card && holidayCards.isThankYou(mail) ? holidayCards.THANK_YOU.name : card, mailId, req, returnLinkBase });
+      card: (card && holidayCards.kindOf(mail.mail_extracted.card)?.name) || card, mailId, req, returnLinkBase });
     if (sent !== 'sent') {
       return res.status(503).json({
         error: sent === 'unavailable' ? 'Email can’t be sent just now. Try again in a few minutes.' : 'Couldn’t send your code. Try again in a moment.',

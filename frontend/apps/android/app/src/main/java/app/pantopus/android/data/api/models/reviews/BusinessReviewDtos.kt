@@ -15,6 +15,8 @@ data class ReviewableDto(
     val prompt: String? = null,
     /** "You paid $320.00 on Dec 3" */
     @Json(name = "detail_text") val detailText: String? = null,
+    /** They paid the business through Pantopus for this: the review is marked as a paying customer's. */
+    @Json(name = "paid_customer") val paidCustomer: Boolean = false,
 ) {
     /** The id of what it is for, to find its card in a chat; null when the server's `post` can't be read. */
     val aboutId: String? get() = post?.values?.singleOrNull() as? String
@@ -26,6 +28,8 @@ data class MyBusinessReviewDto(
     val id: String? = null,
     val rating: Int? = null,
     @Json(name = "created_at") val createdAt: String? = null,
+    /** It is marked as a paying customer's. */
+    @Json(name = "paid_customer") val paidCustomer: Boolean = false,
 )
 
 /** `GET /api/reviews/eligible?business_id=`. */

@@ -31,6 +31,12 @@ internal object PhotoFront {
     /** The photo card's design id, also used for its stock picture while covered. */
     const val DESIGN = "christmas-2026-photo"
 
+    /** The year-round photo card's design (founder, 2026-12-13): the three plain frames, any day of the year. */
+    const val EVERYDAY = "photo-card"
+
+    /** A photo card's design, the Christmas one or the year-round one: its front is the sender's own photo. */
+    fun isPhoto(design: String?): Boolean = design == DESIGN || design == EVERYDAY
+
     /** The paper a frame is printed on; null: the card's own (Heirloom Cream). */
     fun paper(frame: String?): Int? =
         when (frame) {

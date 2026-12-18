@@ -455,13 +455,18 @@ app.use('/api', (req, res, next) => dbTiming.resume(req.dbLedger, next));
 // Calendarly public booking flow (own per-route limiters) — mounted before the generic public
 // router so /book and /booking paths use bookingWriteLimiter, not the read previewLimiter.
 // "This wasn't me" for a verify postcard (FASTVERIFY; its own limiters by IP and by home).
+app.use('/api/public/receipts', require('./routes/customerTransactions').publicRouter); // A guest's receipt, by its token (PA-06)
 app.use('/api/public', require('./routes/postcardReport'));
 app.use('/api/public', require('./routes/schedulingPublic'));
 
+// What Pantopus charges a business, for the pricing pages (public, the same for everyone).
+app.use('/api/public/business-fees', require('./routes/publicFees'));
 // County pages' answers (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/county-guide', require('./routes/countyGuide'));
 // Around you's public news pages (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/news', require('./routes/publicNews'));
+// The public directory of businesses (launch key business_directory; its own limiter), before the generic public router.
+app.use('/api/public/businesses', require('./routes/publicBusinesses'));
 
 // Public preview endpoints (no auth, rate-limited by IP)
 app.use('/api/public', previewLimiter, require('./routes/public'));
@@ -482,6 +487,9 @@ app.use('/api/mailbox/compose', require('./routes/mailCompose'));   // Mail Comp
 app.use('/api/mailbox/stamp-books', require('./routes/mailStamps'));
 app.use('/api/mailbox', mailboxRoutes);
 app.use('/api/mailbox/v2/mailday', require('./routes/mailDay'));   // My Mail Day physical-mail triage (before v2 so /mailday/* matches)
+app.use('/api/mailbox/v2/offers', require('./routes/mailOfferCoupons')); // Local Offers: timed reads, coupons, the in-store QR (Wave E; before v2)
+app.use('/api/mailbox/v2', require('./routes/mailOffers')); // Local offers: dismiss / stop a business (Wave E; switch business_mail_campaigns)
+app.use('/api/mailbox/v2', require('./routes/mailboxEarn')); // Wave E Earn summary (404 unless mailbox_earn_rewards is open for the person's area)
 app.use('/api/mailbox/v2', require('./routes/mailboxV2'));
 app.use('/api/mailbox/v2/p2', require('./routes/mailboxV2Phase2'));
 app.use('/api/mailbox/v2/p3', require('./routes/mailboxV2Phase3'));
@@ -498,6 +506,7 @@ app.use('/api/admin/address-review', require('./routes/adminAddressReview')); //
 app.use('/api/floor-plan-sheets', require('./routes/floorPlanSheets')); // A building's floor-plan sheet, sent for review
 app.use('/api/homes', require('./routes/residencyClaims')); // Scoped live residency claims (/:id/residency-claims)
 app.use('/api/homes', require('./routes/fridgeCards'));   // 911-ready household cards (/:id/fridge-cards)
+app.use('/api/homes', require('./routes/homeMailPreferences')); // Household local-offer settings (/:homeId/mail-preferences; Wave E)
 app.use('/api/homes', require('./routes/mailboxCheck'));  // Mailbox reality check (/:id/mailbox-check)
 app.use('/api/homes', require('./routes/homeRecordWatch')); // Rate watch (/:id/record-watch)
 app.use('/api/homes', require('./routes/homeRecordPage')); // Home record page (/:id/record)
@@ -537,13 +546,21 @@ app.use('/api/transaction-reviews', transactionReviewRoutes); // Transaction rev
 // Mount routers with static paths BEFORE businessRoutes so they don't get
 // captured by /:businessId (AUTH-2.2)
 app.use('/api/businesses', businessDiscoveryRoutes); // Neighbor trust + discovery search (static: /search, /map)
+app.use('/api/businesses', require('./routes/businessListings')); // The business map's catalog listings (switch business_map; static: /listings/*)
 app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (static: /founding-offer/status)
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
 app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
+app.use('/api/businesses', require('./routes/businessCoupons')); // The staff coupon scanner (Wave E; param: /:businessId/coupons/*)
+app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign drafts and reach (Wave E; switch business_mail_campaigns)
+app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)
+const customerTransactions = require('./routes/customerTransactions');
+app.use('/api/me/coupons', require('./routes/savedCoupons')); // Saved coupons and their codes, with the mailbox on or off (PA-24)
+app.use('/api/me/transactions', customerTransactions.router); // Everything a customer has with businesses, and its receipts (PA-06)
+app.use('/api/invoices', customerTransactions.invoiceRouter); // An invoice's receipt, or the invoice itself, as a PDF (PA-06)
 app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
@@ -603,6 +620,7 @@ app.use('/api/admin/verification', require('./routes/adminVerification')); // Ad
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
 app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment ops (stuck detection, manual triggers)
 app.use('/api/admin/around-sources', require('./routes/adminAroundSources')); // Around you: sources for a new county (review)
+app.use('/api/admin/business-listing-reports', require('./routes/adminBusinessListingReports')); // The business map: listing reports (accept hides a listing)
 app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lambda briefing scheduler (must be before /api/internal)
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)

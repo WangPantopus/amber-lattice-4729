@@ -18,6 +18,7 @@ import { IBM_Plex_Mono } from 'next/font/google';
 import localFont from 'next/font/local';
 import { IOS_APP_STORE_APP_ID } from '@pantopus/utils';
 import { PantopusMark } from '@/components/brand/PantopusMark';
+import { fetchBusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, siteLd } from '@/lib/site/jsonLd';
 import HomeStage from './_components/HomeStage';
 import HomeHero from './_components/HomeHero';
@@ -56,11 +57,10 @@ const serif = localFont({
 // differently and the hero moved when the font landed. A Courier New face with Plex Mono's advance stands in.
 const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--home-mono', display: 'swap', adjustFontFallback: false });
 
-// The words people type first; "Real life, connected" stays the first line of the description and on the page.
-const TITLE = 'Pantopus: the social network that starts at a real home';
-const SHARE_TITLE = 'Real people. Real places. Right now.';
+const TITLE = 'Pantopus: your home, your plans, your cards, and honest local businesses';
+const SHARE_TITLE = 'Real people. Real places. Zero ads.';
 const DESCRIPTION =
-  "Real life, connected. A social network that starts at a real home: free property records for any U.S. address, your household's day, mail, plans and stories.";
+  'Real life, without the noise. Free public records for any U.S. address, effortless plans with no app needed to RSVP, keepsake cards, and 30.9M local business listings.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pantopus.com'),
@@ -89,7 +89,8 @@ export const metadata: Metadata = {
 // Re-rendered hourly, as before.
 export const revalidate = 3600;
 
-export default function HomePage() {
+export default async function HomePage() {
+  const fees = await fetchBusinessFees();
   return (
     <div className={`${styles.page} ${serif.variable} ${mono.variable}`}>
       <IconSprite />
@@ -119,13 +120,13 @@ export default function HomePage() {
             Sign in
           </Link>
           <Link className={styles.navBtn} href="/start">
-            See your place
+            Try free
           </Link>
         </div>
       </nav>
 
       <main id="top" className={styles.main}>
-        <HomeHero />
+        <HomeHero foundingText={fees?.summary.founding} />
         <Dive />
         <LevelOne />
         <LevelTwo />

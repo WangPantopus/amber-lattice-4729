@@ -25,10 +25,16 @@ struct HubComposedNote: View {
         owner.theme
     }
 
+    private var words: String {
+        owner.businessIdValue == nil
+            ? "Times come from each member's personal availability."
+            : "Times are your opening hours, less what a member's own hours rule out."
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Icon(.info, size: 15, color: theme.accent)
-            Text("Times come from each member's personal availability.")
+            Text(words)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .fixedSize(horizontal: false, vertical: true)

@@ -110,6 +110,14 @@ jobs:
           ' "$(ls "$RUNNER_TEMP"/catalog/build/*/report.json)"
       - name: Read it back
         run: node scripts/business-catalog/measure.cjs "$RUNNER_TEMP/catalog/catalog.sqlite"
+      # The business map's read of the same file: its groups and count bubbles are there, and the map answers pins and
+      # bubbles (counts and times only).
+      - name: Read the map back
+        run: |
+          node scripts/business-catalog/measure-map.cjs "$RUNNER_TEMP/catalog/catalog.sqlite" \
+            --view washington-dc=38.9007,-77.0367 --view providence=41.8240,-71.4128 | tee map.txt
+          grep -q "category_group yes, cell_counts 3/4/5/6" map.txt
+          grep -Eq "^washington-dc +16 +pins +[1-9]" map.txt
       - name: Publishing without a bucket does nothing
         run: node scripts/business-catalog/publish.cjs publish --out "$RUNNER_TEMP/catalog"
 

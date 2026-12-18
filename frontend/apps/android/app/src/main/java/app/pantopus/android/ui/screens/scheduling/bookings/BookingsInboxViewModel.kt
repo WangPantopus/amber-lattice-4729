@@ -340,15 +340,17 @@ class BookingsInboxViewModel
         private fun buildSections(rows: List<Pair<BookingDto, OwnerContext>>): List<BookingSection> =
             when (_segment.value) {
                 BookingSegment.Upcoming -> upcomingSections(rows)
-                BookingSegment.Pending ->
+                BookingSegment.Pending -> {
+                    val answers = rows.any { (_, ctx) -> mayAnswer(ctx) }
                     listOf(
                         BookingSection(
                             id = "pending",
-                            header = "Needs your approval",
-                            dot = true,
+                            header = pendingHeader(answers, rows),
+                            dot = answers,
                             rows = rows.map { (b, ctx) -> b.toRowUi(ctx, quickApprove = mayAnswer(ctx)) },
                         ),
                     )
+                }
                 BookingSegment.Past ->
                     listOf(
                         BookingSection(
@@ -368,6 +370,20 @@ class BookingsInboxViewModel
                         ),
                     )
             }
+
+        /**
+         * As the web says it: requests this person may answer need their approval; one only waits for someone else's (a
+         * viewer's); while what they may do for a business isn't known yet, it's just pending.
+         */
+        private fun pendingHeader(
+            answers: Boolean,
+            rows: List<Pair<BookingDto, OwnerContext>>,
+        ): String {
+            if (answers) return "Needs your approval"
+            val businesses = rows.mapNotNull { (_, ctx) -> (ctx.owner as? SchedulingOwner.Business)?.businessUserId }
+            val unread = businesses.any { it !in runsBookings }
+            return if (unread) "Pending" else "Waiting for approval"
+        }
 
         private fun upcomingSections(rows: List<Pair<BookingDto, OwnerContext>>): List<BookingSection> {
             val sorted = rows.sortedBy { it.first.startAt.orEmpty() }

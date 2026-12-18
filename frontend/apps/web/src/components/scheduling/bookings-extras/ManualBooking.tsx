@@ -6,7 +6,7 @@
 // A 409 SLOT_CONFLICT routes into the DoubleBookWarning (E10) with nearest open
 // times for a one-tap re-pick — never a dead end.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -131,8 +131,35 @@ export default function ManualBooking({
   const [phone, setPhone] = useState(again?.invitee_phone ?? "");
   const [note, setNote] = useState("");
   const [address, setAddress] = useState(again?.location_mode === "ask" ? again.location_detail ?? "" : "");
-  // The booking this one is made again from, until it is someone else's.
+  // The booking this one is made again from, until it is someone else's, or Unlink takes it away.
   const [againId, setAgainId] = useState(again?.id ?? null);
+  // "Linked to Priya's Pantopus account": what the server says the booking would keep as the form stands, asked again
+  // as the name, email or phone change. Unlink books without the earlier booking, so without the account.
+  const [linkText, setLinkText] = useState<string | null>(null);
+  const linkOwnerType = owner.ownerType;
+  const linkOwnerId = owner.ownerId;
+  useEffect(() => {
+    if (!againId || linkOwnerType !== "business") return;
+    let live = true;
+    const wait = setTimeout(() => {
+      api.scheduling
+        .rebookAccount(
+          { from_booking_id: againId, invitee_name: name.trim(), invitee_email: email.trim(), invitee_phone: phone.trim() },
+          { ownerType: linkOwnerType, ownerId: linkOwnerId },
+        )
+        .then((res) => { if (live) setLinkText(res.text ?? null); })
+        .catch(() => { if (live) setLinkText(null); });
+    }, 400);
+    return () => { live = false; clearTimeout(wait); };
+  }, [againId, name, email, phone, linkOwnerType, linkOwnerId]);
+  const linkedLine = againId && linkText ? (
+    <p className="mt-3 text-xs text-app-text-secondary" data-testid="rebook-linked">
+      {linkText} ·{" "}
+      <button type="button" onClick={() => setAgainId(null)} className="font-semibold text-app-text underline" data-testid="rebook-unlink">
+        Unlink
+      </button>
+    </p>
+  ) : null;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
@@ -388,6 +415,7 @@ export default function ManualBooking({
               />
             </Field>
           </div>
+          {linkedLine}
           <p className="mt-3 text-[11px] text-app-text-muted">
             Add a name or email so the invitee gets their confirmation.
           </p>
@@ -426,6 +454,7 @@ export default function ManualBooking({
               </div>
             ))}
           </dl>
+          {linkedLine}
           {error && (
             <div className="mt-4">
               <InlineError message={error} />

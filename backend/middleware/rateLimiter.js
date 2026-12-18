@@ -123,6 +123,20 @@ const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
 const financialWriteLimiter = perIpWriteCap(PAYMENT_WRITES);
 
 /**
+ * Coupon codes are typed by hand: 30 a minute for one person, over every route that takes one, so nobody can try them one
+ * after another. Goes after sign-in and only counts requests that carry a code.
+ */
+const couponCodeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: (req) => !req.body?.offer_code,
+  keyGenerator: (req) => `coupon-check:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please wait a minute and try again.', code: 'RATE_LIMITED' },
+});
+
+/**
  * Limiter for content creation (posts, comments, listings, reviews): 20 a minute per person
  * (userWriteLimits) and per anonymous IP.
  */
@@ -694,4 +708,5 @@ module.exports = {
   residencyLetterIssueLimiter,
   residencyClaimIssueLimiter,
   fridgeCardIssueLimiter,
+  couponCodeLimiter,
 };

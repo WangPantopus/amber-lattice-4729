@@ -325,7 +325,7 @@ async function regularsOf(plan) {
       : { data: [] },
   ]);
   if (requests.error || invites.error) throw new Error(`Failed to read who came: ${(requests.error || invites.error).message}`);
-  const ids = new Set([...(requests.data || []).map((r) => String(r.user_id)), ...(invites.data || []).map((r) => String(r.invitee_user_id))]);
+  const ids = new Set([...(requests.data || []).filter((r) => r.user_id).map((r) => String(r.user_id)), ...(invites.data || []).map((r) => String(r.invitee_user_id))]);
   ids.delete(hostId);
   return [...ids];
 }

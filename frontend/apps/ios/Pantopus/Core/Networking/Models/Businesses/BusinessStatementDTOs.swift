@@ -21,6 +21,10 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
     public let byChannel: [Channel]
     public let newFromPantopus: [NewCustomer]
     public let payouts: [Payout]
+    /// What the business paid Pantopus to send mail, in none of the totals. Nil from an older server.
+    public let mailSpend: MailSpend?
+    /// "Yours" less the month's mail campaigns; may be negative. Nil from an older server.
+    public let netAfterMailCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case month
@@ -30,6 +34,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         case byChannel = "by_channel"
         case newFromPantopus = "new_from_pantopus"
         case payouts
+        case mailSpend = "marketing_spend"
+        case netAfterMailCents = "net_after_marketing_cents"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -41,6 +47,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         byChannel = (try? container.decodeIfPresent([Channel].self, forKey: .byChannel)) ?? []
         newFromPantopus = (try? container.decodeIfPresent([NewCustomer].self, forKey: .newFromPantopus)) ?? []
         payouts = (try? container.decodeIfPresent([Payout].self, forKey: .payouts)) ?? []
+        mailSpend = container.lenient(MailSpend.self, forKey: .mailSpend)
+        netAfterMailCents = container.lenient(Int.self, forKey: .netAfterMailCents)
     }
 
     public struct Headline: Decodable, Sendable, Hashable {
@@ -156,20 +164,73 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
             case to
         }
     }
+
+    /// The month's mail campaigns: those whose money moved in it.
+    public struct MailSpend: Decodable, Sendable, Hashable {
+        public let netCents: Int
+        public let campaigns: [Campaign]
+
+        private enum CodingKeys: String, CodingKey {
+            case netCents = "net_cents"
+            case campaigns
+        }
+
+        public struct Campaign: Decodable, Sendable, Hashable, Identifiable {
+            public let id: String
+            public let name: String
+            public let paidCents: Int
+            /// Unspent budget sent back to the business's card.
+            public let refundedCents: Int
+            /// A budget its bank took back; below zero when the bank returned one.
+            public let disputedCents: Int
+            public let netCents: Int
+            /// What the month's reads used, whenever their campaign was paid for.
+            public let usedCents: Int
+            public let reads: Int
+
+            private enum CodingKeys: String, CodingKey {
+                case id = "campaign_id"
+                case name
+                case paidCents = "paid_cents"
+                case refundedCents = "refunded_cents"
+                case disputedCents = "disputed_cents"
+                case netCents = "net_cents"
+                case usedCents = "used_cents"
+                case reads
+            }
+        }
+    }
 }
 
 // MARK: - People you know
 
-/// `GET /api/businesses/:id/customers` → `{ customers, next_cursor, counts }`.
+/// `GET /api/businesses/:id/customers` → `{ customers, next_cursor, counts }`, and with Wave F the team's tags in
+/// use (most used first) and what the caller may do (`can_view_finance`, `can_edit_notes`).
 public struct BusinessCustomersResponse: Decodable, Sendable, Hashable {
     public let customers: [BusinessCustomerDTO]
     public let nextCursor: String?
     public let counts: Counts?
+    public let tagsUsed: [String]?
+    public let canViewFinance: Bool?
+    public let canEditNotes: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case customers
         case nextCursor = "next_cursor"
         case counts
+        case tagsUsed = "tags_used"
+        case canViewFinance = "can_view_finance"
+        case canEditNotes = "can_edit_notes"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        customers = try container.decode([BusinessCustomerDTO].self, forKey: .customers)
+        nextCursor = container.lenient(String.self, forKey: .nextCursor)
+        counts = container.lenient(Counts.self, forKey: .counts)
+        tagsUsed = container.lenient(LossyList<String>.self, forKey: .tagsUsed)?.items
+        canViewFinance = container.lenient(Bool.self, forKey: .canViewFinance)
+        canEditNotes = container.lenient(Bool.self, forKey: .canEditNotes)
     }
 
     public struct Counts: Decodable, Sendable, Hashable {
@@ -200,6 +261,8 @@ public struct BusinessCustomersResponse: Decodable, Sendable, Hashable {
 
 /// One person who has paid, booked or joined something with the business:
 /// a first name, how they first found it and what they bought — never more.
+/// Wave F adds the team's private tags and note; without `finance.view` the
+/// server leaves out `paid_cents` and `paid_text` (they read as nil).
 public struct BusinessCustomerDTO: Decodable, Sendable, Hashable, Identifiable {
     public let userId: String
     public let firstName: String
@@ -212,13 +275,19 @@ public struct BusinessCustomerDTO: Decodable, Sendable, Hashable, Identifiable {
     /// `pantopus` · `own`.
     public let broughtBy: String?
     public let paidCount: Int
-    public let paidCents: Int
+    /// Nil when the caller lacks `finance.view` (never shown as $0).
+    public let paidCents: Int?
     public let paidText: String?
     public let lastActivity: String?
     public let lastFeature: String?
     /// "last an invoice, Dec 3".
     public let lastText: String?
     public let canInvoice: Bool
+    /// The team's private tags (at most five; Wave F).
+    public internal(set) var tags: [String]
+    /// The team's private service note (at most 500 characters; Wave F).
+    public internal(set) var privateNote: String?
+    public internal(set) var noteUpdatedAt: String?
 
     public var id: String {
         userId
@@ -239,6 +308,9 @@ public struct BusinessCustomerDTO: Decodable, Sendable, Hashable, Identifiable {
         case lastFeature = "last_feature"
         case lastText = "last_text"
         case canInvoice = "can_invoice"
+        case tags
+        case privateNote = "private_note"
+        case noteUpdatedAt = "note_updated_at"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -251,12 +323,48 @@ public struct BusinessCustomerDTO: Decodable, Sendable, Hashable, Identifiable {
         wayText = try? container.decodeIfPresent(String.self, forKey: .wayText)
         broughtBy = try? container.decodeIfPresent(String.self, forKey: .broughtBy)
         paidCount = (try? container.decodeIfPresent(Int.self, forKey: .paidCount)) ?? 0
-        paidCents = (try? container.decodeIfPresent(Int.self, forKey: .paidCents)) ?? 0
+        paidCents = try? container.decodeIfPresent(Int.self, forKey: .paidCents)
         paidText = try? container.decodeIfPresent(String.self, forKey: .paidText)
         lastActivity = try? container.decodeIfPresent(String.self, forKey: .lastActivity)
         lastFeature = try? container.decodeIfPresent(String.self, forKey: .lastFeature)
         lastText = try? container.decodeIfPresent(String.self, forKey: .lastText)
         canInvoice = (try? container.decodeIfPresent(Bool.self, forKey: .canInvoice)) ?? false
+        tags = container.lossyList(String.self, forKey: .tags)
+        privateNote = (try? container.decodeIfPresent(String.self, forKey: .privateNote)).flatMap { $0?.isEmpty == false ? $0 : nil }
+        noteUpdatedAt = try? container.decodeIfPresent(String.self, forKey: .noteUpdatedAt)
+    }
+
+    /// A copy with the team's tags and note as just saved.
+    public func withMeta(tags: [String], privateNote: String?, noteUpdatedAt: String?) -> BusinessCustomerDTO {
+        var copy = self
+        copy.tags = tags
+        copy.privateNote = privateNote
+        copy.noteUpdatedAt = noteUpdatedAt
+        return copy
+    }
+}
+
+/// `PATCH /api/businesses/:id/customers/:userId/meta` (Wave F): the tags and note as saved, read from the answer's
+/// `customer` row or its top level. A field the answer doesn't carry is nil, and the app keeps what it sent.
+public struct BusinessCustomerMetaResponse: Decodable, Sendable, Hashable {
+    public let tags: [String]?
+    public let privateNote: String?
+    public let hasPrivateNote: Bool
+    public let noteUpdatedAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case customer, tags
+        case privateNote = "private_note"
+        case noteUpdatedAt = "note_updated_at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let root = try decoder.container(keyedBy: CodingKeys.self)
+        let container = (try? root.nestedContainer(keyedBy: CodingKeys.self, forKey: .customer)) ?? root
+        tags = container.lenient(LossyList<String>.self, forKey: .tags)?.items
+        hasPrivateNote = container.contains(.privateNote)
+        privateNote = container.lenient(String.self, forKey: .privateNote)
+        noteUpdatedAt = container.lenient(String.self, forKey: .noteUpdatedAt)
     }
 }
 
@@ -280,11 +388,16 @@ public struct BusinessCustomerHistoryEntryDTO: Decodable, Sendable, Hashable {
     public let paymentId: String?
     public let invoiceId: String?
     public let bookingId: String?
+    /// A quote (Wave F): its id and the chat it lives in.
+    public let quoteId: String?
+    public let chatRoomId: String?
 
     private enum CodingKeys: String, CodingKey {
         case at
         case kind
         case what
+        case quoteId = "quote_id"
+        case chatRoomId = "chat_room_id"
         case amountCents = "amount_cents"
         case amountText = "amount_text"
         case tipCents = "tip_cents"
@@ -308,6 +421,8 @@ public struct BusinessCustomerHistoryEntryDTO: Decodable, Sendable, Hashable {
         paymentId = try? container.decodeIfPresent(String.self, forKey: .paymentId)
         invoiceId = try? container.decodeIfPresent(String.self, forKey: .invoiceId)
         bookingId = try? container.decodeIfPresent(String.self, forKey: .bookingId)
+        quoteId = try? container.decodeIfPresent(String.self, forKey: .quoteId)
+        chatRoomId = try? container.decodeIfPresent(String.self, forKey: .chatRoomId)
     }
 }
 

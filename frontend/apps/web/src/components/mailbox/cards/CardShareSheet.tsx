@@ -19,7 +19,7 @@ import type { SentPieceDetail } from '@pantopus/api';
 import { APP_WEB_URL } from '@pantopus/utils';
 import { mailboxKeys } from '@/lib/mailbox-queries';
 import { firstNameOf } from './cardArt';
-import { cardKindName, isThankYouCard } from './cardKind';
+import { cardKindName, isKindedCard } from './cardKind';
 import { drawSharePicture, drawShareSet, type ShareDetails, type ShareFormat } from './sharePicture';
 import styles from './CardShareSheet.module.css';
 
@@ -180,7 +180,7 @@ export default function CardShareSheet({
 
   // Whether this picture has a video (the server says so only while card_share_video is on). A sealed card never does,
   // nor a thank-you card (Wave 5).
-  const thanks = isThankYouCard(card);
+  const thanks = isKindedCard(card);
   useEffect(() => {
     if (card.sealed || thanks) return undefined;
     let live = true;

@@ -56,7 +56,9 @@ import { PLACE_FRESH_MS, gatedStaleTime, placeCopyGate, useAfterRecheck } from '
 import { useHydrated } from '@/hooks/useHydrated';
 import ChristmasCountdown from '@/components/mailbox/cards/ChristmasCountdown';
 import SunCard from '@/components/sky/SunCard';
-import { ADDRESS_FIRST_PATH, TodayAreaAddAddress, TodayAreaStart } from '@/components/hub/TodayAreaCards';
+import { ADDRESS_FIRST_PATH, TodayAreaAddAddress, TodayAreaStart, TodayDoorCards } from '@/components/hub/TodayAreaCards';
+import { hasNonAddressIntent } from '@/lib/entryIntent';
+import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
 import { useMe } from '@/lib/me';
 import { AroundYouPanel, TodayHalfSwitch } from '@/components/hub/AroundYou';
 import AroundYouView, { AroundYouLoading, useWideLayout } from '@/components/hub/around-you/AroundYouView';
@@ -373,6 +375,14 @@ export default function HubTodayPage() {
   const houseOn = useTodayHouse() && !!today && today.display_mode !== 'hidden';
   const { unreadMail } = useBadges();
   const mailWaiting = houseOn && launchFeatures.mailbox ? unreadMail : 0;
+  // Came for a plan, a card or a business and has no place yet (Growth G6.2): Today leads with what is live for them
+  // (their plans, their mail, the business map) and doesn't end the city view with "Add your address". Read from this
+  // device after the first paint, so the server's frame and the browser's agree.
+  const [doorIntent, setDoorIntent] = useState(false);
+  useEffect(() => { setDoorIntent(hasNonAddressIntent()); }, []);
+  const doorFirst = noPlace && doorIntent;
+  // Read only for them: every other Today sends nothing more.
+  const businessMapOn = useBusinessMapOn(doorFirst);
   const needs = useQuery({
     queryKey: ['today', 'needs-you'],
     queryFn: () => api.ai.getNeedsYou(),
@@ -577,6 +587,16 @@ export default function HubTodayPage() {
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
         <div className={showAround || loneStory || aroundPending ? 'hidden' : undefined} data-testid="todayAtHome">
         {!loading && !showAround && <TodayPlans />}
+        {!loading && !showAround && doorFirst ? (
+          <div className="mb-4">
+            <TodayDoorCards
+              mailWaiting={launchFeatures.mailbox ? unreadMail : 0}
+              businessMap={businessMapOn}
+              onOpenMail={() => router.push('/app/mailbox/personal')}
+              onOpenBusinesses={() => router.push('/app/discover')}
+            />
+          </div>
+        ) : null}
         {/* Loading skeleton */}
         {loading && (
           <div className="rounded-2xl border border-app bg-surface dark:bg-surface-dark p-6 animate-pulse space-y-5">
@@ -929,7 +949,7 @@ export default function HubTodayPage() {
             {placeDay || dayWaiting ? <PlaceDayComingSoon /> : null}
 
             {/* Your area's city ends with the way to the rest of Today */}
-            {areaView ? <TodayAreaAddAddress onAdd={() => router.push(ADDRESS_FIRST_PATH)} /> : null}
+            {areaView && !doorIntent ? <TodayAreaAddAddress onAdd={() => router.push(ADDRESS_FIRST_PATH)} /> : null}
 
             {/* Meta footer; with the home's day each part names its own source instead */}
             {!placeDay && !dayWaiting && briefing.meta.providers_used.length > 0 && (

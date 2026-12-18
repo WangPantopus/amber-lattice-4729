@@ -29,13 +29,17 @@ struct NavigationMenuButton: View {
     let accessibilityIdentifier: String
     /// A round material button for chrome floating over a map (Plans).
     var floating = false
+    /// A round glass button over a picture (the sky at the top of your profile), white on a dark veil.
+    var onPicture = false
 
     var body: some View {
         if let rootTabs {
             Button {
                 rootTabs.showsNavigationMenu = true
             } label: {
-                if floating {
+                if onPicture {
+                    PictureBarButtonFace(icon: .menu)
+                } else if floating {
                     Icon(.menu, size: 20, color: Theme.Color.appText)
                         .frame(width: Spacing.s12, height: Spacing.s12)
                         .background(Circle().fill(.regularMaterial))
@@ -97,5 +101,21 @@ struct MessagesButton: View {
             // The guidance pointer "Messages" rings it.
             .guidanceAnchor(.tipMessages)
         }
+    }
+}
+
+/// The face of a top-bar button over a picture (the sky at the top of a profile): a 36 pt dark veil with a white icon
+/// in a 44 pt target. A picture looks the same in light and dark, so the veil does too.
+struct PictureBarButtonFace: View {
+    let icon: PantopusIcon
+    var iconSize: CGFloat = 18
+
+    var body: some View {
+        Icon(icon, size: iconSize, strokeWidth: 2.1, color: SkyPalette.white.color)
+            .frame(width: 36, height: 36)
+            .background(SkyPalette.black.color(opacity: 0.34), in: Circle())
+            .overlay(Circle().stroke(SkyPalette.white.color(opacity: 0.22), lineWidth: 1))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 }

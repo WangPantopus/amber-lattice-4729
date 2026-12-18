@@ -17,6 +17,7 @@ struct BuyPackageView: View {
     init(
         owner: SchedulingOwner,
         packageId: String,
+        pageSlug: String? = nil,
         push: @escaping @MainActor (SchedulingRoute) -> Void,
         client: SchedulingClient = .shared
     ) {
@@ -25,6 +26,7 @@ struct BuyPackageView: View {
         _model = State(wrappedValue: BuyPackageViewModel(
             owner: owner,
             packageId: packageId,
+            pageSlug: pageSlug,
             push: push,
             client: client,
             presenter: StripePaymentSheetPresenter()
@@ -74,8 +76,12 @@ struct BuyPackageView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if case let .declined(message) = model.payState { declinedBanner(message) }
+                    if case let .priceChanged(message) = model.payState {
+                        PkgNote(tone: .info, icon: .info, text: message)
+                            .accessibilityIdentifier("scheduling.buyPackage.priceChanged")
+                    }
                     ownerCard
-                    if let credit = model.existingCredit { upsellBanner(credit) }
+                    if hasUpsell { upsellBanner(model.creditsLeft) }
                     summaryCard
                     if !isDeclined && !hasUpsell { eligibleRow }
                     if model.isGuest { guestEmailCard }
@@ -104,13 +110,10 @@ struct BuyPackageView: View {
             }
             .frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(model.package?.name ?? "Package")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
-                    Icon(.badgeCheck, size: 14, color: model.accent)
-                }
+                Text(model.sellerName ?? model.package?.name ?? "Package")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(1)
                 Text("\(model.theme.title) provider")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -161,13 +164,9 @@ struct BuyPackageView: View {
                 Text("Use credits on")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(model.package?.eventTypeId == nil ? "All of this provider's services" : "The selected service")
+                Text(model.serviceLabel)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextStrong)
-                Text("Credits expire 1 year after purchase")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.top, 2)
             }
             Spacer()
         }
@@ -177,20 +176,17 @@ struct BuyPackageView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
-    /// Saved payment-method row (buypackage frames 1-4). View-only structure —
-    /// the actual card on file + selector are not yet wired (deferred backend);
-    /// tapping today simply presents the Stripe sheet via the Pay CTA.
+    /// Where the card is chosen: on the payment sheet that Pay opens.
     private var payMethodRow: some View {
         HStack(spacing: 11) {
             Icon(.creditCard, size: 16, color: Theme.Color.stripeBrand)
                 .frame(width: 34, height: 24)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
-            Text("Add a payment method")
+            Text("You choose how to pay on the next step.")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
-            Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 11)
@@ -224,7 +220,7 @@ struct BuyPackageView: View {
     }
 
     private var footnote: some View {
-        Text("Free cancellation up to 24 hours before. After that, no refund. Use your credits any time before they expire.")
+        Text("You pay for the sessions now and book each one when you like.")
             .font(.system(size: 10.5))
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -234,12 +230,11 @@ struct BuyPackageView: View {
         PkgNote(tone: .error, icon: .creditCard, text: message)
     }
 
-    private func upsellBanner(_ credit: PackageCreditDTO) -> some View {
+    private func upsellBanner(_ remaining: Int) -> some View {
         VStack(spacing: 10) {
             HStack(alignment: .top, spacing: 9) {
                 Icon(.ticket, size: 16, color: Theme.Color.info)
                     .padding(.top, 1)
-                let remaining = credit.remainingSessions ?? 0
                 let plural = remaining == 1 ? "" : "s"
                 Text("You already have \(remaining) credit\(plural) left on this package.")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -261,20 +256,34 @@ struct BuyPackageView: View {
         VStack(spacing: Spacing.s4) {
             Spacer()
             ZStack {
-                Circle().fill(Theme.Color.successBg).frame(width: 72, height: 72)
-                Icon(.checkCircle, size: 34, color: Theme.Color.success)
+                Circle().fill(model.isConfirmed ? Theme.Color.successBg : Theme.Color.infoBg).frame(width: 72, height: 72)
+                Icon(
+                    model.isConfirmed ? .checkCircle : .clock,
+                    size: 34,
+                    color: model.isConfirmed ? Theme.Color.success : Theme.Color.info
+                )
             }
-            Text("Credits added")
+            Text(model.isConfirmed ? "Credits added" : "Confirming your payment")
                 .pantopusTextStyle(.h3)
                 .foregroundStyle(Theme.Color.appText)
-            Text("Your package credits are ready. Book a session any time before they expire.")
+            Text(model.isConfirmed
+                ? "Your package credits are ready. Book a session when you like."
+                : "Your credits show in My packages as soon as the payment goes through.")
                 .font(.system(size: 13.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 280)
             Spacer()
-            PkgPrimaryButton(label: "View my packages", icon: .tag) { model.useCreditInstead() }
+            if model.isConfirmed {
+                PkgPrimaryButton(label: "View my packages", icon: .tag) { model.useCreditInstead() }
+                    .padding(.horizontal, Spacing.s4)
+            } else {
+                PkgPrimaryButton(label: "Check again", icon: .rotateCw, loading: model.isChecking) {
+                    Task { await model.checkAgain() }
+                }
                 .padding(.horizontal, Spacing.s4)
+                .accessibilityIdentifier("scheduling.buyPackage.checkAgain")
+            }
             PkgGhostButton(label: "Done") { dismiss() }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s6)

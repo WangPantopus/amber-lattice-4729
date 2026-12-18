@@ -1,5 +1,6 @@
 'use client';
 
+import { mailItemHref } from '@/components/mailbox/MailPiece';
 import { useParams, useRouter } from 'next/navigation';
 import type { VaultFolder } from '@/types/mailbox';
 import { useDrawerTab, useMailboxDrawers, useVaultFolders } from '@/lib/mailbox-queries';
@@ -81,7 +82,7 @@ export default function VaultFolderPage() {
                   Nothing filed here yet. Open a piece and choose File in the Vault to keep it in this folder.
                 </p>
               )}
-              onOpen={(item) => router.push(`/app/mailbox/${item.drawer}/${item.id}`)}
+              onOpen={(item) => router.push(mailItemHref(item))}
             />
           </div>
         </>

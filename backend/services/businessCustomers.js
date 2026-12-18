@@ -24,10 +24,11 @@ const FEATURES = new Set(['invoice', 'plan', 'booking', 'task', 'package', 'mark
 
 /**
  * @param {{ businessUserId: string, userId: string, feature: 'invoice'|'plan'|'booking'|'task'|'package', wayIn?: string|null,
- *   basis?: 'pantopus'|'own', broughtByUserId?: string|null, at?: string|Date|null }} contact
+ *   basis?: 'pantopus'|'own', broughtByUserId?: string|null, at?: string|Date|null, orThrow?: boolean }} contact  `orThrow`:
+ *   a write that failed throws, so null means there is nothing to write
  * @returns {Promise<object|null>} the row as it now stands, or null when none was written
  */
-async function recordBusinessContact({ businessUserId, userId, feature, wayIn = null, basis = 'own', broughtByUserId = null, at = null }) {
+async function recordBusinessContact({ businessUserId, userId, feature, wayIn = null, basis = 'own', broughtByUserId = null, at = null, orThrow = false }) {
   try {
     if (!businessUserId || !userId || !FEATURES.has(feature)) return null;
     const { data, error } = await supabaseAdmin.rpc('record_business_contact', {
@@ -43,6 +44,7 @@ async function recordBusinessContact({ businessUserId, userId, feature, wayIn = 
     return data?.business_user_id ? data : null;
   } catch (err) {
     logger.warn('Business customer record not written', { businessUserId, userId, feature, error: err.message });
+    if (orThrow) throw err;
     return null;
   }
 }

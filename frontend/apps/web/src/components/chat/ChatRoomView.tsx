@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
@@ -45,11 +45,14 @@ export default function ChatRoomView({
   asBusinessUserId,
   returnTo = '/app/chat',
   initialMessageId,
+  openQuote = false,
 }: {
   roomId: string;
   asBusinessUserId?: string;
   returnTo?: string;
   initialMessageId?: string;
+  /** Open the quote form once, as soon as this member may send a quote here ("Send Quote" from Customers). */
+  openQuote?: boolean;
 }) {
   const router = useRouter();
 
@@ -350,6 +353,12 @@ export default function ChatRoomView({
   const canQuoteHere = Boolean(asBusinessUserId && isPersonRoom && moneyHub.data?.can_quote && invoicePersonId && !lockedNote
     && invoicePersonId !== asBusinessUserId && !isRepresented(invoicePersonId) && nonCurrentParticipants.length === 1);
   const [quoteOpen, setQuoteOpen] = useState(false);
+  const quoteAsked = useRef(openQuote);
+  useEffect(() => {
+    if (!quoteAsked.current || !canQuoteHere) return;
+    quoteAsked.current = false;
+    setQuoteOpen(true);
+  }, [canQuoteHere]);
   const sendInvoice = () => {
     if (!asBusinessUserId || !invoicePersonId) return;
     router.push(invoiceFromChatHref(asBusinessUserId, {

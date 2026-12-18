@@ -12,8 +12,9 @@
  *   Paid out 48 hours after they pay.
  *
  * Who brought the customer sets the rate (shared.feeBasisFor): a business's own customer pays Pantopus 2% plus the
- * card fee (0% in a founding business's first year); a customer Pantopus brought (a task) pays the business's full
- * rate with the card fee included. A person's request is always the "own" rate: 2% plus the card fee. A tip is never in
+ * card fee (0% in a founding business's first year); a customer Pantopus brought (a task, or a new customer who found the
+ * business on the Business Map, in Search, in a Business Moment or a Pulse reply and was quoted) pays the business's
+ * full rate with the card fee included. A person's request is always the "own" rate: 2% plus the card fee. A tip is never in
  * the quote (it all goes to the business). The payer never pays a fee on top.
  */
 
@@ -77,10 +78,13 @@ async function senderQuote({ payeeUserId, amountCents, taxCents = 0, basis = 'ow
 async function feeRule(businessUserId) {
   const svc = stripeService();
   const [rate, founding] = await Promise.all([svc.getEffectiveFeeRate(businessUserId), svc._inFoundingYear(businessUserId)]);
-  const ownPct = founding ? 0 : Math.min(2, Number(rate));
+  const ownRate = (soldType) => svc.saleRate({ soldType, basis: 'own', businessRate: Number(rate), founding }).feePct;
+  const ownPct = ownRate('invoice');
+  const others = [[ownRate('pay_link'), 'on payment links and at your counter'], [ownRate('booking'), 'on paid bookings, packages and plan spots']]
+    .filter(([pct]) => pct !== ownPct).map(([pct, where]) => `${pct}% ${where}`);
   const pantopusPct = Number(rate);
-  const own = ownPct === 0 ? 'Your own customers: 0% in your founding year, then 2% plus the card fee.'
-    : `Your own customers: ${ownPct}% plus the card fee.`;
+  const own = founding ? 'Your own customers: 0% in your founding year, then 2% plus the card fee.'
+    : `Your own customers: ${ownPct}%${others.length ? ` on invoices, ${others.join(', ')},` : ''} plus the card fee.`;
   const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
   return {
     own_pct: ownPct,

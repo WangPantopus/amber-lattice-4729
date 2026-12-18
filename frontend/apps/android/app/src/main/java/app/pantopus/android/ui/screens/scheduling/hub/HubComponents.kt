@@ -112,7 +112,12 @@ internal fun HubComposedNote(
     ) {
         PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 15.dp, tint = pillar.accent)
         Text(
-            text = "Times come from each member's personal availability.",
+            text =
+                if (pillar == SchedulingPillar.Business) {
+                    "Times are your opening hours, less what a member's own hours rule out."
+                } else {
+                    "Times come from each member's personal availability."
+                },
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextStrong,
             modifier = Modifier.weight(1f),

@@ -21,6 +21,7 @@ import * as api from "@pantopus/api";
 import type {
   Booking,
   BookingSlot,
+  BookingTeamPerson,
   SchedulingOwnerRef,
   SlotConflict,
 } from "@pantopus/types";
@@ -48,6 +49,8 @@ export default function RescheduleReassignSheet({
   owner,
   pillar = "personal",
   onDone,
+  assigned,
+  candidates,
 }: {
   open: boolean;
   onClose: () => void;
@@ -55,6 +58,10 @@ export default function RescheduleReassignSheet({
   owner: SchedulingOwnerRef;
   pillar?: Pillar;
   onDone: () => void;
+  /** The booking's own answer (a business's, for someone who can change it): who it is with now. */
+  assigned?: BookingTeamPerson | null;
+  /** The booking's own answer: who it can be given to. The picker is this list; undefined from a server that doesn't say. */
+  candidates?: BookingTeamPerson[];
 }) {
   const tk = pillarTokens(pillar);
   const reassignable = canReassign(owner);
@@ -77,6 +84,14 @@ export default function RescheduleReassignSheet({
     setHost(booking.host_user_id ?? null);
     if (!reassignable) {
       setMembers([]);
+      return;
+    }
+    // The server's list: who it is with, then who may take it (never viewers, nor anyone who doesn't do the service).
+    if (candidates) {
+      setMembers([
+        ...(assigned ? [{ id: assigned.id, name: assigned.name || "Current" }] : []),
+        ...candidates.map((c) => ({ id: c.id, name: c.name || "Team member" })),
+      ]);
       return;
     }
     let alive = true;
@@ -103,7 +118,7 @@ export default function RescheduleReassignSheet({
     return () => {
       alive = false;
     };
-  }, [open, owner, reassignable, booking.id, booking.host_user_id]);
+  }, [open, owner, reassignable, booking.id, booking.host_user_id, assigned, candidates]);
 
   const fetchSlots = useCallback(
     async (range: { from: string; to: string; tz: string }) => {
@@ -143,12 +158,30 @@ export default function RescheduleReassignSheet({
     const hostArg = hostChanged ? host! : undefined;
     try {
       if (selected) {
-        await api.scheduling.rescheduleBooking(
+        const moved = await api.scheduling.rescheduleBooking(
           booking.id,
           { start_at: selected.start, host_user_id: hostArg },
           owner,
         );
-        toast.success("Booking rescheduled.");
+        // A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
+        // had it, so the one picked is asked for by name (as on Android). It has moved either way.
+        let handed = true;
+        if (hostArg && moved.booking?.host_user_id !== hostArg) {
+          try {
+            await api.scheduling.reassignBooking(
+              booking.id,
+              { host_user_id: hostArg },
+              owner,
+            );
+          } catch {
+            handed = false;
+          }
+        }
+        if (handed) toast.success("Booking rescheduled.");
+        else {
+          const name = memberList.find((m) => m.id === hostArg)?.name ?? "them";
+          toast.error(`Moved, but it couldn't go to ${name}.`);
+        }
       } else {
         await api.scheduling.reassignBooking(
           booking.id,
@@ -214,7 +247,7 @@ export default function RescheduleReassignSheet({
           </div>
 
           {/* Reassign member picker (business / home only) */}
-          {reassignable && memberList.length > 0 && (
+          {reassignable && (candidates ? candidates.length > 0 : memberList.length > 0) && (
             <div>
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
                 Assign to

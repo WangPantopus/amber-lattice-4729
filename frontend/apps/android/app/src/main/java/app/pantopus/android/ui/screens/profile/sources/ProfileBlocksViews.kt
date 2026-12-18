@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.profile.sources
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.screens.profile.InCommonLine
 import app.pantopus.android.ui.screens.profile.ProfileAvatar
 import app.pantopus.android.ui.screens.profile.ProfileInCommon
@@ -70,6 +74,14 @@ internal class SourcesBlockActions(
     val roleSignature: RoleSignatureActions? = null,
     /** Known for (P3.2): write a line, take one's own back, and the person's show or keep hidden. */
     val knownFor: KnownForActions? = null,
+    /** The owner's own page: open the shelf editor (P3.1); null elsewhere. */
+    val onEditShelf: (() -> Unit)? = null,
+    /** "You and Maria have met" on someone's page: open that handshake (board 19); null where it can't. */
+    val onOpenYouMet: (() -> Unit)? = null,
+    /** The owner's own page: open the doors editor (P3.3); null elsewhere. */
+    val onEditDoors: (() -> Unit)? = null,
+    /** The owner's own page: "Cards left for you" (P3.3) write back, remove and block; null elsewhere. */
+    val cardsForYou: CardsForYouActions? = null,
 )
 
 /** A notice (something waiting on pantopus.com): its words in a row that opens the page in the browser. */
@@ -106,6 +118,9 @@ private fun NoticeRow(
     }
 }
 
+/** The viewer's own handshake with the person, on the person's page (phase 4). */
+internal const val YOU_MET = "you_met"
+
 /** Every piece on the page's tabs (for the work line's dots). */
 internal fun ProfilePage.workPieces(): List<WorkPiece> =
     tabs
@@ -128,11 +143,30 @@ internal fun SourcesBlock(
             if (block.id == WORKED_LEARNED && actions.onEditRole != null && actions.interactive) {
                 OwnerRolesCard(block.title, block.lines, actions.onEditRole)
             } else {
-                LinesCard(block, open, page.header.firstName, actions.roleSignature?.takeIf { actions.interactive })
+                LinesCard(
+                    block,
+                    // "You and Maria have met" opens that handshake (board 19), as on the web.
+                    if (block.id == YOU_MET) { _ -> actions.onOpenYouMet?.takeIf { actions.interactive } } else open,
+                    page.header.firstName,
+                    actions.roleSignature?.takeIf { actions.interactive },
+                )
             }
         is ProfileBlock.Circle -> CircleCard(block, open(ProfilePageLink.Circle))
         is ProfileBlock.Says -> CardColumn { SaysContent(block) }
         is ProfileBlock.KnownFor -> CardColumn { KnownForContent(block, open, actions.knownFor?.takeIf { actions.interactive }) }
+        // The web's KnownForHiddenBlock: the Known for card with the server's note; never in a preview.
+        is ProfileBlock.KnownForHidden ->
+            if (actions.interactive) {
+                // The link's 48 dp row takes the card's top inset, so the over-line sits where the Doors card's does.
+                CardColumn(top = 2.dp) {
+                    BlockTitle(title = block.title ?: "Known for", more = block.more, onMore = open(block.more?.link))
+                    Text(
+                        block.text,
+                        style = SourcesType.body.copy(lineHeight = 22.sp, color = PantopusColors.appTextSecondary),
+                        modifier = Modifier.testTag("profileSources.knownForHidden"),
+                    )
+                }
+            }
         is ProfileBlock.KnownForWriteOnly ->
             CardColumn {
                 BlockTitle(title = block.title ?: "Known for")
@@ -141,7 +175,8 @@ internal fun SourcesBlock(
         is ProfileBlock.LinesForYou -> LinesForYouCard(block, actions.knownFor?.takeIf { actions.interactive })
         is ProfileBlock.InCommon -> InCommonCard(block, page, actions)
         is ProfileBlock.Doors -> DoorsCard(block, actions, open)
-        is ProfileBlock.Shelf -> ShelfCard(block)
+        is ProfileBlock.Shelf -> ShelfCard(block, actions.onEditShelf?.takeIf { actions.interactive })
+        is ProfileBlock.Cards -> CardsForYouCard(block, actions.cardsForYou?.takeIf { actions.interactive })
         is ProfileBlock.Prompts -> PromptsCard(block)
         is ProfileBlock.PinnedPosts -> slots.pinnedPosts()
         is ProfileBlock.Rows -> RowsCard(block, open)
@@ -169,15 +204,17 @@ internal fun SourcesBlock(
 @Composable
 private fun CardColumn(
     modifier: Modifier = Modifier,
+    top: androidx.compose.ui.unit.Dp = 16.dp,
     content: @Composable () -> Unit,
 ) {
     Column(
-        modifier = modifier.sourcesCard().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 18.dp),
+        modifier = modifier.sourcesCard().padding(start = 20.dp, end = 20.dp, top = top, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) { content() }
 }
 
 /** A block's title row: the over-line, and a quiet note or a link on the right. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BlockTitle(
     title: String?,
@@ -196,6 +233,23 @@ internal fun BlockTitle(
         }
         return
     }
+    if (more == null) {
+        // The title and its note at the two ends (the web's Section: justify-between); the note goes under the title
+        // when both don't fit.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (title != null) {
+                SourcesOverline(title, modifier = Modifier.alignByBaseline().padding(end = 12.dp), color = color)
+            } else {
+                Spacer(Modifier)
+            }
+            trailing?.let { Text(it, style = SourcesType.caption, modifier = Modifier.alignByBaseline()) }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         title?.let { SourcesOverline(it, modifier = Modifier.weight(1f), color = color) } ?: Spacer(Modifier.weight(1f))
         trailing?.let {
@@ -206,17 +260,15 @@ internal fun BlockTitle(
                 modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
             )
         }
-        if (more != null) {
-            Box(
-                modifier =
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .then(if (onMore != null) Modifier.clickable(role = Role.Button, onClick = onMore) else Modifier)
-                        .padding(start = 8.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Text(more.text, style = SourcesType.link)
-            }
+        Box(
+            modifier =
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .then(if (onMore != null) Modifier.clickable(role = Role.Button, onClick = onMore) else Modifier)
+                    .padding(start = 8.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Text(more.text, style = SourcesType.link)
         }
     }
 }
@@ -323,7 +375,7 @@ private fun KnownForContent(
     actions: KnownForActions?,
 ) {
     BlockTitle(title = block.title, more = block.more, onMore = open(block.more?.link))
-    block.lines.forEach { item -> KnownForLineView(item, onTakeBack = actions?.let { a -> { a.onTakeBack(item) } }) }
+    block.lines.forEach { item -> KnownForLineView(item, onTakeBack = actions?.let { a -> { a.onTakeBack(item) } }, showTie = false) }
     block.write?.let { WriteLineRow(it, actions?.onWrite) }
 }
 
@@ -417,28 +469,87 @@ private fun doorTile(key: String): Triple<PantopusIcon, Color, Color> =
         "ask" -> Triple(PantopusIcon.MessageCircle, PantopusColors.personalBg, PantopusColors.personal)
         "borrow" -> Triple(PantopusIcon.ArrowRightLeft, PantopusColors.homeBg, PantopusColors.home)
         "invite" -> Triple(PantopusIcon.Calendar, PantopusColors.personalBg, PantopusColors.personal)
+        "send_card" -> Triple(PantopusIcon.Mail, PantopusColors.appSurfaceSunken, PantopusColors.appTextSecondary)
         else -> Triple(PantopusIcon.Mail, PantopusColors.appSurfaceSunken, PantopusColors.appTextStrong)
     }
 
-/** Doors (board 1, phase 3): the person's chosen ways in, then Leave your card. */
+/**
+ * Doors (board 1, phase 3): the person's chosen ways in, then Leave your card. On the owner's own page
+ * ([SourcesBlockActions.onEditDoors]) the rows only show what the doors say, with Change, or, with none yet, a way to
+ * choose them.
+ */
 @Composable
 private fun DoorsCard(
     block: ProfileBlock.Doors,
     actions: SourcesBlockActions,
     open: (ProfilePageLink?) -> (() -> Unit)?,
 ) {
-    Column(Modifier.sourcesCard()) {
-        block.title?.let { SourcesOverline(it, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp)) }
+    val onEdit = actions.onEditDoors?.takeIf { actions.interactive }
+    val owner = actions.onEditDoors != null
+    // A visitor's page with nothing to draw draws nothing; the owner's always offers their doors.
+    val nothingToDraw = block.doors.isEmpty() && block.leaveCardText == null && block.signInNote == null
+    if (nothingToDraw && !owner) return
+    Column(Modifier.sourcesCard().testTag("profileSources.doors")) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        end = 8.dp,
+                        top = if (onEdit != null && block.doors.isNotEmpty()) 2.dp else 14.dp,
+                        bottom = 2.dp,
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            block.title?.let { SourcesOverline(it, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
+            if (onEdit != null && block.doors.isNotEmpty()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClick = onEdit)
+                            .semantics { contentDescription = "Change your doors" }
+                            .padding(horizontal = 8.dp)
+                            .testTag("profileSources.doors.change"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Change", style = SourcesType.link)
+                }
+            }
+        }
+        if (block.doors.isEmpty() && owner) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Up to five ways people can reach you: hire you, ask you, borrow, invite you, or send you a card.",
+                    style = SourcesType.body,
+                )
+                onEdit?.let {
+                    GhostButton(
+                        title = "Choose your doors",
+                        onClick = it,
+                        modifier = Modifier.fillMaxWidth().testTag("profileSources.doors.choose"),
+                    )
+                }
+            }
+        }
         block.doors.forEachIndexed { index, door ->
             if (index > 0) SourcesDivider()
-            val onOpen = open(door.link)
+            // The owner's own rows only show what their doors say; Change is in the title row.
+            val onOpen = if (owner) null else open(door.link)
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .semantics(mergeDescendants = true) { }
+                        .testTag("profileSources.door.${door.key}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -458,27 +569,36 @@ private fun DoorsCard(
                 }
             }
         }
-        // Leave your card does something only from phase 3: until then neither the button nor its note shows.
-        val leave = block.leaveCardText?.takeIf { actions.onLeaveCard != null }
+        // Leave your card (or the day this visitor left one), then the note for a visitor who isn't signed in.
+        val leave = block.leaveCardText
         if (leave != null || block.signInNote != null) {
+            if (block.doors.isNotEmpty()) SourcesDivider()
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (leave != null) {
-                    val onLeave = actions.onLeaveCard?.takeIf { actions.interactive }
+                val leftOn = profileDayText(block.leaveCardLeftAt)
+                if (leave != null && leftOn != null) {
                     Box(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, PantopusColors.appBorderStrong, RoundedCornerShape(12.dp))
-                                .then(if (onLeave != null) Modifier.clickable(role = Role.Button, onClick = onLeave) else Modifier),
+                                .background(PantopusColors.appSurfaceSunken)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("profileSources.doors.cardLeft"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(text = leave, style = SourcesType.title)
+                        Text("You left a card on $leftOn", style = SourcesType.body.copy(color = PantopusColors.appTextSecondary))
                     }
+                } else if (leave != null) {
+                    GhostButton(
+                        title = leave,
+                        onClick = { actions.onLeaveCard?.invoke() },
+                        isEnabled = actions.interactive && actions.onLeaveCard != null,
+                        modifier = Modifier.fillMaxWidth().testTag("profileSources.doors.leaveCard"),
+                    )
                     block.leaveCardNote?.let {
                         Text(
                             it,
@@ -501,13 +621,91 @@ private fun DoorsCard(
     }
 }
 
-/** The shelf (board 1, phase 3): up to five objects on a wooden plank, each with its caption in the person's words. */
+/**
+ * The shelf (board 1, phase 3): up to five objects on a wooden plank, each with its caption in the person's words.
+ * On the owner's own page ([onEdit]) an empty shelf asks for its first things, and a filled one has Change.
+ */
 @Composable
-private fun ShelfCard(block: ProfileBlock.Shelf) {
+private fun ShelfCard(
+    block: ProfileBlock.Shelf,
+    onEdit: (() -> Unit)?,
+) {
+    if (block.objects.isEmpty()) {
+        if (onEdit == null) return
+        Column(
+            modifier = Modifier.sourcesCard().padding(16.dp).testTag("profileSources.shelf.empty"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            block.title?.let { SourcesOverline(it) }
+            Text("Put up to five things on your shelf, each a picture and a few words.", style = SourcesType.body)
+            GhostButton(
+                title = "Add to your shelf",
+                onClick = onEdit,
+                modifier = Modifier.fillMaxWidth().testTag("profileSources.shelf.addFirst"),
+            )
+        }
+        return
+    }
+    val large = profileLargeText()
     Column(
-        modifier = Modifier.sourcesCard().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 14.dp),
+        modifier = Modifier.sourcesCard().padding(start = 12.dp, end = 12.dp, top = if (onEdit != null) 4.dp else 16.dp, bottom = 14.dp),
     ) {
-        block.title?.let { SourcesOverline(it, modifier = Modifier.padding(horizontal = 8.dp)) }
+        if (block.title != null || onEdit != null) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                block.title?.let { SourcesOverline(it, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
+                if (onEdit != null) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button, onClickLabel = null, onClick = onEdit)
+                                .semantics { contentDescription = "Change your shelf" }
+                                .padding(horizontal = 8.dp)
+                                .testTag("profileSources.shelf.change"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Change", style = SourcesType.link)
+                    }
+                }
+            }
+        }
+        if (large) {
+            // Five captions side by side break mid-word at the largest sizes: one object a row instead.
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                block.objects.forEach { obj ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.appSurfaceSunken),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            obj.pictureUrl?.let { url ->
+                                SubcomposeAsyncImage(
+                                    model = url,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                        Text(
+                            text = obj.caption,
+                            style = shelfCaption(obj.ink),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            ShelfInk(block.objects)
+            return@Column
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -544,16 +742,39 @@ private fun ShelfCard(block: ProfileBlock.Shelf) {
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp).clearAndSetSemantics { },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val oneInk = block.objects.map { it.ink }.distinct().size == 1
             block.objects.forEach { obj ->
-                // Plain words: a caption carries no ink, and ink is never told by style alone (rules 4.1, 16).
-                Text(
-                    text = obj.caption,
-                    style = SourcesType.caption.copy(color = PantopusColors.appTextStrong, lineHeight = 15.sp),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
+                // The person's caption in their ink's type; the ink's word is written once below when every caption
+                // has the same ink, else under each caption (never told by style alone, rules 4.1, 16).
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = obj.caption, style = shelfCaption(obj.ink), textAlign = TextAlign.Center)
+                    if (!oneInk) Text(obj.ink.word, style = SourcesType.caption.copy(fontSize = 11.sp, lineHeight = 16.sp))
+                }
             }
         }
+        ShelfInk(block.objects)
+    }
+}
+
+/** A shelf caption: 12 sp, in the person's serif when it is Said. */
+private fun shelfCaption(ink: ProfileInk) =
+    (if (ink == ProfileInk.Said) SourcesType.said else SourcesType.body).copy(
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        color = PantopusColors.appTextStrong,
+    )
+
+/** "Said", written once under the shelf when every caption has the same ink (as on the web). */
+@Composable
+private fun ShelfInk(objects: List<ShelfObject>) {
+    val ink = objects.map { it.ink }.distinct().singleOrNull() ?: return
+    Row(
+        modifier = Modifier.padding(start = 8.dp, top = 10.dp).semantics(mergeDescendants = true) { },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        InkGlyph(ink)
+        Text(ink.word, style = SourcesType.caption)
     }
 }
 
@@ -788,7 +1009,11 @@ private fun inkCounts(skill: CanDoSkill): String =
         .filter { (n, _) -> n > 0 }
         .joinToString(" · ") { (n, ink) -> "$n ${ink.word}" }
 
-/** A skill's name and its ink note: side by side, the note never wider than half; stacked at the largest text. */
+/**
+ * A skill's name and its ink note at the two ends of the line ("1 piece" on the right, the web's justify-between); the
+ * note goes under the name when both don't fit, and always at the largest text.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SkillNameAndInk(
     name: String,
@@ -801,9 +1026,14 @@ private fun SkillNameAndInk(
             Text(how, style = SourcesType.caption)
         }
     } else {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name, style = style, modifier = Modifier.weight(1f))
-            Text(how, style = SourcesType.caption, textAlign = TextAlign.End, modifier = Modifier.weight(1f, fill = false))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            // The name keeps 12 dp from the note (the web's gap-x-3): SpaceBetween alone has no least gap.
+            Text(name, style = style, modifier = Modifier.alignByBaseline().padding(end = 12.dp))
+            Text(how, style = SourcesType.caption, modifier = Modifier.alignByBaseline())
         }
     }
 }
@@ -830,18 +1060,33 @@ private fun PieceCover(
     piece: WorkPiece,
     height: androidx.compose.ui.unit.Dp,
     withMedia: Boolean,
+    onCoverFailed: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(16.dp)).background(PantopusColors.businessBg),
     ) {
-        PieceImage(piece.coverUrl, iconSize = 32.dp)
-        // Board 7: the kind and the year ("Built · 2026").
-        val tagText = listOfNotNull(pieceKindWord(piece.kind), piece.year?.toString() ?: piece.whenText).joinToString(" · ")
-        tagText.takeIf { it.isNotEmpty() }?.let { tag ->
+        PieceImage(piece.coverUrl, iconSize = 32.dp, onFailed = onCoverFailed)
+        pieceTag(piece).takeIf { it.isNotEmpty() }?.let { tag ->
             PictureTag(tag, Modifier.align(Alignment.BottomStart))
         }
         if (withMedia) pieceMedia(piece)?.let { PictureTag(it, Modifier.align(Alignment.BottomEnd)) }
     }
+}
+
+/**
+ * Board 7: a piece's tag, on its picture or, with none, over its title: the owner's Draft and Hidden first, then the
+ * kind and the year ("Draft · Built · 2026"), as the web's `PieceCard`.
+ */
+private fun pieceTag(piece: WorkPiece): String =
+    (pieceFlags(piece) + listOfNotNull(pieceKindWord(piece.kind), piece.year?.toString() ?: piece.whenText)).joinToString(" · ")
+
+/** The owner's own flags on a piece only they see (P2.1, the web's `ownerFlags`): the server sends them to the owner only. */
+internal fun pieceFlags(piece: WorkPiece): List<String> = listOfNotNull("Draft".takeIf { piece.draft }, "Hidden".takeIf { piece.hidden })
+
+/** "With Maria Kovács" for a piece signed on someone else's work, unless how Pantopus knows already names them. */
+internal fun withWords(piece: WorkPiece): String? {
+    val name = piece.withName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (piece.line.how.orEmpty().contains(name)) null else "With $name"
 }
 
 /** A piece's picture; with none (or one that doesn't load), the work tile's hammer on its violet tint. */
@@ -849,6 +1094,8 @@ private fun PieceCover(
 internal fun PieceImage(
     url: String?,
     iconSize: androidx.compose.ui.unit.Dp,
+    /** The picture didn't load (the pinned card then drops its picture box, as the web does). */
+    onFailed: (() -> Unit)? = null,
 ) {
     val placeholder: @Composable () -> Unit = {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -865,6 +1112,7 @@ internal fun PieceImage(
             modifier = Modifier.fillMaxSize(),
             loading = { placeholder() },
             error = { placeholder() },
+            onError = onFailed?.let { failed -> { failed() } },
         )
     }
 }
@@ -889,12 +1137,12 @@ internal fun PictureTag(
     }
 }
 
-/** "Seen · how" under a piece, with its glyph. */
+/** "With … · Seen · how" under a pinned piece, with its glyph (the web's `PieceCard`). */
 @Composable
 private fun PieceInk(piece: WorkPiece) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         InkGlyph(piece.line.ink)
-        Text(inkHow(piece.line.ink, piece.line.how), style = SourcesType.caption)
+        Text(listOfNotNull(withWords(piece), inkHow(piece.line.ink, piece.line.how)).joinToString(" · "), style = SourcesType.caption)
     }
 }
 
@@ -917,6 +1165,11 @@ private fun PinnedPieces(
     }
 }
 
+/**
+ * A pinned piece (board 7): its picture with the kind and year on it, the title and the ink. With no picture, or one
+ * that doesn't load, there is no picture box: the kind and year ("Built · 2025") sit over the title, as the web's
+ * PieceCard draws it.
+ */
 @Composable
 private fun PieceTile(
     piece: WorkPiece,
@@ -925,6 +1178,8 @@ private fun PieceTile(
     open: (ProfilePageLink?) -> (() -> Unit)?,
 ) {
     val onOpen = open(piece.line.link ?: ProfilePageLink.Piece(piece.id))
+    var coverFailed by remember(piece.coverUrl) { mutableStateOf(false) }
+    val hasCover = piece.coverUrl != null && !coverFailed
     Column(
         modifier =
             Modifier
@@ -934,8 +1189,13 @@ private fun PieceTile(
                 .testTag("profileSources.piece.${piece.id}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PieceCover(piece, height, withMedia = large)
+        if (hasCover) PieceCover(piece, height, withMedia = large, onCoverFailed = { coverFailed = true })
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (!hasCover) {
+                pieceTag(piece).takeIf { it.isNotEmpty() }?.let { tag ->
+                    Text(tag, style = SourcesType.caption.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary))
+                }
+            }
             Text(piece.title, style = if (large) SourcesType.title.copy(fontSize = 17.sp, lineHeight = 23.sp) else SourcesType.rowTitle)
             PieceInk(piece)
         }
@@ -954,38 +1214,7 @@ private fun PieceList(
         Box(Modifier.padding(horizontal = 4.dp)) { BlockTitle(title = block.title, trailing = block.subtitle) }
         block.pieces.forEachIndexed { index, piece ->
             if (index > 0) SourcesDivider()
-            val onOpen = open(piece.line.link ?: ProfilePageLink.Piece(piece.id))
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-                        .padding(horizontal = 4.dp, vertical = 12.dp)
-                        .semantics(mergeDescendants = true) { },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // A piece with no picture keeps the soft tinted tile with the tool mark (as on iPhone).
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.businessBg).clearAndSetSemantics { }) {
-                    PieceImage(piece.coverUrl, iconSize = 20.dp)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(piece.title, style = SourcesType.rowTitle)
-                    listOfNotNull(pieceKindWord(piece.kind), piece.whenText).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-                        Text(it, style = SourcesType.caption)
-                    }
-                    PieceInk(piece)
-                }
-                if (onOpen != null) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.ChevronRight,
-                        contentDescription = null,
-                        size = 18.dp,
-                        tint = PantopusColors.appTextMuted,
-                    )
-                }
-            }
+            PieceRow(piece, whenWord = piece.whenText, open = open)
         }
         block.more?.let { more ->
             val onMore = open(more.link)

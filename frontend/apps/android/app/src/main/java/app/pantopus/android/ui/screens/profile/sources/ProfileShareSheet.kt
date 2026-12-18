@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -74,11 +76,12 @@ import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.screens.scheduling.bookingpage.QrCanvas
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** The words for each part's switch (board 21); a key the app doesn't know is left out. */
+/** The words for each part's switch (board 21), as the web's `parts.ts` GROUPS; a key the app doesn't know is left out. */
 internal data class PartWords(
     val title: String,
     val note: String?,
@@ -93,31 +96,35 @@ private val ABOUT_YOU =
     linkedMapOf(
         "says" to PartWords("Says", "Your one line"),
         "prompts" to PartWords("Get to know", "Your answers"),
+        "shelf" to PartWords("Shelf", null),
         "city" to PartWords("City", null),
     )
 
 private val WHAT_YOU_DID =
     linkedMapOf(
-        "work" to PartWords("Work", "What you can do, your pieces and what you own"),
+        "work" to PartWords("Work", "Your pieces and what you can do"),
         "known_for" to PartWords("Known for", "Writers show by name only if they allow it."),
+        "reviews" to PartWords("Reviews", "What people wrote after a paid job"),
         "record_work" to PartWords("Record: work and learning", null),
         "record_home" to PartWords("Record: home", "That your home is verified. Never the address."),
         "record_others" to PartWords("Record: with others", null),
         "met" to PartWords("Met in person", "A count. Names are never on a shared page."),
-        "reviews" to PartWords("Reviews", "Job reviews, all of them or none"),
     )
 
-// Doors (phase 3) are not in the 2.1.6 apps; this group keeps its fixed "Phone and email" row.
-private val REACHING_YOU = linkedMapOf<String, PartWords>()
+private val REACHING_YOU =
+    linkedMapOf(
+        "doors" to PartWords("Doors", "Hire, ask, send a card, leave a card. A visitor signs in to use one."),
+    )
 
-/** Every part's words, in board 21's order (a link for one purpose lists them the same way). */
+/** Every part's words, in the web's order (Who sees what and a link for one purpose list them the same way). */
 internal val PART_WORDS: Map<String, PartWords> = ABOUT_YOU + WHAT_YOU_DID + REACHING_YOU
 
 /**
- * Share your profile (board 21): the link with Copy link, Send and Show code; a switch for each part the link shows
- * (on: anyone with the link; off: only people signed in to Pantopus); search engines; then See it as a visitor and
- * Save as PDF. Links for one purpose wait on the founder (SPEC 9.1) and are not here. A made-up username is never
- * shared: [onPickUsername] opens the app's username prompt first.
+ * Share your profile (board 21), in the web's order (`ShareSheet.tsx`): the link with Copy link, Send and Show code;
+ * Who sees what; a switch for each part the link shows (on: anyone with the link; off: only people signed in to
+ * Pantopus), in About you, What you've done and Reaching you; the person's own switches, a card each; search engines;
+ * links for one purpose; then See it as a visitor, Save as PDF and Your card. A made-up username is never shared:
+ * [onPickUsername] opens the app's username prompt first.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,13 +136,21 @@ internal fun ProfileShareSheet(
     onDismiss: () -> Unit,
     /** Bumped after the username prompt saved a new name: the sheet reads its link again. */
     reloadKey: Int = 0,
+    /** Who sees what's "See your profile as" (phase 5): the owner's Preview as at that distance; null leaves it out. */
+    onPreview: ((PreviewAudience) -> Unit)? = null,
+    /** "Who sees your city" (Edit profile), for the city note's "Change it" in Who sees what (phase 5). */
+    onOpenCitySetting: (() -> Unit)? = null,
     model: ProfileShareViewModel = hiltViewModel(),
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
+    val saveError by model.saveError.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     var showVisitor by rememberSaveable { mutableStateOf(false) }
+    // Who sees what (board 15): how far each part travels.
+    var showWho by rememberSaveable { mutableStateOf(false) }
     var showCode by rememberSaveable { mutableStateOf<String?>(null) }
     // A link for one purpose: "new" to make one, else the open link's id.
     var linkSheet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -164,6 +179,7 @@ internal fun ProfileShareSheet(
             // Back ends a visitor's view first; only then does it close the sheet.
             BackHandler(enabled = linkPage != null) { model.endLinkPreview() }
             BackHandler(enabled = linkPage == null && showVisitor) { showVisitor = false }
+            BackHandler(enabled = linkPage == null && !showVisitor && showWho) { showWho = false }
             if (linkPage != null) {
                 ProfileSourcesFrame(
                     page = linkPage,
@@ -178,6 +194,16 @@ internal fun ProfileShareSheet(
                             onBack = model::endLinkPreview,
                         ),
                     actions = SourcesBlockActions(interactive = false),
+                )
+            } else if (showWho && loaded != null) {
+                WhoSeesWhatScreen(
+                    share = loaded.share,
+                    saving = "reach" in loaded.saving,
+                    error = saveError,
+                    onPick = model::setReach,
+                    onPreview = onPreview,
+                    onOpenCitySetting = onOpenCitySetting,
+                    onClose = { showWho = false },
                 )
             } else if (showVisitor && visitor != null) {
                 ProfileSourcesFrame(
@@ -227,7 +253,7 @@ internal fun ProfileShareSheet(
                                     onCopy = {
                                         guard {
                                             clipboard.setText(AnnotatedString(mainUrl))
-                                            model.say("Copied.")
+                                            model.say("Link copied.")
                                         }
                                     },
                                     onSend = { guard { context.shareText(mainUrl) } },
@@ -244,6 +270,11 @@ internal fun ProfileShareSheet(
                                             .border(1.dp, PantopusColors.primary200, RoundedCornerShape(16.dp))
                                             .padding(horizontal = 14.dp, vertical = 12.dp),
                                 )
+                                if (share.parts.any { it.choices != null }) {
+                                    WhoSeesWhatRow(onOpen = { showWho = true })
+                                }
+                                // A failed save says so here, in place, as the web's share sheet does.
+                                saveError?.let { ShareSaveError(it) }
                                 PartsCard(
                                     title = "About you",
                                     words = ABOUT_YOU,
@@ -251,6 +282,8 @@ internal fun ProfileShareSheet(
                                     saving = s.saving,
                                     leading = { FixedShareRow("Portrait, name and rings", "Always shown", divider = false) },
                                     onToggle = model::setPart,
+                                    onOpenWho = { showWho = true },
+                                    onOpenCitySetting = onOpenCitySetting,
                                 )
                                 PartsCard(
                                     title = "What you've done",
@@ -258,32 +291,9 @@ internal fun ProfileShareSheet(
                                     share = share,
                                     saving = s.saving,
                                     onToggle = model::setPart,
-                                    trailing = {
-                                        // P2.5: the person's own choice (not a switch of the app's): off, nobody can ask them.
-                                        // P3.2: the person's own choice. Off: nobody can write, and shown lines stop showing.
-                                        share.knownForEnabled?.let { on ->
-                                            SourcesDivider()
-                                            ShareSwitchRow(
-                                                title = "Let people write lines about me",
-                                                note = "People you did something with can write a line. You choose which show.",
-                                                on = on,
-                                                enabled = "known_for_enabled" !in s.saving,
-                                                tag = "profileSources.share.knownFor",
-                                                onToggle = model::setKnownForEnabled,
-                                            )
-                                        }
-                                        share.tiesEnabled?.let { on ->
-                                            SourcesDivider()
-                                            ShareSwitchRow(
-                                                title = "Let people name me on their work",
-                                                note = "People you worked with can ask you to sign their pieces.",
-                                                on = on,
-                                                enabled = "ties_enabled" !in s.saving,
-                                                tag = "profileSources.share.ties",
-                                                onToggle = model::setTiesEnabled,
-                                            )
-                                        }
-                                    },
+                                    onOpenWho = { showWho = true },
+                                    // As on the web, this group is left out while none of its parts has anything.
+                                    alwaysShown = false,
                                 )
                                 PartsCard(
                                     title = "Reaching you",
@@ -292,7 +302,9 @@ internal fun ProfileShareSheet(
                                     saving = s.saving,
                                     trailing = { FixedShareRow("Phone and email", "Never on a link. Connections only.") },
                                     onToggle = model::setPart,
+                                    onOpenWho = { showWho = true },
                                 )
+                                OwnSwitches(share = share, saving = s.saving, model = model)
                                 Column(Modifier.sourcesCard()) {
                                     ShareSwitchRow(
                                         title = "Let search engines list this page",
@@ -314,6 +326,7 @@ internal fun ProfileShareSheet(
                             ShareFooter(
                                 onSeeVisitor = share.visitor?.let { { showVisitor = true } },
                                 onSavePdf = { guard { printProfileLink(context, mainUrl, "$name on Pantopus") } },
+                                onYourCard = { guard { runCatching { uriHandler.openUri("$mainUrl?card=1") } } },
                             )
                             showCode?.let { url -> CodeDialog(url = url, onDismiss = { showCode = null }) }
                             linkSheet?.let { id ->
@@ -336,7 +349,7 @@ internal fun ProfileShareSheet(
                                         onCopy = { l ->
                                             linkUrl(l)?.let {
                                                 clipboard.setText(AnnotatedString(it))
-                                                model.say("Copied.")
+                                                model.say("Link copied.")
                                             }
                                         },
                                         onSend = { l -> linkUrl(l)?.let { context.shareText(it) } },
@@ -430,13 +443,28 @@ private fun LinkCard(
             // At the largest text sizes each button takes a row of its own, as the profile's own actions do.
             maxItemsInEachRow = if (profileLargeText()) 1 else 3,
         ) {
-            ShareButton("Copy link", primary = true, onClick = onCopy, tag = "profileSources.share.copy", modifier = Modifier.weight(1f))
-            ShareButton("Send", primary = false, onClick = onSend, tag = "profileSources.share.send", modifier = Modifier.weight(1f))
+            ShareButton(
+                "Copy link",
+                primary = true,
+                onClick = onCopy,
+                tag = "profileSources.share.copy",
+                icon = PantopusIcon.Copy,
+                modifier = Modifier.weight(1f),
+            )
+            ShareButton(
+                "Send",
+                primary = false,
+                onClick = onSend,
+                tag = "profileSources.share.send",
+                icon = PantopusIcon.Send,
+                modifier = Modifier.weight(1f),
+            )
             ShareButton(
                 "Show code",
                 primary = false,
                 onClick = onShowCode,
                 tag = "profileSources.share.code",
+                icon = PantopusIcon.QrCode,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -450,25 +478,33 @@ private fun ShareButton(
     onClick: () -> Unit,
     tag: String,
     modifier: Modifier = Modifier,
+    icon: PantopusIcon? = null,
+    /** Save as PDF and Your card: the sunken fill, no border. */
+    sunken: Boolean = false,
 ) {
-    Box(
+    val ink = if (primary) PantopusColors.appTextInverse else PantopusColors.appText
+    Row(
         modifier =
             modifier
                 .widthIn(min = 96.dp)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (primary) PantopusColors.primary600 else PantopusColors.appSurface)
-                .then(if (primary) Modifier else Modifier.border(1.dp, PantopusColors.appBorderStrong, RoundedCornerShape(12.dp)))
-                .clickable(role = Role.Button, onClick = onClick)
+                .background(
+                    when {
+                        primary -> PantopusColors.primary600
+                        sunken -> PantopusColors.appSurfaceSunken
+                        else -> PantopusColors.appSurface
+                    },
+                ).then(
+                    if (primary || sunken) Modifier else Modifier.border(1.dp, PantopusColors.appBorderStrong, RoundedCornerShape(12.dp)),
+                ).clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 10.dp)
                 .testTag(tag),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            style = SourcesType.title.copy(color = if (primary) PantopusColors.appTextInverse else PantopusColors.appText),
-            textAlign = TextAlign.Center,
-        )
+        icon?.let { PantopusIconImage(icon = it, contentDescription = null, size = 16.dp, tint = ink) }
+        Text(text = title, style = SourcesType.title.copy(color = ink), textAlign = TextAlign.Center)
     }
 }
 
@@ -481,35 +517,209 @@ private fun PartsCard(
     onToggle: (String, Boolean) -> Unit,
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
+    /** Phase 5: a part that can't reach the link (the city) shows its reach word, which opens Who sees what. */
+    onOpenWho: (() -> Unit)? = null,
+    /** The city note's "Change it": "Who sees your city". */
+    onOpenCitySetting: (() -> Unit)? = null,
+    /** About you and Reaching you always show (their fixed rows); another group with no parts is left out. */
+    alwaysShown: Boolean = true,
 ) {
     // A part with nothing in it yet has no switch (contract §6): there is nothing it could show.
     val parts = words.keys.mapNotNull { key -> share.parts.firstOrNull { it.key == key && it.hasContent } }
+    if (parts.isEmpty() && !alwaysShown) return
     Column(Modifier.sourcesCard()) {
         SourcesOverline(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp))
         leading()
         parts.forEach { part ->
             SourcesDivider()
             val word = words.getValue(part.key)
+            val cityHeld = part.key == "city" && share.cityLimit != "anyone"
             val note =
                 when {
-                    part.key == "city" && share.cityLimit == "none" -> "Only you see your city (Settings, Privacy)."
-                    part.key == "city" && share.cityLimit != "anyone" -> "Your privacy setting keeps your city to your connections."
-                    part.key == "city" && !part.on -> "Off, the page names no place"
+                    // The city never goes wider than "Who sees your city" in your privacy settings.
+                    cityHeld -> "Your privacy settings keep your city ${if (share.cityLimit == "none") "to you" else "to connections"}."
+                    part.key == "city" -> if (part.on) "Your city and state, never more" else "Off, the page names no place"
                     // P2.5: counted from each piece's who-sees-it.
-                    part.key == "work" && share.workPieces != null ->
-                        share.workPieces.let { (shown, total) -> "$shown of your $total ${if (total == 1) "piece" else "pieces"}" }
+                    part.key == "work" && (share.workPieces?.second ?: 0) > 0 ->
+                        share.workPieces?.let { (shown, total) -> "$shown of your $total ${if (total == 1) "piece" else "pieces"}" }
                     else -> word.note
                 }
-            ShareSwitchRow(
-                title = word.title,
-                note = note,
-                on = part.on && !(part.key == "city" && share.cityLimit != "anyone"),
-                enabled = part.key !in saving && !(part.key == "city" && share.cityLimit != "anyone"),
-                tag = "profileSources.share.${part.key}",
-                onToggle = { onToggle(part.key, it) },
-            )
+            // Phase 5: a part kept to a distance says how far it goes (the switch still means anyone with the link).
+            val reachNote = part.reachNote().takeIf { !cityHeld } ?: note
+            if (!part.linkable && !cityHeld && onOpenWho != null) {
+                ShareReachRow(
+                    title = word.title,
+                    note = reachNote,
+                    reach = REACH_WORD[part.reach] ?: part.reach,
+                    tag = "profileSources.share.${part.key}",
+                    onOpen = onOpenWho,
+                )
+            } else {
+                ShareSwitchRow(
+                    title = word.title,
+                    note = reachNote,
+                    on = part.on && !cityHeld,
+                    enabled = part.key !in saving && "reach" !in saving && !cityHeld,
+                    tag = "profileSources.share.${part.key}",
+                    onToggle = { onToggle(part.key, it) },
+                    noteAction = onOpenCitySetting?.takeIf { cityHeld },
+                )
+            }
         }
         trailing()
+    }
+}
+
+@Composable
+private fun WhoSeesWhatRow(onOpen: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .sourcesCard()
+                .heightIn(min = 56.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag("profileSources.share.whoSeesWhat"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Who sees what", style = SourcesType.rowTitle)
+            Text("Choose how far each part travels, from your connections to anyone with the link.", style = SourcesType.caption)
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
+    }
+}
+
+/** A part that can't go to anyone with the link (the city, with distances): its reach word opens Who sees what. */
+@Composable
+private fun ShareReachRow(
+    title: String,
+    note: String?,
+    reach: String,
+    tag: String,
+    onOpen: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Choose how far it travels", onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = SourcesType.rowTitle)
+            note?.let { Text(it, style = SourcesType.caption) }
+        }
+        Text(reach, style = SourcesType.link)
+    }
+}
+
+/**
+ * The person's own choices, each a card of its own after the groups, in the web's order and words: name me on their
+ * work (P2.5), write lines (P3.2), leave a card (P3.3), shake hands (P4.5), ask about my record (P5.3). Each shows only
+ * while the server sends it.
+ */
+@Composable
+private fun OwnSwitches(
+    share: ProfileShareState,
+    saving: Set<String>,
+    model: ProfileShareViewModel,
+) {
+    share.tiesEnabled?.let { on ->
+        OwnSwitchCard(
+            title = "Let people name me on their work",
+            note =
+                if (on) {
+                    "People you work with can ask you to sign their pieces."
+                } else {
+                    "Off: nobody can ask you, and pieces you signed stop showing."
+                },
+            on = on,
+            enabled = "ties_enabled" !in saving,
+            tag = "profileSources.share.ties",
+            onToggle = model::setTiesEnabled,
+        )
+    }
+    share.knownForEnabled?.let { on ->
+        OwnSwitchCard(
+            title = "Let people write lines about me",
+            note =
+                if (on) {
+                    "Someone you did something with on Pantopus can write one sentence about you. Nothing shows until you say so."
+                } else {
+                    "Off: nobody can write one, and lines you showed stop showing."
+                },
+            on = on,
+            enabled = "known_for_enabled" !in saving,
+            tag = "profileSources.share.knownFor",
+            onToggle = model::setKnownForEnabled,
+        )
+    }
+    share.cardsEnabled?.let { on ->
+        OwnSwitchCard(
+            title = "Let people leave me a card",
+            note =
+                if (on) {
+                    "Someone signed in can leave you a plain hello. Only you see your cards."
+                } else {
+                    "Off: nobody can leave you a card."
+                },
+            on = on,
+            enabled = "cards_enabled" !in saving,
+            tag = "profileSources.share.cards",
+            onToggle = model::setCardsEnabled,
+        )
+    }
+    share.handshakesEnabled?.let { on ->
+        OwnSwitchCard(
+            title = "Let people shake hands with me",
+            note =
+                if (on) {
+                    "Two of you with verified homes can shake hands in the Pantopus app, phone to phone."
+                } else {
+                    "Off: nobody can shake hands with you, and your handshakes stop showing."
+                },
+            on = on,
+            enabled = "handshakes_enabled" !in saving,
+            tag = "profileSources.share.handshakes",
+            onToggle = model::setHandshakesEnabled,
+        )
+    }
+    share.askEnabled?.let { on ->
+        OwnSwitchCard(
+            title = "Let people ask about my record",
+            note =
+                if (on) {
+                    "Someone signed in can ask Pantopus AI about your Seen and Signed lines they can see. You aren\u2019t told who asked."
+                } else {
+                    "Off: nobody can ask about your record."
+                },
+            on = on,
+            enabled = "ask_enabled" !in saving,
+            tag = "profileSources.share.ask",
+            onToggle = model::setAskEnabled,
+        )
+    }
+}
+
+@Composable
+private fun OwnSwitchCard(
+    title: String,
+    note: String,
+    on: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onToggle: (Boolean) -> Unit,
+) {
+    Column(Modifier.sourcesCard()) {
+        ShareSwitchRow(title = title, note = note, on = on, enabled = enabled, tag = tag, onToggle = onToggle)
     }
 }
 
@@ -537,6 +747,8 @@ internal fun ShareSwitchRow(
     enabled: Boolean,
     tag: String,
     onToggle: (Boolean) -> Unit,
+    /** "Change it" under the note (the city's, while "Who sees your city" holds it). */
+    noteAction: (() -> Unit)? = null,
 ) {
     Row(
         modifier =
@@ -552,6 +764,18 @@ internal fun ShareSwitchRow(
         Column(Modifier.weight(1f)) {
             Text(title, style = SourcesType.rowTitle)
             note?.let { Text(it, style = SourcesType.caption) }
+            noteAction?.let { open ->
+                Text(
+                    "Change it",
+                    style = SourcesType.link,
+                    modifier =
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = open)
+                            .wrapContentHeight(Alignment.CenterVertically)
+                            .testTag("$tag.change"),
+                )
+            }
         }
         Switch(
             checked = on,
@@ -568,18 +792,23 @@ internal fun ShareSwitchRow(
     }
 }
 
+/** See it as a visitor, Save as PDF and Your card, as the web's footer: two to a row, one at the largest text. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShareFooter(
     onSeeVisitor: (() -> Unit)?,
     onSavePdf: () -> Unit,
+    onYourCard: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .background(PantopusColors.appSurface)
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        maxItemsInEachRow = if (profileLargeText()) 1 else 2,
     ) {
         if (onSeeVisitor != null) {
             ShareButton(
@@ -587,23 +816,30 @@ private fun ShareFooter(
                 primary = false,
                 onClick = onSeeVisitor,
                 tag = "profileSources.share.visitor",
+                icon = PantopusIcon.Eye,
                 modifier = Modifier.weight(1f),
             )
         }
-        Box(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(PantopusColors.appSurfaceSunken)
-                    .clickable(role = Role.Button, onClick = onSavePdf)
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
-                    .testTag("profileSources.share.pdf"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("Save as PDF", style = SourcesType.title, textAlign = TextAlign.Center)
-        }
+        ShareButton(
+            "Save as PDF",
+            primary = false,
+            sunken = true,
+            onClick = onSavePdf,
+            tag = "profileSources.share.pdf",
+            icon = PantopusIcon.Printer,
+            modifier = Modifier.weight(1f),
+        )
+        // "Your card" (board 17, P4.4): the printable card of what the main link shows, made on the web; it opens
+        // there in the browser, where Save as PDF prints it.
+        ShareButton(
+            "Your card",
+            primary = false,
+            sunken = true,
+            onClick = onYourCard,
+            tag = "profileSources.share.yourCard",
+            icon = PantopusIcon.IdCard,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

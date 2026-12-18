@@ -120,7 +120,8 @@ public enum SchedulingRoute: Hashable, Sendable {
 
     case packagesList(owner: SchedulingOwner) // G8 Packages
     case packageEditor(owner: SchedulingOwner, packageId: String?) // G9 Package Editor
-    case buyPackage(owner: SchedulingOwner, packageId: String) // G10 Buy Package
+    /// G10 Buy Package. `pageSlug`: the business's booking page, where a customer reads what it costs.
+    case buyPackage(owner: SchedulingOwner, packageId: String, pageSlug: String?)
     case myPackages // G11 My Packages
     case invoicesList(owner: SchedulingOwner) // G12 Invoices
     case invoiceDetail(owner: SchedulingOwner, invoiceId: String) // G13 Invoice

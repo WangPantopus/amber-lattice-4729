@@ -219,6 +219,103 @@ interface ProfilePageApi {
         @Body body: RequestBody,
     ): Map<String, Any?>
 
+    /** `GET /me/shelf` (P3.1): the owner's shelf, up to five `{ id, picture_url, caption }` in their order. */
+    @GET("api/profile-page/me/shelf")
+    suspend fun myShelf(): Map<String, Any?>
+
+    /** `PUT /me/shelf` (P3.1): the whole shelf `{ objects: [{ file_id, caption }] }`; a picture left out is deleted. */
+    @PUT("api/profile-page/me/shelf")
+    suspend fun saveShelf(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `GET /me/doors` (P3.3): the person's doors `{ key, end, text, open_to, note }`, in their order. */
+    @GET("api/profile-page/me/doors")
+    suspend fun myDoors(): Map<String, Any?>
+
+    /** `PUT /me/doors` (P3.3): the whole list `{ doors: [{ key, end, open_to }] }`. */
+    @PUT("api/profile-page/me/doors")
+    suspend fun saveDoors(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `GET /me/cards` (P3.3): the cards left for the person, each with the visitor's line as their page shows them. */
+    @GET("api/profile-page/me/cards")
+    suspend fun myCards(): Map<String, Any?>
+
+    /** `POST /me/cards/:id/write-back` (P3.3): the person's one reply; the answer's `link` names who to message. */
+    @POST("api/profile-page/me/cards/{id}/write-back")
+    suspend fun writeBack(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `DELETE /me/cards/:id` (P3.3). */
+    @DELETE("api/profile-page/me/cards/{id}")
+    suspend fun removeCard(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `GET …/:username/card` (P3.3): the Leave your card sheet; 404 `CARD_CANNOT_LEAVE` for anyone who may not. */
+    @GET("api/profile-page/{username}/card")
+    suspend fun cardSheet(
+        @Path("username") username: String,
+    ): Map<String, Any?>
+
+    /** `POST …/:username/card` (P3.3) `{ text }`: one card a visitor a person every 30 days. */
+    @POST("api/profile-page/{username}/card")
+    suspend fun leaveCard(
+        @Path("username") username: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `GET /me/handshakes` (P4.2): the caller's handshakes by name, newest first, and their unfinished one. */
+    @GET("api/profile-page/me/handshakes")
+    suspend fun myHandshakes(): Map<String, Any?>
+
+    /** `POST /me/handshakes` (P4.2) `{ with_user_id? }`: show a code; it ends the caller's earlier unfinished ones. */
+    @POST("api/profile-page/me/handshakes")
+    suspend fun startHandshake(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `POST /me/handshakes/read` (P4.2) `{ code }`: the code read off the other phone. */
+    @POST("api/profile-page/me/handshakes/read")
+    suspend fun readHandshake(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `GET /me/handshakes/:id` (P4.2): the caller's side of one handshake; an ended one answers once, then 404. */
+    @GET("api/profile-page/me/handshakes/{id}")
+    suspend fun handshake(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `POST /me/handshakes/:id/yes` (P4.2): the reader's "We met", then the shower's "Yes". */
+    @POST("api/profile-page/me/handshakes/{id}/yes")
+    suspend fun sayYesToHandshake(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `DELETE /me/handshakes/:id` (P4.2): stop, undo (24 hours) or remove; `unfinished=1` never undoes a made one. */
+    @DELETE("api/profile-page/me/handshakes/{id}")
+    suspend fun stopHandshake(
+        @Path("id") id: String,
+        @Query("unfinished") unfinished: String? = null,
+    ): Map<String, Any?>
+
+    /** `GET …/id/:id/ask` (P5.3): the Ask the record box; 404 `ASK_CANNOT` for anyone who may not ask. */
+    @GET("api/profile-page/id/{id}/ask")
+    suspend fun askBox(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `POST …/id/:id/ask` (P5.3) `{ question, include_said }`: the answer, from the lines this viewer may see. */
+    @POST("api/profile-page/id/{id}/ask")
+    suspend fun ask(
+        @Path("id") id: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
     /** `GET /api/profile-page/me/share`: the main link's parts, the link, and the page a visitor would see. */
     @GET("api/profile-page/me/share")
     suspend fun share(): ProfileShareDto

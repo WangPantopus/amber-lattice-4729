@@ -8,6 +8,7 @@
 // ============================================================
 
 import { get, post, uploadFile, apiRequest, mailbox, mailCompose } from '@pantopus/api';
+import type { LocalOffersShelf } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 import type { CardSignature, DeletedMail, HolidayCards, HolidayCardArrival, HolidayCardArrivalsFor, HolidayCardList, HolidayCardListPreview, HolidayCardPreview, SentHolidayCard, SentPiece, SentPieceDetail, RecipientSearchResult, WaitingHolidayCard } from '@pantopus/api';
 
@@ -271,7 +272,7 @@ export async function getDrawerItems(
   params?: { page?: number; limit?: number; filter?: string; tab?: 'incoming' | 'counter' | 'vault' | 'archived'; homeId?: string; folderId?: string },
 ): Promise<MailboxPaginatedResponse<MailItemV2>> {
   return call(async () => {
-    const res = await get<{ mail: MailItemV2[]; total: number; drawer: string }>(
+    const res = await get<{ mail: MailItemV2[]; total: number; drawer: string; local_offers_shelf?: LocalOffersShelf }>(
       `/api/mailbox/v2/drawer/${drawer}`,
       {
         limit: params?.limit ?? 20,
@@ -291,6 +292,8 @@ export async function getDrawerItems(
       total: res.total,
       page,
       has_more: page * limit < res.total,
+      // The Home drawer's Local Offers shelf (Wave E): absent unless the server sends it.
+      ...(res.local_offers_shelf ? { local_offers_shelf: res.local_offers_shelf } : {}),
     };
   });
 }

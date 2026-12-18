@@ -75,7 +75,8 @@ struct CardTableJoinedPage: View {
         return CardPhotoFrontSpec(
             front: card.front,
             photo: card.photo,
-            covered: !own && !photoUncovered && card.photo?.covered == true
+            covered: !own && !photoUncovered && card.photo?.covered == true,
+            strip: card.strip
         ) { own ? .sent(cardId: id, fileId: $0.fileId) : .piece(mailId: id, fileId: $0.fileId) }
     }
 
@@ -105,7 +106,7 @@ struct CardTableJoinedPage: View {
                 paper: card.paper,
                 year: card.year,
                 mailedOn: day,
-                strip: card.thankYou?.strip
+                strip: card.strip
             )
         }
     }
@@ -258,7 +259,7 @@ struct CardTableJoinedPage: View {
                     number: reply?.number,
                     signature: reply?.signature,
                     grainOpacity: 0.7,
-                    strip: card?.thankYou?.strip
+                    strip: card?.strip
                 )
                 .frame(width: width, height: width * 1.2)
                 .shadow(color: .black.opacity(0.45), radius: 10, x: 3, y: 8)
@@ -300,7 +301,7 @@ struct CardTableJoinedPage: View {
                 number: reply?.number,
                 signature: reply?.signature,
                 grainOpacity: 0.7,
-                strip: card?.thankYou?.strip
+                strip: card?.strip
             )
             .frame(width: width, height: width * 1.2)
             .shadow(color: .black.opacity(0.45), radius: 10, x: 3, y: 8)
@@ -346,7 +347,7 @@ private extension CardTableJoinedPage {
             number: card.number,
             signature: card.signature,
             grainOpacity: 0.7,
-            strip: card.thankYou?.strip
+            strip: card.strip
         )
     }
 
@@ -381,7 +382,7 @@ private extension CardTableJoinedPage {
                 number: reply?.number,
                 signature: reply?.signature,
                 grainOpacity: 0.7,
-                strip: card?.thankYou?.strip
+                strip: card?.strip
             )
             .frame(width: width, height: width * 1.2)
             .shadow(color: .black.opacity(0.45), radius: 10, x: 3, y: 8)

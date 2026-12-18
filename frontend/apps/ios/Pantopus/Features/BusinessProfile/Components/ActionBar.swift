@@ -2,11 +2,11 @@
 //  ActionBar.swift
 //  Pantopus
 //
-//  A10.6 — the sticky bottom dock: a business-violet primary button, "Ask
-//  for a quote" (business Wave C) with a ghost "Contact" beside it, or
-//  "Contact" alone where no quote can be asked for; an optional ghost
-//  secondary ("Call" when the business has a phone; "Book" once the payload
-//  carries a booking page); an optional closed note above.
+//  A10.6 — the sticky bottom dock: a business-violet primary button, "Book"
+//  where a service books online, else "Ask for a quote" (business Wave C),
+//  with a ghost "Contact" beside it, or "Contact" alone where neither is
+//  offered; an optional ghost secondary ("Call" when the business has a
+//  phone); an optional closed note above.
 //
 //  Design reference: `docs/designs/A10/business-frames.jsx` (ActionBar).
 //
@@ -19,6 +19,8 @@ struct ActionBar: View {
     let onContact: @MainActor () -> Void
     let onBook: @MainActor () -> Void
     var onAskQuote: @MainActor () -> Void = {}
+    /// The dock's "Book": the business's booking page, by its slug.
+    var onBookPage: @MainActor (String) -> Void = { _ in }
     let onCall: @MainActor () -> Void
 
     var body: some View {
@@ -36,8 +38,8 @@ struct ActionBar: View {
                 .accessibilityLabel(note)
             }
 
-            if dock.asksQuote {
-                quoteButtons
+            if let main {
+                mainButtons(main)
             } else {
                 HStack(spacing: Spacing.s2) {
                     if let secondary = dock.secondary {
@@ -62,18 +64,35 @@ struct ActionBar: View {
         )
     }
 
-    // MARK: - Ask for a quote
+    // MARK: - Book, or Ask for a quote
+
+    /// The one filled button of a business that does work for people: Book where its times are online, else Ask for a
+    /// quote (as on Android).
+    private enum Main {
+        case book(pageSlug: String)
+        case askQuote
+
+        var isBook: Bool {
+            if case .book = self { return true }
+            return false
+        }
+    }
+
+    private var main: Main? {
+        if let slug = dock.bookingPageSlug { return .book(pageSlug: slug) }
+        return dock.asksQuote ? .askQuote : nil
+    }
 
     /// The one main button, with the quiet ones beside it; large text puts them under it.
-    private var quoteButtons: some View {
+    private func mainButtons(_ main: Main) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Spacing.s2) {
                 if let secondary = dock.secondary { quietButton(secondary) }
                 contactButton
-                askQuoteButton
+                mainButton(main)
             }
             VStack(spacing: Spacing.s2) {
-                askQuoteButton
+                mainButton(main)
                 HStack(spacing: Spacing.s2) {
                     if let secondary = dock.secondary { quietButton(secondary) }
                     contactButton.frame(maxWidth: .infinity)
@@ -82,20 +101,30 @@ struct ActionBar: View {
         }
     }
 
-    private var askQuoteButton: some View {
-        Button { onAskQuote() } label: {
-            Text("Ask for a quote")
-                .scaledFont(14, weight: .bold)
-                .tracking(-0.1)
-                .fixedSize()
-                .foregroundStyle(Theme.Color.appTextInverse)
-                .padding(.horizontal, Spacing.s3)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Theme.Color.businessSolid)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+    private func mainButton(_ main: Main) -> some View {
+        Button {
+            switch main {
+            case let .book(slug): onBookPage(slug)
+            case .askQuote: onAskQuote()
+            }
+        } label: {
+            HStack(spacing: Spacing.s1) {
+                if main.isBook {
+                    Icon(.calendarPlus, size: 16, color: Theme.Color.appTextInverse)
+                }
+                Text(main.isBook ? "Book" : "Ask for a quote")
+                    .scaledFont(14, weight: .bold)
+                    .tracking(-0.1)
+                    .fixedSize()
+                    .foregroundStyle(Theme.Color.appTextInverse)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Theme.Color.businessSolid)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("businessProfile.askQuote")
+        .accessibilityIdentifier(main.isBook ? "businessProfile.book" : "businessProfile.askQuote")
     }
 
     private var contactButton: some View {
@@ -115,7 +144,7 @@ struct ActionBar: View {
         .accessibilityIdentifier("businessProfile.contact")
     }
 
-    /// Its picture alone, so "Ask for a quote" keeps its room; VoiceOver says the word.
+    /// Its picture alone, so the main button keeps its room; VoiceOver says the word.
     private func quietButton(_ secondary: BusinessActionDock.Secondary) -> some View {
         Button {
             if secondary == .book { onBook() } else { onCall() }

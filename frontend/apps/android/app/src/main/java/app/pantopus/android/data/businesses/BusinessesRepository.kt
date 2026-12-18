@@ -3,8 +3,10 @@ package app.pantopus.android.data.businesses
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDashboardResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
+import app.pantopus.android.data.api.models.businesses.BusinessEndorsementsDto
 import app.pantopus.android.data.api.models.businesses.BusinessFollowResponse
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsResponse
+import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocationHoursResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationUpdateResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationsResponse
@@ -12,10 +14,14 @@ import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageRe
 import app.pantopus.android.data.api.models.businesses.BusinessOwnerReviewsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessReviewRespondRequest
+import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursDto
+import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullResponse
 import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
+import app.pantopus.android.data.api.models.businesses.EndorseBusinessRequest
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
+import app.pantopus.android.data.api.models.businesses.MyEndorsementsDto
 import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryResponse
@@ -29,6 +35,10 @@ import app.pantopus.android.data.api.services.BusinessesApi
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.data.store.Stored
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -61,6 +71,17 @@ open class BusinessesRepository
         open suspend fun publicBusiness(username: String): NetworkResult<BusinessPublicResponse> =
             safeApiCall { api.publicBusiness(username) }
 
+        /**
+         * Wave F: the public page read with how it counts. [source] (allowlisted server-side) counts it as one page
+         * view from there; [countsView] false reads it without counting (an owner's own screens, a map card, a quiet
+         * refresh), so profile views measure people opening the page.
+         */
+        open suspend fun publicBusiness(
+            username: String,
+            source: String?,
+            countsView: Boolean,
+        ): NetworkResult<BusinessPublicResponse> = safeApiCall { api.publicBusiness(username, source = source.takeIf { countsView }) }
+
         /** A13.10 — owner/staff catalog list. Answers before the profile is
          *  published, unlike [publicBusiness]. */
         open suspend fun catalogItems(businessId: String): NetworkResult<BusinessCatalogItemsResponse> =
@@ -69,11 +90,16 @@ open class BusinessesRepository
         /** P1-C — owner-scoped dashboard (publish state + onboarding). */
         open suspend fun dashboard(businessId: String): NetworkResult<BusinessDashboardResponse> = safeApiCall { api.dashboard(businessId) }
 
-        /** P1-C — owner analytics behind the "This week" tiles. */
+        /** P1-C / Wave F — owner analytics: the "This week" tiles (7d) and the Insights screen; [refresh] skips the server's cache. */
         open suspend fun insights(
             businessId: String,
             period: String = "30d",
-        ): NetworkResult<BusinessInsightsResponse> = safeApiCall { api.insights(businessId, period) }
+            refresh: Boolean = false,
+        ): NetworkResult<BusinessInsightsResponse> = safeApiCall { api.insights(businessId, period, if (refresh) 1 else null) }
+
+        /** Wave F — banded verified-home reach (`GET /:businessId/local-potential`). */
+        open suspend fun localPotential(businessId: String): NetworkResult<BusinessLocalPotentialDto?> =
+            safeApiCall { api.localPotential(businessId).localPotential }
 
         /** P1-C — owner reviews list behind the reply composer. */
         open suspend fun reviews(businessId: String): NetworkResult<BusinessOwnerReviewsResponse> = safeApiCall { api.reviews(businessId) }
@@ -93,11 +119,96 @@ open class BusinessesRepository
         /** P1.6 — save/follow a public business profile. */
         open suspend fun followBusiness(businessId: String): NetworkResult<BusinessFollowResponse> = safeApiCall { api.follow(businessId) }
 
+        open suspend fun unfollowBusiness(businessId: String): NetworkResult<BusinessFollowResponse> =
+            safeApiCall { api.unfollow(businessId) }
+
+        /** Whether the signed-in person follows the business; null when it couldn't be read. */
+        open suspend fun followsBusiness(businessId: String): Boolean? = followStatus(businessId)?.following
+
+        /** The same, with how many follow it. */
+        open suspend fun followStatus(businessId: String): BusinessFollowResponse? =
+            (safeApiCall { api.followStatus(businessId) } as? NetworkResult.Success)?.data
+
+        /** What homes near the viewer endorse the business for. */
+        open suspend fun endorsements(businessId: String): NetworkResult<BusinessEndorsementsDto> =
+            safeApiCall { api.endorsements(businessId) }
+
+        /** What the viewer's own home endorses it for, in lowercase as the server keeps them. */
+        open suspend fun myEndorsements(businessId: String): NetworkResult<MyEndorsementsDto> =
+            safeApiCall { api.myEndorsements(businessId) }
+
+        /** Endorses it for [category], or takes that back. */
+        open suspend fun setEndorsed(
+            businessId: String,
+            category: String,
+            endorsed: Boolean,
+        ): NetworkResult<Unit> =
+            safeApiCall {
+                val answer =
+                    if (endorsed) {
+                        api.endorse(businessId, EndorseBusinessRequest(category))
+                    } else {
+                        api.retractEndorsement(businessId, category)
+                    }
+                if (!answer.isSuccessful) throw HttpException(answer)
+            }
+
         /** Open (or resume) a direct inquiry chat with a business. */
         open suspend fun startInquiry(
             businessId: String,
             subject: String? = null,
-        ): NetworkResult<StartBusinessInquiryResponse> = safeApiCall { api.startInquiry(businessId, StartBusinessInquiryRequest(subject)) }
+            source: String? = null,
+            asksForQuote: Boolean = false,
+        ): NetworkResult<StartBusinessInquiryResponse> =
+            safeApiCall {
+                api.startInquiry(
+                    businessId,
+                    StartBusinessInquiryRequest(subject, intent = "quote".takeIf { asksForQuote }, source = source),
+                )
+            }
+
+        /** Removes a location; the server makes the next one the main one. */
+        open suspend fun deleteLocation(
+            businessId: String,
+            locationId: String,
+        ): NetworkResult<BusinessMutationMessageResponse> = safeApiCall { api.deleteLocation(businessId, locationId) }
+
+        /** A location's holiday hours, past ones too. */
+        open suspend fun specialHours(
+            businessId: String,
+            locationId: String,
+        ): NetworkResult<BusinessSpecialHoursResponse> = safeApiCall { api.specialHours(businessId, locationId) }
+
+        /** Saves a special day: a new one ([id] null, with [endDate] for each day up to it) or a change to one. */
+        open suspend fun saveSpecialHours(
+            businessId: String,
+            locationId: String,
+            id: String?,
+            day: BusinessSpecialHoursDto,
+            endDate: String? = null,
+        ): NetworkResult<Unit> =
+            safeApiCall {
+                val json =
+                    JSONObject()
+                        .put("date", day.date)
+                        .put("label", day.label ?: JSONObject.NULL)
+                        .put("open_time", day.openTime ?: JSONObject.NULL)
+                        .put("close_time", day.closeTime ?: JSONObject.NULL)
+                        .put("is_closed", day.isClosed == true)
+                if (id == null && endDate != null) json.put("end_date", endDate)
+                val body = json.toString().toRequestBody("application/json".toMediaType())
+                if (id == null) {
+                    api.addSpecialHours(businessId, locationId, body)
+                } else {
+                    api.updateSpecialHours(businessId, locationId, id, body)
+                }
+            }
+
+        open suspend fun deleteSpecialHours(
+            businessId: String,
+            locationId: String,
+            id: String,
+        ): NetworkResult<BusinessMutationMessageResponse> = safeApiCall { api.deleteSpecialHours(businessId, locationId, id) }
 
         /** Adds the business's primary location (`POST /:businessId/locations`). */
         open suspend fun createLocation(

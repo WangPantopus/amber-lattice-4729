@@ -25,6 +25,16 @@ data class PackageDto(
     @Json(name = "created_at") val createdAt: String? = null,
     /** Derived on `GET /packages` — granted credits ("· N sold"). iOS parity. */
     @Json(name = "sold_count") val soldCount: Int? = null,
+    /** On a booking page's packages: the one service it is for; null for any of them. */
+    @Json(name = "event_type") val service: PackageServiceDto? = null,
+)
+
+/** The service a package is for, as a booking page names it. */
+@JsonClass(generateAdapter = true)
+data class PackageServiceDto(
+    val id: String? = null,
+    val name: String? = null,
+    val slug: String? = null,
 )
 
 /** `GET /packages` — `{ packages: [...] }`. */
@@ -84,6 +94,14 @@ data class PackageCreditDto(
     @Json(name = "remaining") val remaining: Int? = null,
     @Json(name = "total") val total: Int? = null,
     @Json(name = "purchased_at") val purchasedAt: String? = null,
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    /** A session of it would be taken now: some are left and it hasn't expired. Null from an older server. */
+    val usable: Boolean? = null,
+    /** The business's name; null for a person's or a home's package. */
+    @Json(name = "owner_name") val ownerName: String? = null,
+    /** Where its sessions are booked: the business's live booking page, and the one service it is for. */
+    @Json(name = "page_slug") val pageSlug: String? = null,
+    @Json(name = "event_type_slug") val eventTypeSlug: String? = null,
     @Json(name = "BookingPackage") val bookingPackage: CreditPackageMeta? = null,
 )
 
@@ -95,6 +113,8 @@ data class PackageCreditDto(
 @JsonClass(generateAdapter = true)
 data class BuyPackageRequest(
     @Json(name = "client_request_id") val clientRequestId: String? = null,
+    /** The price on the screen: another one now answers 409 `PRICE_CHANGED`, and nothing starts. */
+    @Json(name = "expected_price_cents") val expectedPriceCents: Int? = null,
 )
 
 /**
@@ -105,6 +125,12 @@ data class BuyPackageRequest(
 data class BuyPackageResponse(
     val credit: PackageCreditDto,
     val clientSecret: String? = null,
+)
+
+/** `POST /packages/credits/:creditId/confirm`: the server has seen the payment, and its sessions can be used. */
+@JsonClass(generateAdapter = true)
+data class PackagePaidResponse(
+    val paid: Boolean = false,
 )
 
 /** `GET /my-packages` — `{ credits: [...] }`. */

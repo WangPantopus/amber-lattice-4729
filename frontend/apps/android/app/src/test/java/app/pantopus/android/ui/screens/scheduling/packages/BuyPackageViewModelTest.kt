@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.scheduling.PackageDto
 import app.pantopus.android.data.api.models.users.UserDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.paylinks.PendingCheckoutStore
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -41,14 +42,16 @@ class BuyPackageViewModelTest {
     private val repo: SchedulingRepository = mockk(relaxed = true)
     private val auth: AuthRepository = mockk()
     private val errors = SchedulingErrorDecoder(Moshi.Builder().build())
-    private val flags = SchedulingFeatureFlags().apply { environment = "local" }
+    private val flags = SchedulingFeatureFlags().apply { paidForTesting = true }
     private val relay = PackagesOwnerRelay()
+    private val pending: PendingCheckoutStore = mockk(relaxed = true)
 
     @Before
     fun setup() {
         Dispatchers.setMain(dispatcher)
         every { auth.state } returns MutableStateFlow(AuthRepository.State.SignedIn(user()))
         coEvery { repo.getMyPackages() } returns NetworkResult.Success(MyPackagesResponse(emptyList()))
+        every { pending.read(any(), any()) } returns null
     }
 
     @After
@@ -58,7 +61,9 @@ class BuyPackageViewModelTest {
 
     private fun handle(id: String) = SavedStateHandle(mapOf(SchedulingRoutes.ARG_PACKAGE_ID to id))
 
-    private fun vm(id: String = "p1") = BuyPackageViewModel(handle(id), repo, auth, errors, flags, relay)
+    private fun vm(id: String = "p1") =
+        BuyPackageViewModel(handle(id), repo, auth, errors, flags, relay, pending)
+            .apply { disk = dispatcher }
 
     private fun pkg(priceCents: Int) =
         PackageDto(id = "p1", name = "5 cleans", sessionsCount = 5, priceCents = priceCents, currency = "USD")
@@ -66,7 +71,7 @@ class BuyPackageViewModelTest {
     @Test
     fun `paid flag off shows coming soon`() =
         runTest(dispatcher) {
-            flags.environment = "production"
+            flags.paidForTesting = false
             val model = vm()
             model.start()
             advanceUntilIdle()
@@ -89,7 +94,8 @@ class BuyPackageViewModelTest {
     fun `free package is granted without a payment sheet`() =
         runTest(dispatcher) {
             coEvery { repo.getPackages(any()) } returns NetworkResult.Success(GetPackagesResponse(listOf(pkg(0))))
-            coEvery { repo.buyPackage(any(), "p1", any()) } returns NetworkResult.Success(BuyPackageResponse(credit(), clientSecret = null))
+            coEvery { repo.buyPackage(any(), "p1", any(), any()) } returns
+                NetworkResult.Success(BuyPackageResponse(credit(), clientSecret = null))
             val model = vm()
             model.start()
             advanceUntilIdle()
@@ -104,7 +110,7 @@ class BuyPackageViewModelTest {
     fun `priced package emits a client secret to present`() =
         runTest(dispatcher) {
             coEvery { repo.getPackages(any()) } returns NetworkResult.Success(GetPackagesResponse(listOf(pkg(22000))))
-            coEvery { repo.buyPackage(any(), "p1", any()) } returns
+            coEvery { repo.buyPackage(any(), "p1", any(), any()) } returns
                 NetworkResult.Success(BuyPackageResponse(credit(), clientSecret = "pi_secret"))
             val model = vm()
             model.start()
@@ -124,6 +130,7 @@ class BuyPackageViewModelTest {
             model.start()
             advanceUntilIdle()
             model.onPaymentResult(CheckoutOutcome.Declined("Card declined"))
+            advanceUntilIdle()
             val ready = model.state.value as BuyPackageUiState.Ready
             assertTrue(ready.payState is PayState.Declined)
             assertEquals("Card declined", (ready.payState as PayState.Declined).message)

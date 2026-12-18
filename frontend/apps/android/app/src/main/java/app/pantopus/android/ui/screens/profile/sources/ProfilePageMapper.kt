@@ -85,6 +85,7 @@ fun mapProfilePage(
         actions = dto.actions.orEmpty().mapNotNull(::mapAction),
         footer = dto.footer?.text?.trim()?.takeIf { it.isNotEmpty() },
         previewAs = dto.previewAs?.let { ProfileView.fromApi(it) },
+        previewKey = dto.previewAs?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
     )
 }
 
@@ -146,6 +147,7 @@ internal fun mapLink(map: Map<String, Any?>?): ProfilePageLink? {
         "circle" -> ProfilePageLink.Circle
         "known_for" -> ProfilePageLink.KnownFor
         "known_for_write" -> ProfilePageLink.KnownForWrite
+        "handshakes" -> ProfilePageLink.Handshakes
         "month" -> map.str("month")?.let { ProfilePageLink.Month(it) }
         "piece" -> map.str("id")?.let { ProfilePageLink.Piece(it, map.str("user_id")) }
         "business" -> map.str("username")?.let { ProfilePageLink.Business(it) }
@@ -158,6 +160,8 @@ internal fun mapLink(map: Map<String, Any?>?): ProfilePageLink? {
         "support_train" -> map.str("id")?.let { ProfilePageLink.SupportTrain(it) }
         "posts" -> map.str("user_id")?.let { ProfilePageLink.Posts(it) }
         "moments" -> map.str("user_id")?.let { ProfilePageLink.Moments(it) }
+        "message" -> map.str("user_id")?.let { ProfilePageLink.Message(it, map.str("text")) }
+        "send_card" -> map.str("user_id")?.let { ProfilePageLink.SendCard(it, map.str("name")) }
         "url" ->
             map.str(
                 "url",
@@ -202,6 +206,24 @@ private fun mapRole(map: Map<String, Any?>): ProfileRole? {
         mineShowNameOnLinks = map.obj("mine")?.get("show_name_on_links") as? Boolean,
     )
 }
+
+/** The cards left for the person (the `cards` block and `GET /me/cards`, P3.3). */
+internal fun mapCards(map: Map<String, Any?>): List<ProfileCard> =
+    map.objs("cards").mapNotNull { c ->
+        val id = c.str("id") ?: return@mapNotNull null
+        val from = c.obj("from")
+        ProfileCard(
+            id = id,
+            fromName = from?.str("name"),
+            fromUserId = from?.str("user_id"),
+            fromUsername = from?.str("username"),
+            fromPortraitUrl = from?.str("portrait_url"),
+            seenAs = from?.str("seen_as"),
+            text = c.str("text"),
+            leftAt = c.str("left_at"),
+            writtenBack = c["written_back"] == true,
+        )
+    }
 
 /** A Known-for line (P3.2): the line, who wrote it (by name where this view may), when, what it is tied to. */
 internal fun mapKnownForLine(line: Map<String, Any?>): KnownForLine? {
@@ -266,15 +288,21 @@ private fun mapAction(map: Map<String, Any?>): ProfilePageAction? =
     when (map.str("kind")) {
         "edit" -> ProfilePageAction.Edit
         "preview_as" ->
-            ProfilePageAction
-                .PreviewAs(map.strs("views").mapNotNull { v -> ProfileView.entries.firstOrNull { it.key == v } })
-                .takeIf { it.views.isNotEmpty() }
+            map.strs("views").let { views ->
+                ProfilePageAction
+                    .PreviewAs(
+                        views = views.mapNotNull { v -> ProfileView.entries.firstOrNull { it.key == v } },
+                        distances = views.any { it in DISTANCE_KEYS },
+                    ).takeIf { it.views.isNotEmpty() }
+            }
         "share" -> ProfilePageAction.Share(map.str("url"))
         "connect" -> ProfilePageAction.Connect(map.str("state") ?: "none")
         "message" -> ProfilePageAction.Message
         "call" -> map.str("phone")?.let { ProfilePageAction.Call(it) }
         "email" -> map.str("email")?.let { ProfilePageAction.Email(it) }
         "leave_card" -> ProfilePageAction.LeaveCard(map.str("note"))
+        "handshake" -> ProfilePageAction.Handshake(map.str("text") ?: "Shake hands")
+        "ask" -> ProfilePageAction.Ask(map.str("text") ?: "Ask the record")
         else -> null
     }
 
@@ -284,9 +312,6 @@ private fun mapBlock(
     inCommon: (Map<String, Any?>) -> ProfileInCommonResponse?,
 ): ProfileBlock? {
     val kind = map.str("kind") ?: return null
-    // What this app doesn't draw yet (phase 3: Known for, doors, the shelf) is not shown even where a server sends it,
-    // so nothing on the page mentions it; the owner gets a `notice` row for anything waiting on them instead.
-    if (kind in NOT_IN_THIS_RELEASE) return null
     val id = map.str("id") ?: kind
     val title = map.str("title")
     return when (kind) {
@@ -308,6 +333,8 @@ private fun mapBlock(
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.KnownFor(id, title, it, mapMore(map.obj("more")), mapKnownForWrite(map.obj("write"))) }
         "known_for_write" -> mapKnownForWrite(map)?.let { ProfileBlock.KnownForWriteOnly(id, title, it) }
+        "known_for_hidden" ->
+            map.str("text")?.takeIf { it.isNotBlank() }?.let { ProfileBlock.KnownForHidden(id, title, it, mapMore(map.obj("more"))) }
         "lines_for_you" ->
             map
                 .objs("lines")
@@ -315,7 +342,8 @@ private fun mapBlock(
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.LinesForYou(id, title, it) }
         "in_common" -> inCommon(map)?.takeIf { it.hasAnything() }?.let { ProfileBlock.InCommon(id, title, it) }
-        "doors" -> {
+        // Doors (P3.3) come as `open_doors`, a kind released apps skip; `doors` is v1's, drawn the same.
+        "doors", "open_doors" -> {
             val doors =
                 map.objs("doors").mapNotNull { door ->
                     val text = door.str("text") ?: return@mapNotNull null
@@ -325,15 +353,24 @@ private fun mapBlock(
             if (doors.isEmpty() && leave == null) {
                 null
             } else {
-                ProfileBlock.Doors(id, title, doors, leave?.str("text"), leave?.str("note"), map.str("sign_in_note"))
+                ProfileBlock.Doors(
+                    id = id,
+                    title = title,
+                    doors = doors,
+                    leaveCardText = leave?.str("text"),
+                    leaveCardNote = leave?.str("note"),
+                    signInNote = map.str("sign_in_note"),
+                    leaveCardLeftAt = leave?.str("left_at"),
+                )
             }
         }
+        "cards" -> mapCards(map).takeIf { it.isNotEmpty() }?.let { ProfileBlock.Cards(id, title, it) }
         "shelf" ->
             map
                 .objs("objects")
                 .mapNotNull { o ->
                     val caption = o.str("caption") ?: return@mapNotNull null
-                    ShelfObject(o.str("id") ?: caption, o.str("picture_url"), caption)
+                    ShelfObject(o.str("id") ?: caption, o.str("picture_url"), caption, ProfileInk.fromApi(o.str("ink") ?: "said"))
                 }.take(SHELF_MOST)
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.Shelf(id, title, it) }
@@ -647,7 +684,9 @@ private fun mapWorkRings(
 }
 
 private const val YEAR_CHARS = 4
-private val NOT_IN_THIS_RELEASE = setOf("doors", "shelf", "cards_for_you")
+
+/** How far a part may travel (CONTRACT P5.1), closest first. */
+internal val DISTANCE_KEYS = listOf("nearby", "town", "city", "region", "country", "world")
 private val PIECE_FILTERS = setOf("all", "did", "built", "owns")
 
 private fun mapRecordChart(

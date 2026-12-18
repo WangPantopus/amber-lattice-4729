@@ -945,6 +945,15 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
       person.push({ kind: 'known_for', id: 'known_for', title: 'Known for', lines: kLines.slice(0, 2), more, write });
     } else if (write) {
       person.push({ kind: 'known_for_write', id: 'known_for_write', title: 'Known for', ...write });
+    } else if (view === 'owner' && (sources.knownFor || []).some((t) => t.status === 'declined')) {
+      // Every line the person was given is hidden, so the page has no Known for and nothing on it leads back to the
+      // list. The person alone gets this row, a kind older apps skip, with the way to show a line again (founder,
+      // 2026-12-10).
+      person.push({
+        kind: 'known_for_hidden', id: 'known_for_hidden', title: 'Known for',
+        text: "You've hidden every line people wrote about you, so Known for isn't on your page. Only you see this.",
+        more: { text: 'Show or hide lines', link: { kind: 'known_for' } },
+      });
     }
   }
   // Cards left for the person (phase 3B): theirs alone, a new block kind, only while there are cards. At the top,

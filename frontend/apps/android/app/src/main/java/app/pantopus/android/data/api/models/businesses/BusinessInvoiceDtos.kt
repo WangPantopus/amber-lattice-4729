@@ -26,6 +26,8 @@ data class BusinessInvoiceResponse(
      * Only the payer's `GET api/businesses/invoices/{id}` carries it; null on a plan's check.
      */
     val pay: InvoicePayQuoteDto? = null,
+    /** Confirming a counter payment answers its green screen too. */
+    @Json(name = "paid_screen") val paidScreen: PaidScreenDto? = null,
 )
 
 /** `GET /api/businesses/invoices/received` — backend/routes/businesses.js:4747. */
@@ -78,6 +80,8 @@ data class BusinessInvoiceDto(
     /** Whether the payer is offered a tip. */
     @Json(name = "tips_on") val tipsOn: Boolean = false,
     @Json(name = "payment_id") val paymentId: String? = null,
+    /** The quote this invoice bills, when there is one: its review may be listed under the quote. */
+    @Json(name = "quote_id") val quoteId: String? = null,
     /** The staff's own note of who a pay-link is for (business side only). */
     @Json(name = "customer_label") val customerLabel: String? = null,
     /** The address a pay-link was emailed to (business side only). */
@@ -99,6 +103,22 @@ data class BusinessInvoiceDto(
     /** A person's request (not a business's invoice): the received list's `kind`, or the invoice's `way_in`. */
     val isPersonRequest: Boolean
         get() = kind == "request" || wayIn == "person_request"
+
+    /** What was refunded: the server's own word when it says one, else read from the row. */
+    val refund: InvoiceRefund?
+        get() = InvoiceRefund.of(state) ?: InvoiceRefund.of(status, paidAt, refundedCents, totalCents)
+
+    /** Paid, then refunded in full. The server leaves it `void` and keeps when it was paid. */
+    val isRefunded: Boolean
+        get() = refund == InvoiceRefund.Full
+
+    /** What went back: all of it when refunded in full, also where only the status says so. */
+    val refundedBackCents: Int
+        get() = if (isRefunded) maxOf(refundedCents, totalCents) else refundedCents
+
+    /** The status its pill says on the business's screens: the row's own, or what a refund made of it. */
+    val shownStatus: String
+        get() = refund?.wire ?: status.lowercase()
 
     /** Who asked, by name: the person or the business. */
     val askerName: String
@@ -151,12 +171,16 @@ data class PayInvoiceRequest(
     @Json(name = "tip_cents") val tipCents: Int? = null,
     /** The total the payer saw; the server answers 409 `QUOTE_CHANGED` with a fresh quote when it differs. */
     @Json(name = "expected_total_cents") val expectedTotalCents: Int? = null,
+    /** A clipped mail coupon to take off this payment (Wave E); left out when none is used. */
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String? = null,
 )
 
 /** Body for `POST /api/businesses/invoices/{id}/quote`: price a tip, nothing saved. */
 @JsonClass(generateAdapter = true)
 data class InvoiceQuoteRequest(
     @Json(name = "tip_cents") val tipCents: Int,
+    /** A clipped mail coupon to price in (Wave E); left out when none is used. */
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String? = null,
 )
 
 /** `POST /api/businesses/invoices/{id}/quote` → `{ pay }`. */
@@ -184,6 +208,17 @@ data class InvoicePayQuoteDto(
     @Json(name = "tip_note") val tipNote: String? = null,
     /** "No fee is added. You pay $160.00." (money loop, Dec 3): shown under the total; null from an older server. */
     @Json(name = "no_fee_text") val noFeeText: String? = null,
+    /** A mail coupon taken off this payment (Wave E): [lines] then carry the billed subtotal and a `coupon` line. */
+    val coupon: InvoiceCouponDto? = null,
+)
+
+/** The coupon the server took off a quote, in its own words ("25% OFF", "-$7.00"). */
+@JsonClass(generateAdapter = true)
+data class InvoiceCouponDto(
+    @Json(name = "redemption_id") val redemptionId: String? = null,
+    val label: String = "",
+    @Json(name = "discount_cents") val discountCents: Int = 0,
+    @Json(name = "discount_text") val discountText: String = "",
 )
 
 /** One preset tip ("18%") with the total it makes. */

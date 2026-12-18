@@ -345,12 +345,13 @@ public struct PublicProfileView: View {
         )
         // Your own profile: Preview as, your month, sharing, Log out (`PublicProfileView+Owner.swift`).
         .sheet(isPresented: $showPreviewMenu, onDismiss: openPickedPreview) {
-            ProfilePreviewMenu { audience in
+            ProfilePreviewMenu(audiences: previewAudiences) { audience in
                 pickedPreview = audience
                 showPreviewMenu = false
             }
+            // With the distances (eight rows) it opens tall enough to show them all.
             .presentationDetentsFittingContentOnIPad(
-                typeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large],
+                typeSize.isAccessibilitySize || previewAudiences.count > 3 ? [.large] : [.fraction(0.62), .large],
                 dragIndicator: .visible
             )
         }

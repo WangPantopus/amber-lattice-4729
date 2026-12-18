@@ -306,6 +306,15 @@ extension PublicProfileView {
 
     // MARK: - Preview as
 
+    /// Preview as's audiences: each distance while the profile with sources' `preview_as` action lists them (board 15).
+    var previewAudiences: [ProfileAudience] {
+        let views = viewModel.sourcesPage?.content?.page.actions.lazy.compactMap { action -> [String]? in
+            if case let .previewAs(views) = action { return views }
+            return nil
+        }.first
+        return ProfileAudience.offered(views)
+    }
+
     /// The chooser closed: open the preview it picked.
     func openPickedPreview() {
         guard let picked = pickedPreview else { return }
@@ -386,15 +395,16 @@ extension PublicProfileView {
             switch audience {
             case .anyone:
                 ProfileActionButton(title: "Join Pantopus to connect with \(payload.header.firstName)", icon: .userPlus)
-            case .neighbors:
-                ProfileActionRow {
-                    ProfileActionButton(title: "Connect", icon: .userPlus)
-                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
-                }
             case .connections:
                 ProfileActionRow {
                     ProfileActionButton(title: "Message", icon: .messageSquare)
                     ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                }
+            default:
+                // Someone signed in you aren't connected to, at any distance.
+                ProfileActionRow {
+                    ProfileActionButton(title: "Connect", icon: .userPlus)
+                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
                 }
             }
         }

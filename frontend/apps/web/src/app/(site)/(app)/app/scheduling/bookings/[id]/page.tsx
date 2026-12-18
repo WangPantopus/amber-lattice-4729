@@ -242,7 +242,8 @@ export default function BookingDetailPage() {
     }
   };
 
-  // "Collect $160.00": an ordinary invoice for what's left. One id, so a second press is the same bill.
+  // "Collect $160.00": an ordinary invoice for what's left. One id until it is sent, so a retry is the same bill; a sent
+  // bill ends it, and the next one gets its own.
   const collectId = useRef<string | null>(null);
   const collect = async () => {
     if (!detail || detail.participant || !detail.money) return;
@@ -257,6 +258,7 @@ export default function BookingDetailPage() {
     setBusy(true);
     try {
       await api.scheduling.collectBookingBalance(id, (collectId.current ??= requestId()), owner);
+      collectId.current = null;
       toast.success("Bill sent.");
       refetch();
     } catch (err) {
@@ -275,6 +277,20 @@ export default function BookingDetailPage() {
     } catch (err) {
       toast.error(decodeError(err).message);
       setBusy(false);
+    }
+  };
+
+  // Try again on a cancelled booking whose refund hasn't gone through: the cancel once more, which never cancels or
+  // refunds twice; the page then reads where the refund is now.
+  const retryRefund = async () => {
+    setBusy(true);
+    try {
+      await api.scheduling.cancelBooking(id, undefined, owner);
+    } catch (err) {
+      toast.error(decodeError(err).message);
+    } finally {
+      setBusy(false);
+      refetch();
     }
   };
 
@@ -574,6 +590,8 @@ export default function BookingDetailPage() {
             tz={tz}
             ownerLabel={PILLAR_LABEL[pillar]}
             onMessage={onMessage}
+            onRetryRefund={() => void retryRefund()}
+            retryingRefund={busy}
           />
 
           {accessUnread && (
@@ -620,6 +638,8 @@ export default function BookingDetailPage() {
             owner={owner}
             pillar={pillar}
             onDone={refetch}
+            assigned={detail.assigned_member}
+            candidates={detail.reassign_candidates}
           />
           <CancelRefundSheet
             open={sheet === "cancel"}
@@ -630,6 +650,7 @@ export default function BookingDetailPage() {
             pillar={pillar}
             paid={paid}
             cancelText={detail.cancel_text}
+            quoteChoices={detail.quote_visit?.cancel_choices}
             onDone={refetch}
           />
         </>

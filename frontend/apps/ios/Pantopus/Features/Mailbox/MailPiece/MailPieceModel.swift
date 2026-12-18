@@ -366,14 +366,19 @@ extension MailPieceMeta {
             return MailPieceMeta(parts: parts, due: nil, dueIsSettled: false)
         }
         if kind.isEnvelope, opened { parts.append("Opened") }
-        if kind == .postcard { parts.append("Postcard") }
+        // A coupon saved from a local offer, or a coupon order's receipt, is called what it is (Wave E).
+        if let offer = mail.localOffer {
+            parts.append(offer.label)
+        } else if kind == .postcard {
+            parts.append("Postcard")
+        }
         if item.onCounter { parts.append("On the Counter") }
         if let invoice = item.invoice, let status = invoice.status {
             switch status {
             case "paid":
-                return MailPieceMeta(parts: parts, due: "Paid", dueIsSettled: true)
+                return MailPieceMeta(parts: parts, due: invoice.refund?.label ?? "Paid", dueIsSettled: true)
             case "void":
-                return MailPieceMeta(parts: parts, due: "Cancelled by the sender", dueIsSettled: true)
+                return MailPieceMeta(parts: parts, due: invoice.refund?.label ?? "Cancelled by the sender", dueIsSettled: true)
             default:
                 let amount = invoice.totalCents.map { MailDates.money(cents: $0, currency: invoice.currency) }
                 let day = (invoice.dueDate ?? dueDate).flatMap(MailDates.parseDay)

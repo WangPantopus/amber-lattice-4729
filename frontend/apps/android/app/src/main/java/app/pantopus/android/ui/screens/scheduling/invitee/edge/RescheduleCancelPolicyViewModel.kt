@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -18,6 +19,9 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
 import app.pantopus.android.ui.screens.scheduling._shared.cancelRefund
 import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ManageQuoteJob
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.QuoteJobCancel
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.toManageQuoteJob
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +49,7 @@ class RescheduleCancelPolicyViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         private val auth: AuthRepository? = null,
+        private val quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ManageUiState>(ManageUiState.Loading)
         val state: StateFlow<ManageUiState> = _state.asStateFlow()
@@ -60,6 +65,9 @@ class RescheduleCancelPolicyViewModel
         val toast: StateFlow<String?> = _toast.asStateFlow()
 
         private var token: String = ""
+
+        /** A quote's visit that was dropped: the customer's "Cancel job & get refund" (Wave C follow-up 1). */
+        val jobCancel = QuoteJobCancel(quotes, viewModelScope, onDone = ::refresh)
 
         /** The read of the booking that is out; a later one takes its place, so an older answer never lands last. */
         private var readJob: Job? = null
@@ -116,8 +124,8 @@ class RescheduleCancelPolicyViewModel
             zone = data.booking.inviteeTimezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
             val status = data.booking.status?.lowercase()
             val view = data.toManageView(zone)
-            // A cancelled one that says more than that (what was given back) shows it.
-            terminalForStatus(status)?.takeIf { view.facts.isEmpty() }?.let { return ManageUiState.Terminal(it) }
+            // A cancelled one that says more than that (what was given back, a quote's job still on) shows it.
+            terminalForStatus(status)?.takeIf { view.facts.isEmpty() && view.quoteJob == null }?.let { return ManageUiState.Terminal(it) }
             return ManageUiState.Loaded(view, computeMode(data.actions, status))
         }
 
@@ -297,6 +305,8 @@ class RescheduleCancelPolicyViewModel
                 bill = money?.payableBill,
                 billText = money?.balanceText?.takeIf { it.isNotBlank() },
                 payNowText = money?.payNowText?.takeIf { it.isNotBlank() },
+                quoteJob = quoteJob?.toManageQuoteJob(),
+                closed = readOnly == true,
             )
         }
 
@@ -369,6 +379,10 @@ data class ManageView(
     val billText: String? = null,
     /** It waits to be paid for, and this is what's paid now. */
     val payNowText: String? = null,
+    /** A quote's visit: the job it belongs to, and the customer's Cancel job once the visit was dropped. */
+    val quoteJob: ManageQuoteJob? = null,
+    /** Read only: its link's time is up, and it's only there to read (Wave C follow-up 6). */
+    val closed: Boolean = false,
 )
 
 sealed interface ManageUiState {

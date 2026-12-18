@@ -21,7 +21,13 @@ struct BookingPayment {
         case refused(message: String)
         /// Not known, or not just now. Asking again is safe.
         case tryAgain(message: String)
+        /// The payment is still going through: only asking the server again ("Check again") is offered.
+        case settling
     }
+
+    /// Under Pay while a payment settles (the founder's words, Dec 8).
+    static let settlingWords =
+        "We haven't heard back about your payment yet. Check again in a moment — you won't be charged twice."
 
     private enum Heard {
         case paid
@@ -78,8 +84,8 @@ struct BookingPayment {
         switch error {
         case let .conflict("BOOKING_CLOSED", message):
             .closed(message: message ?? "It wasn't paid for in time. Pick a time again.")
-        case let .conflict("PAYMENT_IN_PROGRESS", message):
-            .tryAgain(message: message ?? notStarted)
+        case .conflict("PAYMENT_IN_PROGRESS", _):
+            .settling
         case .transport, .decoding, .server:
             .tryAgain(message: error.userMessage ?? notStarted)
         case .notFound:

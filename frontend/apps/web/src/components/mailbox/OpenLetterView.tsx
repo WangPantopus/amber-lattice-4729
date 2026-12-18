@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { stampEntryIntent } from '@/lib/entryIntent';
 import * as api from '@pantopus/api';
 import type { EscrowClaimErrorCode, EscrowedMailView, GuestOpenCardResponse } from '@pantopus/api';
 import { BadgeCheck, Clock, Loader2, Mail, MailCheck, MailX, X, type LucideIcon } from 'lucide-react';
@@ -34,7 +35,7 @@ import CardTable, { type TableMenuItem } from './cards/CardTable';
 import { firstNameOf } from './cards/cardArt';
 import { travelCameLine } from './cards/TravelPostmarks';
 import { markCardClaimPath } from './cards/cardNoticeHold';
-import { CardStripContext, cardKindName, isThankYouCard } from './cards/cardKind';
+import { CardStripContext, cardKindName, cardStrip, isCreamCard } from './cards/cardKind';
 
 type Letter = EscrowedMailView['mail'];
 
@@ -160,7 +161,7 @@ export function LinkPageSummary({ letter }: { letter: LinkPageLetter }) {
       <section aria-label={card ? 'Card' : 'Letter preview'} className="mt-5 rounded-xl border border-app-border-subtle bg-app-surface-raised p-4">
         {letter.subject && <h2 className="text-[15px] font-semibold text-app-text break-words">{letter.subject}</h2>}
         {front ? (
-          <div className="mx-auto mt-3 w-[min(100%,15rem)] -rotate-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.25)]" role="img" aria-label={`A Christmas card: ${front.caption}`} data-testid="cardLinkFront">
+          <div className="mx-auto mt-3 w-[min(100%,15rem)] -rotate-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.25)]" role="img" aria-label={`A ${cardKindName(card)}: ${front.caption}`} data-testid="cardLinkFront">
             <PaperFront design={front.design} caption={front.caption} paper={front.paper} year={front.year} mailedOn={front.mailedOn} />
           </div>
         ) : null}
@@ -853,6 +854,9 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
 
   // Signed in, it asks at once: a code sign-in remounts this page, so the claim it started never asks.
   const ready = state.phase === 'ready';
+  // Came in by a card (Growth G6.1): kept on this device, so nothing asks this person for a home address unprompted.
+  const cardArrival = state.phase === 'ready' && Boolean(state.letter.card);
+  useEffect(() => { if (cardArrival) stampEntryIntent('card'); }, [cardArrival]);
   useEffect(() => {
     if (signedIn !== true || !ready || hasName !== null) return;
     void readName();
@@ -895,7 +899,8 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
       // Wave 4.1: on the way to their card, nothing is put over it (cardNoticeHold); only from a read that said `improved`.
       if (state.phase === 'ready' && state.improved && state.letter.card) markCardClaimPath(mailId);
       clearStoredIntent();
-      if (justNamed.current && (!intent || intent === 'save')) {
+      // A card goes straight to its table: the home step is offered after a letter only (Growth G5.2).
+      if (justNamed.current && !cardArrival && (!intent || intent === 'save')) {
         const mine = await api.homes.getMyHomes().catch(() => null);
         if (mine && mine.homes.length === 0) {
           setGuestTableOpen(false);
@@ -1061,7 +1066,8 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
           closeLabel="Close card"
           menu={guestMenu}
           writeBack={guestSealed ? null : { label: `Write back to ${first}`, short: 'Write back', onSelect: () => setKeepIntent('reply') }}
-          sendBack={guestSealed ? null : { label: 'Save to my mailbox', short: 'Save card', onSelect: () => setKeepIntent('save') }}
+          // Growth G5.2: the row leads with the two ways on (write back, send one); saving stays first under ⋯.
+          sendBack={guestSealed ? null : { label: `Send ${first} a card`, short: 'Send a card', onSelect: () => setKeepIntent('send-back') }}
           passOn={!guestSealed && guestCard.journey ? { label: 'Pass it on', onSelect: () => setKeepIntent('pass-on') } : null}
           journey={!guestSealed && guestCard.journey ? { label: 'See its journey', onSelect: () => router.push(`/cards/journey/${guestCard.journey}`) } : null}
           mediaFrom={(fileId) => ({ claim: mailId, token, fileId })}
@@ -1094,9 +1100,9 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
     }
 
     return (
-      <CardStripContext.Provider value={isThankYouCard(letter.card) ? letter.card?.strip ?? null : null}>
+      <CardStripContext.Provider value={cardStrip(letter.card)}>
       <CardLinkScene front={linkPageFront(letter)} postmarks={letter.card?.travel?.postmarks ?? null} improved={improved}
-        cream={isThankYouCard(letter.card) && letter.card?.envelope === 'cream'}>
+        cream={isCreamCard(letter.card)} kindName={cardKindName(letter.card)}>
         <CardLinkWords letter={letter} />
 
         {signedIn === false && (

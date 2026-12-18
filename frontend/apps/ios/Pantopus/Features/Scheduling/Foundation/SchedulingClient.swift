@@ -36,6 +36,24 @@ struct SchedulingClient {
         }
     }
 
+    /// Like `request`, with a refusal's body kept beside its error (`SchedulingRefusal`), for an answer that carries
+    /// more than its sentence (a quote's visit's choices, decision 1).
+    func requestKeepingBody<Response: Decodable>(
+        _ endpoint: Endpoint,
+        as _: Response.Type = Response.self
+    ) async throws -> Response {
+        do {
+            return try await client.request(endpoint)
+        } catch let error as APIError {
+            let body: String? = switch error {
+            case let .clientError(_, message): message
+            case let .server(_, text): text
+            default: nil
+            }
+            throw SchedulingRefusal(error: SchedulingError.from(error), body: body)
+        }
+    }
+
     /// Perform a no-body request, re-mapping failures to `SchedulingError`.
     @discardableResult
     func send(_ endpoint: Endpoint) async throws -> EmptyResponse {
@@ -54,4 +72,10 @@ struct SchedulingClient {
             throw SchedulingError.from(error)
         }
     }
+}
+
+/// A refusal with its body, from `requestKeepingBody`.
+struct SchedulingRefusal: Error {
+    let error: SchedulingError
+    let body: String?
 }

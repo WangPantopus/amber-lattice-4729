@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
@@ -18,6 +19,8 @@ import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatWhenRange
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +47,8 @@ class MyBookingsViewModel
         private val repo: SchedulingRepository,
         private val manageTokens: ManageTokenStore,
         private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
+        /** Which finished visits can be reviewed now; without it none is offered. */
+        private val reviews: ReviewsRepository? = null,
     ) : ViewModel() {
         private val _tab = MutableStateFlow(MyBookingsTab.Upcoming)
         val tab: StateFlow<MyBookingsTab> = _tab.asStateFlow()
@@ -62,6 +67,15 @@ class MyBookingsViewModel
         private var all: List<BookingDto>? = null
         private var started = false
         private var readJob: Job? = null
+        private var reviewsJob: Job? = null
+
+        /** What can be reviewed, by booking; filled in behind the list. */
+        private var reviewable: Map<String, BookingReview> = emptyMap()
+
+        private val _query = MutableStateFlow("")
+
+        /** What the search field holds; blank lists the tabs as they are. */
+        val query: StateFlow<String> = _query.asStateFlow()
         private var openJob: Job? = null
 
         /** Book again was tapped: the next read is the one that may find the booking it made. */
@@ -100,10 +114,53 @@ class MyBookingsViewModel
                     }
                     all = r.data.bookings
                     rebuild()
+                    readReviewable()
                 }
                 // What is on screen stays there when it can't be read again.
                 is NetworkResult.Failure -> if (all == null) _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
             }
+        }
+
+        fun search(text: String) {
+            _query.value = text
+            rebuild()
+        }
+
+        /**
+         * Asks, per business, which of the finished visits can still be reviewed (a review is taken for 60 days, and only
+         * the server knows what was reviewed already). Behind the list: until it answers, or if it doesn't, nothing is offered.
+         */
+        fun readReviewable() {
+            val repo = reviews ?: return
+            val since = Instant.now().minus(REVIEW_DAYS, ChronoUnit.DAYS)
+            val businesses =
+                all
+                    .orEmpty()
+                    .filter { b ->
+                        b.ownerType?.lowercase() == "business" && b.status?.lowercase() == STATUS_COMPLETED &&
+                            parseInstant(b.endAt ?: b.startAt)?.isAfter(since) == true
+                    }.mapNotNull { it.ownerId }
+                    .distinct()
+                    .take(REVIEW_BUSINESSES)
+            reviewsJob?.cancel()
+            if (businesses.isEmpty()) {
+                reviewable = emptyMap()
+                rebuild()
+                return
+            }
+            reviewsJob =
+                viewModelScope.launch {
+                    // All at once: one after another, ten businesses took as long as ten answers.
+                    val answers = businesses.map { id -> async { id to repo.eligible(id) } }.awaitAll()
+                    val found = mutableMapOf<String, BookingReview>()
+                    for ((id, answer) in answers) {
+                        for (about in (answer as? NetworkResult.Success)?.data?.eligible.orEmpty()) {
+                            (about.post?.get("booking_id") as? String)?.let { found[it] = BookingReview(id, about) }
+                        }
+                    }
+                    reviewable = found
+                    rebuild()
+                }
         }
 
         /** Book again, on Past: they are off to the booking page, and the read on their way back looks for what they booked. */
@@ -164,6 +221,19 @@ class MyBookingsViewModel
             }
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
+            val wanted = _query.value.trim()
+            if (wanted.isNotEmpty()) {
+                val (upcoming, past) = bookings.partition { it.isUpcoming(now) }
+                val found =
+                    listOf(
+                        "Upcoming" to upcoming.sortedBy { parseInstant(it.startAt) }.map { it.toRow(zone) },
+                        "Past" to past.map { it.toRow(zone, true) },
+                    )
+                        .map { (name, rows) -> MyBookingGroup(name, rows.filter { it.matches(wanted) }) }
+                        .filter { it.rows.isNotEmpty() }
+                _state.value = MyBookingsUiState.Loaded(_tab.value, found, searching = true)
+                return
+            }
             val (toPay, rest) = bookings.partition { it.money?.payFooter() != null }
             val (upcoming, past) = rest.partition { it.isUpcoming(now) }
             val groups =
@@ -173,6 +243,10 @@ class MyBookingsViewModel
                 }
             _state.value = MyBookingsUiState.Loaded(_tab.value, groups, toPay.map { it.toRow(zone) })
         }
+
+        /** Every word of the search is in the row: the service, the business or the day. */
+        private fun MyBookingRow.matches(text: String): Boolean =
+            text.split(' ').filter { it.isNotBlank() }.all { word -> listOf(title, subtitle).any { it.contains(word, ignoreCase = true) } }
 
         private fun upcomingGroups(
             bookings: List<BookingDto>,
@@ -269,6 +343,7 @@ class MyBookingsViewModel
                 footer =
                     money?.payFooter()
                         ?: pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
+                review = reviewable[id],
             )
         }
 
@@ -294,13 +369,22 @@ class MyBookingsViewModel
         private fun pillFor(status: String?): BookingPillKind =
             when (status?.lowercase()) {
                 STATUS_PENDING -> BookingPillKind.Pending
-                "cancelled", "canceled", "declined" -> BookingPillKind.Cancelled
-                "completed", "no_show", "past" -> BookingPillKind.Past
+                "cancelled", "canceled" -> BookingPillKind.Cancelled
+                "declined" -> BookingPillKind.Declined
+                "no_show" -> BookingPillKind.NoShow
+                "completed", "past" -> BookingPillKind.Past
                 else -> BookingPillKind.Confirmed
             }
 
         private companion object {
             const val STATUS_PENDING = "pending"
+            const val STATUS_COMPLETED = "completed"
+
+            /** How long after a visit the server takes a review of it (`reviewable_jobs`). */
+            const val REVIEW_DAYS = 60L
+
+            /** Asked one business at a time, the most recent first. */
+            const val REVIEW_BUSINESSES = 10
             const val NOT_FOUND = "We couldn't find that booking."
             const val THIS_WEEK_DAYS = 7L
             const val NEXT_WEEK_DAYS = 14L

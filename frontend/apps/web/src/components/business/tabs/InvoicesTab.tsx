@@ -11,7 +11,7 @@ import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import QRCode from '@/components/ui/QRCode';
-import { apiError, parseDollars } from '@/components/money/money';
+import { apiError, parseDollars, refundState } from '@/components/money/money';
 import LineItemRows, { emptyLine } from '@/components/money/LineItemRows';
 import { takeChatInvoicePerson } from '@/components/business/money/invoiceFromChat';
 import { bookingHref, LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
@@ -23,6 +23,8 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   paid: { bg: 'bg-green-100', text: 'text-green-700' },
   void: { bg: 'bg-red-100', text: 'text-red-600' },
   overdue: { bg: 'bg-amber-100', text: 'text-amber-700' },
+  refunded: { bg: 'bg-app-surface-sunken', text: 'text-app-text-secondary' },
+  partly_refunded: { bg: 'bg-blue-100', text: 'text-blue-700' },
 };
 
 function formatCents(cents: number): string {
@@ -57,7 +59,8 @@ const FILTER_OPTIONS: { key: string | undefined; label: string }[] = [
   { key: 'viewed', label: 'Viewed' },
   { key: 'paid', label: 'Paid' },
   { key: 'overdue', label: 'Overdue' },
-  { key: 'void', label: 'Void' },
+  { key: 'refunded', label: 'Refunded' },
+  { key: 'voided', label: 'Void' },
 ];
 const PAGE_SIZE = 50;
 
@@ -419,8 +422,12 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
       ) : (
         <div className="space-y-3">
           {invoices.map(inv => {
-            const sc = STATUS_COLORS[inv.status] || STATUS_COLORS.draft;
             const row = inv as Omit<BusinessInvoice, 'kind'> & Partial<api.businessMoney.MoneyInvoiceRow>;
+            const refund = refundState(row);
+            const status = refund || inv.status;
+            const sc = STATUS_COLORS[status] || STATUS_COLORS.draft;
+            // Refunded in full is all of it, also where only the status says so.
+            const refundedCents = refund === 'refunded' ? Math.max(row.refunded_cents || 0, inv.total_cents) : row.refunded_cents || 0;
             const kind = row.kind || 'invoice';
             const who = row.recipient?.name || chosenUsername((row.recipient as { username?: string } | null)?.username)
               || (kind === 'pay_link' ? (row.customer_label || 'Payment link (not paid yet)') : 'Unknown');
@@ -441,7 +448,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                   <div className="text-right flex-shrink-0">
                     <p className="text-lg font-bold text-app-text">{formatCents(inv.total_cents)}</p>
                     <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full mt-1 ${sc.bg} ${sc.text}`}>
-                      {inv.status.toUpperCase()}
+                      {status.replace('_', ' ').toUpperCase()}
                     </span>
                   </div>
                 </div>
@@ -462,13 +469,16 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                   {(row.tip_cents || 0) > 0 && (
                     <div className="flex justify-between text-xs"><span className="text-app-text-secondary">Tip</span><span className="text-app-text-secondary">{formatCents(row.tip_cents || 0)}</span></div>
                   )}
-                  {(row.refunded_cents || 0) > 0 && (
-                    <div className="flex justify-between text-xs"><span className="text-app-text-secondary">Refunded</span><span className="text-app-text-secondary">−{formatCents(row.refunded_cents || 0)}</span></div>
+                  {refundedCents > 0 && (
+                    <div className="flex justify-between text-xs"><span className="text-app-text-secondary">Refunded</span><span className="text-app-text-secondary">−{formatCents(refundedCents)}</span></div>
                   )}
-                  <div className="flex justify-between text-xs text-app-text-muted pt-1">
-                    <span>Platform fee</span>
-                    <span>{formatCents(inv.fee_cents)}</span>
-                  </div>
+                  {/* A refund changes the fee, and the invoice keeps the first one: the payment says what it is now. */}
+                  {!refund && (
+                    <div className="flex justify-between text-xs text-app-text-muted pt-1">
+                      <span>Platform fee</span>
+                      <span>{formatCents(inv.fee_cents)}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-4">
@@ -476,7 +486,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                     <button onClick={() => navigator.clipboard?.writeText(row.pay_link_url!).then(() => toast.success('Link copied'))}
                       className="flex items-center gap-1 text-xs font-medium text-violet-600 hover:underline"><Copy className="h-3.5 w-3.5" /> Copy link</button>
                   )}
-                  {onOpenPayment && inv.status === 'paid' && row.payment_id && (
+                  {onOpenPayment && (inv.status === 'paid' || refund) && row.payment_id && (
                     <button onClick={() => onOpenPayment(row.payment_id!)} className="text-xs font-medium text-violet-600 hover:underline">
                       Payment and refunds
                     </button>

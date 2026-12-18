@@ -78,10 +78,17 @@ export * as posts from './endpoints/posts';                 // Scoped feeds & po
 export * as plans from './endpoints/plans';
 export * as businesses from './endpoints/businesses';       // Business profiles
 export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
+export * as mailCoupons from './endpoints/mailCoupons'; // Local Offers: timed reads, coupons, the in-store QR, the staff scanner (Wave E)
+export * as mailCampaigns from './endpoints/mailCampaigns'; // Mail campaign drafts and reach, the Local Offers shelf, household offer settings (Wave E)
+export type { MailCampaign, MailCampaignInput, MailCampaignPatch, ReachEstimate, LocalOffersShelf, LocalOfferItem, HomeMailPreferences, HomeMailPreferencesPatch, DismissOfferResult } from './endpoints/mailCampaigns';
+export * as mailCampaignMoney from './endpoints/mailCampaignMoney'; // Wave E: fund, pause, end and metrics of a mail campaign; the Earn summary
 export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
 export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
 export * as businessReviews from './endpoints/businessReviews'; // Reviews of a business by people who paid it (Wave C)
 export * as businessIam from './endpoints/businessIam';     // Business IAM
+export * as guestCheckout from './endpoints/guestCheckout'; // Paying a business without an account, and saving it to one later (Phase A)
+export * as customerTransactions from './endpoints/customerTransactions'; // Everything someone has with businesses, and its receipts (Phase A)
+export * as publicBusinesses from './endpoints/publicBusinesses'; // The public directory (Phase A; launch key business_directory)
 export * as wallet from './endpoints/wallet';               // Wallet/balance
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
 export * as blocks from './endpoints/blocks';               // N04 — personal blocks (UserBlock), the DM admission contract
@@ -151,7 +158,7 @@ export { getHomes, attachToHome, detachFromHome } from './endpoints/homes';
 export { getChatRooms, getBusinessChatRooms, sendMessage, markMessagesAsRead, markMessagesAsReadForIdentity, getConversationMessages, markConversationAsRead } from './endpoints/chat';
 export { uploadProfilePicture, uploadPortfolio, getPortfolio } from './endpoints/files';
 export { getMailbox, markMailAsRead, createAdCampaign } from './endpoints/mailbox';
-export type { DeletedMail, CardSignature, CardMediaRef, CardPhoto, CardVoice, CardExchange, CardExchangePage, CardReplySummary, CardReplyBody, HolidayCards, CardFrame, CardShape, HolidayCardDesign, HolidayCardCollection, HolidayCardArrival, HolidayCardArrivalsFor, HolidayCardNoteIdea, HolidayCardPreview, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, SentHolidayCard, SentPiece, SentPieceDetail, SentTrailStep, WaitingHolidayCard, CardTravel, CardTravelPostmark, CardTown, PassOnBody, PassOnPreview, CardJourney, CardJourneyStop, CardJourneyGoal } from './endpoints/mailbox';
+export type { DeletedMail, CardSignature, CardMediaRef, CardPhoto, CardVoice, CardExchange, CardExchangePage, CardReplySummary, CardReplyBody, HolidayCards, CardFrame, CardKind, CardShape, HolidayCardDesign, HolidayCardCollection, HolidayCardArrival, HolidayCardArrivalsFor, HolidayCardNoteIdea, HolidayCardPreview, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, SentHolidayCard, SentPiece, SentPieceDetail, SentTrailStep, WaitingHolidayCard, CardTravel, CardTravelPostmark, CardTown, PassOnBody, PassOnPreview, CardJourney, CardJourneyStop, CardJourneyGoal } from './endpoints/mailbox';
 export { getBalance, createPaymentIntent, requestPayout } from './endpoints/payments';
 export {
   uploadGigMedia,
@@ -222,7 +229,7 @@ export type { PriceBenchmark, RebookableGig } from './endpoints/gigs';
 export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, ReputationScore, PriceSuggestion, TransactionReview } from './endpoints/listings';
 
 // Types from businesses
-export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours } from './endpoints/businesses';
+export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours, MapBusinessesResponse, BusinessMapGroup, MapListing, MapListingCell, ListingOfficialLine, BusinessListing, SearchListing, ListingReportKind, BusinessMapSearchResponse, PublicCatalogItem, PublicBusinessBooking, BusinessLiveMoment, MapLatestMoment, InsightsPeriod, InsightsTrend, InsightsCapabilities, InsightsViewSource, InsightsActionTaps, InsightsFunnel, InsightsTopMoment, InsightsPresence, InsightsServices, InsightsCustomers, InsightsRevenue, InsightsActionQueue, LocalPotential, LocalPotentialRadius, LocalPotentialTier, BusinessPublicEvent, BusinessPublicEventSource, BusinessPageSource, InquirySource } from './endpoints/businesses';
 
 // Types from homeOwnership
 export type {
@@ -437,7 +444,7 @@ export type {
   ProfilePage, ProfilePageHeader, ProfilePageSummary, ProfilePageTab, ProfilePageAction, ProfileBlock, ProfileKnownBlock,
   ProfileLine, ProfileBadgeLine, ProfileInk, ProfileLane, ProfileView, ProfilePreviewView, ProfileLink, ProfileMore,
   ProfileRings, ProfilePlace, ProfileShare, ProfileSharePart, ProfileSharePartKey, ProfilePartSetting,
-  ProfileLinesBlock, ProfileSaysBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileLinesForYouBlock, ProfileKnownForRead, ProfileKnownForSheet, ProfileOpenDoorsBlock, ProfileLeaveCard, ProfileCardSheet, ProfileCard, ProfileCardsBlock, ProfileDoorSetting, ProfileInCommonBlock, ProfileDoorsBlock,
+  ProfileLinesBlock, ProfileSaysBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileKnownForHiddenBlock, ProfileLinesForYouBlock, ProfileKnownForRead, ProfileKnownForSheet, ProfileOpenDoorsBlock, ProfileLeaveCard, ProfileCardSheet, ProfileCard, ProfileCardsBlock, ProfileDoorSetting, ProfileInCommonBlock, ProfileDoorsBlock,
   ProfileDoor, ProfileShelfBlock, ProfileNoticeBlock, ProfilePromptsBlock, ProfilePinnedPostsBlock, ProfileRowsBlock, ProfileCanDoBlock,
   ProfileSkill, ProfilePiecesBlock, ProfilePiece, ProfileWorkRingsBlock, ProfileCircleBlock, ProfileCirclePerson,
   ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileShareLink, ProfileMark,

@@ -38,6 +38,11 @@ export interface Quote {
   tip_note?: string;
   /** "No fee is added. You pay $160.00." (money loop; absent from older servers). */
   no_fee_text?: string;
+  /**
+   * A mail coupon taken off this payment (Wave E): `lines` then carry the billed subtotal and a `coupon` line, and
+   * `subtotal_cents` is the net sale the tax and tip choices are worked out from.
+   */
+  coupon?: { redemption_id: string; label: string; discount_cents: number; discount_text: string; billed_subtotal_cents: number };
 }
 
 /** The payment sheet for a quote: Stripe's client secret and the server's total. */
@@ -65,11 +70,24 @@ export interface PaidScreen {
   method_text: string;
   lines: MoneyLine[];
   show_staff_text: string;
-  receipt: { text: string; link: string | null } | null;
+  /** Absent for someone who paid without an account. */
+  receipt?: { text: string; link: string | null } | null;
+  review?: {
+    eligible: boolean;
+    post?: Record<string, string> | null;
+    invoice_id: string;
+    prompt: string | null;
+    detail_text: string | null;
+    paid_customer: boolean;
+    already_reviewed: boolean;
+  } | null;
   refunded_cents?: number;
   refunded_text?: string;
-  problem: { text: string; business_user_id: string; business_username: string | null; prefill: string };
+  /** `mailto` instead of a chat for someone who paid without an account. */
+  problem: { text: string; business_user_id: string; business_username: string | null; prefill: string; mailto?: string | null };
   reference: string;
+  /** What was paid, for its receipt as a PDF. Absent for someone who paid without an account. */
+  invoice_id?: string;
 }
 
 // ---- The Money hub ----
@@ -164,6 +182,8 @@ export interface CounterQr {
   tips_on: boolean;
   tips_available: boolean;
   ready: boolean;
+  /** Pantopus verified this business. Absent from an older server: read as not verified. */
+  verified?: boolean;
   not_ready_text: string | null;
 }
 export const getCounterQr = (businessId: string) => get<CounterQr>(`/api/businesses/${businessId}/counter-qr`);
@@ -243,8 +263,22 @@ export interface StatementChannel {
   card_fee_included: boolean;
 }
 
+/** What a month's mail campaigns cost, or one campaign's part of it. */
+export interface StatementMailSpend {
+  paid_cents: number;
+  /** Unspent budget sent back to the business. */
+  refunded_cents: number;
+  disputed_cents: number;
+  net_cents: number;
+  /** What the month's verified reads used, whenever their campaign was paid for. */
+  used_cents: number;
+  reads: number;
+}
+
 export interface Statement {
   month: string;
+  /** Whose clock the month runs on. Absent from older servers. */
+  time_zone?: string;
   adds_up: boolean;
   headline: {
     pantopus_customers: number; pantopus_new: number; pantopus_fee_cents: number; own_fee_cents: number;
@@ -259,6 +293,10 @@ export interface Statement {
   by_channel: StatementChannel[];
   new_from_pantopus: { first_name: string; what: string; on: string; way_in: string; paid_cents: number; fee_cents: number }[];
   payouts: { sent_on: string; cents: number; to: 'payout_account' | 'owner_wallet'; legacy?: boolean }[];
+  /** In none of the totals; nothing to show when `campaigns` is empty. Absent from older servers. */
+  marketing_spend?: StatementMailSpend & { campaigns: (StatementMailSpend & { campaign_id: string; name: string })[] };
+  /** "Yours" less the month's mail campaigns; may be negative. */
+  net_after_marketing_cents?: number;
 }
 
 export const getStatement = (businessId: string, month?: string) =>
@@ -280,31 +318,78 @@ export interface Customer {
   way_text?: string | null;
   brought_by: 'pantopus' | 'own';
   paid_count: number;
-  paid_cents: number;
-  paid_text: string;
+  /** Money (Wave F, F-INV-4): left out for a team member without finance.view. */
+  paid_cents?: number;
+  paid_text?: string;
   last_activity: string | null;
   last_feature: string;
   last_text: string;
   can_invoice: boolean;
+  /** The team's own words for this person (Wave F): at most five short tags, and a private note. */
+  tags?: string[];
+  private_note?: string | null;
+  note_updated_at?: string | null;
 }
 
 export type CustomerFilter = 'all' | 'new' | 'pantopus' | 'own' | 'repeat';
 
-export const listCustomers = (businessId: string, params?: { q?: string; filter?: CustomerFilter; cursor?: string; limit?: number }) =>
-  get<{ customers: Customer[]; next_cursor: string | null; counts: Record<CustomerFilter, number> }>(`/api/businesses/${businessId}/customers`, params);
+export interface CustomerList {
+  customers: Customer[];
+  next_cursor: string | null;
+  counts: Record<CustomerFilter, number>;
+  /** The tags this business has used, for its filter chips (Wave F); absent from older servers. */
+  tags_used?: string[];
+  /** What this member may do here (Wave F): see money (finance.view), and write the team's tags and note. */
+  can_view_finance?: boolean;
+  can_edit_notes?: boolean;
+}
+
+export const listCustomers = (businessId: string, params?: { q?: string; filter?: CustomerFilter; tag?: string; cursor?: string; limit?: number }) =>
+  get<CustomerList>(`/api/businesses/${businessId}/customers`, params);
+
+/** Tags a team can pick from (spec §4.2.4); any other short tag is allowed too. */
+export const CUSTOMER_TAG_PRESETS = ['Regular', 'VIP', 'Morning', 'Weekend', 'Commercial', 'Follow up'] as const;
+export const CUSTOMER_TAG_LIMIT = 5;
+export const CUSTOMER_TAG_MAX_LENGTH = 24;
+export const CUSTOMER_NOTE_MAX_LENGTH = 500;
+/** Letters, numbers, spaces and hyphens, starting with a letter or number (the server's rule). */
+export const CUSTOMER_TAG_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} -]*$/u;
+
+export interface CustomerMetaInput {
+  tags?: string[];
+  /** null or "" clears it. */
+  private_note?: string | null;
+}
+
+export interface CustomerMeta {
+  tags: string[];
+  private_note: string | null;
+  note_updated_at?: string | null;
+}
+
+/** Save the team's tags and private note on one customer (insights.view and inbox.reply, or owner/admin). */
+export const updateCustomerMeta = (businessId: string, userId: string, data: CustomerMetaInput) =>
+  patch<CustomerMeta | { customer: CustomerMeta }>(`/api/businesses/${businessId}/customers/${userId}/meta`, data).then(
+    (res) => ('customer' in res && res.customer ? res.customer : (res as CustomerMeta)),
+  );
 
 export interface CustomerHistoryItem {
   at: string;
+  /** invoice, pay_link, booking, package, plan, quote (Wave F) … a later server may add more. */
   kind: string;
   what: string;
-  amount_cents: number;
-  amount_text: string | null;
+  /** Money (Wave F, F-INV-4): left out for a team member without finance.view. */
+  amount_cents?: number | null;
+  amount_text?: string | null;
   tip_cents?: number;
   refunded_cents?: number;
   status: string;
   payment_id: string | null;
   invoice_id?: string | null;
   booking_id?: string | null;
+  /** A quote's id and the conversation it was sent in (Wave F). */
+  quote_id?: string | null;
+  chat_room_id?: string | null;
 }
 
 export const getCustomerHistory = (businessId: string, userId: string) =>
@@ -312,12 +397,22 @@ export const getCustomerHistory = (businessId: string, userId: string) =>
 
 // ---- Paying (the customer) ----
 
+/** The coupon field of a quote or pay body: left out entirely when no coupon is used. */
+const coupon = (offerRedemptionId?: string | null) => (offerRedemptionId ? { offer_redemption_id: offerRedemptionId } : {});
+
 export const getInvoiceToPay = (invoiceId: string) =>
   get<{ invoice: Record<string, unknown>; pay: Quote | null }>(`/api/businesses/invoices/${invoiceId}`);
-export const quoteInvoice = (invoiceId: string, tipCents: number) =>
-  post<{ pay: Quote }>(`/api/businesses/invoices/${invoiceId}/quote`, { tip_cents: tipCents });
-export const payInvoice = (invoiceId: string, tipCents: number, expectedTotalCents: number) =>
-  post<PaymentSheet>(`/api/businesses/invoices/${invoiceId}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents });
+/**
+ * `offerRedemptionId` (here and on the pay-link and counter calls below): a clipped mail coupon to take off the payment
+ * (Wave E; `mailCoupons.clipOffer` answers its id). Refusals: 404 COUPON_NOT_FOUND, 409 COUPON_OTHER_BUSINESS |
+ * ALREADY_REDEEMED | COUPON_IN_USE | COUPON_IN_STORE_ONLY | COUPON_NOT_APPLICABLE, 410 COUPON_EXPIRED,
+ * 422 COUPON_MIN_PURCHASE | COUPON_NOT_APPLICABLE | COUPON_COVERS_SALE. A quote holds nothing; paying holds the coupon
+ * for ten minutes, and `mailCoupons.releaseOffer` lets it go when the payer backs out.
+ */
+export const quoteInvoice = (invoiceId: string, tipCents: number, offerRedemptionId?: string | null) =>
+  post<{ pay: Quote }>(`/api/businesses/invoices/${invoiceId}/quote`, { tip_cents: tipCents, ...coupon(offerRedemptionId) });
+export const payInvoice = (invoiceId: string, tipCents: number, expectedTotalCents: number, offerRedemptionId?: string | null) =>
+  post<PaymentSheet>(`/api/businesses/invoices/${invoiceId}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents, ...coupon(offerRedemptionId) });
 export const confirmInvoice = (invoiceId: string) =>
   post<{ invoice: Record<string, unknown>; paid_screen?: PaidScreen }>(`/api/businesses/invoices/${invoiceId}/confirm`, {});
 
@@ -335,7 +430,11 @@ export interface PayLinkPreview {
   memo: string | null;
   due_date: string | null;
   status: 'open' | 'paid' | 'void' | 'unavailable';
+  /** Void because all that was paid was refunded, not because the business called it off. */
+  refunded?: boolean;
   sign_in_required?: boolean;
+  /** Signed out: whether they can pay without an account (guestCheckout.ts). */
+  guest_checkout?: { available: boolean };
   pay?: Quote;
   checkout?: { state: 'available' | 'held_by_someone_else' | 'own_business'; text?: string };
   paid_screen?: PaidScreen;
@@ -344,10 +443,10 @@ export interface PayLinkPreview {
 export const getPayLink = (token: string) => get<PayLinkPreview>(`/api/pay-links/${encodeURIComponent(token)}`);
 export const claimPayLink = (token: string) =>
   post<{ hold_until: string; preview: PayLinkPreview }>(`/api/pay-links/${encodeURIComponent(token)}/claim`, {});
-export const quotePayLink = (token: string, tipCents: number) =>
-  post<{ pay: Quote }>(`/api/pay-links/${encodeURIComponent(token)}/quote`, { tip_cents: tipCents });
-export const payPayLink = (token: string, tipCents: number, expectedTotalCents: number) =>
-  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents });
+export const quotePayLink = (token: string, tipCents: number, offerRedemptionId?: string | null) =>
+  post<{ pay: Quote }>(`/api/pay-links/${encodeURIComponent(token)}/quote`, { tip_cents: tipCents, ...coupon(offerRedemptionId) });
+export const payPayLink = (token: string, tipCents: number, expectedTotalCents: number, offerRedemptionId?: string | null) =>
+  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents, ...coupon(offerRedemptionId) });
 export const confirmPayLink = (token: string) =>
   post<{ paid_screen: PaidScreen }>(`/api/pay-links/${encodeURIComponent(token)}/confirm`, {});
 export const stopPayLinkEmails = (token: string) =>
@@ -360,18 +459,22 @@ export interface CounterPage {
   max_cents: number;
   tips_on: boolean;
   sign_in_required: boolean;
+  /** Signed out: whether they can pay without an account (guestCheckout.ts). */
+  guest_checkout?: { available: boolean };
   checkout?: { state: 'own_business'; text: string };
 }
 
 export const getCounterPage = (username: string) => get<CounterPage>(`/api/pay-links/b/${encodeURIComponent(username)}`);
-export const quoteCounter = (businessId: string, amountCents: number, tipCents: number) =>
-  post<{ pay: Quote }>(`/api/businesses/${businessId}/counter-pay/quote`, { amount_cents: amountCents, tip_cents: tipCents });
+export const quoteCounter = (businessId: string, amountCents: number, tipCents: number, offerRedemptionId?: string | null) =>
+  post<{ pay: Quote }>(`/api/businesses/${businessId}/counter-pay/quote`, { amount_cents: amountCents, tip_cents: tipCents, ...coupon(offerRedemptionId) });
 export const startCounterPay = (businessId: string, data: {
   amount_cents: number;
   tip_cents: number;
   memo?: string | null;
   expected_total_cents: number;
   client_request_id: string;
+  /** A clipped mail coupon to take off this payment (Wave E). */
+  offer_redemption_id?: string | null;
 }) => post<PaymentSheet>(`/api/businesses/${businessId}/counter-pay`, data);
 
 // ---- Businesses that know me (U1) ----

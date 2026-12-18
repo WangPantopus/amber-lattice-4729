@@ -23,6 +23,7 @@ import FeedFilters from '@/components/feed/FeedFilters';
 import NearbyProvidersCard from '@/components/feed/NearbyProvidersCard';
 import NeighborhoodPulse from '@/components/feed/NeighborhoodPulse';
 import EmptyFeed, { type SportsStarter } from '@/components/feed/EmptyFeed';
+import HappeningNearby from '@/components/feed/HappeningNearby';
 import SparseFeedSummary from '@/components/feed/SparseFeedSummary';
 import PostSkeleton from '@/components/feed/PostSkeleton';
 import TopicChipRow from '@/components/feed/TopicChipRow';
@@ -757,6 +758,9 @@ export default function FeedPage() {
                     onFilterChange={(f) => feed.setFilter(f as FilterType)}
                   />
                 )}
+                {feed.surface === 'place' && hasViewingArea && feed.filter === 'all' && !feed.topic && (
+                  <HappeningNearby latitude={area.viewingLat as number} longitude={area.viewingLng as number} locationLabel={area.viewingLabel} />
+                )}
                 <EmptyFeed
                   filter={feed.filter}
                   surface={feed.surface}
@@ -780,6 +784,10 @@ export default function FeedPage() {
                     locationLabel={area.viewingLabel}
                     onFilterChange={(f) => feed.setFilter(f as FilterType)}
                   />
+                )}
+                {/* Growth G6.2: fewer than five posts here, and Pulse also shows what is live nearby. */}
+                {feed.surface === 'place' && hasViewingArea && feed.filter === 'all' && !feed.topic && feed.posts.length < 5 && !feed.hasMore && (
+                  <HappeningNearby latitude={area.viewingLat as number} longitude={area.viewingLng as number} locationLabel={area.viewingLabel} />
                 )}
 
                 <div

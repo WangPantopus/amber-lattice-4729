@@ -191,6 +191,14 @@ class BusinessInboxViewModel
                 }
         }
 
+        private var openedOn: BusinessInboxSection? = null
+
+        /** Opens the inbox on [section] once for each opening: coming back from a chat keeps the section being read. */
+        fun openOn(section: BusinessInboxSection?) {
+            if (section != null && section != openedOn) selectSection(section)
+            openedOn = section
+        }
+
         fun selectSection(next: BusinessInboxSection) {
             if (_section.value == next) return
             refreshJob?.cancel()

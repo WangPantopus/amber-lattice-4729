@@ -2,22 +2,26 @@
 
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus } from 'lucide-react';
+import { CalendarClock, CalendarPlus } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { businessQuotes } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import SupportLinkedText from '@/components/scheduling/SupportLinkedText';
+import CancelJobButton from './CancelJobButton';
 import { useQuoteDialogs } from './QuoteContext';
 import { quoteProblem, setQuoteCard } from './useBusinessQuote';
 
 type Busy = 'accept' | 'withdraw' | 'done' | null;
+
+
 
 const QUIET = 'flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-app-border px-3 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
 
 /** True when the quote offers this viewer anything to press. */
 export function hasQuoteActions(card: businessQuotes.BusinessQuoteCard): boolean {
   const a = card.actions;
-  return a.accept || a.decline || a.revise || a.withdraw || a.bill || a.done || a.add_to_calendar;
+  return a.accept || a.decline || a.revise || a.withdraw || a.bill || a.done || a.add_to_calendar || Boolean(a.book_visit || a.cancel_job);
 }
 
 /**
@@ -30,12 +34,17 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
   const [busy, setBusy] = useState<Busy>(null);
   const { actions } = card;
 
-  const run = async (kind: Exclude<Busy, null>, call: () => Promise<void>) => {
+  const run = async (kind: Exclude<Busy, null>, call: () => Promise<void>, again?: () => void) => {
     setBusy(kind);
     try {
       await call();
     } catch (error) {
-      toast.error(quoteProblem(queryClient, error).message);
+      const problem = quoteProblem(queryClient, error);
+      // A refund that hasn't gone through yet: Try again sends the same request, which never refunds twice. The others
+      // say where support is: "Contact Pantopus support" opens it.
+      toast.error(problem.supportUrl ? <SupportLinkedText text={problem.message} url={problem.supportUrl} /> : problem.message,
+        again && problem.code === 'refund_pending' ? 12_000 : undefined,
+        again && problem.code === 'refund_pending' ? { label: 'Try again', onClick: again, testId: 'quote-refund-retry' } : undefined);
     } finally {
       setBusy(null);
     }
@@ -58,16 +67,18 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
   };
 
   const withdraw = async () => {
-    // On an accepted quote nobody has paid for, the same button calls the job off.
+    // On an accepted quote, the same button calls the job off, giving any deposit back in full first (`cancel_text`).
     const accepted = card.state === 'accepted';
     if (!(await confirmStore.open(accepted
-      ? { title: 'Cancel the job?', description: `${card.customer.name} will be told.`, confirmLabel: 'Cancel the job', cancelLabel: 'Keep it', variant: 'destructive' }
+      ? { title: 'Cancel the job?', description: card.cancel_text || `${card.customer.name} will be told.`, confirmLabel: 'Cancel the job', cancelLabel: 'Keep it', variant: 'destructive' }
       : { title: 'Withdraw this quote?', description: `${card.customer.name} won't be able to accept it.`, confirmLabel: 'Withdraw', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
-    await run('withdraw', async () => {
+    const send = async (): Promise<void> => run('withdraw', async () => {
       setQuoteCard(queryClient, (await api.businessQuotes.withdrawQuote(card.business.id, card.id, card.state)).card);
       toast.success(accepted ? 'Job cancelled.' : 'Quote withdrawn.');
-    });
+    }, () => void send());
+    await send();
   };
+
 
   const done = () => run('done', async () => {
     setQuoteCard(queryClient, (await api.businessQuotes.markQuoteDone(card.business.id, card.id)).card);
@@ -98,8 +109,17 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
           {main.busy && busy === main.busy ? main.busyLabel : main.label}
         </button>
       )}
-      {(actions.decline || actions.revise || actions.withdraw || actions.add_to_calendar) && (
-        <div className="flex gap-2">
+      {(actions.decline || actions.revise || actions.withdraw || actions.add_to_calendar || actions.book_visit || actions.cancel_job) && (
+        <div className="flex flex-wrap gap-2">
+          {actions.book_visit && (
+            <button type="button" onClick={() => dialogs.open({ kind: 'visit', card })} disabled={busy !== null} data-testid="quote-book-visit" className={`${QUIET} whitespace-nowrap`}>
+              <CalendarClock className="h-4 w-4" aria-hidden /> Book a visit
+            </button>
+          )}
+          {actions.cancel_job && (
+            <CancelJobButton quoteId={card.id} label={card.cancel_job_text} cancelText={card.cancel_text} otherSide={card.business.name}
+              disabled={busy !== null} onCard={(next) => setQuoteCard(queryClient, next)} className={`${QUIET} whitespace-nowrap`} />
+          )}
           {actions.decline && (
             <button type="button" onClick={() => dialogs.open({ kind: 'decline', card })} disabled={busy !== null} data-testid="quote-decline" className={QUIET}>Decline</button>
           )}

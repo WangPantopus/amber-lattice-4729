@@ -1,0 +1,51 @@
+//
+//  CustomerHubView.swift
+//  Pantopus
+//
+//  "Orders & receipts": the customer's one place for what they booked, bought, were quoted and paid with businesses,
+//  behind the side menu's row of the same name. A row opens the thing itself; its buttons pay, show the receipt or
+//  write the review.
+//
+
+import QuickLook
+import SwiftUI
+
+public struct CustomerHubView: View {
+    @State private var viewModel: CustomerHubViewModel
+
+    public init(
+        onOpenLink: @escaping @MainActor (String) -> Void,
+        onOpenBooking: @escaping @MainActor (String) -> Void,
+        onOpenPackages: @escaping @MainActor () -> Void
+    ) {
+        _viewModel = State(initialValue: CustomerHubViewModel(
+            onOpenLink: onOpenLink,
+            onOpenBooking: onOpenBooking,
+            onOpenPackages: onOpenPackages
+        ))
+    }
+
+    public var body: some View {
+        ListOfRowsView(dataSource: viewModel)
+            .accessibilityIdentifier("customerHub")
+            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            // Every arrival: something may have been paid or answered since.
+            .task { await viewModel.refresh() }
+            // The receipt, with the system's own Share and Save.
+            .quickLookPreview($viewModel.paper)
+            .sheet(item: $viewModel.writing) { model in
+                BusinessReviewSheet(
+                    model: model,
+                    onPosted: { _ in viewModel.reviewClosed("Your review is live on \(model.businessName)\u{2019}s page.") },
+                    onClose: { viewModel.reviewClosed($0) }
+                )
+            }
+            .overlay(alignment: .bottom) {
+                if let toast = viewModel.toast {
+                    ToastView(message: toast)
+                        .padding(.bottom, Spacing.s8)
+                        .dismissToast(after: toast, minimum: 3) { viewModel.toast = nil }
+                }
+            }
+    }
+}

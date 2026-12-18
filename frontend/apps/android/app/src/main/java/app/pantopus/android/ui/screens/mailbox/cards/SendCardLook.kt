@@ -958,9 +958,9 @@ internal fun lookCard(
         mood = PhotoStyles.of(card?.front)?.mood ?: card?.mood ?: design.mood,
         front = card?.front,
         // A thank-you card (cards-next Wave 5): its name, strip and cream envelope, as it will arrive.
-        name = card?.name?.takeIf { card.isThankYou },
-        strip = card?.strip?.takeIf { card.isThankYou },
-        cream = card?.isThankYou == true && card.envelope == "cream",
+        name = card?.ownName,
+        strip = card?.ownStrip,
+        cream = card?.cream == true,
     )
 }
 

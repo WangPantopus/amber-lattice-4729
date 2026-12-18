@@ -27,7 +27,7 @@ import { askTakeBack, takeBackMessage } from '../cards/takeBack';
 import { cardMood, firstNameOf, shortDay, WAX } from '../cards/cardArt';
 import CardPrint, { useCardMediaUrl } from '../cards/CardPrint';
 import { PhotoFrontContext, type PhotoFront } from '../cards/PhotoCardFront';
-import { CardStripContext } from '../cards/cardKind';
+import { CardStripContext, cardStrip, isEverydayPhotoCard, kindFields } from '../cards/cardKind';
 import CardGreeting from '../cards/CardGreeting';
 import CardLinkActions from '../cards/CardLinkActions';
 import { linkOpened, sentEnvelope, sentEnvelopeName, sentFirst, sentStatusLine, sentTravelLine, trailLabel, trailWhen } from './sentWords';
@@ -95,7 +95,8 @@ export default function SentPieceView({ id }: { id: string }) {
   // …and only with a picture Pick a card has now (a thank-you one while its days are open, the photo card while it's
   // offered): never one taken out of Pantopus (founder, 2026-11-30), which would open an empty Write on the back.
   const pictureOffered = (design: string) => Boolean(holidayCards && (holidayCards.designs.some((d) => d.id === design)
-    || holidayCards.thank_you?.designs.some((d) => d.id === design) || holidayCards.photo_card?.design === design));
+    || holidayCards.thank_you?.designs.some((d) => d.id === design) || holidayCards.photo_card?.design === design
+    || holidayCards.photo_card_everyday?.design === design));
 
   if (isLoading) {
     return (
@@ -179,7 +180,7 @@ export default function SentPieceView({ id }: { id: string }) {
       {onTable && card.design ? (
         <CardTable
           card={{ design: card.design, number: card.number, caption: card.caption, paper: card.paper ?? '#f7eee0', table: card.table, year: card.year ?? new Date(piece.sent_at).getFullYear(), sealed: false, verse: card.verse ?? null, signature: card.signature ?? null, photo: card.photo ?? null, voice: card.voice ?? null, front: card.front ?? null,
-            ...(card.kind === 'thank_you' ? { kind: card.kind, name: card.name, strip: card.strip, envelope: card.envelope } : {}) }}
+            ...kindFields(card) }}
           mediaFrom={(fileId) => ({ sent: piece.id, fileId })}
           note={piece.note}
           fromName={piece.envelope.from}
@@ -187,7 +188,7 @@ export default function SentPieceView({ id }: { id: string }) {
           mailedOn={piece.envelope.postmarked_on || piece.sent_at}
           closeLabel="Back to your card"
           paused={sharing}
-          onShare={card.front ? undefined : () => setSharing(true)}
+          onShare={card.front || isEverydayPhotoCard(card) ? undefined : () => setSharing(true)}
           onClose={() => setOnTable(false)}
         />
       ) : null}
@@ -197,7 +198,8 @@ export default function SentPieceView({ id }: { id: string }) {
           key="joined"
           card={pair.original?.card ?? { design: piece.card_reply?.design ?? card.design ?? '', number: piece.card_reply?.number ?? card.number,
             caption: piece.card_reply?.caption ?? card.caption, paper: piece.card_reply?.paper ?? card.paper ?? '#f7eee0',
-            table: piece.card_reply?.table ?? card.table, year: piece.card_reply?.year ?? card.year ?? new Date(piece.sent_at).getFullYear(), sealed: false }}
+            table: piece.card_reply?.table ?? card.table, year: piece.card_reply?.year ?? card.year ?? new Date(piece.sent_at).getFullYear(), sealed: false,
+            ...kindFields(piece.card_reply) }}
           mediaFrom={pair.original ? (fileId) => (isReply ? { piece: pair.original!.id, fileId } : { sent: piece.id, fileId }) : null}
           note={pair.original?.note ?? ''}
           fromName={pair.original?.from_name ?? piece.envelope.from}
@@ -217,7 +219,7 @@ export default function SentPieceView({ id }: { id: string }) {
           details={{
             card: { design: card.design, number: card.number, caption: card.caption, paper: card.paper ?? '#f7eee0', table: card.table, year: card.year ?? new Date(piece.sent_at).getFullYear(), sealed: piece.sealed,
               // A thank-you card (Wave 5): its strip and cream envelope in the pictures, and no share video.
-              ...(card.kind === 'thank_you' ? { kind: card.kind, name: card.name, strip: card.strip, envelope: card.envelope } : {}) },
+              ...kindFields(card) },
             note: piece.note,
             fromName: piece.envelope.from,
             mailedOn: piece.envelope.postmarked_on || piece.sent_at,
@@ -310,7 +312,7 @@ export default function SentPieceView({ id }: { id: string }) {
                 <div className={`mx-auto w-full md:max-w-none ${launchFeatures.cardTable ? '' : 'max-w-[300px]'}`}>
                   <PhotoFrontContext.Provider value={photoFront}>
                     {/* A thank-you card (Wave 5): its strip under the picture and on the back. */}
-                    <CardStripContext.Provider value={card.kind === 'thank_you' ? card.strip ?? null : null}>
+                    <CardStripContext.Provider value={cardStrip(card)}>
                       {front ? <CardFlip showBack={showBack} front={front} back={back} /> : back}
                     </CardStripContext.Provider>
                   </PhotoFrontContext.Provider>
@@ -354,8 +356,8 @@ export default function SentPieceView({ id }: { id: string }) {
                       >
                         See it the way they did
                       </button>
-                      {/* A photo card (Wave 4.2) has no share picture or video. */}
-                      {card.front ? null : (
+                      {/* A photo card (Wave 4.2; the year-round one too) has no share picture or video. */}
+                      {card.front || isEverydayPhotoCard(card) ? null : (
                         <button
                           type="button"
                           data-testid="mailSentShare"
@@ -403,7 +405,7 @@ export default function SentPieceView({ id }: { id: string }) {
                 {front ? (
                   <div className={`mx-auto w-full md:max-w-none ${launchFeatures.cardTable ? '' : 'max-w-[300px]'}`}>
                     {/* Its back beside it: a thank-you card's strip on its last line too. */}
-                    <CardStripContext.Provider value={card.kind === 'thank_you' ? card.strip ?? null : null}>
+                    <CardStripContext.Provider value={cardStrip(card)}>
                       <CardFlip showBack front={front} back={back} />
                     </CardStripContext.Provider>
                   </div>

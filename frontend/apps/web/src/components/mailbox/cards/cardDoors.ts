@@ -49,14 +49,13 @@ export function useOpenCards({ enabled = true, staleTime }: { enabled?: boolean;
   const on = launchFeatures.holidayCards && launchFeatures.mailbox;
   const { data } = useHolidayCards({ enabled: on && enabled, ...(staleTime ? { staleTime } : {}) });
   // Thank-you cards (Wave 5, only while `improved`): a card can be sent while the read carries `thank_you`, after
-  // Christmas cards close too.
-  return on && enabled && data && (data.open || (data.improved && data.thank_you)) ? data : null;
+  // Christmas cards close too; and while it carries the year-round photo card (`photo_card_everyday`, December 13).
+  return on && enabled && data && (data.open || (data.improved && (data.thank_you || data.photo_card_everyday))) ? data : null;
 }
 
-/** The way in's words: "Send a Christmas card", or the server's `thank_you.entry` once only thank-you cards are open. */
-export function cardEntry(cards: HolidayCards | null | undefined): string {
-  return cards && cards.improved && cards.thank_you?.only ? cards.thank_you.entry : 'Send a Christmas card';
-}
+import { cardEntry } from './cardKind';
+
+export { cardEntry };
 
 // The app's chrome (the tab and the sidebar) asks less often than the Mail screen does.
 const CHROME_STALE_MS = 5 * 60_000;

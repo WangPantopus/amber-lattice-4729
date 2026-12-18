@@ -28,6 +28,14 @@ const REPRICEABLE = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking',
 const REFUNDABLE_KINDS = ['invoice', 'pay_link', 'booking', 'package'];
 const OPEN_STATES = ['captured_hold', 'refunded_partial'];
 const MIN_REFUND_CENTS = 50;
+/** A hold no refund was ever reserved for, as old as this, was left behind. */
+const LEFT_BEHIND_MINUTES = 60;
+/** How the description of every refund a business makes itself starts (refundBusinessPayment). */
+const BUSINESS_REFUND = 'Business refund';
+/** How far back a refund is still news: an older one, recorded again, is told to nobody. */
+const NEWS_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long one run has to say it: past that it was cut off, and another may. Under the webhook's lease (2 minutes). */
+const TELLING_MS = 90 * 1000;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
 
@@ -155,6 +163,9 @@ function refundableOf(payment, credit = null) {
   if (left <= 0 || payment.payment_status === 'refunded_full') return closed('refunded', 'This payment is already refunded.');
   // A disputed payment (even one the business won) is refunded by Pantopus support: the bank has been involved.
   if (payment.dispute_id) return closed('disputed', 'This payment was disputed, so a refund goes through Pantopus support.');
+  if (payment.payment_status === 'refund_pending') {
+    return closed('refund_in_progress', 'A refund of this payment is still going through. Check again in a moment.');
+  }
   if (payment.transfer_completed_at || !OPEN_STATES.includes(payment.payment_status)) {
     return closed('refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.');
   }
@@ -191,11 +202,26 @@ async function readPayment(paymentId) {
   return data;
 }
 
-/** A package refund went through on a payment with no hold (one reserved before holds were kept): see paymentCoversCredit. */
-async function stampRevoked(paymentId, refundedAfter) {
-  const { data: fresh } = await supabaseAdmin.from('Payment').select('metadata').eq('id', paymentId).maybeSingle();
-  await supabaseAdmin.from('Payment').update({ metadata: { ...(fresh?.metadata || {}), package_revoked_for_refunded: refundedAfter } })
-    .eq('id', paymentId);
+/**
+ * Marks a package refunded in part as good for its remaining sessions (see paymentCoversCredit): money returned with no
+ * sessions held for it (a refund made at Stripe, or one reserved before holds were kept). Never while a hold is open:
+ * settling that one marks it. The mark is all that was refunded, so several refunds add up; a package refunded in full
+ * gets none. Saved only over the metadata that was read, so a hold taken meanwhile is never lost.
+ */
+async function stampRevoked(paymentId) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { data: now, error } = await supabaseAdmin.from('Payment').select('payment_status, refunded_amount, metadata').eq('id', paymentId).maybeSingle();
+    if (error) throw new Error(error.message);
+    const refunded = now?.refunded_amount || 0;
+    if (!refunded || now.payment_status === 'refunded_full') return;
+    if (String(now.metadata?.package_revoked_for_refunded ?? '') === String(refunded)) return;
+    if (Object.values(now.metadata?.package_refund_holds || {}).some((h) => h?.state === 'held')) return;
+    const { data: saved, error: saveError } = await supabaseAdmin.from('Payment')
+      .update({ metadata: { ...(now.metadata || {}), package_revoked_for_refunded: refunded } })
+      .eq('id', paymentId).eq('refunded_amount', refunded).eq('metadata', JSON.stringify(now.metadata || {})).select('id');
+    if (saveError) throw new Error(saveError.message);
+    if (saved?.length) return;
+  }
 }
 
 /**
@@ -203,12 +229,12 @@ async function stampRevoked(paymentId, refundedAfter) {
  * row lock, decided from the refund request's own row). A refund Stripe confirmed keeps them taken back and marks the
  * pack good for its other sessions; one that failed or was cancelled gives them back; one still going through leaves
  * them held. With no request row they are given back when `giveBackNow` (the caller knows none was reserved) or once
- * the hold is 10 minutes old. Answers the hold as it now stands, or null when it couldn't be settled. Never throws.
+ * the hold is `orphanMinutes` old. Answers the hold as it now stands, or null when it couldn't be settled. Never throws.
  */
-async function settleHold(paymentId, requestId, { giveBackNow = false } = {}) {
+async function settleHold(paymentId, requestId, { giveBackNow = false, orphanMinutes = 10 } = {}) {
   try {
     const { data, error } = await supabaseAdmin.rpc('settle_package_refund_hold', {
-      p_payment_id: paymentId, p_request_id: requestId, p_give_back_now: giveBackNow,
+      p_payment_id: paymentId, p_request_id: requestId, p_give_back_now: giveBackNow, p_orphan_minutes: orphanMinutes,
     });
     if (error || !data || data.error) {
       logger.error('businessRefunds.hold_not_settled', { paymentId, requestId, error: error?.message || data?.error || 'no answer' });
@@ -222,15 +248,27 @@ async function settleHold(paymentId, requestId, { giveBackNow = false } = {}) {
 }
 
 /**
- * Sessions held for a package refund whose outcome is now known are settled (see settleHold). Run before a refund and
- * when the business opens the payment, so a session is never lost to a refund that didn't happen. Never throws.
+ * Sessions held for a package refund whose outcome is now known are settled (see settleHold), and the package is good for
+ * the sessions left (stampRevoked). Run before a refund, whenever one is recorded, and when the business opens the
+ * payment, so a session is never lost to a refund that didn't happen. Never throws.
  */
-async function settlePackageHolds(payment) {
+async function settlePackageHolds(payment, { orphanMinutes } = {}) {
   const held = Object.entries(payment?.metadata?.package_refund_holds || {}).filter(([, h]) => h?.state === 'held');
-  for (const [requestId] of held) await settleHold(payment.id, requestId);
+  for (const [requestId] of held) await settleHold(payment.id, requestId, { orphanMinutes });
+  try {
+    await stampRevoked(payment.id);
+  } catch (err) {
+    logger.error('businessRefunds.package_not_marked', { paymentId: payment.id, error: err.message });
+  }
 }
 
 // ── Refunding ────────────────────────────────────────────────
+
+/** The refusal for a payment that can't be refunded. */
+function closedRefund(refundable) {
+  const status = ['refund_window_closed', 'refund_in_progress', 'disputed'].includes(refundable.closed_reason) ? 409 : 422;
+  return fail(status, refundable.closed_reason, refundable.closed_text);
+}
 
 /**
  * Refunds a business payment. `amountCents` null (or all that is left) is all of it. Answers { refund, payment,
@@ -258,10 +296,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   }
   const credit = await packageCreditOf(payment);
   const refundable = refundableOf(payment, credit);
-  if (!priorRequest && !refundable.can_refund) {
-    const status = refundable.closed_reason === 'refund_window_closed' || refundable.closed_reason === 'disputed' ? 409 : 422;
-    throw fail(status, refundable.closed_reason, refundable.closed_text);
-  }
+  if (!priorRequest && !refundable.can_refund) throw closedRefund(refundable);
 
   const left = refundable.left_cents;
   // A retry repeats the first attempt exactly (its amount, reason and note), whatever was refunded since.
@@ -304,6 +339,8 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     if (data.error) throw fail(409, 'PACKAGE_CHANGED', 'This package changed. Open the payment again.');
     hold = data.hold;
   }
+  // This request's sessions were given back since (no refund was ever made for it): a new refund takes them again.
+  if (hold?.state === 'restored' && !priorRequest) throw fail(409, 'PACKAGE_CHANGED', 'This package changed. Open the payment again.');
 
   const refunds = require('../paymentRefundService');
   let result;
@@ -311,7 +348,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     result = await refunds.create({
       paymentId: payment.id, amount,
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
-      description: priorRequest ? priorRequest.description : (note ? `Business refund: ${String(note).slice(0, 200)}` : 'Business refund'),
+      description: priorRequest ? priorRequest.description : (note ? `${BUSINESS_REFUND}: ${String(note).slice(0, 200)}` : BUSINESS_REFUND),
       actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true,
     });
   } catch (err) {
@@ -345,14 +382,10 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   }
 
   payment = await readPayment(payment.id);
-  if (hold?.state === 'held') {
+  if (kindOf(payment) === 'package') {
     // The refund is recorded: its sessions stay taken, and the pack is good for the rest (a hold for no sessions, a
     // part worth less than half of one, is settled the same way).
-    await settleHold(payment.id, requestId);
-    payment = await readPayment(payment.id);
-  } else if (!hold && kindOf(payment) === 'package') {
-    // A request reserved before holds were kept: the pack still covers its sessions.
-    await stampRevoked(payment.id, payment.refunded_amount);
+    await settlePackageHolds(payment);
     payment = await readPayment(payment.id);
   }
   if (payment.payment_status === 'refunded_partial') {
@@ -363,39 +396,121 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       logger.warn('businessRefunds.reprice_later', { paymentId: payment.id, error: err.message });
     }
   }
-  await afterRefund(payment, { businessId, actorId, amount: result.refundRequest?.amountCents ?? amount ?? left, requestId });
+  // Its invoice, the customer's record and their notice were settled as the refund was recorded (onRefundRecorded).
+  await require('../businessActing').audit({
+    businessUserId: businessId, actorUserId: actorId, action: 'finance.refund', targetType: 'Payment', targetId: payment.id,
+    metadata: { amount_cents: result.refundRequest?.amountCents ?? amount ?? left, refunded_total_cents: payment.refunded_amount,
+      request_id: requestId, kind: kindOf(payment) },
+  }).catch(() => null);
   return { refund: result.refundRequest, payment, refundable: refundableOf(payment, await packageCreditOf(payment)) };
 }
 
-async function afterRefund(payment, { businessId, actorId, amount, requestId }) {
-  const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-  if (invoiceId) {
-    const { data: refunded } = await supabaseAdmin.from('BusinessInvoice').update({ refunded_cents: payment.refunded_amount || 0 })
-      .eq('id', invoiceId).eq('payment_id', payment.id).select('quote_id');
-    // A quote's deposit or final bill (Wave C): its card says so.
-    require('../quotes/quoteCards').wakeCard(refunded?.[0]?.quote_id);
-    // The payer's filed bill (their receipt) says what came back.
-    await require('../invoiceBills').onInvoiceRefunded(invoiceId);
-  }
-  await require('../businessCustomers').recountBusinessCustomer(businessId, payment.payer_id);
-  await require('../businessActing').audit({
-    businessUserId: businessId, actorUserId: actorId, action: 'finance.refund', targetType: 'Payment', targetId: payment.id,
-    metadata: { amount_cents: amount, refunded_total_cents: payment.refunded_amount, request_id: requestId, kind: kindOf(payment) },
-  }).catch(() => null);
+/**
+ * Whether the customer hears of this refund from here. A refund made at Stripe or by Pantopus support has nobody else to
+ * say so. Of the app's own, the business's refund does, and a guest's payment that landed on an invoice already voided
+ * (invoicePayments.refundVoided). Every other flow says it in its own words: a booking cancelled, declined or missed,
+ * a plan's leave, removal, group price or check. One person paying another is refunded in full, and hears it in the
+ * money request's own words (moneyRequests.tellRefunded).
+ */
+function tellsPayer(payment, request) {
+  if (['person_request', 'person_pay'].includes(payment.metadata?.way_in)) return payment.payment_status === 'refunded_full';
+  if (String(request?.description || '').startsWith(BUSINESS_REFUND)) return true;
+  if (!payment.metadata?.business_user_id) return false;
+  if (!request || request.actor_mode === 'admin') return true;
+  return !payment.payer_id && request.actor_mode === 'policy' && payment.metadata.type === 'invoice_payment';
+}
+
+/**
+ * The customer hears of each refund of their payment that went through, once: a guest by email, anyone else by a notice.
+ * The refund's own row says someone is telling them, by one update only one caller can win, and then that they were
+ * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run.
+ */
+async function tellPayer(payment) {
+  const { data: rows, error } = await supabaseAdmin.from('Refund').select('id, stripe_refund_id, amount, metadata').eq('payment_id', payment.id)
+    .eq('refund_status', 'succeeded').is('metadata->>payer_told_at', null).gte('refund_succeeded_at', new Date(Date.now() - NEWS_MS).toISOString());
+  if (error) throw new Error(error.message);
+  if (!rows?.length) return;
+  const ids = rows.map((r) => r.metadata?.refund_request_id).filter(Boolean);
+  const { data: requests, error: unread } = ids.length
+    ? await supabaseAdmin.from('PaymentRefundRequest').select('id, actor_mode, description').in('id', ids) : { data: [] };
+  if (unread) throw new Error(unread.message);
+  const requestOf = new Map((requests || []).map((r) => [r.id, r]));
+  const telling = rows.filter((r) => tellsPayer(payment, requestOf.get(r.metadata?.refund_request_id)));
+  if (!telling.length) return;
+  const businessId = businessOf(payment);
   const name = await require('./invoicePayments').businessNameOf(businessId);
-  await require('../notificationService').createNotification({
-    userId: payment.payer_id,
-    type: 'payment_refunded',
-    title: `${name} refunded ${shared.money(amount)}`,
-    body: 'Your bank can take a few days to show it.',
-    link: invoiceId ? `/app/invoice/${invoiceId}` : '/app/wallet',
-    metadata: { payment_id: payment.id, business_id: businessId, amount_cents: amount, invoice_id: invoiceId },
-    context: 'personal',
-    idempotencyKey: `business-refund:${requestId}`,
-  }).catch((err) => logger.warn('businessRefunds.notice_skipped', { paymentId: payment.id, error: err.message }));
+  for (const refund of telling) {
+    const { payer_telling_at: _cutOff, ...metadata } = refund.metadata || {};
+    const { data: mine, error: unmarked } = await supabaseAdmin.from('Refund')
+      .update({ metadata: { ...metadata, payer_telling_at: new Date().toISOString() } })
+      .eq('id', refund.id).is('metadata->>payer_told_at', null)
+      .or(`metadata->>payer_telling_at.is.null,metadata->>payer_telling_at.lt.${new Date(Date.now() - TELLING_MS).toISOString()}`)
+      .select('id');
+    if (unmarked) throw new Error(unmarked.message);
+    if (!mine?.length) continue;
+    const told = ['person_request', 'person_pay'].includes(payment.metadata?.way_in)
+      ? await require('../moneyRequests').tellRefunded(payment.metadata.invoice_id)
+      : payment.payer_id ? await noticeRefund(payment, refund, { businessId, name })
+      : await require('../guestCheckout').tellGuestRefunded(payment, { businessName: name, amount: refund.amount });
+    const { error: unsaved } = await supabaseAdmin.from('Refund')
+      .update({ metadata: told ? { ...metadata, payer_told_at: new Date().toISOString() } : metadata }).eq('id', refund.id);
+    if (unsaved) logger.warn('businessRefunds.told_not_saved', { paymentId: payment.id, refundId: refund.id, told, error: unsaved.message });
+  }
+}
+
+/** The notice a signed-in customer gets of a refund. Answers false when it couldn't be saved. */
+async function noticeRefund(payment, refund, { businessId, name }) {
+  const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
+  const planId = payment.payment_type === 'plan_payment' ? payment.metadata?.plan_id : null;
+  try {
+    await require('../notificationService').createNotification({
+      userId: payment.payer_id,
+      type: 'payment_refunded',
+      title: `${name} refunded ${shared.money(refund.amount)}`,
+      body: 'Your bank can take a few days to show it.',
+      link: invoiceId ? `/app/invoice/${invoiceId}` : planId ? `/plans/${planId}` : '/app/wallet',
+      metadata: { payment_id: payment.id, business_id: businessId, amount_cents: refund.amount, invoice_id: invoiceId },
+      context: 'personal',
+      idempotencyKey: `business-refund:${refund.metadata?.refund_request_id || refund.stripe_refund_id}`,
+      orThrow: true,
+    });
+    return true;
+  } catch (err) {
+    logger.warn('businessRefunds.notice_skipped', { paymentId: payment.id, error: err.message });
+    return false;
+  }
+}
+
+/**
+ * What a business's payment needs once its refunds are recorded, whoever made them and whenever Stripe settled them
+ * (paymentRefundService.afterRecorded; an invoice is settled there). Safe to run again.
+ */
+async function onRefundRecorded(payment) {
+  if (!payment || payment.gig_id || !REPRICEABLE.includes(kindOf(payment))) return;
+  // A hold with no refund request yet may be the one about to be reserved: only one left behind is given back here.
+  if (kindOf(payment) === 'package') await settlePackageHolds(payment, { orphanMinutes: LEFT_BEHIND_MINUTES });
+  if (!(payment.refunded_amount > 0)) return;
+  if (payment.metadata?.type !== 'invoice_payment') {
+    await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
+  }
+  await tellPayer(payment);
+}
+
+/**
+ * Throws the refusal refundBusinessPayment would give this request before any money moves (its window closed, a dispute,
+ * nothing left), for a caller with something of its own to do first. Says nothing for a request already made.
+ */
+async function assertRefundable(paymentId, clientRequestId) {
+  const payment = await readPayment(paymentId);
+  if (!payment) throw fail(404, 'NOT_FOUND', 'Payment not found.');
+  const { data: prior } = await supabaseAdmin.from('PaymentRefundRequest').select('id')
+    .eq('id', requestIdFor(payment.id, clientRequestId)).maybeSingle();
+  if (prior) return;
+  const refundable = refundableOf(payment, await packageCreditOf(payment));
+  if (!refundable.can_refund) throw closedRefund(refundable);
 }
 
 module.exports = {
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
-  packageCreditOf, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, requestIdFor, uuidFrom,
+  packageCreditOf, assertRefundable, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, requestIdFor, uuidFrom,
 };

@@ -70,9 +70,11 @@ private const val OWNER_ONLY_CLOSE = "Only an owner can close this business."
 private const val CLOSE_CHECK_FAILED = "Couldn't check your access, so the business wasn't closed. Please try again."
 
 private const val OFFLINE_MESSAGE = "You're offline. Try again when you're back online."
-private const val MAX_WEEKLY_HOURS_ROWS = 7
+
+/** Three sets of hours a day, the server's limit. */
+private const val MAX_WEEKLY_HOURS_ROWS = 21
 private const val TOO_MANY_HOURS_MESSAGE =
-    "A week can hold 7 sets of hours, and this one has more. Mark a day with two sets as closed to save. Your edits are kept."
+    "A week can hold 21 sets of hours, and this one has more. Change them in Locations & Hours. Your edits are kept."
 private val WEEKEND_DAY_LABELS = setOf("Sun", "Sat")
 
 private const val COUNTRY_CODE_PREFIX = "+1"
@@ -705,7 +707,8 @@ class EditBusinessPageViewModel
         /** Public payload folds in hours + catalog; a failure is not fatal. */
         private suspend fun fetchPublicPayload(username: String?): BusinessPublicResponse? {
             if (username.isNullOrBlank()) return null
-            return when (val result = businesses.publicBusiness(username)) {
+            // The editor isn't a visit to the page (Wave F: no view counted).
+            return when (val result = businesses.publicBusiness(username, source = null, countsView = false)) {
                 is NetworkResult.Success -> result.data
                 is NetworkResult.Failure -> null
             }
@@ -740,7 +743,7 @@ class EditBusinessPageViewModel
             return addressBlock(content) ?: hoursBlock(content) ?: offlineBlock()
         }
 
-        /** The hours API takes at most 7 rows, so a longer week can't be saved until it shrinks. */
+        /** The hours API takes at most 21 rows, so a longer week can't be saved until it shrinks. */
         private fun hoursBlock(content: EditBusinessPageContent): SaveBlock? {
             val rows = EditBusinessPageMapper.hoursPayload(content.hours)?.size ?: 0
             return if (rows > MAX_WEEKLY_HOURS_ROWS) SaveBlock.Toast(TOO_MANY_HOURS_MESSAGE) else null

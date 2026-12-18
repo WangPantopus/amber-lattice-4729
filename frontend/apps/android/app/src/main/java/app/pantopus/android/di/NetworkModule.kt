@@ -83,6 +83,7 @@ import app.pantopus.android.data.api.services.GigReassignmentApi
 import app.pantopus.android.data.api.services.GigSavedSearchesApi
 import app.pantopus.android.data.api.services.GigViewerBidApi
 import app.pantopus.android.data.api.services.GigsApi
+import app.pantopus.android.data.api.services.GuestClaimApi
 import app.pantopus.android.data.api.services.HolidayCardsApi
 import app.pantopus.android.data.api.services.HomeAdminApi
 import app.pantopus.android.data.api.services.HomeClaimReviewApi
@@ -112,6 +113,7 @@ import app.pantopus.android.data.api.services.ListingsReadApi
 import app.pantopus.android.data.api.services.LocalProfilesApi
 import app.pantopus.android.data.api.services.MailComposeApi
 import app.pantopus.android.data.api.services.MailDayApi
+import app.pantopus.android.data.api.services.MailOffersApi
 import app.pantopus.android.data.api.services.MailboxApi
 import app.pantopus.android.data.api.services.MailboxCheckApi
 import app.pantopus.android.data.api.services.MailboxCommunityApi
@@ -132,6 +134,7 @@ import app.pantopus.android.data.api.services.NeighborhoodApi
 import app.pantopus.android.data.api.services.NotificationPreferencesApi
 import app.pantopus.android.data.api.services.NotificationsApi
 import app.pantopus.android.data.api.services.OffersApi
+import app.pantopus.android.data.api.services.PayLinksApi
 import app.pantopus.android.data.api.services.PaymentHistoryApi
 import app.pantopus.android.data.api.services.PaymentsApi
 import app.pantopus.android.data.api.services.PenNamesApi
@@ -150,6 +153,7 @@ import app.pantopus.android.data.api.services.ProfileInsightsApi
 import app.pantopus.android.data.api.services.ProfilePageApi
 import app.pantopus.android.data.api.services.PulseApi
 import app.pantopus.android.data.api.services.RealRentApi
+import app.pantopus.android.data.api.services.ReceiptsApi
 import app.pantopus.android.data.api.services.RecordWatchApi
 import app.pantopus.android.data.api.services.RelationshipsApi
 import app.pantopus.android.data.api.services.ResidencyClaimsApi
@@ -167,6 +171,7 @@ import app.pantopus.android.data.api.services.SupportTrainsApi
 import app.pantopus.android.data.api.services.TenantApi
 import app.pantopus.android.data.api.services.TokenAcceptApi
 import app.pantopus.android.data.api.services.TransactionReviewsApi
+import app.pantopus.android.data.api.services.TransactionsApi
 import app.pantopus.android.data.api.services.UniversalSearchApi
 import app.pantopus.android.data.api.services.UnlistedApi
 import app.pantopus.android.data.api.services.UploadApi
@@ -563,6 +568,26 @@ object NetworkModule {
     /** Wave A business money: the Money hub, pay-links, refunds, statement, people you know, businesses that know me. */
     @Provides @Singleton
     fun provideBusinessMoneyApi(retrofit: Retrofit): BusinessMoneyApi = retrofit.create(BusinessMoneyApi::class.java)
+
+    /** Paying a business by link or at its counter. */
+    @Provides @Singleton
+    fun providePayLinksApi(retrofit: Retrofit): PayLinksApi = retrofit.create(PayLinksApi::class.java)
+
+    /** Saving a receipt paid without an account to one. */
+    @Provides @Singleton
+    fun provideGuestClaimApi(retrofit: Retrofit): GuestClaimApi = retrofit.create(GuestClaimApi::class.java)
+
+    /** Everything the person has with businesses, in one list. */
+    @Provides @Singleton
+    fun provideTransactionsApi(retrofit: Retrofit): TransactionsApi = retrofit.create(TransactionsApi::class.java)
+
+    /** Receipts, invoices and quotes as PDFs. */
+    @Provides @Singleton
+    fun provideReceiptsApi(retrofit: Retrofit): ReceiptsApi = retrofit.create(ReceiptsApi::class.java)
+
+    /** Wave E: a business's mail campaigns and coupon scanner, and a resident's Local Offers. */
+    @Provides @Singleton
+    fun provideMailOffersApi(retrofit: Retrofit): MailOffersApi = retrofit.create(MailOffersApi::class.java)
 
     @Provides @Singleton
     fun provideMoneyApi(retrofit: Retrofit): MoneyApi = retrofit.create(MoneyApi::class.java)

@@ -411,6 +411,22 @@ final class SchedulingHubModel {
         push(.insightsDashboard(owner: owner))
     }
 
+    func openManualBooking() {
+        push(.manualBooking(owner: owner))
+    }
+
+    func openTeamAvailability() {
+        push(.teamBookingAvailability(owner: owner, tz: SchedulingTime.deviceTimeZoneIdentifier))
+    }
+
+    func openBookingRules() {
+        push(.businessSchedulingSettings(owner: owner))
+    }
+
+    func openPackages() {
+        push(.packagesList(owner: owner))
+    }
+
     /// Empty-state CTA — personal launches A2; home/business launch A6.
     func startSetup() {
         if owner.isPersonal {

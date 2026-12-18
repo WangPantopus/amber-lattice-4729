@@ -4,6 +4,7 @@
 import { publicBooking } from "@pantopus/api";
 import { buildBookingManagePath } from "@pantopus/utils";
 import { decodeError } from "@/components/scheduling";
+import { keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 
 /** The page that says how it went, and where a bank's own page comes back to. */
 export const confirmedPath = (manageToken: string) => `${buildBookingManagePath(manageToken)}/confirmed`;
@@ -46,14 +47,50 @@ export function sendsAgain(err: unknown): boolean {
   return typeof e?.statusCode !== "number" || e.data?.error === "BOOKING_IN_PROGRESS";
 }
 
+// Booked without an account: what opens its receipt and confirms its payment, for as long as this tab lives.
+export const guestScope = (manageToken: string) => `booking:${manageToken}`;
+export function keepGuestBooking(manageToken: string, receiptToken: string, email: string): void {
+  keepPurchase(guestScope(manageToken), { requestId: manageToken, what: "", email, name: "", receiptToken });
+}
+export const guestBooking = (manageToken: string) => {
+  const kept = keptPurchase(guestScope(manageToken));
+  return kept?.receiptToken ? { receiptToken: kept.receiptToken, email: kept.email } : null;
+};
+
+// A link that can be used once reads as used from the moment its booking holds the time: this tab knows which one that is.
+const linkKey = (linkToken: string) => `pantopus.calendarly.link.${linkToken}`;
+export function keepLinkBooking(linkToken: string, manageToken: string): void {
+  try {
+    window.sessionStorage.setItem(linkKey(linkToken), manageToken);
+  } catch {
+    /* The link then says it was used. */
+  }
+}
+export function linkBooking(linkToken: string): string | null {
+  try {
+    return window.sessionStorage.getItem(linkKey(linkToken));
+  } catch {
+    return null;
+  }
+}
+
+/** That booking is over (cancelled, or let go unpaid): the link says for itself whether it can be used again. */
+export function forgetLinkBooking(linkToken: string): void {
+  try {
+    window.sessionStorage.removeItem(linkKey(linkToken));
+  } catch {
+    /* It goes with the tab. */
+  }
+}
+
 /** "closed": cancelled, or let go while they paid. "unknown": the check itself didn't work. */
-export type PaymentCheck = { state: "paid" | "unpaid" | "closed" | "unknown"; message: string };
+export type PaymentCheck = { state: "paid" | "unpaid" | "closed" | "unknown"; message: string; claimToken?: string };
 
 /** Asks the server whether a booking is paid. Safe to ask again and again. */
 export async function checkPayment(manageToken: string): Promise<PaymentCheck> {
   try {
-    await publicBooking.confirmBookingPayment(manageToken);
-    return { state: "paid", message: "" };
+    const answer = await publicBooking.confirmBookingPayment(manageToken, guestBooking(manageToken)?.receiptToken);
+    return { state: "paid", message: "", claimToken: answer.claim_token };
   } catch (err) {
     const code = (err as { data?: { error?: string } } | null)?.data?.error;
     const state = code === "PAYMENT_NOT_COMPLETE" ? "unpaid" : code === "BOOKING_CLOSED" ? "closed" : "unknown";

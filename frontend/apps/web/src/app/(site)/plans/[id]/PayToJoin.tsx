@@ -5,17 +5,21 @@
 // has `plans_paid`. "Join for $18" opens the web's shipped sign-in and comes back here with `?join=1`; signed in, it
 // holds the spot (POST /api/plans/:id/requests, the same route the apps call), shows P1's lines and the payment
 // company's web payment form (card, Apple Pay, Google Pay), and lets the person in only once the server confirms the
-// payment (…/requests/mine/confirm). Every amount and line is the server's. No payment without an account. A hold
-// that runs out before the card is accepted says "That took a while. Start again."; a payment that went through after
-// the plan filled (409 full) or stopped taking people (409 ended) shows the server's words: the money is on its way back.
+// payment (…/requests/mine/confirm). Every amount and line is the server's. Where the server takes guests, someone
+// without an account pays with an email instead (GuestSpot.tsx). A hold
+// that runs out before the card is accepted says "That took a while. Start again."; a payment that arrives after the plan
+// filled (409 full), stopped taking people (409 ended) or lost its spot (409 gone) shows the server's words, which say
+// whether the card was charged.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
+import GuestSpot, { guestSpotScope } from './GuestSpot';
 import PlanPayment, { paymentError, PlanPaymentReturn } from '@/components/plans/PlanPayment';
 import { detailPath, fieldClass } from '@/components/plans/PlansWorkspace';
 import { ages } from '@/components/plans/PlanKindFields';
+import { keptPurchase } from '@/lib/guestPurchase';
 
 export type BookingPlan = Pick<plans.Detail, 'kind' | 'kids_welcome' | 'is_full'> & {
   viewer: Pick<plans.Detail['viewer'], 'request_status'>;
@@ -91,7 +95,10 @@ export default function PayToJoin({
   plan,
   gps,
   onChanged,
+  guest = null,
 }: {
+  /** Signed out: this plan can be paid for without an account. `full`: only by someone whose own held spot may be what fills it. */
+  guest?: { kidsWelcome: boolean; full: boolean } | null;
   planId: string;
   signedIn: boolean;
   joinNow: boolean;
@@ -115,6 +122,8 @@ export default function PayToJoin({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [guestStarted, setGuestStarted] = useState(false);
+  useEffect(() => setGuestStarted(keptPurchase(guestSpotScope(planId)) !== null), [planId]);
   const [party, setParty] = useState(plan?.my_request?.party_size || 1);
   const [kids, setKids] = useState(plan?.my_request?.kids_count ?? (plan?.kind === 'playdate' ? 1 : 0));
   const [ageBands, setAgeBands] = useState<string[]>([]);
@@ -254,6 +263,12 @@ export default function PayToJoin({
   // Sign-in returns only to /app/ addresses: /app/plans/:id/join sends the person on to this page with ?join=1. The
   // plan-link page comes back to itself through the same stop only for a business's plan, which never has one.
   const signInReturn = returnPath.startsWith('/plans/') ? `/app${returnPath}/join` : `${returnPath}?join=1`;
+  if (!signedIn && guest && (!guest.full || guestStarted)) {
+    return (
+      <GuestSpot planId={planId} priceText={priceText} refundText={refundText} kidsWelcome={guest.kidsWelcome} place={place}
+        signInHref={`/login?redirectTo=${encodeURIComponent(signInReturn)}`} />
+    );
+  }
   if (!signedIn) {
     return (
       <a href={`/login?redirectTo=${encodeURIComponent(signInReturn)}`} className={BUTTON}>
@@ -337,9 +352,10 @@ export default function PayToJoin({
           onAccepted={() => {
             accepted.current = true;
           }}
-          onClosed={(text) => {
+          onClosed={(text, code) => {
             setMessage(text);
-            setState('refunded');
+            // Their spot is gone, not the plan's: the words stand over the button that starts again.
+            setState(code === 'gone' ? 'idle' : 'refunded');
             onChanged?.();
           }}
         />

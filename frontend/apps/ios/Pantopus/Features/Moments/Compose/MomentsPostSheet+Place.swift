@@ -368,6 +368,12 @@ extension MomentsPostSheet {
                                 model.selectedBusinessAction = ref
                             }
                         }
+                        ForEach(choices.coupons) { item in
+                            let ref = MomentBusinessActionRefBody(type: "coupon", id: item.id)
+                            actionPill(title: item.label, selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
                     }
                 }
             }

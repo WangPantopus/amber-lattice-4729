@@ -1,0 +1,238 @@
+//
+//  CouponScanResultViews.swift
+//  Pantopus
+//
+//  The staff scanner's two later screens (Wave E, Surface 3): the last check before a coupon is used up (the offer,
+//  its minimum, an optional receipt subtotal and the big "Redeem coupon"), and the unmistakable result: green
+//  "Redeemed", amber "Already redeemed", red "Expired".
+//
+
+import SwiftUI
+
+// MARK: - The last check
+
+@MainActor
+struct CouponScanConfirmView: View {
+    @Bindable var viewModel: CouponScanViewModel
+    let coupon: ScannedCouponDTO
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                offerCard
+                subtotalCard
+            }
+            .padding(Spacing.s4)
+        }
+        footer
+    }
+
+    private var offerCard: some View {
+        MailOffersCard(identifier: "couponScan.offer") {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                Icon(.shieldCheck, size: 24, color: Theme.Color.success)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.Color.successBg, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text(coupon.offer.name)
+                        .scaledFont(18, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    if let label = coupon.offer.discountLabel, !label.isEmpty {
+                        MailOffersPill(text: label)
+                    }
+                }
+            }
+            row("Min purchase", coupon.offer.minPurchaseText ?? "No minimum", ink: Theme.Color.appText)
+            row("Status", coupon.stateText, ink: Theme.Color.success)
+        }
+    }
+
+    private func row(_ label: String, _ value: String, ink: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
+            Text(label)
+                .scaledFont(13)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            Spacer(minLength: Spacing.s2)
+            Text(value)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(ink)
+                .multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var subtotalCard: some View {
+        MailOffersCard(identifier: "couponScan.subtotal") {
+            PantopusTextField(
+                "Receipt subtotal (optional)",
+                text: $viewModel.subtotalText,
+                placeholder: "24.50",
+                keyboardType: .decimalPad,
+                identifier: "couponScan.subtotalField",
+                leadingText: "$"
+            )
+            if viewModel.isPricing {
+                Shimmer(width: 120, height: 16, cornerRadius: Radii.sm)
+                    .accessibilityLabel("Working out the discount")
+            } else if let note = viewModel.subtotalNote {
+                MailOffersNoteLine(icon: .alertTriangle, text: note, color: Theme.Color.warning)
+                    .accessibilityIdentifier("couponScan.discount")
+            } else if let discount = coupon.discount {
+                discountLine(discount)
+            }
+            Text("Adding the subtotal shows what to take off, and lets the owner see what this coupon brought in.")
+                .scaledFont(12)
+                .foregroundStyle(Theme.Color.appTextMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func discountLine(_ discount: ScannedCouponDTO.Discount) -> some View {
+        if discount.ok, let off = discount.discountText {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\u{2192} \(off) off")
+                    .scaledFont(17, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.success)
+                if let net = discount.netText {
+                    Text("Sale after the coupon: \(net)")
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("couponScan.discount")
+        } else if let text = discount.text {
+            MailOffersNoteLine(icon: .alertTriangle, text: text, color: Theme.Color.warning)
+                .accessibilityIdentifier("couponScan.discount")
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: Spacing.s2) {
+            Button {
+                Keyboard.close()
+                Task { await viewModel.redeem() }
+            } label: {
+                ZStack {
+                    Text("Redeem coupon")
+                        .scaledFont(17, weight: .bold)
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                        .opacity(viewModel.isRedeeming ? 0 : 1)
+                    if viewModel.isRedeeming {
+                        ProgressView().tint(Theme.Color.appTextInverse)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Theme.Color.successSolid)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.isRedeeming)
+            .accessibilityIdentifier("couponScan.redeem")
+            Button("Cancel") { viewModel.reset() }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(minHeight: 44)
+                .disabled(viewModel.isRedeeming)
+                .accessibilityIdentifier("couponScan.cancel")
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.top, Spacing.s3)
+        .padding(.bottom, Spacing.s2)
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+    }
+}
+
+// MARK: - The result
+
+@MainActor
+struct CouponScanResultView: View {
+    enum Style {
+        case success
+        case warning
+        case error
+    }
+
+    let style: Style
+    let title: String
+    let detail: String?
+    let primaryTitle: String
+    let primaryIdentifier: String
+    let onPrimary: @MainActor () -> Void
+    let onDone: @MainActor () -> Void
+
+    var body: some View {
+        VStack(spacing: Spacing.s4) {
+            Spacer(minLength: Spacing.s6)
+            Icon(icon, size: 56, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
+                .frame(width: 112, height: 112)
+                .background(solid, in: Circle())
+                .accessibilityHidden(true)
+            Text(title)
+                .scaledFont(26, weight: .heavy)
+                .foregroundStyle(ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if let detail, !detail.isEmpty {
+                Text(detail)
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: Spacing.s6)
+            VStack(spacing: Spacing.s2) {
+                PrimaryButton(title: primaryTitle) { onPrimary() }
+                    .accessibilityIdentifier(primaryIdentifier)
+                GhostButton(title: "Done") { onDone() }
+                    .accessibilityIdentifier("couponScan.done")
+            }
+        }
+        .padding(Spacing.s5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(wash)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("couponScan.result")
+    }
+
+    private var icon: PantopusIcon {
+        switch style {
+        case .success: .check
+        case .warning: .alertTriangle
+        case .error: .x
+        }
+    }
+
+    private var solid: Color {
+        switch style {
+        case .success: Theme.Color.successSolid
+        case .warning: Theme.Color.warningSolid
+        case .error: Theme.Color.errorSolid
+        }
+    }
+
+    private var ink: Color {
+        switch style {
+        case .success: Theme.Color.success
+        case .warning: Theme.Color.warning
+        case .error: Theme.Color.error
+        }
+    }
+
+    private var wash: Color {
+        switch style {
+        case .success: Theme.Color.successBg
+        case .warning: Theme.Color.warningBg
+        case .error: Theme.Color.errorBg
+        }
+    }
+}

@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -57,10 +58,13 @@ import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentCard
-import app.pantopus.android.data.api.models.mailbox.thankYouNow
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.data.api.models.mailbox.v2.MailHome
 import app.pantopus.android.data.api.models.mailbox.v2.MailSentSummary
 import app.pantopus.android.data.api.models.mailbox.v2.MailVacationHold
+import app.pantopus.android.data.api.models.mailoffers.EarnSummaryDto
+import app.pantopus.android.data.api.models.mailoffers.LocalOfferItemDto
+import app.pantopus.android.data.api.models.mailoffers.LocalOffersShelfDto
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.ui.components.NavigationMenuButton
@@ -79,6 +83,10 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardSoundsSetting
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.components.MailboxHeroState
+import app.pantopus.android.ui.screens.mailbox.local_offers.HouseholdOfferSettingsSheet
+import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOffersShelf
+import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOffersShelfViewModel
+import app.pantopus.android.ui.screens.mailbox.local_offers.MailRewardsMiniCard
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifySheet
 import app.pantopus.android.ui.screens.root.PullToRefreshUnderHeader
@@ -132,11 +140,20 @@ fun MailboxRootScreen(
     onOpenCards: () -> Unit = {},
     /** A card in Sent: its own page, with its trail and Take it back. */
     onOpenSentCard: (String) -> Unit = {},
+    /** Wave E: a piece on the Home drawer's "Local Offers" shelf (its delivery, and the Home it came to). */
+    onOpenOffer: (deliveryId: String, homeId: String?) -> Unit = { _, _ -> },
+    /** Wave E, tier E3: the Wallet, from the rewards card under the shelf. */
+    onOpenWallet: () -> Unit = {},
     viewModel: MailboxRootViewModel = hiltViewModel(),
     vault: MailVaultViewModel = hiltViewModel(),
     sentList: MailSentViewModel = hiltViewModel(),
+    offersShelf: LocalOffersShelfViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val localOffers by offersShelf.shelf.collectAsStateWithLifecycle()
+    val mailRewards by offersShelf.earn.collectAsStateWithLifecycle()
+    val localOffersOn by offersShelf.on.collectAsStateWithLifecycle()
+    var offerSettingsHome by remember { mutableStateOf<String?>(null) }
     val hero by viewModel.hero.collectAsStateWithLifecycle()
     val drawers by viewModel.drawers.collectAsStateWithLifecycle()
     val drawerUnread by viewModel.drawerUnread.collectAsStateWithLifecycle()
@@ -171,85 +188,94 @@ fun MailboxRootScreen(
         GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Mail, ready = state !is MailboxUiState.Loading, sentAny = sent?.any == true))
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("mailboxRoot")) {
-        // The mailbox and the mail scroll under the header, which slides away while they scroll down and comes back
-        // near the top (founder request 2026-11-07, as on iPhone).
-        ScrollAwayHeaderLayout(
-            header = {
-                MailboxTopBar(
-                    onBack = onBack,
-                    onOpenMenu = onOpenMenu,
-                    onOpenSearch = onOpenSearch,
-                    onOpenVacationHold = onOpenVacationHold,
-                    onOpenStamps = onOpenStamps,
-                    onOpenMailParty = onOpenMailParty,
-                    onOpenCommunity = onOpenCommunity,
-                    onOpenRecords = onOpenRecords,
-                    onOpenMailTasks = onOpenMailTasks,
-                )
-            },
-            modifier = Modifier.fillMaxSize(),
-        ) { top ->
-            PullToRefreshUnderHeader(
-                isRefreshing = refreshing,
-                onRefresh = {
-                    viewModel.refresh()
-                    when {
-                        selectedDrawer == MailboxDrawer.Sent -> sentList.refresh()
-                        selectedTab == MailboxTab.Vault -> vault.refresh()
-                    }
+    CompositionLocalProvider(LocalOpenLocalOffer provides onOpenOffer) {
+        Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("mailboxRoot")) {
+            // The mailbox and the mail scroll under the header, which slides away while they scroll down and comes back
+            // near the top (founder request 2026-11-07, as on iPhone).
+            ScrollAwayHeaderLayout(
+                header = {
+                    MailboxTopBar(
+                        onBack = onBack,
+                        onOpenMenu = onOpenMenu,
+                        onOpenSearch = onOpenSearch,
+                        onOpenVacationHold = onOpenVacationHold,
+                        onOpenStamps = onOpenStamps,
+                        onOpenMailParty = onOpenMailParty,
+                        onOpenCommunity = onOpenCommunity,
+                        onOpenRecords = onOpenRecords,
+                        onOpenMailTasks = onOpenMailTasks,
+                        offerSettings = offerSettingsEntries(homes, localOffersOn) { offerSettingsHome = it },
+                    )
                 },
-                top = top,
                 modifier = Modifier.fillMaxSize(),
-            ) {
-                MailboxList(
-                    state = state,
-                    hero = hero,
-                    hold = hold,
-                    zone = zone,
-                    drawers = drawers,
-                    drawerUnread = { drawerUnread[it.backendKey] ?: 0 },
-                    selectedDrawer = selectedDrawer,
-                    selectedTab = selectedTab,
-                    homes = homes,
-                    pendingRoutingCount = pendingRoutingCount,
-                    vault = vault,
-                    viewModel = viewModel,
-                    onOpenHold = onOpenVacationHold,
-                    onOpenRoutingQueue = onOpenRoutingQueue,
-                    onPay = { invoiceId ->
-                        viewModel.payOpened()
-                        onPay(invoiceId)
+            ) { top ->
+                PullToRefreshUnderHeader(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        viewModel.refresh()
+                        offersShelf.readSwitch()
+                        when {
+                            selectedDrawer == MailboxDrawer.Sent -> sentList.refresh()
+                            selectedTab == MailboxTab.Vault -> vault.refresh()
+                        }
                     },
-                    onVerify = { home -> verifyHome = home },
-                    cards = cards,
-                    onOpenCards = onOpenCards,
-                    // The flag counts cards with `holiday_cards` on and letters with `mail_extras` on; Sent itself needs
-                    // only `mailbox`.
-                    sent =
-                        SentContent(
-                            list = sentList,
-                            waiting = if (LaunchFeatures.holidayCards) waitingCardsOf(sent) else 0,
-                            waitingLetters = if (LaunchFeatures.mailExtras) sent?.waitingLetters ?: 0 else 0,
-                            onOpen = onOpenSentCard,
-                            onTakeBack = { confirmTakeBack = it },
-                        ),
-                    contentTop = top,
-                )
+                    top = top,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    MailboxList(
+                        state = state,
+                        hero = hero,
+                        hold = hold,
+                        zone = zone,
+                        drawers = drawers,
+                        drawerUnread = { drawerUnread[it.backendKey] ?: 0 },
+                        selectedDrawer = selectedDrawer,
+                        selectedTab = selectedTab,
+                        homes = homes,
+                        pendingRoutingCount = pendingRoutingCount,
+                        vault = vault,
+                        viewModel = viewModel,
+                        onOpenHold = onOpenVacationHold,
+                        onOpenRoutingQueue = onOpenRoutingQueue,
+                        onPay = { invoiceId ->
+                            viewModel.payOpened()
+                            onPay(invoiceId)
+                        },
+                        onVerify = { home -> verifyHome = home },
+                        cards = cards,
+                        onOpenCards = onOpenCards,
+                        // The flag counts cards with `holiday_cards` on and letters with `mail_extras` on; Sent itself needs
+                        // only `mailbox`.
+                        sent =
+                            SentContent(
+                                list = sentList,
+                                waiting = if (LaunchFeatures.holidayCards) waitingCardsOf(sent) else 0,
+                                waitingLetters = if (LaunchFeatures.mailExtras) sent?.waitingLetters ?: 0 else 0,
+                                onOpen = onOpenSentCard,
+                                onTakeBack = { confirmTakeBack = it },
+                            ),
+                        offers = localOffersContent(localOffers, mailRewards, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
+                        contentTop = top,
+                    )
+                }
             }
-        }
-        // Launch cut #8 (Mail extras): writing letters is hidden, so no compose button.
-        if (LaunchFeatures.mailExtras) {
-            FloatingActionButton(
-                onClick = onOpenCompose,
-                containerColor = PantopusColors.primary600,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.s4).testTag("mailboxRootCompose"),
-            ) {
-                PantopusIconImage(icon = PantopusIcon.Pencil, contentDescription = "Write a letter", tint = PantopusColors.appTextInverse)
+            // Launch cut #8 (Mail extras): writing letters is hidden, so no compose button.
+            if (LaunchFeatures.mailExtras) {
+                FloatingActionButton(
+                    onClick = onOpenCompose,
+                    containerColor = PantopusColors.primary600,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.s4).testTag("mailboxRootCompose"),
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.Pencil,
+                        contentDescription = "Write a letter",
+                        tint = PantopusColors.appTextInverse,
+                    )
+                }
             }
-        }
-        deliveryMoment?.let { moment ->
-            DeliveryMoment(count = moment.count, cameWhen = moment.cameWhen, onDone = viewModel::deliveryMomentShown)
+            deliveryMoment?.let { moment ->
+                DeliveryMoment(count = moment.count, cameWhen = moment.cameWhen, onDone = viewModel::deliveryMomentShown)
+            }
         }
     }
     // The first day: once the delivery moment has played, Pantopus's sealed welcome letter waits.
@@ -268,6 +294,7 @@ fun MailboxRootScreen(
             notEmailedYet = MailSentWords.notEmailedYet(card),
         )
     }
+    offerSettingsHome?.let { home -> HouseholdOfferSettingsSheet(homeId = home, onDismiss = { offerSettingsHome = null }) }
     verifyHome?.let { home ->
         if (onStartVerify != null) {
             PlaceVerifySheet(
@@ -311,6 +338,8 @@ private fun MailboxList(
     cards: HolidayCardsResponse?,
     onOpenCards: () -> Unit,
     sent: SentContent,
+    /** Wave E: the Home drawer's "Local Offers" shelf; nothing while its switch is off. */
+    offers: LocalOffersContent,
     /** The header drawn over the top of the list: the hero starts below it. */
     contentTop: Dp,
 ) {
@@ -323,6 +352,14 @@ private fun MailboxList(
     val search by vault.search.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     ScrollAwayHeaderPage(listState)
+    // A link to the household's mail.
+    val homeMailAsked by MailboxRepository.homeMailAsked.collectAsStateWithLifecycle()
+    LaunchedEffect(homeMailAsked) {
+        if (homeMailAsked) {
+            viewModel.selectDrawer(MailboxDrawer.Home)
+            MailboxRepository.askForHomeMail(false)
+        }
+    }
     // "Your mail is here" or Mail tapped again: back up to the hero (Incoming for the morning's mail), even when the ask
     // came while another tab was showing and this list is coming back where it was left.
     val top by MailboxRepository.mailboxTop.collectAsStateWithLifecycle()
@@ -389,7 +426,11 @@ private fun MailboxList(
         welcomeItem(cards, selectedDrawer, selectedTab, viewModel, onOpenCards)
         holidayCardItem(cards, selectedDrawer, selectedTab, emptyDayCard, onOpenCards)
         when (selectedTab) {
-            MailboxTab.Incoming -> incomingItems(state, viewModel)
+            MailboxTab.Incoming -> {
+                incomingItems(state, viewModel)
+                // Wave E: local offers sit under the household's mail, on their own shelf, never among the pieces.
+                if (selectedDrawer == MailboxDrawer.Home) localOffersItems(offers)
+            }
             MailboxTab.Counter -> counterItems(state, viewModel, onPay)
             MailboxTab.Vault ->
                 vaultItems(
@@ -494,9 +535,71 @@ private fun LazyListScope.welcomeItem(
                     viewModel.shutWelcome()
                 },
                 modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s2),
-                sendWords = cards.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card",
+                sendWords = cards.onlyEntry ?: "Send a Christmas card",
             )
         }
+    }
+}
+
+/** One "Local offer settings" row of the Mailbox's menu. */
+private class OfferSettingsEntry(
+    val label: String,
+    val tag: String,
+    val open: () -> Unit,
+)
+
+/**
+ * Wave E: the Mailbox menu's "Local offer settings", for a person with the switch on: one for each Home whose mail is
+ * open, named when there are several, since the shelf leads to none that turned offers off.
+ */
+private fun offerSettingsEntries(
+    homes: List<MailHome>,
+    on: Boolean,
+    open: (homeId: String) -> Unit,
+): List<OfferSettingsEntry> {
+    val mine = homes.filter { on && it.mailAccess == "open" }
+    return mine.mapIndexed { n, home ->
+        val name = listOf(home.name, home.addressLine).firstOrNull { !it.isNullOrBlank() }?.takeIf { mine.size > 1 }
+        OfferSettingsEntry(
+            label = listOfNotNull("Local offer settings", name).joinToString(" · "),
+            tag = if (n == 0) "offerSettings" else "offerSettings.${home.homeId}",
+            open = { open(home.homeId) },
+        )
+    }
+}
+
+private fun localOffersContent(
+    shelf: LocalOffersShelfDto?,
+    earn: EarnSummaryDto?,
+    onOpenOffer: (deliveryId: String, homeId: String?) -> Unit,
+    onOpenWallet: () -> Unit,
+    openSettings: (homeId: String) -> Unit,
+) = LocalOffersContent(
+    shelf = shelf,
+    earn = earn,
+    onOpen = { offer -> onOpenOffer(offer.deliveryId, offer.homeId) },
+    // The household's settings belong to a Home; a shelf of notes alone has none to manage.
+    onManage = shelf?.homes?.firstOrNull()?.let { home -> { openSettings(home.homeId) } },
+    onOpenWallet = onOpenWallet,
+)
+
+/** Wave E: what the Home drawer's Incoming list shows under the household's mail. */
+internal class LocalOffersContent(
+    val shelf: LocalOffersShelfDto?,
+    val earn: EarnSummaryDto?,
+    val onOpen: (LocalOfferItemDto) -> Unit,
+    val onManage: (() -> Unit)?,
+    val onOpenWallet: () -> Unit,
+)
+
+/** The "Local Offers" shelf and, where rewards are open (tier E3), the small rewards card. Nothing without a shelf. */
+private fun LazyListScope.localOffersItems(offers: LocalOffersContent) {
+    val shelf = offers.shelf?.takeIf { it.items.isNotEmpty() } ?: return
+    item(key = "localOffers", contentType = "localOffers") {
+        LocalOffersShelf(shelf = shelf, onOpen = offers.onOpen, onManage = offers.onManage)
+    }
+    offers.earn?.let { earn ->
+        item(key = "localOffersEarn", contentType = "localOffersEarn") { MailRewardsMiniCard(earn, offers.onOpenWallet) }
     }
 }
 
@@ -746,6 +849,7 @@ private fun MailboxTopBar(
     onOpenCommunity: () -> Unit,
     onOpenRecords: () -> Unit,
     onOpenMailTasks: () -> Unit,
+    offerSettings: List<OfferSettingsEntry> = emptyList(),
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = Spacing.s1, end = Spacing.s1, top = Spacing.s2, bottom = Spacing.s1),
@@ -781,6 +885,7 @@ private fun MailboxTopBar(
             onOpenCommunity = onOpenCommunity,
             onOpenRecords = onOpenRecords,
             onOpenMailTasks = onOpenMailTasks,
+            offerSettings = offerSettings,
         )
     }
 }
@@ -794,6 +899,8 @@ private fun MailboxMenu(
     onOpenCommunity: () -> Unit,
     onOpenRecords: () -> Unit,
     onOpenMailTasks: () -> Unit,
+    /** Wave E: each household's offer settings; none (always, while `business_mail_campaigns` is off) draws no row. */
+    offerSettings: List<OfferSettingsEntry> = emptyList(),
 ) {
     var expanded by remember { mutableStateOf(false) }
     IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("mailboxRootSettings")) {
@@ -827,6 +934,8 @@ private fun MailboxMenu(
         entry("Home records", "homeRecords", onOpenRecords)
         entry("Stamps", "stamps", onOpenStamps)
         entry("Hold my mail", "vacationHold", onOpenVacationHold)
+        // Wave E: also the way back in once a household has turned local offers off (the shelf is gone then).
+        offerSettings.forEach { entry(it.label, it.tag, it.open) }
         // The card table's quiet paper sounds (plan 8.3): on by default, kept on this phone only.
         if (LaunchFeatures.cardTable) CardSoundsItem()
     }

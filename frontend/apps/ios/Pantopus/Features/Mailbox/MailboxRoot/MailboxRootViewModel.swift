@@ -16,6 +16,8 @@ public extension Notification.Name {
     static let mailboxOpenSent = Notification.Name("mailboxOpenSent")
     /// Posted when a link opens a sent card's page (a card notice): the Mailbox under it shows Sent.
     static let mailboxShowSent = Notification.Name("mailboxShowSent")
+    /// A coupon on a business's Moment opened Mail: the Home drawer, where the household's offers are.
+    static let mailboxShowOffers = Notification.Name("mailboxShowOffers")
 }
 
 /// The four mailbox drawers. `business` carries the "Biz" short label
@@ -179,6 +181,47 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
                     || selectedDrawer == .business
             case .earn: LaunchFeatures.mailExtras
             }
+        }
+    }
+
+    // MARK: - Local Offers (Wave E)
+
+    /// The Home drawer's "Local Offers" shelf, while the server sends one with the first Incoming page
+    /// (`business_mail_campaigns` on for the person, and the household allows offers). Never part of the mail above it.
+    private(set) var localOffers: LocalOffersShelfDTO?
+    /// Tier E3: the Earn summary, only where the server answers it. Nil draws nothing and says nothing.
+    private(set) var earnSummary: MailEarnSummaryDTO?
+    /// The offer open over the Mailbox.
+    var openOffer: LocalOfferOpen? {
+        didSet { isOrderingWithOffer = false }
+    }
+
+    /// That offer is being paid for or booked with.
+    var isOrderingWithOffer = false
+    /// The Home whose offer settings sheet is up.
+    var offerSettingsHome: LocalOfferHome?
+    var showsEarnWallet = false
+
+    /// The shelf shows under the Home drawer's Incoming mail only, once that mail has all loaded (or there is none).
+    var showsLocalOffers: Bool {
+        isAtTheShelf && localOffers?.items.isEmpty == false
+    }
+
+    /// Where the shelf would be when nothing is on it: what to say beside the way to the household's settings, so a
+    /// Home that turned local offers off can turn them on again. Never why: no shelf can also mean it couldn't be read,
+    /// or that this person turned offers off for themselves. Nil while mail campaigns are off for this person.
+    var emptyShelfLine: String? {
+        guard isAtTheShelf, localOffers?.items.isEmpty != false, homes.contains(where: \.isOpen),
+              localOffers != nil || MailCampaignFlags.shared.isOn else { return nil }
+        return "No local offers right now."
+    }
+
+    private var isAtTheShelf: Bool {
+        guard isLive, selectedDrawer == .home, currentTab == .incoming, !showsSent else { return false }
+        switch state {
+        case .empty: return true
+        case let .loaded(_, hasMore): return !hasMore
+        default: return false
         }
     }
 
@@ -526,8 +569,84 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// A piece tapped in the list. A Christmas card takes the list's other waiting cards with it, for "Open the next
     /// card" (experience plan Part 4).
     public func openMail(_ mailId: String) {
+        // A coupon saved from a local offer opens the offer itself (its QR, its live state), not its filed copy. A
+        // receipt for an order paid with one is a letter of its own.
+        if let saved = loadedMail.first(where: { $0.id == mailId }), let deliveryId = Self.savedCouponDelivery(saved) {
+            openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: saved.item.recipientHomeId, savedMailId: mailId)
+            return
+        }
         HolidayCardWaiting.hand(from: mailId, waiting: waitingCardIds)
         onOpenMail(mailId)
+    }
+
+    // MARK: Local Offers
+
+    private static func savedCouponDelivery(_ mail: DrawerItemsResponse.DrawerMail) -> String? {
+        if let offer = mail.localOffer { return offer.kind == "coupon" ? offer.deliveryId : nil }
+        return mail.item.type == "coupon" ? mail.campaignDeliveryId : nil
+    }
+
+    func openLocalOffer(_ item: LocalOfferItemDTO) {
+        openOffer = LocalOfferOpen(deliveryId: item.deliveryId, homeId: item.homeId, savedMailId: nil)
+    }
+
+    /// "Manage" on the shelf: the settings of the Home its offers came to. With several Homes the sheet can switch to
+    /// another, as one whose offers are off isn't on the shelf.
+    func openOfferSettings() {
+        let open = homes.filter(\.isOpen)
+        let onShelf = localOffers?.homes.first?.homeId ?? localOffers?.items.compactMap(\.homeId).first
+        guard let homeId = onShelf ?? open.first?.homeId else { return }
+        let choices = open.map { home in
+            LocalOfferHome.Choice(id: home.homeId, name: MailPieceModel.firstText(home.name, home.addressLine) ?? "Your home")
+        }
+        offerSettingsHome = LocalOfferHome(id: homeId, homes: choices)
+    }
+
+    /// Another screen opens beside the Mailbox (an iPad, the open Duo): the offer or wallet shown there gives way, but
+    /// never while the offer is being paid for, which would take the payment off the screen.
+    func closeOfferScreens() {
+        guard openOffer == nil || !isOrderingWithOffer else { return }
+        if openOffer != nil { openOffer = nil }
+        if showsEarnWallet { showsEarnWallet = false }
+    }
+
+    /// The offer is gone but its filed copy isn't: back to the Mailbox, then the copy.
+    func openSavedCopy(_ mailId: String) {
+        openOffer = nil
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            self?.onOpenMail(mailId)
+        }
+    }
+
+    /// Reads the shelf again, quietly (an offer was opened, saved or stopped, or the household's settings changed).
+    func reloadLocalOffers() async {
+        guard isLive, selectedDrawer == .home, currentTab == .incoming else { return }
+        guard let response: DrawerItemsResponse = try? await api.request(
+            MailboxV2Endpoints.drawer(MailboxDrawer.home.backendKey, tab: MailboxTab.incoming.rawValue, limit: 1)
+        ) else { return }
+        guard selectedDrawer == .home, currentTab == .incoming else { return }
+        applyShelf(response.localOffersShelf)
+    }
+
+    private func applyShelf(_ shelf: LocalOffersShelfDTO?) {
+        localOffers = shelf
+        // Earn is asked about only where local offers exist; anywhere else nothing is requested or shown.
+        if shelf == nil {
+            earnSummary = nil
+        } else {
+            Task { @MainActor [weak self] in await self?.loadEarnSummary() }
+        }
+    }
+
+    /// 404 unless Earn is open where the person lives: then there is no Earn surface at all.
+    private func loadEarnSummary() async {
+        do {
+            let answer: MailEarnSummaryResponse = try await api.request(MailOffersEndpoints.earnSummary())
+            earnSummary = answer.earn
+        } catch {
+            if case .notFound = error as? APIError { earnSummary = nil }
+        }
     }
 
     /// The cards in the list that can be opened now: delivered, not opened, and not sealed (a seal that has lifted
@@ -755,6 +874,18 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         if LaunchFeatures.mailbox { selectSent() }
     }
 
+    /// Set when a coupon opens a Mailbox that may not be open yet.
+    static var pendingShowOffers = false
+
+    /// The incoming mail of the Home drawer, once, with the offers under it.
+    func showOffersIfPending() {
+        guard Self.pendingShowOffers else { return }
+        Self.pendingShowOffers = false
+        guard LaunchFeatures.mailbox else { return }
+        selectDrawer(.home)
+        selectTab(.incoming)
+    }
+
     /// "See it in Sent" from the card flow this Mailbox opened: Sent, then the card.
     func showSentAfterSending(_ id: String?) {
         guard openedCardFlow else { return }
@@ -787,6 +918,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         archivedPieces = []
         vaultFailure = nil
         clearVaultSearch()
+        localOffers = nil
         if sampleProvider != nil {
             rebuildFromSample()
         } else {
@@ -833,6 +965,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
             loadedMail.append(contentsOf: response.mail)
             offset = loadedMail.count
             hasMore = response.mail.count >= pageSize
+            if replacing, drawer == .home, tab == .incoming { applyShelf(response.localOffersShelf) }
             applyLiveState(drawer: drawer, tab: tab)
             if replacing { presentWelcomeIfNeeded() }
         } catch {

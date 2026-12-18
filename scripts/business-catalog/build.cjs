@@ -879,7 +879,9 @@ async function main() {
       CASE WHEN home_like THEN 1 ELSE 0 END,
       CASE WHEN has_place_listing THEN 1 ELSE 0 END,
       CASE WHEN is_individual THEN 1 ELSE 0 END,
-      CASE WHEN phone_is_registry THEN 1 ELSE 0 END
+      CASE WHEN phone_is_registry THEN 1 ELSE 0 END,
+      -- The business map's group (lib/sqlite.cjs fills it): none for a row never on the map.
+      CASE WHEN NOT has_place_listing OR is_individual OR not_commercial_kind IS NOT NULL THEN NULL ELSE '' END
       FROM numbered WHERE ${whereClause} ORDER BY rid;
     INSERT INTO cat.registry_meta SELECT rid,
       CASE WHEN NOT has_place_listing THEN NULL ELSE reg_source END,

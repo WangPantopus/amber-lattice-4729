@@ -124,15 +124,21 @@ function inkPath(d: string, ink: ProfileInk, color: string, seenW: number, thinW
 
 export const MARK_SIZE = 176;
 
-/** The mark around a portrait: one line a year in the text colour, the strongest ink per month. 176 × 176. */
-export function headerMarkShapes(rings: ProfileRings): RingShape[] {
+/** The innermost ring's radius around today's portrait (80 of 176). */
+export const MARK_INNER = 47;
+
+/**
+ * The mark around a portrait: one line a year in the text colour, the strongest ink per month. 176 × 176. `inner` is
+ * the innermost ring's radius: a larger portrait (the phone hero's) pushes the rings out into a narrower band.
+ */
+export function headerMarkShapes(rings: ProfileRings, inner = MARK_INNER): RingShape[] {
   const now = parseNow(rings.now);
   // The mark is the person's, not a part: every lane the read carries.
   const grids = Object.values(ringsGrids(rings, now)) as Grid[];
   const grid = grids.length > 0 ? mergeGrids(grids) : laneGrid([], rings.from, now);
   const size = MARK_SIZE;
   const c = size / 2;
-  const rIn = 47;
+  const rIn = Math.min(inner, 80);
   const rOut = 83;
   const years = [...grid.keys()];
   const n = years.length;

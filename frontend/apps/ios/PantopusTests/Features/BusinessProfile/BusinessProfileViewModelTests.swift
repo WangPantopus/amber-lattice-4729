@@ -388,19 +388,23 @@ final class BusinessProfileViewModelTests: XCTestCase {
         XCTAssertNil(status)
     }
 
-    // MARK: - Save action
+    // MARK: - Follow
 
-    func testSaveTransitionsToSavedAndEmitsToast() async {
+    func testFollowCountsThePersonInAndUnfollowTakesThemOut() async {
         SequencedURLProtocol.sequence = [
-            .status(200, body: Self.detailJSON),
-            .status(200, body: Self.publicJSON),
-            .status(200, body: Self.reviewsJSON),
-            .status(200, body: #"{"following":true}"#)
+            .status(200, body: #"{"following":false,"follower_count":3}"#),
+            .status(200, body: #"{"following":true}"#),
+            .status(200, body: #"{"following":false}"#)
         ]
-        let vm = BusinessProfileViewModel(businessId: "biz-1", client: makeAPI())
-        await vm.load()
-        await vm.save()
-        XCTAssertEqual(vm.saveState, .saved)
-        XCTAssertEqual(vm.toastMessage, "Saved")
+        let model = BusinessFollowModel(api: makeAPI())
+        await model.read(businessId: "biz-1")
+        XCTAssertFalse(model.isFollowing)
+        let followed = await model.toggle(businessId: "biz-1")
+        XCTAssertNil(followed)
+        XCTAssertTrue(model.isFollowing)
+        XCTAssertEqual(model.followers, 4)
+        _ = await model.toggle(businessId: "biz-1")
+        XCTAssertFalse(model.isFollowing)
+        XCTAssertEqual(model.followers, 3)
     }
 }

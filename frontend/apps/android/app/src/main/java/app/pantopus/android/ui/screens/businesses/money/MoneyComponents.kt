@@ -190,7 +190,7 @@ internal fun InvoiceStatusChip(status: String) {
             "paid" -> StatusChipVariant.Success
             "void" -> StatusChipVariant.ErrorVariant
             "overdue" -> StatusChipVariant.Warning
-            "sent", "viewed" -> StatusChipVariant.Info
+            "sent", "viewed", "partly_refunded" -> StatusChipVariant.Info
             else -> StatusChipVariant.Neutral
         }
     val label =
@@ -200,7 +200,7 @@ internal fun InvoiceStatusChip(status: String) {
             "paid" -> "Paid"
             "void" -> "Void"
             "overdue" -> "Overdue"
-            else -> status.replaceFirstChar(Char::uppercase)
+            else -> status.replace('_', ' ').replaceFirstChar(Char::uppercase)
         }
     StatusChip(text = label, variant = variant)
 }

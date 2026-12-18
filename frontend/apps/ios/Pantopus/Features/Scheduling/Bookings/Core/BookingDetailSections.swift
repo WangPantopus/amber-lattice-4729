@@ -20,7 +20,9 @@ extension BookingDetailView {
                 // Design frame 4: "Cancelled on Jun 11 · '<reason>'"
                 // (circle-slash, neutral sunken chip).
                 banner(viewModel.cancelledBannerText, icon: .circleSlash, tone: .neutral)
-                if booking.refundIssued == true {
+                if let words = viewModel.refundWords {
+                    refundWordsCard(words)
+                } else if booking.refundIssued == true {
                     refundLine
                 }
             }
@@ -43,6 +45,24 @@ extension BookingDetailView {
             return "Marked no-show · \(first) didn't attend"
         }
         return "Marked no-show · the invitee didn't attend"
+    }
+
+    /// What came of the money, as the server tells the business; Try again while it is still on its way back.
+    func refundWordsCard(_ words: String) -> some View {
+        detailCard(overline: "Refund", icon: .receipt) {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(RefundSupport.linking(words, url: viewModel.refundSupportUrl))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("scheduling.bookingDetail.refundWords")
+                if viewModel.canRetryRefund {
+                    GhostButton(title: "Try again", isEnabled: !viewModel.retryingRefund) { await viewModel.retryRefund() }
+                        .accessibilityIdentifier("scheduling.bookingDetail.retryRefund")
+                }
+            }
+        }
+        .opensSupportMail()
     }
 
     var refundLine: some View {

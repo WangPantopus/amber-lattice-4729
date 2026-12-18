@@ -103,6 +103,9 @@ class RescheduleReassignViewModel
         private var owner: SchedulingOwner = SchedulingOwner.Personal
         private var slotsJob: Job? = null
 
+        /** Everyone the server named for this booking (who it's with, who could take it); null: the team is read for names. */
+        private var named: List<MemberOption>? = null
+
         fun open(
             owner: SchedulingOwner,
             pillar: SchedulingPillar,
@@ -111,10 +114,15 @@ class RescheduleReassignViewModel
             allowReassign: Boolean,
             reassignOnly: Boolean,
             currentHostId: String? = null,
+            /** Who Reassign offers, as the server lists them (decisions 4 and 11, Dec 8); null where it didn't. */
+            offered: List<MemberOption>? = null,
+            /** Who it's with now, by the server's name for them. */
+            assigned: MemberOption? = null,
         ) {
             this.owner = owner
+            named = offered?.let { listOfNotNull(assigned) + it }
             val tz = ZoneId.systemDefault().id
-            _state.value =
+            val sheet =
                 RescheduleSheetUiState(
                     pillar = pillar,
                     reassignOnly = reassignOnly,
@@ -124,6 +132,13 @@ class RescheduleReassignViewModel
                     loading = true,
                     currentHostId = currentHostId,
                 )
+            if (reassignOnly && offered != null) {
+                // Handing it over: the server's list is the picker, as it comes.
+                slotsJob?.cancel()
+                _state.value = sheet.copy(loading = false, members = offered.filterNot { it.id == currentHostId })
+                return
+            }
+            _state.value = sheet
             fetchSlots(tz)
         }
 
@@ -145,7 +160,7 @@ class RescheduleReassignViewModel
             slotsJob?.cancel()
             slotsJob =
                 viewModelScope.launch {
-                    val names = async { teamNames() }
+                    val names = async { named?.associate { it.id to it.label } ?: teamNames() }
                     val from = Instant.now().toString()
                     val to = Instant.now().plusSeconds(WINDOW_SECONDS).toString()
                     when (
@@ -160,9 +175,13 @@ class RescheduleReassignViewModel
                     ) {
                         is NetworkResult.Success -> {
                             val slots = r.data.slots
+                            // Where the server named who could take it, only they (and whoever has it now) are offered
+                            // (decision 11): a viewer picked for the service is free at a time, but can't be given it.
+                            val allowed = named?.map { it.id }?.toSet()
                             val members =
                                 slots.flatMap { it.eligibleHosts.orEmpty() }
                                     .distinct()
+                                    .filter { id -> allowed == null || id in allowed }
                                     .map { id -> memberOption(id, names.await()[id]) }
                             _state.update { sheet -> sheet?.copy(loading = false, slots = slots)?.withMembers(members) }
                         }

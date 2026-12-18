@@ -1,11 +1,10 @@
-@file:Suppress("PackageNaming", "TooManyFunctions")
+@file:Suppress("PackageNaming", "TooManyFunctions", "LongParameterList")
 
 package app.pantopus.android.ui.screens.business_profile
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
@@ -16,9 +15,13 @@ import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessBeaconEvent
+import app.pantopus.android.data.businesses.BusinessBeaconSource
+import app.pantopus.android.data.businesses.BusinessBeacons
 import app.pantopus.android.data.businesses.BusinessPagesRepository
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.data.paylinks.PayLinksRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.reviews.ReviewsRepository
@@ -33,6 +36,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.util.UUID
@@ -55,6 +59,12 @@ const val BUSINESS_PROFILE_PAGE_SLUG_KEY = "pageSlug"
 
 /** "How was your visit?" opened the page (Wave C). */
 const val BUSINESS_PROFILE_REVIEW_KEY = "review"
+
+/** Wave F §4.1: where the page was opened from (`business_map`, `business_moment`, `pulse_reply`, `search`). */
+const val BUSINESS_PROFILE_SOURCE_KEY = "source"
+
+/** A page opened from anywhere else (a link, a notification, a list) counts as a direct open (§4.1 allowlist). */
+private const val DIRECT_LINK_SOURCE = "direct_link"
 
 /**
  * C4 — state of the named custom page the deep link asked for. [None] when
@@ -102,7 +112,23 @@ class BusinessProfileViewModel
         private val bookingFlags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
         /** Who is looking, so their own reviews have nothing to report. */
         private val viewer: AuthRepository? = null,
+        /** Wave F: the page's button taps, counted for the business without saying who tapped. */
+        private val beacons: BusinessBeacons? = null,
+        /** Whether its counter takes payments now ("Pay"). */
+        private val payLinks: PayLinksRepository? = null,
     ) : ViewModel() {
+        /** Wave F: where this page was opened from; its first read counts one view from there. */
+        private val openedFrom: String? = BusinessBeaconSource.pageSource(savedStateHandle.get<String>(BUSINESS_PROFILE_SOURCE_KEY))?.key
+
+        /** The page view's source: where it was opened from, else a direct open. */
+        private val source: String = openedFrom ?: DIRECT_LINK_SOURCE
+
+        /** A chat's or quote's way in (Wave F): where the page was opened from, else the business's page itself. */
+        private val inquirySource: String = openedFrom ?: BusinessBeaconSource.BusinessPage.key
+
+        /** The page view is counted once, on the first read; reads after it (Back, a refresh) aren't visits. */
+        private var viewCounted = false
+
         /**
          * The business id. A `/b/:username` link opens with the username, which
          * [loadDetail] resolves to the id.
@@ -126,8 +152,19 @@ class BusinessProfileViewModel
         private val _state = MutableStateFlow<BusinessProfileUiState>(BusinessProfileUiState.Loading)
         val state: StateFlow<BusinessProfileUiState> = _state.asStateFlow()
 
-        private val _saveState = MutableStateFlow<BusinessProfileSaveState>(BusinessProfileSaveState.Idle)
-        val saveState: StateFlow<BusinessProfileSaveState> = _saveState.asStateFlow()
+        private val _actions = MutableStateFlow(BusinessProfileActions())
+
+        /** Follow and Pay, for a customer: each appears once its own read says so. */
+        val actions: StateFlow<BusinessProfileActions> = _actions.asStateFlow()
+
+        private var actionsJob: Job? = null
+        private var followJob: Job? = null
+
+        /** Taps on Follow so far: a read begun before the last one is too old to show. */
+        private var followTaps = 0
+
+        /** How many follow it, as its follow read counts them; the stat keeps the profile's number until then. */
+        private var followers: Int? = null
 
         private val _toastMessage = MutableStateFlow<String?>(null)
         val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -202,23 +239,73 @@ class BusinessProfileViewModel
             _showOverflow.value = show
         }
 
-        fun save() {
-            if (_saveState.value is BusinessProfileSaveState.InFlight) return
-            if (_saveState.value is BusinessProfileSaveState.Saved) return
-            _saveState.value = BusinessProfileSaveState.InFlight
-            viewModelScope.launch {
-                when (val result = businesses.followBusiness(businessId)) {
-                    is NetworkResult.Success -> {
-                        _saveState.value = BusinessProfileSaveState.Saved
-                        _toastMessage.value = if (result.data.following) "Saved" else "Updated"
-                    }
-                    is NetworkResult.Failure -> {
-                        val message = friendlyMessage(result.error)
-                        _saveState.value = BusinessProfileSaveState.Failed(message)
-                        _toastMessage.value = message
+        /** Follow, or stop following when the button says Following. One at a time. */
+        fun toggleFollow() {
+            if (followJob?.isActive == true) return
+            val stop = _actions.value.following ?: return
+            followTaps += 1
+            followJob =
+                viewModelScope.launch {
+                    when (val result = if (stop) businesses.unfollowBusiness(businessId) else businesses.followBusiness(businessId)) {
+                        is NetworkResult.Success -> {
+                            val now = result.data.following
+                            _actions.update { it.copy(following = now) }
+                            if (now == stop) return@launch
+                            followers = followers?.plus(if (now) 1 else -1)?.coerceAtLeast(0)
+                            publish()
+                            val name = (_state.value as? BusinessProfileUiState.Loaded)?.content?.header?.displayName ?: "this business"
+                            _toastMessage.value = if (now) "Following $name" else "Stopped following $name"
+                        }
+                        is NetworkResult.Failure ->
+                            _toastMessage.value =
+                                if (stop) "Couldn't stop following. Try again." else "Couldn't follow just now. Try again."
                     }
                 }
-            }
+        }
+
+        /** Whether the viewer follows it and whether its counter is open, behind the page; neither for its own team. */
+        private fun readActions(payload: BusinessDetailResponse) {
+            actionsJob?.cancel()
+            // The business's own team sees how many follow it, without the buttons.
+            val onTeam = payload.access?.hasAccess == true
+            if (onTeam) _actions.value = BusinessProfileActions()
+            actionsJob =
+                viewModelScope.launch {
+                    launch {
+                        // While one is being sent, this would count from before it.
+                        if (followJob?.isActive == true) return@launch
+                        val taps = followTaps
+                        val status = businesses.followStatus(businessId) ?: return@launch
+                        // A tap meanwhile has the last word.
+                        if (taps != followTaps) return@launch
+                        if (!onTeam) _actions.update { it.copy(following = status.following) }
+                        followers = status.followerCount
+                        publish()
+                    }
+                    if (onTeam) return@launch
+                    // The page's own answer says it; the counter is asked only where it doesn't.
+                    payload.takesPayments?.let { open ->
+                        _actions.update { it.copy(canPay = open && !payload.business.username.isNullOrBlank()) }
+                        return@launch
+                    }
+                    launch {
+                        val username = payload.business.username?.takeIf { it.isNotBlank() } ?: return@launch
+                        val counter = payLinks?.counter(username) ?: return@launch
+                        // An unread counter leaves the button as it was; one that isn't there (404) has none.
+                        val known = counter is NetworkResult.Success || (counter as? NetworkResult.Failure)?.error == NetworkError.NotFound
+                        if (known) _actions.update { it.copy(canPay = (counter as? NetworkResult.Success)?.data?.takesPayment == true) }
+                    }
+                }
+        }
+
+        /**
+         * Wave F §4.1: a button on this page was tapped (Call, Directions, Message, Quote, Book). Fire-and-forget; never
+         * for the business's own team, whom the server would drop anyway.
+         */
+        fun tapped(event: BusinessBeaconEvent) {
+            val loaded = _state.value as? BusinessProfileUiState.Loaded ?: return
+            if (loaded.content.viewerOnTeam) return
+            beacons?.send(businessId, event, BusinessBeaconSource.BusinessPage)
         }
 
         /**
@@ -238,7 +325,8 @@ class BusinessProfileViewModel
                     "Inquiry for $name"
                 }
             viewModelScope.launch {
-                when (val result = businesses.startInquiry(businessId, subject)) {
+                // Where the person found the page is their way in, should they become a customer (Wave F).
+                when (val result = businesses.startInquiry(businessId, subject, source = inquirySource)) {
                     is NetworkResult.Success -> {
                         _openChatEvents.emit(
                             GigOpenChatEvent(
@@ -268,7 +356,7 @@ class BusinessProfileViewModel
             isStartingInquiry = true
             val name = loaded.content.header.displayName
             viewModelScope.launch {
-                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId)) {
+                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId, source = inquirySource)) {
                     is NetworkResult.Success ->
                         _openChatEvents.emit(
                             GigOpenChatEvent(
@@ -296,7 +384,7 @@ class BusinessProfileViewModel
             val notFound = detail is NetworkResult.Failure && detail.error == NetworkError.NotFound
             if (!notFound || runCatching { UUID.fromString(businessId) }.isSuccess) return detail
             val resolvedId =
-                (businesses.publicBusiness(businessId) as? NetworkResult.Success)
+                (businesses.publicBusiness(businessId, source = null, countsView = false) as? NetworkResult.Success)
                     ?.data
                     ?.business
                     ?.id
@@ -312,11 +400,15 @@ class BusinessProfileViewModel
                     val payload = detail.data
                     readReviews()
                     readPlans()
+                    readActions(payload)
                     val publicResponse =
                         payload.business.username
                             ?.takeIf { it.isNotEmpty() }
                             ?.let { username ->
-                                (businesses.publicBusiness(username) as? NetworkResult.Success)?.data
+                                val counts = !viewCounted
+                                (businesses.publicBusiness(username, source, countsView = counts) as? NetworkResult.Success)
+                                    ?.data
+                                    ?.also { if (counts) viewCounted = true }
                             }
                     page = BusinessProfilePage(payload, publicResponse)
                     publish()
@@ -344,12 +436,13 @@ class BusinessProfileViewModel
                     when (val detail = businesses.business(businessId)) {
                         is NetworkResult.Success -> {
                             val payload = detail.data
+                            readActions(payload)
                             val previous = page?.publicResponse
                             val publicResponse =
                                 payload.business.username
                                     ?.takeIf { it.isNotEmpty() }
                                     ?.let { username ->
-                                        when (val result = businesses.publicBusiness(username)) {
+                                        when (val result = businesses.publicBusiness(username, source = null, countsView = false)) {
                                             is NetworkResult.Success -> result.data
                                             // No public page any more (unpublished) shows as a first read would.
                                             is NetworkResult.Failure -> previous.takeUnless { result.error == NetworkError.NotFound }
@@ -433,7 +526,7 @@ class BusinessProfileViewModel
 
         /** While paying to book is off, a service that takes money then isn't booked here: nobody holds a time they can't pay for. */
         private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
-            LaunchFeatures.publicScheduling && (bookingFlags.paidSchedulingEnabled || (booking.payNowCents ?: 0) == 0)
+            BusinessProfileMapper.booksHere(booking, bookingFlags.paidSchedulingEnabled)
 
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         private fun publish() {
@@ -442,6 +535,7 @@ class BusinessProfileViewModel
             _state.value =
                 BusinessProfileUiState.Loaded(
                     content.copy(
+                        stats = BusinessProfileMapper.withFollowers(content.stats, followers),
                         reviewsRead = reviewsRead,
                         reviewSummary = BusinessProfileMapper.withNumbers(content.reviewSummary, numbers),
                         reviews = withoutReportOnOwn(content.reviews),

@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.plans.FeatureFlagResponse
 import app.pantopus.android.data.api.models.scheduling.ApplyCreditRequest
 import app.pantopus.android.data.api.models.scheduling.ApplyCreditResponse
 import app.pantopus.android.data.api.models.scheduling.AssigneesRequest
@@ -94,6 +95,7 @@ import app.pantopus.android.data.api.models.scheduling.WorkflowResponse
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -120,6 +122,13 @@ import retrofit2.http.Query
  */
 @Suppress("TooManyFunctions", "LongParameterList")
 interface SchedulingApi {
+    /** `GET /api/feature-flags/public_scheduling` (`backend/routes/featureFlags.js`): is online booking on at the server. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/feature-flags/{flagName}")
+    suspend fun flag(
+        @Path("flagName") flagName: String,
+    ): FeatureFlagResponse
+
     // ─── Booking page (owner-polymorphic) ──────────────────────────────────
 
     /** `GET /api/scheduling/booking-page` — auto-creates if missing. */
@@ -593,6 +602,8 @@ interface SchedulingApi {
     suspend fun getInvoice(
         @Path(value = "base", encoded = true) base: String,
         @Path("id") invoiceId: String,
+        @Query("owner_type") ownerType: String? = null,
+        @Query("owner_id") ownerId: String? = null,
     ): InvoiceResponse
 
     /** `POST /api/scheduling/invoices/:id/send`. */
@@ -647,6 +658,12 @@ interface SchedulingApi {
         @Path("id") packageId: String,
         @Body body: BuyPackageRequest,
     ): app.pantopus.android.data.api.models.scheduling.BuyPackageResponse
+
+    /** `POST /api/scheduling/packages/credits/:creditId/confirm`: 409 `PAYMENT_NOT_COMPLETE` until Stripe says it went through. */
+    @POST("api/scheduling/packages/credits/{creditId}/confirm")
+    suspend fun confirmPackage(
+        @Path("creditId") creditId: String,
+    ): app.pantopus.android.data.api.models.scheduling.PackagePaidResponse
 
     // ─── Customer self-service (personal) ───────────────────────────────────
 

@@ -18,6 +18,9 @@ import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.bodyObject
 import app.pantopus.android.data.businesses.confirmRefusal
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.refusalCode
+import app.pantopus.android.data.businesses.supportUrl
+import app.pantopus.android.ui.screens.businesses.quotes.zoneOf
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -30,6 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+import java.util.UUID
 import javax.inject.Inject
 
 /** The full quote over the chat: what the card already says, and every line once read. */
@@ -39,12 +44,19 @@ data class ChatQuoteDetail(
     val error: String? = null,
     /** How the last tap here went; the chat's own line would be behind the sheet. */
     val notice: String? = null,
+    /** What "Contact Pantopus support" in [notice] opens. */
+    val noticeSupportUrl: String? = null,
+    /** A refund the server hasn't heard back about: "Try again" under [notice] sends the same request. */
+    val noticeRetry: (() -> Unit)? = null,
 )
 
 /** What a chat's quotes ask the screen to do, once. */
 sealed interface ChatQuoteEvent {
-    /** A line for the snackbar. */
-    data class Notice(val message: String) : ChatQuoteEvent
+    /**
+     * A line for the snackbar; one that says "Contact Pantopus support" with [supportUrl] is asked in a dialog instead.
+     * [retry]: a refund the server hasn't heard back about yet; "Try again" sends the same request.
+     */
+    data class Notice(val message: String, val supportUrl: String? = null, val retry: (() -> Unit)? = null) : ChatQuoteEvent
 
     /** The card sheet for a deposit. */
     data class PresentCheckout(val payment: PayInvoiceResponse) : ChatQuoteEvent
@@ -241,6 +253,17 @@ class ChatQuotesViewModel
             notice("Payment sent. This quote will update in a moment.")
         }
 
+        /** The customer's "Cancel job", on a job whose visit was unscheduled: the deposit comes back in full first. */
+        fun cancelJob(card: BusinessQuoteCardDto) {
+            act(card.id) {
+                when (val result = quotes.cancelJob(card.id)) {
+                    is NetworkResult.Success -> notice(JOB_CANCELLED)
+                    is NetworkResult.Failure ->
+                        refused(card.id, result.error, "withdrawn", JOB_CANCELLED, "That didn't go through. Try again.") { cancelJob(card) }
+                }
+            }
+        }
+
         fun decline(
             card: BusinessQuoteCardDto,
             reason: String,
@@ -254,15 +277,16 @@ class ChatQuotesViewModel
 
         // ─── The business ─────────────────────────────────────────────
 
-        fun withdraw(card: BusinessQuoteCardDto) =
+        fun withdraw(card: BusinessQuoteCardDto) {
             act(card.id) {
-                val done = if (card.cancelsTheJob) "Job cancelled." else "Quote withdrawn."
+                val done = if (card.cancelsTheJob) JOB_CANCELLED else "Quote withdrawn."
                 when (val result = quotes.withdraw(businessOf(card), card.id, card.state)) {
                     is NetworkResult.Success -> notice(done)
                     is NetworkResult.Failure ->
-                        refused(card.id, result.error, "withdrawn", done, "That didn't go through. Try again.")
+                        refused(card.id, result.error, "withdrawn", done, "That didn't go through. Try again.") { withdraw(card) }
                 }
             }
+        }
 
         fun done(card: BusinessQuoteCardDto) =
             act(card.id) {
@@ -272,6 +296,47 @@ class ChatQuotesViewModel
                         refused(card.id, result.error, "done", "Marked as done.", "Couldn't mark it as done. Try again.")
                 }
             }
+
+        /** The visit asked for per quote, with its id: the same time asked again is the same request. */
+        private val visitRequests = mutableMapOf<String, Pair<String, String>>()
+
+        private val _pickingVisitTime = MutableStateFlow<BusinessQuoteCardDto?>(null)
+
+        /** "Book a visit" is choosing a day and time for this job. */
+        val pickingVisitTime: StateFlow<BusinessQuoteCardDto?> = _pickingVisitTime.asStateFlow()
+
+        fun pickVisitTime(card: BusinessQuoteCardDto) {
+            _pickingVisitTime.value = card
+        }
+
+        fun closeVisitPicker() {
+            _pickingVisitTime.value = null
+        }
+
+        /**
+         * "Book a visit" (Wave C follow-up 1): the job's visit at the time the business picked, in its own time zone. The card
+         * then shows it; a time that's taken, or a job that has one already, says so in the server's words.
+         */
+        fun bookVisit(
+            card: BusinessQuoteCardDto,
+            at: LocalDateTime,
+        ) {
+            // The picker closes whatever happens next, even when another tap on this quote is still going through.
+            _pickingVisitTime.value = null
+            act(card.id) {
+                val start = at.atZone(zoneOf(card.timeZone)).toInstant().toString()
+                val id = visitRequests[card.id]?.takeIf { it.first == start }?.second ?: UUID.randomUUID().toString()
+                visitRequests[card.id] = start to id
+                when (val result = quotes.bookVisit(businessOf(card), card.id, start, id)) {
+                    is NetworkResult.Success -> visitRequests.remove(card.id)
+                    is NetworkResult.Failure -> {
+                        // Asked again, a lost answer is the same visit; a refusal with a reason starts the next pick afresh.
+                        if ((result.error.code ?: HTTP_SERVER_ERROR) < HTTP_SERVER_ERROR) visitRequests.remove(card.id)
+                        notice(result.error.moneyMessage("Couldn't book this visit. Try again."), result.error.supportUrl())
+                    }
+                }
+            }
+        }
 
         private fun businessOf(card: BusinessQuoteCardDto): String = card.business?.id ?: boundBusiness.orEmpty()
 
@@ -284,7 +349,7 @@ class ChatQuotesViewModel
         ) {
             if (quoteId in _busy.value) return
             _busy.update { it + quoteId }
-            _detail.update { it?.copy(notice = null) }
+            _detail.update { it?.copy(notice = null, noticeSupportUrl = null, noticeRetry = null) }
             viewModelScope.launch {
                 try {
                     work()
@@ -305,19 +370,26 @@ class ChatQuotesViewModel
             wanted: String,
             done: String,
             fallback: String,
+            again: (() -> Unit)? = null,
         ) {
             val state = if (error.bodyObject("card") == null) quotes.quote(quoteId).cardState() else null
-            notice(if (state == wanted) done else error.moneyMessage(fallback))
+            // A refund the server hasn't heard back about: the job is still on, and asking again never refunds twice.
+            val retry = again?.takeIf { error.refusalCode() == REFUND_PENDING }
+            if (state == wanted) notice(done) else notice(error.moneyMessage(fallback), error.supportUrl(), retry)
         }
 
         private fun NetworkResult<BusinessQuoteDetailDto>.cardState(): String? = (this as? NetworkResult.Success)?.data?.card?.state
 
         /** Said where the person is looking: in the full quote while it's open, else in the chat. */
-        private suspend fun notice(message: String) {
+        private suspend fun notice(
+            message: String,
+            supportUrl: String? = null,
+            retry: (() -> Unit)? = null,
+        ) {
             if (_detail.value == null) {
-                _events.send(ChatQuoteEvent.Notice(message))
+                _events.send(ChatQuoteEvent.Notice(message, supportUrl, retry))
             } else {
-                _detail.update { it?.copy(notice = message) }
+                _detail.update { it?.copy(notice = message, noticeSupportUrl = supportUrl, noticeRetry = retry) }
             }
         }
 
@@ -325,6 +397,9 @@ class ChatQuotesViewModel
             const val PAYING_QUOTE = "chatQuotes.payingQuote"
             const val PAYING_INVOICE = "chatQuotes.payingInvoice"
             const val ACCEPTED = "Quote accepted."
+            const val JOB_CANCELLED = "Job cancelled."
+            const val REFUND_PENDING = "refund_pending"
+            const val HTTP_SERVER_ERROR = 500
             const val CONFIRM_READS = 3
             const val CONFIRM_PAUSE_MILLIS = 1_500L
         }

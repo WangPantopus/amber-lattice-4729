@@ -91,11 +91,11 @@ internal object SourcesType {
             color = PantopusColors.appTextStrong,
         )
 
-    /** `.h1` — the name, 30/36 bold. */
+    /** `.h1` — the name, 26/32 bold (the phone hero; 30 on the board's card). */
     val name =
         TextStyle(
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.02).em,
             color = PantopusColors.appText,
@@ -218,12 +218,14 @@ fun SourcesOverline(
 
 /**
  * The record meter (`.meter`, board 1): a thick part for the months seen, a thin part for signed, dots for said,
- * each as long as its share of the months shown. Decorative beside [InkCounts], which says the same in words.
+ * each as long as its share of the months shown. Decorative beside [InkCounts], which says the same in words. The
+ * header's record strip draws the seen part thinner ([seenWidth] 4).
  */
 @Composable
 fun InkMeter(
     summary: ProfileSummary,
     modifier: Modifier = Modifier,
+    seenWidth: Dp = 5.dp,
 ) {
     val total = summary.totalMonths.coerceAtLeast(1).toFloat()
     val parts =
@@ -248,7 +250,7 @@ fun InkMeter(
             val w = maxOf(usable * months / total, 6.dp.toPx())
             val end = if (i == parts.lastIndex) size.width else minOf(x + w, size.width)
             when (ink) {
-                ProfileInk.Seen -> drawLine(PantopusColors.appText, Offset(x, mid), Offset(end, mid), strokeWidth = 5.dp.toPx())
+                ProfileInk.Seen -> drawLine(PantopusColors.appText, Offset(x, mid), Offset(end, mid), strokeWidth = seenWidth.toPx())
                 ProfileInk.Signed -> drawLine(PantopusColors.appText, Offset(x, mid), Offset(end, mid), strokeWidth = 1.5.dp.toPx())
                 ProfileInk.Said ->
                     drawLine(
@@ -264,33 +266,49 @@ fun InkMeter(
     }
 }
 
-/** The three counts under the meter: each ink's glyph and word, and how long ("8 months", "9 years"). */
+/** The inks with months on [summary], in the meter's order (Seen, Signed, Said). */
+internal fun ProfileSummary.inkMonths(): List<Pair<ProfileInk, Int>> =
+    listOf(
+        ProfileInk.Seen to seenMonths,
+        ProfileInk.Signed to signedMonths,
+        ProfileInk.Said to saidMonths,
+    ).filter { it.second > 0 }
+
+/**
+ * The counts under the meter, on one line spaced out: each ink's glyph, its word and how long ("Seen 2 months"). An
+ * ink with no months is left out. With [stacked] (the largest text sizes) each takes a line of its own.
+ */
 @Composable
 fun InkCounts(
     summary: ProfileSummary,
     modifier: Modifier = Modifier,
+    stacked: Boolean = false,
 ) {
-    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            ProfileInk.Seen to summary.seenMonths,
-            ProfileInk.Signed to summary.signedMonths,
-            ProfileInk.Said to summary.saidMonths,
-        ).forEach { (ink, months) ->
-            Column(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = "${ink.word}, ${monthsInWords(months)}"
-                        },
+    val counts: @Composable () -> Unit = {
+        summary.inkMonths().forEach { (ink, months) ->
+            Row(
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${ink.word}, ${monthsInWords(months)}" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    InkGlyph(ink)
-                    Text(ink.word, style = SourcesType.caption.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextStrong))
-                }
-                Text(monthsInWords(months), style = SourcesType.caption)
+                InkGlyph(ink, size = 9.dp)
+                Text(
+                    text =
+                        buildAnnotatedString {
+                            pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextStrong))
+                            append(ink.word)
+                            pop()
+                            append(" ${monthsInWords(months)}")
+                        },
+                    style = SourcesType.caption.copy(color = PantopusColors.appTextSecondary),
+                )
             }
         }
+    }
+    if (stacked) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) { counts() }
+    } else {
+        Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { counts() }
     }
 }
 

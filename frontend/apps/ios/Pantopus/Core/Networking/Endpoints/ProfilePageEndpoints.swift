@@ -77,8 +77,10 @@ public enum ProfilePageEndpoints {
         Endpoint(method: .get, path: "/api/profile-page/me/share", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
-    /// `PUT /api/profile-page/me/share` — saves the parts of the main link (`anyone`, `members` or `connections`
-    /// each) and whether search engines may list the page. Answers like `share`.
+    /// `PUT /api/profile-page/me/share` — saves the parts of the main link (each one of the part's `choices`:
+    /// `connections`, a distance from `nearby` to `world`, or `anyone`; `members` reads as `world`) and whether search
+    /// engines may list the page. Answers like `share`. Route backend/routes/profilePage.js, `putShare` in
+    /// backend/services/profilePage/index.js; the rules are `applyShareChange` in backend/services/profilePage/parts.js.
     public static func saveShare(parts: [String: String]?, searchEngines: Bool?) -> Endpoint {
         Endpoint(
             method: .put,
@@ -360,6 +362,34 @@ public enum ProfilePageEndpoints {
         Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileHandshakesEnabledBody(handshakesEnabled: on))
     }
 
+    // MARK: - Ask the record (CONTRACT P5.3; route backend/routes/profilePage.js, `/:username/ask` and `/id/:id/ask`)
+
+    /// `GET …/ask` — the box: the intro, the placeholder, suggested questions and the questions left today. 404
+    /// `ASK_CANNOT` "You can't ask about this record." for anyone who may not ask (the person themself, a block either
+    /// way, their switch off). Server backend/services/profilePage/ask.js `askBox`.
+    public static func askBox(identifier: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base(identifier))/ask", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST …/ask` `{ question, include_said }` — one answer from the lines this viewer's page shows; 409
+    /// `ASK_DAY_LIMIT` past twenty a day, 503 `ASK_UNAVAILABLE` when Pantopus AI can't answer (not counted). Never
+    /// retried by the client (a POST). Server backend/services/profilePage/ask.js `ask`.
+    public static func ask(identifier: String, question: String, includeSaid: Bool) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(base(identifier))/ask",
+            body: ProfileAskBody(question: question, includeSaid: includeSaid),
+            timeout: 30,
+            // 503 ASK_UNAVAILABLE is a state the screen answers ("Try again"), not a fault to report.
+            reportsServerErrors: false
+        )
+    }
+
+    /// `PUT /api/profile-page/me/share` with `ask_enabled` — "Let people ask about my record".
+    public static func setAskEnabled(_ on: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileAskEnabledBody(askEnabled: on))
+    }
+
     // MARK: - The shelf (CONTRACT P3.1; route backend/routes/profilePage.js:68-69)
 
     /// `GET /api/profile-page/me/shelf`.
@@ -401,6 +431,15 @@ public struct ProfileShareSaveBody: Encodable, Sendable {
     }
 }
 
+/// `{ "ask_enabled": true | false }`.
+public struct ProfileAskEnabledBody: Encodable, Sendable {
+    public let askEnabled: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case askEnabled = "ask_enabled"
+    }
+}
+
 /// `{ "links_enabled": true | false }`.
 public struct ProfileLinksEnabledBody: Encodable, Sendable {
     public let linksEnabled: Bool
@@ -414,9 +453,11 @@ public struct ProfileLinksEnabledBody: Encodable, Sendable {
 /// header"). `credits` and `roles`: "Asked of you" signs both kinds of ask; `known_for`: "Lines for you"; `doors`:
 /// "Cards left for you". For anything waiting for the person in a part not named here, the server sends a `notice`
 /// row that opens it on pantopus.com. `handshake`: the handshake sheet, "Met in person" and your own handshakes.
+/// `distances` (P5.1, board 15): Who sees what's tracks, so the share read sends each part's `choices` and its stored
+/// distance, and Preview as lists the distances. `ask` (P5.3, board 16): Ask the record.
 public enum ProfilePageParts {
     public static let header = "X-Pantopus-Profile-Parts"
-    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake"
+    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake, distances, ask"
 
     /// The header for a profile-page request, none for any other.
     public static func headers(for path: String) -> [String: String] {

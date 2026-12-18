@@ -35,6 +35,13 @@ public struct EligibleReviewDTO: Decodable, Sendable, Hashable, Identifiable {
         paidCustomer = (try? c.decodeIfPresent(Bool.self, forKey: .paidCustomer)) ?? false
     }
 
+    public init(post: [String: String], prompt: String? = nil, detailText: String? = nil, paidCustomer: Bool = false) {
+        self.post = post
+        self.prompt = prompt
+        self.detailText = detailText
+        self.paidCustomer = paidCustomer
+    }
+
     public var id: String {
         post.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
     }
@@ -42,6 +49,42 @@ public struct EligibleReviewDTO: Decodable, Sendable, Hashable, Identifiable {
     /// It is about this invoice, quote or booking.
     public func isAbout(_ id: String) -> Bool {
         post.values.contains { $0.caseInsensitiveCompare(id) == .orderedSame }
+    }
+}
+
+/// `review` on the payer's read of a paid invoice (Growth G2.3): whether they can review the business for it now.
+/// Absent on an older server, and whenever there is nothing to say.
+public struct PaidInvoiceReviewDTO: Decodable, Sendable, Hashable {
+    public let eligible: Bool
+    public let alreadyReviewed: Bool
+    /// Sent back with the stars exactly as it came (`{ "invoice_id": "…" }`); nil when it can't be reviewed.
+    public let post: [String: String]?
+    /// "How was Marlow & Co.?"
+    public let prompt: String?
+    public let detailText: String?
+    public let paidCustomer: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case eligible, post, prompt
+        case alreadyReviewed = "already_reviewed"
+        case detailText = "detail_text"
+        case paidCustomer = "paid_customer"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        eligible = (try? c.decodeIfPresent(Bool.self, forKey: .eligible)) ?? false
+        alreadyReviewed = (try? c.decodeIfPresent(Bool.self, forKey: .alreadyReviewed)) ?? false
+        post = try? c.decodeIfPresent([String: String].self, forKey: .post)
+        prompt = try? c.decodeIfPresent(String.self, forKey: .prompt)
+        detailText = try? c.decodeIfPresent(String.self, forKey: .detailText)
+        paidCustomer = (try? c.decodeIfPresent(Bool.self, forKey: .paidCustomer)) ?? false
+    }
+
+    /// What to review, when it can be and hasn't been.
+    public var ask: EligibleReviewDTO? {
+        guard eligible, !alreadyReviewed, let post, !post.isEmpty else { return nil }
+        return EligibleReviewDTO(post: post, prompt: prompt, detailText: detailText, paidCustomer: paidCustomer)
     }
 }
 

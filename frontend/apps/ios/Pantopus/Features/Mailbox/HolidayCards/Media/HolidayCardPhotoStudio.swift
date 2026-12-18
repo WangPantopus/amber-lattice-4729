@@ -73,7 +73,8 @@ struct HolidayCardPhotoStudio: View {
                         .foregroundStyle(HolidayCardDesk.muted(.dark))
                         .accessibilityIdentifier("photoStudioFailed")
                 }
-                HolidayCardWaxButton(title: "Use this photo card", isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
+                let useTitle = "Use this \(viewModel.photoCardName)"
+                HolidayCardWaxButton(title: useTitle, isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
                     .accessibilityIdentifier("photoStudioUse")
             }
             .frame(maxWidth: 560)
@@ -83,7 +84,7 @@ struct HolidayCardPhotoStudio: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background { HolidayCardTableCloth(table: HolidayCardDesign.photoCard(id: spec.design).table) }
+        .background { HolidayCardTableCloth(table: viewModel.photoCardDesign(id: spec.design).table) }
         .environment(\.colorScheme, .dark)
         .photosPicker(isPresented: $picking, selection: $picked, matching: .images, preferredItemEncoding: .current)
         .onChange(of: picked) { _, item in
@@ -101,7 +102,7 @@ struct HolidayCardPhotoStudio: View {
 
     private var top: some View {
         ZStack {
-            Text("Make a photo card")
+            Text("Make \(HolidayCardWords.withArticle(viewModel.photoCardName).lowercased())")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(HolidayCardDesk.text(.dark))
                 .accessibilityAddTraits(.isHeader)
@@ -167,12 +168,14 @@ struct HolidayCardPhotoStudio: View {
             aspect: aspect,
             caption: line,
             year: year,
-            mailedOn: nil,
+            mailedOn: viewModel.everydayPostmark?.day,
             paperGrain: CardTableSmallArt.shared.paperGrain,
             grainOpacity: 0.25,
             leavesPhotoPlace: image != nil,
             style: style,
-            part: style != nil && image != nil ? .under : .whole
+            part: style != nil && image != nil ? .under : .whole,
+            // The year-round photo card's line, as the server says it will print; nil: "CHRISTMAS, {year}".
+            strip: viewModel.everydayPhotoSpec?.strip
         )
         .frame(width: width, height: width / CardTableShape.aspect)
         .overlay(alignment: .topLeading) {
@@ -440,13 +443,15 @@ private struct PhotoPlaceShape: Shape {
 
 /// "Make a photo card" under the Pick a card heading: one quiet cream-paper pill with a small frame.
 struct HolidayCardPhotoCardPill: View {
+    /// "photo card", or the server's name for the year-round one.
+    var name = "photo card"
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.s2) {
                 Icon(.image, size: 16, strokeWidth: 1.8, color: MailPaper.cardTextSoft)
-                Text("Make a photo card")
+                Text("Make \(HolidayCardWords.withArticle(name).lowercased())")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(MailPaper.cardText)
             }
@@ -472,7 +477,7 @@ struct HolidayCardPhotoStudioCover: ViewModifier {
             set: { if !$0 { viewModel.makesPhotoCard = false } }
         )) {
             if let spec = viewModel.photoCardSpec {
-                HolidayCardPhotoStudio(viewModel: viewModel, spec: spec, year: viewModel.cards?.year ?? 2026)
+                HolidayCardPhotoStudio(viewModel: viewModel, spec: spec, year: viewModel.photoCardYear)
             }
         }
     }

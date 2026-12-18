@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -65,6 +66,8 @@ object BusinessPermissionCatalog {
             BusinessPermissionOption("catalog.manage", "Manage catalog", "Catalog & gigs"),
             BusinessPermissionOption("gigs.manage", "Manage gigs", "Catalog & gigs"),
             BusinessPermissionOption("reviews.respond", "Respond to reviews", "Customers"),
+            BusinessPermissionOption("inbox.reply", "Answer messages", "Customers"),
+            BusinessPermissionOption("quotes.manage", "Send quotes", "Customers"),
             BusinessPermissionOption("team.invite", "Invite teammates", "Team"),
             BusinessPermissionOption("team.manage", "Manage team", "Team"),
             BusinessPermissionOption("finance.manage", "Manage finances", "Money"),
@@ -79,6 +82,12 @@ object BusinessPermissionCatalog {
         listOf(
             BusinessPermissionOption("plans.post", "Post plans", "Plans"),
             BusinessPermissionOption("plans.manage", "Run plans", "Plans"),
+        )
+
+    /** Online booking: run the business's bookings. Shown only while `public_scheduling` is on, as its screens are. */
+    val bookingsOptions =
+        listOf(
+            BusinessPermissionOption("bookings.manage", "Manage bookings", "Customers"),
         )
 
     val groupOrder = listOf("Profile & pages", "Catalog & gigs", "Plans", "Customers", "Team", "Money")
@@ -106,9 +115,13 @@ fun ManagePermissionsSheet(
     onDismiss: () -> Unit,
     /** Adds "Post plans" and "Run plans" (Plans with businesses); off unless the viewer has the switch. */
     showsPlans: Boolean = false,
+    /** Adds "Manage bookings"; off unless online booking (`public_scheduling`) is in this build. */
+    showsBookings: Boolean = LaunchFeatures.publicScheduling,
 ) {
     val catalog =
-        if (showsPlans) BusinessPermissionCatalog.options + BusinessPermissionCatalog.plansOptions else BusinessPermissionCatalog.options
+        BusinessPermissionCatalog.options +
+            BusinessPermissionCatalog.plansOptions.takeIf { showsPlans }.orEmpty() +
+            BusinessPermissionCatalog.bookingsOptions.takeIf { showsBookings }.orEmpty()
     var load by remember { mutableStateOf<PermissionsLoad>(PermissionsLoad.Loading) }
     var granted by remember { mutableStateOf<Set<String>>(emptySet()) }
     var inFlight by remember { mutableStateOf<Set<String>>(emptySet()) }

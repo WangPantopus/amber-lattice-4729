@@ -335,8 +335,12 @@ export async function updateListing(listingId: string, data: {
   return patch(`/api/listings/${listingId}`, data);
 }
 
-export async function updateListingStatus(listingId: string, status: ListingStatus): Promise<{ message: string; listing: Listing }> {
-  return patch(`/api/listings/${listingId}/status`, { status });
+/**
+ * `paidAnotherWay`: marked sold while a buyer's card is held for it, whether the seller was paid outside Pantopus (true:
+ * nobody is charged) or sells it to that buyer (false: their card is). Not said, it answers 409 BUYER_CARD_HELD.
+ */
+export async function updateListingStatus(listingId: string, status: ListingStatus, paidAnotherWay?: boolean): Promise<{ message: string; listing: Listing }> {
+  return patch(`/api/listings/${listingId}/status`, { status, ...(paidAnotherWay === undefined ? {} : { paid_another_way: paidAnotherWay }) });
 }
 
 export async function deleteListing(listingId: string): Promise<{ message: string }> {

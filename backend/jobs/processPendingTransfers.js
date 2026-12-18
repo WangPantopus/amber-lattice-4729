@@ -27,6 +27,7 @@ const invoicePayments = require('../services/businessMoney/invoicePayments');
 const businessRefunds = require('../services/businessMoney/refunds');
 const { PAYMENT_STATES, transitionPaymentStatus } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
+const { paymentSubject } = require('../services/paymentSubject');
 const { sendAlert, SEVERITY } = require('../services/alertingService');
 const logger = require('../utils/logger');
 
@@ -195,6 +196,28 @@ function isInvoicePayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'invoice_payment';
 }
 
+// A marketplace listing paid for by card (routes/pays.js): also a gig_payment with no task behind it.
+function isListingPayment(payment) {
+  return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'listing_offer_checkout';
+}
+
+/** The listing a captured payment bought, once its sale is completed (listingOfferService); null: not paid out. */
+async function soldListingOf(payment) {
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer')
+    .select('id, status, buyer_id, seller_id, listing_id, listing:listing_id(id, title)')
+    .eq('id', payment.metadata.offer_id).maybeSingle();
+  // The payment itself says its sale was completed, also once the seller has deleted the listing and its offers.
+  const sold = payment.metadata.sale_completed_at || (offer?.status === 'completed' && offer.buyer_id === payment.payer_id
+    && offer.seller_id === payment.payee_id);
+  if (!error && sold) return { id: payment.metadata.listing_id, title: offer?.listing?.title || 'a listing' };
+  // Its offer is gone and it was never noted as sold: nothing here can say whose the money is, so a person must.
+  const report = !error && !offer ? logger.error : logger.warn;
+  report.call(logger, 'processPendingTransfers: marketplace payment without its completed sale; not released', {
+    paymentId: payment.id, offerId: payment.metadata.offer_id, offerStatus: offer?.status, error: error?.message,
+  });
+  return null;
+}
+
 // The invoice behind an invoice payment must be this payer's (a pay-link's payer becomes its recipient when it is
 // marked paid), linked to this payment, and not voided. A capture the payer's app never confirmed leaves the invoice
 // unpaid; the money is theirs to give, so it is marked paid here, the one way every path marks it
@@ -283,12 +306,26 @@ async function captureMissedHolds() {
   } catch (err) {
     logger.warn('processPendingTransfers: abandoned counter sweep failed', { error: err.message });
   }
+  // Marketplace sales that stopped between being marked sold and being charged, or the other way round.
+  try {
+    const settled = await require('../services/marketplace/listingOfferService').settleUnfinishedSales();
+    if (settled > 0) logger.info('processPendingTransfers: marketplace sales settled late', { count: settled });
+  } catch (err) {
+    logger.warn('processPendingTransfers: marketplace sale sweep failed', { error: err.message });
+  }
   try {
     const packages = require('../services/scheduling/packageService');
     const taken = await packages.sweepAuthorized();
     if (taken > 0) logger.info('processPendingTransfers: captured missed package holds', { count: taken });
   } catch (err) {
     logger.warn('processPendingTransfers: package hold sweep failed', { error: err.message });
+  }
+  // Email receipts of the last day that the payment's own steps didn't send.
+  try {
+    const tried = await require('../services/receipts/receiptEmails').sweep();
+    if (tried > 0) logger.info('processPendingTransfers: email receipts sent late', { count: tried });
+  } catch (err) {
+    logger.warn('processPendingTransfers: email receipt sweep failed', { error: err.message });
   }
 }
 
@@ -358,6 +395,9 @@ async function processPendingTransfers() {
     // A payment may also name the earliest its payout goes (shared piece 4: a plan's payout waits until 48 hours
     // after the plan ends). Without it, the cooling-off below is the only wait, as before.
     const payoutDue = `payout_after.is.null,payout_after.lte."${nowIso}"`;
+    // No dispute, or one the payee won. A lost one is over too: what the bank left of a business payment
+    // (refunded_partial) is paid out like any other partial refund. The loop below keeps every other payment back.
+    const noOpenDispute = 'dispute_id.is.null,dispute_status.eq.won,and(dispute_status.eq.lost,payment_status.eq.refunded_partial,gig_id.is.null)';
 
     const [standardReadyRes, legacyReadyRes] = await Promise.all([
       supabaseAdmin
@@ -366,7 +406,7 @@ async function processPendingTransfers() {
         .in('payment_status', [PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.REFUNDED_PARTIAL, PAYMENT_STATES.REFUNDED_FULL])
         .is('transfer_completed_at', null)
         .lte('cooling_off_ends_at', nowIso)
-        .or('dispute_id.is.null,dispute_status.eq.won')
+        .or(noOpenDispute)
         .or(payoutDue),
       // Legacy safety-net: older captured_hold rows may have null cooling_off_ends_at.
       // Treat them as transferable once they are at least 48h old.
@@ -377,7 +417,7 @@ async function processPendingTransfers() {
         .is('transfer_completed_at', null)
         .is('cooling_off_ends_at', null)
         .lte('created_at', legacyCoolingFallbackIso)
-        .or('dispute_id.is.null,dispute_status.eq.won')
+        .or(noOpenDispute)
         .or(payoutDue),
     ]);
 
@@ -417,11 +457,13 @@ async function processPendingTransfers() {
         // An invoice payment has no task behind it, so the task-bound settlement below (which proves the task was
         // completed and confirmed) can never apply; it is released straight into the owner's wallet.
         const invoicePayment = isInvoicePayment(payment);
-        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment;
+        const listingPayment = isListingPayment(payment);
+        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment;
         const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
         const admittedStates = protectedWalletPayment ? ['captured_hold', 'refunded_partial', 'refunded_full']
           : partialBusinessPayment ? ['refunded_partial'] : ['captured_hold'];
-        if (!fresh || !admittedStates.includes(fresh.payment_status) || (fresh.dispute_id && fresh.dispute_status !== 'won')) {
+        const disputeSettled = !fresh?.dispute_id || fresh.dispute_status === 'won' || (partialBusinessPayment && fresh.dispute_status === 'lost');
+        if (!fresh || !admittedStates.includes(fresh.payment_status) || !disputeSettled) {
           logger.info('processPendingTransfers: skipping (state changed)', {
             paymentId: payment.id,
             currentStatus: fresh?.payment_status,
@@ -477,6 +519,10 @@ async function processPendingTransfers() {
           continue;
         } else {
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
+          if (listingPayment) {
+            payment.listing = await soldListingOf(payment);
+            if (!payment.listing) { skipCount++; continue; }
+          }
           // Where the business pays the card fee (all of it, or a tip's share of it), its share is fixed only once the
           // card company has reported that fee (contract K9); until then the payment waits for the next run.
           if (businessRefunds.cardFeeOwedByBusiness(payment) && !payment.metadata?.card_fee_reported_at) {
@@ -531,6 +577,15 @@ async function processPendingTransfers() {
               payment.payer_id,
               { description: 'Plan spot paid' },
             );
+          } else if (listingPayment) {
+            await walletService.creditGigIncome(
+              payment.payee_id,
+              transferAmount,
+              payment.gig_id,
+              payment.id,
+              payment.payer_id,
+              { description: 'Marketplace sale' },
+            );
           } else {
             await walletService.creditGigIncome(
               payment.payee_id,
@@ -570,16 +625,10 @@ async function processPendingTransfers() {
           .eq('id', payment.gig_id)
           .single() : { data: null };
 
-        const gigTitle = gig?.title || 'a gig';
+        const about = paymentSubject(payment, { gigTitle: gig?.title, listingTitle: payment.listing?.title });
         const amountFormatted = `$${(transferAmount / 100).toFixed(2)}`;
         // What the payer paid, not what the provider keeps after the platform fee.
         const paidFormatted = `$${(payment.amount_total / 100).toFixed(2)}`;
-        const invoiceId = invoicePayment ? payment.metadata?.invoice_id : null;
-        const subjectMetadata = invoicePayment
-          ? { invoice_id: invoiceId }
-          : isBooking
-            ? { booking_id: payment.booking_id }
-            : { gig_id: payment.gig_id };
 
         // Notify provider: funds added to wallet (a business: its owner, about its payout account)
         if (businessPayee) {
@@ -595,11 +644,11 @@ async function processPendingTransfers() {
               ? `An invoice payment has been added to your Pantopus wallet.${withdrawLine}`
               : isBooking
                 ? `Your booking payment has been added to your Pantopus wallet.${withdrawLine}`
-                : `Your payment for "${gigTitle}" has been added to your Pantopus wallet.${withdrawLine}`,
+                : `Your payment for ${about.words} has been added to your Pantopus wallet.${withdrawLine}`,
             icon: '💰',
             link: invoicePayment ? '/app/wallet' : '/app/settings/payments',
             metadata: {
-              ...subjectMetadata,
+              ...about.ids,
               payment_id: payment.id,
               amount: transferAmount,
             },
@@ -608,21 +657,22 @@ async function processPendingTransfers() {
 
         // A guest who paid for a plan spot already had "You're in · Paid"; the payout is the business's news alone.
         // A package buyer's receipt is the package itself (My packages); there is no task page to send them to.
-        if (planPayment || payment.payment_type === 'package_payment') continue;
+        // A guest who paid without an account has nobody to notify; their receipt went to their email.
+        if (planPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
         // Notify requester: payment complete
         createNotification({
           userId: payment.payer_id,
           type: 'payment_completed',
           title: invoicePayment
             ? 'Invoice payment complete'
-            : isBooking ? 'Booking payment complete' : `Payment complete for "${gigTitle}"`,
+            : isBooking ? 'Booking payment complete' : `Payment complete for ${about.words}`,
           body: invoicePayment
             ? `Your payment of ${paidFormatted} has been sent to the business.`
-            : `Your payment of ${paidFormatted} has been sent to the provider.`,
+            : `Your payment of ${paidFormatted} has been sent to the ${listingPayment ? 'seller' : 'provider'}.`,
           icon: '✅',
-          link: invoicePayment ? `/app/invoice/${invoiceId}` : isBooking ? '/app/scheduling/my-bookings' : `/gigs/${payment.gig_id}`,
+          link: about.link,
           metadata: {
-            ...subjectMetadata,
+            ...about.ids,
             payment_id: payment.id,
             amount: payment.amount_total,
           },

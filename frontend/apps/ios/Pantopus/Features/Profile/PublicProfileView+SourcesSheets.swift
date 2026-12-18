@@ -52,6 +52,7 @@ struct SourcesSheets: ViewModifier {
             .sheet(isPresented: Binding(get: { page.leaveCard != nil }, set: { if !$0 { page.closeLeaveCard() } })) { leaveCard }
             .sheet(isPresented: Binding(get: { page.handshake != nil }, set: { if !$0 { page.closeHandshake() } })) { handshake }
             .sheet(isPresented: Binding(get: { page.handshakesOpen }, set: { page.handshakesOpen = $0 })) { handshakes }
+            .sheet(isPresented: Binding(get: { page.ask != nil }, set: { if !$0 { page.closeAsk() } })) { ask }
             .sheet(isPresented: view.$showSourcesPosts) {
                 view.sourcesPostsSheet(payload)
             }
@@ -75,6 +76,22 @@ struct SourcesSheets: ViewModifier {
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(600))
                             view.shownPreview = .anyone
+                        }
+                    },
+                    // Who sees what's "See your profile as" (board 15): the sheet goes, then that preview opens.
+                    onPreviewAs: { audience in
+                        view.showProfileShare = false
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(600))
+                            view.shownPreview = audience
+                        }
+                    },
+                    // The City track's "Change it" (the web's link to "Who sees your city"): Edit profile holds it here.
+                    onChangeCity: {
+                        view.showProfileShare = false
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(600))
+                            view.showEditProfile = true
                         }
                     }
                 )
@@ -130,6 +147,15 @@ struct SourcesSheets: ViewModifier {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .interactiveDismissDisabled(model.offer?.state == .waitingForThem || model.offer?.state == .waitingForYou)
+        }
+    }
+
+    /// Ask the record (board 16): a screen of its own over the page, in the reading column on an iPad.
+    @ViewBuilder private var ask: some View {
+        if let model = page.ask {
+            ProfileAskRecordScreen(model: model) { page.closeAsk() }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
     }
 

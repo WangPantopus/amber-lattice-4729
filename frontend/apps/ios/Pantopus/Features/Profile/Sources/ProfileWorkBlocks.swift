@@ -81,12 +81,12 @@ struct ProfileCanDoBlock: View {
         }
     }
 
-    /// "3 seen, 5 signed, 1 said": the meter is never read by its line style alone.
+    /// "4 Seen · 3 Signed · 2 Said", as the web's inkCounts writes it: the meter is never read by its line style alone.
     static func mix(_ inks: ProfileSkillLineDTO.Inks) -> String {
-        [(inks.seen, "seen"), (inks.signed, "signed"), (inks.said, "said")]
+        [(inks.seen, ProfileInk.seen), (inks.signed, .signed), (inks.said, .said)]
             .filter { $0.0 > 0 }
-            .map { "\($0.0) \($0.1)" }
-            .joined(separator: ", ")
+            .map { "\($0.0) \($0.1.word)" }
+            .joined(separator: " · ")
     }
 }
 
@@ -131,18 +131,17 @@ struct ProfilePiecesBlock: View {
         VStack(alignment: .leading, spacing: 10) {
             header.padding(.horizontal, 4)
             if let first = pieces.first {
-                ProfilePieceCover(piece: first, height: 238, large: true, context: context)
+                ProfilePieceCover(piece: first, large: true, context: context)
             }
             let rest = Array(pieces.dropFirst())
             if !rest.isEmpty {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)],
-                    spacing: 12
-                ) {
+                // The web's auto-fit grid under the first card: a lone piece takes the row, two share it.
+                ProfileAutoFitGrid {
                     ForEach(rest) { piece in
-                        ProfilePieceCover(piece: piece, height: 130, large: false, context: context)
+                        ProfilePieceCover(piece: piece, large: false, context: context)
                     }
                 }
+                .padding(.top, Spacing.s1)
             }
         }
     }
@@ -189,13 +188,15 @@ struct ProfilePiecesBlock: View {
     }
 }
 
-/// A pinned piece: its cover (or a drawn one), "Built · 2026" and what it holds on the picture, then the title and
-/// how we know it.
+/// A pinned piece (board 7's PieceCard): its picture with "Built · 2026" and what it holds on it, then the title and
+/// how we know it. With no picture, or one that doesn't load, there is no picture box: the card reads kind and year,
+/// title, ink line.
 struct ProfilePieceCover: View {
     let piece: ProfilePieceDTO
-    let height: CGFloat
     let large: Bool
     let context: ProfileBlockContext
+
+    @State private var coverFailed = false
 
     static func kindWord(_ kind: String?) -> String? {
         switch kind {
@@ -207,7 +208,7 @@ struct ProfilePieceCover: View {
     }
 
     private var tag: String? {
-        let parts = [Self.kindWord(piece.kind), piece.year.map(String.init) ?? piece.when].compactMap(\.self)
+        let parts = piece.ownerFlags + [Self.kindWord(piece.kind), piece.year.map(String.init) ?? piece.when].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -215,21 +216,31 @@ struct ProfilePieceCover: View {
         let source = piece.line.sourceLine(at: 0)
         Button { context.openLink(piece.opening) } label: {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                ZStack(alignment: .topLeading) {
-                    ProfilePiecePicture(url: piece.coverURL)
-                        .frame(height: height)
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    HStack {
-                        if let tag { ProfileCoverTag(text: tag) }
-                        Spacer(minLength: 0)
-                        if large, let media = ProfilePieceRow.mediaText(piece.media, kinds: [.photos, .videos]) {
-                            ProfileCoverTag(text: media)
+                if let url = coverFailed ? nil : piece.coverURL {
+                    ZStack(alignment: .bottomLeading) {
+                        // The web's 3:2 (first) and 4:3 boxes; the picture fills its box and never widens it.
+                        Theme.Color.appSurfaceSunken
+                            .aspectRatio(large ? 3 / 2 : 4 / 3, contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                            .overlay { picture(url) }
+                            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                        HStack(alignment: .bottom) {
+                            if let tag { ProfileCoverTag(text: tag) }
+                            Spacer(minLength: 0)
+                            if large, let media = ProfilePieceRow.mediaText(piece.media, kinds: [.photos, .videos]) {
+                                ProfileCoverTag(text: media)
+                            }
                         }
+                        .padding(Spacing.s2)
                     }
-                    .padding(10)
                 }
                 VStack(alignment: .leading, spacing: 2) {
+                    if coverFailed || piece.coverURL == nil, let tag {
+                        Text(tag)
+                            .scaledFont(12, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(piece.title)
                         .scaledFont(large ? 17 : 14, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
@@ -248,48 +259,21 @@ struct ProfilePieceCover: View {
             }
         }
         .buttonStyle(.plain)
+        // A new cover gets its own try, whatever happened to the one before it.
+        .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([piece.title, tag, source.source].compactMap(\.self).joined(separator: ". "))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("profilePiece_\(piece.id)")
     }
-}
 
-struct ProfileCoverTag: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .scaledFont(11, weight: .semibold)
-            .foregroundStyle(Theme.Color.appText)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Theme.Color.appSurface.opacity(0.92), in: Capsule())
-            // Over a cover: the words grow up to what the cover can hold.
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    }
-}
-
-/// A piece's picture, or the drawn cover every piece without one shares (one cover shape everywhere).
-struct ProfilePiecePicture: View {
-    let url: URL?
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Theme.Color.businessBg, Theme.Color.appSurfaceSunken],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Icon(.hammer, size: 22, color: Theme.Color.business.opacity(0.6))
-            if let url {
-                CachedAsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Color.clear
-                    }
-                }
+    /// The picture over the sunken fill while it loads; one that fails leaves the card without a picture box.
+    private func picture(_ url: URL) -> some View {
+        CachedAsyncImage(url: url) { phase in
+            switch phase {
+            case let .success(image): image.resizable().scaledToFill()
+            case .failure: Theme.Color.appSurfaceSunken.onAppear { coverFailed = true }
+            default: Theme.Color.appSurfaceSunken
             }
         }
         .clipped()
@@ -302,6 +286,7 @@ struct ProfilePieceRow: View {
     let context: ProfileBlockContext
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var coverFailed = false
 
     enum MediaPart {
         case photos, videos, documents, links
@@ -323,19 +308,36 @@ struct ProfilePieceRow: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// "Seen · Built · August 2026 · a paid job": the ink word is always written (board 7 draws only the mark).
+    /// "Hidden · Did · October 2026 · Said · In Maria's words", in the web's order: the owner's flags, the kind, when,
+    /// whose piece it is ("With Maria K.", unless how already says it), then the ink and how we know it.
     private var detail: String {
         let source = piece.line.sourceLine(at: 0)
-        let how = source.how?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return [source.ink.word, ProfilePieceCover.kindWord(piece.kind), piece.when, how.flatMap { $0.isEmpty ? nil : $0 }]
-            .compactMap(\.self)
+        let name = piece.with?.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let with = name.flatMap { $0.isEmpty || (source.how ?? "").contains($0) ? nil : "With \($0)" }
+        return (piece.ownerFlags + [ProfilePieceCover.kindWord(piece.kind), piece.when, with, source.source].compactMap(\.self))
             .joined(separator: " · ")
     }
 
-    private var picture: some View {
-        ProfilePiecePicture(url: piece.coverURL)
+    /// The picture, only when there is one that loads: with none, the words start at the row's edge (the web's
+    /// PieceRow).
+    private var cover: URL? {
+        coverFailed ? nil : piece.coverURL
+    }
+
+    private func picture(_ url: URL) -> some View {
+        Theme.Color.appSurfaceSunken
             .frame(width: 52, height: 52)
+            .overlay {
+                CachedAsyncImage(url: url) { phase in
+                    switch phase {
+                    case let .success(image): image.resizable().scaledToFill()
+                    case .failure: Color.clear.onAppear { coverFailed = true }
+                    default: Color.clear
+                    }
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityHidden(true)
     }
 
     private func words(_ source: ProfileSourceLine) -> some View {
@@ -353,30 +355,18 @@ struct ProfilePieceRow: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let onlyYou {
-                Text(onlyYou)
-                    .scaledFont(12, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appTextStrong)
-            }
         }
-    }
-
-    /// The owner's own view only: a draft or hidden piece reaches nobody else (P2.1).
-    private var onlyYou: String? {
-        if piece.draft { return "Draft · only you see it" }
-        if piece.hidden { return "Hidden · only you see it" }
-        return nil
     }
 
     var body: some View {
         let source = piece.line.sourceLine(at: 0)
         Button { context.openLink(piece.opening) } label: {
             Group {
-                if typeSize.isAccessibilitySize {
+                if typeSize.isAccessibilitySize, let cover {
                     // The words get the full width: the small picture sits on its own line above them.
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         HStack {
-                            picture
+                            picture(cover)
                             Spacer(minLength: 0)
                             Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                         }
@@ -384,7 +374,7 @@ struct ProfilePieceRow: View {
                     }
                 } else {
                     HStack(spacing: Spacing.s3) {
-                        picture
+                        if let cover { picture(cover) }
                         words(source).frame(maxWidth: .infinity, alignment: .leading)
                         Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                     }
@@ -394,8 +384,10 @@ struct ProfilePieceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // As the cover card: a new cover gets its own try.
+        .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([piece.title, detail, onlyYou].compactMap(\.self).joined(separator: ". "))
+        .accessibilityLabel([piece.title, detail].joined(separator: ". "))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("profilePiece_\(piece.id)")
     }

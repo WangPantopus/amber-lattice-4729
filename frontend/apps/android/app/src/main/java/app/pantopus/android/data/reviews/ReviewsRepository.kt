@@ -50,12 +50,37 @@ class ReviewsRepository
         /** A business's review numbers: each star's count, and how many came from paid customers. */
         suspend fun numbers(userId: String): NetworkResult<GigReviewsResponse> = safeApiCall { api.userReviews(userId, limit = 1) }
 
+        /** One page of a business's reviews, newest first, with whether there are more. */
+        suspend fun page(
+            userId: String,
+            page: Int,
+            limit: Int,
+        ): NetworkResult<GigReviewsResponse> = safeApiCall { api.userReviews(userId, limit = limit, page = page) }
+
         suspend fun report(
             reviewId: String,
             reason: String,
             details: String?,
         ): NetworkResult<ReportReviewResponse> = safeApiCall { api.report(reviewId, ReportReviewRequest(reason, details)) }
     }
+
+/** `POST /api/reviews` refused because this person's review is in already. */
+const val REVIEW_ALREADY_REVIEWED = "ALREADY_REVIEWED"
+
+/** Refusals of `POST /api/reviews` that no second try changes: it is in already, or can't be any more. */
+val REVIEW_CLOSED_CODES =
+    setOf(
+        REVIEW_ALREADY_REVIEWED,
+        "REVIEWED_RECENTLY",
+        "OWN_BUSINESS",
+        "REVIEW_NOT_ALLOWED",
+        "REVIEW_NOT_FOUND",
+        "NOT_PAID",
+        "NOT_COMPLETED",
+        "REFUNDED",
+        "DISPUTED",
+        "REVIEW_CLOSED",
+    )
 
 /** The review a refusal carries (409 `ALREADY_REVIEWED`: the one already saved), by its id; null without one. */
 fun NetworkError.savedReviewId(): String? =

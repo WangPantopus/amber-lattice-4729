@@ -4,16 +4,20 @@ import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { BusinessProfile } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { businessTabHref } from '@/components/business/workspaceTabs';
+import TransferOwnership from './TransferOwnership';
 
 interface SettingsTabProps {
   businessId: string;
   profile: BusinessProfile;
   onUpdate: () => Promise<void>;
-  /** Only an owner can close the business (DELETE /api/businesses/:id). */
+  /** Only an owner can close the business or hand it over (DELETE /api/businesses/:id, POST …/transfer-ownership). */
   canClose?: boolean;
+  /** insights.view: the Insights tab opens for this person. */
+  canSeeInsights?: boolean;
 }
 
-export default function SettingsTab({ businessId, profile, onUpdate, canClose = false }: SettingsTabProps) {
+export default function SettingsTab({ businessId, profile, onUpdate, canClose = false, canSeeInsights = false }: SettingsTabProps) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -102,11 +106,15 @@ export default function SettingsTab({ businessId, profile, onUpdate, canClose = 
           <Link href={`/app/business/${businessId}/settings/legal`} className="px-3 py-1.5 rounded border border-app-strong text-sm text-app-strong hover:bg-surface-raised">
             Legal Settings
           </Link>
-          <Link href={`/app/business/${businessId}/insights`} className="px-3 py-1.5 rounded border border-app-strong text-sm text-app-strong hover:bg-surface-raised">
-            Full Insights
-          </Link>
+          {canSeeInsights && (
+            <Link href={businessTabHref(businessId, 'insights')} className="px-3 py-1.5 rounded border border-app-strong text-sm text-app-strong hover:bg-surface-raised">
+              Full Insights
+            </Link>
+          )}
         </div>
       </div>
+
+      {canClose && <TransferOwnership businessId={businessId} onDone={onUpdate} />}
 
       {canClose && (
         <div className="bg-surface rounded-xl border border-app p-5">

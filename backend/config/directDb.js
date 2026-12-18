@@ -114,9 +114,13 @@ function warmUp() {
   }).catch(() => 0);
 }
 
-/** Rows of one read-only query, counted in the request's database ledger as "SQL <name>". Throws on any failure. */
-async function read(name, text, values) {
-  if (Date.now() < pausedUntil) {
+/**
+ * Rows of one read-only query, counted in the request's database ledger as "SQL <name>". Throws on any failure.
+ * `alone`: a read with no Data API path of its own (a slow count): it runs while the others step aside, and its own
+ * timeout doesn't make them.
+ */
+async function read(name, text, values, { alone = false } = {}) {
+  if (!alone && Date.now() < pausedUntil) {
     throw Object.assign(new Error('Direct reads are paused after a failure'), { code: 'DIRECT_READS_PAUSED' });
   }
   const call = dbTiming.startCall(new URL(`sql://direct/${name}`), 'SQL');
@@ -132,7 +136,7 @@ async function read(name, text, values) {
     // A database error (it has a severity) leaves the connection usable; anything else retires it.
     if (client) client.release(error.severity ? undefined : error);
     dbTiming.endCall(call, null);
-    if (stepsAside(error)) pause(name, error);
+    if (!alone && stepsAside(error)) pause(name, error);
     throw error;
   }
 }

@@ -258,6 +258,8 @@ public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
     /// The team's own rows carry the type and exact-location switch instead.
     public let locationType: String?
     public let showExactLocation: Bool?
+    /// How far it travels from here, where the owner said.
+    public let serviceArea: BusinessServiceAreaDTO?
 
     private enum CodingKeys: String, CodingKey {
         case id, label
@@ -267,6 +269,7 @@ public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
         case isHomeBased = "is_home_based"
         case locationType = "location_type"
         case showExactLocation = "show_exact_location"
+        case serviceArea = "service_area"
     }
 
     /// A home-based business's location that the public sees only approximately (the API's rule:
@@ -489,6 +492,46 @@ public struct BusinessHoursDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// One special (holiday) day of a location: closed, open other hours, or only named (no times and not closed: the
+/// weekly hours stand). On the public page (`special_hours`, the next 30 days) and the owner's own list.
+public struct BusinessSpecialHourDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let locationId: String?
+    /// "2026-12-24", a day in the location's own time zone.
+    public let date: String
+    public let label: String?
+    public let openTime: String?
+    public let closeTime: String?
+    public let isClosed: Bool
+    /// The team's own note; never on the public page.
+    public let notes: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, date, label, notes
+        case locationId = "location_id"
+        case openTime = "open_time"
+        case closeTime = "close_time"
+        case isClosed = "is_closed"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        date = try String(c.decode(String.self, forKey: .date).prefix(10))
+        locationId = c.lenient(String.self, forKey: .locationId)
+        label = c.lenient(String.self, forKey: .label)
+        openTime = c.lenient(String.self, forKey: .openTime)
+        closeTime = c.lenient(String.self, forKey: .closeTime)
+        isClosed = c.lenient(Bool.self, forKey: .isClosed) ?? false
+        notes = c.lenient(String.self, forKey: .notes)
+    }
+
+    /// Its own hours stand in for the weekly ones that day.
+    public var replacesWeeklyHours: Bool {
+        isClosed || (openTime != nil && closeTime != nil)
+    }
+}
+
 /// `BusinessCatalogItem` row. Used by the Services tab. Donation /
 /// product items pass through too — the renderer just shows the kind
 /// label and the price (or "Variable" when prices aren't set).
@@ -547,23 +590,45 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let businessId: String?
     public let hours: [BusinessHoursDTO]
     public let catalog: [BusinessCatalogItemDTO]
+    /// Its holidays and other special days, the next 30 days, soonest first; empty from an older server.
+    public let specialHours: [BusinessSpecialHourDTO]
+    /// Its open locations as anyone may see them, the server's order: a place nobody comes to has no street or point.
+    public let locations: [BusinessLocationDTO]
+    /// Whether each location is open now, holidays counted, by its id; none where the server doesn't know.
+    public let openNow: [String: Bool]
     /// Licence, bond and insurance lines from a linked official record (`business_claim`); empty when absent.
     public let trustLines: [BusinessTrustLine]
     public let trustSource: String?
     public let trustCheckedOn: String?
     /// Its customers can ask it for a quote (business Wave C), whoever reads this.
     public let canAskQuote: Bool
+    /// Its booking page while customers can book it (business map contract §11); nil from an older server.
+    public let booking: BusinessBookingPage?
+    /// Its newest live Business Moments the reader may see, at most two (contract §11).
+    public let activeMoments: [BusinessLiveMoment]
 
     private enum CodingKeys: String, CodingKey {
-        case business, hours, catalog
+        case business, hours, catalog, booking, locations
+        case specialHours = "special_hours"
         case canAskQuote = "can_ask_quote"
         case trustLines = "trust_lines"
         case trustSource = "trust_source"
         case trustCheckedOn = "trust_checked_on"
+        case activeMoments = "active_moments"
     }
 
     private enum BusinessKeys: String, CodingKey {
         case id
+    }
+
+    private struct OpenLocation: Decodable {
+        let id: String
+        let isOpenNow: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case isOpenNow = "is_open_now"
+        }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -572,10 +637,16 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         businessId = try business?.decodeIfPresent(String.self, forKey: .id)
         hours = try c.decodeIfPresent([BusinessHoursDTO].self, forKey: .hours) ?? []
         catalog = try c.decodeIfPresent([BusinessCatalogItemDTO].self, forKey: .catalog) ?? []
+        specialHours = c.lossyList(BusinessSpecialHourDTO.self, forKey: .specialHours)
+        locations = c.lossyList(BusinessLocationDTO.self, forKey: .locations)
+        let open = c.lossyList(OpenLocation.self, forKey: .locations)
+        openNow = Dictionary(open.compactMap { row in row.isOpenNow.map { (row.id, $0) } }) { first, _ in first }
         trustLines = c.lossyList(BusinessTrustLine.self, forKey: .trustLines)
         trustSource = c.lenient(String.self, forKey: .trustSource)
         trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)
         canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
+        booking = c.lenient(BusinessBookingPage.self, forKey: .booking)
+        activeMoments = c.lossyList(BusinessLiveMoment.self, forKey: .activeMoments)
     }
 }
 
@@ -632,47 +703,33 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let profile: BusinessDashboardProfileDTO?
     public let onboarding: BusinessOnboardingDTO?
     public let access: BusinessAccessDTO?
+    /// The business's switches (Wave F): nil from a server that doesn't say.
+    public let features: BusinessDashboardFeaturesDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case profile, onboarding, access
+        case profile, onboarding, access, features
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        profile = try container.decodeIfPresent(BusinessDashboardProfileDTO.self, forKey: .profile)
+        onboarding = try container.decodeIfPresent(BusinessOnboardingDTO.self, forKey: .onboarding)
+        access = try container.decodeIfPresent(BusinessAccessDTO.self, forKey: .access)
+        features = container.lenient(BusinessDashboardFeaturesDTO.self, forKey: .features)
     }
 }
 
-// MARK: - /:businessId/insights (P1-C — owner dashboard tiles)
-
-/// `views` block — total + week-over-week trend percentage.
-public struct BusinessInsightsViewsDTO: Decodable, Sendable, Hashable {
-    public let total: Int
-    public let trend: Int
-}
-
-/// `followers` block — running total, new in-period, and trend.
-public struct BusinessInsightsFollowersDTO: Decodable, Sendable, Hashable {
-    public let total: Int
-    public let new: Int
-    public let trend: Int
-}
-
-/// `reviews` block — in-period count, trend, and the period average.
-public struct BusinessInsightsReviewsDTO: Decodable, Sendable, Hashable {
-    public let count: Int
-    public let trend: Int
-    public let averageRating: Double?
+/// `features` on `GET /:businessId/dashboard`: `insights_v2` is `business_insights_v2` evaluated for the business, the
+/// same answer every Wave F route gives, so Insights and Customers show before Insights itself loads.
+public struct BusinessDashboardFeaturesDTO: Decodable, Sendable, Hashable {
+    public let insightsV2: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case count, trend
-        case averageRating = "average_rating"
+        case insightsV2 = "insights_v2"
     }
 }
 
-/// `GET /api/businesses/:businessId/insights` response (subset). Drives the
-/// owner dashboard's "This week" insight tiles. Route
-/// `backend/routes/businesses.js:3915`.
-public struct BusinessInsightsResponse: Decodable, Sendable, Hashable {
-    public let views: BusinessInsightsViewsDTO
-    public let followers: BusinessInsightsFollowersDTO
-    public let reviews: BusinessInsightsReviewsDTO
-}
+// The insights DTOs (owner tiles and the Business Insights screen) live in `BusinessInsightsDTOs.swift`.
 
 // MARK: - /:businessId/reviews (P1-C — owner reviews + reply)
 
@@ -708,9 +765,20 @@ public struct BusinessOwnerReviewsResponse: Decodable, Sendable, Hashable {
     public let total: Int?
 }
 
-/// `POST /api/businesses/:businessId/follow` response.
+/// `POST` and `DELETE /api/businesses/:businessId/follow` response.
 public struct BusinessFollowResponse: Decodable, Sendable, Hashable {
     public let following: Bool
+}
+
+/// `GET /api/businesses/:businessId/follow/status` response.
+public struct BusinessFollowStatusResponse: Decodable, Sendable, Hashable {
+    public let following: Bool
+    public let followerCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case following
+        case followerCount = "follower_count"
+    }
 }
 
 /// Body for `POST /api/businesses/:businessId/inbox/start`.
@@ -719,15 +787,21 @@ public struct StartBusinessInquiryBody: Encodable, Sendable {
     public let subject: String?
     /// The service a quote is asked for (business Wave C).
     public let catalogItemId: String?
+    /// `quote` when the person asked for a quote (Wave F counts it for the business).
+    public let intent: String?
+    /// Where the person opened the conversation from (Wave F): their way in if they become a customer.
+    public let source: String?
 
     private enum CodingKeys: String, CodingKey {
-        case subject
+        case subject, intent, source
         case catalogItemId = "catalog_item_id"
     }
 
-    public init(subject: String? = nil, catalogItemId: String? = nil) {
+    public init(subject: String? = nil, catalogItemId: String? = nil, intent: String? = nil, source: String? = nil) {
         self.subject = subject
         self.catalogItemId = catalogItemId
+        self.intent = intent
+        self.source = source
     }
 }
 
@@ -909,7 +983,7 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
     public var isPublished: Bool?
     /// The legal kind of business, one of `ENTITY_TYPES`.
     public var businessType: String?
-    /// `{ city, state, center_lat, center_lng, radius_miles }` for a business that goes to its customers.
+    /// `{ city, state, radius_miles }` for a business that goes to its customers.
     public var serviceArea: [String: JSONValue]?
 
     public init(

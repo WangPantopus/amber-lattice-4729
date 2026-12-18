@@ -23,11 +23,17 @@ import SwiftUI
 public struct BusinessProfileView: View {
     @State private var viewModel: BusinessProfileViewModel
     @State private var savedStore = SavedPlacesStore()
+    @State private var following = BusinessFollowModel()
+    @State private var endorsing = BusinessEndorsementModel()
+    @State private var showsEndorse = false
+    /// The business takes payments at its counter now: "Pay" shows.
+    @State private var takesPayments = false
+    @State private var paying: CounterPayTarget?
     @State private var showsReportSheet = false
     /// Writing, seeing and reporting reviews (business Wave C).
     @State private var reviewing = BusinessReviewPresenter()
-    /// The service a time is being picked for.
-    @State private var bookingService: BusinessServiceBooking?
+    /// Where a time is being picked: one service's times, or the business's booking page (the dock's "Book").
+    @State private var bookingStart: ServiceBookingStart?
     private let onBack: @MainActor () -> Void
     /// Host pushes the chat conversation after Contact resolves a room.
     private let onOpenMessages: @MainActor (InboxConversationDestination) -> Void
@@ -48,10 +54,11 @@ public struct BusinessProfileView: View {
         onShare: @escaping @MainActor (String) -> Void = { _ in },
         onOpenWebsite: @escaping @MainActor (URL) -> Void = { _ in },
         onBook: @escaping @MainActor () -> Void = {},
-        onEdit: @escaping @MainActor (String) -> Void = { _ in }
+        onEdit: @escaping @MainActor (String) -> Void = { _ in },
+        source: BusinessPageSource? = nil
     ) {
         _viewModel = State(
-            initialValue: BusinessProfileViewModel(businessId: businessId, pageSlug: pageSlug)
+            initialValue: BusinessProfileViewModel(businessId: businessId, pageSlug: pageSlug, source: source)
         )
         self.onBack = onBack
         self.onOpenMessages = onOpenMessages
@@ -97,14 +104,39 @@ public struct BusinessProfileView: View {
             Button("Cancel", role: .cancel) {}
         }
         .accessibilityIdentifier("businessProfile")
+        // Taps that count for the business's funnel (Wave F); the owner's preview sets none.
+        .environment(\.businessPageTap, BusinessPageTap { viewModel.beacon($0) })
         .task { await viewModel.load() }
         .task { await savedStore.loadIfNeeded() }
+        .task(id: shownBusinessId) {
+            if let shownBusinessId { await following.read(businessId: shownBusinessId) }
+        }
+        .task(id: followableBusinessId) {
+            if let followableBusinessId { await endorsing.read(businessId: followableBusinessId) }
+        }
+        .sheet(isPresented: $showsEndorse) {
+            if case let .loaded(payload) = viewModel.state {
+                EndorseSheet(
+                    businessId: payload.businessId,
+                    businessName: payload.header.displayName,
+                    categories: payload.allCategories,
+                    model: endorsing
+                )
+            }
+        }
+        .task(id: followableBusinessId) {
+            guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
+            takesPayments = await CounterPayViewModel.isOpen(username: payload.header.handle)
+        }
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
-        .fullScreenCover(item: $bookingService) { service in
-            ServiceBookingFlow(service: service) { bookingService = nil }
+        .fullScreenCover(item: $bookingStart) { start in
+            ServiceBookingFlow(start: start) { bookingStart = nil }
+        }
+        .sheet(item: $paying) { target in
+            CounterPaySheet(target: target) { problem in Task { await tellBusiness(problem) } }
         }
         .sheet(item: $savedBindable.pendingSave) { pending in
             SavePlaceSheet(
@@ -130,6 +162,18 @@ public struct BusinessProfileView: View {
                 }
             )
         }
+    }
+
+    /// The business on screen, once its page has loaded: its followers are counted for its own team too.
+    private var shownBusinessId: String? {
+        guard case let .loaded(payload) = viewModel.state else { return nil }
+        return payload.businessId
+    }
+
+    /// The loaded business's id for anyone who may follow it; its own team doesn't.
+    private var followableBusinessId: String? {
+        guard case let .loaded(payload) = viewModel.state, !payload.viewerOnTeam else { return nil }
+        return payload.businessId
     }
 
     /// The loaded business's id when the viewer owns it.
@@ -225,13 +269,35 @@ public struct BusinessProfileView: View {
                         savedStore.toggle(pending)
                     }
                 },
-                onContact: { Task { await openContact() } },
-                onBook: onBook,
-                onCall: callBusiness,
+                onContact: {
+                    viewModel.beacon(.message)
+                    Task { await openContact() }
+                },
+                onBook: {
+                    viewModel.beacon(.book)
+                    onBook()
+                },
+                onCall: {
+                    viewModel.beacon(.call)
+                    callBusiness()
+                },
                 onReport: openReport,
-                onAskQuote: { service in Task { await askQuote(service) } },
-                onBookService: { bookingService = $0 },
+                onAskQuote: { service in
+                    viewModel.beacon(.quote)
+                    Task { await askQuote(service) }
+                },
+                onBookService: {
+                    viewModel.beacon(.book)
+                    bookingStart = .service($0)
+                },
+                onBookPage: {
+                    viewModel.beacon(.book)
+                    bookingStart = .page(slug: $0)
+                },
                 reviews: reviewing.actions(for: payload, viewModel: viewModel),
+                links: links(for: payload),
+                followers: following.followers,
+                endorsements: endorsing.summary,
                 onRetryReviews: retryReviews
             )
         case .notFound:
@@ -265,6 +331,12 @@ public struct BusinessProfileView: View {
         onOpenMessages(destination)
     }
 
+    /// "Something's wrong with this payment": the same chat, with the payment's reference already written.
+    private func tellBusiness(_ problem: PaidScreenDTO.Problem) async {
+        guard let destination = await viewModel.resolveChatDestination(writing: problem.prefill) else { return }
+        onOpenMessages(destination)
+    }
+
     private func callBusiness() {
         guard case let .loaded(content) = viewModel.state,
               let phone = content.phoneNumber, !phone.isEmpty else { return }
@@ -272,6 +344,41 @@ public struct BusinessProfileView: View {
         if let url = URL(string: "tel:\(digits)") {
             onOpenWebsite(url)
         }
+    }
+}
+
+// MARK: - The buttons under the categories
+
+private extension BusinessProfileView {
+    func links(for payload: BusinessProfileContent) -> BusinessProfileLinks {
+        var links = BusinessProfileLinks(isFollowing: following.isFollowing)
+        if let followableBusinessId {
+            links.onFollow = {
+                Task {
+                    if let problem = await following.toggle(businessId: followableBusinessId) { viewModel.toastMessage = problem }
+                }
+            }
+        }
+        if takesPayments, followableBusinessId != nil {
+            links.onPay = {
+                paying = CounterPayTarget(
+                    businessId: payload.businessId,
+                    businessName: payload.header.displayName,
+                    username: payload.header.handle
+                )
+            }
+        }
+        if followableBusinessId != nil, !payload.allCategories.isEmpty {
+            links.endorsedCount = payload.allCategories.filter(endorsing.endorses).count
+            links.onEndorse = { showsEndorse = true }
+        }
+        if let website = payload.websiteURL {
+            links.onWebsite = {
+                viewModel.beacon(.website)
+                onOpenWebsite(website)
+            }
+        }
+        return links
     }
 }
 
@@ -300,8 +407,16 @@ struct BusinessProfileLoadedView: View {
     var onAskQuote: @MainActor (BusinessServiceRow?) -> Void = { _ in }
     /// "Book" on a service. The owner preview leaves it inert.
     var onBookService: @MainActor (BusinessServiceBooking) -> Void = { _ in }
+    /// The dock's "Book": the business's booking page, by its slug. The owner preview leaves it inert.
+    var onBookPage: @MainActor (String) -> Void = { _ in }
     /// Writing, seeing and reporting reviews (business Wave C). The owner preview offers none of it.
     var reviews = BusinessReviewActions()
+    /// Follow and Website, above the categories.
+    var links = BusinessProfileLinks()
+    /// The followers the server counted just now, in place of the page's own number.
+    var followers: Int?
+    /// What homes nearby endorse it for; nil until read, and for its own team.
+    var endorsements: BusinessEndorsementsDTO?
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
     var onRetryReviews: (@MainActor () -> Void)?
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
@@ -326,7 +441,7 @@ struct BusinessProfileLoadedView: View {
                         chipIcon: content.header.isVerified ? .shieldCheck : nil,
                         topInset: topInset
                     )
-                    StatStrip(stats: content.stats)
+                    StatStrip(stats: stats)
                     BusinessProfileNamedPageSection(state: namedPage)
                         .padding(.horizontal, Spacing.s4)
                     BusinessProfileSections(
@@ -337,7 +452,9 @@ struct BusinessProfileLoadedView: View {
                         onRetryReviews: onRetryReviews,
                         onAskQuote: onAskQuote,
                         onBookService: onBookService,
-                        reviews: reviews
+                        reviews: reviews,
+                        links: links,
+                        endorsements: endorsements
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, 14)
@@ -365,6 +482,7 @@ struct BusinessProfileLoadedView: View {
                 onContact: onContact,
                 onBook: onBook,
                 onAskQuote: { onAskQuote(nil) },
+                onBookPage: onBookPage,
                 onCall: onCall
             )
         }
@@ -374,6 +492,11 @@ struct BusinessProfileLoadedView: View {
     private var bannerStatus: BizStatusBadge? {
         guard let status = content.status else { return nil }
         return status.isOpen ? .open(status.chipLabel) : .closed(status.chipLabel)
+    }
+
+    private var stats: [BusinessStatCell] {
+        guard let followers else { return content.stats }
+        return content.stats.map { $0.id == "followers" ? .followers(followers) : $0 }
     }
 }
 
@@ -390,6 +513,13 @@ private struct BusinessProfileSections: View {
     let onAskQuote: @MainActor (BusinessServiceRow?) -> Void
     let onBookService: @MainActor (BusinessServiceBooking) -> Void
     let reviews: BusinessReviewActions
+    let links: BusinessProfileLinks
+    let endorsements: BusinessEndorsementsDTO?
+    /// Every service shows, past the first few.
+    @State private var showsAllServices = false
+
+    /// How many services show before "See all".
+    private static let servicesShown = 5
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -398,8 +528,14 @@ private struct BusinessProfileSections: View {
                     .padding(.bottom, Spacing.s1)
             }
 
+            if !links.isEmpty {
+                ProfileLinksRow(links: links)
+                    .padding(.top, content.isNewlyClaimed ? Spacing.s2 : Spacing.s0)
+                    .padding(.bottom, content.categories.isEmpty ? Spacing.s0 : Spacing.s3)
+            }
+
             BizCategoryRow(categories: content.categories)
-                .padding(.top, content.isNewlyClaimed ? Spacing.s2 : Spacing.s0)
+                .padding(.top, content.isNewlyClaimed && links.isEmpty ? Spacing.s2 : Spacing.s0)
 
             // Plans with businesses (board B6): its upcoming plans, only when the server sends any.
             BusinessUpcomingPlansSection(businessId: content.businessId)
@@ -420,8 +556,10 @@ private struct BusinessProfileSections: View {
                 aboutSection
                 hoursSection
                 serviceAreaSection
+                otherLocationsSection
                 servicesSection
                 recentWorkSection
+                endorsementsSection
                 reviewsSection
             }
             footer
@@ -437,11 +575,13 @@ private struct BusinessProfileSections: View {
                 aboutSection
                 hoursSection
                 serviceAreaSection
+                otherLocationsSection
             }
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 servicesSection
                 recentWorkSection
+                endorsementsSection
                 reviewsSection
             }
             .placeColumn(.trailing, order: 1)
@@ -485,6 +625,10 @@ private struct BusinessProfileSections: View {
                 message: "Opening hours haven't been published yet."
             )
         }
+        if !content.holidayHours.isEmpty {
+            HolidayHoursTable(rows: content.holidayHours)
+                .padding(.top, Spacing.s2)
+        }
     }
 
     // Service area
@@ -502,10 +646,26 @@ private struct BusinessProfileSections: View {
         }
     }
 
+    // Other locations
+
+    @ViewBuilder private var otherLocationsSection: some View {
+        if !content.otherLocations.isEmpty {
+            BizSectionHeader(title: content.otherLocations.count == 1 ? "Other location" : "Other locations")
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                ForEach(content.otherLocations) { OtherLocationCards(location: $0) }
+            }
+        }
+    }
+
     // Services
 
     @ViewBuilder private var servicesSection: some View {
-        BizSectionHeader(title: "Services", seeAll: content.services.isEmpty ? nil : "See all")
+        let total = content.services.count
+        let hidesSome = total > Self.servicesShown
+        BizSectionHeader(
+            title: "Services",
+            seeAll: hidesSome ? (showsAllServices ? "Show fewer" : "See all \(total)") : nil
+        ) { withAnimation(.easeInOut(duration: 0.2)) { showsAllServices.toggle() } }
         if content.services.isEmpty {
             EmptyBlock(
                 icon: .tag,
@@ -513,14 +673,19 @@ private struct BusinessProfileSections: View {
                 message: "Services and prices show up here once they're listed."
             )
         } else {
-            ServicesList(services: content.services, onAskQuote: { onAskQuote($0) }, onBook: onBookService)
+            ServicesList(
+                services: hidesSome && !showsAllServices ? Array(content.services.prefix(Self.servicesShown)) : content.services,
+                onAskQuote: { onAskQuote($0) },
+                onBook: onBookService
+            )
         }
     }
 
     // Recent work
 
     @ViewBuilder private var recentWorkSection: some View {
-        BizSectionHeader(title: "Recent work", seeAll: content.gallery.isEmpty ? nil : "See all")
+        // The strip scrolls through every photo, so there is nothing more to see.
+        BizSectionHeader(title: "Recent work")
         if content.gallery.isEmpty {
             EmptyBlock(
                 icon: .image,
@@ -529,6 +694,15 @@ private struct BusinessProfileSections: View {
             )
         } else {
             GalleryStrip(tiles: content.gallery.map(galleryTile))
+        }
+    }
+
+    // Endorsements
+
+    @ViewBuilder private var endorsementsSection: some View {
+        if let endorsements, endorsements.show || endorsements.count >= 1 {
+            BizSectionHeader(title: "Local endorsements")
+            LocalEndorsementsCard(summary: endorsements)
         }
     }
 
@@ -761,12 +935,43 @@ private struct JustOpenedNote: View {
     }
 }
 
+// MARK: - Another location
+
+/// One more place the business is at: its name, then the cards its main place has (where it is, its hours, its
+/// holidays). Hours nobody set aren't mentioned.
+@MainActor
+private struct OtherLocationCards: View {
+    let location: BusinessOtherLocation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(location.name)
+                .font(.system(size: 14, weight: .bold))
+                .tracking(-0.1)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            ServiceAreaCard(area: location.place, phoneNumber: location.phoneNumber)
+            if let status = location.status, !location.hours.isEmpty {
+                HoursTable(status: status, rows: location.hours)
+            }
+            if !location.holidayHours.isEmpty {
+                HolidayHoursTable(rows: location.holidayHours)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("businessProfile.location.\(location.id)")
+    }
+}
+
 // MARK: - Service area card
 
 @MainActor
 private struct ServiceAreaCard: View {
     let area: BusinessServiceArea
+    /// Another location's own number. The main place's is on the dock's Call.
+    var phoneNumber: String?
     @Environment(\.openURL) private var openURL
+    @Environment(\.businessPageTap) private var countTap
 
     /// Apple Maps directions to the crew's exact point; none for a home-based crew's approximate one.
     private var directionsURL: URL? {
@@ -776,11 +981,10 @@ private struct ServiceAreaCard: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            MapPreview(
-                identity: .business,
-                serviceAreaRadius: area.hasCoordinates ? 56 : nil,
-                pinGlyph: .building2
-            )
+            // A place nobody comes to has no point: its city is said, with no map or pin.
+            if area.hasCoordinates {
+                MapPreview(identity: .business, serviceAreaRadius: 56, pinGlyph: .building2)
+            }
             HStack(alignment: .top, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(area.title)
@@ -801,10 +1005,28 @@ private struct ServiceAreaCard: View {
                         }
                         .padding(.top, 4)
                     }
+                    if let phoneNumber, let call = BusinessMapOpen.call(phoneNumber) {
+                        Button {
+                            countTap?.count(.call)
+                            openURL(call)
+                        } label: {
+                            Text(phoneNumber)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Theme.Color.business)
+                                .hitArea(horizontal: 8, vertical: 12)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Call \(phoneNumber)")
+                        .accessibilityIdentifier("businessProfile.location.call")
+                        .padding(.top, 4)
+                    }
                 }
                 Spacer(minLength: Spacing.s0)
                 if let directionsURL {
-                    Button { openURL(directionsURL) } label: { directionsButton }
+                    Button {
+                        countTap?.count(.directions)
+                        openURL(directionsURL)
+                    } label: { directionsButton }
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens Maps")
                         .accessibilityIdentifier("businessProfile.directions")

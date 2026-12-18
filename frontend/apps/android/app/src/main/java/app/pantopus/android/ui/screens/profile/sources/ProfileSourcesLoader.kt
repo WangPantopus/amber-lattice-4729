@@ -159,7 +159,7 @@ class ProfileSourcesLoader(
         val key = "%04d-%02d".format(at.year, at.month + 1)
         monthJob =
             scope.launch {
-                val result = pages.month(page.header.userId, key, shown.previewAs?.key)
+                val result = pages.month(page.header.userId, key, shown.previewKey)
                 _month.value =
                     when (result) {
                         is NetworkResult.Success -> ProfileMonthState.Ready(at, result.data)
@@ -189,7 +189,7 @@ class ProfileSourcesLoader(
         pieceJob =
             scope.launch {
                 _piece.value =
-                    when (val result = pages.piece(ownerId ?: page.header.userId, pieceId, shown.previewAs?.key)) {
+                    when (val result = pages.piece(ownerId ?: page.header.userId, pieceId, shown.previewKey)) {
                         is NetworkResult.Success ->
                             ProfilePieceState.Ready(pieceId, result.data, foreign = ownerId != null && ownerId != page.header.userId)
                         is NetworkResult.Failure ->
@@ -221,7 +221,7 @@ class ProfileSourcesLoader(
         circleJob =
             scope.launch {
                 _circle.value =
-                    when (val result = pages.circle(page.header.userId, shown.previewAs?.key)) {
+                    when (val result = pages.circle(page.header.userId, shown.previewKey)) {
                         is NetworkResult.Success -> ProfileCircleState.Ready(result.data)
                         is NetworkResult.Failure -> ProfileCircleState.Failed
                     }
@@ -248,7 +248,7 @@ class ProfileSourcesLoader(
         circleJob =
             scope.launch {
                 val shared =
-                    when (val result = pages.circlePieces(page.header.userId, other, shown.previewAs?.key)) {
+                    when (val result = pages.circlePieces(page.header.userId, other, shown.previewKey)) {
                         is NetworkResult.Success -> result.data
                         is NetworkResult.Failure -> emptyList()
                     }
@@ -268,14 +268,16 @@ class ProfileSourcesLoader(
         onFailed: () -> Unit,
     ) {
         val id = (_state.value as? ProfileSourcesState.Ready)?.page?.header?.userId ?: identifier ?: return
+        // A distance is its own `?as=` (phase 5).
         val view =
             when (audience) {
-                PreviewAudience.Anyone -> ProfileView.Link
-                PreviewAudience.Neighbors -> ProfileView.Member
-                PreviewAudience.Connections -> ProfileView.Connection
+                PreviewAudience.Anyone -> ProfileView.Link.key
+                PreviewAudience.Neighbors -> ProfileView.Member.key
+                PreviewAudience.Connections -> ProfileView.Connection.key
+                else -> audience.apiValue
             }
         scope.launch {
-            when (val result = pages.page(id, view.key)) {
+            when (val result = pages.page(id, view)) {
                 is NetworkResult.Success -> _preview.value = result.data
                 is NetworkResult.Failure -> onFailed()
             }

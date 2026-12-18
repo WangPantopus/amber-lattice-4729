@@ -1,6 +1,7 @@
 // ============================================================
 // Calendarly — booking notification fan-out.
-// Channel is invitee-type-aware (the core fix from the review): app users get in-app + push;
+// Channel is invitee-type-aware (the core fix from the review): app users get in-app + push, and an email with the
+// .ics at their account's address unless they turned email off (Phase A);
 // non-user invitees (invitee_user_id NULL — the common public-link case) get transactional email
 // with an .ics attachment, since user-keyed channels cannot reach them.
 // ============================================================
@@ -14,7 +15,7 @@ const { buildIcs } = require('./icsService');
 const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
 const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
-const { getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
+const { BUSINESS_ROLE_RANK, getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
 const { loadChatPeople } = require('../chatPeople');
 const { isInternalBusinessEmail } = require('../businessClaim/internalEmail');
 
@@ -68,9 +69,15 @@ async function inviteOrganizer(booking) {
   return { email, name: business?.name || 'Pantopus' };
 }
 
+/** A business's owners; its own account when its team names none, as some older ones still sign in themselves. Throws on a failed read. */
+async function ownersOf(businessId) {
+  const owners = await getBusinessMemberIdsByRole(businessId, ['owner']);
+  return owners.length ? owners : [String(businessId)];
+}
+
 /**
  * The people who read a booking notification addressed to `userId`. A
- * business account has no sign-in, so a booking hosted or owned by the
+ * business account rarely has a sign-in, so a booking hosted or owned by the
  * business itself goes to its owners; an assigned host is already a person.
  */
 async function appRecipients(userId) {
@@ -80,7 +87,7 @@ async function appRecipients(userId) {
       .from('User').select('account_type').eq('id', userId).maybeSingle();
     if (error) throw error;
     if (user?.account_type !== 'business') return [String(userId)];
-    return await getBusinessMemberIdsByRole(userId, ['owner']);
+    return await ownersOf(userId);
   } catch (err) {
     // Keep the old addressee rather than drop the rest of the fan-out.
     logger.warn('[bookingNotifyService] recipient lookup failed', { userId, error: err.message });
@@ -88,7 +95,45 @@ async function appRecipients(userId) {
   }
 }
 
-function notifyAppUser(userId, { type, title, body, link, metadata }) {
+/**
+ * A booking as the people doing it hear of it. A business's booking keeps the host and the co-hosts it was given
+ * (BookingAttendee: only ever the business's own people, never a customer) after they leave its team, so `onTeam` tells
+ * who is still on it, and a host who isn't is taken off this copy: the owners hear instead. A person's or a home's
+ * booking is as it was.
+ * @param {{ orOwners?: boolean }} [options]  orOwners: a team that can't be read counts as nobody, so only the owners
+ *   hear, never someone who may have left; without it that throws
+ * @returns {Promise<{ booking: Object, onTeam: (userId: string) => boolean }>}
+ */
+async function withCurrentTeam(booking, { orOwners = false } = {}) {
+  if (booking.owner_type !== 'business') return { booking, onTeam: () => true };
+  let team;
+  try {
+    team = await getBusinessMemberIdsByRole(booking.owner_id, Object.keys(BUSINESS_ROLE_RANK));
+  } catch (err) {
+    if (!orOwners) throw err;
+    logger.warn('[bookingNotifyService] team unread; only the owners are told', { bookingId: booking.id, error: err.message });
+    team = [];
+  }
+  // A booking hosted by the business itself is its owners' (appRecipients).
+  const onTeam = (userId) => String(userId) === String(booking.owner_id) || team.includes(String(userId));
+  const left = booking.host_user_id && !onTeam(booking.host_user_id);
+  return { booking: left ? { ...booking, host_user_id: null } : booking, onTeam };
+}
+
+/**
+ * Who is reminded of a business's booking whose host has left: its owners. Not for a co-host's copy of it, since the
+ * booking itself has its own reminder, nor an owner who does it too and is reminded by their own copy.
+ */
+async function standInsForHost(booking) {
+  if (booking.owner_type !== 'business' || booking.host_user_id || booking.cohost_of_booking_id) return [];
+  const { data: copies, error } = await supabaseAdmin.from('Booking').select('host_user_id')
+    .eq('cohost_of_booking_id', booking.id).eq('status', 'confirmed');
+  if (error) throw error;
+  const reminded = new Set((copies || []).map((copy) => String(copy.host_user_id)));
+  return (await ownersOf(booking.owner_id)).filter((id) => !reminded.has(id));
+}
+
+function notifyAppUser(userId, { type, title, body, link, metadata, idempotencyKey }) {
   if (!userId) return Promise.resolve(null);
   return notificationService.createNotification({
     userId,
@@ -99,7 +144,31 @@ function notifyAppUser(userId, { type, title, body, link, metadata }) {
     link: link || null,
     metadata: metadata || {},
     context: 'personal',
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
+}
+
+/**
+ * The email a signed-in booker gets about their own booking, beside the notice in the app: their account's address, or
+ * null when they turned email off, host the booking themselves, or it can't be told (an opt-out we couldn't read is not a
+ * yes). Only while scheduling is on, as a guest's.
+ */
+async function bookerEmail(booking) {
+  if (!booking.invitee_user_id || booking.invitee_user_id === booking.host_user_id || !schedulingOn()) return null;
+  const [user, prefs] = await Promise.all([
+    supabaseAdmin.from('User').select('email').eq('id', booking.invitee_user_id).maybeSingle(),
+    supabaseAdmin.from('MailPreferences').select('email_notifications').eq('user_id', booking.invitee_user_id).maybeSingle(),
+  ]);
+  if (user.error || prefs.error || prefs.data?.email_notifications === false) return null;
+  return user.data?.email || null;
+}
+
+/** True for a session of a series after its first: its booker is emailed about the series once, not a session at a time. */
+async function laterInSeries(booking, kind) {
+  if (!booking.recurrence_group_id || !['request', 'confirmed'].includes(kind)) return false;
+  const { data } = await supabaseAdmin.from('Booking').select('id').eq('recurrence_group_id', booking.recurrence_group_id)
+    .lt('created_at', booking.created_at).limit(1);
+  return Boolean(data?.length);
 }
 
 function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, manageUrl, footerNote }) {
@@ -192,6 +261,7 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
       body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '',
     },
     declined: { title: `${name} couldn't confirm ${yours}`, body: `${back ? `${back} ` : ''}You asked for ${when}.`, more: 'You can pick another time.' },
+    no_show: { title: `${name} marked ${yours} as missed`, body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '' },
     reschedule_proposed: {
       title: `${name} suggested a new time for ${yours}`, body: `${proposed || when}. Open your booking to accept it.`,
       more: proposed ? `It would be ${proposed}.` : '',
@@ -205,13 +275,15 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
  * @param {Object} args.booking    the (post-transition) booking row
  * @param {Object} args.eventType
  * @param {Object} [args.page]
- * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'} args.kind
+ * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'|'no_show'} args.kind  no_show: its customer only, told
+ *   what comes back of what they paid (`back`); the business marked it
  * @param {string} [args.manageToken]  raw token for the invitee manage link
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
  */
-async function notifyBookingEvent({ booking, eventType, page, kind, manageToken, by, back = null }) {
+async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null }) {
   try {
+    const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
     const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
@@ -260,7 +332,9 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
       },
       declined: {
         hostTitle: `Booking declined: ${eventName}`,
-        hostBody: `You declined a request for ${eventName}.`,
+        // A business's owners read this too, whoever of its people declined it.
+        hostBody: booking.owner_type === 'business' ? `${booking.invitee_name || 'A guest'} — asked for ${whenInvitee}.`
+          : `You declined a request for ${eventName}.`,
         invSubject: `Not confirmed: ${eventName}`,
         invHeading: 'Request not confirmed',
         invIntro: `Unfortunately your request for <strong>${escapeHtml(eventName)}</strong> couldn't be confirmed. Feel free to pick another time.`,
@@ -276,7 +350,15 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
         invType: 'booking_rescheduled',
         attachIcs: false,
       },
+      no_show: {
+        invSubject: `Marked as missed: ${eventName}`,
+        invHeading: 'Marked as missed',
+        invIntro: `Your booking for <strong>${escapeHtml(eventName)}</strong> was marked as missed.`,
+        invType: 'booking_no_show',
+        attachIcs: false,
+      },
     }[kind];
+    const customerOnly = kind === 'no_show';
 
     if (!copy) return;
 
@@ -293,7 +375,7 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
     // A business host or owner resolves to the business's owners (appRecipients).
     const hostIds = await appRecipients(booking.host_user_id);
     const ownerIds = (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
-    for (const userId of [...hostIds, ...ownerIds]) {
+    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds]) {
       if (!(await notifyPrefs.hostWants(userId, kind))) continue;
       await notifyAppUser(userId, {
         type: copy.invType === 'booking_request' ? 'booking_request' : copy.invType,
@@ -315,32 +397,37 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
         link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
         metadata: { booking_id: booking.id, kind },
       });
-    } else if (booking.invitee_email && schedulingOn()) {
-      // Non-user invitee -> transactional email (sent for these lifecycle events while public scheduling is on; with
-      // it off nobody outside Pantopus is written to about a booking).
+    }
+    const accountEmail = (await laterInSeries(booking, kind)) ? null : await bookerEmail(booking);
+    const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+    if (emailTo && schedulingOn()) {
+      // A guest, or someone signed in who takes email (sent for these lifecycle events while public scheduling is on;
+      // with it off nobody is written to about a booking).
       let attachments;
       const place = await placeForGuest(booking, eventType);
       if (copy.attachIcs) {
         const organizer = await inviteOrganizer(booking);
-        attachments = [await buildBookingIcs({ booking, eventType, method: copy.icsMethod, organizer, location: place.calendar })];
+        attachments = [await buildBookingIcs({ booking: { ...booking, invitee_email: emailTo }, eventType, method: copy.icsMethod, organizer, location: place.calendar })];
       }
       const html = bookingEmailHtml({
         heading: copy.invHeading,
         intro: words ? escapeHtml(`${words.title.replace(/\.$/, '')}. ${words.more}`.trim()) : copy.invIntro,
         whenLabel: whenInvitee,
         locationLabel: place.text,
-        manageUrl,
-        footerNote: "If you didn't make this booking, you can ignore this email.",
+        manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : manageUrl,
+        footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.'
+          : "If you didn't make this booking, you can ignore this email.",
       });
       await emailService.sendEmail({
-        to: booking.invitee_email,
+        to: emailTo,
         subject: words ? words.title : copy.invSubject,
         html,
         attachments,
       });
     }
 
-    // --- Required attendees (collective/group members) — notify those not already notified ---
+    if (customerOnly) return;
+    // --- Required attendees (collective/group members still on the team) — notify those not already notified ---
     const alreadyNotified = new Set([...hostIds, ...ownerIds, booking.host_user_id, booking.owner_user_id, booking.invitee_user_id].filter(Boolean).map(String));
     const { data: attendees } = await supabaseAdmin
       .from('BookingAttendee')
@@ -348,7 +435,7 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
       .eq('booking_id', booking.id)
       .not('user_id', 'is', null);
     for (const att of attendees || []) {
-      if (alreadyNotified.has(att.user_id)) continue;
+      if (alreadyNotified.has(att.user_id) || !onTeam(att.user_id)) continue;
       alreadyNotified.add(att.user_id);
       await notifyAppUser(att.user_id, {
         type: copy.invType,
@@ -360,7 +447,7 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
     }
   } catch (err) {
     // Notifications are best-effort; never fail the booking transition because of them.
-    logger.error('[bookingNotifyService] notifyBookingEvent failed', { error: err.message, kind, bookingId: booking && booking.id });
+    logger.error('[bookingNotifyService] notifyBookingEvent failed', { error: err.message, kind, bookingId: given && given.id });
   }
 }
 
@@ -382,6 +469,57 @@ function formatLead(min) {
   return `in ${min} minutes`;
 }
 
+// Said to an owner reminded in a host's place.
+/**
+ * The person a booking was given to hears it is theirs now, in the app and by push as a booking moved to them is, once
+ * each time it is given to them; not someone who gave it to themself. A booking given to a business itself goes to its
+ * owners (appRecipients). Never throws.
+ * A business's booking also tells the person it was with, while they are still on its team, that it isn't theirs any
+ * more, as their Cancellation setting allows: it comes off their schedule. Not someone who gave it away themself, nor the
+ * business itself, which hosted some older bookings. Only a business's booking can say who is still on its team
+ * (withCurrentTeam), so a person's or a home's tells only the new host: a home's could reach someone who has left it.
+ * @param {Object} args.booking  as it is now
+ * @param {string} args.was  its updated_at before it was given: two taps at once tell each of them once
+ * @param {string|null} [args.previousHostId]  who it was with
+ */
+async function notifyBookingReassigned({ booking, eventType, page, actorUserId, was, previousHostId = null }) {
+  try {
+    const when = formatWhen(booking.start_at, booking.end_at, booking.invitee_timezone || (page && page.timezone) || 'UTC');
+    const eventName = serviceNameOf(booking, eventType) || 'Appointment';
+    const guest = booking.invitee_name || 'A guest';
+    const metadata = { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reassigned' };
+    for (const userId of await appRecipients(booking.host_user_id)) {
+      if (userId === String(actorUserId) || !(await notifyPrefs.hostWants(userId, 'reassigned'))) continue;
+      await notifyAppUser(userId, {
+        type: 'booking_rescheduled',
+        title: `Booking assigned to you: ${eventName}`,
+        body: `${guest} — ${when}.`,
+        link: hostBookingLink(booking),
+        metadata,
+        idempotencyKey: `booking-reassigned:${booking.id}:${userId}:${was}`,
+      });
+    }
+    const before = previousHostId ? String(previousHostId) : null;
+    if (booking.owner_type !== 'business' || !before
+      || [String(booking.host_user_id), String(actorUserId), String(booking.owner_id)].includes(before)) return;
+    // A team that can't be read counts as nobody: someone who may have left is never told.
+    const { onTeam } = await withCurrentTeam(booking, { orOwners: true });
+    if (!onTeam(before) || !(await notifyPrefs.hostWantsKey(before, 'cancellation'))) return;
+    await notifyAppUser(before, {
+      type: 'booking_rescheduled',
+      title: `Booking reassigned: ${eventName}`,
+      body: `${guest} — ${when}. Someone else on your team has it now.`,
+      link: hostBookingLink(booking),
+      metadata: { ...metadata, role: 'previous_host' },
+      idempotencyKey: `booking-reassigned:${booking.id}:${before}:${was}`,
+    });
+  } catch (err) {
+    logger.error('[bookingNotifyService] notifyBookingReassigned failed', { error: err.message, bookingId: booking && booking.id });
+  }
+}
+
+const HOST_LEFT = 'Its host is no longer on your team.';
+
 async function notifyReminderUser(userId, booking, kind, notice) {
   const idempotencyKey = `booking-reminder:${booking.id}:${kind}:${userId}`;
   const notification = await notificationService.createNotification({
@@ -401,7 +539,9 @@ async function notifyReminderUser(userId, booking, kind, notice) {
   if (error || !data) throw new Error('BOOKING_REMINDER_NOTIFICATION_UNAVAILABLE');
 }
 
-async function sendBookingReminder({ booking, eventType, page, kind, offsetMinutes }) {
+async function sendBookingReminder({ booking: given, eventType, page, kind, offsetMinutes }) {
+  // Nothing is sent yet, so a team that can't be read is a reminder for the worker's next run.
+  const { booking } = await withCurrentTeam(given);
   const eventName = serviceNameOf(booking, eventType) || 'Appointment';
   const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
   const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
@@ -409,7 +549,8 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
   const link = hostBookingLink(booking);
 
   // A business host resolves to the business's owners (appRecipients).
-  const hostIds = await appRecipients(booking.host_user_id);
+  const standIns = await standInsForHost(booking);
+  const hostIds = standIns.length ? standIns : await appRecipients(booking.host_user_id);
   const hostEmails = [];
   for (const hostId of hostIds) {
     const prefs = await notifyPrefs.getPrefs(hostId);
@@ -430,7 +571,7 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
     await notifyReminderUser(hostId, booking, kind, {
       type: 'booking_reminder',
       title: `Reminder: ${eventName} ${label}`,
-      body: whenInvitee,
+      body: standIns.length ? `${whenInvitee}. ${HOST_LEFT}` : whenInvitee,
       link,
       metadata: { booking_id: booking.id, kind },
     });
@@ -439,11 +580,12 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
   for (const hostEmail of hostEmails) {
     const html = bookingEmailHtml({
       heading: `Reminder: ${eventName}`,
-      intro: `You are hosting <strong>${escapeHtml(eventName)}</strong>, ${label}.`,
+      intro: standIns.length ? `<strong>${escapeHtml(eventName)}</strong> is ${label}. ${HOST_LEFT}`
+        : `You are hosting <strong>${escapeHtml(eventName)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: placeForHost(booking),
       manageUrl: `${APP_URL}${link}`,
-      footerNote: 'You enabled email reminders for your hosted bookings.',
+      footerNote: standIns.length ? 'You enabled email reminders for bookings.' : 'You enabled email reminders for your hosted bookings.',
     });
     const delivery = await emailService.sendEmail({
       to: hostEmail, subject: `Reminder: ${eventName} ${label}`, html,
@@ -461,23 +603,28 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
       link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
       metadata: { booking_id: booking.id, kind },
     });
-  } else if (booking.invitee_email && schedulingOn()) {
-    if (await isEmailSuppressed(booking.invitee_email, booking.owner_type, booking.owner_id)) return;
+  }
+  const accountEmail = await bookerEmail(booking);
+  const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+  if (emailTo && schedulingOn()) {
+    if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
-    const attachments = [await buildBookingIcs({ booking, eventType, method: 'REQUEST', organizer, location: place.calendar })];
+    const attachments = [await buildBookingIcs({ booking: { ...booking, invitee_email: emailTo }, eventType, method: 'REQUEST', organizer, location: place.calendar })];
     const html = bookingEmailHtml({
       heading: `Reminder: ${what}`,
       intro: `This is a reminder for your upcoming <strong>${escapeHtml(what)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: place.text,
-      manageUrl: null,
-      footerNote: 'You are receiving this because you have an upcoming booking.',
+      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : null,
+      footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.' : 'You are receiving this because you have an upcoming booking.',
     });
-    const delivery = await emailService.sendEmail({ to: booking.invitee_email, subject: `Reminder: ${what} ${label}`, html, attachments });
+    const delivery = await emailService.sendEmail({ to: emailTo, subject: `Reminder: ${what} ${label}`, html, attachments });
     // sendEmail reports provider rejection/unavailability as a value. The worker
     // must see failure so its existing catch releases the claim for a later retry.
-    if (delivery?.success !== true) throw new Error('BOOKING_REMINDER_EMAIL_UNAVAILABLE');
+    // Someone signed in has the notice in the app already, and trying again would send the host's email again.
+    if (delivery?.success !== true && accountEmail) logger.warn('[bookingNotifyService] reminder email not sent', { bookingId: booking.id, kind });
+    else if (delivery?.success !== true) throw new Error('BOOKING_REMINDER_EMAIL_UNAVAILABLE');
   }
 }
 
-module.exports = { notifyBookingEvent, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { notifyBookingEvent, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };

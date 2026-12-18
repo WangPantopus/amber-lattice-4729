@@ -82,6 +82,8 @@ fun YouScreen(
     onOpenCeremonialMailOpen: (String) -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    /** Edit profile's "Who sees your city", from Who sees what's city note. */
+    onOpenCitySetting: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenMyPosts: () -> Unit = {},
     onOpenConnections: () -> Unit = {},
@@ -91,6 +93,8 @@ fun YouScreen(
     onQuotePost: ((String) -> Unit)? = null,
     /** "View" on the "Saved." toast: My posts on its Saved tab. */
     onOpenSavedPosts: (() -> Unit)? = null,
+    /** A card left for you, written back (P3.3): the conversation with its visitor. */
+    onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
 ) {
     // The debug "Invite owner" dialog fills in the signed-in email.
     val signedIn = viewModel.authState.collectAsStateWithLifecycle().value as? AuthRepository.State.SignedIn
@@ -121,6 +125,7 @@ fun YouScreen(
         expandMonthlyReceipt = expandMonthlyReceipt,
         onQuotePost = onQuotePost,
         onOpenSavedPosts = onOpenSavedPosts,
+        onOpenConversation = onOpenConversation,
         ownerNavigation =
             OwnerNavigation(
                 onSeeAllPosts = onOpenMyPosts,
@@ -128,6 +133,7 @@ fun YouScreen(
                 onOpenSupportTrains = onOpenSupportTrains,
                 onOpenSavedPlaces = onOpenSavedPlaces,
                 onOpenSettings = onOpenSettings,
+                onOpenCitySetting = onOpenCitySetting,
                 onOpenHelp = onOpenHelp,
                 onLogOut = { viewModel.signOut() },
                 debugRows = if (BuildConfig.DEBUG) debugRows() else emptyList(),

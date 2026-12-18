@@ -7,11 +7,19 @@
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
 import type { CardJourney } from '@pantopus/api';
+import { visitorAddress } from '@/lib/server/visitorAddress';
 import { journeyMapSvg } from '@/components/mailbox/cards/journeyMap';
 
 export const runtime = 'edge';
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const RAW_API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8000')
+).replace(/\/+$/, '');
+const API_BASE =
+  process.env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(RAW_API_BASE)
+    ? ''
+    : RAW_API_BASE;
+const FETCH_TIMEOUT_MS = 4000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const toBase64 = (text: string) => {
@@ -24,10 +32,21 @@ const toBase64 = (text: string) => {
 export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('id') || '';
   let journey: CardJourney | null = null;
-  if (UUID.test(id)) {
+  if (UUID.test(id) && API_BASE) {
     try {
-      // Kept 60 seconds per journey (and the picture itself five minutes by the browser and CDN).
-      const res = await fetch(`${API_BASE}/api/mailbox/cards/journeys/${encodeURIComponent(id)}`, { headers: { accept: 'application/json' }, next: { revalidate: 60 } });
+      const edgeSecret = process.env.EDGE_PROXY_SECRET;
+      const address = visitorAddress(req.headers);
+      // Use cache: 'no-store' on the per-visitor upstream fetch so x-forwarded-for never fragments Next.js Data Cache;
+      // the rendered OG PNG response is cached at the CDN/browser for 5 minutes via Cache-Control.
+      const res = await fetch(`${API_BASE}/api/mailbox/cards/journeys/${encodeURIComponent(id)}`, {
+        headers: {
+          accept: 'application/json',
+          'x-pantopus-share-card': '1',
+          ...(edgeSecret ? { 'x-pantopus-edge': edgeSecret, ...(address ? { 'x-forwarded-for': address } : {}) } : {}),
+        },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
       if (res.ok) journey = ((await res.json()) as { journey: CardJourney }).journey;
     } catch {
       journey = null;
@@ -60,6 +79,6 @@ export async function GET(req: NextRequest) {
         </div>
       </div>
     ),
-    { width: 1200, height: 630, headers: { 'Cache-Control': 'public, max-age=300' } },
+    { width: 1200, height: 630, headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' } },
   );
 }

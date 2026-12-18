@@ -13,14 +13,33 @@ import SwiftUI
 // MARK: - Audiences
 
 /// Who your profile is previewed as. The server answers exactly as that
-/// audience (`?as=`, owner only).
+/// audience (`?as=`, owner only). The distances (phase 5, board 15) are a
+/// signed-in person that far from your home who isn't connected; only the
+/// profile with sources knows them, and only while its `preview_as` action
+/// lists them.
 public enum ProfileAudience: String, CaseIterable, Sendable, Hashable, Identifiable {
     case anyone
     case neighbors
     case connections
+    case world
+    case country
+    case region
+    case city
+    case town
+    case nearby
 
     public var id: String {
         rawValue
+    }
+
+    /// Preview as's three audiences, for a page that doesn't draw distances (and today's profile).
+    static let everyone: [ProfileAudience] = [.anyone, .neighbors, .connections]
+    /// With distances, farthest first: anyone with the link, each distance, then a connection.
+    static let byDistance: [ProfileAudience] = [.anyone, .world, .country, .region, .city, .town, .nearby, .connections]
+
+    /// The audiences a page's `preview_as` action offers: by distance when it lists `world`.
+    static func offered(_ views: [String]?) -> [ProfileAudience] {
+        views?.contains("world") == true ? byDistance : everyone
     }
 
     /// The same audience in the page with sources' words (`?as=` on `GET /api/profile-page/…`).
@@ -29,7 +48,22 @@ public enum ProfileAudience: String, CaseIterable, Sendable, Hashable, Identifia
         case .anyone: "link"
         case .neighbors: "member"
         case .connections: "connection"
+        default: rawValue
         }
+    }
+
+    /// The same audience for today's reads (the old profile read, posts, pinned posts), which know three: a distance
+    /// is a signed-in person you aren't connected to.
+    var oldAudience: String {
+        switch self {
+        case .anyone, .connections: rawValue
+        default: ProfileAudience.neighbors.rawValue
+        }
+    }
+
+    /// A signed-in person who isn't connected: the audience whose buttons are Connect and Message.
+    var isSignedInStranger: Bool {
+        self != .anyone && self != .connections
     }
 
     var title: String {
@@ -37,6 +71,12 @@ public enum ProfileAudience: String, CaseIterable, Sendable, Hashable, Identifia
         case .anyone: "Anyone with the link"
         case .neighbors: "People on Pantopus"
         case .connections: "Your connections"
+        case .world: "Someone far away"
+        case .country: "Someone in your country"
+        case .region: "Someone in your region"
+        case .city: "Someone in your city"
+        case .town: "Someone in your town"
+        case .nearby: "Someone nearby"
         }
     }
 
@@ -45,6 +85,12 @@ public enum ProfileAudience: String, CaseIterable, Sendable, Hashable, Identifia
         case .anyone: "People who aren't signed in, like someone you text your link to."
         case .neighbors: "Signed-in people you aren't connected to."
         case .connections: "They also see posts you shared only with connections."
+        case .world: "Signed in, in another country or without a verified home."
+        case .country: "Signed in, more than 150 miles from your home."
+        case .region: "Signed in, within 150 miles of your home."
+        case .city: "Signed in, within 25 miles of your home."
+        case .town: "Signed in, within 5 miles of your home."
+        case .nearby: "Signed in, within a mile of your home."
         }
     }
 
@@ -53,6 +99,7 @@ public enum ProfileAudience: String, CaseIterable, Sendable, Hashable, Identifia
         case .anyone: "Previewing as anyone with the link"
         case .neighbors: "Previewing as people on Pantopus"
         case .connections: "Previewing as a connection"
+        default: "Previewing as \(title.prefix(1).lowercased() + title.dropFirst())"
         }
     }
 
@@ -61,30 +108,32 @@ public enum ProfileAudience: String, CaseIterable, Sendable, Hashable, Identifia
         case .anyone: "What people who aren't signed in see."
         case .neighbors: "What people you aren't connected to see."
         case .connections: "What your connections see."
+        default: detail
         }
     }
 
     var icon: PantopusIcon {
         switch self {
         case .anyone: .globe
-        case .neighbors: .home
+        case .neighbors, .world: .home
         case .connections: .users
+        default: .mapPin
         }
     }
 
     var tint: Color {
         switch self {
         case .anyone: Theme.Color.primaryInk
-        case .neighbors: Theme.Color.home
         case .connections: Theme.Color.magic
+        default: Theme.Color.home
         }
     }
 
     var tintBackground: Color {
         switch self {
         case .anyone: Theme.Color.primary100
-        case .neighbors: Theme.Color.homeBg
         case .connections: Theme.Color.magicBg
+        default: Theme.Color.homeBg
         }
     }
 }
@@ -94,6 +143,8 @@ public enum ProfileAudience: String, CaseIterable, Sendable, Hashable, Identifia
 /// "Preview your profile as" (`PreviewMenu.dc.html`).
 @MainActor
 struct ProfilePreviewMenu: View {
+    /// The audiences to offer: `ProfileAudience.offered(_:)` from the page's `preview_as` action.
+    var audiences: [ProfileAudience] = ProfileAudience.everyone
     let onPick: @MainActor (ProfileAudience) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -114,7 +165,7 @@ struct ProfilePreviewMenu: View {
                     .padding(.top, Spacing.s1)
                     .padding(.bottom, Spacing.s4)
                 VStack(spacing: Spacing.s0) {
-                    ForEach(Array(ProfileAudience.allCases.enumerated()), id: \.element.id) { index, audience in
+                    ForEach(Array(audiences.enumerated()), id: \.element.id) { index, audience in
                         Button {
                             onPick(audience)
                         } label: {
@@ -122,7 +173,7 @@ struct ProfilePreviewMenu: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("profilePreviewAs_\(audience.rawValue)")
-                        if index < ProfileAudience.allCases.count - 1 {
+                        if index < audiences.count - 1 {
                             Rectangle().fill(Theme.Color.appBorder).frame(height: 1).padding(.leading, 66)
                         }
                     }

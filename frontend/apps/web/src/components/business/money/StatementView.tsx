@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, UserPlus } from 'lucide-react';
 import { businessMoney } from '@pantopus/api';
@@ -21,6 +21,9 @@ function shortDay(day: string) {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
+/** An amount that can be below zero: "− $12.00". */
+const signed = (cents: number) => (cents < 0 ? `− ${formatCents(-cents)}` : formatCents(cents));
+
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="rounded-2xl border border-app-border bg-app-surface p-5">
@@ -37,13 +40,22 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
  * server's; the server checks the sum before answering.
  */
 export default function StatementView({ businessId }: { businessId: string }) {
-  const thisMonth = useMemo(() => monthOf(new Date()), []);
-  const [month, setMonth] = useState(thisMonth);
-  const { data, error, isLoading } = useQuery({
-    queryKey: ['business-statement', businessId, month],
-    queryFn: () => businessMoney.getStatement(businessId, month),
+  // The month it is now is the server's, on the business's own clock: late on the 31st it is already next month in UTC.
+  const [chosen, setMonth] = useState<string | null>(null);
+  const current = useQuery({
+    queryKey: ['business-statement', businessId, 'current'],
+    queryFn: () => businessMoney.getStatement(businessId),
     retry: false,
   });
+  const thisMonth = current.data?.month ?? monthOf(new Date());
+  const month = chosen ?? thisMonth;
+  const picked = useQuery({
+    queryKey: ['business-statement', businessId, month],
+    queryFn: () => businessMoney.getStatement(businessId, month),
+    enabled: month !== thisMonth,
+    retry: false,
+  });
+  const { data, error, isLoading } = month === thisMonth ? current : picked;
 
   if (isLoading) return <p className="text-sm text-app-text-secondary">Loading the statement…</p>;
   if (error || !data) return <p role="alert" className="text-sm text-red-600">{apiError(error).message}</p>;
@@ -55,6 +67,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
   // One line a day ("Dec 3 $1,421.80"), however many transfers went that day.
   const payoutDays = [...paidOut.reduce((days, p) => days.set(p.sent_on, (days.get(p.sent_on) || 0) + p.cents), new Map<string, number>())];
   const ownerWallet = data.payouts.filter((p) => p.to === 'owner_wallet');
+  const mail = data.marketing_spend;
 
   return (
     <div className="space-y-5">
@@ -183,6 +196,29 @@ export default function StatementView({ businessId }: { businessId: string }) {
           </dl>
         </div>
       </div>
+
+      {mail && mail.campaigns.length > 0 && (
+        <div className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid="statement-mail">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Mail campaigns</h3>
+          <p className="mb-3 mt-1 text-sm text-app-text-secondary">What you paid Pantopus to send mail. Not part of the totals above.</p>
+          <dl className="divide-y divide-app-border-subtle text-sm">
+            {mail.campaigns.map((c) => (
+              <div key={c.campaign_id} className="py-2.5">
+                <div className="flex justify-between gap-3"><dt className="min-w-0 break-words font-medium text-app-text">{c.name}</dt><dd className="tabular-nums">{signed(c.net_cents)}</dd></div>
+                <p className="text-xs text-app-text-secondary">{[
+                  c.paid_cents ? `${formatCents(c.paid_cents)} paid` : null,
+                  c.refunded_cents ? `${formatCents(c.refunded_cents)} unspent, sent back` : null,
+                  c.disputed_cents > 0 ? `${formatCents(c.disputed_cents)} taken back by your bank` : null,
+                  c.disputed_cents < 0 ? `${formatCents(-c.disputed_cents)} of a dispute returned` : null,
+                  c.reads ? `${c.reads} ${c.reads === 1 ? 'read' : 'reads'} used ${formatCents(c.used_cents)}` : null,
+                ].filter(Boolean).join(' · ')}</p>
+              </div>
+            ))}
+            {mail.campaigns.length > 1 && <div className="flex justify-between py-2.5"><dt className="text-app-text">All campaigns</dt><dd className="tabular-nums">{signed(mail.net_cents)}</dd></div>}
+            {data.net_after_marketing_cents !== undefined && <div className="flex justify-between py-2.5 font-semibold"><dt>Yours, less mail campaigns</dt><dd className="tabular-nums">{signed(data.net_after_marketing_cents)}</dd></div>}
+          </dl>
+        </div>
+      )}
       <p className="text-xs text-app-text-muted">A sale counts in the month it was paid. You see customers&apos; first names only.</p>
     </div>
   );

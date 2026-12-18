@@ -59,11 +59,17 @@ public struct BusinessQuoteActionsDTO: Codable, Sendable, Hashable {
     public let done: Bool
     public let addToCalendar: Bool
     public let review: Bool
+    /// The business books the job's visit: it has none on the calendar (never booked, or unscheduled).
+    public let bookVisit: Bool
+    /// The customer calls off a job whose visit was unscheduled, and gets the deposit back.
+    public let cancelJob: Bool
 
     private enum CodingKeys: String, CodingKey {
         case accept, decline, revise, withdraw, bill, done, review
         case payDeposit = "pay_deposit"
         case addToCalendar = "add_to_calendar"
+        case bookVisit = "book_visit"
+        case cancelJob = "cancel_job"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -80,6 +86,8 @@ public struct BusinessQuoteActionsDTO: Codable, Sendable, Hashable {
         done = flag(.done)
         addToCalendar = flag(.addToCalendar)
         review = flag(.review)
+        bookVisit = flag(.bookVisit)
+        cancelJob = flag(.cancelJob)
     }
 
     public init(
@@ -91,7 +99,9 @@ public struct BusinessQuoteActionsDTO: Codable, Sendable, Hashable {
         bill: Bool = false,
         done: Bool = false,
         addToCalendar: Bool = false,
-        review: Bool = false
+        review: Bool = false,
+        bookVisit: Bool = false,
+        cancelJob: Bool = false
     ) {
         self.accept = accept
         self.decline = decline
@@ -102,6 +112,8 @@ public struct BusinessQuoteActionsDTO: Codable, Sendable, Hashable {
         self.done = done
         self.addToCalendar = addToCalendar
         self.review = review
+        self.bookVisit = bookVisit
+        self.cancelJob = cancelJob
     }
 }
 
@@ -138,6 +150,14 @@ public struct BusinessQuoteCardDTO: Codable, Sendable, Hashable, Identifiable {
     public let acceptText: String?
     /// The Withdraw button's words, when they aren't "Withdraw" (an accepted job is cancelled).
     public let withdrawText: String?
+    /// What calling the job off gives back ("Priya gets $96.00 back."), for the confirmation of the button that does it.
+    public let cancelText: String?
+    /// The customer's Cancel job button's words ("Cancel job & get refund").
+    public let cancelJobText: String?
+    /// About the job's visit, under the detail line ("Your visit was unscheduled. The job is still on.").
+    public let visitText: String?
+    /// When Pantopus refunds the deposit and calls the job off if no new visit is booked; only while that clock runs.
+    public let refundDeadline: String?
     /// What the quote this one replaced came to.
     public let previousTotalText: String?
     public let depositState: String
@@ -166,6 +186,10 @@ public struct BusinessQuoteCardDTO: Codable, Sendable, Hashable, Identifiable {
         case detailText = "detail_text"
         case acceptText = "accept_text"
         case withdrawText = "withdraw_text"
+        case cancelText = "cancel_text"
+        case cancelJobText = "cancel_job_text"
+        case visitText = "visit_text"
+        case refundDeadline = "refund_deadline"
         case previousTotalText = "previous_total_text"
         case depositState = "deposit_state"
         case balanceState = "balance_state"
@@ -206,6 +230,10 @@ public struct BusinessQuoteCardDTO: Codable, Sendable, Hashable, Identifiable {
         detailText = text(.detailText)
         acceptText = text(.acceptText)
         withdrawText = text(.withdrawText)
+        cancelText = text(.cancelText)
+        cancelJobText = text(.cancelJobText)
+        visitText = text(.visitText)
+        refundDeadline = text(.refundDeadline)
         previousTotalText = text(.previousTotalText)
         depositState = text(.depositState) ?? "none"
         balanceState = text(.balanceState) ?? "none"

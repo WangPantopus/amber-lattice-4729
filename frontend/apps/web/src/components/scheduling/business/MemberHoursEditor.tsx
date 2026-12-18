@@ -2,8 +2,8 @@
 
 // G4 — Member Working-Hours Editor. Edits one team member's bookable weekly
 // hours. Availability is per-user on the backend (req.user), so a member can
-// edit only their OWN hours here; everyone else renders the read-only
-// "inherits personal" deferral (only the member can change their hours). Reuses
+// edit only their OWN hours here; everyone else's week is read-only: when they
+// can be booked over the next seven days, from GET /team-availability. Reuses
 // the weekday + time-range grid; date overrides + block-out link to the full
 // availability editor. Business violet accents; sky CTA. Frames: editing ·
 // override · blocked · inherits (read-only) · saving · loading.
@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Copy,
   Globe,
+  Info,
   Link as LinkIcon,
   Plus,
   X,
@@ -35,6 +36,7 @@ import {
 } from "@/components/scheduling/TimezoneSelector";
 import { decodeError } from "@/components/scheduling/decodeError";
 import ErrorState from "@/components/ui/ErrorState";
+import { fetchMe } from "@/lib/me";
 import { toast } from "@/components/ui/toast-store";
 import {
   AccentOverline,
@@ -46,10 +48,7 @@ import {
   Skeleton,
 } from "./ui";
 import { useBusinessOwner } from "./owner";
-import {
-  rosterFromSeats,
-  type TeamMemberView,
-} from "./members";
+import { rosterFromMembers, type TeamMemberView } from "./members";
 import {
   type DayHours,
   type HourRange,
@@ -61,6 +60,7 @@ import {
   rulesToWeek,
   setDayRanges,
   timeOptions,
+  weekFromFree,
   weekToRules,
 } from "./weeklyHours";
 
@@ -299,8 +299,11 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
     setError(null);
     setDirty(false);
     try {
-      const seatsRes = await api.businessSeats.getBusinessSeats(owner.ownerId);
-      const list = rosterFromSeats(seatsRes.seats);
+      const [team, viewer] = await Promise.all([
+        api.businessIam.getTeamMembers(owner.ownerId),
+        fetchMe(),
+      ]);
+      const list = rosterFromMembers(team.members, viewer.id);
       setRoster(list);
       const me = list.find((m) => m.id === memberId);
       if (me?.isYou) {
@@ -313,22 +316,26 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
         setSchedule(sched);
         setWeek(rulesToWeek(bundle.rules));
         setOverrides(bundle.overrides ?? []);
-        setTz(sched?.timezone ?? detectTimezone());
+        // The server makes everyone's first schedule in New York time. One
+        // nobody has changed takes this browser's zone, saved with the hours.
+        const untouched =
+          sched?.timezone === "America/New_York" &&
+          sched.updated_at === sched.created_at;
+        setTz(sched && !untouched ? sched.timezone : detectTimezone());
       } else {
-        // Read-only: pull the member's free-day summary for context.
-        try {
-          const today = new Date();
-          const to = new Date(today);
-          to.setDate(to.getDate() + 13);
-          const iso = (d: Date) => d.toISOString().slice(0, 10);
-          const a = await api.scheduling.getTeamAvailability(
-            { from: iso(today), to: iso(to), tz: detectTimezone() },
+        // Read-only: tomorrow and the six days after it, so each weekday is
+        // there once and whole.
+        const day = (ahead: number) => {
+          const d = new Date();
+          d.setDate(d.getDate() + ahead);
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        };
+        setAvail(
+          await api.scheduling.getTeamAvailability(
+            { from: day(1), to: day(7), tz: detectTimezone() },
             owner,
-          );
-          setAvail(a);
-        } catch {
-          setAvail(null);
-        }
+          ),
+        );
       }
     } catch (err) {
       setError(decodeError(err).message);
@@ -354,6 +361,14 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
     }
     setSaving(true);
     try {
+      if (tz && tz !== schedule.timezone) {
+        const { schedule: moved } = await api.scheduling.updateSchedule(
+          schedule.id,
+          { timezone: tz },
+          owner,
+        );
+        setSchedule(moved);
+      }
       await api.scheduling.updateRules(schedule.id, weekToRules(week), owner);
       toast.success("Hours saved");
       setDirty(false);
@@ -362,7 +377,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
     } finally {
       setSaving(false);
     }
-  }, [owner, schedule, week, saving]);
+  }, [owner, schedule, week, tz, saving]);
 
   // ── States ────────────────────────────────────────────────────────────────
 
@@ -404,34 +419,18 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
 
   // Read-only deferral for other members.
   if (!isYou) {
-    // Build a best-effort readonly week from the team availability data.
-    // Since the member’s personal schedule is user-scoped (not accessible
-    // via the API for other members), we derive day on/off from their free
-    // windows and show placeholder hour ranges where available.
-    const memberFreeWindows = avail?.freeByMember?.[member.id] ?? [];
-    const readonlyWeek = buildReadonlyWeek(memberFreeWindows);
+    const firstName = member.name.split(/\s+/)[0];
+    const readonlyWeek = weekFromFree(avail?.freeByMember?.[member.id]);
     return (
       <PillarThemeProvider pillar="business">
         <div className="mx-auto max-w-2xl space-y-3">
           <Header name={title} member={member} />
-          {/* Inherits-banner: link icon + text + "View personal" sky button */}
-          <div className="flex items-center gap-2.5 rounded-[14px] bg-app-business-bg px-3.5 py-3">
-            <LinkIcon
-              className="h-4 w-4 shrink-0 text-app-business"
-              aria-hidden
-            />
-            <p className="flex-1 text-[11.5px] font-medium leading-[15px] text-app-text-strong">
-              These hours come from {member.name.split(/\s+/)[0]}&apos;s personal availability.
-            </p>
-            <Link
-              href="/app/scheduling/availability"
-              className="shrink-0 whitespace-nowrap text-[11.5px] font-bold text-primary-600 hover:underline"
-            >
-              View personal
-            </Link>
-          </div>
-          {/* Dimmed readonly week grid — opacity 0.6 per design */}
-          <div className="opacity-60">
+          <Note tone="info" icon={Info}>
+            When {firstName} can be booked over the next 7 days: while you’re
+            open, less {firstName}’s own hours and bookings. Only {firstName}{" "}
+            can change their own hours.
+          </Note>
+          <div>
             <Card>
               {readonlyWeek.map((day, i) => (
                 <DayRow
@@ -457,14 +456,18 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
       <div className="mx-auto max-w-2xl space-y-3 pb-24">
         <Header name={title} member={member} />
 
-        <button
-          type="button"
+        <Link
+          href={
+            schedule
+              ? `/app/scheduling/availability/${schedule.id}`
+              : "/app/scheduling/availability"
+          }
           className="inline-flex items-center gap-1.5 rounded-full bg-app-business-bg px-3 py-1.5 text-[11.5px] font-bold text-app-business"
-          aria-label="Time zone"
+          aria-label="Change the time zone"
         >
           <Globe className="h-3.5 w-3.5" aria-hidden />
-          {tz ? zoneLabel(tz) : detectTimezone()}
-        </button>
+          {zoneLabel(tz ?? detectTimezone())}
+        </Link>
 
         {week && (
           <Card>
@@ -543,21 +546,6 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
       </div>
     </PillarThemeProvider>
   );
-}
-
-// Builds a Mon-first readonly DayHours array for display in the inherits-personal
-// banner. The member's exact schedule is user-scoped on the backend so we can't
-// load it for another user; we show all days as "Unavailable" to avoid fabricating
-// hours. If the team availability windows provide usable data in the future this
-// function can be enhanced to populate them.
-function buildReadonlyWeek(_windows: { start: string; end: string }[]): DayHours[] {
-  const DISPLAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mon–Sun
-  const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  return DISPLAY_ORDER.map((wd) => ({
-    weekday: wd,
-    label: SHORT[wd] ?? "",
-    ranges: [],
-  }));
 }
 
 function OverrideLinkRow({

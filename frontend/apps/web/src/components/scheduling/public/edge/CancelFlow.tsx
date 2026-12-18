@@ -131,9 +131,11 @@ export default function CancelFlow({ token }: { token: string }) {
         reason: reason.trim() || null,
       });
       if (requestGeneration !== generation.current) return;
+      // A declined booking stays declined: asked again, only its refund is tried again.
+      const { status } = result.booking;
       if (
         result.booking.id !== booking.id ||
-        result.booking.status !== "cancelled"
+        (status !== "cancelled" && status !== "declined")
       ) {
         throw new Error(
           "We couldn't confirm the cancellation. Check the booking and try again.",
@@ -141,7 +143,7 @@ export default function CancelFlow({ token }: { token: string }) {
       }
       setView({
         ...view,
-        booking: { ...booking, status: "cancelled" },
+        booking: { ...booking, status },
         cancellation_payment: result.cancellation_payment,
       });
     } catch (err) {
@@ -171,8 +173,10 @@ export default function CancelFlow({ token }: { token: string }) {
     return (
       <StateRouter
         state="cancelled"
+        title={booking.status === "declined" ? "This booking was declined" : undefined}
         pillar={pillar}
         message={outcome?.message}
+        supportUrl={outcome?.support_url}
         bookAgainHref={
           needsAttention
             ? null

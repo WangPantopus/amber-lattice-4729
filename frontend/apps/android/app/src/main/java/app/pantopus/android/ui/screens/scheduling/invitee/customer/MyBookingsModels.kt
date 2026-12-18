@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
+import app.pantopus.android.data.api.models.reviews.ReviewableDto
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 
 /** The Upcoming / Past segment on D11. */
@@ -16,6 +17,8 @@ enum class BookingPillKind {
     Pending,
     Past,
     Cancelled,
+    Declined,
+    NoShow,
     Balance,
     Approve,
 }
@@ -48,6 +51,14 @@ data class MyBookingRow(
     val dimmed: Boolean = false,
     val manageable: Boolean = true,
     val footer: BookingRowFooter? = null,
+    /** The visit is done and the server takes a review of it: "Write a review". */
+    val review: BookingReview? = null,
+)
+
+/** A finished visit this person can review now, as the server offered it. */
+data class BookingReview(
+    val businessId: String,
+    val about: ReviewableDto,
 )
 
 /** A titled group of rows ("This week", "Needs attention", …). */
@@ -68,6 +79,8 @@ sealed interface MyBookingsUiState {
         val groups: List<MyBookingGroup>,
         /** A bill, or the booking itself, waits to be paid: above both tabs, wherever the visit is. */
         val toPay: List<MyBookingRow> = emptyList(),
+        /** The groups are what a search found, in both tabs at once. */
+        val searching: Boolean = false,
     ) : MyBookingsUiState
 
     data class Error(val message: String) : MyBookingsUiState

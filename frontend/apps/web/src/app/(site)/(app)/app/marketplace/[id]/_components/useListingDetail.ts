@@ -8,6 +8,7 @@ import { getAuthToken } from '@pantopus/api';
 import { buildListingShareUrl } from '@pantopus/utils';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { changeListingStatus } from '@/lib/listingStatus';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
 import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@pantopus/types';
 import type { ListingOffer } from '@pantopus/api';
@@ -269,11 +270,13 @@ export function useListingDetail() {
       if (!yes) return;
     }
     try {
-      await api.listings.updateListingStatus(listingId, status as ListingStatus);
+      if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
       await fetchListing();
       toast.success(`Listing marked ${status.replace(/_/g, ' ')}.`);
-    } catch {
-      toast.error('Failed to update status.');
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'Failed to update status.');
+      // Refused: the listing stands differently now, such as sold while its buyer's card payment goes through.
+      if ((err as { statusCode?: number } | null)?.statusCode === 409) await fetchListing();
     }
   };
 

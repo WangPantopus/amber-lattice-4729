@@ -385,14 +385,18 @@ private final class CameraScannerController: UIViewController, AVCapturePhotoCap
             }
             session.beginConfiguration()
             session.sessionPreset = .photo
-            defer { self.session.commitConfiguration() }
             guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: device),
                   session.canAddInput(input),
                   session.canAddOutput(self.photoOutput)
-            else { return }
+            else {
+                session.commitConfiguration()
+                return
+            }
             session.addInput(input)
             session.addOutput(photoOutput)
+            // Committed before the session starts: starting one inside a configuration throws.
+            session.commitConfiguration()
             isConfigured = true
             session.startRunning()
         }

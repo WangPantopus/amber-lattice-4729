@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useId, useState, type ReactNode } from 'react';
-import { Store, Building2, Factory, Home, Truck, Mailbox } from 'lucide-react';
+import { useCallback, useId, useState } from 'react';
 import dynamic from 'next/dynamic';
 import * as api from '@pantopus/api';
 import type {
@@ -11,6 +10,7 @@ import type {
 } from '@pantopus/types';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { useMyHomeCenter } from '@/lib/myHomes';
+import { INTENT_OPTIONS } from './shared/locationIntents';
 
 const MapPreview = dynamic(() => import('./MapPreview'), { ssr: false });
 
@@ -28,17 +28,6 @@ type FlowState =
   | 'CREATING'
   | 'DONE'
   | 'ERROR';
-
-// ---- Intent options ----
-
-const INTENT_OPTIONS: { value: LocationIntent; label: string; icon: ReactNode }[] = [
-  { value: 'CUSTOMER_FACING', label: 'Customers visit this location', icon: <Store className="w-5 h-5" /> },
-  { value: 'OFFICE_NOT_PUBLIC', label: 'Office / not open to public', icon: <Building2 className="w-5 h-5" /> },
-  { value: 'WAREHOUSE', label: 'Warehouse / storage', icon: <Factory className="w-5 h-5" /> },
-  { value: 'HOME_BASED_PRIVATE', label: 'I work from home', icon: <Home className="w-5 h-5" /> },
-  { value: 'SERVICE_AREA_ONLY', label: 'I travel to customers', icon: <Truck className="w-5 h-5" /> },
-  { value: 'MAILING_ONLY', label: 'Mailing address only', icon: <Mailbox className="w-5 h-5" /> },
-];
 
 // ---- Resolved address from autocomplete ----
 

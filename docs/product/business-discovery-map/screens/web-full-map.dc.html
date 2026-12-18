@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web Discover, the full map</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#0369A1}a:hover{color:#075985}
+button{font-family:inherit;cursor:pointer}
+@media (max-width:760px){
+.panel{top:auto!important;bottom:0!important;left:0!important;right:0!important;width:auto!important;height:46%!important;border-radius:20px 20px 0 0!important}
+.chips{left:12px!important;top:68px!important;flex-wrap:nowrap!important;overflow-x:auto}
+.search{right:12px!important;width:auto!important;left:12px!important}
+.sel,.far{display:none!important}
+}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 100vh; min-height: 720px; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: #0E1822; background: #EDF1EE">
+
+<svg aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="1440" height="900" fill="#EDF1EE"/>
+<path d="M-20 700 C 240 620, 420 760, 700 690 S 1180 560, 1460 640 L1460 760 C 1180 690, 940 820, 700 800 S 260 740, -20 820Z" fill="#BFDDEE"/>
+<rect x="470" y="90" width="210" height="150" rx="18" fill="#D5E8D2"/>
+<rect x="1040" y="330" width="250" height="170" rx="18" fill="#D5E8D2"/>
+<path d="M880 60 h190 v120 h-190z" fill="#E4E9E5"/>
+<g stroke="#FFFFFF" stroke-width="14" fill="none" stroke-linecap="round">
+<path d="M0 280 H1440"/><path d="M0 520 H1440"/><path d="M430 0 V900"/><path d="M760 0 V900"/><path d="M1010 0 V900"/><path d="M1320 0 V900"/>
+<path d="M0 90 C 300 150, 520 260, 760 280"/><path d="M760 520 C 980 600, 1200 560, 1440 430"/>
+</g>
+<g stroke="#FFFFFF" stroke-width="6" fill="none">
+<path d="M0 160 H430"/><path d="M430 400 H1440"/><path d="M590 240 V700"/><path d="M890 180 V900"/><path d="M1170 0 V330"/><path d="M1170 500 V900"/><path d="M0 640 H430"/><path d="M760 150 H1440"/>
+</g>
+<g fill="#7A8791" font-family="Inter, sans-serif" font-size="13" font-weight="600" letter-spacing="1">
+<text x="486" y="170">ALDER PARK</text><text x="1090" y="420">MILL GREEN</text><text x="560" y="752" fill="#5B8CA8">ALDER CREEK</text>
+</g>
+</svg>
+
+<label class="search" style="position: absolute; left: 16px; top: 16px; width: 380px; box-sizing: border-box; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #FFFFFF; border-radius: 24px; box-shadow: 0 2px 10px rgba(14,24,34,0.16)">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5F6D7A" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+<input type="search" placeholder="Coffee, plumber, a name…" aria-label="Search businesses" style="flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 15px; color: #0E1822; background: transparent">
+</label>
+
+<div class="chips" style="position: absolute; left: 412px; top: 20px; right: 72px; display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ chips }}" as="c" hint-placeholder-count="8">
+<button style="height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid {{ c.border }}; background: {{ c.bg }}; color: {{ c.ink }}; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 4px rgba(14,24,34,0.10)">{{ c.label }}</button>
+</sc-for>
+</div>
+
+<sc-if value="{{ listOpen }}" hint-placeholder-val="{{ true }}">
+<div class="panel" style="position: absolute; left: 16px; top: 76px; bottom: 16px; width: 380px; box-sizing: border-box; background: #FFFFFF; border-radius: 16px; box-shadow: 0 4px 18px rgba(14,24,34,0.16); display: flex; flex-direction: column; overflow: hidden">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 12px">
+<div>
+<h1 style="margin: 0; font-size: 17px; font-weight: 700">214 businesses here</h1>
+<p style="margin: 2px 0 0; font-size: 13px; color: #5F6D7A">9 on Pantopus · nearest first</p>
+</div>
+<button onClick="{{ hide }}" style="height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: #F1F5F8; color: #33424F; font-size: 13px; font-weight: 600">Hide list</button>
+</div>
+<div style="flex: 1; overflow-y: auto; border-top: 1px solid #E3E9EE">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+<button style="display: flex; width: 100%; box-sizing: border-box; align-items: center; gap: 12px; padding: 12px 16px; border: 0; border-bottom: 1px solid #EEF2F5; background: #FFFFFF; text-align: left">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: {{ r.tile }}; color: {{ r.tileInk }}; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700">{{ r.mark }}</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 600; color: #0E1822">{{ r.name }}</span>
+<span style="font-size: 13px; color: #5F6D7A">{{ r.kind }} · {{ r.dist }}</span>
+<span style="font-size: 13px; color: {{ r.openInk }}">{{ r.open }}</span>
+</span>
+<span style="flex: none; padding: 4px 8px; border-radius: 8px; background: {{ r.tagBg }}; color: {{ r.tagInk }}; font-size: 12px; font-weight: 600">{{ r.tag }}</span>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ listShut }}" hint-placeholder-val="{{ false }}">
+<button onClick="{{ show }}" style="position: absolute; left: 16px; top: 76px; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: #FFFFFF; color: #0E1822; font-size: 14px; font-weight: 600; box-shadow: 0 2px 10px rgba(14,24,34,0.16)">Show list · 214</button>
+</sc-if>
+
+<button class="far" aria-label="38 businesses, zoom in" style="position: absolute; left: 84%; top: 20%; width: 52px; height: 52px; border-radius: 26px; border: 3px solid #FFFFFF; background: #33424F; color: #FFFFFF; font-size: 15px; font-weight: 700; box-shadow: 0 2px 8px rgba(14,24,34,0.25)">38</button>
+<button class="far" aria-label="17 businesses, zoom in" style="position: absolute; left: 92%; top: 74%; width: 44px; height: 44px; border-radius: 22px; border: 3px solid #FFFFFF; background: #33424F; color: #FFFFFF; font-size: 14px; font-weight: 700; box-shadow: 0 2px 8px rgba(14,24,34,0.25)">17</button>
+
+<sc-for list="{{ dots }}" as="d" hint-placeholder-count="12">
+<button aria-label="{{ d.name }}, listing" style="position: absolute; left: {{ d.x }}; top: {{ d.y }}; width: 26px; height: 26px; padding: 0; border-radius: 13px; border: 2px solid #FFFFFF; background: {{ d.c }}; box-shadow: 0 1px 4px rgba(14,24,34,0.30)"></button>
+</sc-for>
+
+<sc-for list="{{ pins }}" as="p" hint-placeholder-count="3">
+<button style="position: absolute; left: {{ p.x }}; top: {{ p.y }}; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 4px; border-radius: 20px; border: 2px solid #FFFFFF; background: #0369A1; color: #FFFFFF; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 3px 10px rgba(3,105,161,0.40)">
+<span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 15px; background: #FFFFFF; color: #0369A1; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">{{ p.mark }}</span>{{ p.name }}
+<svg role="img" aria-label="Verified" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>
+</button>
+</sc-for>
+
+<div class="sel" style="position: absolute; left: 58%; top: 34%; width: 320px">
+<span aria-hidden="true" style="position: absolute; left: -44px; top: 8px; width: 34px; height: 34px; box-sizing: border-box; border-radius: 17px; border: 3px solid #FFFFFF; background: #B45309; box-shadow: 0 0 0 4px rgba(180,83,9,0.25)"></span>
+<div style="background: #FFFFFF; border-radius: 16px; box-shadow: 0 6px 24px rgba(14,24,34,0.22); padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 700">Corner Oven Bakery</h2>
+<p style="margin: 3px 0 0; font-size: 14px; color: #5F6D7A">Bakery · 0.4 mi from home</p>
+<p style="margin: 3px 0 0; font-size: 14px; color: #166534; font-weight: 600">Open · closes 6 PM</p>
+</div>
+<p style="margin: 0; font-size: 14px; color: #33424F">118 Mill Street, Alder Creek</p>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<button style="height: 44px; border-radius: 10px; border: 0; background: #0369A1; color: #FFFFFF; font-size: 13px; font-weight: 600">Call</button>
+<button style="height: 44px; border-radius: 10px; border: 1px solid #CBD5DD; background: #FFFFFF; color: #0E1822; font-size: 13px; font-weight: 600">Website</button>
+<button style="height: 44px; border-radius: 10px; border: 1px solid #CBD5DD; background: #FFFFFF; color: #0E1822; font-size: 13px; font-weight: 600">Route</button>
+<button style="height: 44px; border-radius: 10px; border: 1px solid #CBD5DD; background: #FFFFFF; color: #0E1822; font-size: 13px; font-weight: 600">Invite</button>
+</div>
+<p style="margin: 0; font-size: 13px; color: #33424F">Food inspection: Pass · county health record, October 2026</p>
+<div style="border-top: 1px solid #E3E9EE; padding-top: 10px; display: flex; flex-direction: column; gap: 6px">
+<p style="margin: 0; font-size: 12px; color: #5F6D7A">Business listing · checked November 2026</p>
+<a href="#claim" style="font-size: 14px; font-weight: 600">Is this your business? Claim it</a>
+</div>
+</div>
+</div>
+
+<div style="position: absolute; right: 16px; top: 76px; display: flex; flex-direction: column; gap: 8px">
+<button aria-label="Go to my location" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: #FFFFFF; box-shadow: 0 2px 8px rgba(14,24,34,0.16); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0369A1" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+<button aria-label="Zoom in" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: #FFFFFF; box-shadow: 0 2px 8px rgba(14,24,34,0.16); font-size: 22px; color: #0E1822">+</button>
+<button aria-label="Zoom out" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: #FFFFFF; box-shadow: 0 2px 8px rgba(14,24,34,0.16); font-size: 22px; color: #0E1822">−</button>
+</div>
+
+<p class="far" style="position: absolute; right: 16px; bottom: 12px; margin: 0; padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.88); font-size: 11px; color: #33424F">Listings: Overture Maps, AllThePlaces · Hours: OpenStreetMap</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const open = this.state?.open ?? true;
+    const chip = (label, on) => ({ label, bg: on ? '#0369A1' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0E1822', border: on ? '#0369A1' : '#D7DFE6' });
+    const on = { tile: '#0369A1', tileInk: '#FFFFFF', tag: 'On Pantopus', tagBg: '#E0F2FE', tagInk: '#075985' };
+    const li = { tile: '#EEF2F5', tileInk: '#33424F', tag: 'Listing', tagBg: '#F1F5F8', tagInk: '#33424F' };
+    const yes = '#166534', no = '#5F6D7A';
+    return {
+      listOpen: open, listShut: !open,
+      hide: () => this.setState({ open: false }), show: () => this.setState({ open: true }),
+      chips: [chip('Food & drink', true), chip('Coffee'), chip('Shops'), chip('Groceries'), chip('Home services'), chip('Health'), chip('Beauty'), chip('Auto'), chip('Open now'), chip('On Pantopus'), chip('Verified')],
+      rows: [
+        { ...on, mark: 'L', name: 'Larkspur Coffee', kind: 'Coffee shop', dist: '0.2 mi', open: 'Open · closes 7 PM', openInk: yes },
+        { ...li, mark: 'C', name: 'Corner Oven Bakery', kind: 'Bakery', dist: '0.4 mi', open: 'Open · closes 6 PM', openInk: yes },
+        { ...on, mark: 'M', name: 'Maple & Rye Deli', kind: 'Deli', dist: '0.5 mi', open: 'Open · closes 8 PM', openInk: yes },
+        { ...li, mark: 'T', name: 'Tidewater Noodle House', kind: 'Restaurant', dist: '0.6 mi', open: 'Opens 5 PM', openInk: no },
+        { ...li, mark: 'S', name: 'Sunnyside Juice Bar', kind: 'Juice bar', dist: '0.7 mi', open: 'Hours not listed', openInk: no },
+        { ...on, mark: 'F', name: 'Fernhill Kitchen', kind: 'Catering', dist: 'serves this area', open: 'By appointment', openInk: no },
+        { ...li, mark: 'R', name: 'Riverbend Taproom', kind: 'Bar', dist: '0.9 mi', open: 'Opens 3 PM', openInk: no },
+        { ...li, mark: 'P', name: 'Pine Street Tacos', kind: 'Restaurant', dist: '1.0 mi', open: 'Open · closes 9 PM', openInk: yes },
+        { ...li, mark: 'J', name: 'Juniper Pizza', kind: 'Pizza', dist: '1.1 mi', open: 'Open · closes 10 PM', openInk: yes }
+      ],
+      pins: [
+        { mark: 'L', name: 'Larkspur Coffee', x: '36%', y: '24%' },
+        { mark: 'M', name: 'Maple & Rye Deli', x: '62%', y: '71%' },
+        { mark: 'B', name: 'Blue Heron Bistro', x: '74%', y: '12%' }
+      ],
+      dots: [
+        ['Tidewater Noodle House','44%','40%'],['Sunnyside Juice Bar','50%','18%'],['Riverbend Taproom','39%','58%'],['Pine Street Tacos','47%','66%'],['Harbor Tea Room','52%','50%'],['Juniper Pizza','83%','58%'],['Little Fig Cafe','56%','84%'],['Mill Street Diner','66%','27%'],['Orchard Smoothies','88%','40%'],['Saltbox Sandwiches','33%','78%'],['Cedar Grill','78%','80%'],['Wren Creamery','59%','8%']
+      ].map(([name, x, y], i) => ({ name, x, y, c: i % 3 === 0 ? '#B45309' : '#6B4E9B' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, FileCheck, Inbox, Receipt, Scale } from 'lucide-react';
+import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Inbox, Mailbox, Receipt, Scale } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 
 // The business workspace's one list of tabs. The app sidebar and the dashboard's own tab bar both draw it, so a
 // business shows the same sections, in the same order and to the same roles, wherever its owner looks.
@@ -13,9 +14,13 @@ export type BusinessTabKey =
   | 'catalog'
   | 'pages'
   | 'inbox'
+  | 'quotes'
+  | 'bookings'
   | 'team'
   | 'reviews'
   | 'insights'
+  | 'customers'
+  | 'mail'
   | 'money'
   | 'invoices'
   | 'payments'
@@ -42,9 +47,11 @@ export interface BusinessTab {
   /** Who may open it: the same rule the tab's server route applies. */
   allowed: (access: BusinessTabAccess) => boolean;
   /** A server switch the tab waits for (shown only while it is on for the person). */
-  flag?: 'business_file' | 'business_money';
+  flag?: 'business_file' | 'business_money' | 'business_insights_v2' | 'business_mail_campaigns';
   /** A switch that replaces the tab: while it is on, the tab gives way to the one that took it over. */
   hiddenWhen?: 'business_money';
+  /** A shortcut: the section is a page of its own, outside the dashboard. Hidden while that page is (launch cuts). */
+  page?: (businessId: string) => string;
 }
 
 export type BusinessTabFlags = Partial<Record<NonNullable<BusinessTab['flag']>, boolean>>;
@@ -64,9 +71,20 @@ export const BUSINESS_TABS: BusinessTab[] = [
   // The inbox's rooms answer only people who may answer for the business. The server lists inbox.reply for exactly
   // those (backend/utils/businessPermissions.js getUserAccess), so the tab never opens on a refusal.
   { key: 'inbox', label: 'Inbox', icon: Inbox, group: 'work', allowed: can('inbox.reply') },
+  // Every quote the business sent, by where it stands. GET …/quotes reads with quotes.manage or finance.view.
+  { key: 'quotes', label: 'Quotes', icon: ClipboardList, group: 'work', allowed: (a) => can('quotes.manage')(a) || can('finance.view')(a) },
+  // The bookings inbox, on this business. The server lets every active member read it.
+  { key: 'bookings', label: 'Bookings', icon: CalendarDays, group: 'work', allowed: member,
+    page: (businessId) => `/app/scheduling/bookings?ot=business&oid=${encodeURIComponent(businessId)}` },
   { key: 'team', label: 'Team', icon: BusinessIcons.team, group: 'people', allowed: can('team.view') },
   { key: 'reviews', label: 'Reviews', icon: BusinessIcons.reviews, group: 'people', allowed: can('reviews.view') },
   { key: 'insights', label: 'Insights', icon: BusinessIcons.insights, group: 'people', allowed: can('insights.view') },
+  // Wave F: the people the business knows, by first name, straight from the workspace (the same list Money's Customers
+  // section shows). insights.view reads it (GET …/customers); money figures need finance.view on the server.
+  { key: 'customers', label: 'Customers', icon: Contact, group: 'people', allowed: can('insights.view'), flag: 'business_insights_v2' },
+  // Wave E: Mail & Offers, the business's mail campaigns to verified homes nearby and free notes to its own
+  // customers (business_mail_campaigns; ads.view reads GET …/mail-campaigns, ads.manage writes).
+  { key: 'mail', label: 'Mail & Offers', shortLabel: 'Mail & Offers', icon: Mailbox, group: 'people', allowed: can('ads.view'), flag: 'business_mail_campaigns' },
   // Wave A: Money brings invoices, payment links, the statement, customers and payouts together while any of the
   // business's money switches is on (business_money: GET /api/businesses/:id/money); Invoices and Payments give way.
   { key: 'money', label: 'Money', icon: BusinessIcons.payments, group: 'people', allowed: can('finance.view'), flag: 'business_money' },
@@ -81,7 +99,8 @@ export const BUSINESS_TABS: BusinessTab[] = [
 export function businessTabsFor(access: BusinessTabAccess | null | undefined, flags: BusinessTabFlags = {}): BusinessTab[] {
   if (!access) return [];
   return BUSINESS_TABS.filter((tab) => tab.allowed(access) && (!tab.flag || flags[tab.flag] === true)
-    && !(tab.hiddenWhen && flags[tab.hiddenWhen] === true));
+    && !(tab.hiddenWhen && flags[tab.hiddenWhen] === true)
+    && !(tab.page && isLaunchCutPath(tab.page(''))));
 }
 
 export function isBusinessTabKey(value: string | null | undefined): value is BusinessTabKey {
@@ -94,6 +113,8 @@ export function businessDashboardPath(businessId: string): string {
 }
 
 export function businessTabHref(businessId: string, key: BusinessTabKey): string {
+  const page = BUSINESS_TABS.find((tab) => tab.key === key)?.page;
+  if (page) return page(businessId);
   const base = businessDashboardPath(businessId);
   return key === 'overview' ? base : `${base}?tab=${key}`;
 }

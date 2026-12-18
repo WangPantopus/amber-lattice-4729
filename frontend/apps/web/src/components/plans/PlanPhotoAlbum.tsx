@@ -30,7 +30,7 @@ export default function PlanPhotoAlbum({ id, summary }: { id: string; summary: p
   const grid = album.isError ? undefined : album.data;
   const photo = grid?.photos.find((item) => item.id === selected);
   return (
-    <section className="space-y-3 rounded-xl border border-app p-4">
+    <section id="plan-photos" className="space-y-3 rounded-xl border border-app p-4">
       <h3 className="font-semibold">Photos</h3>
       <p className="text-sm">{grid?.text ?? summary.text}</p>
       {album.isError && (

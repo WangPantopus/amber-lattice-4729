@@ -647,20 +647,63 @@ const BUSINESS_CAPTION = "A person's plan still shows only its area here.";
 /** A private plan's link without a live invitation: nothing about the plan is read, so there is no card. */
 const isPrivateOnly = (plan: PublicPlan) => plan.private === true && !plan.kind;
 
+/**
+ * OpenGraph image URL for a plan. Never embeds live `?open=` or `?invite=` bearer tokens so third-party link
+ * unfurlers and image proxies (Slack, Discord, iMessage, X) cannot log or re-host capability URLs.
+ */
+function planOgImageUrl(id: string): string {
+  const qs = new URLSearchParams({ id });
+  return `/api/og/plan?${qs.toString()}`;
+}
+
 export async function publicPlanMetadata({ params, searchParams }: PageProps, at: PlanPageAt = 'plans'): Promise<Metadata> {
   const { id } = await params;
   const token = await inviteFrom(searchParams);
-  const { data: plan } = await fetchPublicPlan(id, token, await openFrom(searchParams), await guestKeyFor(id));
+  const open = await openFrom(searchParams);
+  const { data: plan } = await fetchPublicPlan(id, token, open, await guestKeyFor(id));
   const base = { robots: { index: false, follow: false } };
   if (!plan) {
     return { ...base, title: 'Plan not available | Pantopus', description: "This plan isn't available." };
   }
+  // Ended/cancelled/removed private plans return 404 without a live token on /api/og/plan, so omit og:image rather than emitting a broken image.
+  const ogImage =
+    plan.removed || (plan.private && (plan.state === 'ended' || plan.state === 'cancelled'))
+      ? undefined
+      : planOgImageUrl(id);
+  // The address a preview is kept under (og:url) is read again by some apps: it keeps the link's own way in, or a
+  // private plan's link would preview as "A private plan".
+  const wayIn = open ? `?open=${encodeURIComponent(open)}` : token ? `?invite=${encodeURIComponent(token)}` : '';
+  const planPath = at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id);
+  const sharePath = `${planPath}${wayIn}`;
+  // The open link is for everyone; one person's invitation never goes along when they share the page.
+  const canonicalPath = open ? sharePath : planPath;
   if (isPrivateOnly(plan)) {
-    return { ...base, title: 'A private plan | Pantopus', description: 'Only the people invited can see this plan.' };
+    return {
+      ...base,
+      ...buildShareMetadata({
+        title: 'A private plan',
+        description: 'Only the people invited can see this plan.',
+        path: sharePath,
+        canonicalPath,
+        image: ogImage,
+        smartBanner: false,
+      }),
+    };
   }
   // A guest's own page (H1) says only the plan's card in its preview: never a place.
   if (plan.answer && plan.title) {
-    return { ...base, title: `${plan.title} | Pantopus`, description: [KIND_LABEL[plan.kind], whenText(plan), whereText(plan)].filter(Boolean).join(' · ') };
+    const desc = [plan.occasion?.text || KIND_LABEL[plan.kind], whenText(plan), whereText(plan)].filter(Boolean).join(' · ');
+    return {
+      ...base,
+      ...buildShareMetadata({
+        title: plan.title,
+        description: desc || 'Tap to RSVP — no app needed.',
+        path: sharePath,
+        canonicalPath,
+        image: ogImage,
+        smartBanner: false,
+      }),
+    };
   }
   // A texted invitation's preview says whose it is. Its page goes to someone who may not have the app yet, so
   // Safari's banner, which drops the invitation through an install, stays off; the page's buttons carry it.
@@ -673,7 +716,9 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
       ...buildShareMetadata({
         title: `${invitedBy}A playdate ${nearPhrase(plan)}`,
         description: 'Open it in Pantopus with a verified address to see the details and ask to join.',
-        path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+        path: sharePath,
+        canonicalPath,
+        image: ogImage,
         appArgument: buildPlanAppUrl(id),
         smartBanner,
       }),
@@ -692,13 +737,15 @@ export async function publicPlanMetadata({ params, searchParams }: PageProps, at
         !businessName || plan.place?.name === businessName ? null : `Hosted by ${businessName}`,
         priceText(plan.price) || 'Free',
       ].filter(Boolean).join(' · ')
-    : [KIND_LABEL[plan.kind], when, whereText(plan)].filter(Boolean).join(' · ');
+    : [plan.occasion?.text || KIND_LABEL[plan.kind], when, whereText(plan)].filter(Boolean).join(' · ');
   return {
     ...base,
     ...buildShareMetadata({
       title: `${invitedBy}${plan.title || labelOf(plan)}`,
       description: summarizeText(`${description}. ${plan.about || ''}`, 160, description),
-      path: at === 'plan-link' ? `/plan-link/${id}` : buildPlanPath(id),
+      path: sharePath,
+      canonicalPath,
+      image: ogImage,
       appArgument: buildPlanAppUrl(id),
       smartBanner,
     }),
@@ -1025,6 +1072,7 @@ export default async function PublicPlanView({ params, searchParams, at = 'plans
               place={placeText(plan)}
               paid={viewer?.role === 'guest' ? viewer.paid : null}
               waiting={viewer?.requestStatus === 'waitlisted'}
+              guest={plan.guest_checkout?.available ? { kidsWelcome: plan.details?.kids_welcome === true, full: Boolean(plan.is_full) } : null}
             />
           ) : null}
           {business ? (

@@ -5,6 +5,8 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const geo = require('../services/geo');
 const signedOutBudget = require('../services/geo/signedOutBudget');
 const optionalAuth = require('../middleware/optionalAuth');
+const rateLimit = require('express-rate-limit');
+const { clientIpKey } = require('../utils/clientIpKey');
 const { placeLookupKey, placeLookupLimiter, shareCardRenderLimiter } = require('../middleware/rateLimiter');
 const { bucketForCount } = require('../services/place/densityReader');
 const {
@@ -40,6 +42,28 @@ const planGuests = require('../services/plans/planGuests');
 // no user IDs, no exact addresses, no PII.
 // ============================================================
 
+// ── A purchase made without an account (services/guestCheckout.js) ──────────
+// POST /api/public/guest-receipt { guest_receipt_token }: the paid screen again, and the token that saves it.
+// POST /api/public/guest-claim/preview { claim_token }: what is being saved, before signing in.
+// POST /api/public/guest-claim { claim_token }, signed in: saves it to the account, once.
+// Tokens ride in the body only, so they stay out of URLs and logs.
+const guestCheckout = require('../services/guestCheckout');
+
+const guestAnswer = (label, handler) => async (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Referrer-Policy', 'no-referrer');
+  try {
+    return res.json(await handler(req));
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    console.error(`[public/${label}] failed:`, err.message);
+    return res.status(503).json({ error: 'UNAVAILABLE', message: 'Something went wrong. Please try again.' });
+  }
+};
+router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckout.openReceipt(req.body?.guest_receipt_token)));
+router.post('/guest-claim/preview', guestAnswer('guest-claim/preview', (req) => guestCheckout.claimPreview(req.body?.claim_token)));
+router.post('/guest-claim', require('../middleware/verifyToken'), guestAnswer('guest-claim', (req) => guestCheckout.saveToAccount(req.body?.claim_token, req.user.id)));
+
 // ── GET /api/public/plans/:id[?invite=<token>] ──────────────
 // Nearby Plans share page (web /plans/:id). Area only: no host user id, no
 // point, no viewer; a playdate answers only its kind and city (planPublic.js).
@@ -61,7 +85,9 @@ router.get('/plans/:id', async (req, res) => {
     // A private plan without a live invitation: the page says it is private, and nothing else is read or counted.
     if (plan.private && !plan.kind) return res.json({ private: true });
     const invite = token ? await planInvites.publicInvite(req.params.id, token) : null;
-    recordFunnelEvent('plan_share_opened', { meta: { plan_id: req.params.id, kind: plan.kind, ...(invite ? { invite: invite.channel } : {}) } });
+    // A picture for a link preview (the web's own server, with the edge secret) is not someone opening the plan.
+    const shareCard = req.viaWebEdge === true && req.get('x-pantopus-share-card') === '1';
+    if (!shareCard) recordFunnelEvent('plan_share_opened', { meta: { plan_id: req.params.id, kind: plan.kind, ...(invite ? { invite: invite.channel } : {}) } });
     return res.json(invite ? { ...plan, invite } : plan);
   } catch (err) {
     console.error('[public/plans] failed:', err.message);
@@ -215,6 +241,25 @@ router.delete('/plans/:id/chip-in/paid', async (req, res) => {
     return planError(res, err, 'chip_in_unpaid');
   }
 });
+
+// ── A paid spot without an account (services/plans/planGuestSpots.js) ──────
+// POST /api/public/plans/:id/spots/quote { party_size, kids_count? }: the price. .../pay { guest_email, guest_name,
+// client_request_id, party_size, kids_count? }: the payment sheet and a receipt token. .../confirm and .../leave
+// { guest_receipt_token }: { spot }.
+const spotRoute = (what, ...limits) => router.post(`/plans/:id/spots/${what}`, ...limits, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await require('../services/plans/planGuestSpots')[what](req.params.id, req.body || {}, { io: req.app.get('io') }));
+  } catch (err) {
+    // What guestCheckout itself refuses (an email, a limit), in the plans' shape.
+    if (err?.statusCode && err.code) return res.status(err.statusCode).json({ error: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) });
+    return planError(res, err, `spots_${what}`);
+  }
+});
+spotRoute('quote');
+spotRoute('pay', guestCheckout.guestStartLimiter);
+spotRoute('confirm');
+spotRoute('leave');
 
 // ── POST /api/public/plans/invites/unsubscribe ──────────────
 // "Don't send me invitations" from a Plans invitation email: { token } from the
@@ -1428,6 +1473,184 @@ router.post('/block-invites/opt-out/:code', async (req, res) => {
   } catch (err) {
     console.error('[public/block-invites] Error:', err.message);
     return res.status(500).json({ error: 'Could not process the request. Try again.' });
+  }
+});
+
+// ============================================================
+// GET /api/public/businesses/find?q=&city=&state= — signed-out
+// preview search over the public business catalog & registries
+// (Track G2: /businesses hero + homepage Business door).
+//
+// Strict signed-out privacy contract:
+//   - Reuses services/businessClaim/find.js (which excludes
+//     private_people / individual credentials from name search).
+//   - Rejects pure phone-number queries so personal phones can
+//     never be reverse-searched without signing in.
+//   - Strips every phone, street address, website domain, and
+//     proof detail from the response: returns only business name,
+//     category, city/state/zip, official badge labels/status/date,
+//     claimed state (and published username when live), and a
+//     safe claim handoff candidate id.
+// ============================================================
+const publicBizFindMinuteLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pub-biz-find-m:${clientIpKey(req)}`,
+  message: { error: 'Too many searches. Wait a moment and try again.', code: 'rate_limited' },
+});
+const publicBizFindHourLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 200,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pub-biz-find-h:${clientIpKey(req)}`,
+  message: { error: 'Hourly search limit reached. Sign in to keep searching.', code: 'rate_limited' },
+});
+
+const CAT_ID_RE = /^cat:biz_[a-z0-9]{1,40}$/;
+const PROOF_LABEL = {
+  registry_phone: 'Phone on record',
+  listing_phone: 'Business phone',
+  domain_email: 'Domain email',
+  dns_txt: 'Website DNS / meta tag',
+  mail_code: 'Commercial postcard',
+  document: 'Official document',
+};
+
+function sanitizePublicBusinessCandidate(r, claimedUsernames) {
+  const catId = CAT_ID_RE.test(String(r.candidate_id || ''))
+    ? r.candidate_id
+    : (Array.isArray(r.also) ? r.also.find((a) => CAT_ID_RE.test(String(a?.candidate_id || '')))?.candidate_id || null : null);
+  const badges = [];
+  if (r.source_label) {
+    badges.push({
+      label: r.source_label,
+      status: r.status || null,
+      checked_on: r.checked_on || null,
+    });
+  }
+  for (const extra of Array.isArray(r.also) ? r.also : []) {
+    if (!extra?.source_label || extra.source_label === 'Business listing') continue;
+    if (!badges.some((b) => b.label === extra.source_label)) {
+      badges.push({ label: extra.source_label, status: null, checked_on: null });
+    }
+  }
+  const proofMethods = [...new Set(
+    (Array.isArray(r.available_proofs) ? r.available_proofs : [])
+      .map((p) => PROOF_LABEL[p?.method])
+      .filter(Boolean),
+  )];
+  return {
+    candidate_id: r.candidate_id,
+    claim_candidate_id: catId,
+    name: r.name,
+    category: r.category || null,
+    kind: r.kind || null,
+    city: r.city || null,
+    state: r.state || null,
+    zipcode: r.zipcode || null,
+    already_claimed: Boolean(r.already_claimed),
+    claimed_username: (catId && claimedUsernames.get(catId)) || null,
+    badges: badges.slice(0, 4),
+    has_website: Boolean(r.website_domain),
+    proof_methods: proofMethods,
+  };
+}
+
+async function publishedUsernamesForCatalogIds(catIds) {
+  const out = new Map();
+  const ids = [...new Set(catIds.filter((id) => CAT_ID_RE.test(String(id || ''))).map((id) => id.slice(4)))];
+  if (!ids.length) return out;
+  try {
+    const { data: profiles } = await supabaseAdmin
+      .from('BusinessProfile')
+      .select('business_user_id, attributes')
+      .eq('is_published', true)
+      .in('attributes->catalog_ids->>pantopus_id', ids)
+      .limit(20);
+    if (!profiles?.length) return out;
+    const userIds = profiles.map((p) => p.business_user_id).filter(Boolean);
+    const { data: users } = await supabaseAdmin
+      .from('User')
+      .select('id, username')
+      .in('id', userIds)
+      .limit(20);
+    const byId = new Map((users || []).map((u) => [u.id, u.username]));
+    for (const p of profiles) {
+      const pid = p.attributes?.catalog_ids?.pantopus_id;
+      const uname = byId.get(p.business_user_id);
+      if (pid && uname) out.set(`cat:${pid}`, uname);
+    }
+  } catch (err) {
+    console.warn('[public/businesses/find] username lookup skipped:', err.message);
+  }
+  return out;
+}
+
+router.get('/businesses/find', publicBizFindMinuteLimiter, publicBizFindHourLimiter, async (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Cache-Control', 'private, max-age=60');
+  try {
+    const on = await featureFlagService.isFeatureEnabled('business_claim', null);
+    if (!on) return res.status(404).json({ error: 'Not found' });
+
+    const businessClaimFind = require('../services/businessClaim/find');
+    const q = String(req.query?.q || '').trim().slice(0, 100);
+    const city = String(req.query?.city || '').trim().slice(0, 80);
+    const state = /^[A-Za-z]{2}$/.test(String(req.query?.state || '').trim())
+      ? String(req.query.state).trim().toUpperCase()
+      : '';
+
+    const parsed = businessClaimFind.readQuery(q);
+    // Block anonymous reverse phone lookup so personal phones can never be probed signed out. Read from the digits
+    // alone: the records search ignores how a number is spaced, so this does too.
+    const phoneOnly = !/\p{L}/u.test(q) && Boolean(require('../utils/businessTieRule').normalizePhone(q));
+    if (phoneOnly || (parsed.phone && !parsed.isName)) {
+      return res.json({
+        results: [],
+        phone_requires_signin: true,
+        sources: { records: 'ok', catalog: 'ok', map: 'ok' },
+      });
+    }
+    if (!parsed.isName && !parsed.number) {
+      return res.json({
+        results: [],
+        phone_requires_signin: false,
+        sources: { records: 'ok', catalog: 'ok', map: 'ok' },
+      });
+    }
+
+    const found = await businessClaimFind.find({
+      q,
+      city: city || undefined,
+      state: state || undefined,
+      individuals: false,
+    });
+    const raw = (found.results || []).slice(0, 6);
+    // Nothing found while the catalog or the public records couldn't answer isn't "no match": the page would tell an
+    // owner to list a business that is already here.
+    if (!raw.length && (found.sources?.catalog === 'unavailable' || found.sources?.records === 'unavailable')) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(503).json({ error: 'Could not search businesses right now. Try again.', code: 'SEARCH_UNAVAILABLE' });
+    }
+    const claimedCatIds = raw
+      .filter((r) => r.already_claimed)
+      .map((r) => (CAT_ID_RE.test(String(r.candidate_id || ''))
+        ? r.candidate_id
+        : (r.also || []).find((a) => CAT_ID_RE.test(String(a?.candidate_id || '')))?.candidate_id))
+      .filter(Boolean);
+    const claimedUsernames = await publishedUsernamesForCatalogIds(claimedCatIds);
+
+    return res.json({
+      results: raw.map((r) => sanitizePublicBusinessCandidate(r, claimedUsernames)),
+      phone_requires_signin: false,
+      sources: found.sources,
+    });
+  } catch (err) {
+    console.error('[public/businesses/find] Error:', err.message);
+    return res.status(500).json({ error: 'Could not search businesses right now. Try again.' });
   }
 });
 

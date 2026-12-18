@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.BookableHostDto
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -60,6 +61,8 @@ class SlotPickerViewModel
         private var fetchJob: Job? = null
         private var started = false
         private var takenSlotStart: String? = null
+        private var hosts: List<BookableHostDto> = emptyList()
+        private var selectedHostId: String? = null
 
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) return
@@ -69,8 +72,23 @@ class SlotPickerViewModel
             visibleMonth = YearMonth.now(zone())
             selectedDay = null
             selectedSlotStart = null
+            hosts = emptyList()
+            selectedHostId = null
             fetchMonth()
         }
+
+        /** Only the times this person is free; null for anyone. The day and time picked stay when they still can. */
+        fun selectHost(hostId: String?) {
+            if (hostId == selectedHostId) return
+            selectedHostId = hostId
+            val available = availableDaysIn(visibleMonth, offered(monthSlots))
+            if (selectedDay !in available) selectedDay = available.minOrNull()
+            if (offered(monthSlots).none { it.start == selectedSlotStart }) selectedSlotStart = null
+            emitContent(slotsLoading = false)
+        }
+
+        private fun offered(slots: List<SlotDto>): List<SlotDto> =
+            selectedHostId?.let { id -> slots.filter { id in it.hostIds.orEmpty() } } ?: slots
 
         fun retry() {
             if (this::args.isInitialized) fetchMonth()
@@ -141,7 +159,7 @@ class SlotPickerViewModel
                             // hard failure mid-scan — surface it and stop.
                             return@launch
                         }
-                        val days = availableDaysIn(month, slots)
+                        val days = availableDaysIn(month, offered(slots))
                         if (days.isNotEmpty()) {
                             visibleMonth = month
                             monthSlots = slots
@@ -168,7 +186,7 @@ class SlotPickerViewModel
                     val slots = loadSlots(visibleMonth)
                     if (slots == null) return@launch
                     monthSlots = slots
-                    val available = availableDaysIn(visibleMonth, slots)
+                    val available = availableDaysIn(visibleMonth, offered(slots))
                     selectedDay =
                         when {
                             selectedDay != null && selectedDay in available -> selectedDay
@@ -192,7 +210,7 @@ class SlotPickerViewModel
             val oneOff = args.oneOffToken
             return if (oneOff != null) {
                 when (val r = repo.publicGetOneOff(oneOff, tzId, from, to)) {
-                    is NetworkResult.Success -> r.data.slots
+                    is NetworkResult.Success -> r.data.slots.also { readHosts(r.data.hosts) }
                     is NetworkResult.Failure -> {
                         _state.value = SlotPickerUiState.Error(decodeMessage(r.error))
                         null
@@ -200,7 +218,10 @@ class SlotPickerViewModel
                 }
             } else {
                 when (val r = repo.publicGetSlots(args.slug.orEmpty(), args.eventTypeSlug.orEmpty(), from, to, tzId)) {
-                    is NetworkResult.Success -> if (r.data.status == STATUS_PAUSED) emptyList() else r.data.slots
+                    is NetworkResult.Success -> {
+                        readHosts(r.data.hosts)
+                        if (r.data.status == STATUS_PAUSED) emptyList() else r.data.slots
+                    }
                     is NetworkResult.Failure -> {
                         _state.value = SlotPickerUiState.Error(decodeMessage(r.error))
                         null
@@ -209,13 +230,20 @@ class SlotPickerViewModel
             }
         }
 
+        /** Someone no longer offered isn't kept chosen: their times would all be gone. */
+        private fun readHosts(answered: List<BookableHostDto>) {
+            hosts = answered
+            if (answered.none { it.id == selectedHostId }) selectedHostId = null
+        }
+
         private fun emitContent(slotsLoading: Boolean) {
             if (!this::args.isInitialized) return
-            val available = availableDaysIn(visibleMonth, monthSlots)
+            val slots = offered(monthSlots)
+            val available = availableDaysIn(visibleMonth, slots)
             val daySlots =
                 selectedDay?.let { day ->
                     val date = visibleMonth.atDay(day)
-                    monthSlots.filter { localDateOf(it) == date }.sortedBy { it.start }
+                    slots.filter { localDateOf(it) == date }.sortedBy { it.start }
                 }.orEmpty()
             _state.value =
                 SlotPickerUiState.Content(
@@ -240,6 +268,8 @@ class SlotPickerViewModel
                     canGoPreviousMonth = canGoPrevious(),
                     slotsLoading = slotsLoading,
                     takenSlotStart = takenSlotStart,
+                    hosts = hosts,
+                    selectedHostId = selectedHostId,
                 )
         }
 
@@ -351,6 +381,10 @@ sealed interface SlotPickerUiState {
          * "Just taken" WARN pill on that slot row and a floating bottom toast.
          */
         val takenSlotStart: String? = null,
+        /** Who the customer may ask for; empty when there is nobody to choose between. */
+        val hosts: List<BookableHostDto> = emptyList(),
+        /** Null: anyone. */
+        val selectedHostId: String? = null,
     ) : SlotPickerUiState
 
     data class Error(

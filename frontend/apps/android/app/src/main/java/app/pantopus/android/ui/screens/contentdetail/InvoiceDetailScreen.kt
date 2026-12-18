@@ -2,20 +2,28 @@
 
 package app.pantopus.android.ui.screens.contentdetail
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -24,6 +32,8 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
+import app.pantopus.android.ui.screens.wallet.personmoney.AdultConfirmNotice
+import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 
 /**
@@ -43,6 +53,8 @@ fun InvoiceDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val paymentStatus by viewModel.paymentStatus.collectAsStateWithLifecycle()
     val tip by viewModel.tip.collectAsStateWithLifecycle()
+    val review by viewModel.review.collectAsStateWithLifecycle()
+    val adultAsk by viewModel.adultAsk.collectAsStateWithLifecycle()
     val toastController = remember { ToastController() }
     val context = LocalContext.current
 
@@ -98,6 +110,8 @@ fun InvoiceDetailScreen(
             onRetry = { viewModel.refresh() },
             onMessageCounterparty = null,
             scrollFooter = {
+                // A person's request, when Pay asked for it: the server's sentence and "I'm 18 or older", as in the chat's sheet.
+                adultAsk?.let { ask -> InvoiceAdultAskNotice(ask = ask, onConfirm = viewModel::confirmAdult) }
                 // Wave A: an invoice that offers a tip asks for a choice before Pay (none chosen at first).
                 tip?.let { state ->
                     InvoiceTipSelector(
@@ -105,6 +119,15 @@ fun InvoiceDetailScreen(
                         onSelect = viewModel::selectTip,
                         onCustomText = viewModel::setCustomTip,
                         onQuoteCustom = viewModel::quoteCustomTip,
+                    )
+                }
+                // Growth G2.3: a paid invoice asks its payer for a verified review, in place.
+                review?.let { state ->
+                    InvoiceReviewCard(
+                        state = state,
+                        onRate = viewModel::setReviewRating,
+                        onComment = viewModel::setReviewComment,
+                        onPost = viewModel::postReview,
                     )
                 }
             },
@@ -128,6 +151,31 @@ fun InvoiceDetailScreen(
         }
         PaymentResultMarker(paymentStatus)
         ToastHost(controller = toastController)
+    }
+}
+
+/** How far past the notice the page scrolls, so the dock over the page's foot doesn't cover it. */
+private val DockClearance = 120.dp
+
+/** "I'm 18 or older" under a person's request. It appears at the foot of the page, so it is scrolled clear of the dock. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun InvoiceAdultAskNotice(
+    ask: InvoiceAdultAsk,
+    onConfirm: () -> Unit,
+) {
+    val intoView = remember { BringIntoViewRequester() }
+    var height by remember { mutableIntStateOf(0) }
+    val clearance = with(LocalDensity.current) { DockClearance.toPx() }
+    LaunchedEffect(height) { if (height > 0) intoView.bringIntoView(Rect(0f, 0f, 1f, height + clearance)) }
+    Box(
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s4, vertical = Spacing.s3)
+                .bringIntoViewRequester(intoView)
+                .onSizeChanged { height = it.height },
+    ) {
+        AdultConfirmNotice(tag = "invoiceDetail.adult", isLoading = ask.confirming, onConfirm = onConfirm, body = ask.message)
     }
 }
 

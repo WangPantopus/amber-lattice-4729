@@ -1,4 +1,5 @@
 import * as api from '@pantopus/api';
+import { stampEntryIntentFromPath } from '@/lib/entryIntent';
 
 /** Where signing in lands when it isn't headed anywhere in particular (the auth pages' default). */
 const DEFAULT_LANDING = '/app/place';
@@ -14,6 +15,8 @@ const PULSE_LANDING = '/app/feed';
  * (an invite page, a plan, a place being previewed) keeps its destination; any failure keeps the default.
  */
 export async function landingAfterSignIn(redirectTo: string): Promise<string> {
+  // The door this sign-in came in by (Growth G6.1), kept on this device.
+  stampEntryIntentFromPath(redirectTo);
   if (redirectTo !== DEFAULT_LANDING) return redirectTo;
   const [invitation, pulseFirst] = await Promise.all([nextInvitation(), opensOnPulse()]);
   return invitation ?? (pulseFirst ? PULSE_LANDING : redirectTo);

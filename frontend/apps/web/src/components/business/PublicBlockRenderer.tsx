@@ -8,10 +8,12 @@
 
 import React from 'react';
 import Image from 'next/image';
-import { formatTime } from '@/components/scheduling/business/weeklyHours';
+import { formatHoursInterval } from './public/hoursText';
+import HolidayHours, { type SpecialDay } from './public/HolidayHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import { ServiceAction } from './public/AskForQuote';
+import { ServiceAction, businessBookPath } from './public/AskForQuote';
+import type { InquirySource } from '@pantopus/api';
 
 interface BlockData {
   id?: string;
@@ -24,6 +26,8 @@ interface BlockData {
 interface BusinessContext {
   locations: Record<string, any>[];
   hours: Record<string, any>[];
+  /** Holidays in the next 30 days (absent from an older server). */
+  specialHours?: SpecialDay[];
   catalog: Record<string, any>[];
   business: Record<string, any> | null;
   profile: Record<string, any> | null;
@@ -36,6 +40,8 @@ interface BusinessContext {
   canAskQuote?: boolean;
   /** This viewer's own answer, for a tap that comes before it is in. */
   confirmCanAsk?: () => Promise<boolean>;
+  /** Where a conversation started from this page came from (Wave F). */
+  getInquirySource?: () => InquirySource;
 }
 
 /**
@@ -57,7 +63,7 @@ export function PublicBlock({ block, ctx }: { block: BlockData; ctx: BusinessCon
     case 'catalog_grid':
       return <PublicCatalogGrid data={d} catalog={ctx.catalog} ctx={ctx} />;
     case 'hours':
-      return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} />;
+      return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} specialHours={ctx.specialHours || []} />;
     case 'locations_map':
       return <PublicLocationsMap data={d} locations={ctx.locations} />;
     case 'cta':
@@ -117,12 +123,13 @@ export function videoEmbedUrl(value: unknown): string | null {
   return null;
 }
 
-type CtaTarget = { href: string; external?: boolean } | { onClick: () => void | Promise<void> };
+type CtaTarget = { href: string; external?: boolean; cta?: string } | { onClick: () => void | Promise<void> };
 
 /**
  * Where a hero or CTA-block button goes, from the action picked in the page editor. A button whose target
- * is missing (no public phone, no mappable location, no valid link) isn't shown. Message, and any other
- * action (Book among them: public scheduling is not offered), opens the inquiry chat, as the CTA block did.
+ * is missing (no public phone, no mappable location, no valid link) isn't shown. Book opens the business's
+ * booking page, the one the header's Book opens; while nothing can be booked online it opens the inquiry
+ * chat, as Message and any other action do.
  */
 function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | null {
   const action = (c?.action as string) || (c?.url ? 'link' : 'message');
@@ -142,6 +149,10 @@ function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | nu
     const href = safeHttpUrl(c?.url);
     return href ? { href, external: true } : null;
   }
+  if (action === 'book') {
+    const href = businessBookPath(ctx.catalog as Parameters<typeof businessBookPath>[0]);
+    if (href) return { href, cta: 'cta_book' };
+  }
   return ctx.onContact ? { onClick: ctx.onContact } : null;
 }
 
@@ -151,6 +162,7 @@ function CtaButton({ target, className, children }: { target: CtaTarget; classNa
       <a
         href={target.href}
         className={`${className} text-center`}
+        data-cta={target.cta}
         {...(target.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       >
         {children}
@@ -158,7 +170,7 @@ function CtaButton({ target, className, children }: { target: CtaTarget; classNa
     );
   }
   return (
-    <button type="button" onClick={() => void target.onClick()} className={className}>
+    <button type="button" onClick={() => void target.onClick()} className={className} data-cta="cta_message">
       {children}
     </button>
   );
@@ -275,7 +287,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
                 </div>
               )}
               {ctx.signedIn !== undefined && ctx.business?.id && (
-                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} />
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource} />
               )}
             </div>
           </div>
@@ -285,15 +297,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
   );
 }
 
-/**
- * One saved interval as visitors read it. A `24:00` close is midnight at the end
- * of the day, and a whole day, saved as 00:00–24:00 or 00:00–23:59, reads as it
- * does in the apps.
- */
-export function formatHoursInterval(open?: string | null, close?: string | null): string {
-  if (open?.startsWith('00:00') && (close?.startsWith('24:00') || close?.startsWith('23:59'))) return 'Open 24 hours';
-  return `${open ? formatTime(open) : ''} – ${close ? formatTime(close) : ''}`;
-}
+export { formatHoursInterval };
 
 /** Minutes past midnight of an 'HH:MM[:SS]' opening time, or -1 for a row with none, such as a closed day. */
 function openingMinutes(time?: string | null): number {
@@ -309,7 +313,7 @@ export function compareHoursRows(
   return a.day_of_week - b.day_of_week || openingMinutes(a.open_time) - openingMinutes(b.open_time);
 }
 
-function PublicHours({ data, locations, hours }: { data: Record<string, any>; locations: Record<string, any>[]; hours: Record<string, any>[] }) {
+function PublicHours({ data, locations, hours, specialHours }: { data: Record<string, any>; locations: Record<string, any>[]; hours: Record<string, any>[]; specialHours: SpecialDay[] }) {
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   // Group hours by location
@@ -344,6 +348,7 @@ function PublicHours({ data, locations, hours }: { data: Record<string, any>; lo
                   </div>
                 ))}
               </div>
+              <HolidayHours days={specialHours.filter((day) => day.location_id === loc.id)} />
             </div>
           );
         })}
@@ -560,6 +565,7 @@ function PublicContactForm({
           type="button"
           onClick={() => void send()}
           disabled={canContact && (!message || sending)}
+          data-cta={canContact ? 'cta_message' : undefined}
           className="px-5 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {canContact ? (sending ? 'Sending…' : 'Send Message') : 'Log in to Contact'}

@@ -57,6 +57,9 @@ enum RingStroke {
 struct ProfileRingMark<Portrait: View>: View {
     let rings: ProfileRings
     var size: CGFloat = 176
+    /// The portrait's share of the mark's width. The board's 80 of 176 by default; the phone's full-width header gives
+    /// the face more room (88 of 140), and the rings close in around it.
+    var portraitRatio: CGFloat = 80.0 / 176
     /// What VoiceOver reads for the rings and the photo; the photo's own buttons (its Moments) stay their own.
     var spoken: String = ""
     @ViewBuilder let portrait: () -> Portrait
@@ -70,7 +73,7 @@ struct ProfileRingMark<Portrait: View>: View {
             .accessibilityLabel(spoken)
             .accessibilityAddTraits(.isImage)
             portrait()
-                .frame(width: size * 80 / 176, height: size * 80 / 176)
+                .frame(width: size * portraitRatio, height: size * portraitRatio)
         }
         .frame(width: size, height: size)
     }
@@ -81,7 +84,8 @@ struct ProfileRingMark<Portrait: View>: View {
         let years = rings.years
         let rows = rings.merged
         let count = years.count
-        let inner = 47.0 * scale
+        // The first ring keeps clear of the portrait and its Moments ring; the last stays inside the plate.
+        let inner = max(47.0, portraitRatio * 88 + 8) * scale
         let outer = 83.0 * scale
         let pitch = count > 1 ? min(5.6 * scale, (outer - inner) / CGFloat(count - 1)) : 0
         let seen = count > 1 ? min(2.6 * scale, max(1.7 * scale, pitch * 0.62)) : 2.6 * scale
@@ -389,6 +393,8 @@ struct ProfileRecordMeter: View {
     let seen: Int
     let signed: Int
     let said: Int
+    /// The header's record strip: a slimmer line (Seen 4 pt instead of 5).
+    var slim = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -401,9 +407,9 @@ struct ProfileRecordMeter: View {
                     piece(ink).frame(width: max(4, room * CGFloat(months) / CGFloat(total)))
                 }
             }
-            .frame(height: 8)
+            .frame(height: slim ? 6 : 8)
         }
-        .frame(height: 8)
+        .frame(height: slim ? 6 : 8)
         .accessibilityHidden(true)
     }
 
@@ -411,7 +417,7 @@ struct ProfileRecordMeter: View {
     private func piece(_ ink: ProfileInk) -> some View {
         switch ink {
         case .seen:
-            RoundedRectangle(cornerRadius: 2).fill(Theme.Color.appText).frame(height: 5)
+            RoundedRectangle(cornerRadius: 2).fill(Theme.Color.appText).frame(height: slim ? 4 : 5)
         case .signed:
             Rectangle().fill(Theme.Color.appText).frame(height: 1.5)
         case .said:

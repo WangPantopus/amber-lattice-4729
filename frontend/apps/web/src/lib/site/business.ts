@@ -104,6 +104,8 @@ export interface PublicBusinessPayload {
   };
   locations: PublicBusinessLocation[];
   hours: PublicBusinessHours[];
+  /** Holidays in the next 30 days, soonest first (absent from an older server). */
+  special_hours?: { id: string; location_id: string; date: string; label?: string | null; open_time?: string | null; close_time?: string | null; is_closed?: boolean }[];
   catalog: PublicBusinessCatalogItem[];
   review_summary?: {
     average_rating?: number | null;
@@ -139,7 +141,7 @@ function serverReadHeaders(): Record<string, string> {
   };
 }
 
-async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
+export async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
   try {
     const res = await fetch(`${API}${path}`, { next: { revalidate }, headers: serverReadHeaders() });
     if (!res.ok) return { data: null, status: res.status };
@@ -375,9 +377,10 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
       }
     : null;
 
+  // The business's own profiles elsewhere. `booking` is where the phone apps keep its booking link: not another profile.
   const sameAs = [
     safeHttpUrl(profile.website),
-    ...Object.values(profile.social_links || {}).map((url) => safeHttpUrl(url)),
+    ...Object.entries(profile.social_links || {}).filter(([key]) => key !== 'booking').map(([, url]) => safeHttpUrl(url)),
   ].filter((url): url is string => Boolean(url));
 
   const images = [

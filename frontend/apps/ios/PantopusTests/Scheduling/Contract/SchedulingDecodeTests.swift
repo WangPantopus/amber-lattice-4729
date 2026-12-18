@@ -288,12 +288,13 @@ final class SchedulingDecodeTests: XCTestCase {
     // MARK: - Packages (renamed types)
 
     func testBuyPackageDecodesCreditAndClientSecret() async throws {
+        let buy = SchedulingEndpoints.buyPackage(id: "pk1", clientRequestId: "r1", expectedPriceCents: 22000)
         let json = """
-        {"credit":{"id":"c1","buyer_user_id":"u1","package_id":"pk1","remaining_sessions":5,
+        {"credit":{"id":"c1","buyer_user_id":"u1","package_id":"pk1","remaining":5,
         "purchased_at":"2026-06-20T00:00:00Z","BookingPackage":{"name":"5-pack","sessions_count":5,"owner_type":"business"}},
         "clientSecret":"pi_secret"}
         """
-        let response = try await decode(json, SchedulingEndpoints.buyPackage(id: "pk1"), as: BuyPackageResponse.self)
+        let response = try await decode(json, buy, as: BuyPackageResponse.self)
         XCTAssertEqual(response.credit.remainingSessions, 5)
         XCTAssertEqual(response.credit.bookingPackage?.name, "5-pack")
         XCTAssertEqual(response.clientSecret, "pi_secret")

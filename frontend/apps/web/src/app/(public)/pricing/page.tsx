@@ -4,10 +4,12 @@
 // and the books of stamps (backend/services/mailStamps.js: FREE_CARDS and BOOKS, which name this page). The Christmas
 // card lines are drawn only while Christmas cards are on. While the card round is on (the server's public card read
 // says `improved`), they say what is true then: thank-you cards too, and the free photo or voice cards
-// (`media_free_limit`, the server's number); off, they are as before.
+// (`media_free_limit`, the server's number); off, they are as before. What a business pays is the server's own answer, from
+// the rates that price the payments (src/lib/site/businessFees.ts): no fee number is typed here.
 
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { fetchPublicCardDesigns } from '@/lib/publicShare';
+import { feeAnswer, feeLines, fetchBusinessFees, type BusinessFees } from '@/lib/site/businessFees';
 import { AppButtons, Breadcrumb, Close, Deeper, Kicker, Questions, Section } from '../_components/parts';
 import styles from '../_components/public.module.css';
 import { pageMetadata } from '../_lib/seo';
@@ -35,6 +37,8 @@ const FREE = [
   { href: '/download', label: 'The app', text: 'Free on iPhone and Android.' },
   { href: '/register', label: 'An account', text: 'Free, and it asks for no card.' },
   { href: '/start', label: 'Looking up an address', text: 'The public record for any U.S. address, with every source named. No account needed.' },
+  { href: '/plans', label: 'Plans & guest RSVPs', text: 'Make plans with bring lists, date polls and chip-in. Guests RSVP from a link with no app.' },
+  { href: '/businesses', label: 'Verified business page', text: 'Claim your business, link state licenses and publish pantopus.com/b/your-name for $0 forever. Nobody pays to rank.' },
   { href: '/mail', label: 'Letters', text: 'Letters are free. Sending one takes a verified home, so every letter comes from a real address.' },
   { href: '/support-train', label: 'Support Train', text: 'Starting a Support Train and signing up to help are free.' },
   ...(CARDS_ON ? [{ href: '/cards', label: `Your first ${FREE_CARDS} Christmas cards`, text: `Pick a card, write a few words, sign it and seal it. The first ${FREE_CARDS} cost nothing.` }] : []),
@@ -56,7 +60,7 @@ const mediaLine = (round: Round) => (round.mediaFree > 0
   ? `A photo or voice greeting on a card: your first ${round.mediaFree} are free. After that, each card with one takes a bought stamp.`
   : null);
 
-const questions = (round: Round) => [
+const questions = (round: Round, fees: BusinessFees | null) => [
   { q: 'Is Pantopus free?', a: 'Yes. The app is free on iPhone and Android, an account is free and asks for no card, and looking up an address needs no account.' },
   { q: 'Do I need a credit card to sign up?', a: 'No. An account is free and asks for no card.' },
   { q: 'Is it free to look up an address?', a: 'Yes. Looking up an address needs no account. Saving a home takes a free account, with no card.' },
@@ -72,11 +76,15 @@ const questions = (round: Round) => [
       ]
     : []),
   { q: 'Does a Support Train cost anything?', a: 'No. Starting a Support Train and signing up to help are free.' },
+  {
+    q: 'What does a local business pay on Pantopus?',
+    a: `Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. ${feeAnswer(fees)}`,
+  },
   { q: 'Does Pantopus sell my address?', a: 'No. Addresses are never sold and never used for ads.' },
 ];
 
 export default async function PricingPage() {
-  const round = await cardRound();
+  const [round, fees] = await Promise.all([cardRound(), fetchBusinessFees()]);
   const media = mediaLine(round);
   return (
     <>
@@ -127,11 +135,26 @@ export default async function PricingPage() {
         </Section>
       ) : null}
 
-      <Section id="questions" kicker="Questions people ask" title="Questions people ask">
-        <Questions items={questions(round)} />
+      <Section id="businesses" kicker="For local businesses" icon="shield" title="Honest fees for local businesses">
+        <div className={r.column}>
+          <Blocks
+            blocks={[
+              { p: 'Your verified page at [pantopus.com/b/your-name](/businesses) and your Business File cost $0 forever. Nobody can buy ads or pay to rank above you.' },
+              { p: `You pay only when a customer pays you by card through Pantopus${fees ? `. Card processing is ${fees.card_fee.text}` : ''}:` },
+              {
+                ul: feeLines(fees),
+              },
+              { p: 'Search 30.9 million U.S. businesses and [claim yours free](/businesses).' },
+            ]}
+          />
+        </div>
       </Section>
 
-      <Close title={<>Pantopus starts with your home.</>} text="Start with your address, or get the app." route="page:pricing" />
+      <Section id="questions" kicker="Questions people ask" title="Questions people ask">
+        <Questions items={questions(round, fees)} />
+      </Section>
+
+      <Close title={<>Start wherever life is happening today.</>} text="Check an address, make a plan, send a card, or claim your business." route="page:pricing" />
     </>
   );
 }

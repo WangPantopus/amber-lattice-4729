@@ -3,10 +3,12 @@
 //  Pantopus
 //
 //  The person's own switches in Share your profile: "Let people name me on their work" (P2.5), "Let people write
-//  lines about me" (P3.2) and "Let people leave me a card" (P3.3). Each is drawn only while the server sends it.
-//  They are the person's choices, not Pantopus-wide switches.
+//  lines about me" (P3.2), "Let people leave me a card" (P3.3), "Let people shake hands with me" (P4.5) and "Let
+//  people ask about my record" (P5.3). Each is drawn only while the server sends it.
+//  They are the person's choices, not Pantopus-wide switches. Also the main link's helpers and Show code.
 //
 
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 extension ProfileShareSheet {
@@ -65,6 +67,11 @@ extension ProfileShareModel {
     /// "Let people shake hands with me" (P4.5).
     func setHandshakesEnabled(_ on: Bool) async {
         await saveSwitch("handshakes_enabled", ProfilePageEndpoints.setHandshakesEnabled(on))
+    }
+
+    /// "Let people ask about my record" (P5.3).
+    func setAskEnabled(_ on: Bool) async {
+        await saveSwitch("ask_enabled", ProfilePageEndpoints.setAskEnabled(on))
     }
 }
 
@@ -126,6 +133,17 @@ struct ProfileShareTiesRow: View {
                 identifier: "profileShareHandshakesEnabled"
             )) { on in await model.setHandshakesEnabled(on) }
         }
+        if let askEnabled = share.askEnabled {
+            row(Switch(
+                key: "ask_enabled",
+                on: askEnabled,
+                title: "Let people ask about my record",
+                detail: askEnabled
+                    ? "Someone signed in can ask Pantopus AI about your Seen and Signed lines they can see. You aren't told who asked."
+                    : "Off: nobody can ask about your record.",
+                identifier: "profileShareAskEnabled"
+            )) { on in await model.setAskEnabled(on) }
+        }
     }
 
     private func row(_ item: Switch, save: @escaping @MainActor (Bool) async -> Void) -> some View {
@@ -151,5 +169,60 @@ struct ProfileShareTiesRow: View {
             .padding(.vertical, Spacing.s3)
             .accessibilityIdentifier(item.identifier)
         }
+    }
+}
+
+// MARK: - Show code
+
+/// The link as a code to scan, full screen.
+struct ProfileLinkCode: View {
+    let url: URL
+    let name: String
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(spacing: Spacing.s5) {
+            HStack {
+                Spacer()
+                Button("Done", action: onDone)
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(minHeight: 44)
+            }
+            Spacer()
+            if let image = Self.code(url.absoluteString) {
+                Image(decorative: image, scale: 1)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 280)
+                    .padding(Spacing.s4)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .accessibilityLabel("Code for \(name)'s profile link")
+            }
+            Text(ProfileShareSheet.shown(url))
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+            Spacer()
+        }
+        .padding(Spacing.s5)
+        .background(Theme.Color.appBg)
+    }
+
+    static func code(_ string: String) -> CGImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(string.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)) else { return nil }
+        return CIContext().createCGImage(output, from: output.extent)
+    }
+}
+
+/// A link sheet: making one (`link` nil) or looking after one.
+struct ProfileShareLinkEditing: Identifiable {
+    let link: ProfileShareLinkDTO?
+
+    var id: String {
+        link?.id ?? "new"
     }
 }

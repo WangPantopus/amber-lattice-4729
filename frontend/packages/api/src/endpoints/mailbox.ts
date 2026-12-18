@@ -671,7 +671,7 @@ export interface SentHolidayCard {
   id: string;
   design: string;
   /** A thank-you card (Wave 5): `kind` and what to call it. */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   /** Their name as they show it, or the masked email address. By link: "them" until someone opens it. */
   to_name: string | null;
@@ -813,6 +813,38 @@ export interface HolidayCards {
     arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; link: HolidayCardArrival[] };
   };
   /**
+   * The year-round photo card (December 13; server switches CARD_IMPROVEMENTS and CARD_EVERYDAY), present only while
+   * the reader can send one now: the sender's own photo in one of the three plain frames, any day of the year. Its
+   * design (`photo-card`) is never in `designs`, `thank_you.designs` or `photo_card.design`, and `photo_card` beside it
+   * stays the Christmas photo card. Absent: nothing new. `styles` is always empty: no decorated style, and no `style`
+   * is sent. `strip` is what a card sent now prints under the photo.
+   */
+  photo_card_everyday?: {
+    /** True while Christmas cards are closed: this card and the thank-you cards are all there is to send. */
+    only: boolean;
+    /** The words of an entry that leads straight to the photo studio (used where `thank_you` is absent). */
+    entry: string;
+    name: string;
+    plural: string;
+    design: string;
+    /** The stock picture's caption, not the line under the photo (that is the sender's own). */
+    caption: string;
+    paper: string;
+    height: number;
+    table: string | null;
+    mood: 'reverence' | 'santa' | 'nostalgia' | null;
+    frames: CardFrame[];
+    default_frame: CardFrame;
+    styles: string[];
+    caption_limit: number;
+    shapes: { id: CardShape; w: number; h: number }[];
+    strip: string;
+    envelope: 'cream';
+    opens_on: string;
+    closes_on: string | null;
+    arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; link: HolidayCardArrival[] };
+  };
+  /**
    * Wave 4.2, only while `improved` and a photo can be added: "Make a photo card". Its design is never in `designs`.
    * Shapes are width:height.
    */
@@ -891,6 +923,12 @@ export interface HolidayCards {
 
 /** A photo card's frame (Wave 4.2): Heirloom Cream, Midnight Velvet, Winter Arch. */
 export type CardFrame = 'heirloom' | 'midnight' | 'arch';
+/**
+ * A card that isn't a Christmas card, as its read says: a thank-you card (Wave 5) or the year-round photo card
+ * (`photo-card`, December 13). A Christmas card's read has no `kind`. A kind an app doesn't know is drawn as these are
+ * wherever they agree (its `name`, `strip` and `envelope`; no mantel, no share video).
+ */
+export type CardKind = 'thank_you' | 'photo';
 /** A photo card's shape, cropped on the device: 4:5, 1:1 or 4:3. */
 export type CardShape = 'portrait' | 'square' | 'landscape';
 
@@ -1150,7 +1188,7 @@ export interface SentPiece {
      * ("thank-you card"), what prints under its picture ("THANK YOU, 2026", the year it was sent) and its envelope
      * ('cream'). A Christmas card has none of them and is drawn exactly as before.
      */
-    kind?: 'thank_you';
+    kind?: CardKind;
     name?: string;
     strip?: string;
     envelope?: 'cream';

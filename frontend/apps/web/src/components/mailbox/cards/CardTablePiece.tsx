@@ -33,6 +33,7 @@ import { sendOneBackPath } from './sendOneBack';
 import { moveToNextCard, nextCards } from './cardRun';
 import { launchFeatures } from '@/lib/featureFlags';
 import type { SentHolidayCard } from '@pantopus/api';
+import { isEverydayPhotoCard, kindFields } from './cardKind';
 import PassOnSheet, { type PassOnReady } from './PassOnSheet';
 import { arrivalLine, firstName, sendMessage, takeBackLine } from './SendCardFlow';
 import { holdForCard } from './cardNoticeHold';
@@ -112,7 +113,7 @@ export default function CardTablePiece({
   const card: TableCard = piece.card ?? original?.card ?? {
     design: replyPiece?.design ?? '', number: replyPiece?.number ?? null, caption: replyPiece?.caption ?? null,
     paper: replyPiece?.paper ?? '#f7f0e2', table: replyPiece?.table ?? null, mood: replyPiece?.mood ?? null,
-    year: replyPiece?.year ?? new Date().getFullYear(), sealed: false,
+    year: replyPiece?.year ?? new Date().getFullYear(), sealed: false, ...kindFields(replyPiece),
   };
   const from = piece.sender_display || 'Someone';
   const action = useMailAction(piece.id);
@@ -124,11 +125,14 @@ export default function CardTablePiece({
   const router = useRouter();
   const [blockedNow, setBlockedNow] = useState(false);
 
-  // Send one back (design plan Part 3): only while cards can be sent, never from a sealed card, and only when the
+  // Send one back (design plan Part 3): only while some card can be sent (a Christmas card in its season; a thank-you or
+  // the year-round photo card after it, as useOpenCards has it), never from a sealed card, and only when the
   // server would take a card to them (its person check answers no when either has blocked the other or their account
   // is gone). A new card to them, counted like any other.
   const season = useHolidayCards();
-  const senderId = !card.sealed && !blockedNow && season.data?.open ? piece.sender_user_id ?? null : null;
+  const canSend = Boolean(season.data && (season.data.open
+    || (season.data.improved && (season.data.thank_you || season.data.photo_card_everyday))));
+  const senderId = !card.sealed && !blockedNow && canSend ? piece.sender_user_id ?? null : null;
   const theirs = useCardArrivals(senderId);
   const sendBack: TableMenuItem | null = senderId && theirs.isSuccess
     ? { label: `Send ${firstNameOf(from)} a card`, short: 'Send a card', onSelect: () => router.push(sendOneBackPath({ userId: senderId, name: from })) }
@@ -242,8 +246,11 @@ export default function CardTablePiece({
     } else if (intent === 'send-back' && senderId && theirs.isSuccess) {
       consume();
       router.push(sendOneBackPath({ userId: senderId, name: from }));
+    } else if (intent === 'send-back' && !canSend) {
+      consume();
+      toast.info(`Cards can’t be sent right now.${exchange?.can_reply ? ' You can still write back.' : ''}`);
     }
-  }, [improved, blockedNow, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
+  }, [improved, blockedNow, canSend, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
   const nextCard = waiting.length ? {
     count: waiting.length,
     onOpen: () => {
@@ -357,7 +364,7 @@ export default function CardTablePiece({
       reply={reply}
       nextCard={nextCard}
       // A photo card (Wave 4.2) has no public page, share picture or share video.
-      onShare={replyPiece || card.front ? undefined : () => setSheet('share')}
+      onShare={replyPiece || card.front || isEverydayPhotoCard(card) ? undefined : () => setSheet('share')}
       onClose={onClose}
       overlay={(
         <>

@@ -468,6 +468,11 @@ public extension BusinessInvoiceDTO {
         wayIn?.hasPrefix("person_") == true || (kind == "request" && from?.isBusiness != true)
     }
 
+    /// Paid, then refunded in full. The server leaves it `void` and keeps when it was paid.
+    var isRefunded: Bool {
+        refund == .full
+    }
+
     /// Who asked: the server's `from`, else the joined business (an older server).
     var askerName: String {
         from?.displayName ?? business?.displayName ?? "Business"

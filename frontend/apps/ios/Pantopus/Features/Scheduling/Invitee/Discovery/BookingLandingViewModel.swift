@@ -89,7 +89,8 @@ final class BookingLandingViewModel {
         let view = PublicBookView(
             page: answer.page,
             status: answer.status,
-            eventTypes: answer.eventTypes.filter(\.isBookableHere)
+            eventTypes: answer.eventTypes.filter(\.isBookableHere),
+            packages: SchedulingFeatureFlags.paidEnabled ? answer.packages : nil
         )
         switch view.status {
         case .paused:
@@ -108,6 +109,12 @@ final class BookingLandingViewModel {
         default:
             error.userMessage ?? "Something went wrong. Try again."
         }
+    }
+
+    /// The business's packages open the app's buy screen, which reads the price again.
+    func selectPackage(_ package: PublicPackageView, page: PublicPageView) {
+        guard let business = page.ownerId else { return }
+        push(.buyPackage(owner: .business(id: business), packageId: package.id, pageSlug: slug))
     }
 
     /// Hand off to C6 carrying the page slug + chosen event-type slug + the

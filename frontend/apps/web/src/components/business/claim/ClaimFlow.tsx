@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
 import { useMe } from '@/lib/me';
 import { createBusinessDraft } from '../createDraft';
-import { enrichPreview, refusalOf, type EnrichPreview, type FindResult } from './claimApi';
+import { enrichPreview, findCandidate, refusalOf, type EnrichPreview, type FindResult } from './claimApi';
 import FindStep from './FindStep';
 import IsThisYouStep from './IsThisYouStep';
 import ProveStep, { StepHeading, type ProveOutcome } from './ProveStep';
@@ -23,8 +23,10 @@ function entityTypeFor(candidate: FindResult): string {
   return 'for_profit';
 }
 
-export default function ClaimFlow({ mode, businessId: givenBusinessId = null, businessName = null, initialQuery = '', onManual, onExit, onDone }: {
+export default function ClaimFlow({ mode, businessId: givenBusinessId = null, businessName = null, initialQuery = '', initialCandidateId = null, onManual, onExit, onDone }: {
   mode: 'create' | 'claim';
+  /** Opened from a listing's "Claim it" on the business map (`cat:<pantopus_id>`): the flow starts at "Is this you?" with it. */
+  initialCandidateId?: string | null;
   /** Claim mode: the business's own name, to ask before proving a record under another name. */
   businessName?: string | null;
   businessId?: string | null;
@@ -50,6 +52,25 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
   const draftFor = useRef<string | null>(null);
 
   useEffect(() => { if (initialQuery && !query) setQuery(initialQuery); }, [initialQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The business map's "Claim it": that one candidate, asked by id. Until it answers the first step waits; with no answer
+  // (gone, or the server doesn't know the id) it is Find, with the name typed in when the link carried one.
+  const [opening, setOpening] = useState(!!initialCandidateId);
+  useEffect(() => {
+    if (!initialCandidateId) return undefined;
+    const controller = new AbortController();
+    findCandidate(initialCandidateId, controller.signal)
+      .then((answer) => {
+        const found = (answer.results || []).find((r) => r.candidate_id === initialCandidateId) ?? answer.results?.[0];
+        if (found) {
+          setCandidate(found);
+          setStep('match');
+        }
+      })
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setOpening(false); });
+    return () => controller.abort();
+  }, [initialCandidateId]);
 
   const pick = (result: FindResult) => {
     setCandidate(result);
@@ -135,7 +156,8 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
           <div className="h-2 bg-violet-600 transition-all" style={{ width: `${(n / 3) * 100}%` }} />
         </div>
         <div className="bg-app-surface rounded-xl border border-app-border p-5 sm:p-6">
-          {step === 'find' && (
+          {step === 'find' && opening && <div className="h-40" aria-busy="true" data-testid="claim-opening" />}
+          {step === 'find' && !opening && (
             <>
               <StepHeading title="Find your business">
                 {mode === 'claim'

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.mailbox.mail_detail.letter
 
+import app.pantopus.android.data.api.models.businesses.InvoiceRefund
 import app.pantopus.android.data.api.models.mailbox.CardReplyFace
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.MailDetail
@@ -9,6 +10,7 @@ import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardSendThankYou
 import app.pantopus.android.data.api.models.mailbox.v2.MailEnclosure
+import app.pantopus.android.data.api.models.mailbox.v2.MailInvoice
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
@@ -122,6 +124,8 @@ data class MailLetter(
     val payLabel: String?,
     val invoiceId: String?,
     val paid: Boolean,
+    /** "Refunded · $60.00" or "Partly refunded · $20.00 of $60.00"; null when nothing was. */
+    val refundLine: String?,
     val onCounter: Boolean,
     val filed: Boolean,
     /** Archived, not filed: it comes back to Incoming with Back to Incoming. */
@@ -178,7 +182,8 @@ data class MailLetter(
                 isBundle = kind == MailKind.Bundle,
                 payLabel = owed?.totalCents?.let { "Pay ${MailPieceMapper.money(it, owed.currency)}" },
                 invoiceId = owed?.id,
-                paid = invoice?.status == "paid",
+                paid = invoice?.status == "paid" && invoice.refund == null,
+                refundLine = invoice?.let(::refundLine),
                 onCounter = detail.onCounter,
                 filed = filed,
                 archived = detail.archived && !filed,
@@ -191,6 +196,13 @@ data class MailLetter(
                 card = card(detail, zone, now, cardFirstOpen),
                 reply = detail.cardReply,
             )
+        }
+
+        private fun refundLine(invoice: MailInvoice): String? {
+            val refund = invoice.refund ?: return null
+            val total = MailPieceMapper.money(invoice.totalCents ?: 0, invoice.currency)
+            val back = MailPieceMapper.money(invoice.refundedCents ?: 0, invoice.currency)
+            return if (refund == InvoiceRefund.Full) "${refund.label} · $total" else "${refund.label} · $back of $total"
         }
 
         /** A Christmas card's page; null for anything else. */
@@ -227,9 +239,9 @@ data class MailLetter(
                 mood = card.mood,
                 joinedFor = card.joinedFor,
                 front = card.front?.takeIf { !card.sealed },
-                name = card.name.takeIf { card.isThankYou },
-                strip = card.strip.takeIf { card.isThankYou },
-                cream = card.isThankYou && card.envelope == "cream",
+                name = card.ownName,
+                strip = card.ownStrip,
+                cream = card.cream,
                 sendThankYou = card.sendThankYou?.takeIf { it.to != null },
             )
         }
@@ -302,11 +314,11 @@ data class MailLetter(
                 add(standing(detail))
             }
 
-        /** Where it stands now: paid, filed, archived, on the counter, or nothing yet. */
+        /** Where it stands now: paid or refunded, filed, archived, on the counter, or nothing yet. */
         private fun standing(detail: MailDetail): MailTrailStep {
             val title =
                 when {
-                    detail.invoice?.status == "paid" -> "Paid"
+                    detail.invoice?.settledWords != null -> detail.invoice.settledWords
                     detail.vaultFolderId != null || detail.lifecycle == "filed" -> "Filed in the Vault"
                     detail.archived -> "Archived"
                     detail.onCounter -> "On the counter"

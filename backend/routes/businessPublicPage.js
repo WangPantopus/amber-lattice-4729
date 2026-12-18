@@ -20,11 +20,14 @@ const logger = require('../utils/logger');
 const businessReviews = require('../services/businessReviews');
 const optionalAuth = require('../middleware/optionalAuth');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { publicServiceArea } = require('../utils/publicServiceArea');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
 const { canAskQuote, withAskQuote } = require('../services/quotes/askForQuote');
 const { attachBooking } = require('../services/scheduling/serviceBooking');
+const { publicHours } = require('../services/scheduling/businessHours');
+const { businessCardExtras } = require('../services/businessMap/live');
 
 const SITEMAP_LIMIT = 5000;
 
@@ -44,6 +47,23 @@ router.use(publicPageLimiter);
 
 function isSsrRead(req) {
   return req.headers['x-pantopus-ssr'] === '1' || req.viaWebServer === true;
+}
+
+/**
+ * The page view (fire-and-forget): where the reader came from when the app says (?source=, allowlisted; Wave F),
+ * otherwise 'public_page' as before. Never who read it, never a read by the business's own team, and never a read the
+ * app says isn't a visit (?count_view=0: a map card's content, the owner's dashboard, the editor, a quiet refresh).
+ */
+function logPageView(req, businessId) {
+  if (req.query?.count_view === '0') return;
+  const { viewSourceOr } = require('../services/businessInsights/sources');
+  const source = viewSourceOr(req.query?.source, 'public_page');
+  const viewerId = req.user?.id || null;
+  (async () => {
+    if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
+    const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });
+    if (error) throw error;
+  })().catch(() => {});
 }
 
 
@@ -157,6 +177,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     }
     // The server's own attributes (proofs, the owner's business-file answers) are never public.
     if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
+    profile.service_area = publicServiceArea(profile.service_area);
 
     const { data: locationRows } = await supabaseAdmin
       .from('BusinessLocation')
@@ -165,18 +186,10 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       .eq('is_active', true)
       .order('sort_order');
     // A home-based business that keeps its address private shows only its fuzzed point and no street.
-    const locations = (locationRows || []).map(toPublicBusinessLocation);
+    const places = (locationRows || []).map(toPublicBusinessLocation);
 
-    const locationIds = (locations || []).map((l) => l.id);
-    let allHours = [];
-    if (locationIds.length > 0) {
-      const { data: hours } = await supabaseAdmin
-        .from('BusinessHours')
-        .select('*')
-        .in('location_id', locationIds)
-        .order('day_of_week');
-      allHours = hours || [];
-    }
+    // Their weekly hours, the holidays of the next 30 days, and whether each is open now.
+    const { locations, hours: allHours, special_hours: specialHours } = await publicHours(places);
 
     const { data: featuredItems } = await supabaseAdmin
       .from('BusinessCatalogItem')
@@ -244,17 +257,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       });
     }
 
-    if (!isSsrRead(req)) {
-      supabaseAdmin
-        .from('BusinessProfileView')
-        .insert({
-          business_user_id: bizUser.id,
-          viewer_user_id: null,
-          source: 'public_page',
-        })
-        .then(() => {})
-        .catch(() => {});
-    }
+    if (!isSsrRead(req)) logPageView(req, bizUser.id);
 
     const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
     if (req.user) {
@@ -282,6 +285,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
+      special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
       can_ask_quote: canAsk,
       review_summary: reviewSummary,
@@ -318,7 +322,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
  *   - business: User row (public fields)
  *   - profile: BusinessProfile row
  *   - locations: Active BusinessLocations
- *   - hours: BusinessHours for all locations
+ *   - hours: BusinessHours for all locations; special_hours: their holidays of the next 30 days
  *   - catalog: Top featured catalog items
  *   - review_summary: Rating distribution + totals
  *   - trust: { is_new_business }
@@ -353,6 +357,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
     }
     // The server's own attributes (proofs, the owner's business-file answers) are never public.
     if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
+    profile.service_area = publicServiceArea(profile.service_area);
 
     // 3. Get active locations
     const { data: locationRows } = await supabaseAdmin
@@ -362,19 +367,10 @@ router.get('/:username', optionalAuth, async (req, res) => {
       .eq('is_active', true)
       .order('sort_order');
     // A home-based business that keeps its address private shows only its fuzzed point and no street.
-    const locations = (locationRows || []).map(toPublicBusinessLocation);
+    const places = (locationRows || []).map(toPublicBusinessLocation);
 
-    // 4. Get hours for all locations
-    const locationIds = (locations || []).map(l => l.id);
-    let allHours = [];
-    if (locationIds.length > 0) {
-      const { data: hours } = await supabaseAdmin
-        .from('BusinessHours')
-        .select('*')
-        .in('location_id', locationIds)
-        .order('day_of_week');
-      allHours = hours || [];
-    }
+    // Their weekly hours, the holidays of the next 30 days, and whether each is open now.
+    const { locations, hours: allHours, special_hours: specialHours } = await publicHours(places);
 
     // 5. Get featured catalog items
     const { data: featuredItems } = await supabaseAdmin
@@ -443,20 +439,12 @@ router.get('/:username', optionalAuth, async (req, res) => {
     }
 
     // 9. Log profile view (fire-and-forget, skipped for SSR/crawler renders)
-    if (!isSsrRead(req)) {
-      supabaseAdmin
-        .from('BusinessProfileView')
-        .insert({
-          business_user_id: bizUser.id,
-          viewer_user_id: null, // public, no auth
-          source: 'public_page',
-        })
-        .then(() => {})
-        .catch(() => {});
-    }
+    if (!isSsrRead(req)) logPageView(req, bizUser.id);
 
-    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
-    const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
+    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer); its booking
+    // page and live Business Moments (business-discovery-map CONTRACT §11; no Moments signed out).
+    const [officialTrust, canAsk, booking, live] = await Promise.all([
+      trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
     if (req.user) {
       res.set('Cache-Control', 'private, no-store');
     } else {
@@ -482,8 +470,11 @@ router.get('/:username', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
+      special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
       can_ask_quote: canAsk,
+      booking,
+      active_moments: live,
       review_summary: reviewSummary,
       trust: {
         is_new_business: isNewBusiness,

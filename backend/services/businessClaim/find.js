@@ -12,6 +12,7 @@ const sources = require('./sources');
 const { availableProofs, maskPhone, displayPhone, domainOf, isoDay, categoryOfRecord } = require('./proofs');
 const { chainDomainsOf } = require('./link');
 const { rememberVenuePoint } = require('./osmHours');
+const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 
 const MAX_RESULTS = 8;
 const MAP_DEADLINE_MS = 400;
@@ -384,6 +385,8 @@ function resultOf(group, businessId, chainDomains) {
   const members = [...group.members].sort((a, b) => leadOrder(a) - leadOrder(b));
   const lead = members[0];
   const homeLike = members.some((m) => m.home_like);
+  // Claimed by a home-based business that keeps its address private: nobody else is shown where it is.
+  const keptPrivate = members.some((m) => m.address_private && m.claimed_by !== businessId);
   const listingPhone = members.find((m) => m.public_phone)?.public_phone || null;
   const maskedHint = lead.phone_hint || members.find((m) => m.phone_hint)?.phone_hint || null;
   let phoneDisplay = null;
@@ -417,11 +420,11 @@ function resultOf(group, businessId, chainDomains) {
     kind: lead.kind,
     name: lead.name,
     category: pick('category'),
-    street: homeLike ? null : pick('street'),
+    street: homeLike || keptPrivate ? null : pick('street'),
     city: pick('city'),
     state: pick('state'),
     zipcode: pick('zipcode'),
-    distance_m: pick('distance_m'),
+    distance_m: keptPrivate ? null : pick('distance_m'),
     licence: pick('licence'),
     status: pick('status'),
     since: pick('since'),
@@ -439,11 +442,51 @@ function resultOf(group, businessId, chainDomains) {
   };
 }
 
+/** Marks the claimed entries whose business is home-based and keeps its address private; unread counts as private. */
+async function markPrivate(entries) {
+  const claimed = entries.filter((e) => e.claimed_by);
+  if (!claimed.length) return;
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`)
+    .in('business_user_id', [...new Set(claimed.map((e) => e.claimed_by))]).eq('is_active', true);
+  if (error) logger.warn('businessClaim.find_private_unread', { error: error.message });
+  const kept = new Set((data || []).filter((l) => toPublicBusinessLocation(l).is_home_based === true).map((l) => l.business_user_id));
+  for (const entry of claimed) if (error || kept.has(entry.claimed_by)) entry.address_private = true;
+}
+
 /**
- * @param {{ q?, lat?, lng?, state?, city?, phone?, licence?, business_id? }} params
+ * Exactly one catalog candidate by its id (`cat:<pantopus_id>`, the business map's "Claim it"), in Find's own answer:
+ * that one result, or none. An individual's record is found only by its number or phone, never by id.
+ */
+async function findCandidate(candidate, { businessId = null } = {}) {
+  const id = String(candidate || '').trim();
+  const empty = (catalogOk) => ({ results: [], sources: { records: 'ok', catalog: catalogOk ? 'ok' : 'unavailable', map: 'ok' } });
+  if (!/^cat:biz_[a-z0-9]{1,40}$/.test(id)) return empty(true);
+  const { ok, value: place } = await sources.call('catalog', 'byId', [id], null);
+  if (!ok) return empty(false);
+  if (!place || !place.pantopus_id || place.is_individual) return empty(true);
+  const entry = fromCatalog(place, true);
+  try {
+    const linked = await linkedPlaces([entry]);
+    if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
+  } catch (err) {
+    logger.warn('businessClaim.find_linked_failed', { error: err.message });
+    entry.address_private = true; // claimed or not isn't known
+  }
+  await markPrivate([entry]);
+  const chainDomains = await chainDomainsOf([entry.website_domain]);
+  return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, chainDomains)] };
+}
+
+/**
+ * @param {{ q?, lat?, lng?, state?, city?, phone?, licence?, business_id?, candidate?, individuals? }} params
+ *   `individuals: false` leaves out every individual's record, one found by its number too (the signed-out search)
  * @returns {Promise<{ results: object[], sources: { records, catalog, map } }>}
  */
 async function find(params) {
+  if (params.candidate != null && params.candidate !== '') {
+    const businessId = UUID.test(String(params.business_id || '')) ? String(params.business_id) : null;
+    return findCandidate(params.candidate, { businessId });
+  }
   const query = readQuery(params.q);
   const lat = Number(params.lat);
   const lng = Number(params.lng);
@@ -503,9 +546,11 @@ async function find(params) {
     entries.push(entry);
   };
   for (const answer of recordAnswers) {
-    for (const c of answer.value || []) add(fromRecord(c, answer.exact || matchesNumber(c, query.number)));
+    for (const c of answer.value || []) if (params.individuals !== false || !c.is_individual) add(fromRecord(c, answer.exact || matchesNumber(c, query.number)));
   }
-  for (const answer of catalogAnswers) for (const p of answer.value || []) if (p && p.pantopus_id) add(fromCatalog(p, answer.exact));
+  for (const answer of catalogAnswers) for (const p of answer.value || []) {
+    if (p && p.pantopus_id && (params.individuals !== false || !p.is_individual)) add(fromCatalog(p, answer.exact));
+  }
   for (const v of (mapAnswer.ok && mapAnswer.value?.places) || []) {
     if (!v || !v.place_id) continue;
     // A prefill by this id alone reads the venues index around where it was seen.
@@ -519,7 +564,10 @@ async function find(params) {
     for (const entry of entries) if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
   } catch (err) {
     logger.warn('businessClaim.find_linked_failed', { error: err.message });
+    // Claimed or not isn't known, so neither is whether its business keeps the address private.
+    for (const entry of entries) if (!entry.candidate_id.startsWith('rec:')) entry.address_private = true;
   }
+  await markPrivate(entries);
 
   const ranks = new Map(entries.map((e) => [e, rankOf(e, { query, city, state })]));
   entries.sort((a, b) => compareRanks(ranks.get(a), ranks.get(b)));
@@ -527,7 +575,8 @@ async function find(params) {
   const chainDomains = await chainDomainsOf(groups.flatMap((g) => g.members.map((m) => m.website_domain)));
 
   const recordsOk = recordAnswers.length ? recordAnswers.some((a) => a.ok) : Boolean(sources.records());
-  const catalogOk = catalogAnswers.length ? catalogAnswers.some((a) => a.ok) : await sources.catalogAvailable();
+  // Without its file (still being copied after a release) the catalog answers nothing found: that is unavailable too.
+  const catalogOk = (!catalogAnswers.length || catalogAnswers.some((a) => a.ok)) && await sources.catalogAvailable();
   return {
     results: groups.map((group) => resultOf(group, businessId, chainDomains)),
     sources: {
@@ -538,4 +587,4 @@ async function find(params) {
   };
 }
 
-module.exports = { find, readQuery, recordSearches, tieOf, groupEntries };
+module.exports = { find, findCandidate, readQuery, recordSearches, tieOf, groupEntries };

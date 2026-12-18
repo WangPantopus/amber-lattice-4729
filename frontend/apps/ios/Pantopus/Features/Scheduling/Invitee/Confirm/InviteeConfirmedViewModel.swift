@@ -23,6 +23,9 @@ final class InviteeConfirmedViewModel {
     let manageToken: String
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
+    /// The checks found nothing yet: the founder's words, and Check again.
+    private(set) var settles = false
+    private(set) var isChecking = false
 
     private(set) var state: State = .loading
     private(set) var response: ManageBookingResponse? {
@@ -146,7 +149,8 @@ final class InviteeConfirmedViewModel {
                 ? "Pick a time again if you still want one."
                 : "The time was let go. Pick a time again if you still want one."
         case .paying:
-            return "We're waiting to hear that your payment went through. This can take a moment."
+            return settles ? BookingPayment.settlingWords
+                : "We're waiting to hear that your payment went through. This can take a moment."
         case .requested:
             return "\(page?.businessName ?? "The host") confirms each booking. "
                 + (isEmailed ? "We'll email you the moment it's set." : "We'll let you know the moment it's set.")
@@ -292,14 +296,27 @@ final class InviteeConfirmedViewModel {
         if let now { response = now }
     }
 
-    /// While a payment is on its way: looks 2, 5 and 10 seconds later.
+    /// While a payment is on its way: asks the server 2, 5 and 10 seconds later. After that it says so, and Check again
+    /// only asks again: the card sheet never opens, so nothing is paid twice.
     func waitForPayment() async {
         for pause in [2, 3, 5] {
             guard stage == .paying else { return }
             try? await Task.sleep(for: .seconds(pause))
             guard !Task.isCancelled else { return }
+            await BookingPayment(manageToken: manageToken, client: client).askAgain()
             await readAgain()
         }
+        settles = stage == .paying
+    }
+
+    /// Check again: asks the server, then reads the booking.
+    func checkAgain() async {
+        guard !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
+        await BookingPayment(manageToken: manageToken, client: client).askAgain()
+        await readAgain()
+        settles = stage == .paying
     }
 
     private func fetch() async {

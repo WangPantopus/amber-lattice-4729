@@ -11,8 +11,8 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment, payoutAfter } = require('./schedulingPaymentsService');
-const { schedulingOn } = require('./schedulingShared');
+const { MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
+const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
 const payLinks = () => require('../businessMoney/payLinks');
@@ -149,7 +149,7 @@ async function waitingToBePaid(bookings) {
   try {
     const found = await readByIds(open.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status').in('id', ids));
     const taken = new Set(found.filter(isHeldOrCharged).map((p) => p.id));
-    return new Set(open.filter((b) => (b.payment_id ? !taken.has(b.payment_id) : b.policy_snapshot?.price_cents > 0)).map((b) => b.id));
+    return new Set(open.filter((b) => heldForDeposit(b) || (b.payment_id ? !taken.has(b.payment_id) : b.policy_snapshot?.price_cents > 0)).map((b) => b.id));
   } catch (err) {
     logger.warn('[bookingMoney] unread whether bookings are paid for', { error: err.message });
     return new Set();
@@ -257,6 +257,8 @@ async function collectBalance({ booking, actorId, body = {} }) {
       basis: payment?.fee_basis || null,
       // Someone who hides from the business still gets the bill for what they booked themself.
       agreed: booking.created_by === booking.invitee_user_id,
+      // Booked before a block between them: billed all the same, out of the chat (invoices.sendingRule).
+      bookedAt: booking.created_at,
       // The bill's id is the booking's, whoever taps: of two taps at once, one saves it and the other finds it.
       columns: { id },
       // Before anyone hears of it. A booking cancelled meanwhile isn't billed.
@@ -430,6 +432,12 @@ async function billAfterCancel(booking) {
  *   for a notice, "$220.00 comes back to your card."
  */
 async function cancelOutcome(booking, { retry = false } = {}) {
+  const { answer, back } = await outcomeOfCancel(booking, retry);
+  // A sentence that says "Contact Pantopus support" comes with what that opens.
+  return { answer: answer && { ...answer, support_url: supportUrl('booking', booking.id, answer.message) }, back };
+}
+
+async function outcomeOfCancel(booking, retry) {
   const taken = await cancellationPayment(booking, retry);
   const bill = await billAfterCancel(booking);
   if (!bill) return { answer: taken, back: backText(taken) };
@@ -593,29 +601,44 @@ async function tellMoneyPeople(booking, { key, who: whoId = booking.invitee_user
   })));
 }
 
+// What whoever handles the business's money is told of a refund that wasn't made, by why it was owed.
+const NOT_MADE = {
+  [DECLINED]: { key: 'booking-decline-refund', owed: (_booking, total) => total,
+    body: "Their booking was turned down, and what they paid couldn't be refunded by itself. Refund it from Money." },
+  no_show: { key: 'booking-no-show-refund', owed: (booking, total) => Math.min(missedRefundCents(booking, total), total),
+    body: "They missed their visit, and what your policy gives back of their payment couldn't be refunded by itself. Refund it from Money." },
+};
+
 /**
- * A request the business turned down gives back what was taken to book it. When that couldn't even be started (Stripe or
- * the database didn't answer), nothing tries again, so whoever handles the business's money hears, once. A refund that
- * was started is finished by its own request. Never fails the decline.
+ * A request the business turned down gives back what was taken to book it, and a visit its customer missed gives back
+ * what is over the no-show fee. When that couldn't even be started (Stripe or the database didn't answer), or Stripe
+ * refused it, nothing tries again, so whoever handles the business's money hears, once, how much is owed. A refund that
+ * was started is finished by its own request. Never fails the decline or the no-show.
+ * @param {{ reason?: 'booking_declined'|'no_show' }} [options]  why it was owed, as refundForBooking was told
  */
-async function refundNotMade(booking) {
+async function refundNotMade(booking, { reason = DECLINED } = {}) {
   try {
-    const [{ data: payment, error }, { data: started, error: startedError }] = await Promise.all([
+    const { key, owed, body } = NOT_MADE[reason];
+    const [{ data: payment, error }, { data: requests, error: requestsError }] = await Promise.all([
       supabaseAdmin.from('Payment').select('amount_total, refunded_amount, payment_status').eq('id', booking.payment_id).maybeSingle(),
-      supabaseAdmin.from('PaymentRefundRequest').select('id').eq('payment_id', booking.payment_id).in('status', ['pending', 'requires_action', 'succeeded']).limit(1),
+      supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents, description').eq('payment_id', booking.payment_id)
+        .in('status', ['pending', 'requires_action', 'succeeded']),
     ]);
-    if (error || startedError || !payment) throw error || startedError || new Error('payment not found');
-    const left = payment.amount_total - (payment.refunded_amount || 0);
+    if (error || requestsError || !payment) throw error || requestsError || new Error('payment not found');
+    if (requests.some((request) => request.description === reason)) return;
+    // Another refund of the same payment that is still going through counts as given back.
+    const onItsWay = requests.filter((request) => request.status !== 'succeeded').reduce((sum, request) => sum + request.amount_cents, 0);
+    const left = owed(booking, payment.amount_total) - (payment.refunded_amount || 0) - onItsWay;
     // A card that was only held isn't money to give back, and a disputed payment is the bank's to settle.
-    if (started.length || left <= 0 || !CHARGED.has(payment.payment_status) || payment.payment_status === 'disputed') return;
+    if (left <= 0 || !CHARGED.has(payment.payment_status) || payment.payment_status === 'disputed') return;
     await tellMoneyPeople(booking, {
-      key: 'booking-decline-refund',
+      key,
       title: (who) => `Give ${who} ${money(left)} back`,
-      body: "Their booking was turned down, and what they paid couldn't be refunded by itself. Refund it from Money.",
+      body,
       link: `/app/businesses/${booking.owner_id}/dashboard?tab=money`,
     });
   } catch (err) {
-    logger.error("[bookingMoney] a turned-down booking's refund wasn't made, and nobody was told", { bookingId: booking?.id, error: err?.message });
+    logger.error("[bookingMoney] a booking's refund wasn't made, and nobody was told", { bookingId: booking?.id, reason, error: err?.message });
   }
 }
 
@@ -643,6 +666,9 @@ async function saleOfBill(invoiceId) {
   return { ...(data.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : {}), payoutAfter: isAhead(data) ? payoutAfter(data) : null };
 }
 
+// When a bill paid before its visit is paid out, for a booking's bill and a quote's final bill alike.
+const BILL_BEFORE_VISIT_TEXT = "Paid out 48 hours after the visit, or after they pay if that's later.";
+
 /**
  * When what a business is about to ask for one of its bookings is paid out, in words; null when as any invoice is, or
  * when the booking can't be read: the price it is said beside is shown all the same.
@@ -652,7 +678,7 @@ async function billPayoutText(businessId, bookingId) {
   const { data, error } = await supabaseAdmin.from('Booking').select('status, end_at')
     .eq('id', bookingId).eq('owner_type', 'business').eq('owner_id', businessId).maybeSingle();
   if (error) logger.warn('[bookingMoney] a bill priced without when it is paid out', { bookingId, error: error.message });
-  return data && isAhead(data) ? "Paid out 48 hours after the visit, or after they pay if that's later." : null;
+  return data && isAhead(data) ? BILL_BEFORE_VISIT_TEXT : null;
 }
 
 /** A visit is over with something left to pay: whoever handles the business's money hears once. Never fails the visit. */
@@ -675,4 +701,4 @@ async function remindToCollect(booking) {
 }
 
 module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
-  ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, refundNotMade, saleOfBill, billPayoutText, remindToCollect };
+  ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, refundNotMade, saleOfBill, billPayoutText, BILL_BEFORE_VISIT_TEXT, remindToCollect };

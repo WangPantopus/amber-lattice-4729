@@ -60,6 +60,8 @@ fun OwnerTopBar(
     onOpenInsights: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,
     roleLabel: String = "BUSINESS",
+    /** Wave E: "Scan coupon", for staff; null (always, while its switch is off) draws nothing. */
+    onScanCoupon: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -107,6 +109,9 @@ fun OwnerTopBar(
                         letterSpacing = 0.4.sp,
                     )
                 }
+            }
+            if (onScanCoupon != null) {
+                IconButton(icon = PantopusIcon.ScanLine, label = "Scan coupon", onClick = onScanCoupon)
             }
             if (onOpenInsights != null) {
                 IconButton(icon = PantopusIcon.BarChart3, label = "Insights", onClick = onOpenInsights)

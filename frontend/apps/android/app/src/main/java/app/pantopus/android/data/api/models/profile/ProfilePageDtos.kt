@@ -140,6 +140,12 @@ data class ProfileShareDto(
     @Json(name = "ties_enabled") val tiesEnabled: Boolean? = null,
     /** P3.2: "Let people write lines about me". */
     @Json(name = "known_for_enabled") val knownForEnabled: Boolean? = null,
+    /** P3.3: "Let people leave me a card". */
+    @Json(name = "cards_enabled") val cardsEnabled: Boolean? = null,
+    /** P4.5: "Let people shake hands with me". */
+    @Json(name = "handshakes_enabled") val handshakesEnabled: Boolean? = null,
+    /** P5.3: "Let people ask about my record". */
+    @Json(name = "ask_enabled") val askEnabled: Boolean? = null,
 )
 
 /** `GET /me/share`'s `work_pieces` (P2.5): pieces a link shows, of the pieces on Work. */
@@ -179,6 +185,8 @@ data class ProfileSharePartDto(
     /** anyone | members | connections */
     val setting: String? = null,
     @Json(name = "has_content") val hasContent: Boolean? = null,
+    /** Phase 5, for an app that names `distances`: the settings this part may take, closest first (board 15). */
+    val choices: List<String>? = null,
 )
 
 /** `PUT /api/profile-page/me/share`: parts not sent keep their setting. */
@@ -191,6 +199,12 @@ data class ProfileShareUpdateBody(
     @Json(name = "ties_enabled") val tiesEnabled: Boolean? = null,
     /** P3.2: "Let people write lines about me". */
     @Json(name = "known_for_enabled") val knownForEnabled: Boolean? = null,
+    /** P3.3: "Let people leave me a card". */
+    @Json(name = "cards_enabled") val cardsEnabled: Boolean? = null,
+    /** P4.5: "Let people shake hands with me". */
+    @Json(name = "handshakes_enabled") val handshakesEnabled: Boolean? = null,
+    /** P5.3: "Let people ask about my record". */
+    @Json(name = "ask_enabled") val askEnabled: Boolean? = null,
 )
 
 /** `GET /api/profile-page/marks?ids=…` (contract §7): the outer ring for avatars (board 6). */

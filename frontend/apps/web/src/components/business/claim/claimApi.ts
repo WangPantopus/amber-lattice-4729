@@ -172,6 +172,10 @@ export const findBusinesses = (params: {
   business_id?: string;
 }, signal?: AbortSignal) => api.get<FindAnswer>('/api/businesses/find', params, { signal });
 
+/** One candidate by its id (the business map's "Claim it", `cat:<pantopus_id>`): Find's own answer holding exactly it, or none. */
+export const findCandidate = (candidate: string, signal?: AbortSignal) =>
+  api.get<FindAnswer>('/api/businesses/find', { candidate }, { signal });
+
 export const enrichPreview = (body: { candidate_id: string; source: FindResult['source']; website_url?: string }) =>
   api.post<EnrichPreview>('/api/businesses/enrich-preview', body);
 

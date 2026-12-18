@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import { Building2 } from 'lucide-react';
+import { Building2, ScanLine } from 'lucide-react';
 import { useBusinessData } from '@/components/business/useBusinessData';
 import {
   OverviewTab,
@@ -20,12 +20,17 @@ import {
   LegalTab,
   ActivityTab,
   InboxTab,
+  QuotesTab,
 } from '@/components/business/tabs';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
+import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
 import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
-import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import MailOffersTab from '@/components/business/mail/MailOffersTab';
+import ScanCouponPanel from '@/components/business/mail/ScanCouponPanel';
+import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
+import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { safeRedirectPath } from '@/lib/auth-utils';
 
@@ -52,6 +57,7 @@ export default function BusinessDashboardPage() {
     access,
     onboarding,
     foundingOffer,
+    features,
     loading,
     error,
     refresh,
@@ -64,7 +70,17 @@ export default function BusinessDashboardPage() {
   // Wave A: the business's money switches (read for the business) decide whether Money replaces Invoices and Payments.
   const moneyHub = useMoneyHub(businessId, access.hasAccess);
   const money = moneyHubOn(moneyHub.data);
-  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money });
+  // Wave F: Customers straight from the workspace, and the live Overview, while business_insights_v2 is on.
+  const insightsV2 = useInsightsV2(businessId, access, features?.insights_v2);
+  // Wave E: Mail & Offers and the staff's "Scan coupon", while business_mail_campaigns is on for the person.
+  const mailCampaignsFlag = useFeatureFlagState('business_mail_campaigns', { enabled: access.hasAccess });
+  const mailCampaigns = mailCampaignsFlag.enabled;
+  const canScanCoupons = mailCampaigns && (can('ads.view') || can('finance.view') || can('inbox.reply'));
+  const [scanOpen, setScanOpen] = useState(false);
+  const tabs = businessTabsFor(access, {
+    business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
+  });
+  const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
 
@@ -82,6 +98,18 @@ export default function BusinessDashboardPage() {
       router.replace(`${businessTabHref(businessId, 'invoices')}${kept}`);
     }
   }, [money, moneyHub.isLoading, loading, tab, businessId, router, searchParams]);
+
+  // A Mail & Offers link while the feature is off opens the overview: it isn't the person's role that keeps it shut.
+  const mailOff = tab === 'mail' && mailCampaignsFlag.isFetched && !mailCampaigns;
+  useEffect(() => {
+    if (mailOff) router.replace(businessTabHref(businessId, 'overview'));
+  }, [mailOff, businessId, router]);
+
+  // Bookings is a page of its own: a link to it as a tab goes there (or to the overview while scheduling is hidden).
+  const bookingsLink = tab === 'bookings' && !loading && access.hasAccess ? businessTabHref(businessId, tabAllowed ? 'bookings' : 'overview') : null;
+  useEffect(() => {
+    if (bookingsLink) router.replace(bookingsLink);
+  }, [bookingsLink, router]);
 
   // On a phone the tab bar scrolls sideways: keep the open tab in view (an Invoices link opens with Invoices shown).
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -159,6 +187,16 @@ export default function BusinessDashboardPage() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              {canScanCoupons && (
+                <button
+                  type="button"
+                  onClick={() => setScanOpen(true)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg border border-app-strong text-sm font-medium text-app-strong hover:bg-surface-raised transition"
+                >
+                  <ScanLine className="h-4 w-4" aria-hidden="true" />
+                  Scan coupon
+                </button>
+              )}
               {profile?.is_published && (
                 <Link
                   href={`/b/${business?.username}`}
@@ -194,7 +232,7 @@ export default function BusinessDashboardPage() {
 
       {/* Tab content */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        {!tabAllowed && tab !== 'settings' && (
+        {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
         {tabAllowed && tab === 'overview' && business && profile && (
@@ -217,6 +255,10 @@ export default function BusinessDashboardPage() {
             onboarding={can('profile.edit') ? onboarding : null}
             foundingOffer={access.isOwner ? foundingOffer : null}
             onUpdate={refresh}
+            can={can}
+            liveHome={insightsV2.on}
+            liveHomePending={insightsV2.pending}
+            mailOffers={tabs.some((t) => t.key === 'mail')}
           />
         )}
         {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
@@ -234,6 +276,7 @@ export default function BusinessDashboardPage() {
             locations={locations}
             businessId={businessId}
             canManage={can('locations.manage')}
+            canEdit={can('locations.edit')}
             canEditHours={can('hours.edit')}
             onUpdate={refresh}
           />
@@ -247,17 +290,22 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'team' && (
           <TeamTab team={team} businessId={businessId} access={access} onUpdate={refresh} />
         )}
-        {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
+        {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} canRespond={can('reviews.respond')} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
-        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} />}
+        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessUsername={business?.username} can={can} />}
+        {tabAllowed && tab === 'mail' && business && (
+          <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')} />
+        )}
+        {tabAllowed && tab === 'customers' && <CustomersTab businessId={businessId} access={customerAccess} />}
         {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('finance.manage')} chatInvoice={chatInvoice} />}
         {tabAllowed && tab === 'money' && moneyHub.data && (
           <MoneyTab businessId={businessId} businessName={business?.name || 'your business'} hub={moneyHub.data} isOwner={access.isOwner}
-            chatInvoice={chatInvoice} />
+            chatInvoice={chatInvoice} customerAccess={customerAccess} />
         )}
         {tabAllowed && tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
+        {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}
         {tab === 'settings' && can('profile.edit') && profile && (
           <SettingsTab
@@ -265,9 +313,11 @@ export default function BusinessDashboardPage() {
             profile={profile}
             onUpdate={refresh}
             canClose={access.isOwner}
+            canSeeInsights={can('insights.view')}
           />
         )}
       </div>
+      {canScanCoupons && <ScanCouponPanel open={scanOpen} onClose={() => setScanOpen(false)} businessId={businessId} businessName={business?.name || 'your business'} />}
     </div>
   );
 }

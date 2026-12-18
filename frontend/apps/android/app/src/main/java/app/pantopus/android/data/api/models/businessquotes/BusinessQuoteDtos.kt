@@ -31,6 +31,10 @@ data class BusinessQuoteActionsDto(
     val done: Boolean? = null,
     @Json(name = "add_to_calendar") val addToCalendar: Boolean? = null,
     val review: Boolean? = null,
+    /** The business books the job's visit at a time it picks: never booked, or unscheduled (Wave C follow-up 1). */
+    @Json(name = "book_visit") val bookVisit: Boolean? = null,
+    /** The customer calls off a job whose visit was unscheduled. */
+    @Json(name = "cancel_job") val cancelJob: Boolean? = null,
 )
 
 /**
@@ -70,6 +74,14 @@ data class BusinessQuoteCardDto(
     @Json(name = "accept_text") val acceptText: String? = null,
     /** The business's quiet button: "Withdraw" while it's sent, "Cancel job" once accepted and unpaid. */
     @Json(name = "withdraw_text") val withdrawText: String? = null,
+    /** What calling the job off gives back, for its confirmation ("Priya gets $96.00 back."); null when nothing. */
+    @Json(name = "cancel_text") val cancelText: String? = null,
+    /** About the visit under [detailText]: an unscheduled one, with the day its deposit comes back by itself. */
+    @Json(name = "visit_text") val visitText: String? = null,
+    /** When Pantopus refunds the deposit and cancels the job if no new visit is booked; only while that clock runs. */
+    @Json(name = "refund_deadline") val refundDeadline: String? = null,
+    /** The customer's button words: "Cancel job & get refund" with a deposit held, "Cancel job" without. */
+    @Json(name = "cancel_job_text") val cancelJobText: String? = null,
     /** The replaced quote's price, when it was different. */
     @Json(name = "previous_total_text") val previousTotalText: String? = null,
     /** `none` · `to_pay` · `paid` · `refunded`. */
@@ -79,6 +91,13 @@ data class BusinessQuoteCardDto(
     @Json(name = "balance_invoice_id") val balanceInvoiceId: String? = null,
     @Json(name = "replaced_by_message_id") val replacedByMessageId: String? = null,
     val actions: BusinessQuoteActionsDto? = null,
+)
+
+/** `GET /api/businesses/{id}/quotes`: a page of the business's quotes, newest first. */
+@JsonClass(generateAdapter = true)
+data class BusinessQuotesPageDto(
+    val quotes: List<BusinessQuoteCardDto> = emptyList(),
+    @Json(name = "next_cursor") val nextCursor: String? = null,
 )
 
 /**
@@ -287,6 +306,14 @@ data class WithdrawBusinessQuoteRequest(
     @Json(name = "expected_state") val expectedState: String? = null,
 )
 
+/** Body for `POST …/quotes/{id}/visit`: the time the business picked; left out, the length is the quote's own. */
+@JsonClass(generateAdapter = true)
+data class BookQuoteVisitRequest(
+    @Json(name = "start_at") val startAt: String,
+    @Json(name = "client_request_id") val clientRequestId: String,
+    @Json(name = "duration_min") val durationMin: Int? = null,
+)
+
 /** Body for `POST /api/quotes/{id}/decline`. */
 @JsonClass(generateAdapter = true)
 data class DeclineBusinessQuoteRequest(
@@ -298,6 +325,10 @@ data class DeclineBusinessQuoteRequest(
 data class AskForBusinessQuoteRequest(
     val subject: String? = null,
     @Json(name = "catalog_item_id") val catalogItemId: String? = null,
+    /** Wave F: says this open is "Ask for a quote", so the business's Insights count a quote request. */
+    val intent: String? = "quote",
+    /** Wave F: where the person opened it from (allowlisted); their way in if they accept the quote. */
+    val source: String? = null,
 )
 
 /** `POST …/inbox/start` → the chat, and words for its message box. Camel case, as the route has always answered. */

@@ -75,7 +75,8 @@ export function pieceLineBits(item: MailItemV2, when: string, read: boolean): st
     item.card.sealed ? 'Opens Christmas morning' : read ? 'Opened' : null,
   ] : [
     when,
-    kind === 'postcard' ? 'Postcard' : kind === 'booklet' ? 'Booklet' : read && kind !== 'parcel' ? 'Opened' : null,
+    // A coupon saved to the Vault, or the receipt of an order paid with one, is called what the server calls it.
+    item.local_offer?.label || (kind === 'postcard' ? 'Postcard' : kind === 'booklet' ? 'Booklet' : read && kind !== 'parcel' ? 'Opened' : null),
     item.on_counter ? 'On the Counter' : null,
   ]).filter(Boolean) as string[];
 }

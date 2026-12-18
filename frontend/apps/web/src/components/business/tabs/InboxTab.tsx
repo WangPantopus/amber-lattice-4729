@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageCircle, AtSign, ChevronRight, FileText, BadgeCheck, Send, CheckCircle2, ShieldAlert } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { formatTimeAgo } from '@pantopus/ui-utils';
@@ -21,7 +21,9 @@ interface Props {
 
 export default function InboxTab({ businessId }: Props) {
   const router = useRouter();
-  const [section, setSection] = useState<Section>('messages');
+  // "Nearby Pulse asks" from Overview and Insights open the Mentions section (?section=mentions).
+  const searchParams = useSearchParams();
+  const [section, setSection] = useState<Section>(() => (searchParams.get('section') === 'mentions' ? 'mentions' : 'messages'));
   const [matchedPosts, setMatchedPosts] = useState<any[]>([]);
   const [weeklyReplies, setWeeklyReplies] = useState<{ used: number; limit: number; remaining: number; resets_at: string | null } | null>(null);
   const [canReplyAsBusiness, setCanReplyAsBusiness] = useState(false);

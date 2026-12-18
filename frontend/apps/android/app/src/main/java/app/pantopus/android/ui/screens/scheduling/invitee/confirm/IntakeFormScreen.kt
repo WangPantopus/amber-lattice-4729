@@ -283,7 +283,7 @@ private fun IntakeSummaryHeader(
     val durationLine =
         listOfNotNull(
             ConfirmUtils.durationLabel(args.eventType.defaultDuration).ifEmpty { null },
-            "with ${args.hostName}",
+            "with ${args.withWhom}",
         ).joinToString(" · ")
     ConfirmCard {
         Row(verticalAlignment = Alignment.Top) {
