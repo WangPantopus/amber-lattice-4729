@@ -74,7 +74,7 @@ fun mapProfilePage(
                                 label = label,
                                 time = place.time?.takeIf { it.isNotBlank() },
                                 zone = place.tz?.takeIf { it.isNotBlank() },
-                                sky = place.sky?.substringBefore('_')?.lowercase()?.takeIf { it.isNotBlank() },
+                                sky = place.sky?.lowercase()?.takeIf { it.isNotBlank() },
                             )
                         }
                     },
