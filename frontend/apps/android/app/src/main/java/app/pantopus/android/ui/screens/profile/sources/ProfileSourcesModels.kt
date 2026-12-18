@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.profile.sources
 import androidx.compose.ui.graphics.Color
 import app.pantopus.android.ui.theme.PantopusColors
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /**
  * How we know a line (SPEC §2, "three inks"): Seen (Pantopus's own records), Signed (a named other party confirmed
@@ -204,12 +205,12 @@ data class ProfileSummary(
     val totalMonths: Int get() = seenMonths + signedMonths + saidMonths
 }
 
-/** "8 months", "1 year", "9 years": a span of months in plain words. */
+/** "8 months", "13 months", "9 years": under two years in months, then in years to the nearest (as iPhone and the web). */
 fun monthsInWords(months: Int): String =
     when {
-        months < 12 -> if (months == 1) "1 month" else "$months months"
-        months < 24 -> "1 year"
-        else -> "${months / 12} years"
+        months == 1 -> "1 month"
+        months < 24 -> "$months months"
+        else -> "${(months / 12.0).roundToInt()} years"
     }
 
 /** "12 years on record"; "1 year on record" for someone whose first ring is this year. */

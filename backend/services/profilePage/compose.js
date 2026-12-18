@@ -414,7 +414,10 @@ function knownForLineOf(t, { view, first, viewerId = null, openPieces = new Map(
 function knownForLines(ctx, sources, record, view) {
   const first = ctx.firstName;
   const onTop = (readShare(ctx.share || null).known_for_top || []).map(String);
-  const openPieces = new Map(record.pieces.filter((p) => !p.with && !p.row.is_draft && p.row.is_visible !== false).map((p) => [String(p.row.id), p.row.title]));
+  // A piece is named only where the Work part itself reaches this viewer, as opening it does (composePiece).
+  const workShown = reaches(ctx.parts, 'work', view, ctx.distance);
+  const openPieces = new Map(!workShown ? [] : record.pieces.filter((p) => !p.with && !p.row.is_draft && p.row.is_visible !== false)
+    .map((p) => [String(p.row.id), p.row.title]));
   const mine = (t) => ctx.viewerId && String(t.party_user_id) === String(ctx.viewerId);
   return (sources.knownFor || []).filter((t) => t.status === 'signed' || (view !== 'owner' && mine(t)))
     .map((t) => knownForLineOf(t, { view, first, viewerId: ctx.viewerId, openPieces, onTop }))
