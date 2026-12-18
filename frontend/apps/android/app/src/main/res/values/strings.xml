@@ -38,4 +38,6 @@
         <item quantity="one">%d task nearby</item>
         <item quantity="other">%d tasks nearby</item>
     </plurals>
+    <!-- Android shows this in its NFC settings. -->
+    <string name="handshake_card_title">Pantopus handshake</string>
 </resources>

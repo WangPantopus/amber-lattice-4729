@@ -38,8 +38,18 @@
     <!-- Biometric (sensitive action guard) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- "Hold your phones together" in a handshake (granted at install, no question to the person). Phones without NFC
+         use the code. -->
+    <uses-permission android:name="android.permission.NFC" />
+
     <uses-feature
         android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.nfc"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.nfc.hce"
         android:required="false" />
 
     <!-- The apps a Christmas card's picture can go straight to, and whether a mail app exists to email it. -->
@@ -281,6 +291,20 @@
             android:name=".data.chats.ChatOutboxJobService"
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Holding two phones together in a handshake: this phone answers as a card while the sheet shows its code,
+             and gives nothing at any other time (HandshakeCard). Only Android's NFC can ask it. -->
+        <service
+            android:name=".data.profile.HandshakeCardService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/handshake_card" />
+        </service>
 
         <!-- FCM bridge — mirrors the iOS AppDelegate push-notification
              half. Handles token rotation (onNewToken) and incoming
