@@ -98,6 +98,22 @@ interface ProfilePageApi {
         @Path("linkId") linkId: String,
     ): Map<String, Any?>
 
+    /** `POST …/links/:linkId/sign-in`: the address of the link's site to sign in to, and come back from. */
+    @POST("api/profile-page/me/pieces/{id}/links/{linkId}/sign-in")
+    suspend fun startLinkSignIn(
+        @Path("id") id: String,
+        @Path("linkId") linkId: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `POST …/sign-in/finish`: hands in the one-time ticket; the card, Seen, or a 409 that says why not. */
+    @POST("api/profile-page/me/pieces/{id}/links/{linkId}/sign-in/finish")
+    suspend fun finishLinkSignIn(
+        @Path("id") id: String,
+        @Path("linkId") linkId: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
     /** `POST …/me/pieces/:id/credits` (P2.5): ask a person (`user_id`) or name someone (`name`), with a role and relation. */
     @POST("api/profile-page/me/pieces/{id}/credits")
     suspend fun addCredit(

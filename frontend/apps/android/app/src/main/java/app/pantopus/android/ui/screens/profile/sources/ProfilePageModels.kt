@@ -336,6 +336,19 @@ data class PieceLinkCard(
     val how: String?,
     /** The owner's card only (p2.5): false for a page anyone can edit, which can never be proven. */
     val provable: Boolean? = null,
+    /** The owner's card only, and only where the server can ask the link's site: signing in there proves the page. */
+    val signIn: LinkSignIn? = null,
+)
+
+/** The other way to prove a page (board 11): signing in to the site it is on. */
+data class LinkSignIn(
+    /** "GitHub" */
+    val name: String,
+    /** "Sign in to GitHub" */
+    val text: String,
+    val note: String?,
+    val termsText: String?,
+    val termsUrl: String?,
 )
 
 /** One piece opened (board 8, contract §5 and P2.2). */

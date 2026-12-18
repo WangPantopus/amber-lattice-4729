@@ -2,10 +2,13 @@
 
 package app.pantopus.android.ui.screens.profile.sources
 
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,11 +57,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -69,7 +75,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.screens.profile.ProfileIconButton
 import app.pantopus.android.ui.screens.profile.profileLargeText
@@ -137,8 +145,17 @@ internal fun ProfilePieceEditor(
     LaunchedEffect(request.session) {
         if (request.pieceId != null) vm.startEdit(ownerId, request.pieceId) else vm.startNew(request.offer)
     }
+    LaunchedEffect(vm) { vm.followReturns() }
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(s.done) { if (s.done) onClose(if (s.removed) PieceEditorResult.Removed else PieceEditorResult.Saved) }
+    val context = LocalContext.current
+    LaunchedEffect(s.proof?.signInUrl) { s.proof?.signInUrl?.let { vm.siteOpened(openLinkSite(context, it)) } }
+    // A return from the site is delivered before the screen is back, so nothing there means the person closed it.
+    LifecycleResumeEffect(Unit) {
+        vm.backOnScreen()
+        onPauseOrDispose { }
+    }
+    val closed = if (s.proven) PieceEditorResult.Saved else PieceEditorResult.Cancelled
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var monthOpen by rememberSaveable { mutableStateOf(false) }
@@ -148,7 +165,7 @@ internal fun ProfilePieceEditor(
         if (s.dirty && !s.done) {
             confirmLeave = true
         } else {
-            onClose(PieceEditorResult.Cancelled)
+            onClose(closed)
         }
     }
     BackHandler(onBack = leave)
@@ -327,7 +344,7 @@ internal fun ProfilePieceEditor(
             onDismiss = { monthOpen = false },
         )
     }
-    s.proof?.let { proof -> ProofDialog(proof, onCheck = vm::checkProof, onClose = vm::closeProof) }
+    s.proof?.let { proof -> ProofDialog(proof, onCheck = vm::checkProof, onSignIn = vm::startSignIn, onClose = vm::closeProof) }
     if (addingCredit) {
         val named = s.credits.mapNotNull { it.userId }.toSet()
         AddCreditSheet(
@@ -347,7 +364,7 @@ internal fun ProfilePieceEditor(
             confirmButton = {
                 TextButton(onClick = {
                     confirmLeave = false
-                    onClose(PieceEditorResult.Cancelled)
+                    onClose(closed)
                 }) { Text("Leave") }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep going") } },
@@ -1047,11 +1064,65 @@ private fun ProofSnippet(
     }
 }
 
-/** "Prove it's yours" (P2.4): the server's sentence, the line and the meta tag to put on the page, then "Check now". */
+/** Opens a link's site in a Custom Tab, or the browser itself; false when nothing could. */
+private fun openLinkSite(
+    context: Context,
+    url: String,
+): Boolean {
+    val uri = ExternalLinks.webUri(url) ?: return false
+    return runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) }
+        .recoverCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        .isSuccess
+}
+
+/** Board 11's other way: sign in to the site that hosts the page, in the person's own browser. */
+@Composable
+private fun SignInToProve(
+    proof: EditorProof,
+    site: LinkSignIn,
+    onSignIn: () -> Unit,
+) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        site.note?.let { Text(it, style = SourcesType.secondary.copy(color = PantopusColors.appText)) }
+        proof.signInProblem?.let {
+            Text(
+                it,
+                style = SourcesType.secondary.copy(color = PantopusColors.error),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        PrimaryButton(
+            title = site.text,
+            onClick = onSignIn,
+            isLoading = proof.signInStep != SignInStep.Idle,
+            isEnabled = !proof.checking,
+            modifier = Modifier.fillMaxWidth().testTag("profileSources.pieceEditor.signIn"),
+        )
+        if (site.termsText != null && site.termsUrl != null) {
+            Text(
+                site.termsText,
+                style = SourcesType.link,
+                modifier =
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { openLinkSite(context, site.termsUrl) }
+                        .padding(vertical = 14.dp),
+            )
+        }
+        Text("Or put a line on the page", style = SourcesType.title, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+    }
+}
+
+/**
+ * "Prove it's yours" (P2.4): signing in to the page's site, where the server offers it, then the server's sentence, the
+ * line and the meta tag to put on the page, and "Check now".
+ */
 @Composable
 private fun ProofDialog(
     proof: EditorProof,
     onCheck: () -> Unit,
+    onSignIn: () -> Unit,
     onClose: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -1059,7 +1130,8 @@ private fun ProofDialog(
         onDismissRequest = onClose,
         title = { Text("Prove the page is yours") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                proof.signIn?.let { SignInToProve(proof, it, onSignIn) }
                 val line = proof.proof
                 if (line == null) {
                     Text("Getting your line…", style = SourcesType.secondary)

@@ -36,6 +36,7 @@ import app.pantopus.android.data.moments.MomentsDot
 import app.pantopus.android.data.moments.MomentsFeature
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.plans.PlansFeature
+import app.pantopus.android.data.profile.LinkProofReturns
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.saved_places.TodayAreaStore
@@ -342,6 +343,11 @@ class MainActivity : FragmentActivity() {
         // `guard !AuthManager.isOAuthCallback(url) else { return }`.
         if (OAuthSessionStore.isOAuthCallback(uri)) {
             OAuthSessionStore.deliver(uri)
+            return
+        }
+        // Back from the site a link is on: for the piece editor, which is still open underneath.
+        if (LinkProofReturns.isReturn(uri)) {
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) LinkProofReturns.deliver(uri)
             return
         }
         val handled =
