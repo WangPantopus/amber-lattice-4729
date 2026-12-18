@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,9 +96,9 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 // The handshake (CONTRACT P4.2, boards 18 and 19) from this phone's side. The sheet opens showing a code at once; the
-// other phone's camera reads it, or "Scan their code" reads theirs. Both phones read the offer every 2 seconds while
-// the sheet is open: the code turns over every 20 seconds, and each side sees the other say yes. Both yeses within two
-// minutes make it. Nothing is read about where the phones are.
+// other phone reads it when the two are held together (HandshakeTouch.kt) or with its camera, or "Scan their code" reads
+// theirs. Both phones read the offer every 2 seconds while the sheet is open: the code turns over every 20 seconds, and
+// each side sees the other say yes. Both yeses within two minutes make it. Nothing is read about where the phones are.
 
 sealed interface HandshakePhase {
     data object Starting : HandshakePhase
@@ -184,8 +185,11 @@ class ProfileHandshakeViewModel
 
         fun setScanning(on: Boolean) = _state.update { it.copy(scanning = on, problem = null) }
 
-        /** The code read off the other phone, exactly as scanned. */
-        fun read(code: String) {
+        /** The code read off the other phone, exactly as scanned, or as it came when the phones were held together. */
+        fun read(
+            code: String,
+            touched: Boolean = false,
+        ) {
             val text = code.trim()
             if (text.isEmpty() || _state.value.working) return
             _state.update { it.copy(working = true, problem = null) }
@@ -199,7 +203,7 @@ class ProfileHandshakeViewModel
                     }
                     is NetworkResult.Failure ->
                         _state.update {
-                            it.copy(working = false, problem = sentence(result.error, "That code didn't work. Ask them to show it again."))
+                            it.copy(working = false, problem = sentence(result.error, if (touched) TOUCH_FAILED else CODE_FAILED))
                         }
                 }
             }
@@ -340,6 +344,8 @@ class ProfileHandshakeViewModel
 
             /** An open handshake comes back unless it only shows a code (a new one is shown instead) or it ended. */
             private val NOT_RESUMED = setOf(null, ProfileHandshakeRepository.SHOWING, ProfileHandshakeRepository.ENDED)
+            private const val CODE_FAILED = "That code didn't work. Ask them to show it again."
+            private const val TOUCH_FAILED = "That didn't work. Hold your phones together again, or use the code."
             private const val CANNOT = "You can't shake hands here."
             private const val ENDED_WORDS = "This handshake ended. Start again."
         }
@@ -384,7 +390,7 @@ internal fun ProfileHandshakeSheet(
             onBack = { if (s.scanning) vm.setScanning(false) else close() },
         )
         if (s.scanning) {
-            HandshakeScanner(state = s, onCode = vm::read)
+            HandshakeScanner(state = s, onCode = { vm.read(it) })
             return@Column
         }
         Column(
@@ -444,7 +450,8 @@ private fun OfferContent(
 ) {
     val first = offer.them?.firstName ?: "They"
     when (offer.state) {
-        ProfileHandshakeRepository.SHOWING -> Showing(offer, onScan = { vm.setScanning(true) })
+        ProfileHandshakeRepository.SHOWING ->
+            Showing(offer, me, onScan = { vm.setScanning(true) }, onTouch = { vm.read(it, touched = true) })
         ProfileHandshakeViewModel.READ ->
             if (offer.role == ProfileHandshakeViewModel.READER) {
                 Confirm(
@@ -522,26 +529,60 @@ private fun SheetBar(
 @Composable
 private fun Showing(
     offer: HandshakeOffer,
+    me: HandshakeFace?,
     onScan: () -> Unit,
+    /** The other phone's code, read by holding the two together. */
+    onTouch: (String) -> Unit,
 ) {
-    Text("Show this code", style = SourcesType.h3, modifier = Modifier.semantics { heading() })
-    Words("Each of you confirms on your own phone. Pantopus keeps that you met, the day and the city, and nothing else.")
-    offer.code?.let { code ->
-        // On white so any camera reads it. Drawn exactly as sent.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(PantopusColors.appSurface)
-                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(20.dp))
-                .padding(16.dp)
-                .clearAndSetSemantics { contentDescription = "Your handshake code. The other person points their camera at it." }
-                .testTag("profileSources.handshake.code"),
-        ) {
-            QrCanvas(url = code, modifier = Modifier.fillMaxSize())
-        }
+    val touch = rememberHandshakeTouch()
+    var large by rememberSaveable { mutableStateOf(false) }
+    if (touch == HandshakeTouch.Ready) HandshakeTouching(code = offer.code, onCode = onTouch)
+    if (touch == HandshakeTouch.Ready && !large) {
+        HoldTogether(me)
+        offer.code?.let { code -> CodeBeside(onLarger = { large = true }) { ShownCode(code, it, padding = 8, corner = 8) } }
+        TimeLeft(offer)
+    } else {
+        if (touch == HandshakeTouch.Off) NfcIsOff()
+        Text("Show this code", style = SourcesType.h3, modifier = Modifier.semantics { heading() })
+        Words("Each of you confirms on your own phone. Pantopus keeps that you met, the day and the city, and nothing else.")
+        offer.code?.let { ShownCode(it, Modifier.fillMaxWidth()) }
+        TimeLeft(offer)
+        Words("The other person points a camera at it. It works for two minutes, and only while you are side by side.")
     }
+    ScanButton(onClick = onScan)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PantopusColors.appSurfaceSunken).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Note(PantopusIcon.ShieldCheck, "A handshake is Seen: both phones were in the same place and both people said yes.")
+        Note(PantopusIcon.Home, "Both of you need a verified home. That is what makes it count.")
+    }
+}
+
+/** On white so any camera reads it. Drawn exactly as sent. */
+@Composable
+private fun ShownCode(
+    code: String,
+    modifier: Modifier,
+    padding: Int = 16,
+    corner: Int = 20,
+) {
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(corner.dp))
+            .background(PantopusColors.appSurface)
+            .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(corner.dp))
+            .padding(padding.dp)
+            .clearAndSetSemantics { contentDescription = "Your handshake code. The other person points their camera at it." }
+            .testTag("profileSources.handshake.code"),
+    ) {
+        QrCanvas(url = code, modifier = Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun TimeLeft(offer: HandshakeOffer) {
     offer.endsAt?.let { ends ->
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(ends) {
@@ -557,15 +598,6 @@ private fun Showing(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-    Words("The other person points a camera at it. It works for two minutes, and only while you are side by side.")
-    ScanButton(onClick = onScan)
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PantopusColors.appSurfaceSunken).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Note(PantopusIcon.ShieldCheck, "A handshake is Seen: both phones were in the same place and both people said yes.")
-        Note(PantopusIcon.Home, "Both of you need a verified home. That is what makes it count.")
     }
 }
 

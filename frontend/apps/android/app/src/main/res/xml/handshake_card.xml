@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Hold your phones together" in a handshake: the one application id this phone answers to (HandshakeCard.AID).
+     It answers only while the handshake sheet is open; nothing here is a payment. -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/handshake_card_title"
+    android:requireDeviceUnlock="false">
+    <aid-group
+        android:category="other"
+        android:description="@string/handshake_card_title">
+        <aid-filter android:name="F050414E544F5055534831" />
+    </aid-group>
+</host-apdu-service>
