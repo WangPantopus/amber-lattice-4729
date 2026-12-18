@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.profile.sources
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.profile.ProfileLinkPieceDto
 import app.pantopus.android.data.api.models.profile.ProfileShareDto
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkCreateBody
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkDto
@@ -48,6 +49,8 @@ data class ShareLink(
     val name: String,
     val key: String?,
     val parts: Map<String, Boolean>,
+    /** P6.1: the Work pieces chosen for it; null, every piece it may show. */
+    val pieces: List<String>?,
     val endsOn: LocalDate?,
     val switchedOff: Boolean,
     val live: Boolean,
@@ -68,6 +71,9 @@ data class ProfileShareState(
     /** Null while the server's `PROFILE_LINKS` is off: no "Links for one purpose" section at all. */
     val linksEnabled: Boolean?,
     val links: List<ShareLink>,
+    /** P6.2: the Work pieces a link can be given, and the line said before one kept narrower is saved. */
+    val linkPieces: List<LinkPiece> = emptyList(),
+    val linkPiecesNote: String? = null,
     /** v1.4: false while the profile is private: no link opens, and [linksNote] says why in Copy and Send's place. */
     val linksOpen: Boolean = true,
     val linksNote: String? = null,
@@ -328,13 +334,14 @@ class ProfileShareViewModel
         fun createLink(
             name: String,
             parts: Map<String, Boolean>,
+            pieces: List<String>?,
             endsOn: LocalDate?,
             onMade: (ShareLink) -> Unit,
         ) {
             if (_linkSaving.value) return
             _linkSaving.value = true
             viewModelScope.launch {
-                val result = pages.createLink(ProfileShareLinkCreateBody(name.trim(), parts, endsOn?.toString()))
+                val result = pages.createLink(ProfileShareLinkCreateBody(name.trim(), parts, endsOn?.toString(), pieces))
                 _linkSaving.value = false
                 when (result) {
                     is NetworkResult.Success ->
@@ -363,6 +370,26 @@ class ProfileShareViewModel
                 _linkSaving.value = false
                 when (result) {
                     is NetworkResult.Success -> mapLink(result.data)?.let { replaceLink(it, first = false) }
+                    is NetworkResult.Failure -> _notice.value = result.error.message.ifBlank { "Not saved. Try again." }
+                }
+            }
+        }
+
+        /** P6.1: the Work pieces a link shows; null, every piece it may show. */
+        fun setLinkPieces(
+            id: String,
+            pieces: List<String>?,
+        ) {
+            if (_linkSaving.value) return
+            _linkSaving.value = true
+            viewModelScope.launch {
+                val result = pages.setLinkPieces(id, pieces)
+                _linkSaving.value = false
+                when (result) {
+                    is NetworkResult.Success -> {
+                        mapLink(result.data)?.let { replaceLink(it, first = false) }
+                        _notice.value = "Pieces saved."
+                    }
                     is NetworkResult.Failure -> _notice.value = result.error.message.ifBlank { "Not saved. Try again." }
                 }
             }
@@ -454,6 +481,8 @@ class ProfileShareViewModel
                 linksOpen = dto.linksOpen != false,
                 linksNote = dto.linksNote?.takeIf { it.isNotBlank() },
                 links = dto.links.orEmpty().mapNotNull(::mapLink),
+                linkPieces = dto.linkPieces.orEmpty().mapNotNull(::mapLinkPiece),
+                linkPiecesNote = dto.linkPiecesNote?.takeIf { it.isNotBlank() },
                 tiesEnabled = dto.tiesEnabled,
                 knownForEnabled = dto.knownForEnabled,
                 cardsEnabled = dto.cardsEnabled,
@@ -466,6 +495,21 @@ class ProfileShareViewModel
                     }?.takeIf { it.second > 0 },
             )
 
+        private fun mapLinkPiece(dto: ProfileLinkPieceDto): LinkPiece? {
+            val id = dto.id?.takeIf { it.isNotBlank() } ?: return null
+            return LinkPiece(
+                id = id,
+                title = dto.title?.takeIf { it.isNotBlank() } ?: return null,
+                kind = dto.kind,
+                year = dto.year,
+                coverUrl = dto.coverUrl,
+                narrower = dto.audience != null && dto.audience != SharePart.ANYONE,
+                with = dto.with,
+                canShow = dto.canShow == true,
+                note = dto.note?.takeIf { it.isNotBlank() },
+            )
+        }
+
         private fun mapLink(dto: ProfileShareLinkDto): ShareLink? {
             val id = dto.id?.takeIf { it.isNotBlank() } ?: return null
             return ShareLink(
@@ -473,6 +517,7 @@ class ProfileShareViewModel
                 name = dto.name?.takeIf { it.isNotBlank() } ?: "A link",
                 key = dto.url?.substringAfter("/v/", "")?.substringBefore('?')?.takeIf { it.isNotBlank() },
                 parts = dto.parts.orEmpty(),
+                pieces = dto.pieces,
                 endsOn = dto.endsOn?.let { runCatching { LocalDate.parse(it.take(DAY_CHARS)) }.getOrNull() },
                 switchedOff = dto.switchedOff == true,
                 live = dto.live != false,

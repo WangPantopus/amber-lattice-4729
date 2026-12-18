@@ -339,12 +339,13 @@ internal fun ProfileShareSheet(
                                         link = link,
                                         share = share,
                                         saving = linkSaving,
-                                        onCreate = { linkName, parts, endsOn ->
-                                            model.createLink(linkName, parts, endsOn) { made -> linkSheet = made.id }
+                                        onCreate = { linkName, parts, pieces, endsOn ->
+                                            model.createLink(linkName, parts, pieces, endsOn) { made -> linkSheet = made.id }
                                         },
                                         onUpdate = { parts, endsOn, clearEnd, switchedOff ->
                                             link?.let { model.updateLink(it.id, null, parts, endsOn, clearEnd, switchedOff) }
                                         },
+                                        onPieces = { pieces -> link?.let { model.setLinkPieces(it.id, pieces) } },
                                         onDelete = { link?.let { model.deleteLink(it.id) { linkSheet = null } } },
                                         onCopy = { l ->
                                             linkUrl(l)?.let {

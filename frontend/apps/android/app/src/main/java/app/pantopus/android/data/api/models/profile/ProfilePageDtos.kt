@@ -131,6 +131,10 @@ data class ProfileShareDto(
     @Json(name = "links_enabled") val linksEnabled: Boolean? = null,
     /** v1.3: links for one purpose, newest first. */
     val links: List<ProfileShareLinkDto>? = null,
+    /** P6.2: the Work pieces a link can be given, in the page's order; none, no chooser. */
+    @Json(name = "link_pieces") val linkPieces: List<ProfileLinkPieceDto>? = null,
+    /** P6.2: said before a save that picks a piece kept narrower than anyone with the link. */
+    @Json(name = "link_pieces_note") val linkPiecesNote: String? = null,
     /** v1.4: false while the profile is private (no link opens); then [linksNote] takes Copy and Send's place. */
     @Json(name = "links_open") val linksOpen: Boolean? = null,
     @Json(name = "links_note") val linksNote: String? = null,
@@ -155,6 +159,21 @@ data class ProfileWorkPiecesDto(
     val total: Int? = null,
 )
 
+/** A piece the chooser of a link for one purpose lists (P6.2). */
+@JsonClass(generateAdapter = true)
+data class ProfileLinkPieceDto(
+    val id: String? = null,
+    val title: String? = null,
+    val kind: String? = null,
+    val year: String? = null,
+    @Json(name = "cover_url") val coverUrl: String? = null,
+    /** The piece's own "who sees it": anyone | members | connections */
+    val audience: String? = null,
+    val with: String? = null,
+    @Json(name = "can_show") val canShow: Boolean? = null,
+    val note: String? = null,
+)
+
 /** A link for one purpose (contract v1.3). Its key is in [url]: shown only to the owner, never logged or pasted. */
 @JsonClass(generateAdapter = true)
 data class ProfileShareLinkDto(
@@ -162,6 +181,8 @@ data class ProfileShareLinkDto(
     val name: String? = null,
     val url: String? = null,
     val parts: Map<String, Boolean>? = null,
+    /** P6.1: the Work pieces chosen for it that show now; null, every piece it may show. */
+    val pieces: List<String>? = null,
     /** `YYYY-MM-DD`; the link works through that Pacific day. Null: no end. */
     @Json(name = "ends_on") val endsOn: String? = null,
     @Json(name = "switched_off") val switchedOff: Boolean? = null,
@@ -177,6 +198,8 @@ data class ProfileShareLinkCreateBody(
     val name: String,
     val parts: Map<String, Boolean>,
     @Json(name = "ends_on") val endsOn: String?,
+    /** P6.1: null (not sent), every piece. */
+    val pieces: List<String>? = null,
 )
 
 @JsonClass(generateAdapter = true)
