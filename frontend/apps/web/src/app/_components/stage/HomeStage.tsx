@@ -13,7 +13,8 @@
 // - Scroll moves one camera scale `u` through the sections' keys: the hero 5 (the Earth), the proof strip 4.3,
 //   Home & Day 1 (one home, 15 m), Mail & Cards 1.25, Businesses 2.1 (the street, 300 m), Plans 3 (the town, 5 km),
 //   Pulse, Atlas & AI 4.75 (the orbital Earth with city pings), the close 5.3 (dawn). Sections are found by the ids
-//   CONTRACT.md §4 fixes; an element with `data-scale` overrides them (the prototype's way).
+//   CONTRACT.md §4 fixes; an element with `data-stage-scale` overrides them (the prototype's `data-scale`, renamed
+//   because the cards' StyleFace already puts a `data-scale` of its own on the page).
 // - Only the layer on screen is drawn: the Earth while its alpha is above 0.01, the town while its alpha is. When the
 //   scale is still, the loop drops to gentle ambient motion (30 frames a second for the Earth, 12 for the town);
 //   with reduced motion it draws only when the scroll changes something; it stops while the tab is hidden.
@@ -194,8 +195,8 @@ function startStage(els: StageElements): () => void {
     const byId = (id: string) => document.getElementById(id);
     // the hero holds the Earth's full view (the posters' camera) until it starts to scroll away
     keys = [[0, 5], [window.innerHeight * 0.35, 5]];
-    const marked = Array.from(document.querySelectorAll<HTMLElement>('[data-scale]'));
-    if (marked.length) for (const el of marked) keys.push([top(el), Number(el.dataset.scale) || 5]);
+    const marked = Array.from(document.querySelectorAll<HTMLElement>('[data-stage-scale]'));
+    if (marked.length) for (const el of marked) keys.push([top(el), Number(el.dataset.stageScale) || 5]);
     else for (const [id, s] of SECTION_SCALES) {
       const el = byId(id);
       if (el) keys.push([top(el), s]);
