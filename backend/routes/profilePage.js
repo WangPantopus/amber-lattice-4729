@@ -16,6 +16,8 @@
  *   POST | PATCH | DELETE /me/roles[/:id], GET …/circle[/:userId]   roles, schools and the circle (P2.6; PROFILE_TIES=0 too)
  *   GET | POST /:username/card                  the Leave your card sheet and leaving one (P3.3)
  *   POST | GET | DELETE /me/handshakes[/:id], POST /me/handshakes/read, POST /me/handshakes/:id/yes   the handshake (P4.2)
+ *   POST …/me/pieces/:id/links/:linkId/sign-in[/finish], GET /link-proof/:site/return   proving a link by signing in to its
+ *   site (offered only where the site's keys are on the server)
  *   GET | POST /:username/ask, /id/:id/ask      Ask the record (P5.3; signed in, never through a link for one purpose)
  */
 
@@ -27,6 +29,7 @@ const logger = require('../utils/logger');
 const { profileSourcesEnabled, profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../utils/featureFlags');
 const profilePage = require('../services/profilePage');
 const pieces = require('../services/profilePage/pieces');
+const linkSignIn = require('../services/profilePage/linkSignIn');
 const ties = require('../services/profilePage/ties');
 const shelf = require('../services/profilePage/shelf');
 const knownFor = require('../services/profilePage/knownFor');
@@ -82,6 +85,22 @@ router.post('/me/pieces/:id/links/:linkId/proof', verifyToken, linkBudget,
   handle('link-proof', (req) => pieces.proofLine(String(req.user.id), req.params.id, req.params.linkId)));
 router.post('/me/pieces/:id/links/:linkId/check', verifyToken, linkBudget,
   handle('link-check', (req) => pieces.checkProof(String(req.user.id), req.params.id, req.params.linkId)));
+// Proving a link by signing in to the site it is on (CONTRACT "Proving a link by signing in").
+router.post('/me/pieces/:id/links/:linkId/sign-in', verifyToken, linkBudget, handle('link-sign-in', (req) => linkSignIn.start(req)));
+router.post('/me/pieces/:id/links/:linkId/sign-in/finish', verifyToken, linkBudget, handle('link-sign-in-finish', (req) => linkSignIn.finish(req)));
+// Where the site sends the browser back. Nobody is signed in to Pantopus here: it only passes them on to the web or the
+// app, which finishes as the piece's owner. The state and code in its address are never logged (the request log keeps
+// paths only) and never passed on.
+router.get('/link-proof/:site/return', previewLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  let next = null;
+  try { next = await linkSignIn.returned(req); } catch (err) {
+    logger.error('Link proof return failed', { site: String(req.params.site).slice(0, 20), error: err.message, errorCode: err.code || null });
+  }
+  if (next) return res.redirect(303, next);
+  return res.status(400).type('text/plain; charset=utf-8').send('That sign-in didn\'t finish. Nothing changed. Go back to Pantopus and start it again.');
+});
 router.delete('/me/pieces/:id', verifyToken, handle('piece-delete', (req) => pieces.deletePiece(String(req.user.id), req.params.id)));
 
 // Credits, signing and "Asked of you" (CONTRACT P2.5): on; PROFILE_TIES=0 is their emergency off.
