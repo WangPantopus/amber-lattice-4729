@@ -74,7 +74,10 @@ async function receiptTokenFor(kind, purchaseKey, requestId) {
   if (!earlier.length) return now;
   const { table, hash } = KINDS[kind];
   const { data, error } = await supabaseAdmin.from(table).select(hash).in(hash, earlier.map((made) => made.hash)).limit(1);
-  if (error) throw fail(503, 'UNAVAILABLE', "We couldn't start this payment. Please try again in a moment.");
+  if (error) {
+    logger.warn('guestCheckout.token_unread', { kind, error: error.message });
+    throw fail(503, 'UNAVAILABLE', "We couldn't start this payment. Please try again in a moment.");
+  }
   return earlier.find((made) => made.hash === data?.[0]?.[hash]) || now;
 }
 

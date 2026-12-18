@@ -1666,10 +1666,11 @@ router.post('/packages/:id/buy', guestCheckout.guestStartLimiter, validate(buyPa
   if (!req.user) {
     try {
       guest = guestCheckout.guestFrom(req.body);
+      receipt = await guestCheckout.receiptTokenFor('package', pkg.id, guest.requestId);
     } catch (err) {
+      if (!err.statusCode) throw err;
       return res.status(err.statusCode).json({ error: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) });
     }
-    receipt = await guestCheckout.receiptTokenFor('package', pkg.id, guest.requestId);
   }
   const result = await packages.purchasePackage({ pkg, buyerUserId: req.user?.id || null, clientRequestId: guest?.requestId || req.body?.client_request_id,
     wayIn: req.body?.way_in || null, guest: guest ? guestCheckout.guestPayer(guest, receipt).guest : null,
