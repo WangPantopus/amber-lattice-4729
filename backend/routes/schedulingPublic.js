@@ -332,7 +332,7 @@ const createSchema = Joi.object({
  * Someone paying for this without an account: { guest, receipt }; null for everyone else, who books as before. Throws
  * ({ statusCode, code, message }) what they are told when they can't. A session that can't be checked is never a guest.
  */
-function guestOf(eventType, req) {
+async function guestOf(eventType, req) {
   const { guest_email: email } = req.body;
   if (!email || req.user || !payments.isPriced(eventType) || req.body.credit_id) return null;
   if (req.authUnavailable) throw guestCheckout.fail(503, 'UNAVAILABLE', "We couldn't check your sign-in. Please try again in a moment.");
@@ -341,7 +341,7 @@ function guestOf(eventType, req) {
     throw guestCheckout.fail(422, 'VALIDATION', 'Use one email address for this booking.');
   }
   const guest = guestCheckout.guestFrom({ ...req.body, guest_name: req.body.name });
-  const receipt = guestCheckout.receiptToken('booking', `${eventType.id}:${Date.parse(req.body.start_at)}`, guest.requestId);
+  const receipt = await guestCheckout.receiptTokenFor('booking', `${eventType.id}:${Date.parse(req.body.start_at)}`, guest.requestId);
   return { guest: guestCheckout.guestPayer(guest, receipt).guest, receipt };
 }
 /** From here on a coupon's typed code is the coupon it stands for. Throws what they are told when it stands for none. */
@@ -506,7 +506,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   try {
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
-    guest = guestOf(eventType, req);
+    guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
@@ -597,7 +597,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   try {
     await bookingService.assertMayBook(eventType, req.user);
     host = await chosenHost(eventType, req.body.requested_host_id);
-    const guest = guestOf(eventType, req);
+    const guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     const args = {
       eventType,

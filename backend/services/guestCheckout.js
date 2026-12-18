@@ -58,10 +58,27 @@ function keys() {
 const sign = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
 
 /** The receipt token of a purchase: { token, hash, ref }. `ref` (part of the hash) marks its payment, here and at Stripe. */
-function receiptToken(kind, purchaseKey, requestId) {
-  const token = sign(keys()[0], `pantopus:guest-checkout:v1:${kind}:${String(purchaseKey).toLowerCase()}:${String(requestId).toLowerCase()}`);
+function receiptToken(kind, purchaseKey, requestId, key = keys()[0]) {
+  const token = sign(key, `pantopus:guest-checkout:v1:${kind}:${String(purchaseKey).toLowerCase()}:${String(requestId).toLowerCase()}`);
   const hash = sha256(token);
   return { token, hash, ref: hash.slice(0, 32) };
+}
+
+/**
+ * The receipt token a checkout goes on with: the one its purchase was started with, also when the key has changed since
+ * (BOOKING_MANAGE_TOKEN_SECRET set while someone was paying), so a second tap or a try after a declined card is still
+ * the same guest's. With no purchase held under an earlier key, today's. One key: nothing is read.
+ */
+async function receiptTokenFor(kind, purchaseKey, requestId) {
+  const [now, ...earlier] = keys().map((key) => receiptToken(kind, purchaseKey, requestId, key));
+  if (!earlier.length) return now;
+  const { table, hash } = KINDS[kind];
+  const { data, error } = await supabaseAdmin.from(table).select(hash).in(hash, earlier.map((made) => made.hash)).limit(1);
+  if (error) {
+    logger.warn('guestCheckout.token_unread', { kind, error: error.message });
+    throw fail(503, 'UNAVAILABLE', "We couldn't start this payment. Please try again in a moment.");
+  }
+  return earlier.find((made) => made.hash === data?.[0]?.[hash]) || now;
 }
 
 const same = (a, b) => {
@@ -500,6 +517,6 @@ async function purchaseOf(payment) {
 
 module.exports = {
   escapeText, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
-  KINDS, available, receiptToken, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
+  KINDS, available, receiptToken, receiptTokenFor, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
   guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
 };

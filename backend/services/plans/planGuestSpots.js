@@ -73,7 +73,7 @@ async function withGuest(row, guest) {
 async function pay(postId, body = {}, { io = null } = {}) {
   const guest = guestCheckout.guestFrom(body, { nameRequired: true });
   const plan = await loadFor(postId);
-  const receipt = guestCheckout.receiptToken('plan', postId, guest.requestId);
+  const receipt = await guestCheckout.receiptTokenFor('plan', postId, guest.requestId);
   const payer = guestCheckout.guestPayer(guest, receipt);
   const ask = await partyOf(plan, body);
   const seats = rules.seatsFor(plan, ask.party_size, ask.kids_count);
