@@ -474,24 +474,45 @@ function formatLead(min) {
  * The person a booking was given to hears it is theirs now, in the app and by push as a booking moved to them is, once
  * each time it is given to them; not someone who gave it to themself. A booking given to a business itself goes to its
  * owners (appRecipients). Never throws.
+ * A business's booking also tells the person it was with, while they are still on its team, that it isn't theirs any
+ * more, as their Cancellation setting allows: it comes off their schedule. Not someone who gave it away themself, nor the
+ * business itself, which hosted some older bookings. Only a business's booking can say who is still on its team
+ * (withCurrentTeam), so a person's or a home's tells only the new host: a home's could reach someone who has left it.
  * @param {Object} args.booking  as it is now
- * @param {string} args.was  its updated_at before it was given: two taps at once tell them once
+ * @param {string} args.was  its updated_at before it was given: two taps at once tell each of them once
+ * @param {string|null} [args.previousHostId]  who it was with
  */
-async function notifyBookingReassigned({ booking, eventType, page, actorUserId, was }) {
+async function notifyBookingReassigned({ booking, eventType, page, actorUserId, was, previousHostId = null }) {
   try {
     const when = formatWhen(booking.start_at, booking.end_at, booking.invitee_timezone || (page && page.timezone) || 'UTC');
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
+    const guest = booking.invitee_name || 'A guest';
+    const metadata = { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reassigned' };
     for (const userId of await appRecipients(booking.host_user_id)) {
       if (userId === String(actorUserId) || !(await notifyPrefs.hostWants(userId, 'reassigned'))) continue;
       await notifyAppUser(userId, {
         type: 'booking_rescheduled',
         title: `Booking assigned to you: ${eventName}`,
-        body: `${booking.invitee_name || 'A guest'} — ${when}.`,
+        body: `${guest} — ${when}.`,
         link: hostBookingLink(booking),
-        metadata: { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reassigned' },
+        metadata,
         idempotencyKey: `booking-reassigned:${booking.id}:${userId}:${was}`,
       });
     }
+    const before = previousHostId ? String(previousHostId) : null;
+    if (booking.owner_type !== 'business' || !before
+      || [String(booking.host_user_id), String(actorUserId), String(booking.owner_id)].includes(before)) return;
+    // A team that can't be read counts as nobody: someone who may have left is never told.
+    const { onTeam } = await withCurrentTeam(booking, { orOwners: true });
+    if (!onTeam(before) || !(await notifyPrefs.hostWantsKey(before, 'cancellation'))) return;
+    await notifyAppUser(before, {
+      type: 'booking_rescheduled',
+      title: `Booking reassigned: ${eventName}`,
+      body: `${guest} — ${when}. Someone else on your team has it now.`,
+      link: hostBookingLink(booking),
+      metadata: { ...metadata, role: 'previous_host' },
+      idempotencyKey: `booking-reassigned:${booking.id}:${before}:${was}`,
+    });
   } catch (err) {
     logger.error('[bookingNotifyService] notifyBookingReassigned failed', { error: err.message, bookingId: booking && booking.id });
   }
