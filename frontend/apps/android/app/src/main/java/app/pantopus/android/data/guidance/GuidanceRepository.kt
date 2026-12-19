@@ -63,6 +63,11 @@ data class GuidanceState(
      * tip card 3 isn't shown while it is on.
      */
     val todayHouse: Boolean = false,
+    /**
+     * "What do you need?" is on for this account (the profile's `dispatch.enabled`, kept with the rest, so a relaunch
+     * draws Today, Orders & receipts and Quotes the same way at once). Absent from older servers: off.
+     */
+    val dispatch: Boolean = false,
 ) {
     fun hasSeen(id: String): Boolean = (seen[id]?.times ?: 0) > 0
 
@@ -148,6 +153,7 @@ class GuidanceRepository
                     business = result.data.user.accountType == ACCOUNT_BUSINESS,
                     createdAt = result.data.user.createdAt,
                     todayHouse = result.data.todayHouse == true,
+                    dispatch = result.data.dispatch?.enabled == true,
                 )
                 flush()
             }
@@ -202,6 +208,7 @@ class GuidanceRepository
             business: Boolean,
             createdAt: String? = null,
             todayHouse: Boolean? = null,
+            dispatch: Boolean? = null,
         ) {
             change(id) { state ->
                 val server = guidance.seen.mapValues { (_, seen) -> GuidanceSeen(seen.times, seen.lastAt) }
@@ -214,6 +221,7 @@ class GuidanceRepository
                     seen = server + unsent,
                     createdAt = createdAt ?: state.createdAt,
                     todayHouse = todayHouse ?: state.todayHouse,
+                    dispatch = dispatch ?: state.dispatch,
                 )
             }
         }
@@ -291,6 +299,7 @@ class GuidanceRepository
                 lastCentreDay = json.optString(K_CENTRE_DAY).takeIf { it.isNotEmpty() },
                 createdAt = json.optString(K_CREATED).takeIf { it.isNotEmpty() },
                 todayHouse = json.optBoolean(K_TODAY_HOUSE, false),
+                dispatch = json.optBoolean(K_DISPATCH, false),
             )
         }
 
@@ -315,6 +324,7 @@ class GuidanceRepository
                     .put(K_CENTRE_DAY, state.lastCentreDay.orEmpty())
                     .put(K_CREATED, state.createdAt.orEmpty())
                     .put(K_TODAY_HOUSE, state.todayHouse)
+                    .put(K_DISPATCH, state.dispatch)
             prefs.edit().putString(state.userId, json.toString()).apply()
         }
 
@@ -337,6 +347,7 @@ class GuidanceRepository
             const val K_CENTRE_DAY = "centre_day"
             const val K_CREATED = "created_at"
             const val K_TODAY_HOUSE = "today_house"
+            const val K_DISPATCH = "dispatch"
         }
     }
 

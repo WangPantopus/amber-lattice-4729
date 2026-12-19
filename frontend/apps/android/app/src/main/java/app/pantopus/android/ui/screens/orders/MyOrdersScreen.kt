@@ -59,6 +59,8 @@ import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.dispatch.YourRequestsBlock
+import app.pantopus.android.ui.screens.dispatch.YourRequestsViewModel
 import app.pantopus.android.ui.screens.pay.ReceiptShareHost
 import app.pantopus.android.ui.screens.pay.ReceiptShareViewModel
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
@@ -198,15 +200,20 @@ fun MyOrdersScreen(
     /** Opens one of the server's own links (`/app/invoice/…`, `/app/chat/…`, `/plans/…`). */
     onOpenLink: (String) -> Unit,
     onOpenBooking: (manageToken: String) -> Unit,
+    /** A "What do you need?" request's page (Track A 2A); null leaves "Your requests" out. */
+    onOpenDispatch: ((String) -> Unit)? = null,
     viewModel: MyOrdersViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     receipts: ReceiptShareViewModel = hiltViewModel(),
 ) {
+    val requests: YourRequestsViewModel = hiltViewModel()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val openRequests by requests.requests.collectAsStateWithLifecycle()
     val sharing by receipts.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
+        requests.refresh()
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { viewModel.bookings.collect(onOpenBooking) }
@@ -229,11 +236,18 @@ fun MyOrdersScreen(
             TabChips(ui, onSelect = viewModel::select)
             PullToRefreshBox(
                 isRefreshing = ui.refreshing,
-                onRefresh = { viewModel.refresh(pulled = true) },
+                onRefresh = {
+                    viewModel.refresh(pulled = true)
+                    requests.refresh()
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 OrdersList(
                     ui = ui,
+                    top =
+                        onOpenDispatch?.takeIf { ui.tab == OrdersTab.All || ui.tab == OrdersTab.ToDo }?.let { open ->
+                            { YourRequestsBlock(openRequests, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2)) }
+                        },
                     sharing = sharing.fetching,
                     onOpen = open,
                     onReview = { item ->
@@ -290,8 +304,11 @@ private fun TabChips(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun OrdersList(
     ui: OrdersUi,
+    /** "What do you need?" requests (Track A 2A), first in the list; it draws nothing when there are none. */
+    top: (@Composable () -> Unit)?,
     sharing: String?,
     onOpen: (TransactionDto) -> Unit,
     onReview: (TransactionDto) -> Unit,
@@ -304,6 +321,7 @@ private fun OrdersList(
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2, bottom = Spacing.s10),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        top?.let { block -> item(key = "requests") { block() } }
         when {
             ui.loading -> items(4) { Shimmer(width = 328.dp, height = 96.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
             ui.items.isEmpty() && ui.failed ->

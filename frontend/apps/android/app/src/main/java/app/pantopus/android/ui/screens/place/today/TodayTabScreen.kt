@@ -71,6 +71,7 @@ import app.pantopus.android.ui.guidance.GuidanceScreen
 import app.pantopus.android.ui.guidance.GuidanceSpot
 import app.pantopus.android.ui.guidance.GuidanceSpotFacts
 import app.pantopus.android.ui.guidance.LocalGuidance
+import app.pantopus.android.ui.screens.dispatch.WhatDoYouNeedCard
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
 import app.pantopus.android.ui.screens.homes.waitingLabel
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
@@ -173,6 +174,8 @@ fun TodayTabScreen(
      * what Prev / Next opens, and what a mute from the reader does. Null: no split, stories open pushed.
      */
     storyPane: (@Composable (storyId: String, onOpenStory: (String) -> Unit, onMutedTopic: () -> Unit, modifier: Modifier) -> Unit)? = null,
+    /** "What do you need?" (Track A 2A): the ask, for the Home Today shows (or none). Null leaves it out. */
+    onAskWhatYouNeed: ((homeId: String?) -> Unit)? = null,
     viewModel: TodayTabViewModel = hiltViewModel(),
     needsYou: NeedsYouViewModel = hiltViewModel(),
     christmasCards: ChristmasCardDoorsViewModel = hiltViewModel(),
@@ -203,6 +206,8 @@ fun TodayTabScreen(
     // every app open reads. Mail's count is the Mail tab's badge's.
     val houseOn = LocalGuidance.current?.repository?.state?.collectAsStateWithLifecycle()?.value?.todayHouse == true
     val mailBadge: MailBadgeViewModel? = if (houseOn && LaunchFeatures.mailbox) hiltViewModel() else null
+    // "What do you need?" (Track A 2A), while the server has it on for this account: the same profile read keeps it.
+    val dispatchOn = LocalGuidance.current?.repository?.state?.collectAsStateWithLifecycle()?.value?.dispatch == true
     val unopenedMail = mailBadge?.unopened?.collectAsStateWithLifecycle()?.value ?: 0
     val scroll = rememberScrollState()
     // Around you (2026-11-14): Today's second half for the place shown. Without something to show there is no switch,
@@ -486,6 +491,10 @@ fun TodayTabScreen(
                                             NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds)
                                         },
                                         skyShare = skyShare,
+                                        whatDoYouNeed =
+                                            onAskWhatYouNeed?.takeIf { dispatchOn }?.let { ask ->
+                                                { WhatDoYouNeedCard(onOpen = { ask(viewModel.homeId) }) }
+                                            },
                                         christmas = christmasCountdown(cardsOpen, onSendChristmasCard),
                                         // The city's day before an address: the rest needs the street, last on the page.
                                         last = current.area?.let { { TodayAreaAddAddressCard(onAdd = onTypeAddress) } },
