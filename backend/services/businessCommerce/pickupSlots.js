@@ -232,7 +232,9 @@ async function isFull({ businessUserId, settings, location, slot }) {
 
 /**
  * The accept deadline of a scheduled order that reaches the business now (its card was just authorized), as an ISO
- * time. Never null: an order whose time to answer has all but run out gets a minute, and then expires like any other.
+ * time. Never null: where the hours can't be read, or leave no room for the business's whole accept time (its card took
+ * a while), the order waits as long as any scheduled order may (5 days, or until preparing must start), never only
+ * minutes at a closed shop. One with no time left at all gets a minute, and then expires like any other.
  */
 async function acceptDeadline(order, settings, nowMs = Date.now()) {
   const scheduledMs = Date.parse(order.scheduled_for_at);
@@ -244,9 +246,8 @@ async function acceptDeadline(order, settings, nowMs = Date.now()) {
     if (read) {
       deadline = deadlineIn({ open: stretches(read.hours, nowMs, scheduledMs), settings, zone: read.zone, scheduledMs, prepMinutes, nowMs });
     }
-  } catch (_) { /* hours unread: the plain deadline below */ }
-  if (deadline === null) deadline = Math.min(nowMs + settings.accept_timeout_minutes * MINUTE, cap);
-  return iso(Math.max(deadline, nowMs + MINUTE));
+  } catch (_) { /* hours unread: the longest wait, below */ }
+  return iso(Math.max(deadline === null ? cap : deadline, nowMs + MINUTE));
 }
 
 /**

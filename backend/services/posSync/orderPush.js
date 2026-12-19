@@ -35,13 +35,9 @@ async function firstNameOf(order) {
  */
 async function pickupTextOf(order) {
   if (!order.scheduled_for_at) return null;
-  let zone = null;
-  if (order.location_id) {
-    const { data } = await supabaseAdmin.from('BusinessLocation').select('timezone').eq('id', order.location_id).maybeSingle();
-    zone = data?.timezone || null;
-  }
   // eslint-disable-next-line global-require
-  return require('../businessCommerce/orderViews').scheduleKeys(order, zone).scheduled_pickup_text;
+  const views = require('../businessCommerce/orderViews');
+  return views.scheduleKeys(order, (await views.pickupZones([order])).get(order.location_id) || null).scheduled_pickup_text;
 }
 
 /** What the POS is told: built from the order's own rows, with nothing about the buyer beyond a first name. */

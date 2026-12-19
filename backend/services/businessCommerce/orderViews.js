@@ -29,6 +29,8 @@ const iso = (at) => {
 };
 const discountText = (cents) => (cents > 0 ? `-${money(cents)}` : money(0));
 const pickupSlots = () => require('./pickupSlots');
+// The zone a location's pickup times are worked out in, so its words are always in that same one.
+const locationZone = (location) => require('../scheduling/businessHours').locationZone(location);
 
 /** From when an order nobody came for may be marked a no-show (ms): 30 minutes past ready, or past its pickup window. */
 function noShowFromMs(order) {
@@ -345,7 +347,7 @@ async function businessCards(orders) {
       name: (user?.name || user?.username || 'A business').trim(),
       username: user?.username || null,
       logo_url: user?.profile_picture_url || null,
-      timezone: raw?.timezone || null,
+      timezone: raw ? locationZone(raw) : null,
       location_address: place && !hidden ? [[place.address, place.address2].filter(Boolean).join(' '), place.city, place.state].filter(Boolean).join(', ') || null : null,
       latitude: place && !hidden ? place.location?.latitude ?? null : null,
       longitude: place && !hidden ? place.location?.longitude ?? null : null,
@@ -383,8 +385,8 @@ async function pickupZones(orders) {
   const ids = [...new Set(orders.filter((o) => o.scheduled_for_at && o.location_id).map((o) => o.location_id))];
   if (!ids.length) return new Map();
   try {
-    const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessLocation').select('id, timezone').in('id', some));
-    return new Map(rows.map((row) => [row.id, row.timezone || null]));
+    const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessLocation').select('id, timezone, location').in('id', some));
+    return new Map(rows.map((row) => [row.id, locationZone(row)]));
   } catch (err) {
     logger.warn('businessCommerce.pickup_zones_unread', { error: err.message });
     return new Map();
@@ -404,6 +406,6 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
 
 module.exports = {
   OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, businessView, buyerViews, businessViews, allowedActions, canRefund,
-  noShowFromMs, scheduleKeys,
+  noShowFromMs, scheduleKeys, pickupZones,
   itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView,
 };

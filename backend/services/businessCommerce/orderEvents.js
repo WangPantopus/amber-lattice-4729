@@ -170,18 +170,9 @@ async function placed(order, { autoAccepted = false } = {}) {
 /** Two minutes on and nobody has answered: the team is told again, and the business's phone gets one text if it asked. */
 async function reminder(order, { smsPhone = null } = {}) {
   const left = Math.max(1, Math.round((Date.parse(order.accept_deadline_at) - Date.now()) / 60000));
-  // An order for a later time can wait hours (until the shop next opens): a time of day says more than a count of minutes.
-  const business = left > 120 ? await businessOf(order) : null;
-  const by = business ? `by ${dayAndClock(order.accept_deadline_at, business.timezone)}` : `within ${left} min`;
-  await toTeam(order, { type: 'business_order_reminder', key: 'order-reminder', title: `Reminder: order ${order.order_number} is waiting`, body: `Accept ${by}` })
+  await toTeam(order, { type: 'business_order_reminder', key: 'order-reminder', title: `Reminder: order ${order.order_number} is waiting`, body: `Accept within ${left} min` })
     .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
-  if (smsPhone) await sendSms(smsPhone, `Pantopus order ${order.order_number} (${shared.money(order.total_cents)}) is waiting. Open Pantopus to accept ${by}.`, order.id);
-}
-
-/** "Sun 9:15 AM" where the business is. */
-function dayAndClock(at, timeZone) {
-  const words = (zone) => new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
-  try { return words(timeZone || 'America/Los_Angeles'); } catch (_) { return words('America/Los_Angeles'); }
+  if (smsPhone) await sendSms(smsPhone, `Pantopus order ${order.order_number} (${shared.money(order.total_cents)}) is waiting. Open Pantopus to accept within ${left} min.`, order.id);
 }
 
 /**
