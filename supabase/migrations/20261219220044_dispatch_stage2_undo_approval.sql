@@ -18,6 +18,9 @@
 --      dispatch's fulfiller and terms are emptied, the released invites go back as in 1, and the dispatch ends
 --      offers_ready when a quote is left to choose, routing when none is.
 --
+-- Neither undo happens while Wave C holds the chosen quote as accepted or done (QUOTE_ACCEPTED, nothing written):
+-- asked here under the dispatch's lock, whatever the caller read before.
+--
 -- A declined or expired invite is never put back, and a decline is still never returned, counted or named.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -67,7 +70,9 @@ $function$;
      unapproved: true        also for the system's unapprove
      invites_restored        [{ invite_id, candidate_type, candidate_id, status, quote_id }]: the invites put back,
                              for the server only; never a declined or expired one
-   New refusal: NOT_APPROVED for an unapprove when nobody is approved. A move to offers_ready carries exactly one of
+   New refusals: NOT_APPROVED for an unapprove when nobody is approved; QUOTE_ACCEPTED for either undo (the system's
+   unapprove, or a candidate's re-quote of the approved invite) while Wave C holds the dispatch's linked quote as
+   accepted or done: a paid deposit is never left on a dispatch that has let go of it. A move to offers_ready carries exactly one of
    invite (a candidate) and unapprove (system); anything else raises. With unapprove the dispatch's status in the
    answer is offers_ready or routing: read it. */
 CREATE OR REPLACE FUNCTION public.transition_dispatch(p_dispatch_id uuid, p_from_statuses text[], p_to_status text, p_patch jsonb)
@@ -254,6 +259,7 @@ BEGIN
 
   ELSIF v_undo IS NOT NULL THEN
     IF d.accepted_fulfiller_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_APPROVED'); END IF;
+    v_unapproved := true;
 
   ELSIF p_to_status = 'offers_ready' THEN
     v_quote := v_patch->'invite';
@@ -315,6 +321,14 @@ BEGIN
     IF d.confirmed_at IS NULL THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_CONFIRMED'); END IF;
   END IF;
 
+  -- An approval is never undone under a quote that Wave C holds as accepted (its deposit was paid, or it asked none
+  -- and was accepted): whatever the caller read a moment ago, this is asked here, under the dispatch's lock. A quote
+  -- still sent, closed or gone passes.
+  IF v_unapproved AND d.linked_quote_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM "BusinessQuote" b WHERE b.id = d.linked_quote_id AND b.status IN ('accepted', 'done')) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'QUOTE_ACCEPTED');
+  END IF;
+
   -- The move.
   PERFORM set_config('pantopus.dispatch_txn', 'on', true);
 
@@ -332,7 +346,6 @@ BEGIN
     UPDATE "DispatchInvite" x SET status = v_undo
      WHERE x.dispatch_id = d.id AND x.status = 'accepted' RETURNING * INTO i;
     v_invite := to_jsonb(i);
-    v_unapproved := true;
   ELSIF p_to_status = 'offers_ready' THEN
     UPDATE "DispatchInvite" x SET status = 'quoted', quote_id = v_quote_id, quote_cents = v_quote_cents,
       deposit_cents = v_quote_deposit, quote_scope_notes = v_quote->>'quote_scope_notes',
