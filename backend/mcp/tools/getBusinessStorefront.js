@@ -10,6 +10,7 @@ const { schedulingOn } = require('../../services/scheduling/schedulingShared');
 const { canAskQuote, askable } = require('../../services/quotes/askForQuote');
 const { money } = require('../../services/businessMoney/shared');
 const { businessUrl, bookingUrl } = require('../config');
+const { daysAhead } = require('../scheduledPickup');
 const { toolResult } = require('../results');
 const { name, description, text, website } = require('../sanitize');
 const business = require('../business');
@@ -178,8 +179,8 @@ async function run(args) {
       default_prep_minutes: store?.ordering_enabled ? store.default_prep_minutes : null,
       tax_rate_bps: store?.ordering_enabled ? store.tax_rate_bps : null,
       pickup_instructions: store?.ordering_enabled ? text(store.pickup_instructions, 300) : null,
-      // How many days ahead a pickup can be scheduled; null until scheduled pickup is available here.
-      scheduled_pickup_days: null,
+      // How many days ahead a pickup time can be chosen; null where the business doesn't take later pickups.
+      scheduled_pickup_days: daysAhead(store),
     },
     catalog_total: matching.length,
     categories,
