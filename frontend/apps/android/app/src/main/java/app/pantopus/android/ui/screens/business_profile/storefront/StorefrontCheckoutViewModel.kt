@@ -347,6 +347,11 @@ class StorefrontCheckoutViewModel
 
         private fun priceFailed(error: NetworkError) {
             val problem = error.commerceProblem("Couldn't price your bag. Check your connection and try again.")
+            if (problem.field == "tip_cents" && _ui.value.tip != TipChoice.None) {
+                // Only the tip was too much: the bag is priced without it, and the sentence says why.
+                _ui.update { it.copy(tip = TipChoice.None, notice = problem.message) }
+                return price()
+            }
             _ui.update { it.copy(pricing = false, failed = problem.message) }
         }
 
@@ -368,7 +373,8 @@ class StorefrontCheckoutViewModel
                         paymentMode = ui.payMode,
                         items = linesOf(ui.bag),
                         tipCents = preview.tipCents,
-                        couponCode = ui.bag.couponCode,
+                        // One that comes off nothing stays behind: the total on the button never had it.
+                        couponCode = ui.bag.couponCode?.takeIf { preview.coupon?.applied == true },
                         offerDeliveryId = ui.bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
                         wayIn = ui.bag.wayIn,
                     )
