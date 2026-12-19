@@ -1977,3 +1977,42 @@ These are yours:
 - [ ] **New store builds** carry the iPhone and Android screens. The iPhone's booking screens show only in a build whose `PANTOPUS_LAUNCH_FEATURES` lists `public_scheduling`, with the server's switch on too. Once the iPhone build is out and most people have it, set `IOS_CHECKOUT_LINKS=1` on the web's Vercel project and redeploy: payment, booking and receipt links then open in the app, and so does a person's own address (`pantopus.com/<username>`) from the first build after 2.3.0. Apple's copy of that file can lag by about a day, both ways.
 - [ ] **The public directory** (`/businesses/explore`) opens with `business_directory`, which also brings back the signed-in Discover screens.
 - [ ] **Start now, for Phase C:** Apple's Tap to Pay entitlement and Stripe Terminal; Google's OAuth review for calendar access; Twilio's A2P 10DLC brand and campaign; an Apple Wallet pass type and a Google Wallet issuer; and counsel's word on gift card terms and the business map's AI privacy line.
+
+## Catalog import, pickup orders and register sync: Wave D (added December 18)
+
+You asked on December 18 for Wave D to be built from your four documents, with no switch. All of it is in `dev`, on the web, iPhone and Android, and is live on staging. **Promoting `dev` to `master` turns all of it on in production at once.**
+
+What works now:
+
+- **Import a catalog**: from a website (Shopify, WooCommerce, a menu page or a linked PDF), one to six photos or a PDF, a spreadsheet, or a starter list for 16 trades. The owner checks one list and publishes it. Photos are copied to Pantopus's own storage; a price that isn't printed stays blank.
+- **Order for pickup**: options, notes, a mail coupon and a tip, from a business's page, the map and search, a Moment or a mail coupon. A card is held when the customer orders and charged when the business accepts. Declined, cancelled or unanswered orders release the hold and give the stock and the coupon back. Someone without an account can order by card and gets each step by email.
+- **Pay at pickup**: for people with a verified home, up to $50 unless the business changes it ($10 to $200), at most two open orders, and card only after two orders not picked up in 60 days. No money goes through Pantopus and no payment is recorded.
+- **The counter's queue**: a live list by order number with the customer's first name only, time to ready, sold out with a tap, pausing, and refunds for those who may. Staff can run it without seeing the business's money.
+- **Registers**: Square, Shopify and Stripe Products keep items, prices and stock in step, and accepted orders can be sent to Square or Shopify. Square and Shopify show as not available until their keys are set.
+- **Being found**: items are searchable ("sourdough" finds the bakery and the loaf), and public pages carry their menu for search engines. An order's page never does.
+
+Four new tables and one new permission (`orders.manage`), as you approved. Pull requests [6141](https://github.com/WangPantopus/amber-lattice-4729/pull/6141) to [6160](https://github.com/WangPantopus/amber-lattice-4729/pull/6160), with two small checkout and layout fixes after them ([6161](https://github.com/WangPantopus/amber-lattice-4729/pull/6161) Android, [6162](https://github.com/WangPantopus/amber-lattice-4729/pull/6162) iPhone).
+
+**Checked together** on one local server with made-up people and Stripe's test mode: the web app in a browser, the iPhone app in a simulator and the Android app in an emulator, as the customer and as the owner, with reloads and relaunches.
+
+- The spec's ten walks, between the session that built each app and one that checked them all: a catalog from a website, a photo and a starter list; a card order with a coupon and a tip from the hold to pickup; a decline that lets the hold go; pay at pickup under and over the limit; a refund; pausing; staff without money screens; an order from a Moment; item search; a guest order by email link.
+- Card holds, charges and refunds were real ones in Stripe's test mode, and the totals matched to the cent.
+- The photo and website readers also ran with the real AI on staging: 55 items from a photographed menu with one wrong price, and 114 from a website with none. The review screen asks the owner to check prices for that reason.
+- New apps against today's production server show no ordering and nothing broken, and so does the page of a business that never turned ordering on.
+- Found on the way and fixed: a guest who closed the tab lost their order (now emailed), and a refund that didn't match what Stripe reports could tie up the database until the whole API slowed ([6147](https://github.com/WangPantopus/amber-lattice-4729/pull/6147)). Production likely still has that second one until you promote.
+
+**Not checked:** real Square or Shopify accounts (stand-ins answered at their addresses); Apple Pay and Google Pay; payouts and transfers of an order's money; notifications and camera on real phones; text messages for waiting orders.
+
+These are yours, in order:
+
+- [ ] **Walk it on staging** before promoting: import your own menu by photo, order with a test card from a second account, accept it, refund it.
+- [ ] **Promote `dev` to `master`** when the walk is good. There is no switch to hold it back. Each business still decides: ordering is off for it until it publishes a catalog with "Take pickup orders now" on, or turns it on in its ordering settings. The main migration (`20261219022800`) briefly holds up writes to catalog items, customer lists and reviews.
+- [ ] **Registers, when you want them:** a Square developer app and a Shopify app, then `POS_TOKEN_ENCRYPTION_KEY` (a different value for staging and production), `SQUARE_CLIENT_ID`, `SQUARE_CLIENT_SECRET`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_ENV`, `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`. The addresses to type in at each are in the [release checklist](docs/release/prod-config-checklist.md).
+- [ ] **Decide about Square's payment permission.** Square's own apps may list a pickup order only once a payment is recorded on it, which needs `PAYMENTS_WRITE`. Your document rules it out, so Pantopus doesn't ask for it: an order sent to Square may not show on the register.
+- [ ] **Optional: texts for orders nobody answers.** A business gets a second notification after two minutes; a text needs `TWILIO_ORDER_ALERT_FROM`, the number it is sent from.
+- [ ] **Apple Pay on the web** needs `pantopus.com` registered with Stripe (Settings → Payment methods → Payment method domains).
+- [ ] **New store builds** carry the iPhone and Android screens. Older apps keep working and show none of it.
+- [ ] **Stripe test mode**: to check a payout end to end, accept the acknowledgement about collecting requirements in Stripe's Connect platform profile; until then no test business can be fully approved from here, so no order's payout has been seen end to end.
+- [ ] **Confirming a phone number:** accounts have no way to do it today, so in practice a verified home is what lets someone pay at pickup. Decide whether to add a phone check for people without a home.
+
+Not built: delivery, orders for a later day, and finding items in the general Search screen (it looks for people and businesses by name; items are found on the business map and in Items nearby).
