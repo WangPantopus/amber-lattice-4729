@@ -6,10 +6,10 @@ import * as api from '@pantopus/api';
 import type { BusinessLocation, BusinessPageSource, PublicCatalogItem } from '@pantopus/api';
 import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, emptyBag, setCoupon, useBag, useShownLines, type Bag, type ShownLine } from './bag';
+import { addToBag, emptyBag, setCoupon, setPickup, useBag, useShownLines, type Bag, type ShownLine } from './bag';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
-import { linesFromPrefill } from './prefill';
+import { linesFromPrefill, pickupFromLink } from './prefill';
 
 const BagSheet = dynamic(() => import('./BagSheet'), { ssr: false });
 
@@ -51,12 +51,13 @@ function takeStorefrontLink() {
   const itemId = url.searchParams.get('item');
   // A bag an outside AI assistant put together (./prefill.ts).
   const prefill = url.searchParams.get('prefill');
+  const pickupAt = url.searchParams.get('pickup_at');
   if (!order && !bag && !offer && !prefill) return null;
-  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill']) url.searchParams.delete(key);
+  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at']) url.searchParams.delete(key);
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch { /* The address keeps it; asking twice does no harm. */ }
-  return { order, bag, offer, itemId, prefill };
+  return { order, bag, offer, itemId, prefill, pickupAt };
 }
 
 export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, location, signedIn, isTeam, getSource, onOrderLink, children }: {
@@ -139,6 +140,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       emptyBag(businessId);
       const wayIn = wayInOf(getSource());
       for (const line of handed) addToBag(businessId, line, wayIn);
+      // With the pickup time it was put together for; the bag drops one the business doesn't offer.
+      setPickup(businessId, pickupFromLink(link.pickupAt));
     }
     if (link.offer) setCoupon(businessId, link.offer);
     if (link.bag) { setBagOpen(true); return; }

@@ -1,0 +1,83 @@
+'use strict';
+
+/**
+ * A pickup time asked for in `build_order_handoff` (`scheduled_for_at`), checked by the rules an order is checked by
+ * (services/businessCommerce/pickupSlots.js): a slot the business offers now, with time left to answer and prepare.
+ * Nothing is held: the person confirms the time in their bag, and it is checked again when they order.
+ *
+ * Answers { slot } for a time that can be had, else { warning } saying why not, with the nearest times that can, since
+ * an assistant has no other way to see them.
+ */
+
+const { DateTime } = require('luxon');
+const pickupSlots = require('../services/businessCommerce/pickupSlots');
+const settingsOf = require('../services/businessCommerce/settings');
+const { toolError } = require('./results');
+
+const SUGGESTIONS = 3;
+// A date and time that says its time zone. Without one, "10:00" would be read as the server's own.
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+/** A time as links and answers write it: UTC, to the second, with Z. */
+const instant = (value) => new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+const WHY = {
+  scheduling_off: "This business doesn't take orders for a later pickup time.",
+  too_soon: 'That pickup time is too soon for this business.',
+  too_far: 'That pickup time is further ahead than this business takes orders for.',
+  not_a_slot: "That isn't one of this business's pickup times.",
+};
+
+/** How many days ahead a pickup can be chosen at this business, or null where it can't be (`scheduled_pickup_days`). */
+function daysAhead(store) {
+  return store?.scheduled_pickup_enabled === true ? store.max_schedule_days : null;
+}
+
+/** The offered times nearest to the one asked for, soonest first. None when they can't be read. */
+async function nearest({ businessUserId, settings, location, startMs }) {
+  try {
+    const listed = await pickupSlots.list({ businessUserId, settings, location });
+    return listed.days.flatMap((day) => day.slots).filter((slot) => slot.available)
+      .map((slot) => ({ ms: Date.parse(slot.start_at), away: Math.abs(Date.parse(slot.start_at) - startMs) }))
+      .sort((a, b) => a.away - b.away || a.ms - b.ms).slice(0, SUGGESTIONS)
+      .sort((a, b) => a.ms - b.ms)
+      .map(({ ms }) => ({
+        start_at: instant(ms), local_label: DateTime.fromMillis(ms, { zone: listed.timezone, locale: 'en-US' }).toFormat('ccc LLL d, h:mm a'),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * @param {{ value: string, businessUserId: string, settings: object, location: { id: string, timezone: string }|null,
+ *   prepMinutes: number }} asked
+ * @returns {Promise<{ slot: { startAt: string, text: string } } | { warning: object }>}
+ * @throws the tool error VALIDATION for a value that is no time, and whatever reading the hours throws
+ */
+async function checkTime({ value, businessUserId, settings, location, prepMinutes }) {
+  const startMs = INSTANT.test(value) ? Date.parse(value) : NaN;
+  if (Number.isNaN(startMs)) {
+    throw toolError('VALIDATION', "scheduled_for_at must be a date and time with its time zone, like '2026-12-20T17:00:00Z' or '2026-12-20T09:00:00-08:00'.");
+  }
+  // A paused business takes no order at all, for now or for later; the tool says that in a warning of its own.
+  const refuse = async (code, message, suggest) => {
+    const times = suggest ? await nearest({ businessUserId, settings, location, startMs }) : [];
+    return { warning: { code,
+      message: `${message} The link is for pickup as soon as the order is ready.${times.length ? ' Try one of available_times.' : ''}`,
+      ...(times.length ? { available_times: times } : {}) } };
+  };
+  if (settingsOf.pausedUntil(settings)) return refuse('SCHEDULED_TIME_UNAVAILABLE', 'No pickup time can be chosen while this business has paused orders.', false);
+  const { slot, refusal } = await pickupSlots.check({ businessUserId, settings, location, want: { startMs, endMs: null }, prepMinutes });
+  if (refusal) {
+    const reason = refusal.details?.reason;
+    if (reason === 'scheduling_off') return refuse('SCHEDULED_PICKUP_UNAVAILABLE', WHY.scheduling_off, false);
+    return refuse('SCHEDULED_TIME_UNAVAILABLE', WHY[reason] || WHY.not_a_slot, true);
+  }
+  if (await pickupSlots.isFull({ businessUserId, settings, location, slot })) {
+    return refuse('SCHEDULED_TIME_UNAVAILABLE', 'That pickup time is full.', true);
+  }
+  return { slot: { startAt: instant(slot.scheduled_for_at), text: slot.text } };
+}
+
+module.exports = { daysAhead, checkTime };

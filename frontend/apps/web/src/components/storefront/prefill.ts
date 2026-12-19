@@ -1,5 +1,5 @@
 import type { PublicCatalogItem } from '@pantopus/api';
-import { optionsOk, type NewLine } from './bag';
+import { optionsOk, type BagPickup, type NewLine } from './bag';
 
 // A bag handed over in a link (`?prefill=`): Pantopus's MCP server gives an outside AI assistant a checkout link for
 // the things a person asked it for (backend/mcp/handoff.js). The value says which things and how many, nothing else:
@@ -45,4 +45,11 @@ export function linesFromPrefill(value: string | null | undefined, catalog: Publ
     lines.push({ itemId: item.id, name: item.name, quantity, optionIds, note: '' });
   }
   return lines;
+}
+
+/** The pickup time that came with a handed-over bag (`?pickup_at=`, a slot's start), or null for none that can be read. */
+export function pickupFromLink(value: string | null | undefined): BagPickup | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?Z$/.test(value)) return null;
+  const at = Date.parse(value);
+  return Number.isFinite(at) && at > Date.now() ? { start: new Date(at).toISOString(), end: null } : null;
 }

@@ -10,6 +10,7 @@ const pricing = require('../../services/businessCommerce/pricing');
 const { money } = require('../../services/businessMoney/shared');
 const { businessUrl, SOURCE } = require('../config');
 const { encodePrefill } = require('../handoff');
+const { checkTime, daysAhead } = require('../scheduledPickup');
 const { toolResult, toolError } = require('../results');
 const { name, text } = require('../sanitize');
 const business = require('../business');
@@ -34,7 +35,7 @@ const inputSchema = {
         additionalProperties: false,
       },
     },
-    scheduled_for_at: { type: 'string', description: 'Optional ISO timestamp for future-day pickup once Track B scheduled pickup is enabled.' },
+    scheduled_for_at: { type: 'string', description: "Optional ISO timestamp, with its time zone, for a later pickup (e.g. '2026-12-20T17:00:00Z'). Only where get_business_storefront gives commerce.scheduled_pickup_days. A time that isn't offered is answered with the nearest ones that are." },
   },
   additionalProperties: false,
 };
@@ -75,6 +76,11 @@ async function run(args) {
   }
 
   const soldOut = priced.outOfStock.length > 0;
+  const asked = args.scheduled_for_at === undefined ? null : await checkTime({
+    value: args.scheduled_for_at, businessUserId: user.id, settings: read.settings,
+    location: place.shown ? { id: place.shown.id, timezone: place.shown.timezone } : null, prepMinutes: priced.prepMinutes,
+  });
+  const pickup = asked?.slot || null;
   const warnings = [];
   // Which items, never how many are left (M-INV-3).
   for (const item of priced.outOfStock) {
@@ -82,13 +88,13 @@ async function run(args) {
   }
   if (store.paused_until) {
     warnings.push({ code: 'ORDERS_PAUSED', message: 'This business has paused new orders for now. The link opens the bag; ordering works again when the pause ends.', paused_until: store.paused_until });
-  } else if (!store.open_for_orders_now) {
-    warnings.push({ code: 'STORE_CLOSED', message: 'This business is closed right now. The link opens the bag; it can be ordered when the business opens.' });
+  } else if (!store.open_for_orders_now && !pickup) {
+    // Closed now matters only to an order for now: one for a later time can be placed while the business is closed.
+    const later = daysAhead(store);
+    warnings.push({ code: 'STORE_CLOSED', message: `This business is closed right now. The link opens the bag; it can be ordered when the business opens${
+      later ? `, or now for a later pickup time, up to ${later} day${later === 1 ? '' : 's'} ahead (scheduled_for_at)` : ''}.` });
   }
-  if (args.scheduled_for_at !== undefined) {
-    // Wave 1 ruling 8: the argument is accepted from day one; until scheduled pickup is on this server it changes nothing.
-    warnings.push({ code: 'SCHEDULED_PICKUP_UNAVAILABLE', message: "A pickup time can't be chosen through this tool yet. The link is for pickup as soon as the order is ready; the person can pick a time on Pantopus where the business offers it." });
-  }
+  if (asked?.warning) warnings.push(asked.warning);
   if (!store.prepaid_available) {
     warnings.push({ code: 'PAY_AT_PICKUP_ONLY', message: `This business takes payment at pickup only, for orders up to ${store.pay_at_pickup_cap_text}. Paying at pickup needs a signed-in Pantopus account.` });
   }
@@ -99,7 +105,7 @@ async function run(args) {
   if (!soldOut && !prefill) {
     throw toolError('BAG_TOO_LARGE', 'This bag has too many lines or options to fit in one link. Send fewer lines, or send the person to page_url to add the rest.', { page_url: pageUrl });
   }
-  const checkoutUrl = prefill ? businessUrl(username, { order: 1, bag: 1, prefill }) : null;
+  const checkoutUrl = prefill ? businessUrl(username, { order: 1, bag: 1, prefill, ...(pickup ? { pickup_at: pickup.startAt } : {}) }) : null;
 
   return toolResult({
     valid: !soldOut,
@@ -122,10 +128,11 @@ async function run(args) {
     warnings,
     checkout_url: checkoutUrl,
     next_step: checkoutUrl
-      ? 'Share checkout_url with the user so they can review their bag and complete payment directly on Pantopus.'
+      ? `Share checkout_url with the user so they can review their bag and complete payment directly on Pantopus.${
+        pickup ? ` It asks for pickup ${pickup.text}; the time is held only once they place the order.` : ''}`
       : 'Fix the lines in warnings and call build_order_handoff again; no checkout link was made for this bag.',
   }, checkoutUrl
-    ? `Bag priced at ${money(priced.subtotalCents + priced.taxCents)} before any tip (${priced.lines.length} line${priced.lines.length === 1 ? '' : 's'}). Share checkout_url: the person reviews the bag and pays on Pantopus themselves. Nothing has been ordered or charged.${warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? '' : 's'} in structuredContent.` : ''}`
+    ? `Bag priced at ${money(priced.subtotalCents + priced.taxCents)} before any tip (${priced.lines.length} line${priced.lines.length === 1 ? '' : 's'})${pickup ? `, for pickup ${pickup.text}` : ''}. Share checkout_url: the person reviews the bag and pays on Pantopus themselves. Nothing has been ordered or charged.${warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? '' : 's'} in structuredContent.` : ''}`
     : 'Some of this bag is sold out, so no checkout link was made. See warnings in structuredContent.');
 }
 
