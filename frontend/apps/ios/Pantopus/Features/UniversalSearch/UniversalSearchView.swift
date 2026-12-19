@@ -143,7 +143,7 @@ public struct UniversalSearchView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
                 // Launch cuts #4 / #1 / #6: no Tasks, Beacons or Businesses chips.
-                ForEach(UniversalSearchTab.launchCases, id: \.self) { tab in
+                ForEach(viewModel.tabs, id: \.self) { tab in
                     tabChip(tab)
                 }
             }
@@ -280,6 +280,7 @@ public struct UniversalSearchView: View {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                         .padding(.top, Spacing.s3)
                 }
+                items
                 ForEach(viewModel.failedSources, id: \.self) { kind in
                     UniversalSearchNotice(kind: kind) { await viewModel.refresh() }
                 }
@@ -306,6 +307,32 @@ public struct UniversalSearchView: View {
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("universalSearchResults")
+    }
+
+    // MARK: - Items nearby (Phase C1)
+
+    /// A strip over the other results in "All", the whole list under "Items"; nothing when none was found.
+    @ViewBuilder private var items: some View {
+        if !viewModel.items.isEmpty {
+            switch viewModel.activeTab {
+            case .all:
+                UniversalSearchItemStrip(items: viewModel.items, onOpen: open) { viewModel.selectTab(.items) }
+            case .items:
+                UniversalSearchItemList(items: viewModel.items, hasMore: viewModel.itemsHaveMore, onOpen: open) {
+                    await viewModel.loadMoreItems()
+                }
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    /// The business's page, at this item.
+    private func open(_ item: BusinessItemSearchResponse.Item) {
+        fieldFocused = false
+        BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
+        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        onOpen(.business(businessId: item.business.id))
     }
 }
 

@@ -43,6 +43,13 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case paymentNotAuthorized = "PAYMENT_NOT_AUTHORIZED"
     case captureFailed = "PAYMENT_CAPTURE_FAILED"
     case noShowTooEarly = "NO_SHOW_TOO_EARLY"
+    case smsUnsupported = "SMS_UNSUPPORTED"
+    case codeWrong = "CODE_WRONG"
+    case codeExpired = "CODE_EXPIRED"
+    case codeStopped = "CODE_STOPPED"
+    case phoneInUse = "PHONE_IN_USE"
+    case phoneVerifyUnavailable = "PHONE_VERIFY_UNAVAILABLE"
+    case rateLimited = "RATE_LIMITED"
 }
 
 /// `details` of a refusal: each code sends only its own keys.
@@ -59,6 +66,10 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     /// The other ways to import, best first.
     public let suggestedLanes: [String]
     public let availableAt: String?
+    /// How long until the same thing can be asked again.
+    public let retryAfterSeconds: Int?
+    /// What can be verified to pay at pickup, best first: `phone`, `home`. Empty from a server that doesn't say.
+    public let verifyWith: [String]
 
     public struct Item: Decodable, Sendable, Hashable {
         public let catalogItemId: String
@@ -79,6 +90,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         case resetsAt = "resets_at"
         case suggestedLanes = "suggested_lanes"
         case availableAt = "available_at"
+        case retryAfterSeconds = "retry_after_seconds"
+        case verifyWith = "verify_with"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -90,6 +103,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         resetsAt = c.lenient(String.self, forKey: .resetsAt)
         suggestedLanes = c.lenient([String].self, forKey: .suggestedLanes) ?? []
         availableAt = c.lenient(String.self, forKey: .availableAt)
+        retryAfterSeconds = c.lenient(Int.self, forKey: .retryAfterSeconds)
+        verifyWith = c.lenient([String].self, forKey: .verifyWith) ?? []
     }
 }
 

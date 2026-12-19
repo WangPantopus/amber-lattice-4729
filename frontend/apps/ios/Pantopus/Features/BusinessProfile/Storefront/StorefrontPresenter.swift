@@ -13,6 +13,8 @@ import SwiftUI
 final class StorefrontPresenter {
     var item: StorefrontItem?
     var checkout: StorefrontCheckoutTarget?
+    /// A service a search or a link named: its times open over the page.
+    var booking: BusinessServiceBooking?
     /// The bag opens once the item's sheet has closed.
     @ObservationIgnored private var opensBagNext: StorefrontCheckoutTarget?
 
@@ -54,15 +56,44 @@ final class StorefrontPresenter {
         opensBagNext = nil
     }
 
-    /// What was asked for before the page was here: the bag, or one item.
-    func openWanted(on page: BusinessProfileContent) {
-        guard let storefront = page.storefront, !page.viewerOnTeam,
-              let wanted = StorefrontOpening.take(page.businessId) else { return }
+    /// What was asked for before the page was here: the bag, one item, or what a link named.
+    func openWanted(on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+        guard !page.viewerOnTeam,
+              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle]) else { return }
         switch wanted {
-        case .bag:
-            if StorefrontBags.shared.bag(page.businessId) != nil { openBag(page) }
-        case let .item(id):
-            if let found = storefront.item(id), found.canOrder, found.inStock { item = found }
+        case .bag: openBagIfAny(page)
+        case let .item(id): open(itemId: id, on: page)
+        case let .link(link): open(link, on: page, viewModel: viewModel)
+        }
+    }
+
+    private func openBagIfAny(_ page: BusinessProfileContent) {
+        if StorefrontBags.shared.bag(page.businessId) != nil { openBag(page) }
+    }
+
+    private func open(itemId: String, on page: BusinessProfileContent) {
+        if let found = page.storefront?.item(itemId), found.canOrder {
+            if found.inStock { item = found }
+        } else {
+            booking = page.services.first { $0.id == itemId }?.booking
+        }
+    }
+
+    private func open(_ link: StorefrontLink, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+        let lines = page.storefront.map(link.lines) ?? []
+        if !lines.isEmpty {
+            // As "Order again" does: the bag is what the link says, and the order says where it came from.
+            StorefrontBags.shared.replace(
+                lines,
+                businessId: page.businessId,
+                businessName: page.header.displayName,
+                wayIn: link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
+            )
+            openBag(page)
+        } else if let itemId = link.itemId {
+            open(itemId: itemId, on: page)
+        } else if link.opensBag {
+            openBagIfAny(page)
         }
     }
 }
@@ -70,6 +101,7 @@ final class StorefrontPresenter {
 struct StorefrontSheets: ViewModifier {
     @Bindable var presenter: StorefrontPresenter
     let viewModel: BusinessProfileViewModel
+    let onBook: @MainActor (BusinessServiceBooking) -> Void
 
     private var page: BusinessProfileContent? {
         if case let .loaded(page) = viewModel.state { page } else { nil }
@@ -85,12 +117,16 @@ struct StorefrontSheets: ViewModifier {
             .sheet(item: $presenter.checkout, onDismiss: { Task { await viewModel.refresh() } }, content: {
                 StorefrontCheckoutSheet(target: $0)
             })
-            .task(id: page?.storefront != nil) {
-                guard let page, page.storefront != nil else { return }
+            .task(id: page?.hasPublicPage == true) {
+                guard let page, page.hasPublicPage else { return }
                 // Whatever the app was showing over the last screen closes first.
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
-                presenter.openWanted(on: page)
+                presenter.openWanted(on: page, viewModel: viewModel)
+                if let booking = presenter.booking {
+                    presenter.booking = nil
+                    onBook(booking)
+                }
             }
     }
 }

@@ -2,7 +2,8 @@
 //  UniversalSearchViewModel.swift
 //  Pantopus
 //
-//  S2 — Universal search across five backend surfaces. Mirrors RN
+//  S2 — Universal search across five backend surfaces, and what people sell
+//  nearby (`UniversalSearchViewModel+Items`). Mirrors RN
 //  `src/app/discover.tsx:93-294`:
 //
 //  • query is debounced 300ms and the in-flight fetch is cancelled on
@@ -74,7 +75,13 @@ public final class UniversalSearchViewModel {
     /// 404 — the Identity Firewall gate is off on this deployment.
     public private(set) var beaconsUnavailable: Bool = false
 
-    private let api: APIClient
+    /// What people sell nearby that matches (`UniversalSearchViewModel+Items`).
+    var items = UniversalSearchItems()
+    /// More items under the "Items" tab, after the pages read so far.
+    var itemsHaveMore = false
+    @ObservationIgnored var itemPageRead = 0
+
+    let api: APIClient
     private var searchTask: Task<Void, Never>?
 
     init(api: APIClient = .shared, initialTab: UniversalSearchTab = .all) {
@@ -98,6 +105,11 @@ public final class UniversalSearchViewModel {
         let remaining = Self.minimumQueryLength - count
         let unit = remaining == 1 ? "character" : "characters"
         return "Type \(remaining) more \(unit) to search."
+    }
+
+    /// The chips over the results: "Items" joins them while a search found some.
+    public var tabs: [UniversalSearchTab] {
+        UniversalSearchTab.launchCases + (activeTab == .items || !items.isEmpty ? [.items] : [])
     }
 
     /// Only the "All" tab renders section headers.
@@ -164,6 +176,22 @@ public final class UniversalSearchViewModel {
         state = .idle
         failedSources = []
         beaconsUnavailable = false
+        items = UniversalSearchItems()
+        itemsHaveMore = false
+        // With nothing searched for there is no "Items" chip to stand on.
+        if activeTab == .items { activeTab = .all }
+    }
+
+    /// The "Items" tab's own answer.
+    func showItems(_ found: UniversalSearchItems) {
+        items = found
+        failedSources = []
+        beaconsUnavailable = false
+        state = found.isEmpty ? .empty : .loaded([])
+    }
+
+    func showItemsFailed(_ message: String) {
+        state = .error(message: message)
     }
 
     // MARK: - Fetch
@@ -177,7 +205,9 @@ public final class UniversalSearchViewModel {
     }
 
     private func performSearch(query text: String, tab: UniversalSearchTab) async {
-        if let kind = tab.kind {
+        if tab == .items {
+            await performItemSearch(query: text)
+        } else if let kind = tab.kind {
             await performSingleKindSearch(query: text, kind: kind)
         } else {
             await performFanOutSearch(query: text)
@@ -207,6 +237,7 @@ public final class UniversalSearchViewModel {
         async let beaconsOutcome = fetch(kind: .beacon, query: text, limit: limit)
         async let businessesOutcome = fetch(kind: .business, query: text, limit: limit)
         async let homesOutcome = fetch(kind: .home, query: text, limit: limit)
+        async let itemsFound = fetchItems(query: text)
 
         let allOutcomes: [(UniversalSearchKind, SourceOutcome)] = await [
             (.task, tasksOutcome),
@@ -215,7 +246,9 @@ public final class UniversalSearchViewModel {
             (.business, businessesOutcome),
             (.home, homesOutcome)
         ]
+        let found = await itemsFound
         guard !Task.isCancelled else { return }
+        items = found
         // First-launch scope: sources hidden for the first launch never count.
         let outcomes = allOutcomes.filter(\.0.isAvailableAtLaunch)
 
@@ -241,14 +274,14 @@ public final class UniversalSearchViewModel {
         beaconsUnavailable = unavailable.contains(.beacon)
 
         // Every reachable source failed → the screen is genuinely broken.
-        if sections.isEmpty, failed.count == outcomes.count - unavailable.count, !failed.isEmpty {
+        if sections.isEmpty, found.isEmpty, failed.count == outcomes.count - unavailable.count, !failed.isEmpty {
             failedSources = []
             state = .error(message: lastFailureMessage ?? "Couldn't search right now.")
             return
         }
 
         failedSources = failed
-        state = sections.isEmpty ? .empty : .loaded(sections)
+        state = sections.isEmpty && found.isEmpty ? .empty : .loaded(sections)
     }
 
     private func fetch(

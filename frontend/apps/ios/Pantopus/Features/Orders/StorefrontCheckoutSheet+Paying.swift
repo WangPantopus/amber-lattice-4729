@@ -204,13 +204,17 @@ extension StorefrontCheckoutSheet {
 
 extension StorefrontCheckoutSheet {
     @ViewBuilder var messages: some View {
+        if let good = model.goodNews {
+            StorefrontNotice(icon: .checkCircle, text: good, tone: .success)
+                .accessibilityIdentifier("checkout.goodNews")
+        }
         if let notice = model.notice {
             StorefrontNotice(icon: .info, text: notice, tone: .warning)
                 .accessibilityIdentifier("checkout.notice")
         }
         if let problem = model.problem {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                StorefrontNotice(icon: .alertCircle, text: problem.text, tone: .error)
+                StorefrontNotice(icon: .alertCircle, text: problem.text(for: model.proof), tone: .error)
                     .accessibilityIdentifier("checkout.problem")
                 if let fix = problem.fix { fixButton(fix) }
             }
@@ -237,17 +241,33 @@ extension StorefrontCheckoutSheet {
             GhostButton(title: "Take out what's sold out") { model.takeOutSoldOut() }
                 .accessibilityIdentifier("checkout.fix.soldOut")
         case .verify:
-            GhostButton(title: "Verify my home") {
-                // The bag waits on the phone while they do.
-                close()
-                PlanVerification.open()
+            // Until it is known which of them this person can verify, only the card is offered.
+            if let proof = model.proof {
+                // Someone with a home here started on that one; for anyone else the phone is the quick way.
+                if proof.offersPhone, !proof.hasHome { verifyPhone(proof, kind: .business) }
+                GhostButton(title: "Verify your home") {
+                    // The bag waits on the phone while they do.
+                    close()
+                    PlanVerification.open()
+                }
+                .accessibilityIdentifier("checkout.fix.verify")
+                if proof.offersPhone, proof.hasHome { verifyPhone(proof, kind: .ghost) }
             }
-            .accessibilityIdentifier("checkout.fix.verify")
             if model.preview?.modes.prepaid == true {
                 GhostButton(title: "Pay by card instead") { model.pay(.prepaid) }
                     .accessibilityIdentifier("checkout.fix.card")
             }
         }
+    }
+
+    func verifyPhone(_ proof: PickupProof, kind: PantopusButtonKind) -> some View {
+        PantopusButton(title: "Verify your phone (30 sec)", kind: kind) {
+            verifying = PhoneVerificationModel(number: proof.phoneNumber) {
+                verifying = nil
+                Task { await model.phoneVerified() }
+            }
+        }
+        .accessibilityIdentifier("checkout.fix.phone")
     }
 
     @ViewBuilder var summary: some View {

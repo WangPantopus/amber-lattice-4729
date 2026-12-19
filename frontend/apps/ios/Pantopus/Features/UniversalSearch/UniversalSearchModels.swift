@@ -22,6 +22,8 @@ public enum UniversalSearchTab: String, CaseIterable, Sendable, Hashable {
     case beacons
     case businesses
     case homes
+    /// What people sell nearby (Phase C1). Its chip shows only while a search found some.
+    case items
 
     /// Chip label.
     public var title: String {
@@ -32,13 +34,15 @@ public enum UniversalSearchTab: String, CaseIterable, Sendable, Hashable {
         case .beacons: "Beacons"
         case .businesses: "Businesses"
         case .homes: "Homes"
+        case .items: "Items"
         }
     }
 
-    /// The single source this tab reads, or `nil` for the fan-out tab.
+    /// The single source this tab reads, or `nil` for the fan-out tab and for
+    /// items, whose rows are their own (`UniversalSearchItems`).
     public var kind: UniversalSearchKind? {
         switch self {
-        case .all: nil
+        case .all, .items: nil
         case .tasks: .task
         case .people: .person
         case .beacons: .beacon
@@ -50,7 +54,7 @@ public enum UniversalSearchTab: String, CaseIterable, Sendable, Hashable {
     /// First-launch scope: the tab chips shown (All plus every source still
     /// searchable — see `UniversalSearchKind.isAvailableAtLaunch`).
     public static var launchCases: [UniversalSearchTab] {
-        allCases.filter { $0.kind?.isAvailableAtLaunch ?? true }
+        allCases.filter { $0 != .items && $0.kind?.isAvailableAtLaunch ?? true }
     }
 }
 

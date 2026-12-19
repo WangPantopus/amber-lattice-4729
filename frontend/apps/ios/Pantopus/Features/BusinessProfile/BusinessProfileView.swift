@@ -134,7 +134,7 @@ public struct BusinessProfileView: View {
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
-        .modifier(StorefrontSheets(presenter: shopping, viewModel: viewModel))
+        .modifier(StorefrontSheets(presenter: shopping, viewModel: viewModel) { bookingStart = .service($0) })
         .fullScreenCover(item: $bookingStart) { start in
             ServiceBookingFlow(start: start) { bookingStart = nil }
         }
