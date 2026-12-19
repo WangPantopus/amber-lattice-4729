@@ -182,8 +182,9 @@ async function run(args) {
       default_prep_minutes: store?.ordering_enabled ? store.default_prep_minutes : null,
       tax_rate_bps: store?.ordering_enabled ? store.tax_rate_bps : null,
       pickup_instructions: store?.ordering_enabled ? text(store.pickup_instructions, 300) : null,
-      // How many days ahead a pickup time can be chosen; null where the business doesn't take later pickups.
-      scheduled_pickup_days: daysAhead(store),
+      // How many days ahead a pickup time can be chosen; null where the business doesn't take later pickups, or keeps
+      // no opening hours to take them in.
+      scheduled_pickup_days: daysAhead(store, place),
     },
     catalog_total: matching.length,
     categories,
