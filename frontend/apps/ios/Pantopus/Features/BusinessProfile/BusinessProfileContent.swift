@@ -400,8 +400,10 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let liveMoments: [BusinessLiveMoment]
     /// Its booking page while customers can book it (contract §11); nil for its own team.
     public let bookingPage: BusinessBookingPage?
+    /// What can be ordered for pickup (Wave D), in place of the Services list; nil while it takes no orders.
+    let storefront: Storefront?
 
-    public init(
+    init(
         businessId: String,
         header: BusinessProfileHeader,
         stats: [BusinessStatCell],
@@ -431,7 +433,8 @@ public struct BusinessProfileContent: Sendable, Hashable {
         trustCheckedOn: String? = nil,
         viewerOnTeam: Bool = false,
         liveMoments: [BusinessLiveMoment] = [],
-        bookingPage: BusinessBookingPage? = nil
+        bookingPage: BusinessBookingPage? = nil,
+        storefront: Storefront? = nil
     ) {
         self.businessId = businessId
         self.header = header
@@ -463,6 +466,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.viewerOnTeam = viewerOnTeam || viewerIsOwner
         self.liveMoments = liveMoments
         self.bookingPage = bookingPage
+        self.storefront = storefront
     }
 }
 

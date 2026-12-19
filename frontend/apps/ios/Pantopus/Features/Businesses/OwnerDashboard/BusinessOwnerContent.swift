@@ -194,6 +194,9 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     public let liveInsights: BusinessInsightsResponse?
     /// The dashboard's `features.insights_v2` (Wave F); nil from a server that doesn't say.
     public let insightsV2: Bool?
+    /// Storefront orders waiting to be accepted (Wave D); nil where this member runs no orders, or from a server
+    /// without storefronts, and then nothing of orders shows.
+    public let pendingOrders: Int?
 
     /// Wave F's surfaces show: the dashboard says the switch is on, or (an older server) Insights answered in the
     /// Wave F shape.
@@ -215,9 +218,11 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         isVerified: Bool = false,
         access: BusinessTeamAccessDTO = .init(hasAccess: true, isOwner: true, roleBase: "owner"),
         liveInsights: BusinessInsightsResponse? = nil,
-        insightsV2: Bool? = nil
+        insightsV2: Bool? = nil,
+        pendingOrders: Int? = nil
     ) {
         self.insightsV2 = insightsV2
+        self.pendingOrders = pendingOrders
         self.access = access
         self.liveInsights = liveInsights?.isWaveF == true ? liveInsights : nil
         self.foundingOffer = foundingOffer
@@ -281,7 +286,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             isVerified: isVerified,
             access: access,
             liveInsights: liveInsights,
-            insightsV2: insightsV2
+            insightsV2: insightsV2,
+            pendingOrders: pendingOrders
         )
     }
 
@@ -302,7 +308,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             isVerified: isVerified,
             access: access,
             liveInsights: liveInsights,
-            insightsV2: insightsV2
+            insightsV2: insightsV2,
+            pendingOrders: pendingOrders
         )
     }
 
@@ -328,7 +335,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             isVerified: isVerified,
             access: access,
             liveInsights: liveInsights ?? self.liveInsights,
-            insightsV2: insightsV2
+            insightsV2: insightsV2,
+            pendingOrders: pendingOrders
         )
     }
 

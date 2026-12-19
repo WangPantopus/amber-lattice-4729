@@ -1,0 +1,326 @@
+//
+//  StorefrontCheckoutSheet+Paying.swift
+//  Pantopus
+//
+//  The lower half of "Your bag" (Wave D): the coupon, how to pay, a tip, what stands in the way, the server's lines and
+//  the one button.
+//
+
+import SwiftUI
+
+// MARK: - Coupon, payment, tip
+
+extension StorefrontCheckoutSheet {
+    @ViewBuilder
+    func coupon(_ bag: StorefrontBag) -> some View {
+        if let coupon = bag.coupon, model.mode == .prepaid {
+            couponRow(icon: .ticketCheck, title: coupon.label, sub: model.preview?.discountText, button: "Remove") { model.removeCoupon() }
+                .accessibilityIdentifier("checkout.coupon.on")
+        } else if bag.coupon != nil {
+            StorefrontNotice(icon: .ticket, text: "Your coupon comes off when you pay by card.")
+        } else if model.mode == .prepaid {
+            ForEach(model.offeredCoupons.prefix(2)) { saved in
+                couponRow(icon: .ticket, title: saved.label, sub: saved.headline ?? saved.minPurchaseText, button: "Apply") {
+                    model.apply(saved)
+                }
+                .accessibilityIdentifier("checkout.coupon.offer")
+            }
+            if typesCode {
+                HStack(alignment: .bottom, spacing: Spacing.s2) {
+                    PantopusTextField("Coupon code", text: $code, placeholder: "SPRING-4K7Q", identifier: "checkout.coupon.code")
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                    Button {
+                        Keyboard.close()
+                        model.apply(code: code)
+                        typesCode = false
+                        code = ""
+                    } label: {
+                        Text("Apply")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appTextInverse)
+                            .padding(.horizontal, Spacing.s4)
+                            .frame(minHeight: 44)
+                            .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("checkout.coupon.apply")
+                }
+            } else {
+                Button { typesCode = true } label: {
+                    HStack(spacing: Spacing.s2) {
+                        Icon(.ticket, size: 15, color: Theme.Color.business)
+                        Text("Enter a coupon code")
+                            .scaledFont(13.5, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                    }
+                    .hitArea(horizontal: 6, vertical: 12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("checkout.coupon.enter")
+            }
+        }
+    }
+
+    func couponRow(
+        icon: PantopusIcon,
+        title: String,
+        sub: String?,
+        button: String,
+        action: @escaping @MainActor () -> Void
+    ) -> some View {
+        HStack(spacing: Spacing.s3) {
+            Icon(icon, size: 18, color: Theme.Color.business)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .scaledFont(14, weight: .bold)
+                    .foregroundStyle(Theme.Color.business)
+                if let sub {
+                    Text(sub)
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: Spacing.s2)
+            Button(action: action) {
+                Text(button)
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.business)
+                    .hitArea(horizontal: 10, vertical: 14)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isPlacing)
+        }
+        .padding(Spacing.s3)
+        .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .strokeBorder(Theme.Color.business.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+        )
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder var payment: some View {
+        if let modes = model.preview?.modes, modes.prepaid || modes.payAtPickup {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                title("How you pay")
+                if modes.prepaid, modes.payAtPickup {
+                    Picker("How you pay", selection: Binding(get: { model.mode }, set: { model.pay($0) })) {
+                        Text("Apple Pay or card").tag(StorefrontPaymentMode.prepaid)
+                        Text("Pay at pickup").tag(StorefrontPaymentMode.payAtPickup)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(model.isPlacing)
+                    .accessibilityIdentifier("checkout.mode")
+                }
+                Text(paymentWords(modes))
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String {
+        guard model.mode == .payAtPickup else {
+            return "Your card is held now and charged only when \(model.businessName) accepts. If they can't, the hold is let go."
+        }
+        let cap = modes.capText.map { " Up to \($0)." } ?? ""
+        return "No card now: pay at the counter when you pick up.\(cap)"
+    }
+
+    var tips: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            title("Add a tip? All of it goes to them.")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) {
+                    tipChip("No tip", .none)
+                    ForEach([10, 15, 20], id: \.self) { tipChip("\($0)%", .percent($0)) }
+                    customTip
+                }
+            }
+            if typesTip {
+                HStack(alignment: .bottom, spacing: Spacing.s2) {
+                    PantopusTextField(
+                        "Tip in dollars",
+                        text: $tipText,
+                        placeholder: "3.00",
+                        keyboardType: .decimalPad,
+                        identifier: "checkout.tip.amount"
+                    )
+                    Button("Set") {
+                        Keyboard.close()
+                        typesTip = false
+                        model.setTip(BusinessMoneyFormat.cents(fromDollars: tipText).map { .custom(cents: $0) } ?? .none)
+                    }
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.business)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("checkout.tip.set")
+                }
+            }
+        }
+        .disabled(model.isPlacing)
+    }
+
+    func tipChip(_ label: String, _ tip: StorefrontCheckoutModel.Tip) -> some View {
+        chip(label, on: model.tip == tip) {
+            typesTip = false
+            model.setTip(tip)
+        }
+    }
+
+    var customTip: some View {
+        var label = "Custom"
+        var on = false
+        if case let .custom(cents) = model.tip {
+            label = BusinessMoneyFormat.money(cents)
+            on = true
+        }
+        return chip(label, on: on || typesTip) { typesTip = true }
+            .accessibilityIdentifier("checkout.tip.custom")
+    }
+
+    func chip(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .scaledFont(13.5, weight: .semibold)
+                .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
+                .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .hitArea(vertical: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+// MARK: - What stands in the way, the total, the button
+
+extension StorefrontCheckoutSheet {
+    @ViewBuilder var messages: some View {
+        if let notice = model.notice {
+            StorefrontNotice(icon: .info, text: notice, tone: .warning)
+                .accessibilityIdentifier("checkout.notice")
+        }
+        if let problem = model.problem {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                StorefrontNotice(icon: .alertCircle, text: problem.text, tone: .error)
+                    .accessibilityIdentifier("checkout.problem")
+                if let fix = problem.fix { fixButton(fix) }
+            }
+        }
+        if let failed = model.pricingFailed {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                StorefrontNotice(icon: .wifiOff, text: failed, tone: .error)
+                GhostButton(title: "Try again") { await model.retryPricing() }
+                    .accessibilityIdentifier("checkout.retry")
+            }
+        }
+    }
+
+    @ViewBuilder
+    func fixButton(_ fix: StorefrontProblem.Fix) -> some View {
+        switch fix {
+        case .payByCard:
+            GhostButton(title: "Pay by card instead") { model.pay(.prepaid) }
+                .accessibilityIdentifier("checkout.fix.card")
+        case .payAtPickup:
+            GhostButton(title: "Pay at pickup instead") { model.pay(.payAtPickup) }
+                .accessibilityIdentifier("checkout.fix.pickup")
+        case .takeOutSoldOut:
+            GhostButton(title: "Take out what's sold out") { model.takeOutSoldOut() }
+                .accessibilityIdentifier("checkout.fix.soldOut")
+        case .verify:
+            GhostButton(title: "Verify my home") {
+                // The bag waits on the phone while they do.
+                close()
+                PlanVerification.open()
+            }
+            .accessibilityIdentifier("checkout.fix.verify")
+            if model.preview?.modes.prepaid == true {
+                GhostButton(title: "Pay by card instead") { model.pay(.prepaid) }
+                    .accessibilityIdentifier("checkout.fix.card")
+            }
+        }
+    }
+
+    @ViewBuilder var summary: some View {
+        if let preview = model.preview {
+            card {
+                amount("Subtotal", preview.subtotalText)
+                if preview.discountCents > 0, let text = preview.discountText {
+                    amount(preview.coupon?.label ?? "Coupon", text, ink: Theme.Color.success)
+                }
+                if preview.taxCents > 0, let text = preview.taxText { amount("Tax", text) }
+                if preview.tipCents > 0, let text = preview.tipText { amount("Tip", text) }
+                amount("Pantopus fee", "$0.00", ink: Theme.Color.success)
+                Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+                HStack {
+                    Text("Total").scaledFont(17, weight: .bold)
+                    Spacer()
+                    Text(preview.totalText).scaledFont(17, weight: .bold).monospacedDigit()
+                }
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("checkout.total")
+            }
+            .opacity(model.isPricing ? 0.55 : 1)
+        } else if model.isPricing {
+            Shimmer(height: 150, cornerRadius: Radii.lg)
+        }
+    }
+
+    func amount(_ label: String, _ text: String, ink: Color = Theme.Color.appText) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).foregroundStyle(ink == Theme.Color.appText ? Theme.Color.appTextSecondary : ink)
+            Spacer(minLength: Spacing.s2)
+            Text(text).monospacedDigit().foregroundStyle(ink)
+        }
+        .scaledFont(14)
+        .accessibilityElement(children: .combine)
+    }
+
+    var bottom: some View {
+        VStack(spacing: Spacing.s2) {
+            Button {
+                Keyboard.close()
+                Task { await model.place() }
+            } label: {
+                ZStack {
+                    Text(placeTitle)
+                        .scaledFont(16, weight: .semibold)
+                        .multilineTextAlignment(.center)
+                        .opacity(model.isPlacing ? 0 : 1)
+                    if model.isPlacing { ProgressView().tint(Theme.Color.appTextInverse) }
+                }
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s2)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .opacity(model.canPlace || model.isPlacing ? 1 : 0.5)
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.canPlace)
+            .accessibilityLabel(placeTitle)
+            .accessibilityIdentifier("checkout.place")
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, Spacing.s3)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+    }
+
+    var placeTitle: String {
+        guard let total = model.preview?.totalText else { return "Place order" }
+        return model.mode == .prepaid ? "Place order \u{00B7} \(total)" : "Place order \u{00B7} pay \(total) at pickup"
+    }
+}

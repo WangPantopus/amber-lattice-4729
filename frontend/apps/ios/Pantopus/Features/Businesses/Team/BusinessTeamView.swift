@@ -251,6 +251,7 @@ public struct BusinessTeamView: View {
         case let .permissions(row):
             ManagePermissionsSheet(
                 memberName: row.name,
+                takesOrders: viewModel.access?.permissions.contains(BusinessPermissionCatalog.ordersKey) == true,
                 loadPermissions: { await viewModel.memberPermissions(userId: row.userId) },
                 toggle: { permission, allowed in
                     await viewModel.togglePermission(

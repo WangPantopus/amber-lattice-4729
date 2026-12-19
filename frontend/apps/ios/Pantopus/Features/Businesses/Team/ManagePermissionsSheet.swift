@@ -34,6 +34,7 @@ enum BusinessPermissionCatalog {
         BusinessPermissionOption(key: "plans.manage", label: "Run plans", group: plansGroup),
         BusinessPermissionOption(key: "reviews.respond", label: "Respond to reviews", group: "Customers"),
         BusinessPermissionOption(key: "inbox.reply", label: "Answer messages", group: "Customers"),
+        BusinessPermissionOption(key: ordersKey, label: "Handle orders", group: "Customers"),
         BusinessPermissionOption(key: "quotes.manage", label: "Send quotes", group: "Customers"),
         BusinessPermissionOption(key: bookingsKey, label: "Manage bookings", group: "Customers"),
         BusinessPermissionOption(key: "team.invite", label: "Invite teammates", group: "Team"),
@@ -59,9 +60,13 @@ enum BusinessPermissionCatalog {
     /// this build.
     static let bookingsKey = "bookings.manage"
 
-    /// A group's rows to draw: Manage bookings only while online booking is on.
-    static func visibleOptions(in group: String, publicScheduling: Bool) -> [BusinessPermissionOption] {
-        options.filter { $0.group == group && (publicScheduling || $0.key != bookingsKey) }
+    /// Working the order queue (business Wave D). Shown once the server knows it: whoever holds every permission has it.
+    static let ordersKey = "orders.manage"
+
+    /// A group's rows to draw: Manage bookings only while online booking is on, Handle orders only from a server that
+    /// takes them.
+    static func visibleOptions(in group: String, publicScheduling: Bool, takesOrders: Bool) -> [BusinessPermissionOption] {
+        options.filter { $0.group == group && (publicScheduling || $0.key != bookingsKey) && (takesOrders || $0.key != ordersKey) }
     }
 }
 
@@ -76,6 +81,7 @@ public struct ManagePermissionsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private let memberName: String
+    private let takesOrders: Bool
     private let loadPermissions: () async -> BusinessPermissionLoadResult
     private let toggle: (String, Bool) async -> Bool
 
@@ -86,10 +92,12 @@ public struct ManagePermissionsSheet: View {
 
     public init(
         memberName: String,
+        takesOrders: Bool = false,
         loadPermissions: @escaping () async -> BusinessPermissionLoadResult,
         toggle: @escaping (String, Bool) async -> Bool
     ) {
         self.memberName = memberName
+        self.takesOrders = takesOrders
         self.loadPermissions = loadPermissions
         self.toggle = toggle
     }
@@ -156,7 +164,8 @@ public struct ManagePermissionsSheet: View {
                 ForEach(BusinessPermissionCatalog.visibleGroups(plansBusiness: PlansFlags.shared.business), id: \.self) { group in
                     let options = BusinessPermissionCatalog.visibleOptions(
                         in: group,
-                        publicScheduling: LaunchFeatures.publicScheduling
+                        publicScheduling: LaunchFeatures.publicScheduling,
+                        takesOrders: takesOrders || granted.contains(BusinessPermissionCatalog.ordersKey)
                     )
                     if !options.isEmpty {
                         VStack(alignment: .leading, spacing: Spacing.s2) {

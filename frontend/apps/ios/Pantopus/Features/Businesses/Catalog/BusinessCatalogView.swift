@@ -33,18 +33,31 @@ public struct BusinessCatalogView: View {
     @State private var editorTarget: BusinessCatalogEditorTarget?
     @State private var showsCategories = false
     @State private var pendingDelete: BusinessCatalogItemRow?
+    @State private var isImporting = false
 
     private let onBack: @MainActor () -> Void
+    /// Where the address and hours are, and payouts: what an import can find still missing.
+    private let onOpenLocations: (@MainActor () -> Void)?
+    private let onOpenPayments: (@MainActor () -> Void)?
 
-    public init(businessId: String, onBack: @escaping @MainActor () -> Void) {
+    public init(
+        businessId: String,
+        onBack: @escaping @MainActor () -> Void,
+        onOpenLocations: (@MainActor () -> Void)? = nil,
+        onOpenPayments: (@MainActor () -> Void)? = nil
+    ) {
         _viewModel = State(initialValue: BusinessCatalogViewModel(businessId: businessId))
         self.onBack = onBack
+        self.onOpenLocations = onOpenLocations
+        self.onOpenPayments = onOpenPayments
     }
 
     /// Test / preview seam — inject a view-model that skips the network.
     init(viewModel: BusinessCatalogViewModel, onBack: @escaping @MainActor () -> Void) {
         _viewModel = State(initialValue: viewModel)
         self.onBack = onBack
+        onOpenLocations = nil
+        onOpenPayments = nil
     }
 
     public var body: some View {
@@ -73,6 +86,7 @@ public struct BusinessCatalogView: View {
                 isSaving: viewModel.isMutating,
                 errorMessage: viewModel.mutationError,
                 businessId: viewModel.businessId,
+                offersOrdering: viewModel.importTemplates != nil,
                 onCancel: { editorTarget = nil },
                 onSave: { draft in
                     let ok: Bool = switch target {
@@ -95,6 +109,16 @@ public struct BusinessCatalogView: View {
                 onRename: { id, name in await viewModel.renameCategory(id: id, name: name) },
                 onDelete: { id in await viewModel.deleteCategory(id: id) }
             )
+        }
+        .sheet(isPresented: $isImporting) {
+            CatalogImportSheet(
+                businessId: viewModel.businessId,
+                templates: viewModel.importTemplates,
+                onOpenLocations: onOpenLocations,
+                onOpenPayments: onOpenPayments
+            ) { changed in
+                if changed { Task { await viewModel.refresh() } }
+            }
         }
         .onChange(of: editorTarget?.id) { _, _ in viewModel.clearMutationError() }
         .onChange(of: showsCategories) { _, _ in viewModel.clearMutationError() }
@@ -126,18 +150,23 @@ public struct BusinessCatalogView: View {
         case .loading:
             loadingLayout
         case .empty:
-            EmptyState(
-                icon: .tag,
-                headline: "No catalog items yet",
-                subcopy: "Add the services or products you sell so people can see what you offer and what it costs.",
-                cta: EmptyState.CTA(title: "Add item") {
-                    await MainActor.run { editorTarget = .create }
-                },
-                tint: Theme.Color.businessBg,
-                accent: Theme.Color.business
-            )
-            .frame(maxHeight: .infinity)
-            .accessibilityIdentifier("businessCatalog.empty")
+            VStack(spacing: Spacing.s0) {
+                importCard
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s3)
+                EmptyState(
+                    icon: .tag,
+                    headline: "No catalog items yet",
+                    subcopy: "Add the services or products you sell so people can see what you offer and what it costs.",
+                    cta: EmptyState.CTA(title: "Add item") {
+                        await MainActor.run { editorTarget = .create }
+                    },
+                    tint: Theme.Color.businessBg,
+                    accent: Theme.Color.business
+                )
+                .frame(maxHeight: .infinity)
+                .accessibilityIdentifier("businessCatalog.empty")
+            }
         case let .loaded(content):
             list(content)
         case let .error(message):
@@ -172,9 +201,12 @@ public struct BusinessCatalogView: View {
     private func list(_ content: BusinessCatalogContent) -> some View {
         ScrollView {
             VStack(spacing: Spacing.s2) {
+                importCard
                 ForEach(Array(content.items.enumerated()), id: \.element.id) { index, row in
                     BusinessCatalogItemCard(
                         row: row,
+                        isChangingStock: viewModel.changingStock.contains(row.id),
+                        onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
                         canMoveUp: index > 0 && !viewModel.isMutating,
                         canMoveDown: index < content.items.count - 1 && !viewModel.isMutating,
                         onEdit: { editorTarget = .edit(row) },
@@ -190,6 +222,13 @@ public struct BusinessCatalogView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("businessCatalog.list")
+    }
+
+    /// Wave D: only from a server that imports catalogs.
+    @ViewBuilder private var importCard: some View {
+        if viewModel.importTemplates != nil {
+            CatalogImportCard { isImporting = true }
+        }
     }
 
     // MARK: - Dock
@@ -242,6 +281,9 @@ public struct BusinessCatalogView: View {
 @MainActor
 struct BusinessCatalogItemCard: View {
     let row: BusinessCatalogItemRow
+    var isChangingStock = false
+    /// Sold out or back in stock, on an item people can order (Wave D).
+    var onStock: @MainActor (Bool) -> Void = { _ in }
     let canMoveUp: Bool
     let canMoveDown: Bool
     let onEdit: @MainActor () -> Void
@@ -252,8 +294,16 @@ struct BusinessCatalogItemCard: View {
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
             reorderColumn
-            Button(action: onEdit) { detail }
-                .buttonStyle(.plain)
+            if row.isOrderable {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Button(action: onEdit) { detail }
+                        .buttonStyle(.plain)
+                    stock
+                }
+            } else {
+                Button(action: onEdit) { detail }
+                    .buttonStyle(.plain)
+            }
             Button(action: onDelete) {
                 Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
                     .frame(width: 32, height: 32)
@@ -272,6 +322,30 @@ struct BusinessCatalogItemCard: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .accessibilityIdentifier("businessCatalog.item.\(row.id)")
+    }
+
+    /// One switch, and where the item comes from when a till keeps it.
+    private var stock: some View {
+        HStack(spacing: Spacing.s2) {
+            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0) })) {
+                Text([
+                    row.inStock ? "In stock" : "Sold out",
+                    row.stockQuantity.map { "\($0) left" },
+                    CatalogSource.words(row.externalProvider)
+                ]
+                .compactMap { $0 }
+                .joined(separator: " \u{00B7} "))
+                    .scaledFont(12, weight: .semibold)
+                    .foregroundStyle(row.inStock ? Theme.Color.success : Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(Theme.Color.successSolid)
+            .disabled(isChangingStock)
+            .accessibilityLabel("\(row.name) in stock")
+            .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
+        }
     }
 
     private var reorderColumn: some View {

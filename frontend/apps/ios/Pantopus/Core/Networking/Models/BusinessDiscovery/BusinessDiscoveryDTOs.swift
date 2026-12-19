@@ -61,6 +61,8 @@ public struct BusinessDiscoverySearchResponse: Decodable, Sendable, Hashable {
         public let verificationStatus: String?
         public let verificationBadge: String?
         public let foundingBadge: Bool?
+        /// What of its catalog matched the search, at most three (Wave D); nil from an older server.
+        public internal(set) var matchedItems: [MatchedCatalogItemDTO]?
 
         public var id: String {
             businessUserId
@@ -84,6 +86,7 @@ public struct BusinessDiscoverySearchResponse: Decodable, Sendable, Hashable {
             case verificationStatus = "verification_status"
             case verificationBadge = "verification_badge"
             case foundingBadge = "founding_badge"
+            case matchedItems = "matched_items"
         }
     }
 }

@@ -30,6 +30,11 @@ public final class BusinessCatalogViewModel {
 
     /// Surfaced by the view as a bottom toast.
     public var toast: ToastMessage?
+    /// The trades' starter lists (Wave D): the server imports catalogs and takes orders, so the import card and the
+    /// ordering switches show. Nil from a server that does neither, and the screen is as it was.
+    private(set) var importTemplates: CatalogTemplatesResponse?
+    /// Items whose stock is being changed.
+    private(set) var changingStock: Set<String> = []
     /// One client key per intended create, reused while the same item or
     /// category is retried, so a lost reply can't add it twice.
     private var pendingItemCreate: (body: BusinessCatalogItemRequest, id: String)?
@@ -52,7 +57,26 @@ public final class BusinessCatalogViewModel {
 
     public func load() async {
         state = .loading
+        async let templates: CatalogTemplatesResponse? = try? StorefrontAPI.send(
+            CatalogImportEndpoints.templates(businessId: businessId), api: client
+        )
         await fetch()
+        importTemplates = await templates ?? importTemplates
+    }
+
+    /// Sold out, or back in stock, in one tap (Wave D).
+    func setInStock(_ inStock: Bool, itemId: String) async {
+        guard !changingStock.contains(itemId) else { return }
+        changingStock.insert(itemId)
+        defer { changingStock.remove(itemId) }
+        do {
+            let _: CatalogItemStockResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.setInStock(businessId: businessId, itemId: itemId, inStock: inStock), api: client
+            )
+            await fetch()
+        } catch let failure as StorefrontFailure {
+            toast = ToastMessage(text: failure.message(or: "Couldn't change that. Try again."), kind: .error)
+        } catch {}
     }
 
     public func refresh() async {
@@ -308,7 +332,13 @@ public final class BusinessCatalogViewModel {
             taxDeductible: dto.taxDeductible ?? false,
             suggestedAmounts: dto.suggestedAmounts ?? [],
             categoryId: dto.categoryId,
-            categoryName: dto.category?.name
+            categoryName: dto.category?.name,
+            isOrderable: dto.isOrderable ?? false,
+            inStock: dto.inStock ?? true,
+            stockQuantity: dto.trackInventory == true ? dto.stockQuantity : nil,
+            prepMinutes: dto.prepMinutes,
+            modifiers: dto.modifiers ?? [],
+            externalProvider: dto.externalProvider
         )
     }
 }

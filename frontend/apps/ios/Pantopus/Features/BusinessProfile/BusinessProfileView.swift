@@ -34,6 +34,8 @@ public struct BusinessProfileView: View {
     @State private var reviewing = BusinessReviewPresenter()
     /// Where a time is being picked: one service's times, or the business's booking page (the dock's "Book").
     @State private var bookingStart: ServiceBookingStart?
+    /// An item's choices, and the bag (Wave D).
+    @State private var shopping = StorefrontPresenter()
     private let onBack: @MainActor () -> Void
     /// Host pushes the chat conversation after Contact resolves a room.
     private let onOpenMessages: @MainActor (InboxConversationDestination) -> Void
@@ -132,6 +134,7 @@ public struct BusinessProfileView: View {
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
+        .modifier(StorefrontSheets(presenter: shopping, viewModel: viewModel))
         .fullScreenCover(item: $bookingStart) { start in
             ServiceBookingFlow(start: start) { bookingStart = nil }
         }
@@ -298,7 +301,9 @@ public struct BusinessProfileView: View {
                 links: links(for: payload),
                 followers: following.followers,
                 endorsements: endorsing.summary,
-                onRetryReviews: retryReviews
+                onRetryReviews: retryReviews,
+                shop: shopping.actions(for: payload, viewModel: viewModel),
+                onOpenBag: shopping.bagAction(for: payload)
             )
         case .notFound:
             NotFoundLayout(onBack: onBack) { Task { await viewModel.refresh() } }
@@ -419,6 +424,11 @@ struct BusinessProfileLoadedView: View {
     var endorsements: BusinessEndorsementsDTO?
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
     var onRetryReviews: (@MainActor () -> Void)?
+    /// Putting things in the bag (Wave D). The owner preview shows the buttons and leaves them inert.
+    var shop = StorefrontActions()
+    /// "View bag"; nil (the owner preview, the business's own team) draws no bar.
+    var onOpenBag: (@MainActor () -> Void)?
+    @State private var bags = StorefrontBags.shared
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
     /// banner instead of on the logo (no status bar above the screen, as on the iPhone Duo's side strip: 0).
     @State private var topInset: CGFloat = 0
@@ -454,11 +464,12 @@ struct BusinessProfileLoadedView: View {
                         onBookService: onBookService,
                         reviews: reviews,
                         links: links,
-                        endorsements: endorsements
+                        endorsements: endorsements,
+                        shop: shop
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, 14)
-                    .padding(.bottom, 132)
+                    .padding(.bottom, bag == nil ? 132 : 132 + 56)
                 }
             }
             .ignoresSafeArea(edges: .top)
@@ -477,16 +488,30 @@ struct BusinessProfileLoadedView: View {
         // On an iPad window that holds two columns the banner and the sections take the window's whole width.
         .wideColumnsScreen()
         .overlay(alignment: .bottom) {
-            ActionBar(
-                dock: content.dock,
-                onContact: onContact,
-                onBook: onBook,
-                onAskQuote: { onAskQuote(nil) },
-                onBookPage: onBookPage,
-                onCall: onCall
-            )
+            VStack(spacing: Spacing.s2) {
+                if let bag, let onOpenBag {
+                    StorefrontBagBar(bag: bag, action: onOpenBag)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                ActionBar(
+                    dock: content.dock,
+                    onContact: onContact,
+                    onBook: onBook,
+                    onAskQuote: { onAskQuote(nil) },
+                    onBookPage: onBookPage,
+                    onCall: onCall
+                )
+            }
+            .animation(.snappy(duration: 0.25), value: bag == nil)
+            .sensoryFeedback(.impact(weight: .light), trigger: bag?.count ?? 0) { before, now in now > before }
         }
         .accessibilityIdentifier("businessProfile.loaded")
+    }
+
+    /// What the person has in their bag here, while the business takes orders.
+    private var bag: StorefrontBag? {
+        guard onOpenBag != nil, content.storefront != nil else { return nil }
+        return bags.bag(content.businessId)
     }
 
     private var bannerStatus: BizStatusBadge? {
@@ -515,6 +540,7 @@ private struct BusinessProfileSections: View {
     let reviews: BusinessReviewActions
     let links: BusinessProfileLinks
     let endorsements: BusinessEndorsementsDTO?
+    let shop: StorefrontActions
     /// Every service shows, past the first few.
     @State private var showsAllServices = false
 
@@ -553,6 +579,7 @@ private struct BusinessProfileSections: View {
             if WideLayout.isPad {
                 padColumns
             } else {
+                storefrontSection
                 aboutSection
                 hoursSection
                 serviceAreaSection
@@ -579,6 +606,7 @@ private struct BusinessProfileSections: View {
             }
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s0) {
+                storefrontSection
                 servicesSection
                 recentWorkSection
                 endorsementsSection
@@ -659,7 +687,18 @@ private struct BusinessProfileSections: View {
 
     // Services
 
+    /// What can be ordered comes first on the page (Wave D), and takes the place of the Services list.
+    @ViewBuilder private var storefrontSection: some View {
+        if let storefront = content.storefront {
+            StorefrontSection(storefront: storefront, businessId: content.businessId, actions: shop)
+        }
+    }
+
     @ViewBuilder private var servicesSection: some View {
+        if content.storefront == nil { servicesList }
+    }
+
+    @ViewBuilder private var servicesList: some View {
         let total = content.services.count
         let hidesSome = total > Self.servicesShown
         BizSectionHeader(
@@ -836,7 +875,7 @@ private struct BusinessProfileSections: View {
 // MARK: - Section header
 
 @MainActor
-private struct BizSectionHeader: View {
+struct BizSectionHeader: View {
     let title: String
     var seeAll: String?
     var onSeeAll: (@MainActor () -> Void)?

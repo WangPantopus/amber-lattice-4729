@@ -1,0 +1,192 @@
+//
+//  PosConnectionsPanel.swift
+//  Pantopus
+//
+//  Square, Shopify and Stripe Products (Wave D): connect one, see when it was last in step, sync now, pick the
+//  location, send orders to the till, or disconnect and keep the items.
+//
+
+import SwiftUI
+
+@MainActor
+struct PosConnectionsPanel: View {
+    let model: PosConnectionsModel
+    let onOpenPayments: (@MainActor () -> Void)?
+    @State private var shop = ""
+    @State private var leaving: PosConnectionDTO?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let note = model.note {
+                StorefrontNotice(
+                    icon: note.isProblem ? .alertCircle : .checkCircle,
+                    text: note.text,
+                    tone: note.isProblem ? .error : .success
+                )
+                .accessibilityIdentifier("posSync.note")
+            }
+            switch model.state {
+            case .loading:
+                ForEach(0..<3, id: \.self) { _ in Shimmer(height: 78, cornerRadius: Radii.lg) }
+            case let .failed(message):
+                StorefrontNotice(icon: .wifiOff, text: message, tone: .error)
+                GhostButton(title: "Try again") { await model.load() }
+            case .loaded:
+                ForEach(model.providers) { provider in card(provider) }
+                Text(
+                    "Prices and what's sold out follow your POS. Orders sent to it carry a first name and the order number, nothing else."
+                )
+                .scaledFont(12.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task { await model.load() }
+        .confirmationDialog(
+            "Disconnect \(leaving?.label ?? "")?",
+            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+            titleVisibility: .visible,
+            presenting: leaving
+        ) { provider in
+            Button("Disconnect, keep the items") { Task { await model.disconnect(provider, keepsItems: true) } }
+            Button("Disconnect and remove the items", role: .destructive) {
+                Task { await model.disconnect(provider, keepsItems: false) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Kept items stay on your page, for you to edit here.")
+        }
+        .accessibilityIdentifier("posSync")
+    }
+
+    private func card(_ provider: PosConnectionDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HStack(alignment: .center, spacing: Spacing.s3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider.label)
+                        .scaledFont(15, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(standing(provider))
+                        .scaledFont(12.5)
+                        .foregroundStyle(provider.needsReconnect || provider.lastSyncStatus == "error" ? Theme.Color.error : Theme.Color
+                            .appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Spacing.s2)
+                if model.busy == provider.provider || provider.isSyncing { ProgressView().tint(Theme.Color.business) }
+            }
+            if provider.connected, !provider.needsReconnect {
+                connected(provider)
+            } else if provider.configured {
+                offer(provider)
+            } else if provider.unavailableReason == "payouts_not_ready", let onOpenPayments {
+                GhostButton(title: "Set up payouts first") { onOpenPayments() }
+            }
+        }
+        .padding(14)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .disabled(model.busy != nil)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("posSync.\(provider.provider.rawValue)")
+    }
+
+    private func standing(_ provider: PosConnectionDTO) -> String {
+        if !provider.connected {
+            switch provider.unavailableReason {
+            case "payouts_not_ready": return "Ready once this business's payouts are set up."
+            case nil where provider.configured: return about(provider.provider)
+            default: return "Coming soon"
+            }
+        }
+        if provider.needsReconnect { return "It stopped taking our sign-in. Connect again." }
+        if provider.isSyncing { return "Bringing your items in\u{2026}" }
+        if provider.lastSyncStatus == "error" { return provider.lastSyncError ?? "The last sync didn't finish." }
+        let items = "\(provider.syncedItems) \(provider.syncedItems == 1 ? "item" : "items") in step"
+        let when = StorefrontTime.date(provider.lastSyncedAt).map { "synced \($0.formatted(.relative(presentation: .named)))" }
+        return [provider.merchantLabel, items, when].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    private func about(_ provider: PosProvider) -> String {
+        switch provider {
+        case .square: "Items, prices and stock from your Square register."
+        case .shopify: "Products, prices and stock from your Shopify store."
+        case .stripeProducts: "The products you already have in Stripe. One tap, no sign-in."
+        }
+    }
+
+    @ViewBuilder
+    private func offer(_ provider: PosConnectionDTO) -> some View {
+        if provider.needsShopDomain, !provider.connected {
+            PantopusTextField(
+                "Your shop's address",
+                text: $shop,
+                placeholder: "your-shop.myshopify.com",
+                keyboardType: .URL,
+                identifier: "posSync.shop"
+            )
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        }
+        PrimaryButton(
+            title: provider.needsReconnect ? "Connect again" : "Connect \(provider.label)",
+            isLoading: model.busy == provider.provider,
+            isEnabled: !provider.needsShopDomain || provider.connected || !shop.trimmingCharacters(in: .whitespaces).isEmpty
+        ) {
+            Keyboard.close()
+            await model.connect(provider, shop: provider.needsShopDomain ? shop : nil)
+        }
+        .accessibilityIdentifier("posSync.connect.\(provider.provider.rawValue)")
+    }
+
+    @ViewBuilder
+    private func connected(_ provider: PosConnectionDTO) -> some View {
+        if provider.locations.count > 1 {
+            Menu {
+                ForEach(provider.locations) { place in
+                    Button(place.name) {
+                        var body = PosSettingsBody()
+                        body.locationId = place.id
+                        Task { await model.set(body, on: provider) }
+                    }
+                }
+            } label: {
+                HStack(spacing: Spacing.s1) {
+                    Text(provider.locations.first { $0.id == provider.locationId }?.name ?? "Pick a location")
+                        .scaledFont(14, weight: .semibold)
+                    Icon(.chevronDown, size: 13, color: Theme.Color.business)
+                }
+                .foregroundStyle(Theme.Color.business)
+                .hitArea(horizontal: 6, vertical: 12)
+            }
+            .accessibilityIdentifier("posSync.location")
+        }
+        if provider.canPushOrders {
+            Toggle(isOn: Binding(
+                get: { provider.pushesOrders },
+                set: { on in
+                    var body = PosSettingsBody()
+                    body.pushesOrders = on
+                    Task { await model.set(body, on: provider) }
+                }
+            )) {
+                Text("Send accepted orders to \(provider.label)")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .tint(Theme.Color.business)
+            .accessibilityIdentifier("posSync.push")
+        }
+        HStack(spacing: Spacing.s4) {
+            Button("Sync now") { Task { await model.sync(provider) } }
+                .foregroundStyle(Theme.Color.business)
+                .accessibilityIdentifier("posSync.sync")
+            Button("Disconnect") { leaving = provider }
+                .foregroundStyle(Theme.Color.error)
+                .accessibilityIdentifier("posSync.disconnect")
+        }
+        .scaledFont(14, weight: .semibold)
+        .frame(minHeight: 44)
+    }
+}

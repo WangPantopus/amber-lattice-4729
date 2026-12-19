@@ -71,6 +71,7 @@ struct BusinessMapView: View {
         .onChange(of: list.searched) { _, _ in showSearchOnMap() }
         .onChange(of: list.listings) { _, _ in showSearchOnMap() }
         .onChange(of: list.results) { _, _ in showSearchOnMap() }
+        .onChange(of: list.items) { _, _ in showSearchOnMap() }
         // A business's card opened (a pin, a card of the deck, a row of the list): once per opening, for its funnel.
         .onChange(of: card?.id) { _, _ in
             if case let .business(marker) = card {
@@ -123,7 +124,7 @@ struct BusinessMapView: View {
     private var header: some View {
         VStack(spacing: Spacing.s2) {
             BusinessMapTopLine(list: list, map: map, onSearch: search, onClear: clearSearch)
-            BusinessMapChips(filters: map.filters, onChange: apply)
+            BusinessMapChips(filters: map.filters, findsItems: list.findsItems, onItems: findItems, onChange: apply)
         }
         // Grows with the person's text size, but leaves the map most of the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -178,6 +179,9 @@ struct BusinessMapView: View {
 
     /// "214 businesses here · 9 on Pantopus".
     private var sheetLine: String {
+        if list.findsItems, let searched = list.searched, !list.items.isEmpty {
+            return "\(BusinessMapWords.count(list.itemsTotal)) to buy or book for \u{201C}\(searched)\u{201D}"
+        }
         if let searched = list.searched {
             // Nothing is counted until the search has answered.
             if list.isEmpty, list.loading { return "Looking for \u{201C}\(searched)\u{201D}\u{2026}" }
@@ -291,6 +295,14 @@ struct BusinessMapView: View {
     private func apply(_ filters: BusinessMapEndpoints.Filters) {
         map.apply(filters: filters)
         list.apply(filters: filters, in: map.box)
+    }
+
+    /// The "Items nearby" chip. The sheet comes up for what it finds, or to say what to search for.
+    private func findItems(_ on: Bool) {
+        card = nil
+        map.chosen = nil
+        list.setFindsItems(on, in: map.box)
+        if on, height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
     }
 
     private func search() {

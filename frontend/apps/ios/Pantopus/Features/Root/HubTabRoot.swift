@@ -546,6 +546,12 @@ public enum HubRoute: Hashable {
     /// C2 — the catalog manager, from the side menu's Catalog row (the owner
     /// screen draws the same view in place).
     case businessCatalog(businessId: String)
+    /// The storefront's order queue (Wave D), at one order when a notice names it. `pantopus://business/:id/orders/:id`.
+    case businessOrders(businessId: String, orderId: String?)
+    /// A storefront order's pass, for its buyer (Wave D). `pantopus://order/:id`.
+    case order(id: String)
+    /// "My orders" (Wave D), from the side menu.
+    case myOrders
     /// The business's inbox, from the side menu's Inbox row (the owner screen
     /// draws the same view in place).
     case businessInbox(businessId: String)
@@ -1239,6 +1245,7 @@ public struct HubTabRoot: View {
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .viewAs,
+             .businessOrders, .order, .myOrders,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
@@ -1379,6 +1386,7 @@ public struct HubTabRoot: View {
         // Personal
         case .toPay: return .receivedInvoices
         case .ordersAndReceipts: return .customerHub
+        case .myOrders: return .myOrders
         case .myBookings: return .scheduling(.customerMyBookings)
         case .myHomes: return .myHomes
         case .myBusinesses: return .myBusinesses
@@ -1464,6 +1472,7 @@ public struct HubTabRoot: View {
         case .businessFile: .businessFile(businessId: businessId)
         case .businessLocations: .businessLocations(businessId: businessId)
         case .businessCatalog: .businessCatalog(businessId: businessId)
+        case .businessOrders: .businessOrders(businessId: businessId, orderId: nil)
         // C4 — the drawer's "Pages" row opens the custom-pages CMS, not the
         // profile-field editor it used to alias.
         case .businessPages: .businessPages(businessId: businessId)
@@ -1805,6 +1814,17 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .invoiceDetail(invoiceId):
             path.append(.invoiceDetail(invoiceId: invoiceId))
+            _ = router.consume()
+        case let .order(id):
+            path.append(.order(id: id))
+            _ = router.consume()
+        case .myOrders:
+            path.append(.myOrders)
+            _ = router.consume()
+        case let .businessOrders(businessId, orderId):
+            // An order notice: the owner view underneath, so Back lands on the business.
+            path.append(.businessOwner(businessId: businessId))
+            path.append(.businessOrders(businessId: businessId, orderId: orderId))
             _ = router.consume()
         default:
             break
@@ -4247,7 +4267,23 @@ public struct HubTabRoot: View {
         case let .businessQuotes(businessId):
             BusinessQuotesListView(businessId: businessId) { push(.chatConversation($0)) }
         case let .businessCatalog(businessId):
-            BusinessCatalogView(businessId: businessId) { pop() }
+            BusinessCatalogView(
+                businessId: businessId,
+                onBack: { pop() },
+                onOpenLocations: { push(.businessLocations(businessId: businessId)) },
+                onOpenPayments: { push(.businessPaymentsOwner(businessId: businessId)) }
+            )
+        case let .businessOrders(businessId, orderId):
+            BusinessOrdersView(
+                businessId: businessId,
+                orderId: orderId,
+                onBack: { pop() },
+                onOpenPayments: { push(.businessPaymentsOwner(businessId: businessId)) }
+            )
+        case let .order(id):
+            OrderTrackerView(orderId: id) { pop() }
+        case .myOrders:
+            MyOrdersView(onBack: { pop() }, onOpen: { id in push(.order(id: id)) })
         case let .businessInbox(businessId):
             BusinessInboxView(
                 businessId: businessId,

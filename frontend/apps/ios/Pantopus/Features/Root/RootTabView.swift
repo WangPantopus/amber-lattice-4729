@@ -395,6 +395,7 @@ public struct RootTabView: View {
             .task(id: signedInUserID) {
                 drawerModel.signedIn(account: signedInUserID)
                 BusinessReviewModel.signedIn(account: signedInUserID)
+                StorefrontBags.shared.signedIn(account: signedInUserID)
                 await drawerModel.loadSwitchTargets()
                 // A review's photos whose upload the app's closing cut short.
                 await ReviewPhotoOutbox.sendWaiting(account: signedInUserID)
@@ -558,7 +559,7 @@ public struct RootTabView: View {
              .editBusinessPage,
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .neighborMessage,
-             .bookingDetail, .myBookings,
+             .bookingDetail, .myBookings, .order, .myOrders, .businessOrders,
              .invoiceDetail:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.

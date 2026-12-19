@@ -1,0 +1,381 @@
+//
+//  BusinessOrdersViewModel.swift
+//  Pantopus
+//
+//  The storefront's order queue, run from the counter (Wave D; `orders.manage`). Everything still open is one list,
+//  split here into New, In progress and Ready; finished orders load a page at a time. New orders arrive over the
+//  business's socket room; after a dropped connection, and every half minute in any case, the list is read again. What
+//  each order may be asked to do is the server's answer (`allowed_actions`), never worked out here.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class BusinessOrdersViewModel {
+    enum State: Equatable {
+        case loading
+        case loaded
+        case failed(message: String)
+    }
+
+    /// A pickup paid at the counter just finished while the business can't take cards yet.
+    struct Unlock: Equatable {
+        let totalText: String
+    }
+
+    let businessId: String
+    private(set) var state: State = .loading
+    private(set) var open: [BusinessOrderDTO] = []
+    private(set) var finished: [BusinessOrderDTO] = []
+    private(set) var finishedLoaded = false
+    private(set) var finishedFailed = false
+    private(set) var settings: CommerceSettingsDTO?
+    var tab: BusinessOrdersTab = .placed {
+        didSet { if tab == .completed, !finishedLoaded { Task { await loadFinished() } } }
+    }
+
+    /// The order a notice opened the queue at.
+    private(set) var focused: String?
+    /// The orders something is being done to.
+    private(set) var busy: Set<String> = []
+    private(set) var isChangingSettings = false
+    private(set) var unlock: Unlock?
+    /// Minutes picked for an order not accepted yet.
+    private var picked: [String: Int] = [:]
+    var toast: ToastMessage?
+    /// Counts new orders heard, for the tap in the hand.
+    private(set) var arrivals = 0
+
+    private var finishedCursor: String?
+    private let api: APIClient
+
+    init(businessId: String, orderId: String? = nil, api: APIClient = .shared) {
+        self.businessId = businessId
+        focused = orderId
+        self.api = api
+    }
+
+    // MARK: - The tabs
+
+    func orders(_ tab: BusinessOrdersTab) -> [BusinessOrderDTO] {
+        switch tab {
+        case .placed: open.filter { $0.status == .placed }
+        case .inProgress: open.filter { $0.status == .accepted || $0.status == .preparing }
+        case .ready: open.filter { $0.status == .ready }
+        case .completed: finished
+        }
+    }
+
+    func count(_ tab: BusinessOrdersTab) -> Int? {
+        tab == .completed ? nil : orders(tab).count
+    }
+
+    var pausedUntil: Date? {
+        settings?.pausedUntil()
+    }
+
+    var hasMoreFinished: Bool {
+        finishedCursor != nil
+    }
+
+    // MARK: - Reading
+
+    /// Runs while the queue shows.
+    func follow() async {
+        await load()
+        let waiting = orders(.placed).count
+        await showFocused()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.listen("business:order:new", isNew: true) }
+            group.addTask { await self.listen("business:order:updated", isNew: false) }
+            group.addTask { await self.stayInRoom() }
+            group.addTask { await self.keepReading() }
+        }
+        SocketClient.shared.emit("business:orders:leave", payload: ["businessId": businessId])
+        // The business's home under this screen says how many wait.
+        if orders(.placed).count != waiting {
+            NotificationCenter.default.post(name: .storefrontQueueMoved, object: businessId)
+        }
+    }
+
+    func load() async {
+        do {
+            let answer: BusinessOrdersResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.businessOrders(businessId: businessId, status: "active"), api: api
+            )
+            guard !Task.isCancelled else { return }
+            // One that came while the socket was down is as new as one it told of.
+            let known = Set(open.map(\.id))
+            if state == .loaded, answer.orders.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
+            open = answer.orders
+            if let settings = answer.settings { self.settings = settings }
+            state = .loaded
+        } catch let failure as StorefrontFailure {
+            guard !Task.isCancelled, state != .loaded else { return }
+            state = .failed(message: Self.words(for: failure, or: "Couldn't load your orders."))
+        } catch {}
+    }
+
+    func refresh() async {
+        await load()
+        if finishedLoaded { await loadFinished() }
+    }
+
+    func loadFinished() async {
+        do {
+            let answer = try await finishedPage(nil)
+            finished = answer.orders
+            finishedCursor = answer.nextCursor
+            finishedLoaded = true
+            finishedFailed = false
+        } catch {
+            finishedFailed = finished.isEmpty
+        }
+    }
+
+    func loadMoreFinished() async {
+        guard let cursor = finishedCursor else { return }
+        finishedCursor = nil
+        guard let answer = try? await finishedPage(cursor) else {
+            finishedCursor = cursor
+            return
+        }
+        let known = Set(finished.map(\.id))
+        finished += answer.orders.filter { !known.contains($0.id) }
+        finishedCursor = answer.orders.isEmpty ? nil : answer.nextCursor
+    }
+
+    private func finishedPage(_ cursor: String?) async throws -> BusinessOrdersResponse {
+        try await StorefrontAPI.send(
+            StorefrontEndpoints.businessOrders(businessId: businessId, status: "completed", cursor: cursor, limit: 30), api: api
+        )
+    }
+
+    /// A notice names one order: its tab opens, with that order first even when it finished long ago.
+    private func showFocused() async {
+        guard let focused else { return }
+        if let found = open.first(where: { $0.id == focused }) {
+            tab = Self.tab(of: found.status)
+            return
+        }
+        guard let order = await read(focused) else { return }
+        put(order)
+        tab = Self.tab(of: order.status)
+    }
+
+    func focusShown() {
+        focused = nil
+    }
+
+    private func read(_ orderId: String) async -> BusinessOrderDTO? {
+        let answer: BusinessOrderResponse? = try? await StorefrontAPI.send(
+            StorefrontEndpoints.businessOrder(businessId: businessId, orderId: orderId), api: api
+        )
+        return answer?.order
+    }
+
+    static func tab(of status: StorefrontOrderStatus) -> BusinessOrdersTab {
+        switch status {
+        case .placed, .pendingPayment, .other: .placed
+        case .accepted, .preparing: .inProgress
+        case .ready: .ready
+        case .completed, .declined, .cancelled, .expired, .noShow: .completed
+        }
+    }
+
+    // MARK: - Live
+
+    private func listen(_ event: String, isNew: Bool) async {
+        let signals = SocketClient.shared.events(
+            named: event, as: BusinessOrderSignal.self, keyDecodingStrategy: .useDefaultKeys
+        )
+        for await signal in signals {
+            let known = open.contains { $0.id == signal.order.id }
+            put(signal.order)
+            if isNew, !known { arrivals += 1 }
+            // The room's copy is made for everyone in it: this member's own (a refund, for one) is read on its own.
+            if let own = await read(signal.order.id) { put(own) }
+        }
+    }
+
+    /// In the room for as long as the queue shows: joined again after every reconnection, with a fresh list, since
+    /// what came meanwhile went by unheard.
+    private func stayInRoom() async {
+        var joinedBefore = false
+        for await connection in SocketClient.shared.connectionStates() where connection == .connected {
+            let ack = await SocketClient.shared.emitWithAck(
+                "business:orders:join", payload: ["businessId": businessId], as: BusinessOrdersRoomAck.self
+            )
+            if joinedBefore || ack?.ok != true { await load() }
+            joinedBefore = true
+        }
+    }
+
+    private func keepReading() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled else { return }
+            await load()
+        }
+    }
+
+    private func put(_ order: BusinessOrderDTO) {
+        open.removeAll { $0.id == order.id }
+        let wasFinished = finished.firstIndex { $0.id == order.id }
+        if order.status.isOpen {
+            if let wasFinished { finished.remove(at: wasFinished) }
+            // Oldest first, as the counter works through them.
+            let at = open.firstIndex { ($0.placedAt ?? "") > (order.placedAt ?? "") } ?? open.endIndex
+            open.insert(order, at: at)
+        } else if let wasFinished {
+            finished[wasFinished] = order
+        } else {
+            finished.insert(order, at: 0)
+        }
+    }
+
+    // MARK: - Doing
+
+    func minutes(for order: BusinessOrderDTO) -> Int {
+        picked[order.id] ?? order.prepMinutes ?? settings?.defaultPrepMinutes ?? 15
+    }
+
+    func pick(_ minutes: Int, for order: BusinessOrderDTO) {
+        picked[order.id] = minutes
+    }
+
+    func accept(_ order: BusinessOrderDTO) async {
+        let minutes = minutes(for: order)
+        await act(on: order, done: "\(order.orderNumber) accepted. \(order.customer.firstName) was told.") {
+            StorefrontEndpoints.accept(businessId: self.businessId, orderId: order.id, prepMinutes: minutes)
+        }
+    }
+
+    func move(_ order: BusinessOrderDTO, to status: BusinessOrderStatusBody.Status) async {
+        let done = switch status {
+        case .preparing: "\(order.orderNumber) started."
+        case .ready: "\(order.orderNumber) is ready. \(order.customer.firstName) was told."
+        case .completed: "\(order.orderNumber) picked up."
+        case .noShow: "\(order.orderNumber) marked as not picked up."
+        }
+        await act(on: order, done: done) {
+            StorefrontEndpoints.move(businessId: self.businessId, orderId: order.id, to: status)
+        }
+    }
+
+    /// Says no to a new order, or calls off one already accepted. `soldOut` are the items to stop selling.
+    func decline(_ order: BusinessOrderDTO, reason: BusinessOrderDeclineReason, note: String, soldOut: Set<String>) async -> Bool {
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = BusinessOrderDeclineBody(
+            reason: reason,
+            note: words.isEmpty ? nil : String(words.prefix(200)),
+            soldOutItemIds: reason == .soldOut && !soldOut.isEmpty ? soldOut.sorted() : nil
+        )
+        return await act(on: order, done: "\(order.orderNumber) declined. \(order.customer.firstName) was told.") {
+            StorefrontEndpoints.decline(businessId: self.businessId, orderId: order.id, body: body)
+        }
+    }
+
+    @discardableResult
+    private func act(on order: BusinessOrderDTO, done: String, _ endpoint: @escaping () -> Endpoint) async -> Bool {
+        guard !busy.contains(order.id) else { return false }
+        busy.insert(order.id)
+        defer { busy.remove(order.id) }
+        do {
+            let answer: BusinessOrderResponse = try await StorefrontAPI.send(endpoint(), api: api)
+            put(answer.order)
+            toast = ToastMessage(text: done, kind: .success)
+            if answer.showsStripeUnlock { unlock = Unlock(totalText: answer.order.totalText) }
+            return true
+        } catch let failure as StorefrontFailure {
+            if failure.code == .alreadyClosed {
+                // Someone else on the team, the customer or the clock got there first: what it is now says it.
+                toast = ToastMessage(text: "\(order.orderNumber) had already moved on.", kind: .neutral)
+            } else {
+                toast = ToastMessage(text: Self.words(for: failure, or: "That didn't go through. Try again."), kind: .error)
+            }
+            if let now = await read(order.id) { put(now) } else { await load() }
+            return false
+        } catch {
+            return false
+        }
+    }
+
+    /// `requestId` is this refund's own, kept for its retries. The sentence of a refusal, or nil when it went through.
+    func refund(_ order: BusinessOrderDTO, cents: Int?, note: String, requestId: String) async -> String? {
+        guard !busy.contains(order.id) else { return nil }
+        busy.insert(order.id)
+        defer { busy.remove(order.id) }
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = BusinessOrderRefundBody(amountCents: cents, note: words.isEmpty ? nil : words, clientRequestId: requestId)
+        do {
+            let answer: BusinessOrderResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.refund(businessId: businessId, orderId: order.id, body: body), api: api
+            )
+            put(answer.order)
+            toast = ToastMessage(text: "Refund sent. The customer's bank can take a few days.", kind: .success)
+            return nil
+        } catch let failure as StorefrontFailure {
+            if let now = await read(order.id) { put(now) }
+            return Self.words(for: failure, or: "Couldn't refund this order. Try again.")
+        } catch {
+            return "Couldn't refund this order. Try again."
+        }
+    }
+
+    // MARK: - The shop
+
+    func pause(_ pause: CommerceSettingsPatch.Pause) async {
+        let said = switch pause {
+        case .resume: "You're taking orders again."
+        case .minutes, .restOfDay: "New orders are paused."
+        }
+        _ = await change(.pausing(pause), done: said)
+    }
+
+    func startTakingOrders() async {
+        var patch = CommerceSettingsPatch()
+        patch.orderingEnabled = true
+        _ = await change(patch, done: "You're taking orders.")
+    }
+
+    /// The sentence of a refusal, or nil when it was saved.
+    func change(_ patch: CommerceSettingsPatch, done: String) async -> String? {
+        guard !isChangingSettings else { return nil }
+        isChangingSettings = true
+        defer { isChangingSettings = false }
+        do {
+            let answer: CommerceSettingsResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.updateSettings(businessId: businessId, patch: patch), api: api
+            )
+            settings = answer.settings
+            toast = ToastMessage(text: done, kind: .success)
+            return nil
+        } catch let failure as StorefrontFailure {
+            let text = Self.words(for: failure, or: "Couldn't save that. Try again.")
+            toast = ToastMessage(text: text, kind: .error)
+            return text
+        } catch {
+            return "Couldn't save that. Try again."
+        }
+    }
+
+    func closeUnlock() {
+        unlock = nil
+    }
+
+    static func words(for failure: StorefrontFailure, or fallback: String) -> String {
+        if failure.refusal?.status == 403 { return failure.message(or: "You don't have permission to do that here.") }
+        if failure.code == .captureFailed {
+            return failure.message(or: "The card couldn't be charged. Try again, or decline the order.")
+        }
+        return failure.message(or: fallback)
+    }
+}
+
+extension Notification.Name {
+    /// Fewer or more orders wait at a business (its id) than when its queue was opened.
+    static let storefrontQueueMoved = Notification.Name("storefrontQueueMoved")
+}

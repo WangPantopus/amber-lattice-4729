@@ -20,6 +20,8 @@ enum NavigationDrawerDestination: Hashable {
     case toPay
     /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses.
     case ordersAndReceipts
+    /// "My orders": what the person ordered for pickup from businesses' storefronts (Wave D).
+    case myOrders
     /// What the person has booked, while online booking is on (founder, 2026-12-08).
     case myBookings
     case myHomes
@@ -77,6 +79,8 @@ enum NavigationDrawerDestination: Hashable {
     case businessFile
     case businessLocations
     case businessCatalog
+    /// The storefront's order queue (Wave D).
+    case businessOrders
     case businessPages
     /// The business's inbox: its conversations and the posts that mention it.
     case businessInbox
@@ -158,6 +162,10 @@ enum NavigationDrawerDestination: Hashable {
             return access?.hasAccess == true
         case .businessFile:
             return access?.business("profile.edit") == true && access?.businessFileOn == true
+        // The server lists the permission for everyone who has it, the owner included: one without storefronts never
+        // does, and the row stays away.
+        case .businessOrders:
+            return access?.hasAccess == true && access?.permissions.contains("orders.manage") == true
         // Their screens are the Wave F ones.
         case .businessInsights, .businessCustomers:
             return access?.insightsOn == true

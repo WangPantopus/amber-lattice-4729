@@ -472,6 +472,11 @@ extension BusinessProfileViewModel {
         return pageOrigin()
     }
 
+    /// How the buyer found the business, for an order from this page (Wave D).
+    var storefrontWayIn: String {
+        StorefrontWayIn.from(inquirySource())
+    }
+
     /// Where a conversation started here was opened from: the map card says the Business Map, the page its origin.
     /// A page opened directly is the way in itself (`business_page`, as the web and Android say it), so the
     /// business's customer record reads "your page".
@@ -527,13 +532,8 @@ extension BusinessProfileViewModel {
         let specialDays = (publicResponse?.specialHours ?? []).filter {
             $0.locationId == nil || primaryLocation == nil || $0.locationId == primaryLocation?.id
         }
-        let status = computeOpenState(
-            scopedHours,
-            special: specialDays,
-            openNow: primaryLocation.flatMap { publicResponse?.openNow[$0.id] },
-            now: now,
-            calendar: calendar
-        )
+        let openNow = primaryLocation.flatMap { publicResponse?.openNow[$0.id] }
+        let status = computeOpenState(scopedHours, special: specialDays, openNow: openNow, now: now, calendar: calendar)
         let hours = buildHours(from: scopedHours, weekday: weekday)
 
         let about = aboutText(profile: profile, business: business)
@@ -552,6 +552,7 @@ extension BusinessProfileViewModel {
             viewerIsOwner: detail.access?.isOwner ?? false
         )
 
+        let services = publicResponse?.catalog.map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) } ?? []
         return BusinessProfileContent(
             businessId: business.id,
             header: header,
@@ -565,7 +566,7 @@ extension BusinessProfileViewModel {
             holidayHours: BusinessHolidayRow.rows(specialDays, calendar: calendar),
             serviceArea: serviceArea,
             otherLocations: publicResponse.map { otherLocations($0, mainId: primaryLocation?.id, now: now) } ?? [],
-            services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) },
+            services: services,
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
             reviews: (reviewsResponse?.reviews ?? []).map(buildReview),
@@ -582,7 +583,8 @@ extension BusinessProfileViewModel {
             trustCheckedOn: publicResponse?.trustCheckedOn,
             viewerOnTeam: !isCustomer,
             liveMoments: publicResponse?.activeMoments ?? [],
-            bookingPage: isCustomer ? publicResponse?.booking.flatMap { $0.enabled ? $0 : nil } : nil
+            bookingPage: isCustomer ? publicResponse?.booking.flatMap { $0.enabled ? $0 : nil } : nil,
+            storefront: publicResponse.flatMap { Storefront($0, services: services) }
         )
     }
 
@@ -802,7 +804,7 @@ extension BusinessProfileViewModel {
         case let (min?, max?) where max > min:
             return "\(formatDollars(min)) – \(formatDollars(max))"
         case let (price?, _):
-            let unitSuffix = item.priceUnit.map { "/\($0)" } ?? ""
+            let unitSuffix = item.priceUnit.map { $0.isEmpty ? "" : "/\($0)" } ?? ""
             return "\(formatDollars(price))\(unitSuffix)"
         default:
             return item.kind == "donation" ? "Suggested" : "Contact"

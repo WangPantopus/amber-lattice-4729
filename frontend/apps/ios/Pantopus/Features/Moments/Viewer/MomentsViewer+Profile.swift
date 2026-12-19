@@ -15,6 +15,8 @@ struct MomentsViewerProfile: Identifiable, Hashable {
     let id: String
     let isBusiness: Bool
     var initialChat: InboxConversationDestination?
+    /// Where a business's page was opened from (Wave F).
+    var source = BusinessPageSource.businessMoment
 
     /// The profile a face opens; none for the Pantopus account, nor for a made-up name (its id is the made-up name's).
     init?(_ author: MomentAuthorDTO) {
@@ -23,10 +25,16 @@ struct MomentsViewerProfile: Identifiable, Hashable {
         isBusiness = author.kind == .business
     }
 
-    init(id: String, isBusiness: Bool, initialChat: InboxConversationDestination? = nil) {
+    init(
+        id: String,
+        isBusiness: Bool,
+        initialChat: InboxConversationDestination? = nil,
+        source: BusinessPageSource = .businessMoment
+    ) {
         self.id = id
         self.isBusiness = isBusiness
         self.initialChat = initialChat
+        self.source = source
     }
 
     /// A chat with a business, started (or found again) as its page's Message button starts one. `source` says where it
@@ -108,7 +116,7 @@ extension MomentsViewer {
         case "plan": .calendar
         case "pay_link": .creditCard
         case "booking": .calendarCheck
-        case "catalog_item": .shoppingBag
+        case "catalog_item", "order_item": .shoppingBag
         case "coupon": .ticket
         default: .building2
         }
@@ -148,6 +156,9 @@ extension MomentsViewer {
                 session.isPaying = false
                 UIApplication.shared.open(url)
             }
+        // Bought over the Moment, which waits under it (Wave D). Its own people see the page.
+        case "order_item" where !model.isMine && action.item != nil:
+            session.buying = action.item.map { MomentPurchase(item: $0, businessName: moment.author.name) }
         // A coupon is clipped from the person's own offers, in their home's mail. Its own people see the page.
         case "coupon" where !model.isMine && LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
             model.close()
@@ -181,6 +192,31 @@ extension View {
 
     func momentsViewerProfile(session: MomentsWatchSession, systemScheme: ColorScheme) -> some View {
         momentsProfileSheet(Binding(get: { session.profile }, set: { session.profile = $0 }), systemScheme: systemScheme)
+            .momentsPurchaseSheet(session: session, systemScheme: systemScheme)
+            .onChange(of: DeepLinkRouter.shared.pending) { _, link in
+                // A link opened from what is over the Moment ("Verify my home" in a checkout) would open under it.
+                guard link != nil, session.buying != nil || session.profile != nil else { return }
+                session.buying = nil
+                session.profile = nil
+                session.model.close()
+            }
+    }
+
+    /// Buying what the Moment sells (Wave D), in the phone's own light or dark.
+    private func momentsPurchaseSheet(session: MomentsWatchSession, systemScheme: ColorScheme) -> some View {
+        sheet(item: Binding(get: { session.buying }, set: { session.buying = $0 })) { purchase in
+            MomentBuySheet(
+                purchase: purchase,
+                onAdded: { session.model.show(.init(text: "In your bag at \(purchase.businessName).")) },
+                onOpenPage: {
+                    session.buying = nil
+                    session.profile = MomentsViewerProfile(id: purchase.item.businessId, isBusiness: true)
+                }
+            )
+            .presentationBackground(Theme.Color.appBg)
+            .environment(\.colorScheme, systemScheme)
+            .preferredColorScheme(systemScheme)
+        }
     }
 }
 
@@ -241,8 +277,8 @@ struct MomentsProfilePage: View {
                 onOpenMessages: { path.append(.chat($0)) },
                 onShare: { shared = SharedLink(link: $0) },
                 onEdit: { _ in },
-                // A business page opened over its Moment (Wave F).
-                source: .businessMoment
+                // A business page opened over its Moment (Wave F), or over a coupon from Mail (Wave D).
+                source: profile.source
             )
             .toolbar(.hidden, for: .navigationBar)
         case let .chat(destination):

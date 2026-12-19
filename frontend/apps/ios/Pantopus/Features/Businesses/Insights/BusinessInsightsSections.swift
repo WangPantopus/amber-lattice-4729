@@ -217,7 +217,11 @@ struct BizInsightsServicesCard: View {
     let period: BusinessInsightsPeriod
 
     var body: some View {
-        BizInsightsCard(title: "Quotes and bookings", caption: period.heading, identifier: "insights.card.services") {
+        BizInsightsCard(
+            title: services?.hasOrders == true ? "Quotes, bookings and orders" : "Quotes and bookings",
+            caption: period.heading,
+            identifier: "insights.card.services"
+        ) {
             if let services {
                 VStack(spacing: Spacing.s3) {
                     BizInsightsLine(label: "Quote requests", value: BusinessInsightsFormat.count(services.quoteRequests))
@@ -242,6 +246,13 @@ struct BizInsightsServicesCard: View {
                             label: "Bookings completed",
                             value: BusinessInsightsFormat.count(services.bookingsCompleted),
                             detail: services.bookingsCancelled > 0 ? "\(services.bookingsCancelled) cancelled" : nil
+                        )
+                    }
+                    if services.hasOrders {
+                        BizInsightsLine(
+                            label: "Orders picked up",
+                            value: BusinessInsightsFormat.count(services.ordersCompleted),
+                            detail: services.orderAcceptanceRate.map { "\($0)% of orders accepted" }
                         )
                     }
                     reviewsLine

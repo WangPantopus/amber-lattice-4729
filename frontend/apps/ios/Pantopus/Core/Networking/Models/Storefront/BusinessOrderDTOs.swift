@@ -1,0 +1,249 @@
+//
+//  BusinessOrderDTOs.swift
+//  Pantopus
+//
+//  Storefront orders as the business's team sees them (Wave D, wire contract §5.3 and §5.4). The customer is a first
+//  name and what the team needs at the counter; never a last name, an address, an email or a phone.
+//
+
+import Foundation
+
+/// An order in the business's queue.
+@dynamicMemberLookup
+public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let core: StorefrontOrderCore
+    public let customer: Customer
+    /// The member holds `finance.manage` and the order was paid by card.
+    public let canRefund: Bool
+    public let externalSync: ExternalSync?
+    /// What this member may do with it now. A socket event's order is made for the whole room, so it never offers a
+    /// refund: the order is read on its own for that.
+    public let allowedActions: Set<Action>
+    /// From when an order nobody picked up may be called a no-show.
+    public let noShowAvailableAt: String?
+
+    public enum Action: String, Sendable, Hashable {
+        case accept, decline, preparing, ready, completed, cancel, refund
+        case noShow = "no_show"
+    }
+
+    public func allows(_ action: Action) -> Bool {
+        allowedActions.contains(action)
+    }
+
+    public var id: String {
+        core.id
+    }
+
+    public subscript<Value>(dynamicMember path: KeyPath<StorefrontOrderCore, Value>) -> Value {
+        core[keyPath: path]
+    }
+
+    public struct Customer: Decodable, Sendable, Hashable {
+        public let firstName: String
+        public let isGuest: Bool
+        public let isVerifiedHome: Bool
+        public let pastOrders: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case firstName = "first_name"
+            case isGuest = "is_guest"
+            case isVerifiedHome = "verified_home"
+            case pastOrders = "past_orders_count"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let name = c.lenient(String.self, forKey: .firstName)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            firstName = name.flatMap { $0.isEmpty ? nil : $0 } ?? "Customer"
+            isGuest = c.lenient(Bool.self, forKey: .isGuest) ?? false
+            isVerifiedHome = c.lenient(Bool.self, forKey: .isVerifiedHome) ?? false
+            pastOrders = c.lenient(Int.self, forKey: .pastOrders) ?? 0
+        }
+    }
+
+    /// The copy sent to the shop's own till; nil when none was.
+    public struct ExternalSync: Decodable, Sendable, Hashable {
+        public let provider: String
+        public let externalOrderId: String?
+        public let error: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case provider, error
+            case externalOrderId = "external_order_id"
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case customer
+        case canRefund = "can_refund"
+        case externalSync = "external_sync"
+        case allowedActions = "allowed_actions"
+        case noShowAvailableAt = "no_show_available_at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        core = try StorefrontOrderCore(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        customer = try c.decode(Customer.self, forKey: .customer)
+        canRefund = c.lenient(Bool.self, forKey: .canRefund) ?? false
+        externalSync = c.lenient(ExternalSync.self, forKey: .externalSync)
+        allowedActions = Set((c.lenient([String].self, forKey: .allowedActions) ?? []).compactMap(Action.init(rawValue:)))
+        noShowAvailableAt = c.lenient(String.self, forKey: .noShowAvailableAt)
+    }
+}
+
+/// The queue's tabs, as the list route names them.
+public enum BusinessOrdersTab: String, CaseIterable, Sendable, Hashable {
+    case placed
+    case inProgress = "in_progress"
+    case ready
+    case completed
+}
+
+/// `GET /api/businesses/:id/orders?status=`.
+public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
+    public let orders: [BusinessOrderDTO]
+    public let counts: Counts?
+    public let nextCursor: String?
+    public let settings: CommerceSettingsDTO?
+
+    public struct Counts: Decodable, Sendable, Hashable {
+        public let placed: Int
+        public let inProgress: Int
+        public let ready: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case placed, ready
+            case inProgress = "in_progress"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            placed = c.lenientCount(forKey: .placed) ?? 0
+            inProgress = c.lenientCount(forKey: .inProgress) ?? 0
+            ready = c.lenientCount(forKey: .ready) ?? 0
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case orders, counts
+        case nextCursor = "next_cursor"
+        case settings = "commerce_settings"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        orders = c.lossyList(BusinessOrderDTO.self, forKey: .orders)
+        counts = c.lenient(Counts.self, forKey: .counts)
+        nextCursor = c.lenient(String.self, forKey: .nextCursor)
+        settings = c.lenient(CommerceSettingsDTO.self, forKey: .settings)
+    }
+}
+
+/// `business:orders:join`'s ack.
+public struct BusinessOrdersRoomAck: Decodable, Sendable {
+    public let ok: Bool
+}
+
+/// `{ order }` from a queue action; after a pickup paid at the counter, whether to offer card checkout.
+public struct BusinessOrderResponse: Decodable, Sendable, Hashable {
+    public let order: BusinessOrderDTO
+    public let showsStripeUnlock: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case order
+        case showsStripeUnlock = "show_stripe_unlock_prompt"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        order = try c.decode(BusinessOrderDTO.self, forKey: .order)
+        showsStripeUnlock = c.lenient(Bool.self, forKey: .showsStripeUnlock) ?? false
+    }
+}
+
+/// `business:order:new` and `business:order:updated` on the business's orders room.
+public struct BusinessOrderSignal: Decodable, Sendable, Hashable {
+    public let order: BusinessOrderDTO
+    public let pendingOrders: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case order
+        case pendingOrders = "pending_orders_count"
+    }
+}
+
+public struct BusinessOrderAcceptBody: Encodable, Sendable, Hashable {
+    public let prepMinutes: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case prepMinutes = "prep_minutes"
+    }
+}
+
+public struct BusinessOrderStatusBody: Encodable, Sendable, Hashable {
+    public enum Status: String, Encodable, Sendable, Hashable {
+        case preparing, ready, completed
+        case noShow = "no_show"
+    }
+
+    public let status: Status
+}
+
+public enum BusinessOrderDeclineReason: String, Encodable, CaseIterable, Sendable, Hashable {
+    case soldOut = "sold_out"
+    case tooBusy = "too_busy"
+    case closingSoon = "closing_soon"
+    case other
+}
+
+public struct BusinessOrderDeclineBody: Encodable, Sendable, Hashable {
+    public let reason: BusinessOrderDeclineReason
+    public let note: String?
+    /// The items to stop selling along with it.
+    public let soldOutItemIds: [String]?
+
+    private enum CodingKeys: String, CodingKey {
+        case reason, note
+        case soldOutItemIds = "sold_out_item_ids"
+    }
+}
+
+public struct BusinessOrderRefundBody: Encodable, Sendable, Hashable {
+    /// Nil gives all of it back.
+    public let amountCents: Int?
+    public let note: String?
+    public let clientRequestId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case note
+        case amountCents = "amount_cents"
+        case clientRequestId = "client_request_id"
+    }
+}
+
+/// `{ item }` from the sold-out switch: only what changed is read.
+public struct CatalogItemStockResponse: Decodable, Sendable, Hashable {
+    public let item: Item
+
+    public struct Item: Decodable, Sendable, Hashable {
+        public let id: String
+        public let inStock: Bool
+        public let stockQuantity: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case inStock = "in_stock"
+            case stockQuantity = "stock_quantity"
+        }
+    }
+}
+
+public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
+    public let inStock: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case inStock = "in_stock"
+    }
+}

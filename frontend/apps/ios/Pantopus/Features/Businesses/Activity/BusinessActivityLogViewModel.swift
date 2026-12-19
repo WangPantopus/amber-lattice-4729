@@ -176,6 +176,18 @@ enum BusinessActivityWords {
         "reorder_catalog": "Reordered the services",
         "catalog.booking_on": "Turned on online booking for a service",
         "catalog.booking_off": "Turned off online booking for a service",
+        "catalog.import_published": "Published an imported catalog",
+        "catalog.sold_out": "Marked an item sold out",
+        "catalog.back_in_stock": "Put an item back in stock",
+        "commerce.settings_update": "Changed the order settings",
+        "orders.accept": "Accepted an order",
+        "orders.completed": "Handed over an order",
+        "orders.no_show": "Marked an order not picked up",
+        "orders.decline": "Declined an order",
+        "orders.cancel": "Cancelled an order",
+        "pos.connect": "Connected a POS",
+        "pos.update": "Changed a connected POS",
+        "pos.disconnect": "Disconnected a POS",
         "create_page": "Added a page",
         "publish_page": "Published a page",
         "delete_page": "Deleted a page",
@@ -228,6 +240,7 @@ enum BusinessActivityWords {
     static func icon(for action: String) -> PantopusIcon {
         if action.hasPrefix("finance") || action.hasPrefix("quotes") || action == "stripe_connect" { return .receiptText }
         if action.hasPrefix("mail_campaign") || action.hasPrefix("coupons") { return .mail }
+        if action.hasPrefix("orders") || action.hasPrefix("commerce") { return .shoppingBag }
         if action.contains("location") { return .mapPin }
         if action.contains("hours") { return .clock }
         if action.contains("catalog") { return .tag }

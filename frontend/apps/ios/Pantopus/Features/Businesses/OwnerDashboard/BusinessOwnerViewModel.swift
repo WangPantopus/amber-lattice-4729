@@ -99,6 +99,12 @@ public final class BusinessOwnerViewModel {
         await fetch()
     }
 
+    /// This business's order queue was worked while it covered the dashboard: how many wait is read again.
+    func queueMoved(_ note: Notification) {
+        guard note.object as? String == businessId else { return }
+        Task { await refresh() }
+    }
+
     public func refresh() async {
         if let injectedContent {
             state = .loaded(injectedContent)
@@ -398,7 +404,8 @@ extension BusinessOwnerViewModel {
                 permissions: dashboard.access?.permissions ?? []
             ),
             liveInsights: insights,
-            insightsV2: dashboard.features?.insightsV2
+            insightsV2: dashboard.features?.insightsV2,
+            pendingOrders: dashboard.pendingOrders
         )
     }
 
