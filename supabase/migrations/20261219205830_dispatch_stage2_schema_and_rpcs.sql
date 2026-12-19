@@ -1,7 +1,9 @@
 -- Backwards compatible: yes. Additive only: one flag row (off), three new tables only the server reads (founder
 -- decision A1 of 2026-12-18), their indexes, two guard triggers on the new tables, and new service_role-only
--- functions. No existing table, column, row, function, policy or client privilege changes. A backend from before
--- this change never reads or writes any of it.
+-- functions. No existing table, column, row, policy or client privilege changes. One existing function,
+-- home_delete_eligibility, gains two conditions that read the new "Dispatch" table and that no home meets today
+-- (the table is empty until the flag is on). A backend from before this change never reads or
+-- writes any of the rest.
 --
 -- Real-World Dispatch, Stage 2 (Track A spec section 3; D2-INV-1, 2, 3, 5):
 --
@@ -199,7 +201,7 @@ GRANT ALL ON public."HelperPreference", public."Dispatch", public."DispatchInvit
    so for the length of their own writes (pantopus.dispatch_txn). Anything else may insert a draft and may write
    the columns that are not part of the state machine. Once a dispatch has left drafting, whether it needs a
    licence, how it is routed and the agreed terms stand too; only the link to a quote may empty when the quote is
-   deleted. And at any time, by anyone: a dispatch cannot start to need a licence while a person is invited to it. */
+   deleted. Once it has a fulfiller its dates stand as well: the terms digest covers them. And at any time, by anyone: a dispatch cannot start to need a licence while a person is invited to it. */
 CREATE OR REPLACE FUNCTION public.dispatch_guard()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -237,6 +239,10 @@ BEGIN
        OR (NEW.linked_quote_id IS DISTINCT FROM OLD.linked_quote_id AND NEW.linked_quote_id IS NOT NULL)) THEN
     RAISE EXCEPTION 'After the draft, a dispatch''s licence rule, route and terms change only through the dispatch functions'
       USING ERRCODE = 'PT409';
+  END IF;
+  IF OLD.accepted_fulfiller_id IS NOT NULL AND (NEW.scheduled_start_at IS DISTINCT FROM OLD.scheduled_start_at
+       OR NEW.scheduled_end_at IS DISTINCT FROM OLD.scheduled_end_at) THEN
+    RAISE EXCEPTION 'Once a fulfiller is set, a dispatch''s dates change only through the dispatch functions' USING ERRCODE = 'PT409';
   END IF;
   RETURN NEW;
 END $function$;
@@ -418,8 +424,11 @@ END $function$;
    p_patch column keys, written with the move (JSON null empties a nullable column): scope_packet, area_label,
      place_ref, scheduled_start_at, scheduled_end_at, completion_proof, access_kind, access_grant_encrypted,
      access_valid_from, access_expires_at, payment_id, deposit_payment_id, support_case_id, home_log_id,
-     routing_expires_at, crew_day_group_id, terms_digest, price_cents, deposit_cents; and from drafting only:
-     route_mode, license_required, rebook_source_business_id, rebook_source_dispatch_id.
+     routing_expires_at, crew_day_group_id; and from drafting only: route_mode, license_required,
+     rebook_source_business_id, rebook_source_dispatch_id.
+     terms_digest, price_cents and deposit_cents only where terms are born or proposed again: from drafting, with
+     a move to changed (not from needs_attention), and when an item deal is undone. scheduled_start_at and
+     scheduled_end_at the same, once a fulfiller is set. On any other move those keys raise.
 
    What a move stamps and wipes:
      into confirmed, recorded, cancelled, refunded, unfilled   closed_at (kept if set); access_grant_encrypted
@@ -484,7 +493,7 @@ DECLARE
   v_el jsonb; v_type text; v_cand uuid; v_open integer; v_new_count integer := 0;
   v_new jsonb := '[]'::jsonb; v_added jsonb; v_closed jsonb; v_invite jsonb; v_quote jsonb;
   v_quote_cents integer; v_quote_deposit integer; v_quote_digest text; v_quote_id uuid;
-  v_unapproved boolean := false; v_reopen boolean := false; v_answer jsonb;
+  v_unapproved boolean := false; v_reopen boolean := false; v_terms_move boolean; v_answer jsonb;
 BEGIN
   -- Arguments.
   IF p_dispatch_id IS NULL THEN RAISE EXCEPTION 'transition_dispatch: p_dispatch_id is required' USING ERRCODE = '22023'; END IF;
@@ -508,6 +517,13 @@ BEGIN
   SELECT * INTO d FROM "Dispatch" x WHERE x.id = p_dispatch_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'DISPATCH_NOT_FOUND'); END IF;
   v_from := d.status;
+  -- Who is asking comes first: a repeat of a finished move is answered only to someone the dispatch knows.
+  IF (v_actor = 'origin' AND v_actor_id IS DISTINCT FROM d.origin_user_id)
+     OR (v_actor = 'fulfiller' AND v_actor_id IS DISTINCT FROM d.accepted_fulfiller_id)
+     OR (v_actor = 'candidate' AND NOT EXISTS (SELECT 1 FROM "DispatchInvite" x
+                                                WHERE x.dispatch_id = d.id AND x.candidate_id = v_actor_id)) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'ACTOR_NOT_ALLOWED');
+  END IF;
   IF NOT (v_from = ANY (p_from_statuses)) THEN
     IF v_from = p_to_status THEN
       RETURN jsonb_build_object('ok', true, 'replayed', true, 'from', v_from, 'dispatch', to_jsonb(d));
@@ -519,9 +535,7 @@ BEGIN
   IF v_actors IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'error', 'ILLEGAL_TRANSITION', 'status', v_from, 'to', p_to_status);
   END IF;
-  IF NOT (v_actor = ANY (v_actors))
-     OR (v_actor = 'origin' AND v_actor_id IS DISTINCT FROM d.origin_user_id)
-     OR (v_actor = 'fulfiller' AND v_actor_id IS DISTINCT FROM d.accepted_fulfiller_id) THEN
+  IF NOT (v_actor = ANY (v_actors)) THEN
     RETURN jsonb_build_object('ok', false, 'error', 'ACTOR_NOT_ALLOWED');
   END IF;
 
@@ -536,6 +550,14 @@ BEGIN
       OR v_patch ? 'rebook_source_dispatch_id') AND v_from <> 'drafting' THEN
     RAISE EXCEPTION 'transition_dispatch: route_mode, license_required and the rebook source are set only from drafting' USING ERRCODE = '22023'; END IF;
   v_reopen := v_from IN ('scheduled', 'changed') AND p_to_status = 'routing';
+  -- D2-INV-5: the terms are born in the draft, proposed again by a move to changed, and reset when an item deal is
+  -- undone. No other move may carry them, so a row can never say something the requester did not approve.
+  v_terms_move := v_from = 'drafting' OR v_reopen OR (p_to_status = 'changed' AND v_from <> 'needs_attention');
+  IF (v_patch ? 'terms_digest' OR v_patch ? 'price_cents' OR v_patch ? 'deposit_cents') AND NOT v_terms_move THEN
+    RAISE EXCEPTION 'transition_dispatch: terms_digest, price_cents and deposit_cents are set only from drafting, with a move to changed, or when an item deal is undone' USING ERRCODE = '22023'; END IF;
+  -- The digest covers the dates: once there is a fulfiller they move only with those same moves.
+  IF (v_patch ? 'scheduled_start_at' OR v_patch ? 'scheduled_end_at') AND d.accepted_fulfiller_id IS NOT NULL AND NOT v_terms_move THEN
+    RAISE EXCEPTION 'transition_dispatch: once a fulfiller is set, scheduled_start_at and scheduled_end_at move only with a move to changed' USING ERRCODE = '22023'; END IF;
   IF p_to_status = 'changed' AND v_from <> 'needs_attention' AND nullif(btrim(v_patch->>'terms_digest'), '') IS NULL THEN
     RAISE EXCEPTION 'transition_dispatch: a move to changed needs the new terms_digest' USING ERRCODE = '22023'; END IF;
   IF v_from = 'changed' AND p_to_status = 'scheduled' AND NOT (v_patch ? 'expected_terms_digest') THEN
@@ -978,7 +1000,50 @@ BEGIN
       'month_count', v_count, 'monthly_cap', v_cap, 'cap_reached', v_count >= v_cap));
 END $function$;
 
--- ── 8. Only the server calls these ──────────────────────────────────────────
+-- ── 8. Home deletion: the new Home dependency, reviewed ─────────────────────
+-- home_delete_eligibility names every table that references "Home" (the home-delete-transaction contract holds it to
+-- that). Two conditions are added to the function as it stands (the one from 20261213010100), each marked
+-- "Dispatch Stage 2"; nothing else in it changes, and none of its lines is written again here: the two blocks are
+-- set into its stored text at two places that must each be found exactly once, or this migration stops.
+-- No home has a dispatch until the flag is on, so no deletion that is allowed today is refused. A home with a
+-- dispatch under way is not deleted until that is finished or called off (the code clients already know,
+-- HOME_DELETE_LINKED_DATA); a draft or a closed dispatch never stops an established home's owner and only loses its
+-- home reference (ON DELETE SET NULL).
+DO $do$
+DECLARE
+  v_def text := pg_get_functiondef('public.home_delete_eligibility(uuid,uuid)'::regprocedure);
+  -- Before the private-setup fence: a dispatch under way holds its home.
+  c_at_fence constant text := E'\n  IF v_private THEN\n';
+  c_under_way constant text := $block$
+  -- Dispatch Stage 2. A job or a handoff that is under way at this home is finished or called off first: deleting
+  -- the home would take its address from the person who is due there (the dispatch only loses its home reference).
+  IF EXISTS (SELECT FROM public."Dispatch" WHERE home_id = p_home_id
+    AND status IN ('routing','offers_ready','scheduled','changed','in_motion','reported_done','needs_attention')) THEN
+    RETURN jsonb_build_object('allowed',false,'code','HOME_DELETE_LINKED_DATA','deleted',false);
+  END IF;
+$block$;
+  -- The last condition of the private-setup fence: any dispatch means an established household.
+  c_at_last constant text := E'        AND updated_by IS DISTINCT FROM p_user_id) THEN\n';
+  c_established constant text := $block$        AND updated_by IS DISTINCT FROM p_user_id)
+      -- Dispatch Stage 2. Only a verified resident asks for help at a home, so any dispatch of this home, a draft
+      -- or a closed one included, means an established household.
+      OR EXISTS (SELECT FROM public."Dispatch" WHERE home_id = p_home_id) THEN
+$block$;
+BEGIN
+  IF position('public."Dispatch"' IN v_def) > 0 THEN RETURN; END IF; -- already set in
+  IF (length(v_def) - length(replace(v_def, c_at_fence, ''))) / length(c_at_fence) <> 1
+     OR (length(v_def) - length(replace(v_def, c_at_last, ''))) / length(c_at_last) <> 1 THEN
+    RAISE EXCEPTION 'home_delete_eligibility is not the function this migration was written for';
+  END IF;
+  v_def := replace(v_def, c_at_fence, c_under_way || substr(c_at_fence, 2));
+  v_def := replace(v_def, c_at_last, c_established);
+  EXECUTE v_def;
+END
+$do$;
+REVOKE ALL ON FUNCTION public.home_delete_eligibility(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.home_delete_eligibility(uuid, uuid) TO service_role;
+
+-- ── 9. Only the server calls these ──────────────────────────────────────────
 
 REVOKE ALL ON FUNCTION public.dispatch_transition_actors(text, text, text), public.dispatch_blocked(uuid, uuid),
   public.dispatch_close_open_invites(uuid, uuid, text),
