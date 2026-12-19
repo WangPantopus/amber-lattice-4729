@@ -40,6 +40,7 @@ const payments = require('./orderPayments');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const slots = require('./pickupSlots');
+const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
@@ -78,12 +79,17 @@ async function context(businessUserId) {
   return { business: { id: user.id, name: (user.name || user.username || 'A business').trim(), username: user.username || null }, ...read };
 }
 
-/** The location an order is picked up at: the one asked for (it must be this business's), else its primary. */
+/**
+ * The location an order is picked up at: the one asked for (it must be this business's), else its primary.
+ * { id, timezone, is_primary }, `timezone` being where its clock is: the one it keeps, else its map point's (the rule
+ * its hours are read by, scheduling/businessHours.locationZone), so a location that never saved a time zone is not
+ * "always open", told the time in another zone, or numbered by another place's day.
+ */
 async function pickupLocation(ctx, locationId) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary')
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary, location')
     .eq('business_user_id', ctx.business.id).eq('is_active', true).limit(50);
   if (error) throw unavailable();
-  const all = data || [];
+  const all = (data || []).map((l) => ({ id: l.id, timezone: locationZone(l), is_primary: l.is_primary }));
   if (locationId) {
     const asked = all.find((l) => l.id === locationId);
     if (!asked) throw invalid('location_id', "That pickup location isn't available.");
@@ -369,7 +375,9 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
   const kept = lines.map((l) => key(l.catalog_item_id, l.quantity, (l.selected_modifiers || []).map((m) => m.option_id), l.item_note)).sort();
   const sameTotal = body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === order.total_cents;
   const sameTip = mode !== 'prepaid' || Number(body.tip_cents || 0) === (order.tip_cents || 0);
-  const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null);
+  // The pickup window whole, as place_scheduled_business_order compares it: its end too, where the request sent one.
+  const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
+    && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
   // The same reward and the same gift card, too: either would make it another order.
   if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw reused(order.id);
@@ -1268,12 +1276,12 @@ async function viewForBuyer(order, { giftCards = false } = {}) {
  * The later pickup times a published business offers (wire contract 4.2), for anyone. A business that offers none
  * (its choice, ordering off, paused, or no opening hours) answers the same object with no days.
  */
-async function pickupSlots(businessUserId, { locationId = null, days = null } = {}) {
+async function pickupSlots(businessUserId, { locationId = null, days = null, prepMinutes = null } = {}) {
   if (locationId !== null && !UUID.test(String(locationId))) throw invalid('location_id', "That pickup location isn't available.");
   const ctx = await context(businessUserId);
   if (!ctx.profile.is_published) throw notFound();
   const location = await pickupLocation(ctx, locationId);
-  return slots.list({ businessUserId, settings: ctx.settings, location, days });
+  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes });
 }
 
 // ── The dashboard and Insights ───────────────────────────────
@@ -1343,7 +1351,8 @@ async function sweepReminders({ limit = 50 } = {}) {
   for (const order of data || []) {
     try {
       if (order.scheduled_for_at) {
-        const from = await slots.answerableFrom(order).catch(() => null);
+        // Hours that couldn't be read just now are asked again on the next run: nobody is woken on a guess.
+        const from = await slots.answerableFrom(order);
         if (from !== null && now < from + REMIND_AFTER_MS) continue;
       }
       // Marked first, by one conditional write, so two runs never remind twice.

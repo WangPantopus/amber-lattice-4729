@@ -32,7 +32,9 @@ const LATER_DAY_ACCEPT_MINUTES = 60;
 const PREP_ALERT_MINUTES = 30;
 /** A prepaid scheduled order is paid out no sooner than this after its pickup window (PC-INV-1). */
 const PAYOUT_AFTER_PICKUP_MS = 48 * 60 * MINUTE;
-const COUNTED = ['pending_payment', 'placed', 'accepted', 'preparing'];
+// The orders that hold a place in a pickup time (the database's own list: place_scheduled_business_order). One made
+// ready early still holds its place until it is picked up.
+const COUNTED = ['pending_payment', 'placed', 'accepted', 'preparing', 'ready'];
 
 const UNAVAILABLE_WORDS = 'That pickup time is no longer available. Choose another time.';
 const FULL_WORDS = 'That pickup time just filled up. Choose another time.';
@@ -182,6 +184,30 @@ async function list({ businessUserId, settings, location, days = null, prepMinut
   return { ...head, days: [...byDay.values()] };
 }
 
+// The list as last worked out, for 30 seconds: it is the same for everyone who asks the same thing, and a busy shop's
+// page asks once. Held by this server alone, so another server's copy is up to 30 seconds behind a change.
+const KEPT_MS = 30 * 1000;
+const KEPT_MOST = 500;
+const kept = new Map();
+
+/** `read()`'s answer for this business and `ask` (what else was asked, as text), read again once it is 30 seconds old. */
+async function keptList(businessUserId, ask, read) {
+  const key = `${String(businessUserId).toLowerCase()}:${ask}`;
+  let held = kept.get(key);
+  if (!held || Date.now() - held.at >= KEPT_MS) {
+    held = { at: Date.now(), body: await read() };
+    if (kept.size >= KEPT_MOST) kept.clear();
+    kept.set(key, held);
+  }
+  return held.body;
+}
+
+/** The business changed what its pickup times are worked out from (its settings, its hours): its lists are read again. */
+function forget(businessUserId) {
+  const mine = `${String(businessUserId).toLowerCase()}:`;
+  for (const key of kept.keys()) if (key.startsWith(mine)) kept.delete(key);
+}
+
 /** A time a request sent, in ms; null for none. Throws 400 for what is no time. */
 function timeOf(value, field) {
   if (value === undefined || value === null || value === '') return null;
@@ -282,7 +308,7 @@ function payoutAfter(order, capturedAt = null) {
 }
 
 module.exports = {
-  list, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
+  list, keptList, forget, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
   LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS,
   // For the checks of this module alone.
   _internals: { stretches, answerFrom, deadlineIn, dayLabel, rangeText },
