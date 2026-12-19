@@ -279,13 +279,14 @@ class UniversalSearchViewModel
 
             // Every reachable source failed → the screen is genuinely broken.
             val reachable = outcomes.size - unavailable.size
-            if (sections.isEmpty() && rows.isEmpty() && failed.isNotEmpty() && failed.size == reachable) {
+            val nothingFound = sections.isEmpty() && rows.isEmpty()
+            if (nothingFound && failed.isNotEmpty() && failed.size == reachable) {
                 _state.value = UniversalSearchUiState.Error(lastFailureMessage ?: FALLBACK_ERROR)
                 return
             }
 
             _state.value =
-                if (sections.isEmpty() && rows.isEmpty()) {
+                if (nothingFound) {
                     UniversalSearchUiState.Empty(
                         beaconsUnavailable = unavailable.contains(UniversalSearchKind.Beacon),
                     )
