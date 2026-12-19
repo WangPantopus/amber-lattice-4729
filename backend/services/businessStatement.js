@@ -392,7 +392,9 @@ async function statementFor(businessId, monthParam) {
   const titleOf = new Map(posts.map((x) => [x.id, x.title]));
   const whatOf = (p) => titleOf.get(p?.metadata?.plan_id)
     || ({ invoice: 'An invoice', pay_link: p?.metadata?.way_in === 'counter_qr' ? 'At the counter' : 'A payment link', booking: 'A booking',
-      package: 'A package', tip: 'A tip', task: 'A task' }[featureOf(p || {})] || 'A sale');
+      package: 'A package', tip: 'A tip', task: 'A task',
+      // A storefront order (Wave D) by its number, so the owner can match it to the order queue.
+      catalog_order: p?.metadata?.order_number ? `Order ${p.metadata.order_number}` : 'A storefront order' }[featureOf(p || {})] || 'A sale');
   const newFromPantopus = newIds.map((id) => {
     const first = payments.filter((p) => p.payer_id === id)[0];
     const c = customerOf.get(id);

@@ -128,7 +128,7 @@ const MAX_BLOCKS_PER_PAGE = 50;
 
 const CATALOG_ITEM_KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
-const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags';
+const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 

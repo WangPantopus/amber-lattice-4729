@@ -29,7 +29,7 @@ const { attachBooking } = require('../services/scheduling/serviceBooking');
 const { publicHours } = require('../services/scheduling/businessHours');
 const storefrontPage = require('../services/businessCommerce/storefront');
 
-const PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags';
+const PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 const { businessCardExtras } = require('../services/businessMap/live');
 
 const SITEMAP_LIMIT = 5000;

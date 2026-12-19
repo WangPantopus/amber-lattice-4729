@@ -793,7 +793,7 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);
-  return { ...saved, low_stock: lowStock(saved) };
+  return { ...saved, updated_at: views.iso(saved.updated_at), low_stock: lowStock(saved) };
 }
 
 // ── Lists ────────────────────────────────────────────────────
