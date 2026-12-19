@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.universalsearch
 
+import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -145,4 +146,11 @@ data class UniversalSearchHomeOwnerDto(
     val username: String? = null,
     val name: String? = null,
     @Json(name = "profile_picture_url") val profilePictureUrl: String? = null,
+)
+
+/** What `GET api/identity/search?include_items=1` adds to its answer; both absent from an older server. */
+@JsonClass(generateAdapter = true)
+data class UniversalSearchItemsResponse(
+    val items: List<ItemSearchHitDto>? = null,
+    @Json(name = "items_total") val itemsTotal: Int? = null,
 )
