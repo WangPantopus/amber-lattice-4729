@@ -39,7 +39,9 @@ $function$;
      ORDER_REQUEST_REUSED { order_id }  the request id already made an order with another buyer, cart or total
      OUT_OF_STOCK { items: [{ catalog_item_id, name, available, requested, reason }] }
      PRICE_CHANGED { items: [{ catalog_item_id, name, unit_price_cents, current_price_cents }] }
-   and writes nothing when it refuses. A payload that cannot be an order (missing ids, sums that do not add up) raises. */
+   and writes nothing when it refuses. A payload that cannot be an order (missing ids, sums that do not add up) raises.
+   A line's base price is proved here, under the item's lock. Its option prices (modifiers_cents, selected_modifiers)
+   are the caller's to prove: the server prices them from the item's modifiers just before it calls. */
 CREATE OR REPLACE FUNCTION public.place_business_order(p_order jsonb, p_items jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql

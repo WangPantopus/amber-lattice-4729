@@ -209,6 +209,8 @@ CREATE INDEX IF NOT EXISTS idx_bo_customer_created ON public."BusinessOrder" (cu
 CREATE INDEX IF NOT EXISTS idx_bo_accept_deadline ON public."BusinessOrder" (accept_deadline_at) WHERE status = 'placed';
 CREATE INDEX IF NOT EXISTS idx_bo_guest_token ON public."BusinessOrder" (guest_token_hash) WHERE guest_token_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_bo_payment ON public."BusinessOrder" (payment_id) WHERE payment_id IS NOT NULL;
+-- The sweeper's read, every minute and across all businesses: checkouts nobody paid for, oldest first.
+CREATE INDEX IF NOT EXISTS idx_bo_pending_created ON public."BusinessOrder" (created_at) WHERE status = 'pending_payment';
 -- An order number names one order of a business on a UTC day (place_business_order hands them out under a lock; this
 -- is what holds if anything else ever writes one). It also finds a day's orders when the next number is worked out.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bo_number_per_day
