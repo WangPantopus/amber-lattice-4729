@@ -37,7 +37,8 @@ struct CatalogImportLine: Identifiable, Equatable {
     let unit: String?
     let detail: String?
     let imageURL: URL?
-    let optionsCount: Int
+    /// What customers pick with it ("Size", "Milk").
+    let optionNames: [String]
     /// It is in the catalog already: publishing updates it.
     let isUpdate: Bool
     let wantsPriceCheck: Bool
@@ -54,7 +55,7 @@ struct CatalogImportLine: Identifiable, Equatable {
         unit = item.priceUnit
         detail = item.description
         imageURL = item.sourceImageURL.flatMap(URL.init(string:))
-        optionsCount = item.modifiers.count
+        optionNames = item.modifiers.map(\.name)
         isUpdate = item.duplicateOfItemId != nil
         wantsPriceCheck = item.wantsPriceCheck && item.priceCents != nil
     }

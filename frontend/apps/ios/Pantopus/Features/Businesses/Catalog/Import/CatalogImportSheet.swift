@@ -290,6 +290,8 @@ private extension CatalogImportSheet {
             )
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .submitLabel(.go)
+            .onSubmit { model.read(website: website) }
             PrimaryButton(title: "Read my website", isEnabled: !website.trimmingCharacters(in: .whitespaces).isEmpty) {
                 Keyboard.close()
                 model.read(website: website)

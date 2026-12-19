@@ -17,7 +17,7 @@ struct CatalogImportReview: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s4) {
                 heading
-                ForEach(model.sections, id: \.name) { section in
+                ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
                     self.section(section.id, name: section.name)
                 }
                 toggles
@@ -27,6 +27,11 @@ struct CatalogImportReview: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            // A price is typed over, not into: a tap left of its digits would put the cursor in front of them.
+            guard let field = note.object as? UITextField, field.keyboardType == .decimalPad else { return }
+            Task { @MainActor in field.selectAll(nil) }
+        }
         .disabled(model.phase == .publishing)
         .safeAreaInset(edge: .bottom, spacing: 0) { publish }
         .sheet(item: Binding(
@@ -105,7 +110,7 @@ struct CatalogImportReview: View {
             if model.count(.order) > 0 {
                 toggle(
                     "Take pickup orders now",
-                    "People can order ahead from your page. They pay you at pickup, up to $50, until your payouts are set up.",
+                    "People can order ahead from your page: by card once your payouts are set up, or at pickup up to $50.",
                     isOn: $model.takesOrders,
                     identifier: "catalogImport.takesOrders"
                 )
@@ -226,10 +231,10 @@ struct CatalogImportRow: View {
     }
 
     private var more: String? {
-        let options = line.optionsCount > 0 ? "\(line.optionsCount) \(line.optionsCount == 1 ? "choice" : "choices")" : nil
+        let options = line.optionNames.isEmpty ? nil : "Customers pick: \(line.optionNames.joined(separator: ", ").lowercased())"
         let time = Int(line.minutes).map { "\($0) min" }
         let top = line.topCents.map { "up to \(BusinessMoneyFormat.money($0))" }
-        let parts = [time, options, top, line.unit.map { "per \($0)" }, line.isUpdate ? "Already in your catalog: it's updated" : nil]
+        let parts = [time, options, top, line.unit.map { "per \($0)" }, line.isUpdate ? "Already in your catalog: this updates it" : nil]
         let said = parts.compactMap { $0 }
         return said.isEmpty ? nil : said.joined(separator: " \u{00B7} ")
     }

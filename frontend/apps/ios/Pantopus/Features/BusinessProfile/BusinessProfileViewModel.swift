@@ -804,7 +804,7 @@ extension BusinessProfileViewModel {
         case let (min?, max?) where max > min:
             return "\(formatDollars(min)) – \(formatDollars(max))"
         case let (price?, _):
-            let unitSuffix = item.priceUnit.map { "/\($0)" } ?? ""
+            let unitSuffix = item.priceUnit.map { $0.isEmpty ? "" : "/\($0)" } ?? ""
             return "\(formatDollars(price))\(unitSuffix)"
         default:
             return item.kind == "donation" ? "Suggested" : "Contact"
