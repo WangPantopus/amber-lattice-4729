@@ -38,7 +38,10 @@ SET LOCAL lock_timeout = '5s';
 -- ── 1. Loyalty ──────────────────────────────────────────────────────────────
 
 /* As 20261219080114, and each credit now remembers the target it was counted against ('target'), so a refund knows
-   what a reward earned then is worth (reverse_loyalty_credit). Answers as before. */
+   what a reward earned then is worth (reverse_loyalty_credit). Answers as before. The program's row is read
+   FOR SHARE, held until the credit is done: a change to the program waits for a credit under way, and a later
+   migration that guards the program's kind against a credit at the same moment keeps that when this file runs after
+   it. */
 CREATE OR REPLACE FUNCTION public.credit_loyalty_card(p_business_user_id uuid, p_user_id uuid, p_source_ref text, p_order_subtotal_cents integer)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -62,7 +65,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'credited', false, 'reason', 'OWN_BUSINESS', 'rewards_earned', 0, 'rewards_expired', 0, 'card', NULL);
   END IF;
 
-  SELECT * INTO p FROM "BusinessLoyaltyProgram" b WHERE b.business_user_id = p_business_user_id;
+  SELECT * INTO p FROM "BusinessLoyaltyProgram" b WHERE b.business_user_id = p_business_user_id FOR SHARE;
   IF NOT FOUND OR NOT p.is_active THEN
     RETURN jsonb_build_object('ok', true, 'credited', false, 'reason', 'NO_ACTIVE_PROGRAM', 'rewards_earned', 0, 'rewards_expired', 0, 'card', NULL);
   END IF;
