@@ -91,7 +91,7 @@ async function run(args) {
     warnings.push({ code: 'ORDERS_PAUSED', message: 'This business has paused new orders for now. The link opens the bag; ordering works again when the pause ends.', paused_until: store.paused_until });
   } else if (!store.open_for_orders_now && !pickup) {
     // Closed now matters only to an order for now: one for a later time can be placed while the business is closed.
-    const later = daysAhead(store);
+    const later = daysAhead(store, place);
     warnings.push({ code: 'STORE_CLOSED', message: `This business is closed right now. The link opens the bag; it can be ordered when the business opens${
       later ? `, or now for a later pickup time, up to ${later} day${later === 1 ? '' : 's'} ahead (scheduled_for_at)` : ''}.` });
   }
