@@ -1,0 +1,379 @@
+'use strict';
+
+/**
+ * From a booked pickup to the end (Real-World Dispatch, Stage 2, Sub-Wave 2C): the handoff, the return of something
+ * lent or rented, calling it off, asking for another time, and reporting a problem.
+ *
+ *   handoff     `handed_off`        the owner says it left their hands (a note on the proof; never a status move, and
+ *                                   never a capture: the owner's tap alone takes nobody's money)
+ *               `picked_up`         the other person has it. A sale or a giveaway is `confirmed` (and captured); a
+ *                                   rental or a loan goes out (`in_motion`), with the before photos
+ *               `returned`          the other person brought it back (`reported_done`), with the after photos
+ *               `return_confirmed`  the owner has it back and it is fine (`confirmed`: the rent captured, the deposit
+ *                                   released)
+ *   cancel      before the handoff, either of the two: every card hold is released in full first, no reason asked.
+ *               The item goes back on offer unless the owner took it down.
+ *   askWindow / answerWindow   the other person asks for another of the owner's pickup times (`changed`); the owner
+ *               agrees or keeps the old one. The address is locked meanwhile; holds do not change.
+ *   attention   either of the two reports a problem: capture and payout are frozen at once, the Pantopus team is told
+ *
+ * Money moves only through money.js (the engine's one `dispatch` rail); every status move is the database's.
+ */
+
+const supabaseAdmin = require('../../../config/supabaseAdmin');
+const logger = require('../../../utils/logger');
+const coreScope = require('../scope');
+const store = require('../store');
+const { fail, notFound, unavailable, invalidState, same } = require('../errors');
+const { LIMITS, isPaid, comesBack, feeOf } = require('./policy');
+const scope = require('./scope');
+const slots = require('./slots');
+const floor = require('./floor');
+const people = require('./people');
+const notices = require('./notices');
+const matching = require('./matching');
+const { itemTermsDigest, sameDigest } = require('./digest');
+const { accessWindow } = require('./offers');
+
+const DAY = 24 * 60 * 60 * 1000;
+const MAX_NOTE = 500;
+const ATTENTION_KINDS = ['not_as_described', 'no_show', 'damaged', 'not_returned', 'other'];
+
+const money = () => require('./money');
+const photosRequired = (dispatchId, field = 'media_file_ids') => fail(409, 'PHOTOS_REQUIRED', 'Add at least one photo of how it looks.', { field, dispatchId });
+
+/** Who the caller is to a booked item: its owner or the accepted person. Anyone else gets the 404. */
+async function partyOf(user, dispatchId) {
+  const row = await store.readDispatch(dispatchId);
+  if (!row || !scope.isOffer(row)) throw notFound();
+  if (same(row.origin_user_id, user.id)) return { row, side: 'owner' };
+  if (same(row.accepted_fulfiller_id, user.id)) return { row, side: 'other' };
+  throw notFound();
+}
+
+const actorOf = (party, user) => (party.side === 'owner' ? { actor: 'origin', actor_id: user.id } : { actor: 'fulfiller', actor_id: user.id });
+
+function noteOf(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || value.length > MAX_NOTE) throw fail(400, 'VALIDATION', `Keep the note under ${MAX_NOTE} characters.`, { field: 'notes' });
+  return value.trim() || null;
+}
+
+async function photoIds(user, ids) {
+  return (await coreScope.ownPhotos(ids || [], user.id, 'media_file_ids')).map((photo) => photo.id);
+}
+
+/** A part of the proof, with what was already there kept (photos added by the other side stay). */
+function proofWith(row, part, entry) {
+  const proof = { ...(row.completion_proof || {}) };
+  const before = proof[part];
+  proof[part] = {
+    ...entry,
+    media_file_ids: [...new Set([...(before?.media_file_ids || []), ...(entry.media_file_ids || [])])].slice(0, LIMITS.photos * 2),
+    ...(before?.notes && !entry.notes ? { notes: before.notes } : {}),
+  };
+  return proof;
+}
+
+/** Writes the proof alone (no status move), only if the row has not moved since it was read. → the row */
+async function saveProof(row, proof) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: proof, updated_at: new Date().toISOString() })
+    .eq('id', row.id).eq('updated_at', row.updated_at).select('*').maybeSingle();
+  if (error) throw unavailable();
+  if (!data) throw invalidState(row.id, 'Something changed a moment ago. Have another look.');
+  return data;
+}
+
+/** `confirmed` → `recorded` once the money is settled (nothing to settle for a free or lent item). Never throws. */
+async function record(row) {
+  try {
+    if (isPaid(row.route_mode) && !(await money().settleConfirmed(row))) return row;
+    return (await store.transition(row.id, ['confirmed'], 'recorded', { actor: 'system' })).dispatch;
+  } catch (err) {
+    // It stays `confirmed`; the sweeper finishes it.
+    logger.warn('dispatch.goods.not_recorded', { dispatchId: row.id, error: err.message });
+    return (await store.readDispatch(row.id).catch(() => null)) || row;
+  }
+}
+
+/**
+ * POST /goods/:id/handoff.
+ * @returns {Promise<object>} the Dispatch row
+ */
+async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null }) {
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  const back = comesBack(row.route_mode);
+  const note = noteOf(notes);
+  const at = new Date().toISOString();
+
+  if (step === 'handed_off') {
+    if (party.side !== 'owner') throw notFound();
+    if (row.status !== 'scheduled') throw invalidState(row.id);
+    const media = await photoIds(user, mediaFileIds);
+    let proof = proofWith(row, 'handoff', { by: 'owner', at, media_file_ids: media, ...(note ? { notes: note } : {}) });
+    // Photos given as something goes out on loan are its "before".
+    if (back && media.length) proof = { ...proof, before: proofWith({ completion_proof: proof }, 'before', { by: 'owner', at, media_file_ids: media }).before };
+    const first = !row.completion_proof?.handoff;
+    const saved = await saveProof(row, proof);
+    if (first) {
+      await notices.update(saved, 'other', back
+        ? { key: 'handed-off', title: 'Have you got it?', body: `The owner says the ${notices.titleOf(saved)} is with you. Tap "Picked up" to start the clock.` }
+        : { key: 'handed-off', title: 'Did you get it?', body: `The owner says the ${notices.titleOf(saved)} was handed off. Confirm you have it, or tell us about a problem.` });
+    }
+    return saved;
+  }
+
+  if (step === 'picked_up') {
+    if (party.side !== 'other') throw notFound();
+    if (!back) {
+      if (['confirmed', 'recorded'].includes(row.status)) return row;
+      if (row.status !== 'scheduled') throw invalidState(row.id);
+      if (isPaid(row.route_mode) && !(await money().holdsAuthorized(row))) {
+        throw fail(409, 'PAYMENT_NOT_READY', "The card payment hasn't gone through, so this can't be confirmed yet.", { dispatchId: row.id });
+      }
+      const proof = { ...(row.completion_proof || {}), received: { by: 'other', at } };
+      const moved = await store.transition(row.id, ['scheduled'], 'confirmed', { ...actorOf(party, user), completion_proof: proof });
+      const done = await record(moved.dispatch);
+      if (!moved.replayed) {
+        await notices.update(done, 'owner', { key: 'picked-up', title: 'Picked up', body: `The ${notices.titleOf(done)} is with its new owner. Thanks for passing it on.` });
+      }
+      return done;
+    }
+    if (['in_motion', 'reported_done', 'confirmed', 'recorded'].includes(row.status)) return row;
+    if (row.status !== 'scheduled') throw invalidState(row.id);
+    const media = await photoIds(user, mediaFileIds);
+    const proof = media.length || note ? proofWith(row, 'before', { by: 'other', at, media_file_ids: media, ...(note ? { notes: note } : {}) }) : { ...(row.completion_proof || {}) };
+    // A rental goes out with at least one photo of how it looked, from either of them.
+    if (row.route_mode === 'item_rent' && !(proof.before?.media_file_ids || []).length) throw photosRequired(row.id);
+    proof.received = { by: 'other', at };
+    const moved = await store.transition(row.id, ['scheduled'], 'in_motion', { ...actorOf(party, user), completion_proof: proof });
+    if (!moved.replayed) {
+      await notices.update(moved.dispatch, 'owner', { key: 'out', title: 'It is out', body: `The ${notices.titleOf(moved.dispatch)} was picked up. It is due back ${new Date(moved.dispatch.scheduled_end_at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}.` });
+    }
+    return moved.dispatch;
+  }
+
+  if (step === 'returned') {
+    if (party.side !== 'other' || !back) throw notFound();
+    if (['reported_done', 'confirmed', 'recorded'].includes(row.status)) return row;
+    if (row.status !== 'in_motion') throw invalidState(row.id);
+    const media = await photoIds(user, mediaFileIds);
+    const proof = proofWith(row, 'after', { by: 'other', at, media_file_ids: media, ...(note ? { notes: note } : {}) });
+    if (row.route_mode === 'item_rent' && !(proof.after?.media_file_ids || []).length) throw photosRequired(row.id);
+    const moved = await store.transition(row.id, ['in_motion'], 'reported_done', { ...actorOf(party, user), completion_proof: proof });
+    if (!moved.replayed) {
+      await notices.update(moved.dispatch, 'owner', { key: 'returned', title: 'They say it is back', body: `Have a look at the ${notices.titleOf(moved.dispatch)} and confirm, or tell us about a problem.` });
+    }
+    return moved.dispatch;
+  }
+
+  if (step === 'return_confirmed') {
+    if (party.side !== 'owner' || !back) throw notFound();
+    if (['confirmed', 'recorded'].includes(row.status)) return row;
+    if (!['in_motion', 'reported_done'].includes(row.status)) throw invalidState(row.id);
+    const media = await photoIds(user, mediaFileIds);
+    const proof = media.length || note ? proofWith(row, 'after', { by: row.completion_proof?.after?.by || 'owner', at: row.completion_proof?.after?.at || at, media_file_ids: media, ...(note ? { notes: note } : {}) })
+      : { ...(row.completion_proof || {}) };
+    proof.return_confirmed = { by: 'owner', at };
+    const moved = await store.transition(row.id, ['in_motion', 'reported_done'], 'confirmed', { ...actorOf(party, user), completion_proof: proof });
+    const done = await record(moved.dispatch);
+    if (!moved.replayed) {
+      await notices.update(done, 'other', { key: 'return-confirmed', title: 'All done',
+        body: `The owner has the ${notices.titleOf(done)} back.${done.deposit_cents ? ' Your deposit is being released.' : ' Thank you.'}` });
+    }
+    return done;
+  }
+
+  throw fail(400, 'VALIDATION', 'Choose what happened.', { field: 'step' });
+}
+
+/** The item goes back on offer after a booked pickup was called off (the database's item reopen). → the row */
+async function reopen(row, actor) {
+  const terms = row.scope_packet.terms || {};
+  const { window_ask: _asked, deal: _deal, ...packet } = row.scope_packet;
+  const moved = await store.transition(row.id, ['scheduled', 'changed'], 'routing', {
+    ...actor,
+    scope_packet: packet,
+    routing_expires_at: new Date(Date.now() + LIMITS.open_item_days * DAY).toISOString(),
+    price_cents: matching.priceOf(row.route_mode, terms),
+    deposit_cents: row.route_mode === 'item_rent' ? Number(terms.deposit_cents) || 0 : 0,
+    completion_proof: null,
+  });
+  if (row.route_mode === 'item_sale' && !moved.replayed) {
+    const rule = await floor.readFloor(row.id).catch(() => null);
+    await floor.setFloor({
+      dispatchId: row.id, ownerId: row.origin_user_id, homeId: row.home_id, title: row.scope_packet.item_specs.title,
+      askCents: Number(terms.ask_cents) || 0, floorCentsWanted: rule?.config?.floor_cents ?? null,
+    }).catch((err) => logger.warn('dispatch.goods.floor_not_resumed', { dispatchId: row.id, error: err.message }));
+  }
+  return moved.dispatch;
+}
+
+/**
+ * POST /goods/:id/cancel. Before anything is booked the owner's cancel takes the item down. Once a pickup is booked,
+ * either of the two may call it off until the handoff: every card hold is released in full first, then the item goes
+ * back on offer (always when the other person backs out; the owner chooses with `relist`).
+ * @returns {Promise<object>} the Dispatch row
+ */
+async function cancel({ user, dispatchId, relist = false }) {
+  const first = await store.readDispatch(dispatchId);
+  if (!first || !scope.isOffer(first)) throw notFound();
+  if (same(first.origin_user_id, user.id) && ['drafting', 'routing', 'offers_ready'].includes(first.status)) {
+    // eslint-disable-next-line global-require
+    return require('./items').takeDown({ user, dispatchId });
+  }
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  if (row.status === 'cancelled') return row;
+  if (!['scheduled', 'changed'].includes(row.status)) {
+    throw invalidState(row.id, comesBack(row.route_mode) && row.status === 'in_motion'
+      ? "It is out already. Tell us about a problem if something is wrong." : "This can't be called off any more.");
+  }
+  if (row.completion_proof?.handoff && !comesBack(row.route_mode)) {
+    throw invalidState(row.id, 'The owner says it was handed off. Confirm it, or tell us about a problem.');
+  }
+  // The money first: the database cannot see a card hold, and a deal is never reopened or closed with one still held.
+  if (isPaid(row.route_mode)) await money().releaseAll(row, party.side === 'owner' ? 'owner_cancelled' : 'buyer_cancelled');
+  const other = row.accepted_fulfiller_id;
+  let after;
+  if (party.side === 'other' || relist === true) {
+    after = await reopen(row, actorOf(party, user));
+  } else {
+    const moved = await store.transition(row.id, ['scheduled', 'changed'], 'cancelled', actorOf(party, user));
+    after = moved.dispatch;
+    await floor.endFloor(row.id);
+  }
+  const title = notices.titleOf(row);
+  if (party.side === 'owner') {
+    await notices.send(other, after, { type: 'dispatch_item_update', title: 'The pickup was called off',
+      body: `The owner called off the pickup of the ${title}.${isPaid(row.route_mode) ? ' Your card hold was released in full.' : ''}`,
+      idempotencyKey: `dispatch-item-cancelled:${row.id}:${row.terms_digest || ''}` });
+  } else {
+    await notices.toOwner(after, { type: 'dispatch_item_update', title: "They can't make it",
+      body: `The pickup of your ${title} was called off. It is back up for others.`, idempotencyKey: `dispatch-item-cancelled:${row.id}:${row.terms_digest || ''}` });
+  }
+  return after;
+}
+
+// ── Another pickup time ──────────────────────────────────────
+
+/** POST /goods/:id/window { window }. The accepted person asks for another of the owner's pickup times. → the row */
+async function askWindow({ user, dispatchId, window }) {
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  if (party.side !== 'other') throw notFound();
+  if (row.status !== 'scheduled' || row.completion_proof?.handoff) throw invalidState(row.id);
+  const place = (await people.placesOf([row.home_id])).get(people.key(row.home_id));
+  const offered = place ? slots.slotsFor(row.scope_packet.terms?.pickup_windows || [], place.zone) : [];
+  const slot = slots.findSlot(offered, window);
+  if (!slot) throw fail(400, 'WINDOW_NOT_OFFERED', 'Choose one of the pickup times shown.', { field: 'window', dispatchId: row.id });
+  let next = { start_at: slot.start_at, end_at: slot.end_at, label: slot.label };
+  if (comesBack(row.route_mode)) {
+    const accepted = await store.inviteFor(row.id, row.accepted_fulfiller_id);
+    const days = Number(accepted?.proposed_window?.days) || Math.max(1, Math.floor((Date.parse(row.scheduled_end_at) - Date.parse(row.scheduled_start_at)) / DAY));
+    const out = slots.outAndBack(slot, days, place.zone);
+    next = { start_at: out.start_at, end_at: out.end_at, label: out.label, pickup_end_at: out.pickup_end_at, days };
+  }
+  if (Date.parse(next.start_at) === Date.parse(row.scheduled_start_at) && Date.parse(next.end_at) === Date.parse(row.scheduled_end_at)) return row;
+  // A card hold must outlive the new time.
+  if (isPaid(row.route_mode)) await money().assertHoldsCover(row, next.end_at);
+  const digest = itemTermsDigest({
+    dispatchId: row.id, routeMode: row.route_mode, version: row.scope_packet.terms?.version, payerId: row.accepted_fulfiller_id, payeeId: row.origin_user_id,
+    amountCents: feeOf(row.route_mode, row.price_cents, row.deposit_cents), depositCents: row.deposit_cents || 0, startAt: next.start_at, endAt: next.end_at,
+  });
+  const packet = {
+    ...row.scope_packet,
+    window_ask: {
+      asked_at: new Date().toISOString(), proposed: next,
+      previous: { start_at: row.scheduled_start_at, end_at: row.scheduled_end_at, terms_digest: row.terms_digest },
+    },
+  };
+  const moved = await store.transition(row.id, ['scheduled'], 'changed', {
+    ...actorOf(party, user), terms_digest: digest, scheduled_start_at: next.start_at, scheduled_end_at: next.end_at, scope_packet: packet,
+  });
+  if (!moved.replayed) {
+    await notices.update(moved.dispatch, 'owner', { key: `window-asked:${digest.slice(0, 12)}`, title: 'Another pickup time?',
+      body: `They asked to come for the ${notices.titleOf(row)} ${next.label} instead. Agree, or keep the time you had.` });
+  }
+  return moved.dispatch;
+}
+
+/** POST /goods/:id/window { approve, terms_digest }. The owner agrees to the new time, or keeps the old one. → the row */
+async function answerWindow({ user, dispatchId, approve, termsDigest = null }) {
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  if (party.side !== 'owner') throw notFound();
+  if (row.status === 'scheduled') return row;
+  const ask = row.scope_packet?.window_ask;
+  if (row.status !== 'changed' || !ask) throw invalidState(row.id);
+  const { window_ask: _asked, ...packet } = row.scope_packet;
+  let moved;
+  if (approve === true) {
+    if (!sameDigest(termsDigest, row.terms_digest)) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: row.id });
+    moved = await store.transition(row.id, ['changed'], 'scheduled', {
+      actor: 'origin', actor_id: user.id, expected_terms_digest: row.terms_digest, scope_packet: packet,
+      ...accessWindow(row.route_mode, { start_at: row.scheduled_start_at, end_at: row.scheduled_end_at }),
+    });
+  } else {
+    // The old terms are put back as they were (the same digest that was approved), then approved as before.
+    await store.transition(row.id, ['changed'], 'changed', {
+      actor: 'system', terms_digest: ask.previous.terms_digest, scheduled_start_at: ask.previous.start_at, scheduled_end_at: ask.previous.end_at, scope_packet: packet,
+    });
+    moved = await store.transition(row.id, ['changed'], 'scheduled', { actor: 'origin', actor_id: user.id, expected_terms_digest: ask.previous.terms_digest });
+  }
+  if (!moved.replayed) {
+    await notices.update(moved.dispatch, 'other', approve === true
+      ? { key: `window-agreed:${String(row.terms_digest).slice(0, 12)}`, title: 'New pickup time agreed', body: `The owner agreed: ${ask.proposed.label}.` }
+      : { key: `window-kept:${String(row.terms_digest).slice(0, 12)}`, title: 'The pickup time stays', body: "The owner can't do the other time, so the pickup stays as it was. You can still call it off." });
+  }
+  return moved.dispatch;
+}
+
+// ── A problem ────────────────────────────────────────────────
+
+/**
+ * POST /goods/:id/attention. Either of the two reports a problem. Capture and payout are frozen BEFORE the status
+ * moves, so a failure never leaves "needs attention" with money going out; then the Pantopus team is told (ids only).
+ * @returns {Promise<object>} the Dispatch row
+ */
+async function attention({ user, dispatchId, kind = 'other', notes = null, mediaFileIds = [] }) {
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  if (row.status === 'needs_attention') return row;
+  const paid = isPaid(row.route_mode);
+  const from = ['scheduled', 'changed', 'in_motion', 'reported_done', ...(paid ? ['confirmed', 'recorded'] : [])];
+  if (!from.includes(row.status)) throw invalidState(row.id);
+  if (!ATTENTION_KINDS.includes(kind)) throw fail(400, 'VALIDATION', 'Choose what went wrong.', { field: 'kind' });
+  const note = noteOf(notes);
+  const media = await photoIds(user, mediaFileIds);
+  // After a capture, only while the money has not been paid out.
+  if (paid && ['confirmed', 'recorded'].includes(row.status) && !(await money().canFreezeAfterCapture(row))) {
+    throw fail(409, 'ALREADY_PAID_OUT', 'This was paid out already. Write to the Pantopus team and we will help.', { dispatchId: row.id });
+  }
+  let frozen = null;
+  if (paid) frozen = await money().freeze(row);
+  const proof = { ...(row.completion_proof || {}), problem: { by: party.side, kind, at: new Date().toISOString(), ...(note ? { notes: note } : {}), media_file_ids: media } };
+  let moved;
+  try {
+    moved = await store.transition(row.id, from, 'needs_attention', { ...actorOf(party, user), completion_proof: proof });
+  } catch (err) {
+    if (frozen) await money().unfreeze(row, frozen).catch(() => {});
+    throw err;
+  }
+  if (moved.replayed) return moved.dispatch;
+  // eslint-disable-next-line global-require
+  void require('../../alertingService').sendAlert({
+    severity: 'warning',
+    title: 'An item dispatch needs attention',
+    message: `Reported by the ${party.side === 'owner' ? 'owner' : 'other person'} (${kind}).${paid ? ' Its card payments are frozen.' : ''}${note ? ' A note was left (read it in the record).' : ''}`,
+    metadata: { dispatch_id: row.id, route_mode: row.route_mode, reported_by_side: party.side, reported_by: user.id, kind },
+    dedup_key: `dispatch-attention:${row.id}`,
+  }).catch((err) => logger.warn('dispatch.goods.attention_alert_failed', { dispatchId: row.id, error: err.message }));
+  await notices.update(moved.dispatch, party.side === 'owner' ? 'other' : 'owner', {
+    key: 'attention', title: 'A problem was reported', body: "We've paused this and told the Pantopus team.",
+  });
+  return moved.dispatch;
+}
+
+module.exports = { ATTENTION_KINDS, partyOf, handoff, cancel, reopen, askWindow, answerWindow, attention, record, saveProof, proofWith };

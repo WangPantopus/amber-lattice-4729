@@ -1,0 +1,289 @@
+'use strict';
+
+/**
+ * Looking for a thing (Real-World Dispatch, Stage 2, Sub-Wave 2C; D2-INV-4): a person's "I'm looking for a jogging
+ * stroller under $120" is matched privately to the items people nearby have put up, and never shown a board.
+ *
+ *   createWant     a `drafting` item dispatch on the asker's side (`scope_packet.side = 'want'`)
+ *   matchesFor     the items that answer it, as cards that say what and about how far, never who or where. With
+ *                  nothing to show the answer is NOT an empty list on its own: it carries `watch_offer`, one calm
+ *                  sentence and one button ("Demand Watch").
+ *   watch/unwatch  `drafting` → `routing`: Pantopus keeps an eye out for 30 days and tells them, quietly, when one
+ *                  comes up. The owner of an item never learns who is watching, or how many.
+ *   tellWatchers   an item was put up: the people watching for one like it are told once each
+ *   found          a watcher's pickup is booked: that watch ends
+ *
+ * A match is measured between the two homes' coarse cells (matching.js), needs a verified home on both sides, and
+ * never crosses a block either way.
+ */
+
+const supabaseAdmin = require('../../../config/supabaseAdmin');
+const logger = require('../../../utils/logger');
+const store = require('../store');
+const flag = require('../flag');
+const { fail, notFound, unavailable, invalidState, isUuid, same } = require('../errors');
+const { LIMITS, MODES, PAID_MODES } = require('./policy');
+const scope = require('./scope');
+const matching = require('./matching');
+const people = require('./people');
+const notices = require('./notices');
+const views = require('./views');
+
+const DAY = 24 * 60 * 60 * 1000;
+const OPEN = ['routing', 'offers_ready'];
+const SHOWN = 12;
+const READ = 300;
+const WATCH_OFFER = Object.freeze({ can_watch: true, sentence: 'Nothing like that nearby right now. Want a quiet heads-up when one comes up?' });
+
+// ── From words ───────────────────────────────────────────────
+
+const OFFERING = /\b(?:sell(?:ing)?|for sale|giv(?:e|ing) (?:it |this |them )?away|get(?:ting)? rid of|rent(?:ing)? (?:it |this |my \w+ )?out|lend(?:ing)? (?:it |this |my \w+ )?out|free to (?:a )?good home)\b/i;
+
+/**
+ * What a person's words ask of goods, with no model: `offer` (they have a thing to pass on) or `want` (they are
+ * looking for one), and how: to buy, rent, borrow or take for free.
+ * @returns {{ side: 'offer'|'want', mode: string, modes: string[], max_price_cents: number|null }}
+ */
+function readAsk(prompt) {
+  const text = String(prompt || '');
+  const free = /\bfree\b|\bgive(?:n)? away\b|\bgiving away\b/i.test(text);
+  const borrow = /\bborrow|\blend me\b|\bloan(?: me)?\b/i.test(text);
+  const rent = /\brent\b|\brental\b|\bhire\b/i.test(text);
+  if (OFFERING.test(text)) {
+    const mode = /\bgiv(?:e|ing) (?:it |this |them )?away|\bfree\b/i.test(text) ? 'item_free'
+      : /\blend/i.test(text) ? 'item_borrow' : /\brent/i.test(text) ? 'item_rent' : 'item_sale';
+    return { side: 'offer', mode, modes: [mode], max_price_cents: null };
+  }
+  const priced = text.match(/(?:under|below|less than|up to|max(?:imum)?|at most|no more than)\s*\$?\s*(\d{1,5})(?:\.\d{2})?\b/i)
+    || text.match(/\$\s*(\d{1,5})(?:\.\d{2})?\s*(?:or less|max|tops)\b/i);
+  const max = priced ? Number(priced[1]) * 100 : null;
+  const modes = borrow ? ['item_borrow', 'item_rent', 'item_free'] : rent ? ['item_rent', 'item_borrow'] : free ? ['item_free'] : ['item_sale', 'item_free'];
+  return { side: 'want', mode: modes[0], modes, max_price_cents: Number.isSafeInteger(max) && max > 0 ? max : null };
+}
+
+/** The words that name the thing, for a want's `query`: what was typed, without the price or the asking around it. */
+function queryOf(prompt) {
+  const named = matching.tokens(prompt);
+  return (named.length ? named.join(' ') : String(prompt || '').replace(/\s+/g, ' ').trim()).slice(0, 80);
+}
+
+// ── A want ───────────────────────────────────────────────────
+
+async function ownWant(dispatchId, userId) {
+  const row = await store.readDispatch(dispatchId);
+  if (!row || !same(row.origin_user_id, userId) || !scope.isWant(row)) throw notFound();
+  return row;
+}
+
+async function byRequestId(userId, clientRequestId) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('*').eq('origin_user_id', userId).eq('client_request_id', clientRequestId).maybeSingle();
+  if (error) throw unavailable();
+  return data || null;
+}
+
+/**
+ * POST /goods/wants. A `drafting` want: what the person is looking for, from fields or from their own words
+ * (`prompt`). The same `clientRequestId` again answers the same one.
+ * @returns {Promise<{ made: boolean, row: object }>}
+ */
+async function createWant({ user, prompt = null, query = null, category = null, maxPriceCents = null, modes = null, radiusMiles = null, homeId = null, clientRequestId }) {
+  if (!isUuid(clientRequestId)) throw fail(400, 'VALIDATION', 'This needs an id.', { field: 'client_request_id' });
+  const earlier = await byRequestId(user.id, clientRequestId);
+  if (earlier) {
+    if (!scope.isWant(earlier)) throw fail(409, 'REQUEST_REUSED', 'That id was already used for something else.');
+    return { made: false, row: earlier };
+  }
+  await people.assertAdult(user.id);
+  const home = await people.homeOf(user.id, homeId);
+  const read = readAsk(prompt || query);
+  const cleaned = scope.cleanWant({
+    query: query || queryOf(prompt),
+    category: category || undefined,
+    max_price_cents: maxPriceCents ?? read.max_price_cents ?? undefined,
+    modes: Array.isArray(modes) && modes.length ? modes : read.modes,
+    radius_miles: radiusMiles ?? undefined,
+  });
+  if (!cleaned.ok) throw fail(400, cleaned.code, cleaned.message, { field: cleaned.field });
+  const { data, error } = await supabaseAdmin.from('Dispatch').insert({
+    dispatch_kind: 'item',
+    route_mode: cleaned.item_want.modes[0],
+    origin_type: 'user',
+    origin_user_id: user.id,
+    home_id: home.id,
+    area_label: home.areaLabel,
+    license_required: false,
+    scope_packet: scope.wantPacket(cleaned.item_want),
+    client_request_id: clientRequestId,
+  }).select('*').maybeSingle();
+  if (error) {
+    if (error.code === '23505') {
+      const row = await byRequestId(user.id, clientRequestId);
+      if (row) return { made: false, row };
+    }
+    logger.error('dispatch.goods.want_not_saved', { error: error.message, code: error.code });
+    throw unavailable("We couldn't save that. Please try again.");
+  }
+  return { made: true, row: data };
+}
+
+/** The modes a person may be matched to: the paid ones only while paid goods are on for them. */
+async function modesFor(user, wanted) {
+  const paidOn = await flag.paidGoodsFor(user);
+  return (wanted || MODES).filter((mode) => paidOn || !PAID_MODES.has(mode));
+}
+
+/** Open items of these modes, newest first: the pool a want is matched against. */
+async function openItems(modes, exceptOwnerId) {
+  if (!modes.length) return [];
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('*')
+    .eq('dispatch_kind', 'item').eq('scope_packet->>side', 'offer').in('route_mode', modes).in('status', OPEN)
+    .is('accepted_fulfiller_id', null).neq('origin_user_id', exceptOwnerId).gt('routing_expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false }).limit(READ);
+  if (error) throw unavailable();
+  return data || [];
+}
+
+/**
+ * GET /goods/matches?want_id=. The items that answer a want, nearest first: `{ matches, watch_offer? }`. With none,
+ * `watch_offer` is always there: a client draws that sentence and its button, never an empty list.
+ */
+async function matchesFor({ user, dispatchId }) {
+  const want = await ownWant(dispatchId, user.id);
+  return matchesOf(user, want);
+}
+
+async function matchesOf(user, want) {
+  const asked = want.scope_packet.item_want;
+  const watching = want.status === 'routing';
+  const answer = (matches) => ({
+    matches,
+    ...(matches.length ? {} : { watch_offer: watching ? { can_watch: false, watching: true, sentence: "Nothing yet. Pantopus is keeping an eye out and will tell you." } : { ...WATCH_OFFER } }),
+  });
+  if (!['drafting', 'routing'].includes(want.status)) return answer([]);
+  const home = (await people.placesOf([want.home_id])).get(people.key(want.home_id));
+  if (!home?.point) return answer([]);
+  const pool = await openItems(await modesFor(user, asked.modes), user.id);
+  const places = await people.placesOf(pool.map((row) => row.home_id));
+  const near = [];
+  for (const item of pool) {
+    const miles = matching.coarseMiles(home.point, places.get(people.key(item.home_id))?.point);
+    if (matching.fits(asked, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles)) near.push({ item, miles });
+  }
+  if (!near.length) return answer([]);
+  const blocked = await people.blockedAmong(user.id, near.map(({ item }) => item.origin_user_id));
+  const shown = near.filter(({ item }) => !blocked.has(people.key(item.origin_user_id)))
+    .sort((a, b) => a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).slice(0, SHOWN);
+  const files = await views.filesFor(shown.flatMap(({ item }) => (item.scope_packet.item_specs.photo_file_ids || []).slice(0, 3)));
+  return answer(shown.map(({ item, miles }) => views.card(item, {
+    photos: (item.scope_packet.item_specs.photo_file_ids || []).map((id) => files.get(people.key(id))).filter(Boolean),
+    distance: matching.distanceShown(miles),
+  })));
+}
+
+async function watchCount(userId) {
+  const { count, error } = await supabaseAdmin.from('Dispatch').select('id', { count: 'exact', head: true })
+    .eq('origin_user_id', userId).eq('dispatch_kind', 'item').eq('scope_packet->>side', 'want').eq('status', 'routing');
+  if (error || !Number.isInteger(count)) throw unavailable();
+  return count;
+}
+
+/**
+ * POST /goods/wants/:id/watch. Demand Watch on: `drafting` → `routing` for 30 days, with no invite (nobody is asked;
+ * Pantopus watches). The radius and the top price may be set with it.
+ * @returns {Promise<object>} the Dispatch row
+ */
+async function watch({ user, dispatchId, radiusMiles = undefined, maxPriceCents = undefined }) {
+  const want = await ownWant(dispatchId, user.id);
+  if (want.status === 'routing') return want;
+  if (want.status !== 'drafting') throw invalidState(want.id);
+  let packet = want.scope_packet;
+  if (radiusMiles !== undefined || maxPriceCents !== undefined) {
+    const cleaned = scope.cleanWant({
+      ...packet.item_want,
+      ...(radiusMiles !== undefined ? { radius_miles: radiusMiles } : {}),
+      ...(maxPriceCents !== undefined ? { max_price_cents: maxPriceCents } : {}),
+    });
+    if (!cleaned.ok) throw fail(400, cleaned.code, cleaned.message, { field: cleaned.field });
+    packet = scope.wantPacket(cleaned.item_want, packet);
+  }
+  if ((await watchCount(user.id)) >= LIMITS.watches) {
+    throw fail(409, 'WATCH_LIMIT', `Pantopus can watch for ${LIMITS.watches} things at a time. Stop one first.`, { dispatchId: want.id });
+  }
+  const moved = await store.transition(want.id, ['drafting'], 'routing', {
+    actor: 'origin', actor_id: user.id, scope_packet: packet, routing_expires_at: new Date(Date.now() + LIMITS.watch_days * DAY).toISOString(),
+  });
+  return moved.dispatch;
+}
+
+/** DELETE /goods/wants/:id/watch. The person stops watching (or drops a want they never watched). → the row */
+async function unwatch({ user, dispatchId }) {
+  const want = await ownWant(dispatchId, user.id);
+  if (want.status === 'cancelled') return want;
+  if (!['drafting', 'routing'].includes(want.status)) throw invalidState(want.id);
+  return (await store.transition(want.id, ['drafting', 'routing'], 'cancelled', { actor: 'origin', actor_id: user.id })).dispatch;
+}
+
+/** The wants that are watching, oldest first. */
+async function watching(exceptUserId = null) {
+  let query = supabaseAdmin.from('Dispatch').select('*').eq('dispatch_kind', 'item').eq('scope_packet->>side', 'want').eq('status', 'routing')
+    .gt('routing_expires_at', new Date().toISOString()).order('created_at', { ascending: true }).limit(500);
+  if (exceptUserId) query = query.neq('origin_user_id', exceptUserId);
+  const { data, error } = await query;
+  if (error) throw unavailable();
+  return (data || []).filter(scope.isWant);
+}
+
+/** Whether this watch is answered by this item, for this watcher (their mode gate, the distance, no block). */
+async function answers(want, item, places) {
+  const asked = want.scope_packet.item_want;
+  const allowed = await modesFor({ id: want.origin_user_id }, asked.modes);
+  if (!allowed.includes(item.route_mode)) return false;
+  const miles = matching.coarseMiles(places.get(people.key(want.home_id))?.point, places.get(people.key(item.home_id))?.point);
+  if (!matching.fits({ ...asked, modes: allowed }, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles)) return false;
+  return !(await people.blocked(want.origin_user_id, item.origin_user_id));
+}
+
+/** An item was put up: each person watching for one like it is told once, quietly. → how many were told */
+async function tellWatchers(item) {
+  if (!scope.isOffer(item) || !OPEN.includes(item.status)) return 0;
+  const wants = await watching(item.origin_user_id);
+  if (!wants.length) return 0;
+  const places = await people.placesOf([item.home_id, ...wants.map((want) => want.home_id)]);
+  let told = 0;
+  for (const want of wants) {
+    try {
+      if (await answers(want, item, places)) {
+        await notices.watchMatch(want, item);
+        told += 1;
+      }
+    } catch (err) {
+      // A block or a flag that couldn't be read: that person is not told (fail closed), the rest are.
+      logger.warn('dispatch.goods.watcher_skipped', { wantId: want.id, error: err.message });
+    }
+  }
+  return told;
+}
+
+/** This person's pickup of this item is booked: any watch of theirs that it answers ends, noted as found. */
+async function found(userId, item) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('*').eq('origin_user_id', userId).eq('dispatch_kind', 'item')
+    .eq('scope_packet->>side', 'want').in('status', ['drafting', 'routing']).limit(20);
+  if (error) throw unavailable();
+  for (const want of (data || []).filter(scope.isWant)) {
+    const asked = want.scope_packet.item_want;
+    if (!matching.modeFits(asked, item.route_mode) || !matching.wordsFit(asked, item.scope_packet.item_specs)) continue;
+    await store.transition(want.id, ['drafting', 'routing'], 'cancelled', {
+      actor: 'system', scope_packet: { ...want.scope_packet, watch_found: { item_id: item.id, at: new Date().toISOString() } },
+    }).catch((err) => logger.warn('dispatch.goods.watch_not_closed', { wantId: want.id, error: err.message }));
+  }
+}
+
+/** The person's wants, newest first (GET /goods/mine?side=want). */
+async function listMine({ user, status = 'active', cursor = null, limit = 20 }) {
+  const statuses = status === 'closed' ? store.CLOSED : status === 'drafts' ? ['drafting'] : ['routing'];
+  return store.page('Dispatch', 'created_at',
+    (query) => query.eq('origin_user_id', user.id).eq('dispatch_kind', 'item').eq('scope_packet->>side', 'want').not('scope_packet->item_want', 'is', null).in('status', statuses),
+    { cursor, limit });
+}
+
+module.exports = { WATCH_OFFER, readAsk, queryOf, ownWant, createWant, matchesFor, matchesOf, watch, unwatch, tellWatchers, found, listMine, watching };
