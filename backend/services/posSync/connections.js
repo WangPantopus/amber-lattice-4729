@@ -63,6 +63,23 @@ async function patch(row, change) {
   return data || { ...row, ...next };
 }
 
+/**
+ * The same write, made only if the row's kept state is still exactly what `row` read (so a one-time value in it is
+ * used by one caller only). Answers the new row, or null when another write got there first.
+ */
+async function patchIfUnchanged(row, change) {
+  const next = { ...change, updated_at: new Date().toISOString() };
+  if (Object.hasOwn(change, 'state')) {
+    next.sync_cursor = JSON.stringify(change.state);
+    delete next.state;
+  }
+  let query = supabaseAdmin.from(TABLE).update(next).eq('id', row.id);
+  query = row.sync_cursor == null ? query.is('sync_cursor', null) : query.eq('sync_cursor', row.sync_cursor);
+  const { data, error } = await query.select('*');
+  if (error) throw new Error(error.message);
+  return data?.[0] || null;
+}
+
 /** Seals a provider's tokens as the row's columns. */
 function sealed(row, { accessToken, refreshToken = null, expiresAt = null }) {
   return {
@@ -168,4 +185,4 @@ function view(provider, row, { configured, unavailableReason = null, syncedItems
   };
 }
 
-module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound };
+module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound };

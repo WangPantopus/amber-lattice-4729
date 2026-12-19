@@ -27,7 +27,7 @@ const engine = require('./syncEngine');
 const square = require('./squareProvider');
 const shopify = require('./shopifyProvider');
 const stripeProducts = require('./stripeProductsProvider');
-const { PROVIDERS, LABELS, PosError, notConfigured, notConnected, needsReauth, safeSyncError } = require('./shared');
+const { PROVIDERS, LABELS, PosError, notConfigured, notConnected, needsReauth, safeSyncError, hosted } = require('./shared');
 
 const OAUTH = { square, shopify };
 const STATE_MS = 10 * 60 * 1000;
@@ -73,7 +73,9 @@ function readState(value) {
 function ownOrigins() {
   const clean = (value) => String(value || '').trim().replace(/\/+$/, '');
   const own = [clean(process.env.APP_URL), ...String(process.env.APP_URLS || '').split(',').map(clean)].filter(Boolean);
-  return own.length ? own : ['http://localhost:3000'];
+  // A hosted server with none set sends nobody anywhere; only a computer on a desk falls back to its own web.
+  if (own.length) return own;
+  return hosted() ? [] : ['http://localhost:3000'];
 }
 
 /** Where the browser goes after the provider: the web dashboard or the app, with what happened (addendum S2). */
@@ -83,8 +85,51 @@ function backTo(state, result, { code = null, message = null, ticket = null } = 
     return `${APP_RETURN}?${query}`;
   }
   const origin = ownOrigins().includes(state.o) ? state.o : ownOrigins()[0];
+  if (!origin) return null;
   const query = new URLSearchParams({ tab: 'catalog', pos: result, provider: state.p, ...(ticket ? { ticket } : {}), ...(code ? { code } : {}) });
   return `${origin}/app/businesses/${state.b}/dashboard?${query}`;
+}
+
+// ── A connect waiting to be finished ─────────────────────────
+
+const pendingBound = (businessUserId, provider, field) => `${businessUserId}:${provider}:pending_${field}`;
+
+/**
+ * Gives back a token nobody is going to use (a connect that was never finished, was replaced, or was refused). Only
+ * where one token can be dropped by itself: Square. Dropping Shopify's would uninstall the app for the business that
+ * has the shop connected. Not waited for and never throws.
+ */
+function giveBack(businessUserId, provider, pending) {
+  if (provider !== 'square' || !pending?.access || !square.configured()) return;
+  let accessToken;
+  try { accessToken = tokenCrypto.decrypt(pending.access, pendingBound(businessUserId, provider, 'access')); } catch (_) { return; }
+  square.revoke(accessToken, null, { onlyThisToken: true }).catch((err) => {
+    logger.warn('posSync.pending_not_given_back', { provider, code: err.code || null });
+  });
+}
+
+/** Takes an unfinished connect off the row (when it is still the one read) and gives its token back. Never throws. */
+async function dropPending(row) {
+  try {
+    const { pending, ...rest } = connections.stateOf(row);
+    if (!pending) return row;
+    const next = await connections.patchIfUnchanged(row, { state: rest });
+    if (!next) return row;
+    giveBack(row.business_user_id, row.provider, pending);
+    return next;
+  } catch (err) {
+    logger.warn('posSync.pending_not_dropped', { connectionId: row?.id, error: err.message });
+    return row;
+  }
+}
+
+/** Drops a parked connect when its ten minutes are up, without waiting for anyone to look at the business again. */
+function dropPendingLater(businessUserId, provider, ticketHash) {
+  const timer = setTimeout(async () => {
+    const row = await connections.read(businessUserId, provider).catch(() => null);
+    if (row && connections.stateOf(row).pending?.ticket === ticketHash) await dropPending(row);
+  }, STATE_MS + 5000);
+  if (typeof timer.unref === 'function') timer.unref();
 }
 
 // ── Reading ──────────────────────────────────────────────────
@@ -98,12 +143,10 @@ function providerOf(key) {
 async function listFor(businessUserId) {
   const [rows, account] = await Promise.all([connections.list(businessUserId), stripeProducts.accountOf(businessUserId).catch(() => null)]);
   const byProvider = new Map(rows.map((row) => [row.provider, row]));
-  // A connect nobody finished in time: its sealed tokens don't stay.
+  // A connect nobody finished in time and the timer missed (the server restarted): its sealed tokens don't stay.
   for (const row of rows) {
-    const { pending, ...rest } = connections.stateOf(row);
-    if (pending && !(pending.until > Date.now())) {
-      byProvider.set(row.provider, await connections.patch(row, { state: rest }).catch(() => row));
-    }
+    const { pending } = connections.stateOf(row);
+    if (pending && !(pending.until > Date.now())) byProvider.set(row.provider, await dropPending(row));
   }
   return Promise.all(PROVIDERS.map(async (provider) => {
     const row = byProvider.get(provider) || null;
@@ -235,6 +278,7 @@ async function startConnect({ businessUserId, actorUserId, provider, shopDomain 
 
   const api = OAUTH[provider];
   if (!api.configured()) throw notConfigured();
+  if (returnTo !== 'app' && !ownOrigins().length) throw notConfigured();
   let shop = null;
   if (provider === 'shopify') {
     shop = shopify.normalizeShop(shopDomain);
@@ -281,7 +325,8 @@ async function handleCallback(providerKey, query) {
     const profile = await api.profile(got.accessToken, { shop: got.shopDomain });
     const ticket = crypto.randomBytes(24).toString('base64url');
     const row = await rowFor(state.b, providerKey, got.merchantId);
-    const pendingBound = (field) => `${state.b}:${providerKey}:pending_${field}`;
+    // A connect parked before this one is replaced: its token is given back.
+    giveBack(state.b, providerKey, connections.stateOf(row).pending);
     await connections.patch(row, {
       state: {
         ...connections.stateOf(row),
@@ -289,11 +334,12 @@ async function handleCallback(providerKey, query) {
           ticket: hash(ticket), until: Date.now() + STATE_MS, actor: state.a,
           merchant_id: got.merchantId, shop: got.shopDomain || null, scopes: got.scopes || [], expires_at: got.expiresAt || null,
           label: profile.merchantLabel, locations: profile.locations || [],
-          access: tokenCrypto.encrypt(got.accessToken, pendingBound('access')),
-          refresh: got.refreshToken ? tokenCrypto.encrypt(got.refreshToken, pendingBound('refresh')) : null,
+          access: tokenCrypto.encrypt(got.accessToken, pendingBound(state.b, providerKey, 'access')),
+          refresh: got.refreshToken ? tokenCrypto.encrypt(got.refreshToken, pendingBound(state.b, providerKey, 'refresh')) : null,
         },
       },
     });
+    dropPendingLater(state.b, providerKey, hash(ticket));
     return backTo(state, 'connected', { ticket });
   } catch (err) {
     if (err instanceof PosError) {
@@ -327,21 +373,19 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
   const state = connections.stateOf(row);
   const pending = state.pending;
   if (!row || !pending || !sameText(pending.ticket, hash(ticket))) throw expired();
-  const { pending: _used, ...rest } = state;
   if (!(pending.until > Date.now())) {
-    await connections.patch(row, { state: rest });
+    await dropPending(row);
     throw expired();
   }
   if (String(pending.actor) !== String(actorUserId)) {
     throw new PosError('POS_OTHER_PERSON', 'That sign-in was started by someone else. Start it again from your own account.', { status: 403 });
   }
   if (await inUseElsewhere(provider, pending.merchant_id, businessUserId)) {
-    await connections.patch(row, { state: rest });
+    await dropPending(row);
     throw new PosError('POS_ACCOUNT_IN_USE', `That ${LABELS[provider]} account is already connected to another business on Pantopus.`);
   }
-  const pendingBound = (field) => `${businessUserId}:${provider}:pending_${field}`;
-  const accessToken = tokenCrypto.decrypt(pending.access, pendingBound('access'));
-  const refreshToken = pending.refresh ? tokenCrypto.decrypt(pending.refresh, pendingBound('refresh')) : null;
+  const accessToken = tokenCrypto.decrypt(pending.access, pendingBound(businessUserId, provider, 'access'));
+  const refreshToken = pending.refresh ? tokenCrypto.decrypt(pending.refresh, pendingBound(businessUserId, provider, 'refresh')) : null;
 
   // Another account than the one that was connected before: its items stay, as the business's own, and don't mix.
   if (connections.isLive(row) && String(row.merchant_external_id) !== String(pending.merchant_id)) {
@@ -351,8 +395,8 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
   const sameMerchant = String(row.merchant_external_id) === String(pending.merchant_id);
   const location = locations.length === 1 ? locations[0].id
     : (sameMerchant && locations.some((l) => l.id === row.external_location_id) ? row.external_location_id : null);
-  // The ticket is used up in the same write that makes the connection live.
-  let live = await connections.patch(row, {
+  // The ticket is used up in the same write that makes the connection live, and only one caller's write goes through.
+  let live = await connections.patchIfUnchanged(row, {
     status: 'active', merchant_external_id: String(pending.merchant_id), shop_domain: pending.shop || null,
     scopes: pending.scopes || [], external_location_id: location, connected_by_user_id: actorUserId,
     ...connections.sealed(row, { accessToken, refreshToken, expiresAt: pending.expires_at }),
@@ -360,6 +404,7 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
     last_sync_status: provider === 'square' && !location ? null : 'syncing', last_sync_error: null,
     state: { merchant_label: pending.label, locations, cursor: null },
   });
+  if (!live) throw expired();
   // What comes next is not waited for: the shop's webhooks, then the first full sync.
   (async () => {
     try {
@@ -456,7 +501,9 @@ async function handleWebhook(providerKey, event, headers) {
     for (const row of await connections.byMerchant(providerKey, asked.merchantId)) {
       if (asked.kind === 'revoked') {
         // The provider ended it: the tokens are dead, so they go, and the owner is asked to reconnect.
+        const { pending: _dead, ...kept } = connections.stateOf(row);
         await connections.patch(row, {
+          state: kept,
           status: 'needs_reauth', access_token_enc: null, refresh_token_enc: null, token_expires_at: null, webhook_id: null,
           last_sync_status: 'error', last_sync_error: `Reconnect ${LABELS[providerKey]} to keep it in sync.`,
         });
