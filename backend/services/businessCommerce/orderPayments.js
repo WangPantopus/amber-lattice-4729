@@ -14,6 +14,10 @@
  *    crossed a decline, an expiry or a cancel), all of it goes back at once (settleClosed). Safe to run any number of times.
  *  - A mail coupon (Wave E) is held for the order's PaymentIntent from checkout to accept, used up when the card is
  *    charged, and let go with the hold.
+ *  - An order for a later pickup time (Phase C1, invariant PC-INV-1) is charged at accept like any other, days before
+ *    it is picked up. Its money is paid out no sooner than 48 hours after its pickup window ends ("Payment".payout_after,
+ *    set when the payment is made and again when it is charged; the payout job reads it, and releasable() below holds
+ *    it by the order's own times as well), so the business can cancel and refund it in full until then.
  * An order paid at pickup never comes here: it has no Payment row and Pantopus never touches its money (W4).
  */
 
@@ -27,6 +31,7 @@ const guestCheckout = require('../guestCheckout');
 const stripeService = () => require('../../stripe/stripeService');
 const coupons = () => require('../coupons/offerRedemptions');
 const orders = () => require('./orders');
+const slots = () => require('./pickupSlots');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);
 const TAKEN = new Set([...invoicePayments.PAID_STATES, PAYMENT_STATES.REFUNDED_FULL, PAYMENT_STATES.DISPUTED]);
@@ -86,7 +91,9 @@ async function start({ order, businessName, viewer, priced, basis }) {
     description: `${businessName} order ${order.order_number} via Pantopus`.slice(0, 200),
     statementDescriptorSuffix: invoicePayments.statementSuffix(businessName),
     idempotencyKey: `order-pay:${order.id}`,
-    sale: { soldType: 'catalog_order', soldId: order.id, basis, tipCents: order.tip_cents || 0, taxCents: order.tax_cents || 0 },
+    sale: { soldType: 'catalog_order', soldId: order.id, basis, tipCents: order.tip_cents || 0, taxCents: order.tax_cents || 0,
+      // An order for a later pickup time: not paid out before 48 hours after its window (null for an order for now).
+      payoutAfter: slots().payoutAfter(order) },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
   const payment = made.payment || await readPayment(made.paymentId);
@@ -158,6 +165,7 @@ const wasTaken = (status) => TAKEN.has(status);
 async function afterCaptured(order) {
   const payment = await readPayment(order.payment_id).catch(() => null);
   if (!payment || !wasTaken(payment.payment_status)) return;
+  await holdPayout(order, payment);
   await stripeService().settleCardFeeShare(payment.id).catch((err) => logger.warn('orderPayments.card_fee_later', { paymentId: payment.id, error: err.message }));
   if (couponOf(payment)) {
     const netSale = payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata.tax_cents) || 0);
@@ -172,6 +180,27 @@ async function afterCaptured(order) {
       basis: payment.fee_basis || 'own', at: payment.captured_at,
     });
   }
+}
+
+/**
+ * Keeps a scheduled order's payout waiting for its pickup: "Payment".payout_after = the later of 48 hours after the
+ * charge and 48 hours after the pickup window (PC-INV-1). Only ever moves it later, and never on a payment already paid
+ * out. Answers the time it waits for (ISO), or null for an order for now. Never throws.
+ */
+async function holdPayout(order, payment) {
+  const due = slots().payoutAfter(order, payment.captured_at);
+  if (!due) return null;
+  try {
+    const kept = payment.payout_after ? Date.parse(payment.payout_after) : NaN;
+    // Already as late (a held "infinity" reads as no number, and is never brought forward either).
+    if (payment.payout_after && (Number.isNaN(kept) || kept >= Date.parse(due))) return due;
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: due }).eq('id', payment.id).is('transfer_completed_at', null);
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    // releasable() holds it by the order's own times all the same.
+    logger.warn('orderPayments.payout_hold_not_saved', { paymentId: payment.id, error: err.message });
+  }
+  return due;
 }
 
 function uuidFrom(key) {
@@ -348,15 +377,30 @@ async function onRefundRecorded(payment) {
   }
 }
 
-/** True for the payout job: an order's payment is paid out only for an order the business accepted and did not cancel. */
-async function releasable(payment) {
+/**
+ * True for the payout job: an order's payment is paid out only for an order the business accepted and did not cancel,
+ * and, for an order placed for a later pickup time, only once 48 hours have passed since its pickup window ended
+ * (PC-INV-1): by the payment's own payout_after and by the order's times, whichever is later, so neither a payment
+ * that lost its payout_after nor an order whose row says otherwise is paid out early.
+ */
+async function releasable(payment, nowMs = Date.now()) {
   const order = await orderOf(payment).catch(() => undefined);
   if (order === undefined) return false;
   if (!order || order.payment_id !== payment.id) {
     logger.error('orderPayments.payment_without_order', { paymentId: payment.id });
     return false;
   }
-  if (['accepted', 'preparing', 'ready', 'completed'].includes(order.status)) return true;
+  if (['accepted', 'preparing', 'ready', 'completed'].includes(order.status)) {
+    if (payment.payout_after && !(Date.parse(payment.payout_after) <= nowMs)) return false;
+    const due = slots().payoutAfter(order, payment.captured_at);
+    if (due && nowMs < Date.parse(due)) {
+      // The order waits though its payment row no longer says so: the row is put right, and nothing is paid out.
+      logger.warn('orderPayments.payout_hold_restored', { paymentId: payment.id, orderId: order.id });
+      await holdPayout(order, payment);
+      return false;
+    }
+    return true;
+  }
   // Captured for an order that ended: it goes back to the buyer, never to the business.
   if (RELEASED_ORDER.includes(order.status)) await settleClosed(order);
   return false;
@@ -364,5 +408,5 @@ async function releasable(payment) {
 
 module.exports = {
   isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, afterCaptured,
-  settleClosed, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, PRE_CAPTURE, money: shared.money,
+  settleClosed, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
 };

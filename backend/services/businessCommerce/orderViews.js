@@ -8,6 +8,7 @@
  *    phone or an address, and for a guest only the first word of the name they typed. Staff who run the queue see the
  *    order's totals (they hand it over, or take the money at the counter) and nothing else of the business's money:
  *    what was refunded is for finance.view, and refunding for finance.manage.
+ *  - An order for a later pickup time (Phase C1) says so on both views, in the pickup location's own time zone.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -27,6 +28,28 @@ const iso = (at) => {
   return t && !Number.isNaN(t.getTime()) ? t.toISOString() : null;
 };
 const discountText = (cents) => (cents > 0 ? `-${money(cents)}` : money(0));
+const pickupSlots = () => require('./pickupSlots');
+
+/** From when an order nobody came for may be marked a no-show (ms): 30 minutes past ready, or past its pickup window. */
+function noShowFromMs(order) {
+  if (!order.ready_by_at) return null;
+  const windowEnd = order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : NaN;
+  const ready = Date.parse(order.ready_by_at);
+  return (Number.isNaN(windowEnd) ? ready : Math.max(ready, windowEnd)) + NO_SHOW_GRACE_MS;
+}
+
+/** The pickup time an order was placed for, as both views carry it. `timeZone`: the pickup location's. */
+function scheduleKeys(order, timeZone) {
+  const scheduled = Boolean(order.scheduled_for_at);
+  const zone = scheduled ? timeZone || 'America/Los_Angeles' : null;
+  return {
+    is_scheduled: scheduled,
+    scheduled_for_at: iso(order.scheduled_for_at),
+    pickup_window_end_at: iso(order.pickup_window_end_at),
+    scheduled_pickup_text: scheduled ? pickupSlots().pickupText(order.scheduled_for_at, order.pickup_window_end_at, zone) : null,
+    pickup_timezone: zone,
+  };
+}
 
 /** Where the order's money stands: see the addendum's O3 for the values. */
 function paymentState(order, payment) {
@@ -48,12 +71,12 @@ const PAYMENT_WORDS = {
   released: 'Card hold released', due_at_pickup: 'Pay at pickup', collected_at_pickup: 'Paid at pickup', not_collected: 'Not paid',
 };
 
-function buyerStatusText(order, businessName) {
+function buyerStatusText(order, businessName, pickupText = null) {
   const name = businessName || 'the business';
   switch (order.status) {
     case 'pending_payment': return 'Finish paying to send your order';
     case 'placed': return `Waiting for ${name} to accept`;
-    case 'accepted': return 'Accepted';
+    case 'accepted': return pickupText ? `Accepted for ${pickupText}` : 'Accepted';
     case 'preparing': return 'Being prepared';
     case 'ready': return 'Ready for pickup';
     case 'completed': return 'Picked up';
@@ -89,8 +112,8 @@ function itemView(item) {
   };
 }
 
-/** The keys both views share. */
-function core(order, items, payment) {
+/** The keys both views share. `timeZone`: the pickup location's, for an order placed for a later time. */
+function core(order, items, payment, timeZone = null) {
   const state = paymentState(order, payment);
   return {
     id: order.id,
@@ -114,6 +137,7 @@ function core(order, items, payment) {
     closed_at: iso(order.closed_at),
     decline_reason: order.decline_reason || null,
     customer_note: order.customer_note || null,
+    ...scheduleKeys(order, timeZone),
     payment_state: state,
     payment_state_text: PAYMENT_WORDS[state],
   };
@@ -129,9 +153,10 @@ function refundedOf(payment) {
  *   `business`: businessCard()'s answer; `review`: what the buyer can review now (reviewFor), or null
  */
 function buyerView({ order, items, payment, business, review = null }) {
+  const shared = core(order, items, payment, business?.timezone);
   return {
-    ...core(order, items, payment),
-    status_text: buyerStatusText(order, business?.name),
+    ...shared,
+    status_text: buyerStatusText(order, business?.name, shared.scheduled_pickup_text),
     business: {
       id: order.business_user_id,
       name: business?.name || 'A business',
@@ -161,7 +186,7 @@ function allowedActions(order, payment, perms, nowMs = Date.now()) {
   if (order.status === 'preparing') out.push('ready', 'completed');
   if (order.status === 'ready') {
     out.push('completed');
-    if (!prepaid && order.ready_by_at && nowMs >= Date.parse(order.ready_by_at) + NO_SHOW_GRACE_MS) out.push('no_show');
+    if (!prepaid && order.ready_by_at && nowMs >= noShowFromMs(order)) out.push('no_show');
   }
   if (['accepted', 'preparing', 'ready'].includes(order.status) && (!prepaid || perms.refund)) out.push('cancel');
   if (canRefund(order, payment, perms)) out.push('refund');
@@ -176,11 +201,15 @@ function canRefund(order, payment, perms) {
 
 /**
  * @param {{ order: object, items: object[], payment: object|null, customer: object, perms: object, payoutReady?: boolean }} parts
- *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view) }
+ *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now() }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null }) {
+  const prepStart = pickupSlots().prepStartMs(order);
   const out = {
-    ...core(order, items, payment),
+    ...core(order, items, payment, timeZone),
+    // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
+    start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
+    scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
     status_text: BUSINESS_STATUS_WORDS[order.status] || order.status,
     customer: {
       first_name: customer?.first_name || (order.customer_user_id ? 'Customer' : 'Guest'),
@@ -193,7 +222,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     accept_seconds_left: order.status === 'placed' && order.accept_deadline_at
       ? Math.max(0, Math.round((Date.parse(order.accept_deadline_at) - nowMs) / 1000)) : null,
     no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && order.ready_by_at
-      ? new Date(Date.parse(order.ready_by_at) + NO_SHOW_GRACE_MS).toISOString() : null,
+      ? new Date(noShowFromMs(order)).toISOString() : null,
     external_sync: order.external_provider
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
@@ -349,16 +378,32 @@ async function buyerViews(orders, { withReview = false } = {}) {
   })));
 }
 
+/** The time zone of each scheduled order's pickup location: location id → zone. Never throws: unread is none. */
+async function pickupZones(orders) {
+  const ids = [...new Set(orders.filter((o) => o.scheduled_for_at && o.location_id).map((o) => o.location_id))];
+  if (!ids.length) return new Map();
+  try {
+    const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessLocation').select('id, timezone').in('id', some));
+    return new Map(rows.map((row) => [row.id, row.timezone || null]));
+  } catch (err) {
+    logger.warn('businessCommerce.pickup_zones_unread', { error: err.message });
+    return new Map();
+  }
+}
+
 /** Business views of these orders (all one business's), in order. */
 async function businessViews(businessUserId, orders, { perms = {}, payoutReady = true } = {}) {
   if (!orders.length) return [];
-  const [items, payments, customers] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), customerCards(businessUserId, orders)]);
+  const [items, payments, customers, zones] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
+    customerCards(businessUserId, orders), pickupZones(orders)]);
   return orders.map((order) => businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
+    timeZone: zones.get(order.location_id) || null,
   }));
 }
 
 module.exports = {
   OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, businessView, buyerViews, businessViews, allowedActions, canRefund,
+  noShowFromMs, scheduleKeys,
   itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView,
 };

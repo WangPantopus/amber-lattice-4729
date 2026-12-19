@@ -4,6 +4,7 @@
  * Storefront orders (Wave D). Two routers:
  *
  * businessRouter, mounted at /api/businesses before the business routes:
+ *   GET   /:businessId/pickup-slots                   the later pickup times the business offers (anyone; public, cached 30 s)
  *   POST  /:businessId/orders/preview                 the server's price of a bag (anyone)
  *   POST  /:businessId/orders                         place an order (signed in, or a guest paying by card)
  *   GET   /:businessId/orders                         the business's queue (orders.manage)
@@ -24,7 +25,8 @@
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
  *
  * A guest sends their receipt token as body `guest_receipt_token` or header X-Guest-Receipt-Token; it is never logged
- * and never read from a query string. Every answer is private: no-store, noindex.
+ * and never read from a query string. Every answer is private (no-store, noindex) but the pickup times, which are
+ * the same for everyone.
  */
 
 const express = require('express');
@@ -93,6 +95,40 @@ const guestTokenOf = (req) => {
 };
 
 // ── Buyers, at a business ────────────────────────────────────
+
+const slotsLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pickup-slots:${clientIpKey(req)}`,
+  message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
+});
+
+// The same answer for everyone, kept for 30 seconds here as in the caller's cache: a busy shop's page asks once.
+const SLOTS_KEPT_MS = 30 * 1000;
+const slotsKept = new Map();
+
+businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) => {
+  try {
+    const sentDays = Number(req.query.days);
+    const days = Number.isSafeInteger(sentDays) && sentDays >= 1 && sentDays <= settingsOf.SCHEDULE_DAYS_MAX ? sentDays : null;
+    const locationId = typeof req.query.location_id === 'string' && req.query.location_id ? req.query.location_id : null;
+    const key = `${String(req.params.businessId).toLowerCase()}:${String(locationId || '').toLowerCase()}:${days || ''}`;
+    let kept = slotsKept.get(key);
+    if (!kept || Date.now() - kept.at >= SLOTS_KEPT_MS) {
+      kept = { at: Date.now(), body: await orders.pickupSlots(req.params.businessId, { locationId, days }) };
+      if (slotsKept.size >= 500) slotsKept.clear();
+      slotsKept.set(key, kept);
+    }
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    res.set('Cache-Control', 'public, max-age=30');
+    res.json(kept.body);
+  } catch (err) {
+    res.set('Cache-Control', 'no-store');
+    sendError(res, err, 'Pickup slots error');
+  }
+});
 
 businessRouter.post('/:businessId/orders/preview', privateAnswer, knownViewer, previewLimiter, async (req, res) => {
   try {
