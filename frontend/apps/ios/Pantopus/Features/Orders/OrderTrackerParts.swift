@@ -139,6 +139,11 @@ struct OrderReceiptCard: View {
             if order.taxCents > 0, let text = order.taxText { amount("Tax", text) }
             if order.tipCents > 0, let text = order.tipText { amount("Tip", text) }
             amount("Total", order.totalText, strong: true)
+            if let gift = order.giftCard, let paid = gift.appliedText {
+                amount("Gift card \(StorefrontCheckoutSheet.ending(gift.last4))", paid)
+                if let due = order.amountDueText { amount("Your card", due) }
+                if gift.refundedCents > 0, let back = gift.refundedText { amount("Back on the gift card", back) }
+            }
             if order.refundedCents > 0, let text = order.refundedText { amount("Refunded", text) }
             if let note = order.customerNote, !note.isEmpty {
                 Text("Note: \(note)")

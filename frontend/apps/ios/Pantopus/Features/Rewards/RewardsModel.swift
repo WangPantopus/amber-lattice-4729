@@ -67,13 +67,43 @@ final class RewardsModel {
 
     private(set) var state: State = .loading
     private(set) var cards: [LoyaltyCardDTO] = []
-    let api: APIClient
+    /// Nil while gift cards are off for this person: nothing about them is drawn.
+    private(set) var giftCards: [GiftCardDTO]?
+    private(set) var isAdding = false
+    private(set) var codeProblem: String?
+    var toast: ToastMessage?
+    private let api: APIClient
 
     init(api: APIClient = .shared) {
         self.api = api
     }
 
     func load() async {
+        async let gifts: MyGiftCardsResponse? = try? StorefrontAPI.send(GiftCardEndpoints.mine(), api: api)
+        await loadCards()
+        let found = await gifts
+        guard !Task.isCancelled else { return }
+        giftCards = found?.giftCards ?? giftCards
+    }
+
+    /// A code from an email goes on this account. False when it was refused.
+    func add(code: String) async -> Bool {
+        guard !isAdding else { return false }
+        isAdding = true
+        codeProblem = nil
+        defer { isAdding = false }
+        switch await GiftCardClaim.add(code, api: api) {
+        case let .added(card):
+            toast = ToastMessage(text: "\(card.balanceText) to use at \(card.business.name).", kind: .success)
+            giftCards = [card] + (giftCards ?? []).filter { $0.id != card.id }
+            return true
+        case let .refused(words):
+            codeProblem = words
+            return false
+        }
+    }
+
+    private func loadCards() async {
         do {
             let answer: MyLoyaltyCardsResponse = try await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: api)
             guard !Task.isCancelled else { return }

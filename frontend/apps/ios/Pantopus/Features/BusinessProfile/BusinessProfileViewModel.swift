@@ -585,7 +585,8 @@ extension BusinessProfileViewModel {
             liveMoments: publicResponse?.activeMoments ?? [],
             bookingPage: isCustomer ? publicResponse?.booking.flatMap { $0.enabled ? $0 : nil } : nil,
             storefront: publicResponse.flatMap { Storefront($0, services: services) },
-            loyalty: publicResponse?.loyalty
+            loyalty: publicResponse?.loyalty,
+            giftCards: publicResponse?.giftCards
         )
     }
 

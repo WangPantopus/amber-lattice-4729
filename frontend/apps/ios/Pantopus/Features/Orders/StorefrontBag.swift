@@ -81,6 +81,8 @@ struct StorefrontBag: Codable, Hashable {
     var pickup: Pickup?
     /// A reward from the business's punch card comes off; nil is no. Never together with a coupon.
     var usesReward: Bool?
+    /// A gift card on the person's account that pays here, by its id; its code is never kept.
+    var giftCardId: String?
     var attempt: Attempt?
     var changedAt = Date()
 
@@ -207,6 +209,10 @@ final class StorefrontBags {
             bag.usesReward = on ? true : nil
             if on { bag.coupon = nil }
         }
+    }
+
+    func setGiftCard(_ id: String?, businessId: String) {
+        edit(businessId) { $0.giftCardId = id }
     }
 
     func setNote(_ note: String, businessId: String) {

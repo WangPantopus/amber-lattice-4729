@@ -39,6 +39,11 @@ final class StorefrontCheckoutModel {
     private(set) var goodNews: String?
     /// What can be verified to pay at pickup, read once the server asks for it.
     private(set) var proof: PickupProof?
+    /// The gift cards that can pay here (`StorefrontCheckoutSheet+GiftCard`).
+    var giftCards: [GiftCardDTO] = []
+    var giftCardProblem: String?
+    var isAddingGiftCard = false
+    @ObservationIgnored var askedForGiftCards = false
     /// The bag couldn't be priced at all (offline, a server fault): Try again.
     private(set) var pricingFailed: String?
     private(set) var coupons: [SavedCouponDTO] = []
@@ -252,7 +257,8 @@ final class StorefrontCheckoutModel {
             wayIn: bag.wayIn,
             scheduledForAt: bag.pickup?.startAt,
             pickupWindowEndAt: bag.pickup?.endAt,
-            appliesReward: mode == .prepaid ? bag.usesReward : nil
+            appliesReward: mode == .prepaid ? bag.usesReward : nil,
+            giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
     }
 
@@ -317,6 +323,7 @@ final class StorefrontCheckoutModel {
             bags.setReward(false, businessId: businessId)
             notice = said
         }
+        takeGiftCard(answer)
         problem = answer.warnings.first.map {
             StorefrontProblem.reading(
                 code: $0.code,
