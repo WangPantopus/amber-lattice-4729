@@ -343,6 +343,8 @@ struct ClaimCodeBoxes: View {
     var identifier = "businessClaim.codeField"
     var onComplete: ((String) -> Void)?
     @FocusState private var focused: Bool
+    /// The code that was just refused, while it is still in the boxes (the business claim leaves it there).
+    @State private var refused: String?
 
     var body: some View {
         ZStack {
@@ -377,16 +379,17 @@ struct ClaimCodeBoxes: View {
         }
     }
 
+    /// What is typed, pasted or offered by the keyboard, one digit or all six at once; six that weren't there complete it.
     private func apply(_ raw: String) {
-        // After a wrong code the next digit starts a new code, instead of six backspaces first.
-        if isError, raw.count > code.count, let typed = raw.last, typed.isNumber {
-            code = String(typed)
-            return
-        }
-        let digits = String(raw.filter(\.isNumber).prefix(6))
-        let wasComplete = code.count == 6
-        code = digits
-        if digits.count == 6, !wasComplete { onComplete?(digits) }
+        var digits = raw.filter(\.isNumber)
+        // After a wrong code what comes next starts a new one, instead of six backspaces first. The refused code is kept
+        // to take off the front: the field can still hold it while the next digits arrive.
+        if isError, code.count == 6 { refused = code }
+        if let refused, digits.count > 6, digits.hasPrefix(refused) { digits.removeFirst(refused.count) }
+        let typed = String(digits.prefix(6))
+        let isNew = typed != code
+        code = typed
+        if typed.count == 6, isNew { onComplete?(typed) }
     }
 
     private func box(_ index: Int) -> some View {
