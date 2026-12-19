@@ -99,9 +99,15 @@ data class StorefrontCheckoutUi(
                     "prepaid_required" -> CommerceCode.PICKUP_RESTRICTED
                     else -> return "This store isn't taking pay at pickup right now."
                 }
+            if (code == CommerceCode.VERIFICATION_REQUIRED && VERIFY_PHONE in verifyWith) {
+                return "To pay at pickup, verify your phone or your home first." + if (takesCards) " You can also pay by card." else ""
+            }
             val cap = mapOf("cap_text" to modes.payAtPickupCapText)
             return if (takesCards) commerceWords(code, cap, "") else pickupOnlyWords(code, capWords(modes.payAtPickupCapText))
         }
+
+    /** The ways into paying at pickup, best first: only a home from a server that doesn't say. */
+    val verifyWith: List<String> get() = modes?.verifyWith?.filter { it == VERIFY_PHONE || it == VERIFY_HOME }.orEmpty()
 
     /** [notice], unless the sheet already says it where it belongs. */
     val noticeToShow: String?
@@ -118,6 +124,10 @@ data class StorefrontCheckoutUi(
             preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
+
+/** The ways of verifying, as the server names them. */
+internal const val VERIFY_PHONE = "phone"
+internal const val VERIFY_HOME = "home"
 
 /** The same refusals at a store that takes no cards online, where "pay by card" would be no way out. */
 private fun pickupOnlyWords(
@@ -330,6 +340,21 @@ class StorefrontCheckoutViewModel
                 val bag = _ui.value.bag
                 if (bag.pricedAs(preview.items.orEmpty()) != bag) bags.update(businessId) { it.pricedAs(preview.items.orEmpty()) }
             }
+        }
+
+        /** The phone is verified: the bag goes straight on with paying at pickup. */
+        fun phoneVerified() {
+            _ui.update {
+                val modes = it.modes?.copy(payAtPickupEligible = true, payAtPickupIneligibleReason = null)
+                it.copy(
+                    payMode = OrderPaymentMode.PAY_AT_PICKUP,
+                    preview = it.preview?.copy(paymentModesAvailable = modes),
+                    notice = null,
+                    warning = null,
+                    warningCode = null,
+                )
+            }
+            price()
         }
 
         private fun isSoldOut(warning: OrderWarningDto): Boolean = warning.code == CommerceCode.OUT_OF_STOCK
