@@ -103,6 +103,11 @@ data class BuyerOrderDto(
     val review: ReviewableDto? = null,
     /** A review of it carries the "Verified paying customer" mark. */
     @Json(name = "review_paid_badge") val reviewPaidBadge: Boolean? = null,
+    /** The pickup window of an order for later (Wave 1); all null on an order for now, and from an older server. */
+    @Json(name = "scheduled_for_at") val scheduledForAt: String? = null,
+    @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
+    /** "Sun, Dec 20 · 9:00 AM – 9:15 AM", on the store's own clock. */
+    @Json(name = "scheduled_pickup_text") val scheduledPickupText: String? = null,
 ) {
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
@@ -184,6 +189,15 @@ data class BusinessOrderDto(
     @Json(name = "no_show_available_at") val noShowAvailableAt: String? = null,
     @Json(name = "external_sync") val externalSync: OrderExternalSyncDto? = null,
     @Json(name = "show_stripe_unlock_prompt") val showStripeUnlockPrompt: Boolean? = null,
+    /** The pickup window of an order for later (Wave 1); all null on an order for now, and from an older server. */
+    @Json(name = "scheduled_for_at") val scheduledForAt: String? = null,
+    @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
+    /** "Sun, Dec 20 · 9:00 AM – 9:15 AM", on the store's own clock. */
+    @Json(name = "scheduled_pickup_text") val scheduledPickupText: String? = null,
+    /** When to start making a scheduled order. */
+    @Json(name = "start_prep_at") val startPrepAt: String? = null,
+    /** Accepted for later: nothing to do for it yet. */
+    @Json(name = "scheduled_hold") val scheduledHold: Boolean? = null,
 ) {
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
@@ -194,6 +208,8 @@ data class BusinessOrderCountsDto(
     val placed: Int = 0,
     @Json(name = "in_progress") val inProgress: Int = 0,
     val ready: Int = 0,
+    /** Orders for later still to come; null from a server without them. */
+    val scheduled: Int? = null,
 )
 
 /** One page of the business's queue, with the whole queue's counts and the store's settings. */
@@ -298,6 +314,13 @@ data class CommerceSettingsDto(
     @Json(name = "can_edit") val canEdit: Boolean? = null,
     @Json(name = "can_edit_money") val canEditMoney: Boolean? = null,
     @Json(name = "can_pause") val canPause: Boolean? = null,
+    /** Pickup on a later day (Wave 1); all five are null from a server without it. */
+    @Json(name = "scheduled_pickup_enabled") val scheduledPickupEnabled: Boolean? = null,
+    @Json(name = "max_schedule_days") val maxScheduleDays: Int? = null,
+    @Json(name = "min_schedule_lead_minutes") val minScheduleLeadMinutes: Int? = null,
+    @Json(name = "slot_interval_minutes") val slotIntervalMinutes: Int? = null,
+    /** Null: no limit. */
+    @Json(name = "max_orders_per_slot") val maxOrdersPerSlot: Int? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

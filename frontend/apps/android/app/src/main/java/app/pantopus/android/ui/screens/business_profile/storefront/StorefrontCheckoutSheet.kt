@@ -123,6 +123,7 @@ internal fun StorefrontCheckoutSheet(
                 EmptyBag(ui, onDismiss)
                 return@Column
             }
+            PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
             BagLines(ui, viewModel)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
@@ -159,7 +160,7 @@ private fun PickupCard(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(ui.businessName, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             place.address?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false }?.let {
+            preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false && !ui.pickup.later }?.let {
                 Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             preview?.pickupInstructions?.takeIf { it.isNotBlank() }?.let {
@@ -572,6 +573,7 @@ private fun PlaceButton(
         CommerceButton(
             title =
                 when {
+                    ui.pickup.owesTime -> "Choose a pickup time"
                     total == null -> "Place order"
                     ui.isPrepaid -> "Place order · $total"
                     else -> "Place pickup order · pay $total at the counter"

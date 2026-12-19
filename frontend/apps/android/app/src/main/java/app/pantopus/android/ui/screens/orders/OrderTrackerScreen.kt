@@ -289,6 +289,9 @@ private fun Pass(order: BuyerOrderDto) {
                 modifier = Modifier.testTag("orderTracker.code"),
             )
             Text(order.businessName, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            order.scheduledPickupText?.let {
+                Text("Pickup $it", color = palette.text, fontSize = 14.sp, modifier = Modifier.testTag("orderTracker.pickupTime"))
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(order.moneyWords, color = palette.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)

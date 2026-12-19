@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "CyclomaticComplexMethod", "MatchingDeclarationName")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "CyclomaticComplexMethod", "MatchingDeclarationName", "LongParameterList")
 
 package app.pantopus.android.ui.screens.businesses.orders
 
@@ -45,6 +45,13 @@ internal data class OrderSettingsForm(
     val instructions: String,
     val sms: Boolean,
     val phone: String,
+    /** Pickup on a later day; each is drawn only where the server has it. */
+    val scheduling: Boolean,
+    val daysAhead: Int,
+    val noticeMinutes: Int,
+    val windowMinutes: Int,
+    /** Empty: no limit. */
+    val perWindowText: String,
 ) {
     constructor(saved: CommerceSettingsDto) : this(
         ordering = saved.orderingEnabled,
@@ -58,6 +65,11 @@ internal data class OrderSettingsForm(
         instructions = saved.pickupInstructions.orEmpty(),
         sms = saved.smsAlertEnabled == true,
         phone = saved.smsAlertPhone.orEmpty(),
+        scheduling = saved.scheduledPickupEnabled == true,
+        daysAhead = saved.maxScheduleDays ?: DEFAULT_DAYS,
+        noticeMinutes = saved.minScheduleLeadMinutes ?: DEFAULT_NOTICE,
+        windowMinutes = saved.slotIntervalMinutes ?: DEFAULT_MINUTES,
+        perWindowText = saved.maxOrdersPerSlot?.toString().orEmpty(),
     )
 
     val capCents: Int? get() = MoneyText.centsFromDollars(capText)?.takeIf { it in MIN_CAP..MAX_CAP }
@@ -75,7 +87,13 @@ internal data class OrderSettingsForm(
             it.isDigit() || it == '+'
         }.let { if (it.length == US_DIGITS) "+1$it" else it }.ifEmpty { null }
 
-    val valid: Boolean get() = (!payAtPickup || capCents != null) && taxBps != null && (!sms || phoneDigits != null)
+    /** How many orders a pickup window takes; null for no limit. */
+    val perWindow: Int? get() = perWindowText.trim().toIntOrNull()?.takeIf { it in 1..MAX_PER_WINDOW }
+
+    val perWindowWrong: Boolean get() = perWindowText.isNotBlank() && perWindow == null
+
+    val valid: Boolean
+        get() = (!payAtPickup || capCents != null) && taxBps != null && (!sms || phoneDigits != null) && (!scheduling || !perWindowWrong)
 
     fun changes(saved: CommerceSettingsDto): Map<String, Any?> {
         val before = OrderSettingsForm(saved)
@@ -91,6 +109,13 @@ internal data class OrderSettingsForm(
                 if (autoAccept != before.autoAccept) put("auto_accept_prepaid", autoAccept)
                 taxBps?.takeIf { it != (saved.taxRateBps ?: 0) }?.let { put("tax_rate_bps", it) }
             }
+            if (saved.scheduledPickupEnabled != null) {
+                if (scheduling != before.scheduling) put("scheduled_pickup_enabled", scheduling)
+                if (daysAhead != before.daysAhead) put("max_schedule_days", daysAhead)
+                if (noticeMinutes != before.noticeMinutes) put("min_schedule_lead_minutes", noticeMinutes)
+                if (windowMinutes != before.windowMinutes) put("slot_interval_minutes", windowMinutes)
+                if (!perWindowWrong && perWindow != saved.maxOrdersPerSlot) put("max_orders_per_slot", perWindow)
+            }
             if (saved.smsAlertAvailable == true) {
                 if (phoneDigits != before.phoneDigits) put("sms_alert_phone_e164", phoneDigits)
                 if (sms != before.sms) put("sms_alert_enabled", sms)
@@ -105,6 +130,9 @@ internal data class OrderSettingsForm(
         private const val MAX_CAP = 20_000
         private const val MAX_TAX_BPS = 2_000
         private const val US_DIGITS = 10
+        private const val DEFAULT_DAYS = 7
+        private const val DEFAULT_NOTICE = 60
+        private const val MAX_PER_WINDOW = 100
 
         fun percentText(bps: Int): String = BigDecimal.valueOf(bps.toLong(), 2).stripTrailingZeros().toPlainString()
     }
@@ -112,6 +140,20 @@ internal data class OrderSettingsForm(
 
 private val PREP_OPTIONS = listOf(5, 10, 15, 20, 30, 45, 60)
 private val ACCEPT_OPTIONS = listOf(5, 10, 15, 30, 60)
+private val DAYS_AHEAD_OPTIONS = listOf(1, 3, 7, 14)
+private val NOTICE_OPTIONS = listOf(15, 30, 60, 120, 240, 1_440)
+private val WINDOW_OPTIONS = listOf(15, 30, 60)
+private const val HOUR = 60
+private const val DAY = 1_440
+
+/** "45 min", "1 hour", "2 hours", "1 day". */
+private fun lengthWords(minutes: Int): String =
+    when {
+        minutes % DAY == 0 -> if (minutes == DAY) "1 day" else "${minutes / DAY} days"
+        minutes % HOUR == 0 -> if (minutes == HOUR) "1 hour" else "${minutes / HOUR} hours"
+        else -> "$minutes min"
+    }
+
 private const val MAX_INSTRUCTIONS = 300
 
 /** How the business takes orders: what is on, how it is paid, how long it needs, and where the customer goes. */
@@ -219,6 +261,9 @@ internal fun OrderSettingsSheet(
                 }
             }
         }
+        if (saved.scheduledPickupEnabled != null) {
+            CommerceCard(modifier = Modifier.testTag("businessOrders.settings.scheduled")) { ScheduledPickup(form, canEdit) { form = it } }
+        }
         CommerceCard {
             PantopusTextField(
                 label = "Pickup instructions",
@@ -273,3 +318,73 @@ internal fun OrderSettingsSheet(
         }
     }
 }
+
+/** Pickup on a later day: how far ahead, how much notice, how long each window is and how many orders it takes. */
+@Composable
+private fun ScheduledPickup(
+    form: OrderSettingsForm,
+    canEdit: Boolean,
+    onChange: (OrderSettingsForm) -> Unit,
+) {
+    MoneySwitchRow(
+        title = "Scheduled pickup",
+        subtitle = "Customers can order for a later time, also while you're closed",
+        checked = form.scheduling,
+        onCheckedChange = { onChange(form.copy(scheduling = it)) },
+        testTag = "businessOrders.settings.scheduling",
+        enabled = canEdit,
+    )
+    if (!form.scheduling) return
+    Text(
+        "Pickup times follow your opening hours (Locations & Hours).",
+        color = commercePalette.textSecondary,
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+    )
+    SettingChips("How far ahead", DAYS_AHEAD_OPTIONS, form.daysAhead, canEdit, "days", { if (it == 1) "1 day" else "$it days" }) {
+        onChange(form.copy(daysAhead = it))
+    }
+    SettingChips("Least notice you need", NOTICE_OPTIONS, form.noticeMinutes, canEdit, "notice", ::lengthWords) {
+        onChange(form.copy(noticeMinutes = it))
+    }
+    SettingChips("Length of each pickup window", WINDOW_OPTIONS, form.windowMinutes, canEdit, "window", ::lengthWords) {
+        onChange(form.copy(windowMinutes = it))
+    }
+    PantopusTextField(
+        label = "Most orders in one window",
+        value = form.perWindowText,
+        onValueChange = { typed -> onChange(form.copy(perWindowText = typed.filter(Char::isDigit).take(MAX_PER_WINDOW_DIGITS))) },
+        placeholder = "No limit",
+        keyboardType = KeyboardType.Number,
+        enabled = canEdit,
+        state = if (form.perWindowWrong) PantopusFieldState.Error("Enter 1 to 100, or leave it empty.") else PantopusFieldState.Default,
+        fieldTestTag = "businessOrders.settings.perWindow",
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingChips(
+    label: String,
+    options: List<Int>,
+    chosen: Int,
+    enabled: Boolean,
+    tag: String,
+    words: (Int) -> String,
+    onChoose: (Int) -> Unit,
+) {
+    CommerceLabel(label)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (options + chosen).distinct().sorted().forEach { option ->
+            CommerceChip(
+                text = words(option),
+                selected = option == chosen,
+                onClick = { onChoose(option) },
+                enabled = enabled,
+                modifier = Modifier.testTag("businessOrders.settings.$tag.$option"),
+            )
+        }
+    }
+}
+
+private const val MAX_PER_WINDOW_DIGITS = 3
