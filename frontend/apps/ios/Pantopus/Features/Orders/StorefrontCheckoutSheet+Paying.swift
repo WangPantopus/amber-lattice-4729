@@ -34,7 +34,6 @@ extension StorefrontCheckoutSheet {
                         Keyboard.close()
                         model.apply(code: code)
                         typesCode = false
-                        code = ""
                     } label: {
                         Text("Apply")
                             .scaledFont(14, weight: .semibold)
@@ -158,7 +157,8 @@ extension StorefrontCheckoutSheet {
                     }
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("checkout.tip.set")
                 }
             }
@@ -167,7 +167,7 @@ extension StorefrontCheckoutSheet {
     }
 
     func tipChip(_ label: String, _ tip: StorefrontCheckoutModel.Tip) -> some View {
-        chip(label, on: model.tip == tip) {
+        chip(label, on: model.tip == tip && !typesTip) {
             typesTip = false
             model.setTip(tip)
         }
