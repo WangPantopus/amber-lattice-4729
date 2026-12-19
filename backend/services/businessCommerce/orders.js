@@ -406,13 +406,18 @@ async function create(businessUserId, body, user, { network = null } = {}) {
     }
     // Its reward and its gift card are put in place as well: what it already has is asked for again and changes
     // nothing; a gift card it never got is read anew, against the total it was placed with.
+    // (A reward is asked for here only for an order priced with one: tender.sameAsk.)
     const stub = { loyalty: { applied: body.apply_loyalty_reward === true }, giftCard: null };
     if (!earlier.gift_card_id && tender.sentGiftCard(body)) {
-      stub.giftCard = await tender.tenderFor({ businessUserId, body, viewer, paymentMode: mode, totalCents: earlier.total_cents, network });
-      if (!stub.giftCard?.applied) {
-        await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+      stub.giftCard = await tender.tenderFor({ businessUserId, body, viewer, paymentMode: mode, totalCents: earlier.total_cents, network,
+        keepCard: Boolean(coupon) });
+      try {
+        if (!stub.giftCard) throw giftCardsOff(body);
         tender.assertUsable(stub);
-        throw giftCardsOff(body);
+        tender.assertDueSeen(body, { giftCard: stub.giftCard, totalCents: earlier.total_cents });
+      } catch (err) {
+        await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+        throw err;
       }
     }
     const again = await withTender(earlier, stub, viewer);
@@ -444,11 +449,7 @@ async function create(businessUserId, body, user, { network = null } = {}) {
   // A reward or a gift card the buyer asked for that can't be used: nothing is placed.
   tender.assertUsable(priced);
   // Nor is a card charged more than the buyer was shown, when the gift card's balance went down meanwhile.
-  const dueSeen = body.expected_amount_due_cents;
-  if (dueSeen !== undefined && dueSeen !== null && Number(dueSeen) !== priced.dueCents && priced.giftCard?.applied
-    && (body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === priced.totalCents)) {
-    throw tender.balanceChanged(priced.giftCard.card.balance_cents, priced.dueCents);
-  }
+  tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
   if (mode === 'prepaid' && !(ctx.settings.prepaid_enabled && ctx.payoutReady)) throw refusalError(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup') {
     const reason = await pickupReason(ctx, viewer, priced.totalCents);
@@ -961,6 +962,18 @@ async function refund(order, { amountCents = null, reason = null, note = null, c
   };
 }
 
+/** The refusal of an amount the card's part of a refund can't be, in this order's own figures: the business typed one amount. */
+function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
+  const least = require('../businessMoney/refunds').MIN_REFUND_CENTS;
+  const most = giftLeft + refundable.max_partial_cents;
+  const all = shared.money(giftLeft + cardLeft);
+  const tip = refundable.tip_cents > 0 ? '; the tip stays with you unless you refund all of it' : '';
+  const words = cardPart < least && refundable.can_partial
+    ? `Refund ${giftLeft > 0 ? `up to ${shared.money(giftLeft)} (to the gift card), or ` : ''}${shared.money(giftLeft + least)} to ${shared.money(most)}, or all ${all}: a card can't be refunded less than ${shared.money(least)}.`
+    : `You can refund ${most > 0 ? `up to ${shared.money(most)}, or ` : ''}all ${all}${tip}.`;
+  return fail(422, 'VALIDATION', words, { field: 'amount_cents' });
+}
+
 /**
  * A refund of an order a gift card paid part or all of: it goes back to the gift card first, up to what the gift card
  * paid and has not got back, then to the buyer's own card through the money engine. Whether the card's part can be
@@ -993,8 +1006,15 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   }
   const refundCard = Boolean(prior.data) || cardPart > 0;
   if (!refundCard && giftPart <= 0) throw fail(409, 'NOT_REFUNDABLE', 'There is nothing left to refund on this order.');
-  // The card's part is refused before the gift card's part goes back, never after.
-  if (refundCard && giftPart > 0) await refunds.assertRefundable(payment.id, clientRequestId);
+  // All of what the card paid is asked for as all of it: that takes the tip back too, and any amount left.
+  const cardAmount = cardPart >= cardLeft ? null : cardPart;
+  if (refundCard && !prior.data) {
+    // Everything the engine would refuse the card's part for is asked before the gift card's part goes back, never
+    // after: whether the payment can be refunded at all, and this amount of it.
+    await refunds.assertRefundable(payment.id, clientRequestId);
+    const refundable = refunds.refundableOf(payment);
+    if (refunds.amountRefusal(refundable, cardAmount)) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable });
+  }
   if (giftPart > 0 && !earlier.data) {
     const credited = await tender.creditBack(order, giftPart, giftKey, { actorId });
     if (!credited.ok) {
@@ -1005,11 +1025,23 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     await events.giftRefunded(order, { cents: giftPart, key: giftKey })
       .catch((err) => logger.warn('businessOrders.refund_notice_skipped', { orderId: order.id, error: err.message }));
   }
-  const result = refundCard ? await refunds.refundBusinessPayment({
-    businessId: order.business_user_id, paymentId: payment.id, amountCents: all ? null : cardPart,
-    reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-    note, clientRequestId, actorId,
-  }) : null;
+  let result = null;
+  if (refundCard) {
+    try {
+      result = await refunds.refundBusinessPayment({
+        businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount,
+        reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
+        note, clientRequestId, actorId,
+      });
+    } catch (err) {
+      // It was refundable a moment ago (a payout, a dispute or another refund came in between): the business is told
+      // what did go back, never only that the refund was refused.
+      if (giftPart > 0 && err?.statusCode && err.statusCode < 500) {
+        throw fail(err.statusCode, err.code || 'NOT_REFUNDABLE', `${shared.money(giftPart)} went back to the gift card. The rest, on the card: ${err.message}`, err.field ? { field: err.field } : {});
+      }
+      throw err;
+    }
+  }
   const after = result?.payment || payment;
   const cardRefunded = after?.refunded_amount || 0;
   const giftRefunded = giftBack + (earlier.data ? 0 : giftPart);

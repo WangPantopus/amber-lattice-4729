@@ -12,7 +12,8 @@
  *    reverse_loyalty_credit, consume_loyalty_reward and restore_loyalty_reward. Each is keyed by what it is for
  *    (`order:<id>` for a storefront order, `payment:<id>` for a counter or pay-link payment; an order's id for its
  *    reward), so a replayed webhook, a retry or two taps never stamp, reverse, take or give back twice.
- *  - What is credited is the sale alone (subtotal less its discount): never tax, a tip or what a gift card paid.
+ *  - What is credited is the sale alone (subtotal less its discount): never tax or a tip. A sale a gift card paid
+ *    counts whole: buying the gift card earned nothing.
  *  - A reward is a discount on one card order of a signed-in buyer. It is taken when the order is placed and given
  *    back when the order ends without being accepted.
  *  - Crediting follows a payment and never fails or delays it: credit() and reverse() never throw.

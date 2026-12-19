@@ -147,15 +147,35 @@ function assertUsable(priced) {
   }
 }
 
-/** Whether the same request, sent again, asks for the same reward and gift card as the order it made. */
+/**
+ * Whether the same request, sent again, asks for the same reward and gift card as the order it made. An order that
+ * stopped before its columns were written carries neither yet and may still be given both (attach): the gift card it
+ * names, and a reward only when the order was priced with one (a discount with no coupon behind it), so a reward is
+ * never spent on an order at its whole price, nor beside a coupon.
+ */
 function sameAsk(order, body) {
-  const reward = body?.apply_loyalty_reward === true;
-  const gift = sentGiftCard(body);
-  // An order that stopped before its columns were written carries neither yet: it may still be given both (attach).
   const unwritten = order.status === 'pending_payment' && !order.payment_id;
-  if (order.loyalty_reward_applied ? !reward : reward && !unwritten) return false;
+  const rewarded = order.loyalty_reward_applied || (unwritten && order.discount_cents > 0 && !order.coupon_redemption_id);
+  if ((body?.apply_loyalty_reward === true) !== rewarded) return false;
+  const gift = sentGiftCard(body);
   if (order.gift_card_id ? !gift : gift && !unwritten) return false;
-  return true;
+  // Shown another amount to pay than this order's: not the request that made it.
+  const seen = body?.expected_amount_due_cents;
+  return !(order.gift_card_id && seen !== undefined && seen !== null && Number(seen) !== dueOf(order));
+}
+
+/**
+ * Refuses a checkout whose card would be charged another amount than the buyer was last shown
+ * (`expected_amount_due_cents`, when sent), because the gift card now pays less or more. A total that changed is
+ * refused as that (PRICE_CHANGED), not here.
+ */
+function assertDueSeen(body, { giftCard, totalCents }) {
+  const seen = body?.expected_amount_due_cents;
+  if (!giftCard?.applied || seen === undefined || seen === null) return;
+  const total = body.expected_total_cents;
+  if (total !== undefined && total !== null && Number(total) !== totalCents) return;
+  const due = totalCents - giftCard.appliedCents;
+  if (Number(seen) !== due) throw balanceChanged(giftCard.card.balance_cents, due);
 }
 
 /**
@@ -313,10 +333,12 @@ async function settleClosed(order) {
     }
     if (order.accepted_at) {
       // Accepted, so its gift card's part was spent (or is about to be: creditBack takes it first): it is refunded.
-      done = (await creditBack(order, null, `refund:closed:${order.id}`)).ok && done;
+      // A voided card's own purchase went back to its buyer: there is nothing left to give back to it.
+      const back = await creditBack(order, null, `refund:closed:${order.id}`);
+      done = (back.ok || back.reason === 'card_voided') && done;
     } else if (order.gift_card_id && order.gift_card_applied_cents > 0) {
       const freed = await giftCards.ledger({ card: cardOf(order), kind: 'release', amountCents: null, orderId: order.id, key: `release:${order.id}` });
-      if (freed.ok !== true && freed.error !== 'NOTHING_HELD') {
+      if (freed.ok !== true && !['NOTHING_HELD', 'CARD_VOIDED'].includes(freed.error)) {
         logger.error('orderTender.release_refused', { orderId: order.id, error: freed.error });
         done = false;
       }
@@ -349,12 +371,29 @@ async function afterFullRefund(order) {
   await loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` });
 }
 
-// Ended orders this process has seen with nothing left to give back: never asked about again.
+// Ended orders this process has seen with nothing left to give back: never asked about again. And those a person was
+// told about.
 const settled = new Set();
+const told = new Set();
+const UNSETTLED_ALERT_MS = 60 * 60 * 1000;
+
+/** An order that ended an hour ago still keeps its buyer's reward or gift-card money: a person is told, once an order. */
+async function alertUnsettled(order) {
+  if (told.has(order.id)) return;
+  if (told.size > 20000) told.clear();
+  told.add(order.id);
+  const { sendAlert, SEVERITY } = require('../alertingService');
+  await sendAlert({
+    severity: SEVERITY.CRITICAL, title: 'Storefront order ended without giving back what it took',
+    message: `Order ${order.id} ended (${order.status}) over an hour ago and its ${[order.loyalty_reward_applied ? 'punch-card reward' : null, order.gift_card_id ? 'gift card money' : null].filter(Boolean).join(' and ')} could not be given back. Settle it by hand.`,
+    metadata: { orderId: order.id, giftCardId: order.gift_card_id || null, status: order.status }, dedup_key: `order-tender-unsettled:${order.id}`,
+  }).catch(() => null);
+}
 
 /**
  * Orders that ended in the last day with a reward or a gift card: settled again, once each while this process runs (a
- * step that failed the first time is finished; one that went through changes nothing). Answers how many were looked at.
+ * step that failed the first time is finished; one that went through changes nothing). One that still can't be settled
+ * an hour after it ended is told to a person. Answers how many were looked at.
  */
 async function sweepClosed({ limit = 500 } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('payment_mode', 'prepaid').in('status', RELEASED)
@@ -363,7 +402,10 @@ async function sweepClosed({ limit = 500 } = {}) {
   if (error) throw new Error(error.message);
   if (settled.size > 20000) settled.clear();
   const left = (data || []).filter((order) => !settled.has(order.id));
-  for (const order of left) if (await settleClosed(order)) settled.add(order.id);
+  for (const order of left) {
+    if (await settleClosed(order)) settled.add(order.id);
+    else if (order.closed_at && Date.parse(order.closed_at) < Date.now() - UNSETTLED_ALERT_MS) await alertUnsettled(order);
+  }
   return left.length;
 }
 
@@ -422,6 +464,6 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, sameAsk, sameCard, attach, capture, refundedOf, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, creditBack,
   settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, balanceChanged, partsOf, statementPart,
 };
