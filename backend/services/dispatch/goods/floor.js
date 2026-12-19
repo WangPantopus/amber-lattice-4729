@@ -9,6 +9,7 @@
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
+const { fail } = require('../errors');
 const { LIMITS } = require('./policy');
 
 const KIND = 'item_floor';
@@ -34,13 +35,12 @@ const summaryFor = (title, cents) => `Turn away offers under ${dollars(cents)} f
 
 /**
  * Sets (or changes) an item's floor. `floorCentsWanted` null means "the asking price".
- * → the row. Throws a refusal ({ status, code, field }) for a floor out of range.
+ * → the row. Throws the engine's refusal (400 VALIDATION, `floor_cents`) for a floor out of range.
  */
 async function setFloor({ dispatchId, ownerId, homeId, title, askCents, floorCentsWanted = null }) {
   const wanted = floorCentsWanted == null ? null : Number(floorCentsWanted);
   if (wanted != null && !(Number.isSafeInteger(wanted) && wanted >= LIMITS.min_price_cents && wanted <= askCents)) {
-    throw Object.assign(new Error('The lowest price you would take is between $5 and your asking price.'),
-      { status: 400, code: 'VALIDATION', field: 'floor_cents' });
+    throw fail(400, 'VALIDATION', 'The lowest price you would take is between $5 and your asking price.', { field: 'floor_cents' });
   }
   const at = new Date().toISOString();
   const existing = await readFloor(dispatchId);

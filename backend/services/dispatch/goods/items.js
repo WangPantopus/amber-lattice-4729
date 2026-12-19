@@ -33,7 +33,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const OPEN = ['routing', 'offers_ready'];
 const COUNTED = ['drafting', 'routing', 'offers_ready', 'scheduled', 'changed', 'in_motion', 'reported_done', 'needs_attention'];
 
-const refusal = (answer) => fail(answer.code === 'VALIDATION' ? 400 : 400, answer.code, answer.message, { field: answer.field });
+/** A cleaner's refusal (scope.js) as the route answers it. */
+const refusal = (answer) => fail(400, answer.code, answer.message, { field: answer.field });
 
 /** A paid mode needs paid goods on for the person: off, the mode does not exist for them (the engine's one 404). */
 async function assertModeFor(user, mode) {
@@ -279,16 +280,10 @@ async function setFloor({ user, dispatchId, floorCents }) {
   if (row.route_mode !== 'item_sale') throw notFound();
   if (!['drafting', ...OPEN].includes(row.status)) throw invalidState(row.id);
   const ask = Number(row.scope_packet.terms?.ask_cents) || 0;
-  let rule;
-  try {
-    rule = await floor.setFloor({
-      dispatchId: row.id, ownerId: user.id, homeId: row.home_id, title: row.scope_packet.item_specs.title, askCents: ask,
-      floorCentsWanted: floorCents == null ? null : floorCents,
-    });
-  } catch (err) {
-    if (err.status) throw fail(err.status, err.code, err.message, { field: err.field });
-    throw unavailable();
-  }
+  const rule = await floor.setFloor({
+    dispatchId: row.id, ownerId: user.id, homeId: row.home_id, title: row.scope_packet.item_specs.title, askCents: ask,
+    floorCentsWanted: floorCents == null ? null : floorCents,
+  });
   return { floor_cents: floor.floorCents(rule, ask) };
 }
 
