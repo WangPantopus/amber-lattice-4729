@@ -106,7 +106,9 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const closedNow = canSchedule && commerce?.open_for_orders_now === false;
   const [later, setLater] = useState<boolean | null>(null);
   const scheduling = canSchedule && (closedNow || (later ?? pickup !== null));
-  const slots = usePickupSlots(businessId, scheduling);
+  // What this bag takes to prepare, as the last preview said (below): the times listed are ones it can have.
+  const [bagPrep, setBagPrep] = useState<number | null>(null);
+  const slots = usePickupSlots(businessId, scheduling, bagPrep);
   const [lost, setLost] = useState<LostSlot[]>([]);
   const times = useMemo(() => withoutLost(slots.data, lost), [slots.data, lost]);
   const slot = scheduling ? offeredSlot(times, pickup)?.slot ?? null : null;
@@ -157,8 +159,12 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const priced: OrderPreview | undefined = ready.length ? preview.data : undefined;
   const settled = asked === wanted && !preview.isFetching && !preview.isPlaceholderData;
   useEffect(() => {
-    if (priced && !preview.isPlaceholderData) setBase(priced.subtotal_cents - priced.discount_cents);
-  }, [priced, preview.isPlaceholderData]);
+    if (!priced || preview.isPlaceholderData) return;
+    setBase(priced.subtotal_cents - priced.discount_cents);
+    // The business's usual is what the list is worked out for when nothing is said: only another length is sent.
+    const prep = priced.estimated_prep_minutes;
+    setBagPrep(prep > 0 && prep !== commerce?.default_prep_minutes ? prep : null);
+  }, [priced, preview.isPlaceholderData, commerce?.default_prep_minutes]);
 
   // The server knows something the page doesn't yet (an item that just sold out): the page is read again, once for each.
   const soldOut = (priced?.warnings ?? []).some((warning) => warning.code === 'OUT_OF_STOCK');

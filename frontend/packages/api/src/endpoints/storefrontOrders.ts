@@ -444,8 +444,12 @@ const guestHeader = (token?: string | null) => (token ? { headers: { 'X-Guest-Re
 export const previewOrder = (businessId: string, data: OrderInput, options?: { signal?: AbortSignal }) =>
   post<OrderPreview>(`${store(businessId)}/preview`, data, { ...PUBLIC_PAGE, ...options });
 
-/** The times a pickup can be booked for, day by day. Anyone may read them; `days` is empty while it can't be booked. */
-export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number } = {}, options?: { signal?: AbortSignal }) =>
+/**
+ * The times a pickup can be booked for, day by day. Anyone may read them; `days` is empty while it can't be booked.
+ * `prep_minutes`: what the bag takes to prepare (a preview's `estimated_prep_minutes`), so no time is listed that the
+ * order would be refused as too soon; without it, the times an order of the business's usual preparing can have.
+ */
+export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number } = {}, options?: { signal?: AbortSignal }) =>
   // Asked afresh: a list half a minute old would offer again the time that just filled up.
   get<PickupSlots>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-slots`, params, { ...PUBLIC_PAGE, ...options, headers: { 'Cache-Control': 'no-cache' } });
 
