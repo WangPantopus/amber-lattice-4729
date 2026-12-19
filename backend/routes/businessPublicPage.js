@@ -27,6 +27,9 @@ const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../servic
 const { canAskQuote, withAskQuote } = require('../services/quotes/askForQuote');
 const { attachBooking } = require('../services/scheduling/serviceBooking');
 const { publicHours } = require('../services/scheduling/businessHours');
+const storefrontPage = require('../services/businessCommerce/storefront');
+
+const PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags';
 const { businessCardExtras } = require('../services/businessMap/live');
 
 const SITEMAP_LIMIT = 5000;
@@ -193,16 +196,19 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
 
     const { data: featuredItems } = await supabaseAdmin
       .from('BusinessCatalogItem')
-      .select('id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags')
+      .select(PAGE_ITEM_COLUMNS)
       .eq('business_user_id', bizUser.id)
       .eq('status', 'active')
       .order('is_featured', { ascending: false })
       .order('sort_order')
       .limit(20);
+    // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PAGE_ITEM_COLUMNS,
+      featuredFirst: true, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
-    const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
+    const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
+    const catalog = attachBooking(storefront.items, { businessId: bizUser.id, viewerId: req.user?.id });
 
     let reviewSummary = {
       average_rating: parseFloat(bizUser.average_rating) || null,
@@ -287,6 +293,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       hours: allHours,
       special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
+      ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       can_ask_quote: canAsk,
       review_summary: reviewSummary,
       trust: {
@@ -375,16 +382,19 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // 5. Get featured catalog items
     const { data: featuredItems } = await supabaseAdmin
       .from('BusinessCatalogItem')
-      .select('id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags')
+      .select(PAGE_ITEM_COLUMNS)
       .eq('business_user_id', bizUser.id)
       .eq('status', 'active')
       .order('is_featured', { ascending: false })
       .order('sort_order')
       .limit(20);
+    // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PAGE_ITEM_COLUMNS,
+      featuredFirst: true, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
-    const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
+    const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
+    const catalog = attachBooking(storefront.items, { businessId: bizUser.id, viewerId: req.user?.id });
 
     // 6. Review summary: distribution by star + totals
     let reviewSummary = {
@@ -472,6 +482,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
       hours: allHours,
       special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
+      ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       can_ask_quote: canAsk,
       booking,
       active_moments: live,

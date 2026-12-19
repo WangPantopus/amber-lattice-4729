@@ -25,6 +25,7 @@ const { capturedFeeCents } = require('../stripe/gigPaymentProof');
 const businessMoney = require('../services/businessMoney/shared');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const businessRefunds = require('../services/businessMoney/refunds');
+const orderPayments = require('../services/businessCommerce/orderPayments');
 const { PAYMENT_STATES, transitionPaymentStatus } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
 const { paymentSubject } = require('../services/paymentSubject');
@@ -87,6 +88,7 @@ function saleWords(payment) {
   if (payment.payment_type === 'booking_payment') return 'A booking payment';
   if (payment.payment_type === 'package_payment') return 'A package payment';
   if (payment.sold_type === 'pay_link') return 'A pay-link payment';
+  if (payment.sold_type === 'catalog_order') return 'A storefront order';
   return 'An invoice payment';
 }
 
@@ -194,6 +196,12 @@ async function releasePartiallyRefundedBusinessPayment(payment) {
 // A payment for a business invoice: a gig_payment with no gig, tagged by the invoice route.
 function isInvoicePayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'invoice_payment';
+}
+
+// A storefront order paid by card (Wave D, services/businessCommerce): also a gig_payment with no task behind it. It
+// is paid out only for an order its business accepted and did not cancel (orderPayments.releasable).
+function isOrderPayment(payment) {
+  return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'catalog_order';
 }
 
 // A marketplace listing paid for by card (routes/pays.js): also a gig_payment with no task behind it.
@@ -458,7 +466,8 @@ async function processPendingTransfers() {
         // completed and confirmed) can never apply; it is released straight into the owner's wallet.
         const invoicePayment = isInvoicePayment(payment);
         const listingPayment = isListingPayment(payment);
-        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment;
+        const orderPayment = isOrderPayment(payment);
+        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment && !orderPayment;
         const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
         const admittedStates = protectedWalletPayment ? ['captured_hold', 'refunded_partial', 'refunded_full']
           : partialBusinessPayment ? ['refunded_partial'] : ['captured_hold'];
@@ -501,6 +510,7 @@ async function processPendingTransfers() {
         if (partialBusinessPayment) {
           // An invoice, pay-link or counter payment is paid out only for its own paid invoice, as below.
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
+          if (orderPayment && !(await orderPayments.releasable(payment))) { skipCount++; continue; }
           if (await releasePartiallyRefundedBusinessPayment(payment)) successCount++; else skipCount++;
           continue;
         }
@@ -519,6 +529,7 @@ async function processPendingTransfers() {
           continue;
         } else {
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
+          if (orderPayment && !(await orderPayments.releasable(payment))) { skipCount++; continue; }
           if (listingPayment) {
             payment.listing = await soldListingOf(payment);
             if (!payment.listing) { skipCount++; continue; }
@@ -567,6 +578,15 @@ async function processPendingTransfers() {
               payment.id,
               payment.payer_id,
               { description: 'Invoice payment received' },
+            );
+          } else if (orderPayment) {
+            await walletService.creditGigIncome(
+              payment.payee_id,
+              transferAmount,
+              payment.gig_id,
+              payment.id,
+              payment.payer_id,
+              { description: 'Storefront order paid' },
             );
           } else if (isPlanPayment(payment)) {
             await walletService.creditGigIncome(
@@ -658,7 +678,8 @@ async function processPendingTransfers() {
         // A guest who paid for a plan spot already had "You're in · Paid"; the payout is the business's news alone.
         // A package buyer's receipt is the package itself (My packages); there is no task page to send them to.
         // A guest who paid without an account has nobody to notify; their receipt went to their email.
-        if (planPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
+        // A storefront order's buyer heard of it when it was accepted and when it was ready.
+        if (planPayment || orderPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
         // Notify requester: payment complete
         createNotification({
           userId: payment.payer_id,

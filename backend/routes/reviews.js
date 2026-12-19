@@ -31,6 +31,7 @@ const createReviewSchema = Joi.object({
   quote_id: Joi.string().uuid(),
   plan_request_id: Joi.string().uuid(),
   package_credit_id: Joi.string().uuid(),
+  order_id: Joi.string().uuid(),
   // Who a task's review is about; a business's is whoever sent the invoice or quote, or holds the booking.
   reviewee_id: Joi.string().uuid().when('gig_id', { is: Joi.exist(), then: Joi.required() }),
   rating: Joi.number().integer().min(1).max(5).required(),

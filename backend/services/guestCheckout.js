@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * Paying a business without an account (Phase A): a pay-link, its counter, a booking, a package or a paid plan.
+ * Paying a business without an account (Phase A): a pay-link, its counter, a booking, a package, a paid plan, or a
+ * storefront order paid by card (Wave D; never one paid at pickup).
  *
  *  - A guest is whoever has no session and sends `guest_email`. They never get a "User" row; their purchase keeps their
  *    email and name, its "Payment" has no payer_id (is_guest), and both are theirs by one secret.
@@ -43,6 +44,8 @@ const KINDS = {
   booking: { table: 'Booking', hash: 'guest_checkout_token_hash', owner: 'invitee_user_id' },
   package: { table: 'PackageCredit', hash: 'guest_token_hash', owner: 'buyer_user_id' },
   plan: { table: 'PlanRequest', hash: 'guest_token_hash', owner: 'user_id' },
+  // A storefront order paid by card (Wave D). Saving it to an account makes that account its customer.
+  order: { table: 'BusinessOrder', hash: 'guest_token_hash', owner: 'customer_user_id' },
 };
 
 const available = () => String(process.env.GUEST_CHECKOUT || '').trim().toLowerCase() !== 'off';
@@ -444,6 +447,21 @@ kindOf.plan = {
     if (row.status === 'accepted' && plan?.chat_room_id && !plan.chat_closed_at) await require('./plans/planChat').addMember(plan.chat_room_id, row.user_id);
   },
   review: (row, name, payment) => reviewOf({ userId: row.user_id, businessId: kindOf.plan.businessId(row, payment), id: row.id, name }),
+};
+
+kindOf.order = {
+  businessId: (row) => row.business_user_id,
+  async paidScreen(row, payment) {
+    const lines = [{ key: 'subtotal', label: `Order ${row.order_number}`, cents: row.subtotal_cents }];
+    if (row.discount_cents > 0) lines.push({ key: 'coupon', label: 'Pantopus coupon', cents: -row.discount_cents });
+    if (row.tax_cents > 0) lines.push({ key: 'tax', label: 'Sales tax', cents: row.tax_cents });
+    if (row.tip_cents > 0) lines.push({ key: 'tip', label: 'Tip', cents: row.tip_cents });
+    return screenOf({ row, payment, businessId: row.business_user_id, payer: guestShortName(row.guest_name), lines });
+  },
+  link: (row) => `/order/${row.id}`,
+  title: (row) => `Order ${row.order_number}`,
+  afterClaim: (row, payment) => customerOf({ businessId: row.business_user_id, payment, feature: 'catalog_order', wayIn: row.way_in || 'business_page' }),
+  review: (row, name) => reviewOf({ userId: row.customer_user_id, businessId: row.business_user_id, id: row.id, name }),
 };
 
 const isPaid = (payment) => Boolean(payment?.captured_at);

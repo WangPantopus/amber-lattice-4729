@@ -2,7 +2,7 @@
 
 /**
  * A business refunds what it was paid (Wave A, spec section 5): a named invoice, a pay-link or counter payment, a
- * booking or a session package, in full or in part, until the payment is paid out. Plans keep their own refund route
+ * booking, a session package or a storefront order (Wave D), in full or in part, until the payment is paid out. Plans keep their own refund route
  * (planChecks.refund), which ends in the same engine. A task's payment (gig_id set) never comes here.
  *
  *   - Only the business's finance staff (finance.manage) refund, and only a payment made to or for this business.
@@ -24,8 +24,8 @@ const shared = require('./shared');
 
 const stripeService = () => require('../../stripe/stripeService');
 
-const REPRICEABLE = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package'];
-const REFUNDABLE_KINDS = ['invoice', 'pay_link', 'booking', 'package'];
+const REPRICEABLE = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order'];
+const REFUNDABLE_KINDS = ['invoice', 'pay_link', 'booking', 'package', 'catalog_order'];
 const OPEN_STATES = ['captured_hold', 'refunded_partial'];
 const MIN_REFUND_CENTS = 50;
 /** A hold no refund was ever reserved for, as old as this, was left behind. */
@@ -462,14 +462,17 @@ async function tellPayer(payment) {
 async function noticeRefund(payment, refund, { businessId, name }) {
   const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
   const planId = payment.payment_type === 'plan_payment' ? payment.metadata?.plan_id : null;
+  // A storefront order (Wave D): the notice opens the order.
+  const orderId = payment.metadata?.type === 'catalog_order' ? payment.metadata.order_id : null;
   try {
     await require('../notificationService').createNotification({
       userId: payment.payer_id,
       type: 'payment_refunded',
       title: `${name} refunded ${shared.money(refund.amount)}`,
       body: 'Your bank can take a few days to show it.',
-      link: invoiceId ? `/app/invoice/${invoiceId}` : planId ? `/plans/${planId}` : '/app/wallet',
-      metadata: { payment_id: payment.id, business_id: businessId, amount_cents: refund.amount, invoice_id: invoiceId },
+      link: invoiceId ? `/app/invoice/${invoiceId}` : planId ? `/plans/${planId}` : orderId ? `/order/${orderId}` : '/app/wallet',
+      metadata: { payment_id: payment.id, business_id: businessId, amount_cents: refund.amount, invoice_id: invoiceId,
+        ...(orderId ? { order_id: orderId, deep_link: `pantopus://order/${orderId}` } : {}) },
       context: 'personal',
       idempotencyKey: `business-refund:${refund.metadata?.refund_request_id || refund.stripe_refund_id}`,
       orThrow: true,
@@ -490,6 +493,8 @@ async function onRefundRecorded(payment) {
   // A hold with no refund request yet may be the one about to be reserved: only one left behind is given back here.
   if (kindOf(payment) === 'package') await settlePackageHolds(payment, { orphanMinutes: LEFT_BEHIND_MINUTES });
   if (!(payment.refunded_amount > 0)) return;
+  // All of a storefront order's money back before it was picked up cancels the order (Wave D). Never throws.
+  if (kindOf(payment) === 'catalog_order') await require('../businessCommerce/orderPayments').onRefundRecorded(payment);
   if (payment.metadata?.type !== 'invoice_payment') {
     await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
   }

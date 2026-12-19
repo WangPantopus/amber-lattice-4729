@@ -1,0 +1,249 @@
+'use strict';
+
+/**
+ * What a storefront order tells people as it moves (wire contract section 7, addendum O11 and O12).
+ *
+ *  - The business's order screen: sockets in the room `business:<id>:orders`, joined by staff with orders.manage
+ *    (checked when they join). The order sent to a room is built for the room, not for one person: no refund flags.
+ *  - The buyer: `order:status` on each of their own sockets, and a notice (with its push) at each step.
+ *  - The team: a notice when an order arrives, a reminder two minutes later, and (where the business asked for it and
+ *    this server can send it) one text to the number it gave. That number is never logged.
+ *  - A guest has no account to notify: one email when the order is accepted.
+ * Nothing here fails an order: every send is caught.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const shared = require('../businessMoney/shared');
+const views = require('./orderViews');
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_ROOMS_PER_SOCKET = 5;
+const SMS_TIMEOUT_MS = 8000;
+
+let io = null;
+let connectedUsers = null;
+
+function init(server, users) {
+  io = server;
+  connectedUsers = users;
+}
+
+const roomOf = (businessUserId) => `business:${businessUserId}:orders`;
+
+async function pendingCount(businessUserId) {
+  const { data, error } = await supabaseAdmin.rpc('business_order_action_count', { p_business_user_id: businessUserId });
+  if (error) {
+    logger.warn('businessCommerce.pending_count_unread', { businessUserId, error: error.message });
+    return 0;
+  }
+  return Number(data) || 0;
+}
+
+/** The socket events a member of a business's team sends to follow its order queue. Called once per connection. */
+function registerSocketHandlers(socket, on, userId) {
+  on('business:orders:join', async ({ businessId }, ack) => {
+    if (typeof businessId !== 'string' || !UUID.test(businessId)) return ack({ ok: false, code: 'NOT_FOUND' });
+    const acting = await require('../businessActing').actingForBusiness({ businessUserId: businessId, actorUserId: userId, permission: 'orders.manage' });
+    if (!acting.ok) {
+      return ack({ ok: false, code: acting.status === 503 ? 'UNAVAILABLE' : acting.status === 404 ? 'NOT_FOUND' : 'FORBIDDEN' });
+    }
+    const room = roomOf(businessId);
+    if (!socket.rooms.has(room)) {
+      const mine = [...socket.rooms].filter((name) => /^business:.*:orders$/.test(name));
+      if (mine.length >= MAX_ROOMS_PER_SOCKET) socket.leave(mine[0]);
+    }
+    socket.join(room);
+    return ack({ ok: true, room, pending_orders_count: await pendingCount(businessId) });
+  });
+  on('business:orders:leave', ({ businessId }, ack) => {
+    if (typeof businessId === 'string' && UUID.test(businessId)) socket.leave(roomOf(businessId));
+    return ack({ ok: true });
+  });
+}
+
+/** The order to the business's open order screens. `event`: 'business:order:new' or 'business:order:updated'. */
+async function toQueue(order, event = 'business:order:updated') {
+  try {
+    if (!io) return;
+    const room = roomOf(order.business_user_id);
+    if (!(io.sockets.adapter.rooms.get(room)?.size > 0)) return;
+    const [[view], count] = await Promise.all([
+      views.businessViews(order.business_user_id, [order], { perms: { manage: true, refund: false, finance: false } }),
+      pendingCount(order.business_user_id),
+    ]);
+    io.to(room).emit(event, { order: view, pending_orders_count: count });
+  } catch (err) {
+    logger.warn('businessCommerce.queue_event_skipped', { orderId: order.id, error: err.message });
+  }
+}
+
+function toBuyerSockets(order, businessName) {
+  try {
+    if (!io || !connectedUsers || !order.customer_user_id) return;
+    const entry = connectedUsers.get(order.customer_user_id);
+    const sockets = !entry ? [] : entry instanceof Set ? [...entry] : [entry];
+    const payload = { order_id: order.id, order_number: order.order_number, status: order.status, ready_by_at: order.ready_by_at || null, business_name: businessName };
+    for (const socketId of sockets) io.to(socketId).emit('order:status', payload);
+  } catch (err) {
+    logger.warn('businessCommerce.buyer_event_skipped', { orderId: order.id, error: err.message });
+  }
+}
+
+async function businessOf(order) {
+  const card = (await views.businessCards([order]).catch(() => new Map())).get(order.id);
+  return card || { name: 'the business', username: null, timezone: null };
+}
+
+function clock(at, timeZone) {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+  } catch (_) {
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+  }
+}
+
+async function customerFirstName(order) {
+  if (!order.customer_user_id) return views.guestFirstName(order.guest_name);
+  return (await shared.personNames([order.customer_user_id]).catch(() => new Map())).get(String(order.customer_user_id))?.first || 'A customer';
+}
+
+const notify = (notice) => require('../notificationService').createNotification({ context: 'personal', ...notice })
+  .catch((err) => logger.warn('businessCommerce.notice_skipped', { type: notice.type, error: err.message }));
+
+/** A notice to everyone on the team who runs the queue. */
+async function toTeam(order, { type, title, body, key }) {
+  const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
+  const staff = await getTeamMembersWithPermissions(order.business_user_id, ['orders.manage']);
+  await Promise.all(staff.map((userId) => notify({
+    userId, type, title, body, icon: '🧾',
+    link: `/app/businesses/${order.business_user_id}/orders/${order.id}`,
+    metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, total_cents: order.total_cents,
+      payment_mode: order.payment_mode, deep_link: `pantopus://business/${order.business_user_id}/orders/${order.id}` },
+    idempotencyKey: `${key}:${order.id}:${userId}`,
+  })));
+}
+
+/** A notice to the buyer (an account; a guest gets none). */
+async function toBuyer(order, { type, title, body }) {
+  if (!order.customer_user_id) return;
+  await notify({
+    userId: order.customer_user_id, type, title, body, icon: '🛍️',
+    link: `/order/${order.id}`,
+    metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, status: order.status,
+      deep_link: `pantopus://order/${order.id}` },
+    idempotencyKey: `${type}:${order.id}`,
+  });
+}
+
+// ── The steps ────────────────────────────────────────────────
+
+/** The order reached the business (a card was authorized, or a pay-at-pickup order was sent). */
+async function placed(order) {
+  const first = await customerFirstName(order);
+  await Promise.all([
+    toQueue(order, 'business:order:new'),
+    toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`, body: 'Tap to accept' })
+      .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message })),
+  ]);
+  const business = await businessOf(order);
+  toBuyerSockets(order, business.name);
+}
+
+/** Two minutes on and nobody has answered: the team is told again, and the business's phone gets one text if it asked. */
+async function reminder(order, { smsPhone = null } = {}) {
+  const left = Math.max(1, Math.round((Date.parse(order.accept_deadline_at) - Date.now()) / 60000));
+  await toTeam(order, { type: 'business_order_reminder', key: 'order-reminder', title: `Reminder: order ${order.order_number} is waiting`, body: `Accept within ${left} min` })
+    .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
+  if (smsPhone) await sendSms(smsPhone, `Pantopus order ${order.order_number} (${shared.money(order.total_cents)}) is waiting. Open Pantopus to accept within ${left} min.`, order.id);
+}
+
+/** One text through Twilio. Answers whether it was sent. Never throws, and never logs the number. */
+async function sendSms(to, text, orderId) {
+  const env = (key) => String(process.env[key] || '').trim();
+  if (!require('./settings').smsAvailable()) return false;
+  try {
+    const auth = Buffer.from(`${env('TWILIO_API_KEY_SID')}:${env('TWILIO_API_KEY_SECRET')}`).toString('base64');
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(env('TWILIO_ACCOUNT_SID'))}/Messages.json`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ To: to, From: env('TWILIO_ORDER_ALERT_FROM'), Body: text }).toString(),
+      signal: AbortSignal.timeout(SMS_TIMEOUT_MS),
+    });
+    if (!res.ok) logger.warn('businessCommerce.order_text_refused', { orderId, status: res.status });
+    return res.ok;
+  } catch (err) {
+    logger.warn('businessCommerce.order_text_failed', { orderId, error: err.name });
+    return false;
+  }
+}
+
+async function accepted(order) {
+  const business = await businessOf(order);
+  await toQueue(order);
+  toBuyerSockets(order, business.name);
+  await toBuyer(order, { type: 'order_accepted', title: `${business.name} accepted ${order.order_number}`,
+    body: order.ready_by_at ? `Ready around ${clock(order.ready_by_at, business.timezone)}` : null });
+  if (!order.customer_user_id && order.guest_email) await emailGuestAccepted(order, business);
+}
+
+async function emailGuestAccepted(order, business) {
+  try {
+    const guestCheckout = require('../guestCheckout');
+    const save = guestCheckout.saveLink({ kind: 'order', row: order });
+    const ready = order.ready_by_at ? ` It should be ready around ${clock(order.ready_by_at, business.timezone)}.` : '';
+    const words = `${business.name} accepted your order ${order.order_number} (${shared.money(order.total_cents)}).${ready} Your card was charged ${shared.money(order.total_cents)}.`;
+    const html = `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;color:#374151;">${guestCheckout.escapeText(words)}</p>${
+      save ? `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;"><a href="${guestCheckout.escapeText(save)}">Save this order to Pantopus</a></p>` : ''}`;
+    await require('../emailService').sendEmail({ to: order.guest_email, subject: `${business.name} accepted your order ${order.order_number}`,
+      text: save ? `${words}\n\nSave this order to Pantopus: ${save}` : words, html });
+  } catch (err) {
+    logger.warn('businessCommerce.guest_email_skipped', { orderId: order.id, error: err.message });
+  }
+}
+
+/** preparing, ready or completed. `quiet`: no notice to the buyer (a step passed through on the way to the next). */
+async function moved(order, { quiet = false } = {}) {
+  const business = await businessOf(order);
+  await toQueue(order);
+  toBuyerSockets(order, business.name);
+  if (quiet) return;
+  if (order.status === 'ready') {
+    await toBuyer(order, { type: 'order_ready', title: `Order ${order.order_number} is ready for pickup`, body: `At ${business.name}` });
+  } else if (order.status === 'completed') {
+    await toBuyer(order, { type: 'order_completed', title: `Thanks for picking up from ${business.name}!`, body: 'How was it?' });
+  }
+}
+
+/**
+ * The order ended without being picked up. `by`: 'business' (declined, or cancelled after accepting), 'buyer' (they
+ * cancelled), 'timeout' (nobody accepted in time), 'checkout' (the buyer never finished paying: nobody is told).
+ */
+async function closed(order, { by }) {
+  if (by === 'checkout') return;
+  const business = await businessOf(order);
+  await toQueue(order);
+  toBuyerSockets(order, business.name);
+  const prepaid = order.payment_mode === 'prepaid';
+  if (by === 'buyer') {
+    if (order.placed_at) {
+      const first = await customerFirstName(order);
+      await toTeam(order, { type: 'business_order_cancelled', key: 'order-cancelled', title: `${first} cancelled order ${order.order_number}`, body: null })
+        .catch(() => null);
+    }
+    return;
+  }
+  if (by === 'timeout') {
+    await toTeam(order, { type: 'business_order_expired', key: 'order-expired', title: `Order ${order.order_number} expired`,
+      body: 'Nobody accepted it in time, so it was cancelled.' }).catch(() => null);
+  }
+  if (order.status === 'cancelled') {
+    await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`,
+      body: prepaid ? 'Your payment is being refunded.' : 'Nothing was charged.' });
+  } else {
+    await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined',
+      title: `${business.name} couldn't take order ${order.order_number}`, body: prepaid ? 'Your card hold was released.' : 'Nothing was charged.' });
+  }
+}
+
+module.exports = { init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, accepted, moved, closed, sendSms };

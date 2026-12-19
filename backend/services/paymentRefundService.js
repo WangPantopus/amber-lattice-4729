@@ -12,7 +12,7 @@ const { snapshot, readProjection } = require('./walletSettlementService');
 const logger = require('../utils/logger');
 const FEE_REFUND_MESSAGE = "Cancellation and no-show fees can't be refunded in the app. Contact support.";
 const NON_GIG_REFUND_MESSAGE = "This payment can't be refunded directly here. Use its cancellation flow or contact support.";
-const NON_SELF_REFUNDABLE_META_TYPES = new Set(['invoice_payment', 'listing_offer_checkout', 'support_train_gift_fund']);
+const NON_SELF_REFUNDABLE_META_TYPES = new Set(['invoice_payment', 'listing_offer_checkout', 'support_train_gift_fund', 'catalog_order']);
 function isPayerSelfRefundable(payment) {
   return Boolean(
     payment
@@ -281,7 +281,7 @@ async function notifyInvoiceRefunded(invoice, payment) {
 // request froze. Its final receipts already recorded exactly are left out of a later reconciliation, so the next
 // refund on it can go ahead; anything new or different is still sent and proven. A task's payment (gig_id set) and
 // every other kind are reconciled as before.
-const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package']);
+const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order']);
 function isBusinessRepriceablePayment(payment) {
   return Boolean(payment) && !payment.gig_id && REPRICEABLE_SOLD_TYPES.has(payment.sold_type);
 }

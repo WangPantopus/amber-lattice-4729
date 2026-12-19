@@ -128,6 +128,9 @@ const MAX_BLOCKS_PER_PAGE = 50;
 
 const CATALOG_ITEM_KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
+const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags';
+// Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
+const storefrontPage = require('../services/businessCommerce/storefront');
 
 const BUSINESS_LOCATION_TYPES = ['storefront', 'office', 'warehouse', 'home_based_private', 'service_area_only', 'mailing_only', 'unknown'];
 const LOCATION_INTENTS = ['CUSTOMER_FACING', 'OFFICE_NOT_PUBLIC', 'WAREHOUSE', 'HOME_BASED_PRIVATE', 'SERVICE_AREA_ONLY', 'MAILING_ONLY'];
@@ -402,6 +405,8 @@ const createCatalogItemSchema = Joi.object({
   suggested_amounts: Joi.array().items(Joi.number().integer().min(100)).max(6).optional().allow(null),
   tax_deductible: Joi.boolean().optional(),
   suggested_description: Joi.string().max(200).optional().allow('', null),
+  // Ordering for pickup (Wave D): whether people can order it, its options, and its stock.
+  ...storefrontPage.itemKeys,
 });
 
 const updateCatalogItemSchema = createCatalogItemSchema.fork(
@@ -1572,6 +1577,16 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     // The business's Wave F switch (business_insights_v2, evaluated for the business as every Wave F route does), so the
     // apps' navigation (Customers, Insights) can decide before Insights loads.
     const insightsV2 = await businessInsights.v2On(businessId).catch(() => false);
+    // Storefront ordering (Wave D): the ordering settings as this member may see them, and, for those who run the
+    // order queue, how many orders wait to be accepted. Left out when they can't be read; the rest still loads.
+    const can = (permission) => access.isOwner || (access.permissions || []).includes(permission);
+    const commerce = await require('../services/businessCommerce/orders').dashboardKeys(businessId, {
+      orders: can('orders.manage'),
+      settings: { manage: can('catalog.manage'), money: can('finance.manage'), pause: can('orders.manage') },
+    }).catch((err) => {
+      logger.warn('Business dashboard: ordering keys unread', { businessId, error: err.message });
+      return {};
+    });
 
     res.json({
       business: bizUser,
@@ -1582,6 +1597,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       pages: pages || [],
       verification_status: profile?.verification_status || 'unverified',
       features: { insights_v2: insightsV2 === true },
+      ...commerce,
       access: {
         hasAccess: access.hasAccess,
         isOwner: access.isOwner,
@@ -2907,8 +2923,11 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     if (req.body.image_url && !isPublicStorageUrl(req.body.image_url)) {
       return res.status(400).json({ error: CATALOG_OUTSIDE_IMAGE_ERROR });
     }
+    const orderingProblem = storefrontPage.checkItem(req.body);
+    if (orderingProblem) return res.status(400).json(orderingProblem);
 
-    const { client_request_id: requestId, ...fields } = req.body;
+    const { client_request_id: requestId, ...sent } = req.body;
+    const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
     let created;
     try {
       const id = catalogRequestId('catalog-item', businessId, userId, requestId);
@@ -2942,7 +2961,7 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
       if (item.name !== fields.name || !['kind', 'price_cents'].every(same) || !sameCategory) {
         return res.status(409).json({ error: 'This request was already used for a different item.', code: 'CATALOG_REQUEST_REUSED' });
       }
-      return res.status(201).json({ item });
+      return res.status(201).json({ item: storefrontPage.teamItem(item) });
     }
 
     await writeAuditLog(businessId, userId, 'create_catalog_item', 'BusinessCatalogItem', item.id, { name: fields.name });
@@ -2952,7 +2971,7 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
       logger.error('Post-catalog-create completeness calculation failed', { businessId, error: err.message });
     });
 
-    res.status(201).json({ item });
+    res.status(201).json({ item: storefrontPage.teamItem(item) });
   } catch (err) {
     logger.error('Create catalog item error', { error: err.message });
     res.status(500).json({ error: 'Failed to create item' });
@@ -2993,7 +3012,7 @@ router.get('/:businessId/catalog/items', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch items' });
     }
 
-    res.json({ items: await serviceBooking.attachOwnerBooking(items || []) });
+    res.json({ items: await serviceBooking.attachOwnerBooking((items || []).map(storefrontPage.teamItem)) });
   } catch (err) {
     logger.error('Get catalog items error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch items' });
@@ -3030,10 +3049,22 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
         return res.status(400).json({ error: CATALOG_OUTSIDE_IMAGE_ERROR });
       }
     }
+    // Ordering for pickup (Wave D) is checked against the item as it will stand: its kind, price and stock count.
+    if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
+      const { data: stored, error: storedError } = await supabaseAdmin
+        .from('BusinessCatalogItem')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity')
+        .eq('id', itemId)
+        .eq('business_user_id', businessId)
+        .maybeSingle();
+      if (storedError) return res.status(503).json({ error: 'Could not check the item. Please try again.' });
+      const orderingProblem = stored ? storefrontPage.checkItem(req.body, stored) : null;
+      if (orderingProblem) return res.status(400).json(orderingProblem);
+    }
 
     const { data: item, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
-      .update({ ...req.body, updated_at: new Date().toISOString() })
+      .update({ ...req.body, ...storefrontPage.itemWrites(req.body), updated_at: new Date().toISOString() })
       .eq('id', itemId)
       .eq('business_user_id', businessId)
       .select()
@@ -3054,7 +3085,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       logger.error('Post-catalog-update completeness calculation failed', { businessId, error: err.message });
     });
 
-    res.json({ item });
+    res.json({ item: storefrontPage.teamItem(item) });
   } catch (err) {
     logger.error('Update catalog item error', { error: err.message });
     res.status(500).json({ error: 'Failed to update item' });
@@ -4178,16 +4209,18 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // Get featured catalog items
     const { data: featuredItems } = await supabaseAdmin
       .from('BusinessCatalogItem')
-      .select('id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags')
+      .select(PUBLIC_PAGE_ITEM_COLUMNS)
       .eq('business_user_id', bizUser.id)
       .eq('status', 'active')
       .order('sort_order')
       .limit(20);
+    // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PUBLIC_PAGE_ITEM_COLUMNS, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
-    const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
+    const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
 
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = serviceBooking.attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
+    const catalog = serviceBooking.attachBooking(storefront.items, { businessId: bizUser.id, viewerId: req.user?.id });
 
     // Get founding slot number if this is a founding business
     let foundingSlot = null;
@@ -4221,6 +4254,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         blocks: defaultBlocks,
       } : null,
       catalog: askForQuote.withAskQuote(await catalog, canAsk),
+      ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       can_ask_quote: canAsk,
       booking,
       active_moments: live,

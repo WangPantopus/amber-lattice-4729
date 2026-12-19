@@ -16,7 +16,7 @@ const shared = require('./shared');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEATURE_WORDS = { invoice: 'an invoice', plan: 'a plan', booking: 'a booking', task: 'a task', package: 'a package',
-  marketplace: 'a marketplace order', quote: 'a quote', mail_coupon: 'a mail coupon' };
+  marketplace: 'a marketplace order', quote: 'a quote', mail_coupon: 'a mail coupon', catalog_order: 'an order' };
 
 // How a customer first came to the business, in words (board M3), keyed by BusinessCustomer.first_way_in.
 const WAY_WORDS = {
@@ -344,7 +344,7 @@ async function history(businessId, userId) {
   if (!record || record.hidden_at) return null;
   if ((await blockedWith(businessId)).has(String(userId))) return null;
 
-  const [{ data: toIt }, { data: forIt }, { data: invoices }, { data: bookings }, { data: quotes }] = await Promise.all([
+  const [{ data: toIt }, { data: forIt }, { data: invoices }, { data: bookings }, { data: quotes }, { data: orders }] = await Promise.all([
     supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, payment_type, captured_at, metadata, booking_id')
       .eq('payer_id', userId).eq('payee_id', businessId).not('captured_at', 'is', null).is('gig_id', null).limit(200),
     supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, payment_type, captured_at, metadata, booking_id')
@@ -361,11 +361,15 @@ async function history(businessId, userId) {
     supabaseAdmin.from('BusinessQuote').select('id, status, title, total_cents, created_at, accepted_at, expires_at, room_id')
       .eq('business_user_id', businessId).eq('customer_user_id', userId).neq('status', 'replaced')
       .order('created_at', { ascending: false }).limit(100),
+    // Its storefront orders (Wave D) that reached the business, paid by card or at pickup.
+    supabaseAdmin.from('BusinessOrder').select('id, order_number, status, payment_mode, total_cents, payment_id, placed_at, completed_at, closed_at')
+      .eq('business_user_id', businessId).eq('customer_user_id', userId).not('placed_at', 'is', null)
+      .order('placed_at', { ascending: false }).limit(100),
   ]);
   const payments = new Map([...(toIt || []), ...(forIt || [])].map((p) => [p.id, p]));
   const items = [];
   const kindWords = { invoice: 'Invoice', pay_link: 'Pay-link', booking: 'Booking', package: 'Package', plan_spot: 'Plan spot',
-    plan_bill: 'Plan check', plan_tip: 'Tip' };
+    plan_bill: 'Plan check', plan_tip: 'Tip', catalog_order: 'Order' };
   for (const p of payments.values()) {
     const kind = p.metadata?.way_in === 'counter_qr' ? 'counter_qr'
       : p.sold_type || (p.payment_type === 'booking_payment' ? 'booking' : p.payment_type === 'package_payment' ? 'package' : 'invoice');
@@ -374,7 +378,17 @@ async function history(businessId, userId) {
       amount_cents: p.amount_total, amount_text: shared.money(p.amount_total), tip_cents: p.tip_cents || 0,
       refunded_cents: p.refunded_amount || 0, status: p.payment_status === 'refunded_full' ? 'refunded' : 'paid',
       payment_id: p.id, invoice_id: p.metadata?.type === 'invoice_payment' ? p.metadata.invoice_id : null,
+      ...(p.metadata?.type === 'catalog_order' ? { order_id: p.metadata.order_id || null } : {}),
     });
+  }
+  for (const o of orders || []) {
+    // A card order that was charged is in the payments above; these are the ones with no payment to show: paid at
+    // pickup (Pantopus never touched the money), or ended before the card was charged.
+    if (o.payment_id && payments.has(o.payment_id)) continue;
+    items.push({ at: o.completed_at || o.closed_at || o.placed_at, kind: 'catalog_order', what: `Order ${o.order_number}`,
+      amount_cents: o.total_cents, amount_text: shared.money(o.total_cents),
+      status: o.status === 'completed' ? (o.payment_mode === 'pay_at_pickup' ? 'paid_at_pickup' : 'completed') : o.status,
+      order_id: o.id, payment_id: null });
   }
   for (const inv of invoices || []) {
     items.push({ at: inv.created_at, kind: inv.way_in || 'invoice', what: inv.way_in === 'pay_link' ? 'Pay-link' : 'Invoice',

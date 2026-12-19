@@ -10,6 +10,10 @@
  *   median_response_minutes  median minutes from a request to the business's first quote to that customer (7 days at
  *                            most); null with no request answered
  *   bookings_completed / _cancelled  business bookings whose visit time is in the window, by outcome
+ * and storefront orders (Wave D, services/businessCommerce/orders.insightsFor):
+ *   orders_completed         orders picked up in the window
+ *   order_acceptance_rate    accepted ÷ (accepted + declined + expired) of the orders answered in the window, whole
+ *                            percent; null with none
  */
 
 const { rpc } = require('./db');
@@ -19,6 +23,9 @@ async function servicesSection(businessId, w) {
     p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_tz: w.timezone,
   });
   if (error) throw new Error(error.message);
+  // Orders are read beside it; when they can't be, the rest of the section still answers and these two are null.
+  const orders = await require('../businessCommerce/orders').insightsFor(businessId, w)
+    .catch(() => ({ orders_completed: null, order_acceptance_rate: null }));
   const sent = Number(data?.quotes_sent) || 0;
   const accepted = Number(data?.quotes_accepted) || 0;
   return {
@@ -29,6 +36,8 @@ async function servicesSection(businessId, w) {
     median_response_minutes: data?.median_response_minutes ?? null,
     bookings_completed: Number(data?.bookings_completed) || 0,
     bookings_cancelled: Number(data?.bookings_cancelled) || 0,
+    orders_completed: orders.orders_completed,
+    order_acceptance_rate: orders.order_acceptance_rate,
   };
 }
 

@@ -148,6 +148,8 @@ async function actionQueueSection(businessId) {
   return {
     unread_messages: n('unread_messages'),
     pending_quotes: n('pending_quotes'),
+    // Storefront orders waiting to be accepted (Wave D).
+    pending_orders: n('pending_orders'),
     matched_pulse_asks: n('matched_pulse_asks'),
     unreplied_reviews: n('unreplied_reviews'),
     live_moments: n('live_moments'),
