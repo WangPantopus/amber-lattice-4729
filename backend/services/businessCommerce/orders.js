@@ -41,6 +41,7 @@ const views = require('./orderViews');
 const events = require('./orderEvents');
 const slots = require('./pickupSlots');
 const tender = require('./orderTender');
+const { patientRpc: orderRpc } = require('./patientRpc');
 
 const UNPAID_CHECKOUT_MS = 15 * 60 * 1000;
 const NO_SHOW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
@@ -287,27 +288,14 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     // buyer (the key is absent otherwise); and what is left for a card to pay.
     ...(loyaltyKey ? { loyalty: loyaltyKey } : {}),
     ...(priced.giftCard !== undefined ? { gift_card: tender.tenderPreview(priced.giftCard) } : {}),
-    amount_due_cents: priced.dueCents, amount_due_text: shared.money(priced.dueCents), payment_required: priced.dueCents > 0,
+    amount_due_cents: priced.dueCents, amount_due_text: shared.money(priced.dueCents),
+    payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
 
 // ── Moving an order ──────────────────────────────────────────
-
-/**
- * An order function, asked again when a row it needs was locked a moment too long (lock timeout, 55P03): a busy item
- * or an order two people tapped at once is a wait, never an error.
- */
-async function orderRpc(name, args) {
-  let answer;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    answer = await supabaseAdmin.rpc(name, args);
-    if (answer.error?.code !== '55P03') return answer;
-    await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
-  }
-  return answer;
-}
 
 /** One move of an order under its row lock. Answers the function's own answer; throws only when it can't be asked. */
 async function transition(orderId, from, to, patch = {}) {
@@ -364,8 +352,7 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
   const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null);
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
   // The same reward and the same gift card, too: either would make it another order.
-  const giftCardsOn = tender.sentGiftCard(body) && await require('./giftCards').enabledFor(viewer.id ? viewer : null);
-  if (!tender.sameAsk(order, body, giftCardsOn) || (giftCardsOn && !(await tender.sameCard(order, body)))) throw reused(order.id);
+  if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw reused(order.id);
   return order;
 }
 
@@ -407,11 +394,7 @@ async function create(businessUserId, body, user, { network = null } = {}) {
   // checked anew: its own stock, coupon and open-order count would otherwise be read as someone else's.
   const earlier = await earlierRequest(businessUserId, body, viewer, mode, want);
   if (earlier) {
-    if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) {
-      const again = await payments.resume(earlier);
-      if (again) return answer(earlier, 200, again);
-      return answer(await markAuthorized(earlier, { source: 'replay' }), 200);
-    }
+    if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) return pickUp(earlier, answer);
     if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
     // Its payment was never started (the first try stopped in between): it is started now, for the order as it was
     // priced and with the stock it already holds.
@@ -432,9 +415,13 @@ async function create(businessUserId, body, user, { network = null } = {}) {
       }
     }
     const again = await withTender(earlier, stub, viewer);
+    if (again.payment_id) return pickUp(again, answer);
     if (tender.nothingDue(again)) return answer(await sendUnpaid(again, 'replay'), 200);
     return startCard(again, { ctx, viewer, priced: { wayIn: again.way_in || 'direct', coupon }, basis: again.fee_basis || 'own', answer, status: 200 });
   }
+
+  // Gift cards are off for this buyer: one sent all the same is refused, never left out of a total in silence.
+  if (!giftCardsOn && tender.sentGiftCard(body)) throw invalid(body.gift_card_id ? 'gift_card_id' : 'gift_card_code', "That can't be used on this order.");
 
   const location = await pickupLocation(ctx, body.location_id || null);
   const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
@@ -455,6 +442,12 @@ async function create(businessUserId, body, user, { network = null } = {}) {
   }
   // A reward or a gift card the buyer asked for that can't be used: nothing is placed.
   tender.assertUsable(priced);
+  // Nor is a card charged more than the buyer was shown, when the gift card's balance went down meanwhile.
+  const dueSeen = body.expected_amount_due_cents;
+  if (dueSeen !== undefined && dueSeen !== null && Number(dueSeen) !== priced.dueCents && priced.giftCard?.applied
+    && (body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === priced.totalCents)) {
+    throw tender.balanceChanged(priced.giftCard.card.balance_cents, priced.dueCents);
+  }
   if (mode === 'prepaid' && !(ctx.settings.prepaid_enabled && ctx.payoutReady)) throw refusalError(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup') {
     const reason = await pickupReason(ctx, viewer, priced.totalCents);
@@ -538,16 +531,21 @@ async function create(businessUserId, body, user, { network = null } = {}) {
   // A card order. A replay of one already on its way answers it as it stands; one still waiting for its card gets
   // the same payment sheet again.
   if (placed.replayed && order.status !== 'pending_payment') return answer(order, 200);
-  if (placed.replayed && order.payment_id) {
-    const again = await payments.resume(order);
-    if (again) return answer(order, 200, again);
-    return answer(await markAuthorized(order, { source: 'replay' }), 200);
-  }
+  if (placed.replayed && order.payment_id) return pickUp(order, answer);
   // Its reward is taken and its gift card's money set aside before any card is asked for anything.
   order = await withTender(order, priced, viewer);
+  // Another try of this same request has started its card meanwhile: the same sheet, never a second payment.
+  if (order.payment_id) return pickUp(order, answer);
   // Nothing left for a card to pay: no PaymentIntent, and the order goes to the business now.
   if (tender.nothingDue(order)) return answer(await sendUnpaid(order, 'create'), placed.replayed ? 200 : 201);
   return startCard(order, { ctx, viewer, priced, basis, answer, status: placed.replayed ? 200 : 201 });
+}
+
+/** An order whose card payment was already started: its payment sheet again, or the order as Stripe says it now stands. */
+async function pickUp(order, answer) {
+  const again = await payments.resume(order);
+  if (again) return answer(order, 200, again);
+  return answer(await markAuthorized(order, { source: 'replay' }), 200);
 }
 
 /**
@@ -562,13 +560,14 @@ async function sendUnpaid(order, source) {
 
 /**
  * Puts a just-placed card order's reward and gift card in place (orderTender.attach). When either is no longer there
- * the order ends at once (what was taken goes back, and its stock), and the buyer is told why.
+ * the order ends at once (what was taken goes back, and its stock), and the buyer is told why. An order another try of
+ * the same request is already finishing is left to it.
  */
 async function withTender(order, priced, viewer) {
   try {
     return await tender.attach(order, priced, { viewer });
   } catch (err) {
-    await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+    if (!err.keepOrder) await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
     throw err;
   }
 }
@@ -585,7 +584,9 @@ async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, stat
   } catch (err) {
     // No card will ever be asked for this order: it ends now, and its stock goes back.
     if (started?.payment) await require('../../stripe/stripeService').cancelAuthorization(started.payment.id).catch(() => null);
-    await transition(order.id, ['pending_payment'], 'cancelled', {}).catch(() => null);
+    const ended = await transition(order.id, ['pending_payment'], 'cancelled', {}).catch(() => null);
+    // Its reward and its gift card's money go back with it.
+    if (ended?.ok) await tender.settleClosed(ended.order);
     if (err?.statusCode && err.statusCode < 500 && !shared.isStripeFault(err)) throw err;
     logger.error('businessOrders.payment_not_started', { orderId: order.id, error: err.message });
     throw unavailable("We couldn't start the payment. Please try again.");
@@ -922,73 +923,93 @@ async function cancelRefunded(order) {
 }
 
 /**
- * The business refunds a card order (wire contract 5.4): all of it, or a part. A refund goes back to the order's gift
- * card first, up to what the gift card paid and has not got back, then to the buyer's own card, through the money
- * engine (businessMoney/refunds), whose rules and refusals are its own. Whether the card's part can be refunded is
- * asked before anything goes back on the gift card, and each part is keyed by the request, so trying again finishes
- * the same refund and never makes a second one. Answers { order, refund }; `giftCards`: whether the caller may read
- * gift-card keys.
+ * The business refunds a card order (wire contract 5.4): all of it, or a part. Delegates to the money engine
+ * (businessMoney/refunds), whose rules and refusals are its own. Answers { order, refund }.
  */
 async function refund(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false }) {
   if (!UUID.test(String(clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
-  const payment = order.payment_mode === 'prepaid' && order.payment_id ? await payments.readPayment(order.payment_id) : null;
-  const cardTaken = Boolean(payment) && payments.wasTaken(payment.payment_status);
-  // What a gift card paid can go back once the order was accepted (until then it is only held, and let go with the order).
-  const giftPaid = order.payment_mode === 'prepaid' && order.accepted_at && order.gift_card_id ? order.gift_card_applied_cents || 0 : 0;
-  let giftBack = 0;
-  if (giftPaid > 0) {
-    try {
-      giftBack = (await tender.refundedOf([order])).get(order.id) || 0;
-    } catch (err) {
-      throw unavailable();
-    }
+  // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
+  if (order.payment_mode === 'prepaid' && order.accepted_at && order.gift_card_id && order.gift_card_applied_cents > 0) {
+    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards });
   }
-  const giftLeft = giftPaid - giftBack;
-  if (!cardTaken && giftLeft <= 0) {
-    throw fail(409, 'NOT_REFUNDABLE', order.payment_mode !== 'prepaid' ? 'This order was paid at pickup, so there is nothing to refund here.'
-      : giftPaid > 0 || tender.nothingDue(order) ? 'There is nothing left to refund on this order.'
-        : "This order's card was never charged, so there is nothing to refund.");
+  const payment = order.payment_mode === 'prepaid' ? await payments.readPayment(order.payment_id) : null;
+  if (!payment || !payments.wasTaken(payment.payment_status)) {
+    throw fail(409, 'NOT_REFUNDABLE', order.payment_mode === 'prepaid' ? "This order's card was never charged, so there is nothing to refund."
+      : 'This order was paid at pickup, so there is nothing to refund here.');
   }
-  if (amountCents !== null && amountCents !== undefined && !(Number.isSafeInteger(amountCents) && amountCents > 0)) throw invalid('amount_cents', 'Enter the amount to refund.');
+  if (amountCents !== null && amountCents !== undefined && !Number.isSafeInteger(amountCents)) throw invalid('amount_cents', 'Enter the amount to refund.');
+  const result = await require('../businessMoney/refunds').refundBusinessPayment({
+    businessId: order.business_user_id, paymentId: payment.id, amountCents: amountCents ?? null,
+    reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
+    note, clientRequestId, actorId,
+  });
+  const after = result.payment;
+  const amount = result.refund?.amountCents ?? amountCents ?? payment.amount_total - (payment.refunded_amount || 0);
+  return {
+    order: (await readOrder(order.id)) || order,
+    refund: {
+      id: result.refund?.requestId || null,
+      status: result.refund?.status || 'succeeded',
+      amount_cents: amount, amount_text: shared.money(amount),
+      refunded_total_cents: after.refunded_amount || 0, refunded_total_text: shared.money(after.refunded_amount || 0),
+      full: after.payment_status === 'refunded_full',
+    },
+  };
+}
+
+/**
+ * A refund of an order a gift card paid part or all of: it goes back to the gift card first, up to what the gift card
+ * paid and has not got back, then to the buyer's own card through the money engine. Whether the card's part can be
+ * refunded is asked before anything goes back on the gift card, and each part is keyed by the request, so trying again
+ * finishes the same refund and never makes a second one. `giftCards`: whether the caller may read gift-card keys.
+ */
+async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards }) {
+  const refunds = require('../businessMoney/refunds');
   const all = amountCents === null || amountCents === undefined;
+  if (!all && !(Number.isSafeInteger(amountCents) && amountCents > 0)) throw invalid('amount_cents', 'Enter the amount to refund.');
+  const payment = order.payment_id ? await payments.readPayment(order.payment_id) : null;
+  const cardTaken = Boolean(payment) && payments.wasTaken(payment.payment_status);
   const cardLeft = cardTaken ? payment.amount_total - (payment.refunded_amount || 0) : 0;
   const giftKey = `refund:${String(clientRequestId).toLowerCase()}`;
-  // The same request again gives the gift card the same part as the first time, whatever has gone back since.
-  let giftPart = all ? giftLeft : Math.min(amountCents, giftLeft);
-  if (giftPaid > 0) {
-    const { data: earlier, error } = await supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents')
-      .eq('gift_card_id', order.gift_card_id).eq('idempotency_key', giftKey).eq('entry_kind', 'refund_credit').maybeSingle();
-    if (error) throw unavailable();
-    if (earlier) giftPart = earlier.amount_cents;
+  const [back, earlier, prior] = await Promise.all([
+    tender.refundedOf([order]).catch(() => { throw unavailable(); }),
+    // The same request again gives the gift card the same part as the first time, whatever has gone back since.
+    supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents').eq('gift_card_id', order.gift_card_id)
+      .eq('idempotency_key', giftKey).eq('entry_kind', 'refund_credit').maybeSingle(),
+    payment ? supabaseAdmin.from('PaymentRefundRequest').select('id').eq('id', refunds.requestIdFor(payment.id, clientRequestId)).maybeSingle() : { data: null },
+  ]);
+  if (earlier.error || prior.error) throw unavailable();
+  const giftBack = back.get(order.id) || 0;
+  const giftLeft = order.gift_card_applied_cents - giftBack;
+  const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : Math.min(amountCents, giftLeft);
+  const cardPart = all ? cardLeft : amountCents - giftPart;
+  if (!all && cardPart > cardLeft && !prior.data) {
+    throw fail(422, 'VALIDATION', giftLeft + cardLeft > 0 ? `You can refund up to ${shared.money(giftLeft + cardLeft)} on this order.`
+      : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
   }
-  const cardPart = all ? null : amountCents - giftPart;
-  if (!all && cardPart > 0 && !cardTaken) {
-    throw fail(422, 'VALIDATION', `You can refund up to ${shared.money(giftLeft)} on this order.`, { field: 'amount_cents' });
-  }
-  const refundCard = cardTaken && (all ? cardLeft > 0 : cardPart > 0);
-  const refunds = require('../businessMoney/refunds');
+  const refundCard = Boolean(prior.data) || cardPart > 0;
+  if (!refundCard && giftPart <= 0) throw fail(409, 'NOT_REFUNDABLE', 'There is nothing left to refund on this order.');
   // The card's part is refused before the gift card's part goes back, never after.
   if (refundCard && giftPart > 0) await refunds.assertRefundable(payment.id, clientRequestId);
-  if (giftPart > 0) {
+  if (giftPart > 0 && !earlier.data) {
     const credited = await tender.creditBack(order, giftPart, giftKey, { actorId });
     if (!credited.ok) {
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
         : "We couldn't put the refund back on the gift card. Please try again.");
     }
+    // The card's part has its own notice (businessMoney/refunds.tellPayer).
+    await events.giftRefunded(order, { cents: giftPart, key: giftKey })
+      .catch((err) => logger.warn('businessOrders.refund_notice_skipped', { orderId: order.id, error: err.message }));
   }
-  let result = null;
-  if (refundCard) {
-    result = await refunds.refundBusinessPayment({
-      businessId: order.business_user_id, paymentId: payment.id, amountCents: all ? null : cardPart,
-      reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-      note, clientRequestId, actorId,
-    });
-  }
+  const result = refundCard ? await refunds.refundBusinessPayment({
+    businessId: order.business_user_id, paymentId: payment.id, amountCents: all ? null : cardPart,
+    reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
+    note, clientRequestId, actorId,
+  }) : null;
   const after = result?.payment || payment;
   const cardRefunded = after?.refunded_amount || 0;
-  const cardAmount = refundCard ? result.refund?.amountCents ?? (all ? cardLeft : cardPart) : 0;
-  const cardAllBack = !cardTaken || after.payment_status === 'refunded_full';
-  const full = cardAllBack && giftBack + giftPart >= giftPaid;
+  const giftRefunded = giftBack + (earlier.data ? 0 : giftPart);
+  const full = giftRefunded >= order.gift_card_applied_cents && (!cardTaken || after.payment_status === 'refunded_full');
   let now = (await readOrder(order.id)) || order;
   if (full && !refundCard) {
     // All of it went back with no card refund to follow up on it (orderPayments.onRefundRecorded does this for one):
@@ -996,16 +1017,17 @@ async function refund(order, { amountCents = null, reason = null, note = null, c
     if (['accepted', 'preparing', 'ready'].includes(now.status)) now = await cancelRefunded(now);
     await tender.afterFullRefund(now);
   }
-  const amount = cardAmount + giftPart;
+  const amount = giftPart + (refundCard ? result.refund?.amountCents ?? cardPart : 0);
+  const total = cardRefunded + giftRefunded;
   return {
     order: now,
     refund: {
       id: result?.refund?.requestId || null,
       status: result?.refund?.status || 'succeeded',
       amount_cents: amount, amount_text: shared.money(amount),
-      refunded_total_cents: cardRefunded + giftBack + giftPart, refunded_total_text: shared.money(cardRefunded + giftBack + giftPart),
+      refunded_total_cents: total, refunded_total_text: shared.money(total),
       full,
-      ...(giftCards && giftPaid > 0 ? { gift_card: { credited_cents: giftPart, credited_text: shared.money(giftPart) } } : {}),
+      ...(giftCards ? { gift_card: { credited_cents: giftPart, credited_text: shared.money(giftPart) } } : {}),
     },
   };
 }
@@ -1323,6 +1345,7 @@ async function sweepUnsettled({ limit = 50 } = {}) {
   for (const { payment: _payment, ...order } of open) await payments.settleClosed(order);
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
+  await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   return open.length;
 }
 

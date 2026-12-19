@@ -21,6 +21,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('../businessMoney/shared');
+const { patientRpc } = require('./patientRpc');
 
 const PROGRAM_COLUMNS = 'id, business_user_id, is_active, program_kind, title, target_value, min_order_cents, reward_kind, reward_value, '
   + 'reward_max_cents, reward_expires_days, created_at, updated_at';
@@ -304,7 +305,7 @@ function previewKey(read, { viewer, paymentMode, saleCents }) {
 // ── The card's own moves (database functions) ────────────────
 
 async function rpc(name, args) {
-  const { data, error } = await supabaseAdmin.rpc(name, args);
+  const { data, error } = await patientRpc(name, args);
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return data;
 }

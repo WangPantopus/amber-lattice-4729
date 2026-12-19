@@ -44,6 +44,7 @@ const guestCheckout = require('../services/guestCheckout');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
 const giftCards = require('../services/businessCommerce/giftCards');
+const { dueOf } = require('../services/businessCommerce/orderTender');
 
 const businessRouter = express.Router();
 const buyerRouter = express.Router();
@@ -321,7 +322,9 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
   try {
     const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
     if (!order) return res.status(404).json(NOT_FOUND);
-    res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: guestCheckout.isClaimed('order', order), ...guestCheckout.claimTokenFor({ kind: 'order', row: order }) });
+    res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: guestCheckout.isClaimed('order', order),
+      // Saving an order to an account asks for a charged card: one a gift card paid in full is not offered it.
+      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order }) : {}) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
   }

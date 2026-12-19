@@ -26,6 +26,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('../businessMoney/shared');
 const guestCheckout = require('../guestCheckout');
+const { patientRpc } = require('./patientRpc');
 
 const stripeService = () => require('../../stripe/stripeService');
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -220,7 +221,7 @@ async function viewsOf(cards) {
  * can't be asked. A repeat of the same key is the same line.
  */
 async function ledger({ card, kind, amountCents, orderId = null, paymentId = null, actorId = null, key }) {
-  const { data, error } = await supabaseAdmin.rpc('apply_gift_card_txn', {
+  const { data, error } = await patientRpc('apply_gift_card_txn', {
     p_gift_card_id: card.id, p_business_user_id: card.business_user_id, p_entry_kind: kind, p_amount_cents: amountCents,
     p_order_id: orderId, p_payment_id: paymentId, p_actor_user_id: actorId, p_idempotency_key: key,
   });
@@ -515,7 +516,8 @@ async function sweepAbandoned({ olderThanMs = 24 * 60 * 60 * 1000, limit = 50 } 
         // Throws while the payment is anywhere a charge could still come of it: the code is kept then.
         await stripeService().cancelAuthorization(card.purchase_payment_id, { askStripe: true });
       }
-      const { error: eraseError } = await supabaseAdmin.from('BusinessGiftCard').update({ code_sealed: null, updated_at: new Date().toISOString() })
+      // The person it was meant for never heard of it: their address goes with the code.
+      const { error: eraseError } = await supabaseAdmin.from('BusinessGiftCard').update({ code_sealed: null, recipient_email: null, recipient_name: null, personal_note: null, updated_at: new Date().toISOString() })
         .eq('id', card.id).eq('status', 'pending_payment');
       if (eraseError) throw new Error(eraseError.message);
       closed += 1;

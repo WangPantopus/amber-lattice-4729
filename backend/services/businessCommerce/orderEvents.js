@@ -130,15 +130,18 @@ async function toTeam(order, { type, title, body, key, extra = {} }) {
   })));
 }
 
-/** A notice to the buyer (an account; a guest gets none). */
-async function toBuyer(order, { type, title, body }) {
+/** What a card and a gift card each pay of the order, in words (orderTender.partsOf). */
+const partsOf = (order) => require('./orderTender').partsOf(order);
+
+/** A notice to the buyer (an account; a guest gets none). `key`: for a notice an order can have more than one of. */
+async function toBuyer(order, { type, title, body, key = null }) {
   if (!order.customer_user_id) return;
   await notify({
     userId: order.customer_user_id, type, title, body, icon: '🛍️',
     link: `/order/${order.id}`,
     metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, status: order.status,
       deep_link: `pantopus://order/${order.id}` },
-    idempotencyKey: `${type}:${order.id}`,
+    idempotencyKey: `${type}:${order.id}${key ? `:${key}` : ''}`,
   });
 }
 
@@ -162,8 +165,13 @@ async function placed(order, { autoAccepted = false } = {}) {
   toBuyerSockets(order, business.name);
   // A guest gets the link back to their order as soon as it is sent (an order accepted at once says so in one email).
   if (!autoAccepted) {
+    const { card, gift, cardText, giftText } = partsOf(order);
+    const held = card > 0 && gift > 0
+      ? `Your card is authorized now for ${cardText} and charged only when ${business.name} accepts; ${giftText} of your gift card is set aside until then.`
+      : gift > 0 ? `${giftText} of your gift card is set aside now and used only when ${business.name} accepts.`
+        : `Your card is authorized now and charged only when ${business.name} accepts.`;
     await emailGuest(order, { subject: `Your order ${order.order_number} was sent to ${business.name}`,
-      words: `Your order ${order.order_number} (${shared.money(order.total_cents)}) was sent to ${business.name}${pickup ? `, for pickup ${pickup}` : ''}. Your card is authorized now and charged only when ${business.name} accepts. We'll email you when they answer.` });
+      words: `Your order ${order.order_number} (${shared.money(order.total_cents)}) was sent to ${business.name}${pickup ? `, for pickup ${pickup}` : ''}. ${held} We'll email you when they answer.` });
   }
 }
 
@@ -219,8 +227,11 @@ async function accepted(order) {
     body: pickup ? `Pickup ${pickup}` : order.ready_by_at ? `Ready around ${clock(order.ready_by_at, business.timezone)}` : null });
   const ready = pickup ? ` Pick it up ${pickup}.`
     : order.ready_by_at ? ` It should be ready around ${clock(order.ready_by_at, business.timezone)}.` : '';
-  await emailGuest(order, { subject: `${business.name} accepted your order ${order.order_number}`, save: true,
-    words: `${business.name} accepted your order ${order.order_number} (${shared.money(order.total_cents)}).${ready} Your card was charged ${shared.money(order.total_cents)}.` });
+  const { card, gift, cardText, giftText } = partsOf(order);
+  const charged = [card > 0 ? `Your card was charged ${cardText}` : null, gift > 0 ? `${giftText} came off your gift card` : null].filter(Boolean).join(', and ');
+  // An order no card paid for can't be saved to an account (claim_guest_purchase asks for a charged card).
+  await emailGuest(order, { subject: `${business.name} accepted your order ${order.order_number}`, save: card > 0,
+    words: `${business.name} accepted your order ${order.order_number} (${shared.money(order.total_cents)}).${ready} ${charged}.` });
 }
 
 /**
@@ -285,7 +296,9 @@ async function closed(order, { by }) {
   const business = await businessOf(order);
   await toQueue(order);
   toBuyerSockets(order, business.name);
-  const prepaid = order.payment_mode === 'prepaid';
+  // What goes back where: the card, the gift card that paid part of it, the reward it used.
+  const { card, gift, cardText, giftText, reward } = partsOf(order);
+  const rewardBack = reward ? ' Your reward is back on your punch card.' : '';
   if (by === 'buyer') {
     if (order.placed_at) {
       const first = await customerFirstName(order);
@@ -300,16 +313,32 @@ async function closed(order, { by }) {
   }
   if (order.status === 'cancelled') {
     await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`,
-      body: prepaid ? 'Your payment is being refunded.' : 'Nothing was charged.' });
+      body: `${card > 0 ? (gift > 0 ? `Your payment is being refunded; ${giftText} of it is back on your gift card.` : 'Your payment is being refunded.')
+        : gift > 0 ? `${giftText} is back on your gift card.` : 'Nothing was charged.'}${rewardBack}` });
+    const refunded = [card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
+      gift > 0 ? `${giftText} is back on your gift card.` : null].filter(Boolean).join(' ');
     await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
-      words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}. Your payment of ${shared.money(order.total_cents)} is being refunded to your card; your bank can take a few days to show it.` });
+      words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}. ${refunded}` });
   } else {
     await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined',
-      title: `${business.name} couldn't take order ${order.order_number}`, body: prepaid ? 'Your card hold was released.' : 'Nothing was charged.' });
+      title: `${business.name} couldn't take order ${order.order_number}`, body: `${card > 0 ? (gift > 0 ? `Your card hold was released, and your gift card has its ${giftText} back.` : 'Your card hold was released.')
+        : gift > 0 ? `Your gift card has its ${giftText} back.` : 'Nothing was charged.'}${rewardBack}` });
+    const released = [card > 0 ? 'Your card was not charged, and the hold on it has been released.' : null, gift > 0 ? `Your gift card has its ${giftText} back.` : null]
+      .filter(Boolean).join(' ');
     const why = order.status === 'expired' ? "didn't answer in time, so your order was cancelled" : `couldn't take your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}`;
     await emailGuest(order, { subject: `${business.name} couldn't take your order ${order.order_number}`,
-      words: `${business.name} ${why}. Your card was not charged, and the hold on it has been released.` });
+      words: `${business.name} ${why}. ${released}` });
   }
 }
 
-module.exports = { init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+/** The business put part or all of an order's money back on the gift card that paid it. `key`: the refund's own, once each. */
+async function giftRefunded(order, { cents, key }) {
+  const business = await businessOf(order);
+  const last4 = (await views.giftOf([order])).get(order.id)?.last4;
+  const where = `on your gift card${last4 ? ` ending ${last4}` : ''}`;
+  const title = `${business.name} refunded ${shared.money(cents)}`;
+  await toBuyer(order, { type: 'payment_refunded', key, title, body: `It is back ${where}.` });
+  await emailGuest(order, { subject: title, words: `${business.name} refunded ${shared.money(cents)} of your order ${order.order_number}. It is back ${where}.` });
+}
+
+module.exports = { giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

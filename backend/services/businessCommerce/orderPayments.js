@@ -357,6 +357,8 @@ async function onCaptured(payment) {
     await orders().finishAccept(order, { source: 'webhook' });
   } else {
     await afterCaptured(order);
+    // A second try at what followed the accept (the gift card's part, the stamp), each once whatever comes twice.
+    await tender().afterAccepted(order);
   }
   return 'captured';
 }

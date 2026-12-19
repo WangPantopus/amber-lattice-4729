@@ -57,8 +57,10 @@ const refusedTender = (reason, error, card = null) => ({ applied: false, card, a
  *   null        on, and none was sent
  *   { applied: true, card, appliedCents, own } or { applied: false, card, reason, error }
  * `who` counts wrong codes: the account, else the network the request came from. A miss of any kind reads the same.
+ * `keepCard`: the order must still be paid in part by card (a mail coupon is held and used up by a card payment), so the
+ * gift card leaves the smallest amount a card can be charged.
  */
-async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents, network = null }) {
+async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents, network = null, keepCard = false }) {
   if (!sentGiftCard(body)) return (await giftCards.enabledFor(viewer)) ? null : undefined;
   if (!(await giftCards.enabledFor(viewer))) return undefined;
   if (body.gift_card_id && body.gift_card_code) throw invalid('gift_card_code', 'Use one gift card on an order.');
@@ -71,7 +73,9 @@ async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents
     if (body.gift_card_code) {
       if (giftCards.tooManyWrong(who)) return refusedTender('rate_limited', 'Too many tries. Please try again in an hour.');
       const code = giftCards.normalizeCode(body.gift_card_code);
-      card = code ? await giftCards.cardByCode(code) : null;
+      // Not shaped like a code (half typed): nothing was guessed, so it is not counted.
+      if (!code) return missing();
+      card = await giftCards.cardByCode(code);
       // Another business's card, one somebody else holds, an unpaid or a voided one: all the same as no card at all.
       if (!card || card.business_user_id !== businessUserId || !SPENDABLE.includes(card.status)
         || (card.recipient_user_id && card.recipient_user_id !== (viewer?.id || null))) {
@@ -88,7 +92,7 @@ async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents
   if (card.balance_cents <= 0) return refusedTender('no_balance', 'This gift card has no balance left.', card);
   let applied = Math.min(card.balance_cents, totalCents);
   // A card can't be charged less than fifty cents: the gift card pays a little less, so the rest can be.
-  if (totalCents - applied > 0 && totalCents - applied < MIN_CARD_CENTS) applied = totalCents - MIN_CARD_CENTS;
+  if (totalCents - applied < MIN_CARD_CENTS && (keepCard || totalCents !== applied)) applied = totalCents - MIN_CARD_CENTS;
   if (applied <= 0) return refusedTender('order_too_small', 'This order is too small to pay part of it with a gift card.', card);
   return { applied: true, card, appliedCents: applied, own: Boolean(viewer?.id) && card.recipient_user_id === viewer.id, reason: null, error: null };
 }
@@ -144,9 +148,9 @@ function assertUsable(priced) {
 }
 
 /** Whether the same request, sent again, asks for the same reward and gift card as the order it made. */
-function sameAsk(order, body, giftCardsOn) {
+function sameAsk(order, body) {
   const reward = body?.apply_loyalty_reward === true;
-  const gift = giftCardsOn && sentGiftCard(body);
+  const gift = sentGiftCard(body);
   // An order that stopped before its columns were written carries neither yet: it may still be given both (attach).
   const unwritten = order.status === 'pending_payment' && !order.payment_id;
   if (order.loyalty_reward_applied ? !reward : reward && !unwritten) return false;
@@ -170,18 +174,37 @@ async function sameCard(order, body) {
   }
 }
 
+const moved = () => fail(409, 'ORDER_ALREADY_CLOSED', 'This order has already moved on.', { keepOrder: true });
+const reused = (order) => fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.',
+  { details: { order_id: order.id }, keepOrder: true });
+
+/**
+ * Writes an order's reward and gift card on it, while it is still waiting for its card and carries neither yet. When
+ * another try of the same request wrote them first, the order is answered as that one left it.
+ */
 async function writeColumns(order, patch) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ ...patch, updated_at: new Date().toISOString() })
-    .eq('id', order.id).eq('status', 'pending_payment').is('payment_id', null).select('*').maybeSingle();
-  if (error) throw fail(503, 'UNAVAILABLE', "We couldn't place this order. Please try again.");
-  return data || null;
+  const unread = () => fail(503, 'UNAVAILABLE', "We couldn't place this order. Please try again.");
+  let write = supabaseAdmin.from('BusinessOrder').update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', order.id).eq('status', 'pending_payment').is('payment_id', null);
+  if (patch.gift_card_id) write = write.is('gift_card_id', null);
+  if (patch.loyalty_reward_applied) write = write.eq('loyalty_reward_applied', false);
+  const { data, error } = await write.select('*').maybeSingle();
+  if (error) throw unread();
+  if (data) return data;
+  const { data: now, error: readError } = await supabaseAdmin.from('BusinessOrder').select('*').eq('id', order.id).maybeSingle();
+  if (readError) throw unread();
+  if (!now || now.status !== 'pending_payment') throw moved();
+  const same = (!patch.loyalty_reward_applied || now.loyalty_reward_applied)
+    && (!patch.gift_card_id || (now.gift_card_id === patch.gift_card_id && now.gift_card_applied_cents === patch.gift_card_applied_cents));
+  if (!same) throw reused(now);
+  return now;
 }
 
 /**
  * Gives a just-placed card order its reward and its gift card (steps 1 and 2 above). `priced` is pricing.price's
- * answer for this same bag. Answers the order as it now stands. Throws, with nothing left taken or held by a step
- * that did not finish, when the reward or the balance is no longer there: the caller ends the order (settleClosed
- * gives back whatever was taken).
+ * answer for this same bag. Answers the order as it now stands. Throws when the reward or the balance is no longer
+ * there: the caller ends the order, and settleClosed gives back whatever was taken. An error with `keepOrder` says the
+ * order is another request's to finish, and is left alone.
  * Safe to run again for the same order: what its columns already say is what is taken, once.
  */
 async function attach(order, priced, { viewer }) {
@@ -191,16 +214,11 @@ async function attach(order, priced, { viewer }) {
   const tender = priced.giftCard?.applied ? priced.giftCard : null;
   // A discount with no coupon behind it is a reward, or nothing an order may carry: one that was priced with a reward
   // but never marked so (it stopped right after it was placed) is not let through on the say-so of a later request.
-  if (now.discount_cents > 0 && !now.coupon_redemption_id && !now.loyalty_reward_applied && !wantsReward) {
-    throw fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: now.id } });
-  }
+  if (now.discount_cents > 0 && !now.coupon_redemption_id && !now.loyalty_reward_applied && !wantsReward) throw reused(now);
   const patch = {};
   if (wantsReward && !now.loyalty_reward_applied) patch.loyalty_reward_applied = true;
   if (tender && !now.gift_card_id) Object.assign(patch, { gift_card_id: tender.card.id, gift_card_applied_cents: tender.appliedCents });
-  if (Object.keys(patch).length) {
-    now = await writeColumns(now, patch);
-    if (!now) throw fail(409, 'ORDER_ALREADY_CLOSED', 'This order has already moved on.');
-  }
+  if (Object.keys(patch).length) now = await writeColumns(now, patch);
   if (now.loyalty_reward_applied) {
     const taken = await loyalty.consume({ businessUserId: now.business_user_id, userId: now.customer_user_id || viewer?.id, orderId: now.id });
     if (!taken.ok) {
@@ -215,15 +233,18 @@ async function attach(order, priced, { viewer }) {
     });
     if (held.ok !== true) {
       logger.info('orderTender.hold_refused', { orderId: now.id, error: held.error });
-      const balance = Number.isSafeInteger(held.balance_cents) ? held.balance_cents : 0;
-      if (held.error === 'INSUFFICIENT_BALANCE') {
-        throw fail(409, 'GIFT_CARD_BALANCE_CHANGED', "This gift card's balance just changed. Check your bag and order again.",
-          { details: { balance_cents: balance, balance_text: money(balance) } });
-      }
+      if (held.error === 'INSUFFICIENT_BALANCE') throw balanceChanged(held.balance_cents);
       throw fail(409, 'GIFT_CARD_INVALID', giftCards.NOT_FOUND_HERE, { details: { reason: 'not_found' } });
     }
   }
   return now;
+}
+
+/** The gift card pays less than the buyer was shown: nothing is charged in its place without their say. */
+function balanceChanged(balanceCents, dueCents = null) {
+  const balance = Number.isSafeInteger(balanceCents) ? balanceCents : 0;
+  return fail(409, 'GIFT_CARD_BALANCE_CHANGED', "This gift card's balance just changed. Check your bag and order again.", {
+    details: { balance_cents: balance, balance_text: money(balance), ...(dueCents === null ? {} : { amount_due_cents: dueCents, amount_due_text: money(dueCents) }) } });
 }
 
 // ── The order's life ─────────────────────────────────────────
@@ -340,7 +361,61 @@ async function sweepClosed({ limit = 100 } = {}) {
   return (data || []).length;
 }
 
+/**
+ * Accepted orders of the last day whose gift card still only holds its part (the step after the accept failed): taken
+ * now, and the stamp with it. A card order's own second try is its capture webhook (orderPayments.onCaptured); an order
+ * a gift card paid in full has none, so it is found here. Answers how many were finished.
+ */
+async function sweepAccepted({ limit = 100 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('payment_mode', 'prepaid').not('gift_card_id', 'is', null)
+    .in('status', ['accepted', 'preparing', 'ready', 'completed'])
+    .gte('accepted_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('accepted_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  if (!data?.length) return 0;
+  const taken = await shared.readByIds(data.map((o) => o.id), (some) => supabaseAdmin.from('BusinessGiftCardLedger').select('order_id')
+    .in('order_id', some).eq('entry_kind', 'capture'));
+  const done = new Set(taken.map((row) => row.order_id));
+  const left = data.filter((o) => !done.has(o.id));
+  for (const order of left) await afterAccepted(order);
+  return left.length;
+}
+
+// ── In words, and on the statement ───────────────────────────
+
+/** An order's money for a notice about it: what the buyer's card pays and what a gift card pays, in cents and words. */
+function partsOf(order) {
+  const card = order.payment_mode === 'prepaid' ? dueOf(order) : 0;
+  const gift = order.gift_card_applied_cents || 0;
+  return { card, gift, cardText: money(card), giftText: money(gift), reward: order.loyalty_reward_applied === true };
+}
+
+/**
+ * What gift cards paid of a business's orders in a month, for its statement: the statement's own lines are card
+ * payments, and the sales tax and tips a gift card paid are in none of them. Answers { orders, paid_cents, tax_cents,
+ * tips_cents }, less what went back, or null when there were none.
+ */
+async function statementPart(businessUserId, { from, to }) {
+  const rows = await shared.readAllRows((a, b) => supabaseAdmin.from('BusinessOrder')
+    .select('id, subtotal_cents, discount_cents, tax_cents, tip_cents, gift_card_id, gift_card_applied_cents', { count: 'exact' })
+    .eq('business_user_id', businessUserId).gt('gift_card_applied_cents', 0).in('status', ['accepted', 'preparing', 'ready', 'completed'])
+    .gte('accepted_at', from).lt('accepted_at', to).order('id').range(a, b));
+  if (!rows.length) return null;
+  const back = await refundedOf(rows);
+  const out = { orders: 0, paid_cents: 0, tax_cents: 0, tips_cents: 0 };
+  for (const order of rows) {
+    const returned = back.get(order.id) || 0;
+    out.orders += 1;
+    out.paid_cents += order.gift_card_applied_cents - returned;
+    // As for a card: a part given back never takes the tax or the tip back, and all of it does.
+    if (returned >= order.gift_card_applied_cents) continue;
+    const share = cardShare(order);
+    out.tax_cents += (order.tax_cents || 0) - share.taxCents;
+    out.tips_cents += (order.tip_cents || 0) - share.tipCents;
+  }
+  return out;
+}
+
 module.exports = {
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, sameAsk, sameCard, attach, capture, refundedOf, creditBack,
-  settleClosed, afterAccepted, afterFullRefund, sweepClosed,
+  settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, balanceChanged, partsOf, statementPart,
 };
