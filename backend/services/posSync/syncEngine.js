@@ -43,7 +43,6 @@ const ITEM_COLUMNS = 'id, category_id, name, description, kind, price_cents, sta
   + 'stock_quantity, in_stock, external_id, external_variation_id, external_version, details';
 
 const keyOf = (externalId, variationId) => `${externalId}\u0000${variationId || ''}`;
-const hashOf = (text) => crypto.createHash('sha256').update(String(text)).digest('hex').slice(0, 32);
 // Equal as JSON whatever order the keys come back in (the database does not keep it).
 const ordered = (value) => (Array.isArray(value) ? value.map(ordered)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, ordered(value[key])])) : value);
@@ -113,17 +112,28 @@ async function readAll(build) {
   }
 }
 
-/** Copies a provider's photo into Pantopus's storage; null when it can't be (the item then keeps the photo it had). */
-async function copyPhoto(url, businessUserId) {
+/**
+ * Copies providers' photos into Pantopus's own storage, all at once (the importer's copier: guarded fetch, real image
+ * bytes only, our own WebP). `wanted` is [{ key, url }]; answers key → { url, hash } for those that were copied. A photo
+ * that can't be copied is left out, and its item keeps the photo it had. Never throws.
+ */
+async function copyPhotos(businessUserId, wanted) {
+  const copied = new Map();
+  if (!wanted.length) return copied;
   try {
     // eslint-disable-next-line global-require
-    const { rehostImage } = require('../catalogImport/imageRehost');
-    const copied = await rehostImage(url, { businessId: businessUserId });
-    return typeof copied === 'string' ? copied : copied?.url || null;
+    const { rehostImages } = require('../catalogImport/imageRehost');
+    const results = await rehostImages({ businessId: businessUserId, userId: businessUserId, images: wanted.slice(0, MAX_PHOTOS_A_RUN) });
+    for (const [key, result] of results) if (result?.url) copied.set(key, { url: result.url, hash: result.hash || hashOf(wanted.find((w) => w.key === key)?.url) });
   } catch (err) {
-    if (err.code !== 'MODULE_NOT_FOUND') logger.warn('posSync.photo_not_copied', { businessUserId, error: err.code || err.message });
-    return null;
+    logger.warn('posSync.photos_not_copied', { businessUserId, error: err.code || err.message });
   }
+  return copied;
+}
+
+/** What details.external_image_hash keeps for a photo's address (the importer's own hash, so the two agree). */
+function hashOf(url) {
+  return crypto.createHash('sha256').update(String(url)).digest('hex');
 }
 
 /** Makes sure each named category exists for this business; answers external id → category id. */
@@ -186,7 +196,6 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   let created = 0;
   let updated = 0;
   let archived = 0;
-  let photos = 0;
   const adopted = new Set();
 
   // New items, in the provider's order after what the catalog already holds.
@@ -217,6 +226,12 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       fresh.splice(fresh.indexOf(item), 1);
     }
   }
+  // Photos: a new item's, and one whose address changed since it was last copied. All copied together, before any write.
+  const photos = await copyPhotos(businessUserId, !syncCatalog ? [] : [...incoming].filter(([key, item]) => {
+    if (!item.image_url) return false;
+    const row = have.get(key);
+    return !row || row.details?.external_image_hash !== hashOf(item.image_url);
+  }).map(([key, item]) => ({ key, url: item.image_url })));
   if (fresh.length) {
     const { data: last, error: lastError } = await supabaseAdmin.from('BusinessCatalogItem').select('sort_order')
       .eq('business_user_id', businessUserId).order('sort_order', { ascending: false }).limit(1);
@@ -224,11 +239,8 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     let order = Number(last?.[0]?.sort_order) || 0;
     const rows = [];
     for (const item of fresh) {
-      let imageUrl = null;
-      if (item.image_url && photos < MAX_PHOTOS_A_RUN) {
-        photos += 1;
-        imageUrl = await copyPhoto(item.image_url, businessUserId);
-      }
+      const photo = photos.get(keyOf(item.external_id, item.external_variation_id));
+      const imageUrl = photo?.url || null;
       order += 1;
       rows.push({
         business_user_id: businessUserId,
@@ -241,7 +253,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
         modifiers: item.modifiers, track_inventory: item.track_inventory, stock_quantity: item.stock_quantity, in_stock: item.in_stock,
         external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id,
         external_version: item.external_version, last_synced_at: now,
-        details: imageUrl ? { external_image_hash: hashOf(item.image_url) } : {},
+        details: photo ? { external_image_hash: photo.hash } : {},
       });
     }
     for (let i = 0; i < rows.length; i += 200) {
@@ -270,14 +282,11 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
         delete details.archived_by_sync;
         detailsChanged = true;
       }
-      if (item.image_url && details.external_image_hash !== hashOf(item.image_url) && photos < MAX_PHOTOS_A_RUN) {
-        photos += 1;
-        const copied = await copyPhoto(item.image_url, businessUserId);
-        if (copied) {
-          change.image_url = copied;
-          details.external_image_hash = hashOf(item.image_url);
-          detailsChanged = true;
-        }
+      const photo = photos.get(key);
+      if (photo) {
+        change.image_url = photo.url;
+        details.external_image_hash = photo.hash;
+        detailsChanged = true;
       }
       if ((row.external_version || null) !== item.external_version) change.external_version = item.external_version;
     }
