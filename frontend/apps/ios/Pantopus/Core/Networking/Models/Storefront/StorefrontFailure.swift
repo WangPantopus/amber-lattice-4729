@@ -46,6 +46,8 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case slotUnavailable = "SLOT_UNAVAILABLE"
     case slotFull = "SLOT_FULL"
     case rewardUnavailable = "LOYALTY_REWARD_UNAVAILABLE"
+    case giftCardInvalid = "GIFT_CARD_INVALID"
+    case giftCardBalanceChanged = "GIFT_CARD_BALANCE_CHANGED"
     case smsUnsupported = "SMS_UNSUPPORTED"
     case codeWrong = "CODE_WRONG"
     case codeExpired = "CODE_EXPIRED"

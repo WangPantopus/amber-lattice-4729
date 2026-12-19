@@ -128,6 +128,11 @@ extension StorefrontCheckoutModel {
         case .rewardUnavailable:
             bags.setReward(false, businessId: businessId)
             await price(saying: read.text)
+        case .giftCardInvalid:
+            bags.setGiftCard(nil, businessId: businessId)
+            await price(saying: read.text)
+        case .giftCardBalanceChanged:
+            await price(saying: read.text)
         case .slotUnavailable, .slotFull:
             loseTime(saying: read.text)
         case .requestReused:

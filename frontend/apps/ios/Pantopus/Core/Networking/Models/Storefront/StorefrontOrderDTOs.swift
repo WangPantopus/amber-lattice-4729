@@ -138,12 +138,18 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let scheduledPickupText: String?
     /// What came off is a punch card's reward, not a coupon.
     public let usedReward: Bool
+    /// What a gift card paid of it; nil on an order without one.
+    public let giftCard: OrderGiftCardDTO?
+    /// What the buyer's own card paid, beside the gift card.
+    public let amountDueText: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, status, items
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
         case usedReward = "loyalty_reward_applied"
+        case giftCard = "gift_card"
+        case amountDueText = "amount_due_text"
         case paymentState = "payment_state"
         case paymentStateText = "payment_state_text"
         case statusText = "status_text"
@@ -206,6 +212,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         scheduledForAt = c.lenient(String.self, forKey: .scheduledForAt)
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
         usedReward = c.lenient(Bool.self, forKey: .usedReward) ?? false
+        giftCard = c.lenient(OrderGiftCardDTO.self, forKey: .giftCard)
+        amountDueText = c.lenient(String.self, forKey: .amountDueText)
     }
 }
 

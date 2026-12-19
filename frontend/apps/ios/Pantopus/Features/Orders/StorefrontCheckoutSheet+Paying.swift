@@ -125,6 +125,9 @@ extension StorefrontCheckoutSheet {
 
     func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String {
         guard model.mode == .payAtPickup else {
+            if model.preview?.needsCard == false {
+                return "Your gift card pays for this order, only when \(model.businessName) accepts. No other card is needed."
+            }
             return "Your card is held now and charged only when \(model.businessName) accepts. If they can't, the hold is let go."
         }
         let cap = modes.capText.map { " Up to \($0)." } ?? ""
@@ -296,6 +299,10 @@ extension StorefrontCheckoutSheet {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("checkout.total")
+                if let gift = preview.giftCard, gift.applied, let paid = gift.appliedText {
+                    amount("Gift card \(Self.ending(gift.last4))", "\u{2212}\(paid)", ink: Theme.Color.success)
+                    if let due = preview.amountDueText { amount("Left to pay", due) }
+                }
             }
             .opacity(model.isPricing ? 0.55 : 1)
         } else if model.isPricing {
@@ -348,7 +355,9 @@ extension StorefrontCheckoutSheet {
 
     var placeTitle: String {
         if model.needsTime { return "Choose a pickup time" }
-        guard let total = model.preview?.totalText else { return "Place order" }
+        guard let preview = model.preview else { return "Place order" }
+        if model.mode == .prepaid, !preview.needsCard { return "Place order" }
+        let total = model.mode == .prepaid ? preview.amountDueText ?? preview.totalText : preview.totalText
         return model.mode == .prepaid ? "Place order \u{00B7} \(total)" : "Place order \u{00B7} pay \(total) at pickup"
     }
 }
