@@ -41,8 +41,8 @@ final class StorefrontPresenter {
         return { self.openBag(page) }
     }
 
-    func openBag(_ page: BusinessProfileContent) {
-        guard let target = StorefrontCheckoutTarget(page) else { return }
+    func openBag(_ page: BusinessProfileContent, pickupAt: Date? = nil) {
+        guard let target = StorefrontCheckoutTarget(page, pickupAt: pickupAt) else { return }
         guard item == nil else {
             opensBagNext = target
             item = nil
@@ -89,7 +89,7 @@ final class StorefrontPresenter {
                 businessName: page.header.displayName,
                 wayIn: link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
             )
-            openBag(page)
+            openBag(page, pickupAt: link.pickupAt)
         } else if let itemId = link.itemId {
             open(itemId: itemId, on: page)
         } else if link.opensBag {

@@ -26,6 +26,8 @@ struct StorefrontSettingsSheet: View {
     @State private var acceptsByItself: Bool
     @State private var texts: Bool
     @State private var phone: String
+    /// Nil on a server without pickup on a later day.
+    @State private var schedule: ScheduledPickupSettings?
     @State private var error: String?
     @State private var isSaving = false
     @Environment(\.dismiss) private var dismiss
@@ -49,6 +51,7 @@ struct StorefrontSettingsSheet: View {
         _acceptsByItself = State(initialValue: settings.autoAcceptPrepaid)
         _texts = State(initialValue: settings.smsAlertEnabled)
         _phone = State(initialValue: settings.smsAlertPhone ?? "")
+        _schedule = State(initialValue: settings.scheduledPickup)
     }
 
     var body: some View {
@@ -78,6 +81,12 @@ struct StorefrontSettingsSheet: View {
                         .accessibilityIdentifier("storefrontSettings.instructions")
                 }
                 .disabled(!settings.canEdit)
+                if let schedule {
+                    ScheduledPickupSection(
+                        schedule: Binding(get: { schedule }, set: { self.schedule = $0 }),
+                        canEdit: settings.canEdit
+                    )
+                }
                 Section {
                     HStack {
                         Text("Sales tax")
@@ -225,6 +234,9 @@ struct StorefrontSettingsSheet: View {
             return nil
         }
         patch.taxRateBps = changed(bps, from: settings.taxRateBps)
+        if let old = settings.scheduledPickup, let schedule, schedule != old {
+            patch.scheduledPickup = .init(from: old, to: schedule)
+        }
         return addTexts(to: patch)
     }
 

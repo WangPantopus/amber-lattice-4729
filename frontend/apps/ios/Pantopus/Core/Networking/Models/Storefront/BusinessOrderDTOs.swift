@@ -21,6 +21,10 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let allowedActions: Set<Action>
     /// From when an order nobody picked up may be called a no-show.
     public let noShowAvailableAt: String?
+    /// When an order for later has to be started.
+    public let startPrepAt: String?
+    /// Accepted for later, and nothing to do for it yet.
+    public let isHeldForLater: Bool
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
@@ -80,6 +84,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case externalSync = "external_sync"
         case allowedActions = "allowed_actions"
         case noShowAvailableAt = "no_show_available_at"
+        case startPrepAt = "start_prep_at"
+        case isHeldForLater = "scheduled_hold"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -90,12 +96,16 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         externalSync = c.lenient(ExternalSync.self, forKey: .externalSync)
         allowedActions = Set((c.lenient([String].self, forKey: .allowedActions) ?? []).compactMap(Action.init(rawValue:)))
         noShowAvailableAt = c.lenient(String.self, forKey: .noShowAvailableAt)
+        startPrepAt = c.lenient(String.self, forKey: .startPrepAt)
+        isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
     }
 }
 
 /// The queue's tabs, as the list route names them.
 public enum BusinessOrdersTab: String, CaseIterable, Sendable, Hashable {
     case placed
+    /// Orders for later (Phase C1), from a server that takes them.
+    case scheduled
     case inProgress = "in_progress"
     case ready
     case completed
@@ -112,9 +122,11 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         public let placed: Int
         public let inProgress: Int
         public let ready: Int
+        /// Nil from a server without orders for later.
+        public let scheduled: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case placed, ready
+            case placed, ready, scheduled
             case inProgress = "in_progress"
         }
 
@@ -123,6 +135,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
             placed = c.lenientCount(forKey: .placed) ?? 0
             inProgress = c.lenientCount(forKey: .inProgress) ?? 0
             ready = c.lenientCount(forKey: .ready) ?? 0
+            scheduled = c.lenientCount(forKey: .scheduled)
         }
     }
 

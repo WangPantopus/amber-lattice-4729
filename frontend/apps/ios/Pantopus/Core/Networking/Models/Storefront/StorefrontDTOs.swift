@@ -22,8 +22,13 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
     public let payAtPickupCapText: String?
     public let defaultPrepMinutes: Int?
     public let pickupInstructions: String?
+    /// It can be ordered now and picked up on a later day, also while the shop is closed (Phase C1).
+    public let scheduledPickup: Bool
+    public let maxScheduleDays: Int?
 
     private enum CodingKeys: String, CodingKey {
+        case scheduledPickup = "scheduled_pickup_enabled"
+        case maxScheduleDays = "max_schedule_days"
         case orderingEnabled = "ordering_enabled"
         case pausedUntil = "paused_until"
         case openForOrdersNow = "open_for_orders_now"
@@ -44,6 +49,8 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         payAtPickupCapText = c.lenient(String.self, forKey: .payAtPickupCapText)
         defaultPrepMinutes = c.lenient(Int.self, forKey: .defaultPrepMinutes)
         pickupInstructions = c.lenient(String.self, forKey: .pickupInstructions)
+        scheduledPickup = c.lenient(Bool.self, forKey: .scheduledPickup) ?? false
+        maxScheduleDays = c.lenient(Int.self, forKey: .maxScheduleDays)
     }
 
     init(
@@ -54,8 +61,12 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         payAtPickupAvailable: Bool = true,
         payAtPickupCapText: String? = nil,
         defaultPrepMinutes: Int? = nil,
-        pickupInstructions: String? = nil
+        pickupInstructions: String? = nil,
+        scheduledPickup: Bool = false,
+        maxScheduleDays: Int? = nil
     ) {
+        self.scheduledPickup = scheduledPickup
+        self.maxScheduleDays = maxScheduleDays
         self.orderingEnabled = orderingEnabled
         self.pausedUntil = pausedUntil
         self.openForOrdersNow = openForOrdersNow
@@ -198,6 +209,8 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
     /// May also change what is charged: the tax, card orders and accepting them by themselves.
     public let canEditMoney: Bool
     public let canPause: Bool
+    /// Ordering for later; nil from a server without it.
+    public let scheduledPickup: ScheduledPickupSettings?
 
     private enum CodingKeys: String, CodingKey {
         case orderingEnabled = "ordering_enabled"
@@ -238,6 +251,7 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         canEdit = c.lenient(Bool.self, forKey: .canEdit) ?? false
         canEditMoney = c.lenient(Bool.self, forKey: .canEditMoney) ?? false
         canPause = c.lenient(Bool.self, forKey: .canPause) ?? false
+        scheduledPickup = try ScheduledPickupSettings(decoder.container(keyedBy: ScheduledPickupSettings.CodingKeys.self))
     }
 
     /// Orders are paused right now: when they come back, or nil when they aren't paused.
@@ -278,6 +292,13 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
     /// An empty string clears it.
     public var smsAlertPhone: String?
     public var pause: Pause?
+    public var scheduledPickup: ScheduleChange?
+
+    /// Ordering for later as it was and as it should be: only the difference is sent.
+    public struct ScheduleChange: Sendable, Hashable {
+        let from: ScheduledPickupSettings
+        let to: ScheduledPickupSettings
+    }
 
     public init() {}
 
@@ -315,6 +336,7 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(smsAlertEnabled, forKey: .smsAlertEnabled)
         try encodeClearable(pickupInstructions, forKey: .pickupInstructions, in: &c)
         try encodeClearable(smsAlertPhone, forKey: .smsAlertPhone, in: &c)
+        if let scheduledPickup { try scheduledPickup.to.encodeChanges(from: scheduledPickup.from, to: encoder) }
         switch pause {
         case let .minutes(minutes): try c.encode(minutes, forKey: .pauseMinutes)
         case .restOfDay: try c.encode("rest_of_day", forKey: .pauseMinutes)

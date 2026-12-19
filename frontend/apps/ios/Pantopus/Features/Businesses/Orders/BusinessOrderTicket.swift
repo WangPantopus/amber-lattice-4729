@@ -80,6 +80,10 @@ struct BusinessOrderTicket: View {
                     StorefrontPaymentChip(order: order.core, showsTotal: true)
                 }
             }
+            if let pickup = order.scheduledPickupText, order.scheduledForAt != nil {
+                StatusChip("Pickup \(pickup)", variant: .business, icon: .calendarClock)
+                    .accessibilityIdentifier("businessOrders.pickupTime")
+            }
             Text(customer)
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -113,11 +117,13 @@ struct BusinessOrderTicket: View {
             TimelineView(.periodic(from: .now, by: 10)) { context in
                 let left = deadline.timeIntervalSince(context.date)
                 StatusChip(
-                    left > 60 ? "Accept within \(Int((left / 60).rounded(.up))) min" : "Accept now",
+                    Self.acceptWords(left, until: deadline),
                     variant: left > 300 ? .warning : .error,
                     icon: .timer
                 )
             }
+        } else if order.isHeldForLater, let start = StorefrontTime.date(order.startPrepAt) {
+            StatusChip("Start \(StorefrontTime.backWords(start))", icon: .clock)
         } else if order.status == .accepted || order.status == .preparing, let ready = StorefrontTime.date(order.readyByAt) {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 StatusChip(
@@ -129,6 +135,13 @@ struct BusinessOrderTicket: View {
         } else if !order.status.isOpen {
             StatusChip(Self.ended(order.status), variant: order.status == .completed ? .success : .neutral)
         }
+    }
+
+    /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".
+    private static func acceptWords(_ left: TimeInterval, until deadline: Date) -> String {
+        if left <= 60 { return "Accept now" }
+        if left <= 2 * 60 * 60 { return "Accept within \(Int((left / 60).rounded(.up))) min" }
+        return "Accept by \(deadline.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
     }
 
     private static func ended(_ status: StorefrontOrderStatus) -> String {
@@ -180,8 +193,11 @@ struct BusinessOrderTicket: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if order.allows(.accept) {
                 prepTimes
-                main("\(prepaid ? "Accept & charge" : "Accept pickup") (\(minutes) min)") { actions.onAccept() }
-                    .accessibilityIdentifier("businessOrders.accept")
+                // For later, the minutes say when to start, not when it is ready.
+                main((prepaid ? "Accept & charge" : "Accept pickup") + (order.scheduledForAt == nil ? " (\(minutes) min)" : "")) {
+                    actions.onAccept()
+                }
+                .accessibilityIdentifier("businessOrders.accept")
             }
             if order.allows(.ready) {
                 main("Ready for pickup", fill: Theme.Color.successSolid) { actions.onMove(.ready) }
@@ -213,7 +229,7 @@ struct BusinessOrderTicket: View {
 
     private var prepTimes: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text("Ready in")
+            Text(order.scheduledForAt == nil ? "Ready in" : "Time to make it")
                 .scaledFont(12.5, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             ScrollView(.horizontal, showsIndicators: false) {
