@@ -1054,17 +1054,26 @@ struct ManageServicesList: View {
     let services: [BusinessServiceRow]
     let onManage: @MainActor () -> Void
 
+    /// An imported catalog can have hundreds: the first few show here, so what is under them stays within reach.
+    private var shown: [BusinessServiceRow] {
+        services.count > 6 ? Array(services.prefix(5)) : services
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, service in
                 Button { onManage() } label: { row(service) }
                     .buttonStyle(.plain)
-                if index < services.count - 1 {
+                if index < shown.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)
                         .frame(height: 1)
                         .padding(.leading, 14)
                 }
+            }
+            if shown.count < services.count {
+                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                seeAllButton
             }
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
             addButton
@@ -1107,7 +1116,20 @@ struct ManageServicesList: View {
     }
 
     private func subtitle(_ service: BusinessServiceRow) -> String {
-        [service.detail, service.priceLabel].compactMap { $0 }.joined(separator: " · ")
+        [service.detail, service.priceLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var seeAllButton: some View {
+        Button { onManage() } label: {
+            Text("See all \(services.count)")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.Color.business)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("businessOwner.seeAllServices")
     }
 
     private var addButton: some View {
