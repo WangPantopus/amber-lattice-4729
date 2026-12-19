@@ -242,6 +242,16 @@ data class BusinessStatementDto(
     @Json(name = "marketing_spend") val mailSpend: StatementMailSpendDto? = null,
     /** "Yours" less the month's mail campaigns; may be negative. Null from an older server. */
     @Json(name = "net_after_marketing_cents") val netAfterMailCents: Int? = null,
+    /** The month's orders gift cards paid for, in none of the totals: the cards were counted when they were sold. */
+    @Json(name = "gift_card_orders") val giftCardOrders: StatementGiftCardOrdersDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class StatementGiftCardOrdersDto(
+    val orders: Int = 0,
+    @Json(name = "paid_cents") val paidCents: Int = 0,
+    @Json(name = "tax_cents") val taxCents: Int = 0,
+    @Json(name = "tips_cents") val tipsCents: Int = 0,
 )
 
 /** The month's mail campaigns: those whose money moved in it. */

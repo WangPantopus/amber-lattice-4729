@@ -177,6 +177,14 @@ private fun acceptWithin(
     }
 }
 
+/** What accepting does: charges the buyer's card, unless a gift card or a reward already covers all of it. */
+private fun acceptWords(order: BusinessOrderDto): String =
+    when {
+        !order.isPrepaid -> "Accept pickup"
+        order.amountDueCents == 0 -> "Accept"
+        else -> "Accept & charge"
+    }
+
 /** When an order for later is picked up, on the store's own clock, and when to start making it. */
 @Composable
 private fun PickupWindow(
@@ -272,7 +280,7 @@ private fun TicketActions(
                 }
             }
             CommerceButton(
-                title = "${if (order.isPrepaid) "Accept & charge" else "Accept pickup"} (${prepMinutes}m)",
+                title = "${acceptWords(order)} (${prepMinutes}m)",
                 onClick = actions.accept,
                 loading = working,
                 minHeight = 54.dp,

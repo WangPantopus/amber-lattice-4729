@@ -12,6 +12,8 @@ import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.homes.HomeAdminRepository
 import app.pantopus.android.data.mailoffers.MailOffersRepository
+import app.pantopus.android.data.rewards.Offered
+import app.pantopus.android.data.rewards.RewardsRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import javax.inject.Inject
@@ -39,6 +41,8 @@ data class NavigationDrawerAccess(
     val insightsOn: Boolean = false,
     /** Business: the server runs pickup orders (Wave D); an older one's dashboard says nothing about them. */
     val takesOrders: Boolean = false,
+    /** Business: the server has punch cards, and this person may see the business's (Wave 1). */
+    val punchCardOn: Boolean = false,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
     fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
@@ -71,6 +75,7 @@ class NavigationDrawerAccessReader
         private val businessClaim: BusinessClaimRepository,
         private val mailOffers: MailOffersRepository,
         private val businesses: BusinessesRepository,
+        private val rewards: RewardsRepository,
     ) {
         /**
          * The person's access in [context]'s Home or Business; null for Personal, or when the read failed for a reason
@@ -93,18 +98,21 @@ class NavigationDrawerAccessReader
                 val file = async { businessClaim.isOn(BusinessSwitch.File) }
                 val offers = async { mailOffers.campaignsOn() == true }
                 val dashboard = async { (businesses.dashboard(businessId) as? NetworkResult.Success)?.data }
+                val punchCard = async { rewards.program(businessId) is Offered.Yes }
                 when (val result = businessTeam.access(businessId)) {
                     is NetworkResult.Failure -> {
                         money.cancel()
                         file.cancel()
                         offers.cancel()
                         dashboard.cancel()
+                        punchCard.cancel()
                         refusal(result.error)
                     }
                     is NetworkResult.Success ->
                         business(result.data, money.await(), file.await(), offers.await()).copy(
                             insightsOn = dashboard.await()?.features?.insightsV2 == true,
                             takesOrders = dashboard.await()?.commerceSettings != null,
+                            punchCardOn = punchCard.await(),
                         )
                 }
             }

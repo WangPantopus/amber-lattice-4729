@@ -385,9 +385,14 @@ class BusinessOrdersViewModel
 
         fun accept(order: BusinessOrderDto) {
             val minutes = _ui.value.prepFor(order)
-            act(order.id, done = if (order.isPrepaid) "Accepted ${order.orderNumber} and charged" else "Accepted ${order.orderNumber}") {
+            act(order.id, done = acceptedWords(order)) {
                 orders.accept(businessId, order.id, minutes)
             }
+        }
+
+        private fun acceptedWords(order: BusinessOrderDto): String {
+            val charged = order.isPrepaid && order.amountDueCents != 0
+            return "Accepted ${order.orderNumber}" + if (charged) " and charged" else ""
         }
 
         fun setStatus(

@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.profile.GigReviewDto
 import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.models.profile.PublicProfileReview
+import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontContent
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontItem
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
@@ -124,8 +125,16 @@ object BusinessProfileMapper {
             liveMoments = publicResponse?.activeMoments.orEmpty(),
             bookingPage = publicResponse?.booking?.takeIf { it.enabled && isCustomer(detail) },
             storefront = storefront(publicResponse, services),
+            punchCard = publicResponse?.loyaltySummary,
+            giftCards = giftCards(detail, publicResponse),
         )
     }
+
+    /** Wave 1: that it sells gift cards, to a customer only. */
+    private fun giftCards(
+        detail: BusinessDetailResponse,
+        response: BusinessPublicResponse?,
+    ): GiftCardOfferDto? = response?.giftCards?.takeIf { it.available && isCustomer(detail) }
 
     /** Wave D: the page as a place to order from, once the business takes orders and has something to order. */
     private fun storefront(

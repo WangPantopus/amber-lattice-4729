@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.OrderPaymentMode
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
+import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.SoldOutLine
 import app.pantopus.android.data.orders.capWords
@@ -127,6 +128,7 @@ internal fun StorefrontCheckoutSheet(
             BagLines(ui, viewModel)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
+            RewardRow(ui, viewModel)
             PaymentChoice(ui, viewModel, onVerify, onVerifyPhone)
             if (ui.isPrepaid && ui.takesCards) TipRow(ui, viewModel)
             PantopusTextField(
@@ -137,6 +139,7 @@ internal fun StorefrontCheckoutSheet(
                 enabled = !ui.placing,
                 fieldTestTag = "checkout.note",
             )
+            GiftCardRow(ui, viewModel)
             Totals(ui)
             ui.warning?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.warning")) }
             ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
@@ -305,7 +308,7 @@ private fun CouponCard(
                         when {
                             coupon?.applied == true -> "Takes ${MoneyText.money(coupon.discountCents ?: 0)} off this order"
                             coupon?.error != null -> coupon.error
-                            else -> "Checking…"
+                            else -> ui.unanswered
                         },
                     action = "Remove",
                     tag = "checkout.coupon.remove",
@@ -545,7 +548,7 @@ private fun TotalsRows(preview: OrderPreviewDto) {
         CommerceAmountRow("Subtotal", preview.subtotalText ?: MoneyText.money(preview.subtotalCents))
         if (preview.discountCents > 0) {
             CommerceAmountRow(
-                "Coupon" + (preview.coupon?.label?.let { " ($it)" } ?: ""),
+                if (preview.loyalty?.applied == true) "Loyalty reward" else "Coupon" + (preview.coupon?.label?.let { " ($it)" } ?: ""),
                 preview.discountText ?: MoneyText.money(-preview.discountCents),
                 good = true,
             )
@@ -560,7 +563,27 @@ private fun TotalsRows(preview: OrderPreviewDto) {
             total = true,
             modifier = Modifier.testTag("checkout.total"),
         )
+        preview.giftCard?.takeIf { it.applied }?.let { GiftCardTender(it, preview) }
     }
+}
+
+/** What a gift card pays of the total, and what is left for the buyer's card. */
+@Composable
+private fun GiftCardTender(
+    card: OrderGiftCardDto,
+    preview: OrderPreviewDto,
+) {
+    CommerceAmountRow(
+        "Gift card" + (card.last4?.let { " ending $it" } ?: ""),
+        "-" + MoneyText.money(card.appliedCents ?: 0),
+        good = true,
+    )
+    CommerceAmountRow(
+        "To pay by card",
+        preview.amountDueText ?: MoneyText.money(preview.amountDueCents ?: preview.totalCents),
+        total = true,
+        modifier = Modifier.testTag("checkout.due"),
+    )
 }
 
 @Composable
@@ -568,7 +591,7 @@ private fun PlaceButton(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
 ) {
-    val total = ui.preview?.totalText
+    val total = ui.dueText
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CommerceButton(
             title =
@@ -585,7 +608,9 @@ private fun PlaceButton(
             modifier = Modifier.fillMaxWidth().testTag("checkout.place"),
         )
         Text(
-            if (ui.isPrepaid) {
+            if (ui.nothingDue) {
+                "Nothing is charged to a card. ${ui.businessName} confirms your order before making it."
+            } else if (ui.isPrepaid) {
                 "Your card is authorized now and charged only when ${ui.businessName} accepts. If they can't, the hold is let go."
             } else {
                 "Nothing is paid online. ${ui.businessName} confirms your order before making it."
