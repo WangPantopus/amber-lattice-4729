@@ -2013,6 +2013,56 @@ These are yours, in order:
 - [ ] **Apple Pay on the web** needs `pantopus.com` registered with Stripe (Settings → Payment methods → Payment method domains).
 - [ ] **New store builds** carry the iPhone and Android screens. Older apps keep working and show none of it.
 - [ ] **Stripe test mode**: to check a payout end to end, accept the acknowledgement about collecting requirements in Stripe's Connect platform profile; until then no test business can be fully approved from here, so no order's payout has been seen end to end.
-- [ ] **Confirming a phone number:** accounts have no way to do it today, so in practice a verified home is what lets someone pay at pickup. Decide whether to add a phone check for people without a home.
+- [x] **Confirming a phone number:** built in Wave 1 (next section): someone without a verified home can verify a phone to pay at pickup.
 
-Not built: delivery, orders for a later day, and finding items in the general Search screen (it looks for people and businesses by name; items are found on the business map and in Items nearby).
+Not built: delivery. Orders for a later day and items in the main Search came with Wave 1 (next section).
+
+## Phone checks, pickup on a later day, punch cards, gift cards and AI assistants: Wave 1 (added December 19)
+
+You asked on December 18 for Wave 1 to be built from your three documents: the public server for AI assistants (Track C) and Phase C1 of business and commerce (Track B). All of it is in `dev`, on the web, iPhone and Android, and goes live on staging with it. **Promoting `dev` to `master` turns all of it on in production at once, except gift cards,** which wait behind the server switch `business_gift_cards` until counsel approves their terms. Track A (Dispatch) is not started.
+
+What works now:
+
+- **Verify a phone**: from the bag or Settings, by text or a call. Someone without a verified home can then pay at pickup. A number belongs to one account at a time: proving it on another account moves it, at most three times in 30 days.
+- **Pickup on a later day**: up to 14 days ahead, at times inside the business's own hours, holidays included, also while it is closed. The business turns it on in its ordering settings and can limit how many orders each time takes. The card is held when the customer orders and charged when the business accepts. The money can't be paid out until 48 hours after the pickup time, so a refund always goes through.
+- **Items in the main Search**: "croissant" shows what nearby businesses sell, beside people and businesses, and opens the business at that item.
+- **Punch cards**: a business sets one up (so many orders, or so much spent, for money or a percentage off). Customers see it on the page, in the bag and under **Rewards** in the menu. A full refund takes the stamp back.
+- **Gift cards** (switched off): bought on a business's page, sent by email, kept under Rewards, and spent at that business only, for all or part of an order. Refunds go back to the gift card first.
+- **AI assistants**: Claude, ChatGPT and others can look up published businesses, their items and their open booking times, and hand the person a link that opens on Pantopus with the bag filled or the time chosen. The person always pays or books here. A home business's street, stock counts, phone numbers and anything about customers are never given out.
+
+Four new tables, as you approved. Pull requests [6166](https://github.com/WangPantopus/amber-lattice-4729/pull/6166) to [6197](https://github.com/WangPantopus/amber-lattice-4729/pull/6197).
+
+**Checked together** on one local server with made-up people and Stripe's test mode, on the web in a browser, the iPhone app in a simulator and the Android app in an emulator, as the customer and as the business, with reloads and relaunches:
+
+- Someone with no home was refused pay at pickup, verified a phone in the bag, and ordered.
+- Orders for a later day were placed while the shop was closed, accepted from its Scheduled list, and refunded in full. Each accepted one is held from payout until 48 hours after its pickup time.
+- A punch card filled over three orders, its reward came off the next bag, and a full refund took the stamp back.
+- A gift card was bought, claimed and spent, for all of an order and for part of one. Two orders trying to spend the same card at once: one went through, the other was told the balance had changed. Refunds filled the gift card first, then the bank card, to the cent.
+- With gift cards off, as they will be in production, no screen mentions them and the server answers as if they didn't exist.
+- A link from the assistants' server opened a filled bag with the quoted total, also for a later time, and a guest paid for it. Another opened the booking page on its time. A seeded home business, an unpublished one and an item with hidden instructions in its name gave nothing away.
+- Found on the way and fixed: copies of one gift-card order arriving together could close it ([6194](https://github.com/WangPantopus/amber-lattice-4729/pull/6194)); a refund crossing from a gift card to a bank card could stop halfway (before it merged); and on the iPhone a suggested phone code after a wrong one filled a single digit ([6197](https://github.com/WangPantopus/amber-lattice-4729/pull/6197)).
+
+Today's apps against a server without Wave 1 (production's, and `dev` as it was before) draw none of it and nothing breaks.
+
+**Not checked:** a real text or call on a real phone (a stand-in answered for Twilio); payouts and transfers of an order's money (the hold was checked on the payment and in the payout job); Apple Pay and Google Pay; notifications on real phones; a real assistant such as Claude or ChatGPT using the server (it answers at staging's public address); a register receiving an order for a later day.
+
+These are yours:
+
+- [ ] **Phone checks need four Twilio Verify settings and `PHONE_HASH_KEY`** on staging, then production ([release checklist](docs/release/prod-config-checklist.md), Appendix A). Until then no app offers the phone check and paying at pickup needs a verified home, as today. Then verify your own number on a real phone, by text and by call.
+- [ ] **Walk it on staging**, then **promote `dev` to `master`**. Nothing but gift cards waits behind a switch. Each business still decides: pickup on a later day and punch cards are off for it until it turns them on.
+- [ ] **AI assistants, after promoting:** open `https://api.pantopus.com/.well-known/mcp.json`. The server is on by default. `MCP_PUBLIC_ENABLED=off` in the API's settings stops it at once. Once about 20 businesses take orders, you can list it in Claude's and ChatGPT's directories.
+- [ ] **Gift cards: counsel first.** Send the closed-loop terms, with two questions: what happens to an unspent balance when a business closes or stops taking orders (today the card is kept, with nothing to spend it on), and which states' rules on expiry and unclaimed money apply. Then set `GIFT_CARD_HASH_KEY` (never change it once a card is sold) and ask for the switch.
+- [ ] **New store builds** carry the iPhone and Android screens. Older apps keep working and show none of it. On the iPhone, an assistant's booking link opens in the app once `IOS_CHECKOUT_LINKS=1` is set on Vercel (the step under Business and commerce, Phase A); until then it opens the web page, which works too.
+- [ ] **Start now, for Phase C2:** Apple's Tap to Pay entitlement, Google's review for calendar access, Twilio's A2P 10DLC brand and campaign, and the Apple and Google Wallet issuers.
+
+Decisions made where your documents were silent; say so if you want one changed:
+
+- **Fees.** An order that comes from an AI assistant or from items in Search takes the same fee as one from Pantopus search. A gift card's sale takes the fee of an ordinary order, once, at the sale; on an order paid partly by gift card, Pantopus's percent is taken only on what the customer's own card pays. A new customer whose first order is paid entirely by gift card counts as the business's own, so later orders take the lower fee.
+- **Rewards and gift cards are for card orders only,** never pay at pickup. One discount an order: a reward or a mail coupon, not both. A reward with an end date runs out that many days after the customer's last counted order.
+- **Gift cards have no switch of their own for a business:** once they are on, every published business that takes card orders sells them. Someone who has only paid by gift card isn't counted as a paying customer in Insights.
+- **A customer can cancel an order for a later day only until the business accepts it.** After that the business cancels or refunds. Stock is taken when the order is placed.
+- **Phone checks are for US numbers,** and the account that loses a number isn't told.
+
+Known limits: a guest's order paid entirely by gift card can't be saved to an account later. An order with a mail coupon for a later day can't be accepted if the customer used that coupon elsewhere first. The assistants' request limits are counted inside one server and start again when it restarts.
+
+Not built, as you set: Track A (Dispatch), and Phase C2 (Tap to Pay, calendar sync, Wallet passes, text alerts).
