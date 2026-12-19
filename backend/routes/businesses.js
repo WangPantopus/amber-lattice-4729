@@ -131,6 +131,8 @@ const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
 const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
+// Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
+const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
 
 const BUSINESS_LOCATION_TYPES = ['storefront', 'office', 'warehouse', 'home_based_private', 'service_area_only', 'mailing_only', 'unknown'];
@@ -2551,6 +2553,7 @@ router.put('/:businessId/locations/:locationId/hours', verifyToken, validate(wee
       logger.error('Post-hours-update completeness calculation failed', { businessId, error: err.message });
     });
 
+    forgetPickupSlots(req.params.businessId);
     res.json({ hours: hours || [] });
   } catch (err) {
     logger.error('Set hours error', { error: err.message });
@@ -2667,6 +2670,7 @@ router.post('/:businessId/locations/:locationId/special-hours', verifyToken, val
     await writeAuditLog(businessId, req.user.id, 'create_special_hours', 'BusinessLocation', locationId, {
       from: dates[0], to: dates[dates.length - 1], label: body.label || null, is_closed: body.is_closed,
     });
+    forgetPickupSlots(req.params.businessId);
     res.status(201).json({ specialHour: specialHours[0], specialHours });
   } catch (err) {
     logger.error('Create special hours error', { error: err.message });
@@ -2702,6 +2706,7 @@ router.patch('/:businessId/locations/:locationId/special-hours/:shId', verifyTok
     if (!specialHour) return res.status(404).json({ error: 'Special hours not found' });
 
     await writeAuditLog(businessId, req.user.id, 'update_special_hours', 'BusinessLocation', locationId, { date, label: specialHour.label });
+    forgetPickupSlots(req.params.businessId);
     res.json({ specialHour });
   } catch (err) {
     logger.error('Update special hours error', { error: err.message });
@@ -2750,6 +2755,7 @@ router.delete('/:businessId/locations/:locationId/special-hours/:shId', verifyTo
       return res.status(500).json({ error: 'Failed to delete special hours' });
     }
 
+    forgetPickupSlots(req.params.businessId);
     res.json({ message: 'Special hours deleted' });
   } catch (err) {
     logger.error('Delete special hours error', { error: err.message });

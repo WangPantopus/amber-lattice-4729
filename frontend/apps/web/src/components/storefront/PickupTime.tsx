@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { storefrontOrders } from '@pantopus/api';
 import type { PickupSlot, PickupSlots } from '@pantopus/api/endpoints/storefrontOrders';
 import type { BagPickup } from './bag';
@@ -12,12 +12,17 @@ const at = (iso: string) => Date.parse(iso);
 
 export const slotsKey = (businessId: string) => ['storefront', 'pickup-slots', businessId] as const;
 
-/** The times this business offers, read while someone is choosing one. */
-export function usePickupSlots(businessId: string, enabled: boolean) {
+/**
+ * The times this business offers, read while someone is choosing one. `prepMinutes`: what the bag takes to prepare,
+ * once a preview has said; the list then leaves out the times this bag would be refused as too soon.
+ */
+export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null) {
   return useQuery({
-    queryKey: slotsKey(businessId),
-    queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, {}, { signal }),
+    queryKey: [...slotsKey(businessId), prepMinutes],
+    queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, prepMinutes ? { prep_minutes: prepMinutes } : {}, { signal }),
     enabled: enabled && Boolean(businessId),
+    // The list for the bag as it was stays up while the one for the bag as it is now is read.
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,

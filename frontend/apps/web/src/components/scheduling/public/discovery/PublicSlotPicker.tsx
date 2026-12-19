@@ -112,7 +112,19 @@ export default function PublicSlotPicker({
     return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
   }, [slug, eventTypeSlug, hostId]);
 
+  // What the person last chose themself, and whether this page is still on screen: the answer to a link's time
+  // (below) comes late, and must not move someone who has left or has chosen another time meanwhile.
+  const chosen = useRef<string | null>(null);
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
+
   const handlePick = (slot: BookingSlot) => {
+    chosen.current = slot.start;
     setPicked(slot.start);
     // Hand off to W6 (confirm). The route 404s until W6 merges — expected
     // during parallel build.
@@ -129,6 +141,8 @@ export default function PublicSlotPicker({
       const value = here.get(key);
       if (value) params.set(key, value);
     }
+    // Opened from a link Pantopus's MCP server gave an AI assistant: the booking says so, as an order does.
+    if (here.get("source") === "mcp_agent") params.set("source", "mcp_agent");
     router.push(
       `${buildBookingEventPath(slug, eventTypeSlug)}/confirm?${params.toString()}`,
     );
@@ -153,13 +167,18 @@ export default function PublicSlotPicker({
     }
     const at = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.test(asked) ? Date.parse(asked) : NaN;
     if (!Number.isFinite(at) || at <= Date.now()) return;
+    // A day on each side of the time, not the time alone: what blocks it may lie outside it (a booking beside it
+    // with a buffer, the day's limit of bookings), and the server reads only what is in the range asked for.
+    const DAY_MS = 24 * 60 * 60_000;
     publicBooking
       .getPublicSlots(slug, eventTypeSlug, {
-        from: new Date(at).toISOString(),
-        to: new Date(at + (eventType.default_duration + 1) * 60_000).toISOString(),
+        from: new Date(at - DAY_MS).toISOString(),
+        to: new Date(at + DAY_MS + eventType.default_duration * 60_000).toISOString(),
         tz,
       })
       .then((res) => {
+        // Gone from this page, or a time chosen by hand while this was read: the link's time is let go.
+        if (!onScreen.current || chosen.current !== null) return;
         const slot = (res.slots ?? []).find((candidate) => Date.parse(candidate.start) === at);
         if (slot) handlePick(slot);
       })

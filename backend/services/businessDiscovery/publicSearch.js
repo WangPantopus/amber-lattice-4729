@@ -185,14 +185,14 @@ function rankRows(rows, { matchedItems = null, sort = 'relevance', newOnly = fal
  * @returns {Promise<{ rows: object[], matchedItems: Map<string, object[]>|null }>}
  * @throws when the businesses cannot be read
  */
-async function searchBusinesses({ sort = 'relevance', openNow = false, verifiedOnly = false, keep = [], ...where }) {
+async function searchBusinesses({ sort = 'relevance', newOnly = false, openNow = false, verifiedOnly = false, keep = [], ...where }) {
   const { rows, matchedItems } = await findCandidates(where);
   const now = new Date();
   const kept = rows.filter((r) => (!openNow || r.is_open_now === true)
     && (!verifiedOnly || PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
     && keep.every((fn) => fn(r))
     && insideActiveWindow(r, now));
-  return { rows: rankRows(kept, { matchedItems, sort }), matchedItems };
+  return { rows: rankRows(kept, { matchedItems, sort, newOnly }), matchedItems };
 }
 
 module.exports = { ITEM_MATCH_LIFT, findCandidates, rankRows, searchBusinesses, insideActiveWindow };
