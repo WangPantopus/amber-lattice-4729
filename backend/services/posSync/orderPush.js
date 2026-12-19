@@ -54,9 +54,19 @@ async function ticketOf(order) {
   };
 }
 
+/**
+ * Writes what happened on the order and tells the team's open order screens, so "sent to the POS" or "enter it there
+ * by hand" shows on the ticket without a refresh. Never throws.
+ */
 async function note(orderId, change) {
-  const { error } = await supabaseAdmin.from('BusinessOrder').update(change).eq('id', orderId);
-  if (error) logger.warn('posSync.order_push_not_noted', { orderId, error: error.message });
+  try {
+    const { data: order, error } = await supabaseAdmin.from('BusinessOrder').update(change).eq('id', orderId).select('*').maybeSingle();
+    if (error) throw new Error(error.message);
+    // eslint-disable-next-line global-require
+    if (order) await require('../businessCommerce/orderEvents').toQueue(order, 'business:order:updated');
+  } catch (err) {
+    logger.warn('posSync.order_push_not_noted', { orderId, error: err.message });
+  }
 }
 
 /** Pushes one accepted order. Resolves to what happened; never rejects. */

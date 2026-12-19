@@ -27,7 +27,6 @@
  *    (its hash is kept in details.external_image_hash).
  */
 
-const crypto = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
@@ -124,7 +123,13 @@ async function copyPhotos(businessUserId, wanted) {
     // eslint-disable-next-line global-require
     const { rehostImages } = require('../catalogImport/imageRehost');
     const results = await rehostImages({ businessId: businessUserId, userId: businessUserId, images: wanted.slice(0, MAX_PHOTOS_A_RUN) });
-    for (const [key, result] of results) if (result?.url) copied.set(key, { url: result.url, hash: result.hash || hashOf(wanted.find((w) => w.key === key)?.url) });
+    const skipped = {};
+    for (const [key, result] of results) {
+      if (result?.url) copied.set(key, { url: result.url, hash: result.hash || hashOf(wanted.find((w) => w.key === key)?.url) });
+      else skipped[result?.skipped || 'unknown'] = (skipped[result?.skipped || 'unknown'] || 0) + 1;
+    }
+    // Why photos were left out (robots, too large, not a picture, storage): counts only, never an address.
+    if (Object.keys(skipped).length) logger.warn('posSync.photos_skipped', { businessUserId, copied: copied.size, skipped });
   } catch (err) {
     logger.warn('posSync.photos_not_copied', { businessUserId, error: err.code || err.message });
   }
@@ -133,7 +138,8 @@ async function copyPhotos(businessUserId, wanted) {
 
 /** What details.external_image_hash keeps for a photo's address (the importer's own hash, so the two agree). */
 function hashOf(url) {
-  return crypto.createHash('sha256').update(String(url)).digest('hex');
+  // eslint-disable-next-line global-require
+  return require('../catalogImport/imageRehost').imageUrlHash(url);
 }
 
 /** Makes sure each named category exists for this business; answers external id → category id. */
