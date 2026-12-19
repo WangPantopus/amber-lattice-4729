@@ -184,7 +184,7 @@ final class HandshakeNearby {
     /// seconds gives its up, so the one held to this phone is never kept out by phones across the room.
     private func makeRoom() -> Bool {
         if peers.count < Self.most { return true }
-        guard let far = peers.values.filter({ $0.isFar }).min(by: { $0.lastClose < $1.lastClose }) else { return false }
+        guard let far = peers.values.filter(\.isFar).min(by: { $0.lastClose < $1.lastClose }) else { return false }
         far.end()
         return peers.count < Self.most
     }
