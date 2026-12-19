@@ -41,7 +41,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** What a customer does with it: order it, book it, ask about it, or nothing now that it is sold out. */
-private fun actionWords(
+internal fun actionWords(
     orderable: Boolean?,
     inStock: Boolean?,
     bookable: Boolean?,
@@ -152,8 +152,9 @@ private fun ItemRows(
 }
 
 @Composable
-private fun ItemRow(
+internal fun ItemRow(
     hit: ItemSearchHitDto,
+    tag: String = "businessMap.item.${hit.id}",
     onClick: () -> Unit,
 ) {
     Row(
@@ -163,7 +164,7 @@ private fun ItemRow(
                 .heightIn(min = 72.dp)
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
-                .testTag("businessMap.item.${hit.id}"),
+                .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -197,9 +198,12 @@ private fun businessLine(hit: ItemSearchHitDto): String {
         business.name,
         "Verified".takeIf { business.verified == true },
         business.averageRating?.takeIf { reviews > 0 }?.let { "%.1f ($reviews)".format(it) },
-        business.distanceMiles?.let { if (it < NEAREST_MILES) "under 0.1 mi" else "%.1f mi".format(it) },
+        distanceWords(business.distanceMiles),
         "Closed now".takeIf { business.openNow == false },
     ).joinToString(" · ")
 }
+
+/** "1.2 mi". */
+internal fun distanceWords(miles: Double?): String? = miles?.let { if (it < NEAREST_MILES) "under 0.1 mi" else "%.1f mi".format(it) }
 
 private const val NEAREST_MILES = 0.1

@@ -61,6 +61,7 @@ import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.businessmap.ItemRow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -92,6 +93,7 @@ fun UniversalSearchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val offersItems by viewModel.offersItems.collectAsStateWithLifecycle()
 
     UniversalSearchContent(
         state = state,
@@ -104,6 +106,8 @@ fun UniversalSearchScreen(
         onOpen = onOpen,
         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
         onBack = onBack,
+        offersItems = offersItems,
+        onMoreItems = viewModel::moreItems,
     )
 }
 
@@ -120,6 +124,9 @@ internal fun UniversalSearchContent(
     onOpen: (UniversalSearchDestination) -> Unit,
     onBrowseNearbyBusinesses: () -> Unit,
     onBack: () -> Unit,
+    /** The last search found things to buy or book: their tab is drawn. */
+    offersItems: Boolean = false,
+    onMoreItems: () -> Unit = {},
 ) {
     Column(
         modifier =
@@ -135,7 +142,7 @@ internal fun UniversalSearchContent(
             onBack = onBack,
         )
         HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp)
-        TabStrip(activeTab = activeTab, onSelectTab = onSelectTab)
+        TabStrip(activeTab = activeTab, offersItems = offersItems, onSelectTab = onSelectTab)
         // While typing, the first tap on the results only puts the keyboard away.
         Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard()) {
             when (state) {
@@ -171,14 +178,19 @@ internal fun UniversalSearchContent(
                         onRetry = onRetry,
                     )
                 is UniversalSearchUiState.Loaded ->
-                    ResultsSection(
-                        state = state,
-                        showSectionHeaders = activeTab == UniversalSearchTab.All,
-                        showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
-                        onRetry = onRetry,
-                        onOpen = onOpen,
-                        onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
-                    )
+                    if (activeTab == UniversalSearchTab.Items) {
+                        ItemsList(state.items, onOpen = onOpen, onMore = onMoreItems)
+                    } else {
+                        ResultsSection(
+                            state = state,
+                            showSectionHeaders = activeTab == UniversalSearchTab.All,
+                            showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
+                            onRetry = onRetry,
+                            onOpen = onOpen,
+                            onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
+                            onSeeAllItems = { onSelectTab(UniversalSearchTab.Items) },
+                        )
+                    }
             }
         }
     }
@@ -336,6 +348,7 @@ private fun SearchField(
 @Composable
 private fun TabStrip(
     activeTab: UniversalSearchTab,
+    offersItems: Boolean,
     onSelectTab: (UniversalSearchTab) -> Unit,
 ) {
     Row(
@@ -349,7 +362,8 @@ private fun TabStrip(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         // Launch cut: no tab for a kind hidden for the first launch.
-        UniversalSearchTab.entries.filter { it.isLaunchAvailable }.forEach { tab ->
+        val tabs = UniversalSearchTab.entries.filter { it.isLaunchAvailable }
+        tabs.filter { it != UniversalSearchTab.Items || offersItems || it == activeTab }.forEach { tab ->
             val isActive = tab == activeTab
             Box(
                 modifier =
@@ -437,6 +451,7 @@ private fun ResultsSection(
     onRetry: () -> Unit,
     onOpen: (UniversalSearchDestination) -> Unit,
     onBrowseNearbyBusinesses: () -> Unit,
+    onSeeAllItems: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("universalSearchResults"),
@@ -456,6 +471,9 @@ private fun ResultsSection(
                 )
             }
         }
+        if (state.items.rows.isNotEmpty()) {
+            item("itemsNearby") { ItemsNearbyStrip(state.items, onOpen = onOpen, onSeeAll = onSeeAllItems) }
+        }
         items(items = state.failedSources, key = { kind -> "notice-${kind.key}" }) { kind ->
             PartialFailureNotice(kind = kind, onRetry = onRetry)
         }
@@ -465,6 +483,30 @@ private fun ResultsSection(
             }
             item("card-${section.kind.key}") {
                 ResultsCard(section = section, onOpen = onOpen)
+            }
+        }
+    }
+}
+
+/** The Items tab: every one that fits, the next page read as the end comes near. */
+@Composable
+private fun ItemsList(
+    items: UniversalSearchItems,
+    onOpen: (UniversalSearchDestination) -> Unit,
+    onMore: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(PantopusColors.appSurface).testTag("universalSearchItemsList"),
+        contentPadding = PaddingValues(bottom = Spacing.s10),
+    ) {
+        items(items.rows, key = { it.id }) { hit ->
+            ItemRow(hit, tag = "universalSearchItem_${hit.id}") { onOpen(hit.destination()) }
+            HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp, modifier = Modifier.padding(start = 80.dp))
+        }
+        if (items.hasMore) {
+            item("more") {
+                LaunchedEffect(items.page) { onMore() }
+                Shimmer(width = 320.dp, height = 56.dp, modifier = Modifier.fillMaxWidth().padding(Spacing.s4))
             }
         }
     }
