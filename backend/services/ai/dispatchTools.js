@@ -306,6 +306,8 @@ async function draftOrRebook(args, ctx, { rebook }) {
       lines: [
         ...scopeLines(found, window),
         line('Last time', [again.paid_before.last_paid_text ? `You paid ${again.paid_before.last_paid_text}` : null, monthYear(again.paid_before.last_paid_at, ctx.timeZone), clip(again.paid_before.job_title, 60)].filter(Boolean).join(', ') || null),
+        // Who the second choice would ask, by name: nobody is asked unseen.
+        suggested.length ? line('Or ask', listWords(suggested.map((c) => clip(c.business.name, 50) || 'a local business'))) : null,
       ],
       warnings: ['Nothing is sent until you tap. They send a quote for you to approve before anything is booked.'],
       actions: [],
@@ -340,6 +342,8 @@ async function draftOrRebook(args, ctx, { rebook }) {
   }));
   return finished(draft, args.note, suggested.length === 1 ? 'Tap to ask this business for a quote.' : 'Tap to ask these businesses for quotes.');
 }
+
+const listWords = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /** A second, stable request id for a card's other action: the card id with its last group turned. */
 function otherRequestId(cardId) {
