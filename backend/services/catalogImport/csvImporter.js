@@ -96,8 +96,8 @@ const DIALECT_WORDS = { square: 'your Square export', shopify: 'your Shopify exp
 const yes = (value) => /^(y|yes|true|1|archived|hidden)$/i.test(String(value || '').trim());
 
 const cellByKey = (row, keys, key) => (keys.includes(key) ? String(row[keys.indexOf(key)] ?? '').trim() : '');
-/** "Food > Breads" → "Breads"; "Breads, Seasonal" → "Breads". */
-const lastOf = (value) => String(value || '').split(/\s*>\s*/).pop().split(/\s*[,;|]\s*/)[0].trim();
+/** "Food > Breads" → "Breads"; "Breads, Seasonal" → "Breads"; Square's "Breads (#4KX…)" → "Breads". */
+const lastOf = (value) => String(value || '').replace(/\s*\(#[^)]*\)/g, '').split(/\s*>\s*/).pop().split(/\s*[,;|]\s*/)[0].trim();
 
 /** One item's rows (its variations, each with its price) as one line with choices. */
 function itemLine({ line, names, variants }) {
