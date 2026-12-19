@@ -40,6 +40,9 @@ object CommerceCode {
     const val NOT_REFUNDABLE = "NOT_REFUNDABLE"
     const val SLOT_UNAVAILABLE = "SLOT_UNAVAILABLE"
     const val SLOT_FULL = "SLOT_FULL"
+    const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
+    const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
+    const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
 
     /** The pickup time chosen can't be had any more: another one can. */
     val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL)

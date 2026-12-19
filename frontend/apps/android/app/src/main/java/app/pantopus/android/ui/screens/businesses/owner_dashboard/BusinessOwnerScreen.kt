@@ -89,6 +89,7 @@ import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimEntries
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxScreen
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxSection
 import app.pantopus.android.ui.screens.businesses.insights.BusinessInsightsScreen
+import app.pantopus.android.ui.screens.businesses.loyalty.PunchCardEntryViewModel
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersEntryViewModel
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponViewModel
@@ -162,6 +163,8 @@ fun BusinessOwnerScreen(
     onOpenLocations: () -> Unit = {},
     /** Wave D: its live order queue. */
     onOpenOrders: () -> Unit = {},
+    /** Wave 1: the business's punch card. */
+    onOpenPunchCard: () -> Unit = {},
     /** Opens on one of its sections ([OwnerSection]), from the side menu or a link; Back there leaves the business. */
     section: OwnerSection? = null,
     viewModel: BusinessOwnerViewModel = hiltViewModel(),
@@ -318,6 +321,11 @@ fun BusinessOwnerScreen(
                                             onOpenInbox = { openInbox(null) },
                                             onOpenInboxSection = { openInbox(it) },
                                             onOpenCustomers = onOpenCustomers?.takeIf { current.content.showsInsightsScreen },
+                                            punchCardEntry = {
+                                                if (PUNCH_CARD_PERMISSIONS.any(current.content::allows)) {
+                                                    OwnerPunchCardEntry(current.content.businessId, onOpen = onOpenPunchCard)
+                                                }
+                                            },
                                             momentEntry = { OwnerMomentEntry(onShare = { onShareMoment(current.content.businessId) }) },
                                             onSubmitReply = { id, text -> viewModel.submitReply(id, text) },
                                             onClaimFounding = viewModel::claimFoundingOffer,
@@ -464,6 +472,7 @@ internal fun OwnerEditFrame(
     onOpenCustomers: (() -> Unit)? = null,
     /** Wave B — "Share a Business Moment", where the business may share one ([OwnerMomentEntry]). */
     momentEntry: @Composable () -> Unit = {},
+    punchCardEntry: @Composable () -> Unit = {},
     /** Founding-business offer banner actions. */
     onClaimFounding: () -> Unit = {},
     onDismissFounding: () -> Unit = {},
@@ -531,6 +540,7 @@ internal fun OwnerEditFrame(
                         onOpenInboxSection = onOpenInboxSection,
                         onOpenCustomers = onOpenCustomers,
                         momentEntry = momentEntry,
+                        punchCardEntry = punchCardEntry,
                         mailOffersEntry = mailOffersEntry,
                         onSubmitReply = onSubmitReply,
                         onClaimFounding = onClaimFounding,
@@ -587,6 +597,7 @@ private fun OwnerSections(
     onOpenInboxSection: (BusinessInboxSection) -> Unit,
     onOpenCustomers: (() -> Unit)?,
     momentEntry: @Composable () -> Unit,
+    punchCardEntry: @Composable () -> Unit,
     mailOffersEntry: @Composable () -> Unit,
     onSubmitReply: (String, String) -> Unit,
     onClaimFounding: () -> Unit,
@@ -650,6 +661,7 @@ private fun OwnerSections(
             onOpen = onOpenOrders,
         )
     }
+    punchCardEntry()
     if (canEditProfile) {
         ProfileStrengthCard(
             strength = content.profileStrength,
@@ -1028,6 +1040,31 @@ private fun OwnerMomentEntry(
             },
         testTagValue = "businessOwner.shareMomentRow",
         onOpen = onShare,
+    )
+}
+
+/** Who may see the punch card, as the server lists them. */
+private val PUNCH_CARD_PERMISSIONS = listOf(BusinessPermission.CATALOG_VIEW, BusinessPermission.ORDERS_MANAGE)
+
+/** "Punch card" (Wave 1): drawn once the server says it has them. */
+@Composable
+private fun OwnerPunchCardEntry(
+    businessId: String,
+    onOpen: () -> Unit,
+    viewModel: PunchCardEntryViewModel = hiltViewModel(),
+) {
+    val line by viewModel.line.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(businessId) {
+        viewModel.read(businessId)
+        onPauseOrDispose { }
+    }
+    OwnerNavRow(
+        icon = PantopusIcon.Gift,
+        title = "Punch card",
+        subtitle = line ?: return,
+        testTagValue = "businessOwner.punchCardRow",
+        onOpen = onOpen,
+        modifier = Modifier.padding(top = Spacing.s2),
     )
 }
 

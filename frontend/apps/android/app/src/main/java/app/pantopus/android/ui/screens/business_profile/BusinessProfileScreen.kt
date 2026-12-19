@@ -113,6 +113,9 @@ import app.pantopus.android.ui.screens.profile.ReportUserSheet
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.reviews.PaidCustomerPill
+import app.pantopus.android.ui.screens.rewards.GiftCardOffer
+import app.pantopus.android.ui.screens.rewards.GiftCardPurchaseHost
+import app.pantopus.android.ui.screens.rewards.PunchCard
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.screens.saved_places.SaveBookmarkButton
 import app.pantopus.android.ui.screens.saved_places.SavePlaceSheet
@@ -176,6 +179,7 @@ fun BusinessProfileScreen(
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var showsBag by rememberSaveable { mutableStateOf(false) }
     var askedPickupAt by rememberSaveable { mutableStateOf<String?>(null) }
+    var buysGiftCard by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf(false) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
@@ -390,6 +394,7 @@ fun BusinessProfileScreen(
                                 },
                             ).takeIf { current.content.storefront != null && !current.content.viewerOnTeam },
                         onOpenBag = { showsBag = true },
+                        onBuyGiftCard = { buysGiftCard = true },
                         servicesPlace = menu,
                     )
                 }
@@ -480,6 +485,16 @@ fun BusinessProfileScreen(
                     onVerifyHome()
                 },
                 onSoldOut = viewModel::load,
+            )
+        }
+
+        loaded?.giftCards?.let { offer ->
+            GiftCardPurchaseHost(
+                open = buysGiftCard,
+                businessId = loaded.businessId,
+                businessName = loaded.header.displayName,
+                offer = offer,
+                onClose = { buysGiftCard = false },
             )
         }
 
@@ -626,6 +641,8 @@ internal fun BusinessProfileLoadedFrame(
     // Wave D: the buttons on what can be ordered; null (the team, the owner preview) draws the menu without them.
     storefrontActions: StorefrontActions? = null,
     onOpenBag: () -> Unit = {},
+    // Wave 1: buying one of its gift cards; only where it sells them to this person.
+    onBuyGiftCard: () -> Unit = {},
     // Where the Services list of a business that takes no orders is, so a link to one of them opens at it.
     servicesPlace: StorefrontMenuPlace? = null,
 ) {
@@ -677,6 +694,7 @@ internal fun BusinessProfileLoadedFrame(
                     onSeeAllReviews = onSeeAllReviews,
                     endorsements = endorsements,
                     storefrontActions = storefrontActions,
+                    onBuyGiftCard = onBuyGiftCard,
                     servicesPlace = servicesPlace,
                 )
             }
@@ -777,6 +795,7 @@ private fun Sections(
     onSeeAllReviews: (() -> Unit)? = null,
     endorsements: BusinessEndorsementsDto? = null,
     storefrontActions: StorefrontActions? = null,
+    onBuyGiftCard: () -> Unit = {},
     servicesPlace: StorefrontMenuPlace? = null,
 ) {
     if (content.isNewlyClaimed) {
@@ -790,10 +809,22 @@ private fun Sections(
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)
 
+    // Wave 1: its punch card, above the menu that fills it.
+    content.punchCard?.let { program ->
+        SectionHeader(title = "Punch card")
+        PunchCard(program, program.viewerCard)
+    }
+
     // Wave D: what can be ordered, near the top of the page; it lists the services too, so their own section goes.
     content.storefront?.let { storefront ->
         SectionHeader(title = "Order for pickup")
         StorefrontMenu(storefront, storefrontActions)
+    }
+
+    // Only while gift cards are on for the person, and the business takes cards.
+    content.giftCards?.let {
+        SectionHeader(title = "Gift cards")
+        GiftCardOffer(businessName = content.header.displayName, onBuy = onBuyGiftCard)
     }
 
     // P1: licence, bond and insurance from the linked state record (`business_claim`); nothing when absent.

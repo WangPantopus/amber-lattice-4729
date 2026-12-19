@@ -162,6 +162,7 @@ import app.pantopus.android.data.api.services.RelationshipsApi
 import app.pantopus.android.data.api.services.ResidencyClaimsApi
 import app.pantopus.android.data.api.services.ResidencyLettersApi
 import app.pantopus.android.data.api.services.ReviewsApi
+import app.pantopus.android.data.api.services.RewardsApi
 import app.pantopus.android.data.api.services.SavedPlacesApi
 import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
@@ -616,6 +617,11 @@ object NetworkModule {
     @Provides
     @Singleton
     fun providePhoneVerificationApi(retrofit: Retrofit): PhoneVerificationApi = retrofit.create(PhoneVerificationApi::class.java)
+
+    /** Wave 1 — punch cards and gift cards. */
+    @Provides
+    @Singleton
+    fun provideRewardsApi(retrofit: Retrofit): RewardsApi = retrofit.create(RewardsApi::class.java)
 
     @Provides
     @Singleton
