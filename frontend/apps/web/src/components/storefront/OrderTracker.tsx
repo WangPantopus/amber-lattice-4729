@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
+import { CalendarClock, Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
 import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
@@ -20,7 +20,7 @@ import { emptyBag, reorder } from './bag';
 import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
-import { clockTime, orderProblem } from './storeWords';
+import { clockTime, orderProblem, otherZone } from './storeWords';
 import { CLOSED, ORDERS_KEY, useOrderStatusEvents } from './useOrders';
 
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
@@ -134,6 +134,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const shopPage = shop.username ? `/b/${encodeURIComponent(shop.username)}` : null;
   const step = STEP_OF[order.status];
   const over = closedNote(order);
+  const zone = otherZone(order.pickup_timezone, order.scheduled_for_at);
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;
   const directions = shop.latitude != null && shop.longitude != null ? `https://maps.google.com/?q=${shop.latitude},${shop.longitude}` : null;
 
@@ -212,6 +213,12 @@ export default function OrderTracker({ id }: { id: string }) {
             </div>
           </div>
           <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
+          {order.scheduled_pickup_text && !over && order.status !== 'completed' && (
+            <p className="mt-3 flex items-start gap-2 text-sm text-app-text" data-testid="order-scheduled">
+              <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-app-business" aria-hidden />
+              <span>Pickup time: <span className="font-semibold">{order.scheduled_pickup_text}</span>{zone && ` (${zone}, where the business is)`}</span>
+            </p>
+          )}
           {over ? <p className="mt-3 text-sm text-app-text">{over}</p> : (
             <ol className="mt-4 grid grid-cols-4 gap-1.5" aria-label="Where your order is">
               {STEPS.map((label, index) => {

@@ -19,13 +19,14 @@ import useViewerHome from '@/hooks/useViewerHome';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself, stillSignedIn } from './asMyself';
-import { emptyBag, linesFor, setCoupon, setQuantity } from './bag';
+import { emptyBag, linesFor, setCoupon, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
 import Drawer from './Drawer';
+import PickupTime, { offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
 import Stepper from './Stepper';
-import { needsVerifying, orderProblem, pickupText, problemText, storeLine } from './storeWords';
+import { needsVerifying, orderProblem, pausedNow, pickupText, problemText, storeLine } from './storeWords';
 import { useStorefront } from './Storefront';
 import TipChips, { tipCentsOf, type Tip } from './TipChips';
 
@@ -64,7 +65,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const businessId = store?.businessId ?? '';
   const businessName = store?.businessName ?? '';
   const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
-  const { offerDeliveryId, wayIn } = store?.bag ?? { offerDeliveryId: null, wayIn: null };
+  const { offerDeliveryId, wayIn, pickup } = store?.bag ?? { offerDeliveryId: null, wayIn: null, pickup: null };
   const commerce = store?.commerce;
   const refreshStore = store?.refresh;
 
@@ -94,6 +95,33 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const ready = useMemo(() => lines.filter((line) => !line.problem), [lines]);
   const wrong = lines.filter((line) => line.problem);
   const tipCents = mode === 'prepaid' ? tipCentsOf(tip, base) : 0;
+
+  // A pickup booked for later (Phase C1), where the business offers it: also while it is closed now, never while it is paused.
+  const canSchedule = commerce?.scheduled_pickup_enabled === true && !pausedNow(commerce);
+  const closedNow = canSchedule && commerce?.open_for_orders_now === false;
+  const [later, setLater] = useState<boolean | null>(null);
+  const scheduling = canSchedule && (closedNow || (later ?? pickup !== null));
+  const slots = usePickupSlots(businessId, scheduling);
+  const [lost, setLost] = useState<LostSlot[]>([]);
+  const times = useMemo(() => withoutLost(slots.data, lost), [slots.data, lost]);
+  const slot = scheduling ? offeredSlot(times, pickup)?.slot ?? null : null;
+  const [slotProblem, setSlotProblem] = useState<string | null>(null);
+  const refetchSlots = slots.refetch;
+  const loseSlot = useCallback((why: string, code = 'SLOT_UNAVAILABLE') => {
+    if (pickup) setLost((before) => [...before, { start: pickup.start, full: code === 'SLOT_FULL' }]);
+    setSlotProblem(why);
+    setLater(true);
+    setPickup(businessId, null);
+    void refetchSlots();
+  }, [businessId, pickup, refetchSlots]);
+  const slotGone = scheduling && pickup !== null && Boolean(slots.data) && !slots.isFetching && slot === null;
+  useEffect(() => {
+    if (!slotGone) return;
+    if (pickup?.end) loseSlot('That pickup time is no longer available. Choose another time.');
+    // A link asked for a time the business doesn't offer: the order is for now, as without it.
+    else { setLater(null); setPickup(businessId, null); }
+  }, [slotGone, pickup, loseSlot, businessId]);
+
   const input = useMemo<OrderInput>(() => ({
     location_id: null,
     fulfillment_mode: 'pickup',
@@ -102,7 +130,8 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     tip_cents: tipCents,
     ...(coupon?.deliveryId ? { offer_delivery_id: coupon.deliveryId } : coupon?.code ? { coupon_code: coupon.code } : {}),
     way_in: wayIn ?? 'business_page',
-  }), [mode, ready, tipCents, coupon, wayIn]);
+    ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
+  }), [mode, ready, tipCents, coupon, wayIn, slot]);
   const wanted = JSON.stringify(input);
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
@@ -133,6 +162,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     void refreshStore?.().catch(() => undefined);
   }, [soldOut, previewFailed, asked, refreshStore]);
 
+  // The time that was chosen filled up, or passed, since: another is chosen.
+  const slotRefused = settled ? (priced?.warnings ?? []).find((warning) => warning.code.startsWith('SLOT_')) : undefined;
+  useEffect(() => { if (slotRefused && slot) loseSlot(slotRefused.message, slotRefused.code); }, [slotRefused, slot, loseSlot]);
+
   const bagScope = `bag:${businessId}`;
   const openOrder = useCallback((orderId: string) => {
     emptyBag(businessId);
@@ -160,7 +193,9 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const warnings: OrderWarning[] = priced?.warnings ?? [];
   const pickupWarning = warnings.find((warning) => warning.code.startsWith('PAY_AT_PICKUP_'));
   const stockWarning = warnings.find((warning) => warning.code === 'OUT_OF_STOCK');
-  const blocking = warnings.filter((warning) => warning !== pickupWarning && warning !== stockWarning);
+  const blocking = warnings.filter((warning) => warning !== pickupWarning && warning !== stockWarning && !warning.code.startsWith('SLOT_')
+    // Closed now is no obstacle to a later time; until one is chosen the picker says what to do.
+    && !(scheduling && warning.code === 'STORE_CLOSED'));
   const available = priced?.payment_modes_available;
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
@@ -174,7 +209,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const open = storeLine(commerce);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
   for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
-  const canPlace = Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && guestReady && signedIn !== null;
+  const canPlace = Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && guestReady && signedIn !== null && (!scheduling || slot !== null);
 
   const place = async () => {
     if (!priced || !canPlace) return;
@@ -229,6 +264,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
       }
       const problem = orderProblem(error);
       if (problem.code === 'COUPON_INVALID') dropCoupon();
+      if (problem.code.startsWith('SLOT_')) loseSlot(problem.text, problem.code);
       // That id belongs to another order: the next tap makes one of its own.
       if (problem.code === 'ORDER_REQUEST_REUSED') dropPurchase(bagScope);
       setMessage({ tone: problem.code === 'PRICE_CHANGED' ? 'note' : 'error', text: problem.text });
@@ -319,6 +355,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   );
 
   const button = wrong.length > 0 || stockWarning ? 'Fix what’s marked above to go on'
+    : scheduling && !slot ? 'Choose a pickup time'
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
       : mode === 'prepaid' ? `Continue to payment · ${priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
@@ -355,7 +392,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
         <div className="space-y-5">
           <div className="space-y-1.5 text-sm">
             {/* Said once: below, as why the order can't go, when it is closed or paused. */}
-            {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && (
+            {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && open.open) && (
               <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
             )}
             {location && (
@@ -374,6 +411,9 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
               {problemText(warning.code, warning.message, warning.details)}
               {warning.code === 'BUSINESS_CANNOT_RECEIVE' && pickupOk && mode === 'prepaid' && (
                 <button type="button" onClick={() => setPicked('pay_at_pickup')} className="ml-1 font-semibold underline">Pay at pickup instead</button>
+              )}
+              {warning.code === 'STORE_CLOSED' && canSchedule && (
+                <button type="button" onClick={() => setLater(true)} className="ml-1 font-semibold underline">Schedule a pickup</button>
               )}
             </p>
           ))}
@@ -404,6 +444,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
 
           {ready.length > 0 && (
             <>
+              {canSchedule && (
+                <PickupTime closedNow={closedNow} scheduling={scheduling} slots={slots} times={times} pickup={pickup} problem={slotProblem} disabled={busy}
+                  onScheduling={(next) => { setLater(next); setSlotProblem(null); setMessage(null); if (!next) setPickup(businessId, null); }}
+                  onPick={(next) => { setPickup(businessId, next); setSlotProblem(null); setMessage(null); }} />
+              )}
               {prepaidOk && pickupOk && (
                 <div>
                   <p className="mb-2 text-sm font-semibold text-app-text" id="bag-pay-how">How to pay</p>
@@ -440,7 +485,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
 
               <div>
                 <label htmlFor="bag-note" className="mb-1 block text-sm font-semibold text-app-text">Note for {businessName} <span className="font-normal text-app-text-secondary">(optional)</span></label>
-                <textarea id="bag-note" rows={2} maxLength={300} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} placeholder="I’ll be there in 15 minutes"
+                <textarea id="bag-note" rows={2} maxLength={300} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} placeholder={scheduling ? 'Anything they should know' : 'I’ll be there in 15 minutes'}
                   className="w-full resize-none rounded-xl border border-app-border bg-app-surface px-3 py-2 text-base text-app-text sm:text-sm" />
               </div>
 

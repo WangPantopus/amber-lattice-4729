@@ -1,17 +1,35 @@
 import type { OrderErrorDetails, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { apiError } from '@/components/money/money';
 
-/** "2:30 PM", with the day when it isn't today's ("2:30 PM tomorrow", "9:00 AM on Monday"). Null when there is no time. */
-export function clockTime(iso: string | null | undefined, now = new Date()): string | null {
+/**
+ * "2:30 PM", with the day when it isn't today's ("2:30 PM tomorrow", "9:00 AM on Monday"). Null when there is no time.
+ * `timeZone`: the business's, where the time is its own; this browser's without it.
+ */
+export function clockTime(iso: string | null | undefined, now = new Date(), timeZone?: string | null): string | null {
   if (!iso) return null;
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
-  const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const zone = timeZone ? { timeZone } : {};
+  const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...zone });
+  // "12/20/2026", the date there, read as a day.
+  const day = (date: Date) => Date.parse(date.toLocaleDateString('en-US', zone));
   const days = Math.round((day(at) - day(now)) / 86_400_000);
   if (days === 0) return time;
   if (days === 1) return `${time} tomorrow`;
-  return `${time} on ${at.toLocaleDateString('en-US', days > 1 && days < 7 ? { weekday: 'long' } : { month: 'short', day: 'numeric' })}`;
+  return `${time} on ${at.toLocaleDateString('en-US', days > 1 && days < 7 ? { weekday: 'long', ...zone } : { month: 'short', day: 'numeric', ...zone })}`;
+}
+
+/** "Pacific Time", when this browser's clock reads another time there than here. */
+export function otherZone(timezone: string | null | undefined, sample: string | null | undefined): string | null {
+  if (!timezone || !sample) return null;
+  try {
+    const read = (timeZone?: string) => new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(sample));
+    if (read(timezone) === read()) return null;
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longGeneric' }).formatToParts(new Date(sample)).find((part) => part.type === 'timeZoneName');
+    return name?.value ?? timezone;
+  } catch {
+    return null;
+  }
 }
 
 export const pausedText = (resumeAt: string | null | undefined) => {
@@ -19,9 +37,12 @@ export const pausedText = (resumeAt: string | null | undefined) => {
   return back ? `Not taking orders right now — back at ${back}.` : 'Not taking orders right now.';
 };
 
+export const pausedNow = (commerce: StorefrontCommerce) => Boolean(commerce.paused_until) && Date.parse(commerce.paused_until!) > Date.now();
+
 /** "Open for orders · Ready in about 15 min", or why not. */
 export function storeLine(commerce: StorefrontCommerce): { open: boolean; text: string } {
-  if (commerce.paused_until && Date.parse(commerce.paused_until) > Date.now()) return { open: false, text: pausedText(commerce.paused_until) };
+  if (pausedNow(commerce)) return { open: false, text: pausedText(commerce.paused_until) };
+  if (!commerce.open_for_orders_now && commerce.scheduled_pickup_enabled) return { open: false, text: 'Closed right now. You can schedule a pickup for later.' };
   if (!commerce.open_for_orders_now) return { open: false, text: 'Closed for orders right now. You can still fill your bag.' };
   return { open: true, text: `Open for orders · Ready in about ${commerce.default_prep_minutes} min` };
 }

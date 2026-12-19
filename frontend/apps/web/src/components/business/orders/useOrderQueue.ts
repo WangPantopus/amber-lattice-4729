@@ -37,6 +37,19 @@ export function useClosedQueue(businessId: string, enabled: boolean) {
   });
 }
 
+/** The orders for later, the next pickup first (Phase C1). */
+export function useScheduledQueue(businessId: string, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...queueKey(businessId), 'scheduled'],
+    queryFn: ({ pageParam }) => storefrontOrders.listQueue(businessId, { status: 'scheduled', cursor: pageParam, limit: 50 }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    enabled,
+    staleTime: 0,
+    refetchInterval: 60_000,
+  });
+}
+
 /**
  * The business's orders as they happen, for anyone on its dashboard who may handle them: joins the business's room (again
  * after every reconnect), keeps the number waiting for an answer, and has every list read again when one moves.

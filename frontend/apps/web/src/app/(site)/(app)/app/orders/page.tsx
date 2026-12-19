@@ -28,6 +28,7 @@ function Row({ order }: { order: BuyerOrder }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-app-text">{order.business.name}</span>
           <span className="block truncate text-xs text-app-text-secondary">{things}</span>
+          {open && order.scheduled_pickup_text && !headline(order).includes(order.scheduled_pickup_text) && <span className="block text-xs font-medium text-app-text" data-testid="my-order-pickup">Pickup {order.scheduled_pickup_text}</span>}
           <span className="block text-[11px] text-app-text-muted">{[order.order_number, placed].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="shrink-0 text-right">
