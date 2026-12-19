@@ -1,0 +1,185 @@
+//
+//  UniversalSearchItemViews.swift
+//  Pantopus
+//
+//  "Items nearby" in the main search (Phase C1): a row of cards that scrolls sideways over the other results, and the
+//  whole list under the "Items" tab. Each opens its business's page at that item.
+//
+
+import SwiftUI
+
+/// The strip over the results of "All"; drawn only when something was found.
+@MainActor
+struct UniversalSearchItemStrip: View {
+    let items: UniversalSearchItems
+    let onOpen: @MainActor (BusinessItemSearchResponse.Item) -> Void
+    let onSeeAll: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(spacing: Spacing.s2) {
+                Icon(.shoppingBag, size: 14, color: Theme.Color.business)
+                Text("Items nearby", style: .overline)
+                    .foregroundStyle(Theme.Color.appTextStrong)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Spacing.s0)
+                if items.total > items.shown.count {
+                    Button { onSeeAll() } label: {
+                        Text("See all \(items.total)")
+                            .scaledFont(12.5, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                            .hitArea(horizontal: 8, vertical: 14)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("universalSearchItems.seeAll")
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    ForEach(items.shown) { item in
+                        Button { onOpen(item) } label: { UniversalSearchItemCard(item: item) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("universalSearchItem_\(item.id)")
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
+        .padding(.top, Spacing.s4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("universalSearchItems")
+    }
+}
+
+@MainActor
+private struct UniversalSearchItemCard: View {
+    let item: BusinessItemSearchResponse.Item
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var way: BusinessItemWay {
+        BusinessItemWay(item.match, canAskQuote: item.canAskQuote)
+    }
+
+    private var width: CGFloat {
+        typeSize.isAccessibilitySize ? 240 : 156
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            picture
+            Text(item.match.name)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(2, reservesSpace: true)
+            HStack(spacing: Spacing.s1) {
+                Text(item.business.name)
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(1)
+                if item.business.verified {
+                    Icon(.badgeCheck, size: 12, color: Theme.Color.business)
+                        .accessibilityLabel("Verified")
+                }
+            }
+            if let miles = item.business.distanceMiles {
+                Text(String(format: "%.1f mi", max(miles, 0.1)))
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            foot
+        }
+        .multilineTextAlignment(.leading)
+        .padding(Spacing.s2)
+        .frame(width: width, alignment: .leading)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var picture: some View {
+        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+            .fill(Theme.Color.businessBg)
+            .frame(height: 92)
+            .overlay {
+                if let url = item.imageURL.flatMap(URL.init(string:)) {
+                    CachedAsyncImage(url: url, maxPixelSize: Int(width * 3)) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() } else { Color.clear }
+                    }
+                } else {
+                    Icon(.shoppingBag, size: 30, color: Theme.Color.business)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .opacity(way == .soldOut ? 0.5 : 1)
+            .accessibilityHidden(true)
+    }
+
+    /// The price, then how to get it; one under the other when they don't fit side by side.
+    private var foot: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Spacing.s2) {
+                price
+                Spacer(minLength: Spacing.s1)
+                pill
+            }
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                price
+                pill
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    @ViewBuilder private var price: some View {
+        if let text = item.match.priceText {
+            Text(text)
+                .scaledFont(14, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var pill: some View {
+        if let words = way.words {
+            Text(words)
+                .scaledFont(12, weight: .semibold)
+                .foregroundStyle(way == .soldOut ? Theme.Color.appTextSecondary : Theme.Color.business)
+                .padding(.horizontal, Spacing.s2)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(way == .soldOut ? Theme.Color.appSurfaceSunken : Theme.Color.businessBg))
+                .fixedSize()
+        }
+    }
+}
+
+/// Every item found, under the "Items" tab.
+@MainActor
+struct UniversalSearchItemList: View {
+    let items: UniversalSearchItems
+    let hasMore: Bool
+    let onOpen: @MainActor (BusinessItemSearchResponse.Item) -> Void
+    let onMore: @MainActor () async -> Void
+
+    var body: some View {
+        LazyVStack(spacing: Spacing.s0) {
+            ForEach(Array(items.shown.enumerated()), id: \.element.id) { index, item in
+                BusinessItemRow(item: item) { onOpen(item) }
+                if index < items.shown.count - 1 {
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
+                }
+            }
+            if hasMore {
+                Shimmer(height: 52, cornerRadius: Radii.lg)
+                    .padding(Spacing.s4)
+                    .id("more-\(items.shown.count)")
+                    .onAppear { Task { await onMore() } }
+            }
+        }
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .padding(.top, Spacing.s3)
+        .accessibilityIdentifier("universalSearchItemList")
+    }
+}

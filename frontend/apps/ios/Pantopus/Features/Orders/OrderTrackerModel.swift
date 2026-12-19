@@ -177,17 +177,19 @@ enum StorefrontReorder {
     }
 }
 
-/// What a business's page opens as soon as its storefront is there: the bag ("Order again", a coupon from Mail), or
-/// one item (a Moment, a search, a coupon for that item). Asked once, within a minute.
+/// What a business's page opens as soon as it is there: the bag ("Order again", a coupon from Mail), one item (a
+/// Moment, a search, a coupon for that item), or what a link named. Asked once, within a minute.
 @MainActor
 enum StorefrontOpening {
     enum Wanted: Equatable {
         case bag
         case item(String)
+        case link(StorefrontLink)
     }
 
     private struct Asked {
-        let businessId: String
+        /// The business's id, or its username in a link.
+        let business: String
         let what: Wanted
         let at = Date()
     }
@@ -195,11 +197,18 @@ enum StorefrontOpening {
     private static var wanted: Asked?
 
     static func want(_ what: Wanted, businessId: String) {
-        wanted = Asked(businessId: businessId, what: what)
+        wanted = Asked(business: businessId.lowercased(), what: what)
     }
 
-    static func take(_ businessId: String) -> Wanted? {
-        guard let asked = wanted, asked.businessId == businessId else { return nil }
+    /// `/b/:username?…` was opened: where it came from is the page's source, and the rest waits for its storefront.
+    static func want(_ link: StorefrontLink, business: String) {
+        if let source = link.source { BusinessPageOpenSource.mark(source, businessKey: business) }
+        want(.link(link), businessId: business)
+    }
+
+    /// `names` are the page's own: its id and its username.
+    static func take(for names: [String?]) -> Wanted? {
+        guard let asked = wanted, names.contains(where: { $0?.lowercased() == asked.business }) else { return nil }
         wanted = nil
         return Date().timeIntervalSince(asked.at) < 60 ? asked.what : nil
     }
