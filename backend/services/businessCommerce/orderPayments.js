@@ -252,8 +252,20 @@ async function refundAll(order, payment) {
     actorId: null, actorMode: 'policy', requestId,
   }).catch((err) => ({ success: false, error: err, refundRequest: err.refundRequest }));
   if (result?.success) return 'refunded';
-  const status = result?.refundRequest?.status;
-  logger.error('orderPayments.auto_refund_failed', { orderId: order.id, paymentId: payment.id, refundStatus: status, error: result?.error?.message });
+  let status = result?.refundRequest?.status;
+  if (!status) {
+    // Refused with no request in the answer: another caller (the accept that lost, the close that won, the webhook)
+    // may hold this very refund. Its own row says so; a refund that is going through is nobody's to refund by hand.
+    const { data: mine } = await supabaseAdmin.from('PaymentRefundRequest').select('status').eq('payment_id', payment.id)
+      .in('status', ['pending', 'requires_action', 'succeeded']).limit(1);
+    if (mine?.[0]?.status === 'succeeded') return 'refunded';
+    if (mine?.[0]) status = mine[0].status;
+    const now = await readPayment(payment.id).catch(() => null);
+    if (now?.payment_status === PAYMENT_STATES.REFUNDED_FULL) return 'refunded';
+  }
+  // Still going through (here, or in another caller's hands) is no failure: the same request finishes it.
+  (['pending', 'requires_action'].includes(status) ? logger.info : logger.error).call(logger, 'orderPayments.auto_refund_unfinished',
+    { orderId: order.id, paymentId: payment.id, refundStatus: status, error: result?.error?.message });
   if (!['pending', 'requires_action'].includes(status) && requestId === ids[ids.length - 1]) await alert(`${AUTO_REFUND_ATTEMPTS} refund attempts failed`);
   else if (!status && result?.error?.statusCode >= 400 && result.error.statusCode < 500) await alert(result.error.message || 'the refund was refused');
   return 'pending';

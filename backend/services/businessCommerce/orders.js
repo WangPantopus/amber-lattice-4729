@@ -126,18 +126,26 @@ async function buyerRefusals(ctx, viewer) {
   return [];
 }
 
-/** Whether Pantopus can vouch for this person at a counter: a verified email with a phone on file, or a verified home. */
+/**
+ * Whether Pantopus can vouch for this person at a counter (D-INV-4): an email and a phone they both proved are theirs
+ * (the sign-in service's own confirmations: a profile's contact fields are whatever someone typed), or a verified home.
+ */
 async function vouchedFor(userId) {
-  const { data: user, error } = await supabaseAdmin.from('User').select('id, verified, phone_number').eq('id', userId).maybeSingle();
-  if (error) throw unavailable();
-  if (user?.verified === true && String(user.phone_number || '').trim()) return true;
-  return (await views.verifiedHomes([userId])).has(userId);
+  if ((await views.verifiedHomes([userId])).has(userId)) return true;
+  try {
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(userId);
+    if (error) throw error;
+    return Boolean(data?.user?.email_confirmed_at && data.user.phone_confirmed_at);
+  } catch (err) {
+    logger.warn('businessOrders.contact_proof_unread', { error: err.message });
+    throw unavailable();
+  }
 }
 
 const PICKUP_REFUSALS = {
   guest_sign_in_required: [403, 'PAY_AT_PICKUP_GUEST_REFUSED', 'Sign in to pay at pickup, or pay by card.'],
   disabled_by_store: [400, 'VALIDATION', "This business doesn't take payment at pickup. Pay by card.", { field: 'payment_mode' }],
-  verification_required: [403, 'PAY_AT_PICKUP_VERIFICATION_REQUIRED', 'To pay at pickup, verify your email and add a phone number, or verify your home. You can also pay by card.'],
+  verification_required: [403, 'PAY_AT_PICKUP_VERIFICATION_REQUIRED', 'To pay at pickup, verify your home in Pantopus first. You can also pay by card.'],
   prepaid_required: [403, 'PAY_AT_PICKUP_RESTRICTED', 'Online card payment is required for this order.'],
   open_order_limit: [422, 'PAY_AT_PICKUP_LIMIT_REACHED', 'You already have two orders to pay for at pickup. Pay this one by card, or pick those up first.'],
 };
@@ -359,8 +367,16 @@ async function create(businessUserId, body, user) {
       if (again) return answer(earlier, 200, again);
       return answer(await markAuthorized(earlier, { source: 'replay' }), 200);
     }
-    // One whose payment was never started (the first try stopped in between) goes on below, to be finished.
     if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
+    // Its payment was never started (the first try stopped in between): it is started now, for the order as it was
+    // priced and with the stock it already holds.
+    let coupon = null;
+    if (earlier.coupon_redemption_id) {
+      const redemption = await require('../coupons/offerRedemptions').readRedemption(earlier.coupon_redemption_id);
+      if (!redemption) throw unavailable();
+      coupon = { applied: true, redemption, discountCents: earlier.discount_cents, campaignId: redemption.campaign_id };
+    }
+    return startCard(earlier, { ctx, viewer, priced: { wayIn: earlier.way_in || 'direct', coupon }, basis: earlier.fee_basis || 'own', answer, status: 200 });
   }
 
   const location = await pickupLocation(ctx, body.location_id || null);
@@ -443,6 +459,12 @@ async function create(businessUserId, body, user) {
     if (again) return answer(order, 200, again);
     return answer(await markAuthorized(order, { source: 'replay' }), 200);
   }
+  return startCard(order, { ctx, viewer, priced, basis, answer, status: placed.replayed ? 200 : 201 });
+}
+
+/** Starts a card order's payment and holds its coupon; an order no card will ever be asked for ends, and its stock goes back. */
+async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, status }) {
+  let order = placedOrder;
   let started;
   try {
     started = await payments.start({ order, businessName: ctx.business.name, viewer, priced, basis });
@@ -463,7 +485,7 @@ async function create(businessUserId, body, user) {
     if (kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again.");
     throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
   }
-  return answer(order, placed.replayed ? 200 : 201, started);
+  return answer(order, status, started);
 }
 
 // ── The card is authorized ───────────────────────────────────
@@ -647,6 +669,19 @@ async function decline(order, { reason, note = null, soldOutItemIds = null, acto
   } else if (['accepted', 'preparing', 'ready'].includes(order.status)) {
     if (order.payment_mode === 'prepaid' && !canRefund) {
       throw fail(403, 'not_allowed', "Cancelling a paid order refunds it, which your role on this business's team doesn't allow.");
+    }
+    // A paid order is cancelled only while all of its money can still go back: once it has been paid out (or is
+    // disputed, or a refund is going through) the money engine would refuse the refund, and the order would read
+    // cancelled with the buyer still charged. It is refused here, in the engine's own words, and the order stays.
+    if (order.payment_mode === 'prepaid') {
+      const payment = await payments.readPayment(order.payment_id);
+      if (!payment) throw unavailable();
+      if (payments.wasTaken(payment.payment_status) || payment.payment_status === 'transferred') {
+        const refundable = require('../businessMoney/refunds').refundableOf(payment);
+        if (!refundable.can_refund && refundable.closed_reason !== 'refunded') {
+          throw fail(409, refundable.closed_reason, refundable.closed_text);
+        }
+      }
     }
     ended = await close(order, 'cancelled', { from: ['accepted', 'preparing', 'ready'], patch: { decline_reason: words }, by: 'business' });
   } else if (['declined', 'cancelled'].includes(order.status)) {
