@@ -987,7 +987,8 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const payment = order.payment_id ? await payments.readPayment(order.payment_id) : null;
   const cardTaken = Boolean(payment) && payments.wasTaken(payment.payment_status);
   const cardLeft = cardTaken ? payment.amount_total - (payment.refunded_amount || 0) : 0;
-  const giftKey = `refund:${String(clientRequestId).toLowerCase()}`;
+  // Names the order too: the same id sent for another order on the same gift card is another refund.
+  const giftKey = `refund:${order.id}:${String(clientRequestId).toLowerCase()}`;
   const [voided, back, earlier, prior] = await Promise.all([
     // A gift card voided since takes nothing back and is owed nothing: what is left is the buyer's own card's part.
     tender.cardVoided(order),

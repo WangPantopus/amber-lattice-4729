@@ -213,10 +213,11 @@ async function writeColumns(order, patch) {
   if (data) return data;
   const { data: now, error: readError } = await supabaseAdmin.from('BusinessOrder').select('*').eq('id', order.id).maybeSingle();
   if (readError) throw unread();
-  if (!now || now.status !== 'pending_payment') throw moved();
+  if (!now || RELEASED.includes(now.status)) throw moved();
   const same = (!patch.loyalty_reward_applied || now.loyalty_reward_applied)
     && (!patch.gift_card_id || (now.gift_card_id === patch.gift_card_id && now.gift_card_applied_cents === patch.gift_card_applied_cents));
   if (!same) throw reused(now);
+  // Perhaps already sent to the business by that other try: it is answered as it stands.
   return now;
 }
 
@@ -367,15 +368,19 @@ async function settleClosed(order) {
   return done;
 }
 
-/** After an accept: the tender is taken and the sale is credited to the buyer's punch card. Never throws. */
-async function afterAccepted(order) {
+/**
+ * After an accept: the sale is credited to the buyer's punch card, then the tender is taken. In that order, so the
+ * capture is the mark that both are done: an order whose stamp could not be credited keeps its hold, and sweepAccepted
+ * finds it and asks for both again (`captureAnyway`: a stamp that can't be credited holds the gift card's part up no
+ * longer). Never throws.
+ */
+async function afterAccepted(order, { captureAnyway = false } = {}) {
   if (order.payment_mode !== 'prepaid') return;
-  await capture(order);
-  if (!order.customer_user_id) return;
-  await loyalty.credit({
+  const credited = !order.customer_user_id || await loyalty.credit({
     businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`,
     saleCents: order.subtotal_cents - (order.discount_cents || 0),
   });
+  if (credited || captureAnyway) await capture(order);
 }
 
 /** All of an order's money went back (its card's part in full, and its gift card's): the stamp it earned is taken back. Never throws. */
@@ -440,9 +445,10 @@ async function sweepClosed({ limit = 500 } = {}) {
 }
 
 /**
- * Accepted orders of the last day whose gift card still only holds its part (the step after the accept failed): taken
- * now, and the stamp with it. A card order's own second try is its capture webhook (orderPayments.onCaptured); an order
- * a gift card paid in full has none, so it is found here. Answers how many were finished.
+ * Accepted orders of the last day whose gift card still only holds its part (a step after the accept failed): the stamp
+ * and the capture are asked for again, and after an hour the capture is made whatever became of the stamp. A card
+ * order's own second try is its capture webhook (orderPayments.onCaptured); an order a gift card paid in full has none,
+ * so it is found here. Answers how many were looked at.
  */
 async function sweepAccepted({ limit = 100 } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('payment_mode', 'prepaid').not('gift_card_id', 'is', null)
@@ -454,7 +460,7 @@ async function sweepAccepted({ limit = 100 } = {}) {
     .in('order_id', some).eq('entry_kind', 'capture'));
   const done = new Set(taken.map((row) => row.order_id));
   const left = data.filter((o) => !done.has(o.id));
-  for (const order of left) await afterAccepted(order);
+  for (const order of left) await afterAccepted(order, { captureAnyway: Date.parse(order.accepted_at) < Date.now() - 60 * 60 * 1000 });
   return left.length;
 }
 

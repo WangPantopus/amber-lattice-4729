@@ -613,7 +613,7 @@ async function claim(userId, body = {}) {
   if (!already) {
     const now = new Date().toISOString();
     const { data, error } = await supabaseAdmin.from('BusinessGiftCard').update({ recipient_user_id: userId, claimed_at: now, updated_at: now })
-      .eq('id', card.id).is('recipient_user_id', null).is('claimed_at', null).in('status', ['active', 'depleted']).select(CARD_COLUMNS).maybeSingle();
+      .eq('id', card.id).is('recipient_user_id', null).in('status', ['active', 'depleted']).select(CARD_COLUMNS).maybeSingle();
     if (error) throw unavailable();
     // Someone else's claim landed in between.
     if (!data) throw missing();
