@@ -18,6 +18,8 @@ import DispatchPicker from './DispatchPicker';
 import QuoteCompare, { AccessFields } from './QuoteCompare';
 import ScopeSummary, { BusinessFace } from './ScopeSummary';
 import FulfillerActions from './FulfillerActions';
+import { HoldOwed, PersonInvite, ReapproveChanged } from './help/HoldParts';
+import { CrewQuoteSheet } from './help/CrewDay';
 
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
@@ -98,6 +100,8 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
         <button onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Try again</button>
       </div>
     );
+  } else if ((value.viewer_role === 'invited' || value.viewer_role === 'released') && PERSON_POOLS.has(value.route_mode ?? '')) {
+    body = <PersonInvite value={value} />;
   } else if (value.viewer_role === 'invited' || value.viewer_role === 'released') {
     body = <InvitedBody value={value} businessId={businessId} />;
   } else {
@@ -115,6 +119,8 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
 }
 
 const CARD = 'rounded-2xl border border-app bg-surface p-5 dark:bg-surface-dark';
+// Requests asked of people who opted in to help (2B), not of businesses.
+const PERSON_POOLS = new Set(['favor', 'individual_paid']);
 
 function Body({ value, answer, businessId }: {
   value: dispatch.DispatchDTO;
@@ -134,7 +140,15 @@ function Body({ value, answer, businessId }: {
         </>
       ) : (
         <>
-          {!fulfiller && status === 'routing' && (value.quotes ?? []).length === 0 ? (
+          {value.crew_day?.text ? <p data-testid="dispatch.crewDayText" className="text-[15px] text-app-text">{value.crew_day.text}</p> : null}
+          <ReapproveChanged value={value} />
+          <HoldOwed value={value} />
+          {!fulfiller && status === 'routing' && PERSON_POOLS.has(value.route_mode ?? '') ? (
+            <div data-testid="dispatch.asked" className={CARD}>
+              <p className="text-[15px] font-semibold text-app-text">Asked privately.</p>
+              <p className="mt-1 text-[13px] leading-[18px] text-app-text-secondary">You’ll hear as soon as someone can help.</p>
+            </div>
+          ) : !fulfiller && status === 'routing' && (value.quotes ?? []).length === 0 ? (
             <div data-testid="dispatch.asked" className={CARD}>
               <p className="text-[15px] font-semibold text-app-text">Sent privately.</p>
               <p className="mt-1 text-[13px] leading-[18px] text-app-text-secondary">Quotes show up here and in Needs you on Today as they come in.</p>
@@ -212,7 +226,15 @@ function InvitedBody({ value, businessId }: { value: dispatch.DispatchDTO; busin
           ) : null}
         </div>
       ) : null}
-      {quoting && invite && forBusiness ? (
+      {quoting && invite && forBusiness && value.route_mode === 'crew_day' ? (
+        <CrewQuoteSheet businessId={forBusiness} onClose={() => setQuoting(false)}
+          invite={{ id: invite.id, quote_cents: invite.quote_cents, category_label: value.scope?.category_label, area_label: value.area_label,
+            crew_day: { window: value.crew_day?.window ?? value.scope?.preferred_window ?? null } }}
+          onSent={() => {
+            void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id, businessId) });
+            void queryClient.invalidateQueries({ queryKey: ['dispatch', 'invites'] });
+          }} />
+      ) : quoting && invite && forBusiness ? (
         <QuoteForms
           dialog={{
             kind: 'invite', businessId: forBusiness,
@@ -258,17 +280,23 @@ function accessWindowOpen(access: dispatch.DispatchAccess | null | undefined): b
   return Number.isFinite(ends) && ends > Date.now();
 }
 
+// The card hold's state, in words (2B.6).
+const HOLD_WORDS: Record<string, string> = {
+  authorized: 'Held on the card, charged after the work', capture_pending: 'Being charged', captured: 'Paid',
+  released: 'Hold released', refunded: 'Refunded', refunded_part: 'Partly refunded', frozen: 'Held while Pantopus looks into it',
+};
+
 /** Who does it, when, where and how they get in: what the server unlocked for this viewer, nothing more. */
 function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const fulfiller = value.viewer_role === 'fulfiller';
-  const who = fulfiller ? null : value.fulfiller;
+  const who = fulfiller ? null : value.fulfiller ?? value.fulfiller_person ?? null;
   const when = windowText(value.scheduled_window);
   const address = addressText(value.address);
   const closed = CLOSED_STATUSES.has(value.status ?? '');
   const access = value.access ?? null;
-  const name = value.fulfiller?.name || 'the business';
+  const name = value.fulfiller?.name || value.fulfiller_person?.name || 'the business';
   const booked = BOOKED.has(value.status ?? '');
   // The address and note can be shown or given again while the job is on (POST /:id/access), not only before it starts.
   const canEditNote = !fulfiller && booked;
@@ -284,6 +312,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
       {fulfiller && value.customer ? <p className="flex items-center gap-2 text-[15px] font-semibold text-app-text"><User aria-hidden className="h-4 w-4 text-app-text-secondary" />{value.customer.name}</p> : null}
       <ul className="mt-3 space-y-2 text-[15px] text-app-text">
         {value.price_text ? <li className="font-semibold tabular-nums">{value.price_text}{value.deposit_text ? <span className="font-normal text-app-text-secondary">{` · ${value.deposit_text} deposit`}</span> : null}</li> : null}
+        {value.payment?.state && HOLD_WORDS[value.payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{HOLD_WORDS[value.payment.state]}{fulfiller && value.payment.payee_gets_text ? ` · you get ${value.payment.payee_gets_text}` : ''}</li> : null}
         {when ? <li className="flex items-start gap-2"><CalendarDays aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{when}</li> : null}
         {address && !closed ? <li data-testid="dispatch.address" className="flex items-start gap-2"><MapPin aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{address}</li> : null}
         {access?.instructions && !closed ? <li data-testid="dispatch.accessNote" className="flex items-start gap-2"><KeyRound aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" /><span className="whitespace-pre-wrap break-words">{access.instructions}</span></li> : null}
@@ -381,7 +410,7 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   // A paid deposit: the business calls the job off and refunds it. The server's own words, and its two doors.
   const [depositPaid, setDepositPaid] = useState<{ message: string; roomId: string | null } | null>(null);
   const actions = value.actions ?? {};
-  const name = value.fulfiller?.name || 'the business';
+  const name = value.fulfiller?.name || value.fulfiller_person?.name || 'the business';
 
   const run = async (kind: Exclude<typeof busy, null>, call: () => Promise<{ dispatch: dispatch.DispatchDTO }>, done: string) => {
     setBusy(kind);

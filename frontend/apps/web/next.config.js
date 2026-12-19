@@ -304,6 +304,14 @@ const createNextConfig = (phase) => ({
       },
       // A "What do you need?" request (Track A): private to the person who asked and the business doing it.
       {
+        source: '/app/businesses/:id/crew-days/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
         source: '/app/businesses/:id/dispatch/:path*',
         headers: [
           { key: 'Cache-Control', value: 'private, no-store' },

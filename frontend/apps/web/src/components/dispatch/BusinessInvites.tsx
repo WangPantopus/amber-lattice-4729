@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { businessDispatchPath, dispatchErrorText, dispatchKeys, useDispatchOn, windowText } from '@/lib/dispatch';
 import FulfillerActions from './FulfillerActions';
+import { CrewQuoteSheet } from './help/CrewDay';
 
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
@@ -112,6 +113,11 @@ function InviteRow({ invite, businessId }: { invite: Invite; businessId: string 
         </span>
         {invite.category_label ? <span className="block text-sm font-semibold text-app-text">{invite.category_label}</span> : null}
         {invite.summary ? <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap text-sm text-app-text-secondary">{invite.summary}</span> : null}
+        {invite.crew_day?.group_id ? (
+          <span className="mt-1.5 block text-xs font-semibold text-violet-700 dark:text-violet-300">
+            {`Crew Day${invite.crew_day.window?.label ? ` · ${invite.crew_day.window.label}` : ''}${invite.crew_day.home_count ? ` · ${invite.crew_day.home_count} ${invite.crew_day.home_count === 1 ? 'home' : 'homes'} so far` : ''}`}
+          </span>
+        ) : null}
         {facts.length > 0 ? (
           <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-app-text-secondary">
             {facts.map(({ icon: Icon, text }) => <span key={text} className="inline-flex items-center gap-1"><Icon aria-hidden className="h-3.5 w-3.5" />{text}</span>)}
@@ -123,6 +129,12 @@ function InviteRow({ invite, businessId }: { invite: Invite; businessId: string 
           className="flex h-10 flex-1 items-center justify-center rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">
           {invite.status === 'quoted' ? 'Change quote' : 'Send a quote'}
         </button>
+        {invite.crew_day?.group_id ? (
+          <Link href={`/app/businesses/${encodeURIComponent(businessId)}/crew-days/${encodeURIComponent(invite.crew_day.group_id)}`} data-testid="dispatch-invite-crewday"
+            className="flex h-10 flex-1 items-center justify-center rounded-lg border border-app-border px-3 text-sm font-semibold text-app-text hover:bg-app-hover">
+            See the day
+          </Link>
+        ) : null}
         {invite.status === 'sent' ? (
           <button type="button" data-testid="dispatch-invite-decline" disabled={busy} onClick={() => void decline()}
             className="flex h-10 flex-1 items-center justify-center rounded-lg border border-app-border px-3 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">
@@ -130,7 +142,9 @@ function InviteRow({ invite, businessId }: { invite: Invite; businessId: string 
           </button>
         ) : null}
       </div>
-      {quoting ? (
+      {quoting && invite.crew_day?.group_id ? (
+        <CrewQuoteSheet invite={invite} businessId={businessId} onClose={() => setQuoting(false)} onSent={readAgain} />
+      ) : quoting ? (
         <QuoteForms
           dialog={{
             kind: 'invite', businessId,
