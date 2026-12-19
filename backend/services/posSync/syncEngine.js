@@ -44,7 +44,10 @@ const ITEM_COLUMNS = 'id, category_id, name, description, kind, price_cents, sta
 
 const keyOf = (externalId, variationId) => `${externalId}\u0000${variationId || ''}`;
 const hashOf = (text) => crypto.createHash('sha256').update(String(text)).digest('hex').slice(0, 32);
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// Equal as JSON whatever order the keys come back in (the database does not keep it).
+const ordered = (value) => (Array.isArray(value) ? value.map(ordered)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, ordered(value[key])])) : value);
+const same = (a, b) => JSON.stringify(ordered(a ?? null)) === JSON.stringify(ordered(b ?? null));
 
 /** The provider's option groups in the catalog's own shape, cut to what an item may hold. */
 function cleanModifiers(groups) {
