@@ -18,7 +18,7 @@ extension StorefrontCheckoutSheet {
                 .accessibilityIdentifier("checkout.coupon.on")
         } else if bag.coupon != nil {
             StorefrontNotice(icon: .ticket, text: "Your coupon comes off when you pay by card.")
-        } else if model.mode == .prepaid {
+        } else if model.mode == .prepaid, bag.usesReward != true {
             ForEach(model.offeredCoupons.prefix(2)) { saved in
                 couponRow(icon: .ticket, title: saved.label, sub: saved.headline ?? saved.minPurchaseText, button: "Apply") {
                     model.apply(saved)
@@ -278,7 +278,11 @@ extension StorefrontCheckoutSheet {
             card {
                 amount("Subtotal", preview.subtotalText)
                 if preview.discountCents > 0, let text = preview.discountText {
-                    amount(preview.coupon?.label ?? "Coupon", text, ink: Theme.Color.success)
+                    amount(
+                        preview.loyalty?.applied == true ? "Punch card reward" : preview.coupon?.label ?? "Coupon",
+                        text,
+                        ink: Theme.Color.success
+                    )
                 }
                 if preview.taxCents > 0, let text = preview.taxText { amount("Tax", text) }
                 if preview.tipCents > 0, let text = preview.tipText { amount("Tip", text) }

@@ -45,6 +45,7 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case noShowTooEarly = "NO_SHOW_TOO_EARLY"
     case slotUnavailable = "SLOT_UNAVAILABLE"
     case slotFull = "SLOT_FULL"
+    case rewardUnavailable = "LOYALTY_REWARD_UNAVAILABLE"
     case smsUnsupported = "SMS_UNSUPPORTED"
     case codeWrong = "CODE_WRONG"
     case codeExpired = "CODE_EXPIRED"

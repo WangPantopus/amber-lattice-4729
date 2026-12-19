@@ -94,11 +94,13 @@ struct StorefrontCheckoutSheet: View {
                             pickup(bag)
                             if model.takesSchedule { pickupTime(bag) }
                             lines(bag)
+                            reward(bag)
                             coupon(bag)
                             payment
                             if model.mode == .prepaid { tips }
                             messages
                             summary
+                            punchCardLine
                         }
                         .padding(Spacing.s4)
                         .frame(maxWidth: 640)

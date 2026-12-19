@@ -22,6 +22,8 @@ enum NavigationDrawerDestination: Hashable {
     case ordersAndReceipts
     /// "My orders": what the person ordered for pickup from businesses' storefronts (Wave D).
     case myOrders
+    /// "Rewards": the person's punch cards, while the server keeps any (Phase C1).
+    case rewards
     /// What the person has booked, while online booking is on (founder, 2026-12-08).
     case myBookings
     case myHomes
@@ -81,6 +83,8 @@ enum NavigationDrawerDestination: Hashable {
     case businessCatalog
     /// The storefront's order queue (Wave D).
     case businessOrders
+    /// The punch card the team sets up for its customers (Phase C1).
+    case businessPunchCard
     case businessPages
     /// The business's inbox: its conversations and the posts that mention it.
     case businessInbox
@@ -144,6 +148,7 @@ enum NavigationDrawerDestination: Hashable {
         switch self {
         case .discoverBusinesses: BusinessMapFlags.shared.isOn
         case .businessMailOffers, .businessScanCoupon: MailCampaignFlags.shared.isOn
+        case .rewards: RewardsOffer.shared.isOn
         default: true
         }
     }
@@ -166,6 +171,9 @@ enum NavigationDrawerDestination: Hashable {
         // does, and the row stays away.
         case .businessOrders:
             return access?.hasAccess == true && access?.permissions.contains("orders.manage") == true
+        // The server answered for this member's punch card: one without them refuses, and so does a missing permission.
+        case .businessPunchCard:
+            return access?.punchCardOn == true
         // Their screens are the Wave F ones.
         case .businessInsights, .businessCustomers:
             return access?.insightsOn == true

@@ -402,6 +402,8 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let bookingPage: BusinessBookingPage?
     /// What can be ordered for pickup (Wave D), in place of the Services list; nil while it takes no orders.
     let storefront: Storefront?
+    /// Its punch card (Phase C1), with how far this person is; nil without one.
+    let loyalty: LoyaltySummaryDTO?
 
     init(
         businessId: String,
@@ -434,7 +436,8 @@ public struct BusinessProfileContent: Sendable, Hashable {
         viewerOnTeam: Bool = false,
         liveMoments: [BusinessLiveMoment] = [],
         bookingPage: BusinessBookingPage? = nil,
-        storefront: Storefront? = nil
+        storefront: Storefront? = nil,
+        loyalty: LoyaltySummaryDTO? = nil
     ) {
         self.businessId = businessId
         self.header = header
@@ -467,6 +470,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.liveMoments = liveMoments
         self.bookingPage = bookingPage
         self.storefront = storefront
+        self.loyalty = loyalty
     }
 }
 
