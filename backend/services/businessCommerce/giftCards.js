@@ -472,8 +472,9 @@ async function settlePurchase(cardOrId, { source = 'confirm' } = {}) {
     logger.info('giftCards.issued', { giftCardId: card.id, source });
     // The card company's fee as it was really charged, so the business's page and statement show its true share now
     // and not an estimate until the payout (as an order's and an invoice's payment do).
-    // Not waited for: the buyer's answer is never late for it, and the payout sees to one that failed.
-    void stripeService().settleCardFeeShare(payment.id).catch((err) => logger.warn('giftCards.card_fee_later', { paymentId: payment.id, error: err.message }));
+    // Asked once, by whoever wrote the card's first ledger line (the confirm and the webhooks arrive together), and not
+    // waited for: the buyer's answer is never late for it, and the payout sees to one that failed.
+    if (issued.replayed !== true) void stripeService().settleCardFeeShare(payment.id).catch((err) => logger.warn('giftCards.card_fee_later', { paymentId: payment.id, error: err.message }));
   }
   if (['active', 'depleted'].includes(card.status)) await sendCode(card).catch((err) => logger.warn('giftCards.code_email_later', { giftCardId: card.id, error: err.message }));
   return card;
