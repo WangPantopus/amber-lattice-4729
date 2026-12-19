@@ -7,7 +7,7 @@
  * use; nothing is stored, nothing calls the model, and each source has needsYou's 1.5 seconds. Only while
  * `real_world_dispatch` is on for the person (needsYou.js asks).
  *
- *   requester:  quotes that arrived to compare, new terms to approve, a job to confirm done
+ *   requester:  quotes that arrived to compare, new terms to approve, a job to confirm done, a hold or deposit to pay
  *   candidate:  a quote request waiting on a business the person answers for (and, in 2B, on the person)
  *   fulfiller:  a booked job starting within 7 days, or one under way
  *
@@ -54,6 +54,14 @@ async function requesterItems(read) {
     const subject = { type: 'dispatch', id: dto.id };
     const link = links.dispatch(dto.id);
     const label = what(dto.scope);
+    // A card hold or deposit the person still has to authorize (2A's deposit while pending_approval; 2B's holds).
+    const owes = Boolean(dto.pending_approval?.pay) || (['pending', 'none'].includes(dto.payment?.state) && dto.payment?.amount_cents > 0);
+    if (owes && ['offers_ready', 'changed', 'scheduled', 'routing'].includes(dto.status)) {
+      const amount = dto.pending_approval?.pay?.amount_text || dto.payment?.amount_text || null;
+      items.push({ id: `dispatch_pay:${dto.id}`, type: 'dispatch_pay', title: `${dto.pending_approval ? 'Pay the deposit' : 'Put the hold on your card'}: ${label}`,
+        subtitle: joined(amount, clip(dto.fulfiller?.name, 40)), due_at: dto.payment?.hold_expires_at || null, link, subject });
+      continue;
+    }
     if (dto.status === 'changed') {
       items.push({ id: `dispatch_changed:${dto.id}`, type: 'dispatch_changed', title: 'New terms to approve', subtitle: joined(label, clip(dto.fulfiller?.name, 40)), due_at: null, link, subject });
     } else if (dto.status === 'reported_done') {
@@ -101,7 +109,8 @@ async function perBusiness(read, run) {
   return lists.flat();
 }
 
-const businessLink = (read, business, dispatchId) => links.business(business.id || read.userId, dispatchId);
+// A business's invite or job opens on the business's screen; a person's own (2B) on the request itself.
+const businessLink = (read, business, dispatchId) => (business.id ? links.business(business.id, dispatchId) : links.dispatch(dispatchId));
 
 /**
  * The clock a job's time is written in: the business's own (its active location, as Wave C's quotes read it), else the
@@ -122,8 +131,9 @@ async function inviteItems(read) {
       && (!row.expires_at || Date.parse(row.expires_at) > now))
     .map(({ business, row }) => ({
       id: `dispatch_invite:${row.id}`, type: 'dispatch_invite',
-      title: `Quote request: ${what(row)}`,
-      subtitle: joined(clip(row.area_label, 40), clip(row.distance_text, 30), business.name ? `for ${business.name}` : null),
+      title: { favor: `Can you help? ${what(row)}`, paid: `Paid help request: ${what(row)}` }[row.pool] || `Quote request: ${what(row)}`,
+      subtitle: joined(clip(row.area_label, 40), clip(row.distance_text, 30), row.pool === 'paid' ? clip(row.what_you_get_text || row.offer_text, 40) : null,
+        business.name ? `for ${business.name}` : null),
       due_at: row.expires_at || null,
       link: businessLink(read, business, row.dispatch_id),
       subject: { type: 'dispatch_invite', id: row.id, dispatch_id: row.dispatch_id, ...(business.id ? { business_id: business.id } : {}) },
