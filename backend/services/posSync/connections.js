@@ -156,6 +156,12 @@ function syncStatus(row) {
   return Date.now() - Date.parse(row.updated_at) > SYNC_STALE_MS ? 'error' : 'syncing';
 }
 
+/** A stored time as the wire writes times (2026-12-19T17:58:00.000Z); null for none or one that can't be read. */
+function isoTime(value) {
+  const at = value ? new Date(value) : null;
+  return at && !Number.isNaN(at.getTime()) ? at.toISOString() : null;
+}
+
 /** What a client sees of a provider for this business (addendum S1). `row` may be null or disconnected. */
 function view(provider, row, { configured, unavailableReason = null, syncedItemsCount = 0 }) {
   const base = {
@@ -178,11 +184,11 @@ function view(provider, row, { configured, unavailableReason = null, syncedItems
     push_orders: provider !== 'stripe_products' && row.push_orders === true,
     push_orders_available: provider !== 'stripe_products',
     synced_items_count: syncedItemsCount,
-    last_synced_at: row.last_synced_at || null,
+    last_synced_at: isoTime(row.last_synced_at),
     last_sync_status: status,
     last_sync_error: status === 'error' ? (row.last_sync_error || 'The last sync did not finish. Try "Sync now".') : null,
-    connected_at: row.created_at,
+    connected_at: isoTime(row.created_at),
   };
 }
 
-module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound };
+module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound, isoTime };

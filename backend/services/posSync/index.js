@@ -168,7 +168,7 @@ async function summaryFor(businessUserId) {
   const rows = (await connections.list(businessUserId)).filter(connections.isLive);
   return Promise.all(PROVIDERS.filter((p) => rows.some((r) => r.provider === p)).map(async (provider) => {
     const row = rows.find((r) => r.provider === provider);
-    return { provider, status: row.status, last_synced_at: row.last_synced_at || null, synced_items_count: await engine.syncedCount(businessUserId, provider) };
+    return { provider, status: row.status, last_synced_at: connections.isoTime(row.last_synced_at), synced_items_count: await engine.syncedCount(businessUserId, provider) };
   }));
 }
 
