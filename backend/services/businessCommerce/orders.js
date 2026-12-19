@@ -416,6 +416,11 @@ async function create(businessUserId, body, user, { network = null } = {}) {
         tender.assertUsable(stub);
         tender.assertDueSeen(body, { giftCard: stub.giftCard, totalCents: earlier.total_cents });
       } catch (err) {
+        // Unless another try of this same request is setting the order up at this moment, and it is that one's own hold
+        // that took the balance: the order is read again, and carries the gift card by then (its columns are written
+        // before the hold). This try then goes on as any repeat of it does.
+        const now = await readOrder(earlier.id);
+        if (now && (now.gift_card_id || now.status !== 'pending_payment')) return create(businessUserId, body, user, { network });
         await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
         throw err;
       }
