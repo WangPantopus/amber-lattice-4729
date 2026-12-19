@@ -50,6 +50,8 @@ final class BusinessOrdersViewModel {
 
     private var finishedCursor: String?
     private let api: APIClient
+    /// Pages of open orders one read asks for, a hundred each.
+    private static let mostPages = 10
 
     init(businessId: String, orderId: String? = nil, api: APIClient = .shared) {
         self.businessId = businessId
@@ -105,11 +107,25 @@ final class BusinessOrdersViewModel {
             let answer: BusinessOrdersResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.businessOrders(businessId: businessId, status: "active"), api: api
             )
+            // Every open order, however many: they come oldest first, so a new one is on the last page.
+            var found = answer.orders
+            var cursor = answer.nextCursor
+            var pages = 1
+            while let next = cursor, pages < Self.mostPages {
+                let more: BusinessOrdersResponse = try await StorefrontAPI.send(
+                    StorefrontEndpoints.businessOrders(businessId: businessId, status: "active", cursor: next), api: api
+                )
+                found += more.orders
+                cursor = more.nextCursor
+                pages += 1
+            }
             guard !Task.isCancelled else { return }
+            var seen = Set<String>()
+            found = found.filter { seen.insert($0.id).inserted }
             // One that came while the socket was down is as new as one it told of.
             let known = Set(open.map(\.id))
-            if state == .loaded, answer.orders.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
-            open = answer.orders
+            if state == .loaded, found.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
+            open = found
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
         } catch let failure as StorefrontFailure {

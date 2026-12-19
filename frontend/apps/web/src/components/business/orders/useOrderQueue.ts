@@ -7,6 +7,7 @@ import type { QueueOrder, QueueOrderEvent } from '@pantopus/api/endpoints/storef
 import { useSocket, useSocketConnected } from '@/contexts/SocketContext';
 
 export const queueKey = (businessId: string) => ['business-orders', businessId] as const;
+const MOST_PAGES = 10;
 
 /** The orders still to finish, oldest first: one read for New, In progress and Ready, so a ticket never falls between two. */
 export function useActiveQueue(businessId: string, live: boolean) {
@@ -14,8 +15,17 @@ export function useActiveQueue(businessId: string, live: boolean) {
     queryKey: [...queueKey(businessId), 'active'],
     queryFn: async () => {
       const page = await storefrontOrders.listQueue(businessId, { status: 'active', limit: 100 });
+      // Every open order, however many: they come oldest first, so a new one is on the last page.
+      const orders = [...page.orders];
+      let cursor = page.next_cursor;
+      for (let read = 1; cursor && read < MOST_PAGES; read += 1) {
+        const next = await storefrontOrders.listQueue(businessId, { status: 'active', limit: 100, cursor });
+        orders.push(...next.orders);
+        cursor = next.next_cursor;
+      }
       // The countdowns run on the server's clock, whatever this computer's says.
-      return { ...page, clockAhead: page.server_time ? Date.parse(page.server_time) - Date.now() : 0 };
+      return { ...page, orders: [...new Map(orders.map((order) => [order.id, order])).values()], next_cursor: cursor,
+        clockAhead: page.server_time ? Date.parse(page.server_time) - Date.now() : 0 };
     },
     staleTime: 0,
     refetchOnWindowFocus: true,

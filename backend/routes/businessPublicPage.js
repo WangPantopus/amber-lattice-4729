@@ -194,17 +194,9 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     // Their weekly hours, the holidays of the next 30 days, and whether each is open now.
     const { locations, hours: allHours, special_hours: specialHours } = await publicHours(places);
 
-    const { data: featuredItems } = await supabaseAdmin
-      .from('BusinessCatalogItem')
-      .select(PAGE_ITEM_COLUMNS)
-      .eq('business_user_id', bizUser.id)
-      .eq('status', 'active')
-      .order('is_featured', { ascending: false })
-      .order('sort_order')
-      .limit(20);
-    // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
-    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PAGE_ITEM_COLUMNS,
-      featuredFirst: true, locations });
+    // The featured catalog items, with storefront ordering (Wave D): each item's ordering fields and the page's
+    // `commerce` object, read in one go. Never throws.
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, columns: PAGE_ITEM_COLUMNS, featuredFirst: true, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
@@ -379,18 +371,9 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // Their weekly hours, the holidays of the next 30 days, and whether each is open now.
     const { locations, hours: allHours, special_hours: specialHours } = await publicHours(places);
 
-    // 5. Get featured catalog items
-    const { data: featuredItems } = await supabaseAdmin
-      .from('BusinessCatalogItem')
-      .select(PAGE_ITEM_COLUMNS)
-      .eq('business_user_id', bizUser.id)
-      .eq('status', 'active')
-      .order('is_featured', { ascending: false })
-      .order('sort_order')
-      .limit(20);
-    // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
-    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PAGE_ITEM_COLUMNS,
-      featuredFirst: true, locations });
+    // 5. The featured catalog items, with storefront ordering (Wave D): each item's ordering fields and the page's
+    // `commerce` object, read in one go. Never throws.
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, columns: PAGE_ITEM_COLUMNS, featuredFirst: true, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
