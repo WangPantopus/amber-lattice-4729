@@ -45,6 +45,9 @@ enum class OrdersQueueTab(
     val key: String,
 ) {
     New("New", "new"),
+
+    /** Orders for later still to come, the soonest first; a new one waits under [New] too until it is answered. */
+    Scheduled("Scheduled", "scheduled"),
     InProgress("In progress", "in_progress"),
     Ready("Ready", "ready"),
     Completed("Completed", "completed"),
@@ -117,14 +120,31 @@ data class BusinessOrdersUi(
     /** The order a notice opened the screen for. */
     val focusId: String? = null,
 ) {
+    /** The tabs there are: Scheduled only from a server that counts orders for later. */
+    val tabs: List<OrdersQueueTab> get() = OrdersQueueTab.entries.filter { it != OrdersQueueTab.Scheduled || counts.scheduled != null }
+
     fun orders(tab: OrdersQueueTab): List<BusinessOrderDto> =
-        if (tab == OrdersQueueTab.Completed) closed else active.filter { OrdersQueueTab.of(it.status) == tab }
+        when (tab) {
+            OrdersQueueTab.Completed -> closed
+            OrdersQueueTab.Scheduled -> active.filter(::isToCome).sortedBy { commerceInstant(it.scheduledForAt) }
+            // Accepted for later with nothing to do yet: it waits under Scheduled, not among what is being made.
+            OrdersQueueTab.InProgress -> active.filter { OrdersQueueTab.of(it.status) == tab && it.scheduledHold != true }
+            else -> active.filter { OrdersQueueTab.of(it.status) == tab }
+        }
+
+    /** As the server's `scheduled` filter reads it: placed or accepted, with its pickup window still ahead. */
+    private fun isToCome(order: BusinessOrderDto): Boolean {
+        if (order.status != OrderStatus.PLACED && order.status != OrderStatus.ACCEPTED) return false
+        val at = commerceInstant(order.scheduledForAt) ?: return false
+        return at.toEpochMilli() > System.currentTimeMillis() + clockAheadMs
+    }
 
     fun count(tab: OrdersQueueTab): Int =
         when (tab) {
             OrdersQueueTab.New -> counts.placed
-            OrdersQueueTab.InProgress -> counts.inProgress
+            OrdersQueueTab.InProgress -> (counts.inProgress - active.count { it.scheduledHold == true }).coerceAtLeast(0)
             OrdersQueueTab.Ready -> counts.ready
+            OrdersQueueTab.Scheduled -> counts.scheduled ?: 0
             OrdersQueueTab.Completed -> 0
         }
 
@@ -248,6 +268,11 @@ class BusinessOrdersViewModel
                         }
                         page += 1
                     } while (cursor != null && page < MAX_PAGES)
+                    // A long queue's last pages may hold orders for later that this read stopped short of.
+                    if (cursor != null && (_ui.value.counts.scheduled ?: 0) > 0) {
+                        val later = orders.queue(businessId, OrdersQueueTab.Scheduled.key) as? NetworkResult.Success
+                        found = found + later?.data?.orders.orEmpty()
+                    }
                     _ui.update {
                         it.copy(active = found.distinctBy(BusinessOrderDto::id), loading = false, refreshing = false, failed = null)
                     }
@@ -310,7 +335,7 @@ class BusinessOrdersViewModel
                 _notices.emit(OrdersNotice("That order isn't here any more.", bad = true))
                 return
             }
-            select(OrdersQueueTab.of(order.status))
+            select(if (order.scheduledHold == true) OrdersQueueTab.Scheduled else OrdersQueueTab.of(order.status))
         }
 
         /** An order arrived, or moved on, in the room. The room's copy is everyone's: this person's own buttons are read. */
@@ -345,7 +370,10 @@ class BusinessOrdersViewModel
                         ui.closed.any { it.id == order.id } -> ui.closed.map { if (it.id == order.id) order else it }
                         else -> listOf(order) + ui.closed
                     }
-                ui.copy(active = active, closed = closed, counts = countsOf(active))
+                val next = ui.copy(active = active, closed = closed)
+                // Only a server that counts orders for later has a tab for them.
+                val scheduled = ui.counts.scheduled?.let { next.orders(OrdersQueueTab.Scheduled).size }
+                next.copy(counts = countsOf(active).copy(scheduled = scheduled))
             }
 
         // ---- the counter's buttons ----

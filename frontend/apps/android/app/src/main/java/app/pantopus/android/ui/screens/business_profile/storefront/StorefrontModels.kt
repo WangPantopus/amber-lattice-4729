@@ -130,6 +130,7 @@ data class StorefrontContent(
                 commerce.pausedUntil != null ->
                     clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
                         ?: "Not taking orders right now."
+                !commerce.openForOrdersNow && commerce.scheduledPickupEnabled == true -> "Closed right now. You can still order for later."
                 !commerce.openForOrdersNow -> "Closed for pickup orders right now. You can still fill your bag."
                 else -> null
             }

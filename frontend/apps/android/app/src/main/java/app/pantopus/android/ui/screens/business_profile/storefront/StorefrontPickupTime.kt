@@ -1,0 +1,228 @@
+@file:Suppress("PackageNaming", "MagicNumber", "MatchingDeclarationName")
+
+package app.pantopus.android.ui.screens.business_profile.storefront
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.orders.PickupDayDto
+import app.pantopus.android.data.api.models.orders.PickupSlotDto
+import app.pantopus.android.data.orders.commerceInstant
+import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
+import app.pantopus.android.ui.screens.orders.CommerceBanner
+import app.pantopus.android.ui.screens.orders.CommerceButton
+import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
+import app.pantopus.android.ui.screens.orders.CommerceCard
+import app.pantopus.android.ui.screens.orders.CommerceChip
+import app.pantopus.android.ui.screens.orders.CommerceLabel
+import app.pantopus.android.ui.screens.orders.CommerceTone
+import app.pantopus.android.ui.screens.orders.commercePalette
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** When the bag is picked up: now, or in a window the store offers. */
+data class PickupTimeUi(
+    /** The store takes orders for later; false draws nothing at all. */
+    val offered: Boolean = false,
+    /** "Schedule" is chosen. */
+    val later: Boolean = false,
+    val days: List<PickupDayDto> = emptyList(),
+    val timezone: String? = null,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+    /** The day whose windows are on screen. */
+    val day: String? = null,
+    val slot: PickupSlotDto? = null,
+    /** Why the window chosen before can't be had: said here, above the others. */
+    val gone: String? = null,
+) {
+    /** For later, with no window chosen yet. */
+    val owesTime: Boolean get() = later && slot == null
+
+    /** What the order is sent with; null for now. */
+    val chosen: PickupSlotDto? get() = slot?.takeIf { later }
+
+    val shownDay: PickupDayDto? get() = days.firstOrNull { it.date == day } ?: days.firstOrNull()
+
+    /** The store's windows as just read: the chosen one stays only while it is still offered. */
+    fun reading(
+        fresh: List<PickupDayDto>,
+        zone: String?,
+    ): PickupTimeUi {
+        val open = fresh.filter { !it.slots.isNullOrEmpty() }
+        val kept = open.firstNotNullOfOrNull { day -> day.slots?.firstOrNull { it.sameStart(slot) && it.available != false } }
+        val shown =
+            open.firstOrNull { it.date == day }
+                ?: open.firstOrNull { day -> day.slots.orEmpty().any { it.available != false } }
+        return copy(days = open, timezone = zone, loading = false, failed = false, slot = kept, day = shown?.date)
+    }
+}
+
+private fun PickupSlotDto.sameStart(other: PickupSlotDto?): Boolean =
+    other != null && commerceInstant(startAt) == commerceInstant(other.startAt)
+
+/** The store's own clock, named when it isn't this phone's: "Times are on the store's clock (Pacific Time)". */
+internal fun storeClockNote(
+    timezone: String?,
+    here: ZoneId = ZoneId.systemDefault(),
+    now: Instant = Instant.now(),
+): String? {
+    val zone = timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
+    if (zone.rules.getOffset(now) == here.rules.getOffset(now)) return null
+    return "Times are on the store's clock (${zone.getDisplayName(TextStyle.FULL, Locale.US)})."
+}
+
+/** As soon as possible, or a day and a window. */
+@Composable
+internal fun PickupTimeCard(
+    pickup: PickupTimeUi,
+    enabled: Boolean,
+    viewModel: StorefrontCheckoutViewModel,
+) {
+    if (!pickup.offered) return
+    val palette = commercePalette
+    CommerceCard(modifier = Modifier.testTag("checkout.pickupTime")) {
+        CommerceLabel("Pickup time")
+        MoneySegmented(
+            options = listOf("As soon as possible", "Schedule"),
+            selectedIndex = if (pickup.later) 1 else 0,
+            onSelect = { if (enabled) viewModel.pickUpLater(it == 1) },
+            testTagPrefix = "checkout.pickupTime.mode",
+        )
+        if (!pickup.later) return@CommerceCard
+        pickup.gone?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.pickupTime.gone")) }
+        val slot = pickup.slot
+        when {
+            slot != null -> ChosenWindow(pickup, slot, enabled, onChange = { viewModel.pickSlot(null) })
+            pickup.days.isEmpty() && pickup.loading ->
+                Shimmer(width = 300.dp, height = 88.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
+            pickup.failed -> {
+                Text("Couldn't read the pickup times.", color = palette.down, fontSize = 13.5.sp)
+                CommerceButton(
+                    "Try again",
+                    viewModel::readPickupTimes,
+                    style = CommerceButtonStyle.Outline,
+                    minHeight = 44.dp,
+                    modifier = Modifier.testTag("checkout.pickupTime.retry"),
+                )
+            }
+            pickup.days.isEmpty() ->
+                Text(
+                    "There are no pickup times to choose from right now.",
+                    color = palette.textSecondary,
+                    fontSize = 13.5.sp,
+                    modifier = Modifier.testTag("checkout.pickupTime.none"),
+                )
+            else -> WindowPicker(pickup, enabled, viewModel)
+        }
+        storeClockNote(pickup.timezone)?.takeIf { pickup.days.isNotEmpty() }?.let {
+            Text(it, color = palette.textSecondary, fontSize = 12.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun ChosenWindow(
+    pickup: PickupTimeUi,
+    slot: PickupSlotDto,
+    enabled: Boolean,
+    onChange: () -> Unit,
+) {
+    val palette = commercePalette
+    val day = pickup.days.firstOrNull { day -> day.slots.orEmpty().any { it.sameStart(slot) } }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Column(modifier = Modifier.weight(1f).testTag("checkout.pickupTime.chosen")) {
+            day?.let { Text(it.label, color = palette.textSecondary, fontSize = 13.sp) }
+            Text(slot.label, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        CommerceButton(
+            "Change",
+            onChange,
+            style = CommerceButtonStyle.Outline,
+            enabled = enabled,
+            minHeight = 44.dp,
+            modifier = Modifier.testTag("checkout.pickupTime.change"),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WindowPicker(
+    pickup: PickupTimeUi,
+    enabled: Boolean,
+    viewModel: StorefrontCheckoutViewModel,
+) {
+    val palette = commercePalette
+    val day = pickup.shownDay ?: return
+    var shown by rememberSaveable(day.date) { mutableIntStateOf(SLOTS_AT_ONCE) }
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        pickup.days.forEach {
+            CommerceChip(
+                text = it.label,
+                selected = it.date == day.date,
+                onClick = { viewModel.showPickupDay(it.date) },
+                enabled = enabled,
+                modifier = Modifier.testTag("checkout.pickupTime.day.${it.date}"),
+            )
+        }
+    }
+    val slots = day.slots.orEmpty()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        slots.take(shown).forEach { slot ->
+            val open = slot.available != false
+            CommerceChip(
+                // The window's start is enough to choose by; what is chosen shows the whole of it.
+                text = slot.label.substringBefore(" – ") + if (open) "" else " · full",
+                selected = false,
+                onClick = { viewModel.pickSlot(slot) },
+                filled = false,
+                enabled = enabled && open,
+                modifier =
+                    Modifier
+                        .semantics { contentDescription = if (open) slot.label else "${slot.label}, full" }
+                        .testTag("checkout.pickupTime.slot.${slot.startAt}"),
+            )
+        }
+    }
+    if (slots.size > shown) {
+        CommerceButton(
+            "Show later times",
+            { shown += SLOTS_AT_ONCE * 2 },
+            style = CommerceButtonStyle.Outline,
+            minHeight = 44.dp,
+            modifier = Modifier.fillMaxWidth().testTag("checkout.pickupTime.more"),
+        )
+    }
+    Text("Choose a time to place your order.", color = palette.textSecondary, fontSize = 12.5.sp)
+}
+
+/** A long day's windows are drawn this many at a time. */
+private const val SLOTS_AT_ONCE = 12
