@@ -14,6 +14,8 @@ struct StorefrontProblem: Equatable {
         case payAtPickup
         case takeOutSoldOut
         case verify
+        /// Closed now: pick it up later.
+        case schedule
     }
 
     let code: StorefrontRefusalCode?
@@ -46,7 +48,8 @@ extension StorefrontProblem {
         message: String?,
         details: StorefrontRefusalDetails?,
         cardTaken: Bool,
-        pickupTaken: Bool
+        pickupTaken: Bool,
+        scheduleTaken: Bool = false
     ) -> StorefrontProblem {
         let code = raw.flatMap(StorefrontRefusalCode.init(rawValue:))
         func said(_ words: String) -> String {
@@ -64,7 +67,12 @@ extension StorefrontProblem {
             let back = StorefrontTime.date(details?.resumeAt).map { " \u{2014} back \(StorefrontTime.backWords($0))" }
             return .init(code: code, text: "Not taking orders right now\(back ?? "").")
         case .storeClosed:
-            return .init(code: code, text: said("They aren't taking orders right now. Your bag stays here for later."))
+            return .init(
+                code: code,
+                text: scheduleTaken ? "They're closed right now." :
+                    said("They aren't taking orders right now. Your bag stays here for later."),
+                fix: scheduleTaken ? .schedule : nil
+            )
         case .outOfStock:
             return soldOut(details?.items ?? [], said: message)
         case .cannotReceive:

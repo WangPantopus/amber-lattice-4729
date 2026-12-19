@@ -132,9 +132,15 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let statusText: String?
     public let refundedCents: Int
     public let refundedText: String?
+    /// When it is picked up, for an order for later; nil for one as soon as possible.
+    public let scheduledForAt: String?
+    /// "Sun, Dec 20 · 9:00 AM – 9:15 AM", where the business is.
+    public let scheduledPickupText: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, status, items
+        case scheduledForAt = "scheduled_for_at"
+        case scheduledPickupText = "scheduled_pickup_text"
         case paymentState = "payment_state"
         case paymentStateText = "payment_state_text"
         case statusText = "status_text"
@@ -194,6 +200,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         statusText = c.lenient(String.self, forKey: .statusText)
         refundedCents = c.lenient(Int.self, forKey: .refundedCents) ?? 0
         refundedText = c.lenient(String.self, forKey: .refundedText)
+        scheduledForAt = c.lenient(String.self, forKey: .scheduledForAt)
+        scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
     }
 }
 
