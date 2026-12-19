@@ -85,6 +85,14 @@ function inviteTerms(dispatchId, invite, quote) {
   };
 }
 
+/**
+ * The request id of the Wave C quote that answers an invite: always derived from the invite (and, for a changed answer,
+ * the quote it replaces), never a caller's. So a quote that went out and was never linked (the link's write failed, the
+ * process stopped between the two) can be found again by it.
+ */
+const quoteRequestId = (inviteId, replacesQuoteId = null) => require('../businessMoney/invoicePayments')
+  .uuidFrom(`dispatch-quote:${inviteId}:${replacesQuoteId || 'first'}`);
+
 // ── Reading the link ─────────────────────────────────────────
 
 async function readQuotes(quoteIds) {
@@ -135,6 +143,67 @@ function accessWindow(dispatch, now = Date.now()) {
   const end = dispatch.scheduled_end_at ? Date.parse(dispatch.scheduled_end_at) : start;
   if (!start) return { access_valid_from: new Date(now).toISOString(), access_expires_at: new Date(now + ACCESS_UNTIMED_MS).toISOString() };
   return { access_valid_from: new Date(start - ACCESS_LEAD_MS).toISOString(), access_expires_at: new Date(end + ACCESS_TAIL_MS).toISOString() };
+}
+
+/**
+ * A quote that was sent for an invite and never linked to it is linked now: the invite takes its terms (the same move
+ * a first quote makes). `invite` is still `sent`, on a dispatch still open for quotes. Never throws.
+ * @returns {Promise<boolean>} whether the invite now points at the quote
+ */
+async function adopt(dispatch, invite, quote) {
+  try {
+    if (invite.status !== 'sent' || quote.status !== 'sent' || Date.parse(quote.expires_at) <= Date.now()) return false;
+    if (!['routing', 'offers_ready'].includes(dispatch.status) || dispatch.accepted_fulfiller_id) return false;
+    await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', {
+      actor: 'candidate', actor_id: invite.candidate_id, invite: inviteTerms(dispatch.id, invite, quote),
+    });
+    return true;
+  } catch (err) {
+    logger.warn('dispatch.quote_not_adopted', { dispatchId: dispatch.id, quoteId: quote.id, error: err.message, code: err.code });
+    return false;
+  }
+}
+
+/** The open quotes that were sent for these still-unanswered invites and never linked: [{ invite, quote }]. */
+async function unlinkedQuotes(invites) {
+  const waiting = invites.filter((invite) => invite.status === 'sent' && invite.candidate_type === 'business' && !invite.quote_id);
+  if (!waiting.length) return [];
+  const byRequest = new Map(waiting.map((invite) => [quoteRequestId(invite.id), invite]));
+  const { data, error } = await supabaseAdmin.from('BusinessQuote').select('*').in('client_request_id', [...byRequest.keys()]).eq('status', 'sent');
+  if (error) throw unavailable();
+  return (data || []).map((quote) => ({ invite: byRequest.get(String(quote.client_request_id).toLowerCase()), quote }))
+    .filter((pair) => pair.invite && same(pair.invite.candidate_id, pair.quote.business_user_id));
+}
+
+/**
+ * Closes the Wave C quote a dispatch was approved for, as its customer's "no", before the dispatch is cancelled for
+ * free or because that quote ran out. Wave C does it under the quote's own lock: a payment in flight is settled first
+ * and the deposit invoice is voided, so nothing can be paid for it afterwards. Answers true only when the quote is
+ * closed (now, or already). False when Wave C says it is accepted (a deposit went through: it is caught up, so the
+ * dispatch can be scheduled), a payment is going through, or it couldn't check: the dispatch then stays as it is.
+ * Never throws.
+ */
+async function closeChosenQuote(dispatch, quote, { customerId }) {
+  const quotes = require('../quotes/quotes');
+  const read = async () => (await readQuotes([quote.id])).get(String(quote.id).toLowerCase()) || null;
+  try {
+    const now = await read();
+    if (!now || ['declined', 'withdrawn', 'replaced'].includes(now.status)) return true;
+    if (['accepted', 'done'].includes(now.status)) return false;
+    await quotes.decline({ quoteId: quote.id, customerId, reason: null, fromDispatch: true });
+    return true;
+  } catch (err) {
+    if (err.code === 'QUOTE_ALREADY_ACCEPTED') {
+      // Its deposit was paid (the write that says so may not have landed yet): Wave C's accept catches the quote up.
+      await quotes.accept({ quoteId: quote.id, customerId, expectedTotalCents: quote.total_cents, fromDispatch: true })
+        .catch((failed) => logger.warn('dispatch.paid_quote_not_caught_up', { quoteId: quote.id, error: failed.message }));
+      return false;
+    }
+    const now = await read().catch(() => null);
+    if (now && ['declined', 'withdrawn', 'replaced'].includes(now.status)) return true;
+    logger.warn('dispatch.chosen_quote_not_closed', { dispatchId: dispatch.id, quoteId: quote.id, error: err.message, code: err.code });
+    return false;
+  }
 }
 
 // ── The moves that follow Wave C ─────────────────────────────
@@ -303,7 +372,13 @@ async function settleInvite(dispatch, invite, quote, newer) {
   }
   if (approved) {
     // Chosen, not yet scheduled, and the quote is gone with no new one: the others were already let go, so this
-    // request can't go on. The requester is told, and asks again.
+    // request can't go on. Never decided from the clock alone: a quote that ran out can still take its deposit for a
+    // while in Wave C, so it is closed there first (a payment in flight is settled, the invoice voided). When Wave C
+    // says it is accepted or a payment is going through, the dispatch is scheduled or left to wait.
+    if (expired && !(await closeChosenQuote(dispatch, quote, { customerId: dispatch.origin_user_id }))) {
+      await finishApproval(dispatch.id);
+      return true;
+    }
     const moved = await store.transition(dispatch.id, ['routing', 'offers_ready'], 'cancelled', { actor: 'system' });
     if (!moved.replayed) {
       await notices.toRequester(moved.dispatch, {
@@ -333,6 +408,11 @@ async function reconcile(dispatch) {
     if (!LIVE.includes(dispatch.status)) return dispatch;
     let moved = false;
     const invites = await store.invitesOf([dispatch.id]);
+    // A quote that went out for an invite and was never linked to it is linked now.
+    if (['routing', 'offers_ready'].includes(dispatch.status) && !dispatch.accepted_fulfiller_id) {
+      for (const pair of await unlinkedQuotes(invites)) if (await adopt(dispatch, pair.invite, pair.quote)) moved = true;
+      if (moved) return reconcile(await store.readDispatch(dispatch.id));
+    }
     const linked = invites.filter((invite) => invite.quote_id && ['quoted', 'accepted'].includes(invite.status));
     if (linked.length) {
       const quotes = await readQuotes(linked.map((invite) => invite.quote_id));
@@ -385,13 +465,22 @@ async function newestOf(ids) {
  * (another quote was already chosen; the terms moved), the quote is not accepted. A quote of no live dispatch passes.
  */
 async function beforeAccept(quote) {
-  const link = await linkOf(quote.id, { strict: true });
-  if (!link) return;
+  let link = await linkOf(quote.id, { strict: true });
+  if (!link) {
+    // A quote that was sent for an invite and never linked (the link's write failed): it is linked now, so accepting
+    // it from the conversation is still the dispatch's approval and never a job outside it.
+    link = await adoptByRequestId(quote);
+    if (!link) return;
+  }
   const { invite, dispatch } = link;
   if (!link.live) {
-    // Let go because the requester chose another business: that choice stands until the dispatch is over.
-    if (invite.status === 'released' && LIVE.includes(dispatch.status) && dispatch.accepted_fulfiller_id && !same(dispatch.accepted_fulfiller_id, invite.candidate_id)) {
-      throw fail(409, 'ALREADY_APPROVED', 'You already chose another quote for this request.', { quoteId: quote.id });
+    // Let go while its dispatch is still under way: because the requester chose another business (that choice
+    // stands), or because their choice was undone by a changed quote (they choose again on the request itself).
+    if (invite.status === 'released' && LIVE.includes(dispatch.status)) {
+      if (dispatch.accepted_fulfiller_id && !same(dispatch.accepted_fulfiller_id, invite.candidate_id)) {
+        throw fail(409, 'ALREADY_APPROVED', 'You already chose another quote for this request.', { quoteId: quote.id });
+      }
+      throw fail(409, 'INVITE_CLOSED', "This quote isn't open for your request any more. Look at the request to see what is.", { quoteId: quote.id });
     }
     return;
   }
@@ -407,10 +496,37 @@ async function beforeAccept(quote) {
   }
 }
 
+/**
+ * The live link of a quote no invite points at yet, when it was sent for one (found by its request id among the
+ * business's unanswered invites from this customer) and could be linked now. Null for any other quote.
+ */
+async function adoptByRequestId(quote) {
+  if (quote.status !== 'sent' || !quote.client_request_id) return null;
+  const { data, error } = await supabaseAdmin.from('DispatchInvite').select('*').eq('candidate_id', quote.business_user_id).eq('status', 'sent').is('quote_id', null).limit(50);
+  if (error) {
+    if (NO_TABLE.has(error.code)) return null;
+    throw unavailable("Couldn't check this right now. Please try again.");
+  }
+  const invite = (data || []).find((row) => same(quoteRequestId(row.id), quote.client_request_id));
+  if (!invite) return null;
+  const dispatch = await store.readDispatch(invite.dispatch_id);
+  if (!dispatch || !same(dispatch.origin_user_id, quote.customer_user_id)) return null;
+  if (!(await adopt(dispatch, invite, quote))) {
+    // It can't join its dispatch any more (the request moved on): it isn't accepted as a job outside it either.
+    throw fail(409, 'INVITE_CLOSED', "This quote isn't open for your request any more. Look at the request to see what is.", { quoteId: quote.id });
+  }
+  return linkOf(quote.id, { strict: true });
+}
+
 /** A quote was accepted (at once, or its deposit was paid): its dispatch, if approved and waiting, is scheduled. Never throws. */
 async function quoteAccepted(quote) {
   try {
     const link = await linkOf(quote.id);
+    // With the approval made first and a chosen quote closed in Wave C before its dispatch is cancelled, an accepted
+    // quote always has its dispatch. If one ever doesn't, it must not pass silently.
+    if (link && !link.live && link.invite.status === 'accepted' && ['cancelled', 'unfilled'].includes(link.dispatch.status)) {
+      logger.error('dispatch.accepted_quote_on_closed_dispatch', { dispatchId: link.dispatch.id, quoteId: quote.id, status: link.dispatch.status });
+    }
     if (link?.live && link.invite.status === 'accepted') await finishApproval(link.dispatch.id);
   } catch (err) {
     logger.warn('dispatch.accept_follow_skipped', { quoteId: quote?.id, error: err.message });
@@ -442,7 +558,7 @@ async function quoteReplaced(oldQuoteId, fresh) {
 }
 
 module.exports = {
-  NOT_CHOSEN, termsDigest, inviteTerms, windowOfQuote, readQuotes, linkOf, accessWindow,
+  NOT_CHOSEN, termsDigest, inviteTerms, windowOfQuote, readQuotes, linkOf, accessWindow, quoteRequestId, closeChosenQuote, adopt,
   approveInDatabase, finishApproval, afterScheduled, cancelledNotices, reconcile,
   beforeAccept, quoteAccepted, quoteClosed, quoteReplaced,
 };

@@ -85,9 +85,15 @@ async function roomOf(dispatch) {
 async function readForRole({ user, dispatchId, businessId = null }) {
   let row = await store.readDispatch(dispatchId);
   if (!row) throw notFound();
-  row = await upToDate(row);
-  if (same(row.origin_user_id, user.id) && !businessId) return { dispatch: await requesterView(row, user), role: 'requester', row };
+  // Who is asking, before anything is brought up to date: an id in a stranger's hands causes nothing at all.
+  if (same(row.origin_user_id, user.id) && !businessId) {
+    row = await upToDate(row);
+    return { dispatch: await requesterView(row, user), role: 'requester', row };
+  }
   const candidateId = await candidateIdFor(user, businessId);
+  const asked = await store.inviteFor(row.id, candidateId);
+  if (!asked || asked.status === 'declined') throw notFound();
+  row = await upToDate(row);
   const view = await candidateView(row, await store.inviteFor(row.id, candidateId), user);
   if (!view) throw notFound();
   return { dispatch: view, role: 'candidate', row };

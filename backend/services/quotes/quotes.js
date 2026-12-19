@@ -1765,6 +1765,7 @@ module.exports = {
   listMine,
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
+  checkVisitFree,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
   quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
   // For a dispatch that needs attention: the payout hold an unscheduled visit already uses.

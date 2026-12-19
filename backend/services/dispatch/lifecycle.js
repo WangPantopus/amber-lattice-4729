@@ -91,8 +91,9 @@ function waveCBody(dispatch, invite, body) {
   const replaces = invite.status === 'quoted' ? invite.quote_id : null;
   return {
     customer_user_id: dispatch.origin_user_id,
-    // The same answer sent twice is one quote; a changed answer is a new one that replaces the last.
-    client_request_id: isUuid(body.client_request_id) ? body.client_request_id : invoicePayments().uuidFrom(`dispatch-quote:${invite.id}:${replaces || 'first'}`),
+    // The same answer sent twice is one quote; a changed answer is a new one that replaces the last. Always derived
+    // from the invite (never the caller's): a quote that was sent and never linked is found again by it (quoteLink).
+    client_request_id: quoteLink.quoteRequestId(invite.id, replaces),
     title,
     line_items: lines,
     tax_cents: tax,
@@ -132,6 +133,11 @@ async function quote({ user, inviteId, businessId = null, body }) {
     // Only this business's own open quote to this same customer; anything else is "not here".
     if (!sent || !same(sent.business_user_id, invite.candidate_id) || !same(sent.customer_user_id, dispatch.origin_user_id)
       || sent.status !== 'sent' || Date.parse(sent.expires_at) <= Date.now()) throw notFound();
+    // One quote answers one request: a quote another open invite already holds is "not here" for this one.
+    const { data: held, error: heldError } = await supabaseAdmin.from('DispatchInvite').select('id').eq('quote_id', sent.id)
+      .in('status', ['quoted', 'accepted']).neq('id', invite.id).limit(1);
+    if (heldError) throw unavailable();
+    if (held.length) throw notFound();
     made = !same(invite.quote_id, sent.id);
   } else {
     const result = await quotes().send({
@@ -150,16 +156,17 @@ async function quote({ user, inviteId, businessId = null, body }) {
       actor: 'candidate', actor_id: invite.candidate_id, invite: quoteLink.inviteTerms(dispatch.id, invite, sent),
     });
   } catch (err) {
-    // The request moved on while the quote was being sent (the requester chose another business or cancelled; the
-    // invite ran out): no invite points at this quote, so left open it could be accepted beside the one they chose.
-    // The quote this call sent is taken back. A failure that may pass leaves it: the same answer again finds it.
-    if (!body.quote_id && ['INVITE_CLOSED', 'NOT_FOUND', 'INVALID_STATE', 'ALREADY_APPROVED'].includes(err.code)) {
+    // The quote went out and the invite doesn't point at it (the request moved on while it was being sent; or the
+    // link's write failed): left open in the conversation it could be accepted outside its dispatch. The quote this
+    // call sent is taken back before the error is answered. If even that fails, the next read of the dispatch (and
+    // any accept of the quote) finds it by its request id and links it (quoteLink.adopt).
+    if (!body.quote_id) {
       await quotes().withdraw({
         businessId: invite.candidate_id, businessName: await invoicePayments().businessNameOf(invite.candidate_id),
         quoteId: sent.id, actorId: user.id, expectedState: 'sent', fromDispatch: true,
-      }).catch((failed) => logger.error('dispatch.orphan_quote_not_withdrawn', { quoteId: sent.id, error: failed.message }));
-      throw inviteClosed(dispatch.id);
+      }).catch((failed) => logger.error('dispatch.unlinked_quote_not_withdrawn', { quoteId: sent.id, error: failed.message }));
     }
+    if (['INVITE_CLOSED', 'NOT_FOUND', 'INVALID_STATE', 'ALREADY_APPROVED'].includes(err.code)) throw inviteClosed(dispatch.id);
     throw err;
   }
   return { made, quoteId: sent.id, dispatchId: dispatch.id, inviteId: invite.id };
@@ -220,12 +227,17 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
     throw fail(409, 'CANNOT_RECEIVE', "This business can't take card payments right now, so its deposit can't be paid. Choose another quote, or ask them to set up payouts.", { dispatchId: dispatch.id });
   }
 
+  // Asked before anything is bound, too: a time somebody else just took (Wave C tells the business to send another).
+  if (!alreadyOurs && quote.status === 'sent' && quote.start_at) {
+    await quotes().checkVisitFree(quote).catch((err) => { throw Object.assign(err, { dispatchId: dispatch.id }); });
+  }
+
   // Step 1: the database binds the digest, accepts this invite and closes the others, under the dispatch's lock.
   const approved = await quoteLink.approveInDatabase(dispatch, invite, termsDigest);
   dispatch = approved.dispatch;
   // The note, sealed, and the window it opens in: saved before any money moves, so a deposit that finishes with the
   // app closed still ends in a scheduled dispatch that has its note. A repeat without a note keeps the one saved.
-  if (['routing', 'offers_ready'].includes(dispatch.status) || accessKind) {
+  if (accessKind || (['routing', 'offers_ready'].includes(dispatch.status) && !dispatch.access_expires_at)) {
     const keep = !accessKind && dispatch.access_kind;
     dispatch = (await saveAccess(dispatch, { ...(keep ? {} : access), ...accessWindow(dispatch) })) || dispatch;
   }
@@ -396,18 +408,22 @@ async function partyOf(user, dispatchId, businessId, permission = 'quotes.manage
 async function attention({ user, dispatchId, businessId = null }) {
   const party = await partyOf(user, dispatchId, businessId);
   const dispatch = await quoteLink.reconcile(party.dispatch);
-  if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id };
   const from = ['scheduled', 'changed', 'in_motion', 'reported_done'];
-  if (!from.includes(dispatch.status)) throw invalidState(dispatch.id);
-  // Held before the status moves, so a failure never leaves "needs attention" with payouts going out.
+  if (dispatch.status !== 'needs_attention' && !from.includes(dispatch.status)) throw invalidState(dispatch.id);
+  // Held before the status moves, so a failure never leaves "needs attention" with payouts going out. Asked again on
+  // a dispatch that already needs attention, the hold is taken again (it is safe to repeat): a first try whose move
+  // went through with its answer lost is put right by the second.
   const hold = dispatch.linked_quote_id ? await quotes().holdPayouts(dispatch.linked_quote_id) : { ok: true, previous: [] };
   if (!hold.ok) throw unavailable("We couldn't pause this job. Please try again.");
+  if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id };
   let moved;
   try {
     moved = await store.transition(dispatch.id, from, 'needs_attention', party.side === 'requester'
       ? { actor: 'origin', actor_id: user.id } : { actor: 'fulfiller', actor_id: dispatch.accepted_fulfiller_id });
   } catch (err) {
-    await quotes().restorePayouts(hold.previous);
+    // Given back only when the dispatch really isn't paused: a move that went through with its answer lost keeps the hold.
+    const now = await store.readDispatch(dispatch.id).catch(() => null);
+    if (now && now.status !== 'needs_attention') await quotes().restorePayouts(hold.previous);
     throw err;
   }
   if (moved.replayed) return { dispatchId: dispatch.id };
@@ -468,14 +484,16 @@ async function cancel({ user, dispatchId, businessId = null }) {
   }
 
   if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
-    if (quote && quote.status === 'sent' && dispatch.accepted_fulfiller_id) {
-      // The quote they had chosen and not paid for is closed, so its pending deposit can't be paid after this. One paid
-      // in this very moment stands (Wave C settles it first): then this is a scheduled job, handled below.
-      try {
-        await quotes().decline({ quoteId: quote.id, customerId: user.id, reason: null, fromDispatch: true });
-      } catch (err) {
-        if (err.code !== 'QUOTE_ALREADY_ACCEPTED') throw Object.assign(err, { dispatchId: err.statusCode === 409 ? dispatch.id : undefined });
-        dispatch = (await quoteLink.finishApproval(dispatch.id)) || dispatch;
+    if (quote && dispatch.accepted_fulfiller_id) {
+      // A chosen quote: the dispatch is cancelled for free only once Wave C has really closed that quote, which voids
+      // its deposit invoice under the quote's own lock. Whatever else Wave C answers (the deposit is paid, a payment is
+      // going through, it couldn't check), nothing is cancelled: a paid deposit never ends on a cancelled dispatch.
+      const closed = await quoteLink.closeChosenQuote(dispatch, quote, { customerId: user.id });
+      if (!closed) {
+        dispatch = (await quoteLink.finishApproval(dispatch.id)) || await store.readDispatch(dispatch.id);
+        if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
+          throw fail(409, 'PAYMENT_IN_PROGRESS', 'A payment for this is going through right now. Try again in a moment.', { dispatchId: dispatch.id });
+        }
       }
     }
     if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
@@ -484,22 +502,26 @@ async function cancel({ user, dispatchId, businessId = null }) {
     }
   }
   if (!['scheduled', 'changed', 'in_motion'].includes(dispatch.status)) throw invalidState(dispatch.id);
-  if (quote && ['accepted', 'done'].includes(quote.status)) {
+  // The quote as Wave C holds it NOW (it may have been accepted a moment ago, above): a scheduled job is never
+  // cancelled for free on what was read before.
+  const job = dispatch.linked_quote_id ? (await quoteLink.readQuotes([dispatch.linked_quote_id])).get(String(dispatch.linked_quote_id).toLowerCase()) : null;
+  if (dispatch.linked_quote_id && !job) throw unavailable();
+  if (job && ['accepted', 'done'].includes(job.status)) {
     try {
       // Refused by Wave C when a deposit is paid: giving it back is the business's.
-      if (quote.status === 'done') throw fail(409, 'DEPOSIT_PAID', 'paid');
-      await quotes().customerCancel({ quoteId: quote.id, customerId: user.id, fromDispatch: true });
+      if (job.status === 'done') throw fail(409, 'DEPOSIT_PAID', 'paid');
+      await quotes().customerCancel({ quoteId: job.id, customerId: user.id, fromDispatch: true });
     } catch (err) {
       // A bill is out for the job: taking that back isn't the customer's to do either.
       if (err.code === 'not_allowed') {
-        throw fail(409, 'INVALID_STATE', "The business has sent its bill for this job. Message them, or tell us there's a problem.", { dispatchId: dispatch.id, room_id: quote.room_id || null });
+        throw fail(409, 'INVALID_STATE', "The business has sent its bill for this job. Message them, or tell us there's a problem.", { dispatchId: dispatch.id, room_id: job.room_id || null });
       }
       // A deposit recorded between Wave C's read and its close is refused there ("Refund the deposit first"): the same answer.
       if (!['DEPOSIT_PAID', 'QUOTE_ALREADY_ACCEPTED'].includes(err.code)) throw Object.assign(err, { dispatchId: err.statusCode === 409 ? dispatch.id : undefined });
-      const paid = quote.status === 'done' ? quote.total_cents : quote.deposit_cents;
+      const paid = job.status === 'done' ? quote.total_cents : quote.deposit_cents;
       throw fail(409, 'DEPOSIT_PAID',
         `You paid ${money(paid)} for this job, so the business cancels it and refunds you. Message them, or tell us there's a problem.`,
-        { dispatchId: dispatch.id, room_id: quote.room_id || null, paid_text: money(paid), doors: ['message_business', 'attention'] });
+        { dispatchId: dispatch.id, room_id: job.room_id || null, paid_text: money(paid), doors: ['message_business', 'attention'] });
     }
   }
   const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'origin', actor_id: user.id });
