@@ -427,8 +427,45 @@ const dispatchEnrichJsonSchemaStrict = {
   additionalProperties: false,
 };
 
+// 2C's two goods hooks (goodsAssist.js): an item drafted from its photos, and a buyer's question answered from the
+// item's own facts. Categories and conditions are checked against the server's lists there.
+const goodsItemDraftJsonSchemaStrict = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', maxLength: 120 },
+    category: { type: 'string', maxLength: 40 },
+    condition: { type: 'string', enum: ['new', 'like_new', 'good', 'fair', 'for_parts', 'unknown'] },
+    description: { type: 'string', maxLength: 600 },
+    brand: { type: 'string', maxLength: 80 },
+    model: { type: 'string', maxLength: 80 },
+    facts: {
+      type: 'array',
+      maxItems: 12,
+      items: {
+        type: 'object',
+        properties: { label: { type: 'string', maxLength: 40 }, value: { type: 'string', maxLength: 120 } },
+        required: ['label', 'value'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['title', 'category', 'condition', 'description', 'brand', 'model', 'facts'],
+  additionalProperties: false,
+};
+const goodsItemAnswerJsonSchemaStrict = {
+  type: 'object',
+  properties: {
+    answered: { type: 'boolean' },
+    answer: { type: 'string', maxLength: 300 },
+  },
+  required: ['answered', 'answer'],
+  additionalProperties: false,
+};
+
 const claudeSchemas = {
   dispatchEnrich: toClaudeSchema(dispatchEnrichJsonSchemaStrict),
+  goodsItemDraft: toClaudeSchema(goodsItemDraftJsonSchemaStrict),
+  goodsItemAnswer: toClaudeSchema(goodsItemAnswerJsonSchemaStrict),
   gigDraft: toClaudeSchema(gigDraftJsonSchemaStrict),
   listingDraft: toClaudeSchema(listingDraftJsonSchemaStrict),
   postDraft: toClaudeSchema(postDraftJsonSchemaStrict),
