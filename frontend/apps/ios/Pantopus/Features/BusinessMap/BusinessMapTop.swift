@@ -29,14 +29,14 @@ struct BusinessMapTopLine: View {
         return HStack(spacing: Spacing.s2) {
             Icon(.search, size: 18, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                 .allowsHitTesting(false)
-            TextField("Coffee, plumber, a name\u{2026}", text: $list.text)
+            TextField(list.findsItems ? "Sourdough, latte, haircut\u{2026}" : "Coffee, plumber, a name\u{2026}", text: $list.text)
                 .pulseFont(sized: 15)
                 .foregroundStyle(Theme.Color.appText)
                 .focused($typing)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .onSubmit(onSearch)
-                .accessibilityLabel("Search businesses")
+                .accessibilityLabel(list.findsItems ? "Search items nearby" : "Search businesses")
                 .accessibilityIdentifier("businessMap.search")
             if !list.text.isEmpty || list.isSearching {
                 Button {
@@ -65,11 +65,15 @@ struct BusinessMapTopLine: View {
 /// Verified are filters on top.
 struct BusinessMapChips: View {
     let filters: BusinessMapEndpoints.Filters
+    /// "Items nearby" is on: the search looks for what people sell.
+    var findsItems = false
+    var onItems: (Bool) -> Void = { _ in }
     let onChange: (BusinessMapEndpoints.Filters) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
+                chip("Items nearby", id: "items", on: findsItems) { onItems(!findsItems) }
                 ForEach(BusinessMapGroup.chips) { group in
                     chip(group.label, id: group.rawValue, on: filters.groups.contains(group.rawValue)) {
                         var next = filters

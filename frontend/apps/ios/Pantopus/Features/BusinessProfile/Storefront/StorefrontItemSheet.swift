@@ -1,0 +1,278 @@
+//
+//  StorefrontItemSheet.swift
+//  Pantopus
+//
+//  One item before it goes in the bag (Wave D): its photo and words, the choices it is made with, a note, how many.
+//  Opened from a row of the storefront, and over a Moment that sells the item.
+//
+
+import SwiftUI
+
+@MainActor
+struct StorefrontItemSheet: View {
+    let item: StorefrontItem
+    let onAdd: @MainActor (StorefrontBagLine) -> Void
+    /// Adds it and goes straight to the bag; nil leaves the one button.
+    var onBuyNow: (@MainActor (StorefrontBagLine) -> Void)?
+    @State private var chosen: [String: [String]]
+    @State private var note = ""
+    @State private var quantity = 1
+    @Environment(\.dismiss) private var dismiss
+
+    init(
+        item: StorefrontItem,
+        onBuyNow: (@MainActor (StorefrontBagLine) -> Void)? = nil,
+        onAdd: @escaping @MainActor (StorefrontBagLine) -> Void
+    ) {
+        self.item = item
+        self.onAdd = onAdd
+        self.onBuyNow = onBuyNow
+        // A needed choice starts on its first option when that costs nothing more.
+        let usual = item.options.compactMap { group -> (String, [String])? in
+            guard group.required, let first = group.options.first, first.priceDeltaCents == 0 else { return nil }
+            return (group.id, [first.id])
+        }
+        _chosen = State(initialValue: Dictionary(usual) { first, _ in first })
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s5) {
+                    heading
+                    ForEach(item.options) { group in options(group) }
+                    PantopusTextField(
+                        "Anything to say about it? (optional)",
+                        text: $note,
+                        placeholder: "Light ice, no nuts…",
+                        identifier: "storefront.item.note"
+                    )
+                    .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
+                    HStack {
+                        Text("How many")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        Spacer()
+                        StorefrontQuantity(quantity: quantity, least: 1, name: item.name) { quantity = $0 }
+                    }
+                }
+                .padding(Spacing.s4)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.Color.appBg)
+            .navigationTitle(item.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .accessibilityIdentifier("storefront.item.cancel")
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+        }
+        .presentationDetents(item.options.isEmpty ? [.medium, .large] : [.large])
+        .presentationDragIndicator(.visible)
+        .dismissesKeyboardOnTapOutside()
+        .accessibilityIdentifier("storefront.itemSheet")
+    }
+
+    private var heading: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            StorefrontItemPicture(url: item.imageURL, size: 84)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(item.service.priceLabel)
+                    .scaledFont(18, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                if let detail = item.service.detail, !detail.isEmpty {
+                    Text(detail)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: Spacing.s0)
+        }
+    }
+
+    // MARK: - Choices
+
+    private func options(_ group: StorefrontModifierGroupDTO) -> some View {
+        let picked = chosen[group.id] ?? []
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                Text(group.name)
+                    .scaledFont(15, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                Text(hint(group))
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            ForEach(group.options) { option in
+                let on = picked.contains(option.id)
+                Button { toggle(option, in: group) } label: {
+                    HStack(spacing: Spacing.s3) {
+                        Icon(on ? .checkCircle : .circle, size: 18, color: on ? Theme.Color.business : Theme.Color.appTextMuted)
+                        Text(option.name)
+                            .scaledFont(14, weight: on ? .semibold : .regular)
+                            .foregroundStyle(Theme.Color.appText)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: Spacing.s2)
+                        if option.priceDeltaCents != 0 {
+                            Text("+\(BusinessMoneyFormat.money(option.priceDeltaCents))")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                    }
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(minHeight: 46)
+                    .background(
+                        on ? Theme.Color.businessBg : Theme.Color.appSurface,
+                        in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                .accessibilityIdentifier("storefront.option.\(option.id)")
+            }
+        }
+    }
+
+    private func hint(_ group: StorefrontModifierGroupDTO) -> String {
+        let most = group.maxSelect > 1 ? "up to \(min(group.maxSelect, group.options.count))" : nil
+        return [group.required ? "Required" : "Optional", most].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func toggle(_ option: StorefrontModifierGroupDTO.Option, in group: StorefrontModifierGroupDTO) {
+        var picked = chosen[group.id] ?? []
+        if let index = picked.firstIndex(of: option.id) {
+            // The one answer to a needed choice is changed by picking another.
+            if group.required, picked.count == 1 { return }
+            picked.remove(at: index)
+        } else if group.maxSelect == 1 {
+            picked = [option.id]
+        } else if picked.count < group.maxSelect {
+            picked.append(option.id)
+        }
+        chosen[group.id] = picked
+    }
+
+    /// The first needed choice still open.
+    private var missing: StorefrontModifierGroupDTO? {
+        item.options.first { $0.required && (chosen[$0.id] ?? []).isEmpty }
+    }
+
+    private var line: StorefrontBagLine {
+        let picked = item.options.flatMap { group in
+            group.options.filter { (chosen[group.id] ?? []).contains($0.id) }
+        }
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return StorefrontBagLine(
+            itemId: item.id,
+            name: item.name,
+            imageURL: item.imageURL?.absoluteString,
+            priceCents: item.priceCents ?? 0,
+            options: picked.map { StorefrontBagOption(id: $0.id, name: $0.name, priceDeltaCents: $0.priceDeltaCents) },
+            note: words.isEmpty ? nil : words,
+            quantity: quantity
+        )
+    }
+
+    // MARK: - Into the bag
+
+    private var bottom: some View {
+        VStack(spacing: Spacing.s2) {
+            if let onBuyNow {
+                button("Order now", enabled: missing == nil, filled: true) {
+                    onBuyNow(line)
+                }
+                .accessibilityIdentifier("storefront.item.buyNow")
+            }
+            button(addTitle, enabled: missing == nil, filled: onBuyNow == nil) {
+                onAdd(line)
+                dismiss()
+            }
+            .accessibilityIdentifier("storefront.item.addToBag")
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, Spacing.s3)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+    }
+
+    private var addTitle: String {
+        if let missing { return "Choose \(missing.name)" }
+        return "Add to bag \u{00B7} \(BusinessMoneyFormat.money(line.eachCents * quantity))"
+    }
+
+    private func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(
+                    filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
+                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                )
+                .opacity(enabled ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+}
+
+/// − 2 +, with 44-point targets.
+@MainActor
+struct StorefrontQuantity: View {
+    let quantity: Int
+    /// 0 where taking away the last one removes the line.
+    var least = 0
+    let name: String
+    let onChange: @MainActor (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: Spacing.s1) {
+            step(quantity <= 1 && least == 0 ? .trash2 : .minus, enabled: quantity > least) { onChange(quantity - 1) }
+            Text("\(quantity)")
+                .scaledFont(15, weight: .bold)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appText)
+                .frame(minWidth: 24)
+            step(.plus, enabled: quantity < StorefrontBagLine.mostOfOne) { onChange(quantity + 1) }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("How many \(name)")
+        .accessibilityValue("\(quantity)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if quantity < StorefrontBagLine.mostOfOne { onChange(quantity + 1) }
+            case .decrement: if quantity > least { onChange(quantity - 1) }
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier("storefront.quantity")
+    }
+
+    private func step(_ icon: PantopusIcon, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Icon(icon, size: 15, strokeWidth: 2.4, color: enabled ? Theme.Color.appText : Theme.Color.appTextMuted)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                .hitArea(horizontal: 5, vertical: 5)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+}

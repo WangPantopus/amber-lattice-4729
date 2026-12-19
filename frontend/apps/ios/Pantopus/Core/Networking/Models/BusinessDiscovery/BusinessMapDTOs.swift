@@ -66,6 +66,8 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
     public let activeMomentCount: Int
     /// The newest of them, or nil.
     public let latestMoment: BusinessLiveMoment?
+    /// What of its catalog matched the search, at most three (Wave D).
+    public let matchedItems: [MatchedCatalogItemDTO]
 
     public var id: String {
         businessUserId
@@ -82,6 +84,7 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
         case listingId = "listing_id"
         case activeMomentCount = "active_moment_count"
         case latestMoment = "latest_moment"
+        case matchedItems = "matched_items"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -102,6 +105,7 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
         group = c.lenient(String.self, forKey: .group)
         activeMomentCount = c.lenient(Int.self, forKey: .activeMomentCount) ?? 0
         latestMoment = c.lenient(BusinessLiveMoment.self, forKey: .latestMoment)
+        matchedItems = c.lossyList(MatchedCatalogItemDTO.self, forKey: .matchedItems)
     }
 }
 

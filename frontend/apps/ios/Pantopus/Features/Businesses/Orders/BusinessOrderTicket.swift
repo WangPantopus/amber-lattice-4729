@@ -1,0 +1,269 @@
+//
+//  BusinessOrderTicket.swift
+//  Pantopus
+//
+//  One order on the counter's screen (Wave D), readable at arm's length: its number, the customer's first name, how it
+//  is paid, what to make, and the buttons the server says this member may use.
+//
+
+import SwiftUI
+
+@MainActor
+struct BusinessOrderTicket: View {
+    struct Actions {
+        let onPick: @MainActor (Int) -> Void
+        let onAccept: @MainActor () -> Void
+        let onDecline: @MainActor () -> Void
+        let onMove: @MainActor (BusinessOrderStatusBody.Status) -> Void
+        let onMissed: @MainActor () -> Void
+        let onRefund: @MainActor () -> Void
+    }
+
+    let order: BusinessOrderDTO
+    let isFocused: Bool
+    let isBusy: Bool
+    let minutes: Int
+    let actions: Actions
+
+    private var isNew: Bool {
+        order.status == .placed
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            head
+            lines
+            if let note = order.customerNote, !note.isEmpty {
+                Text("\u{201C}\(note)\u{201D}")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let why = order.declineReason, !why.isEmpty, !order.status.isOpen {
+                Text(why)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            if let sync = order.externalSync, sync.error != nil {
+                Text("It didn't reach \(sync.provider == "shopify" ? "Shopify" : "Square"). Enter it there by hand.")
+                    .scaledFont(12.5)
+                    .foregroundStyle(Theme.Color.warningStrong)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            buttons
+        }
+        .padding(14)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .stroke(isNew || isFocused ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isFocused ? 3 : isNew ? 2 : 1)
+        )
+        .animation(.easeInOut(duration: 0.3), value: isFocused)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("businessOrders.ticket.\(order.orderNumber)")
+    }
+
+    // MARK: - Who and how
+
+    private var head: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: Spacing.s2) {
+                    number
+                    clock
+                    Spacer(minLength: Spacing.s2)
+                    StorefrontPaymentChip(order: order.core, showsTotal: true)
+                }
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    number
+                    clock
+                    StorefrontPaymentChip(order: order.core, showsTotal: true)
+                }
+            }
+            Text(customer)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var number: some View {
+        Text(order.orderNumber)
+            .scaledFont(24, weight: .heavy)
+            .tracking(-0.4)
+            .foregroundStyle(Theme.Color.appText)
+            .fixedSize()
+            .accessibilityLabel("Order \(order.orderNumber)")
+    }
+
+    private var customer: String {
+        var parts = [order.customer.firstName]
+        if order.customer.isVerifiedHome { parts.append("Verified home") }
+        if order.customer.isGuest { parts.append("Guest") }
+        switch order.customer.pastOrders {
+        case 0: if !order.customer.isGuest { parts.append("First order") }
+        case 1: parts.append("1 past order")
+        default: parts.append("\(order.customer.pastOrders) past orders")
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    @ViewBuilder private var clock: some View {
+        if isNew, let deadline = StorefrontTime.date(order.acceptDeadlineAt) {
+            TimelineView(.periodic(from: .now, by: 10)) { context in
+                let left = deadline.timeIntervalSince(context.date)
+                StatusChip(
+                    left > 60 ? "Accept within \(Int((left / 60).rounded(.up))) min" : "Accept now",
+                    variant: left > 300 ? .warning : .error,
+                    icon: .timer
+                )
+            }
+        } else if order.status == .accepted || order.status == .preparing, let ready = StorefrontTime.date(order.readyByAt) {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                StatusChip(
+                    "Ready by \(StorefrontTime.clock(ready))",
+                    variant: ready > context.date ? .business : .warning,
+                    icon: .clock
+                )
+            }
+        } else if !order.status.isOpen {
+            StatusChip(Self.ended(order.status), variant: order.status == .completed ? .success : .neutral)
+        }
+    }
+
+    private static func ended(_ status: StorefrontOrderStatus) -> String {
+        switch status {
+        case .completed: "Picked up"
+        case .declined: "Declined"
+        case .expired: "Not accepted in time"
+        case .noShow: "Not picked up"
+        default: "Cancelled"
+        }
+    }
+
+    // MARK: - What
+
+    private var lines: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ForEach(order.items) { line in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(line.quantity)\u{00D7} \(line.name)")
+                        .scaledFont(15, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                    if let made = line.modifiersSummary, !made.isEmpty {
+                        Text(made)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                    }
+                    if let note = line.itemNote, !note.isEmpty {
+                        Text("\u{201C}\(note)\u{201D}")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+    }
+
+    // MARK: - What next
+
+    private var prepaid: Bool {
+        order.paymentMode == .prepaid
+    }
+
+    private var buttons: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if order.allows(.accept) {
+                prepTimes
+                main("\(prepaid ? "Accept & charge" : "Accept pickup") (\(minutes) min)") { actions.onAccept() }
+                    .accessibilityIdentifier("businessOrders.accept")
+            }
+            if order.allows(.ready) {
+                main("Ready for pickup", fill: Theme.Color.successSolid) { actions.onMove(.ready) }
+                    .accessibilityIdentifier("businessOrders.ready")
+            } else if order.allows(.completed) {
+                main(prepaid ? "Picked up" : "Picked up and paid \(order.totalText)") { actions.onMove(.completed) }
+                    .accessibilityIdentifier("businessOrders.completed")
+            }
+            HStack(spacing: Spacing.s4) {
+                if order.status == .ready, order.allows(.noShow) {
+                    plain("Not picked up") { actions.onMissed() }
+                        .accessibilityIdentifier("businessOrders.noShow")
+                }
+                if order.allows(.decline) {
+                    plain("Decline or sold out") { actions.onDecline() }
+                        .accessibilityIdentifier("businessOrders.decline")
+                } else if order.allows(.cancel) {
+                    plain("Cancel order") { actions.onDecline() }
+                        .accessibilityIdentifier("businessOrders.cancel")
+                }
+                if order.canRefund, order.allows(.refund) {
+                    plain("Refund") { actions.onRefund() }
+                        .accessibilityIdentifier("businessOrders.refund")
+                }
+            }
+        }
+        .disabled(isBusy)
+    }
+
+    private var prepTimes: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text("Ready in")
+                .scaledFont(12.5, weight: .semibold)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) {
+                    ForEach(Set([10, 15, 20, 30, minutes]).sorted(), id: \.self) { choice in
+                        let on = choice == minutes
+                        Button { actions.onPick(choice) } label: {
+                            Text("\(choice) min")
+                                .scaledFont(14, weight: .bold)
+                                .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 40)
+                                .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
+                                .hitArea(vertical: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityIdentifier("businessOrders.prep.\(choice)")
+                    }
+                }
+            }
+        }
+    }
+
+    private func main(_ title: String, fill: Color = Theme.Color.businessSolid, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                Text(title)
+                    .scaledFont(17, weight: .bold)
+                    .multilineTextAlignment(.center)
+                    .opacity(isBusy ? 0 : 1)
+                if isBusy { ProgressView().tint(Theme.Color.appTextInverse) }
+            }
+            .foregroundStyle(Theme.Color.appTextInverse)
+            .padding(.horizontal, Spacing.s3)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+
+    private func plain(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.error)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

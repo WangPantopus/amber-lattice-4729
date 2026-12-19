@@ -1,0 +1,127 @@
+//
+//  StorefrontProblem.swift
+//  Pantopus
+//
+//  Why a bag can't be ordered as it is, in words, and what puts it right (Wave D, wire contract §2). The same codes
+//  come as a preview's `warnings` and as the refusal of an order.
+//
+
+import Foundation
+
+struct StorefrontProblem: Equatable {
+    enum Fix: Equatable {
+        case payByCard
+        case payAtPickup
+        case takeOutSoldOut
+        case verify
+    }
+
+    let code: StorefrontRefusalCode?
+    let text: String
+    var fix: Fix?
+    /// The lines that can't be had, and how many there are of each.
+    var short: [String: Int] = [:]
+
+    /// Nothing the person does to the bag changes it.
+    var endsHere: Bool {
+        switch code {
+        case .ownBusiness, .blocked, .unpublished: true
+        default: false
+        }
+    }
+}
+
+extension StorefrontProblem {
+    /// `cardTaken` and `pickupTaken`: what else the business takes, so a way on is offered only where there is one.
+    static func reading(
+        code raw: String?,
+        message: String?,
+        details: StorefrontRefusalDetails?,
+        cardTaken: Bool,
+        pickupTaken: Bool
+    ) -> StorefrontProblem {
+        let code = raw.flatMap(StorefrontRefusalCode.init(rawValue:))
+        func said(_ words: String) -> String {
+            guard let message, !message.isEmpty else { return words }
+            return message
+        }
+        switch code {
+        case .ownBusiness:
+            return .init(code: code, text: "You can't place an order with your own business.")
+        case .blocked:
+            return .init(code: code, text: "You can't order from this business right now.")
+        case .unpublished:
+            return .init(code: code, text: "This business isn't open on Pantopus right now.")
+        case .storePaused:
+            let back = StorefrontTime.date(details?.resumeAt).map { " \u{2014} back \(StorefrontTime.backWords($0))" }
+            return .init(code: code, text: "Not taking orders right now\(back ?? "").")
+        case .storeClosed:
+            return .init(code: code, text: said("They aren't taking orders right now. Your bag stays here for later."))
+        case .outOfStock:
+            return soldOut(details?.items ?? [], said: message)
+        case .cannotReceive:
+            return .init(
+                code: code,
+                text: pickupTaken
+                    ? "They can't take cards yet. You can pay when you pick up."
+                    : "They can't take orders yet: their payouts aren't set up.",
+                fix: pickupTaken ? .payAtPickup : nil
+            )
+        case .pickupGuestRefused, .pickupNeedsVerification, .pickupRestricted, .pickupOverCap, .pickupLimitReached:
+            return pickupRefused(code, cap: details?.capText, cardTaken: cardTaken)
+        case .priceChanged:
+            return .init(code: code, text: "A price changed. Check the new total, then place your order.")
+        case .couponInvalid:
+            return .init(code: code, text: said("That coupon can't be used on this order."))
+        case .notFound:
+            return .init(code: code, text: "This business isn't taking orders on Pantopus.")
+        default:
+            return .init(code: code, text: said("Something in your bag can't be ordered. Check it and try again."))
+        }
+    }
+
+    /// Paying at the counter is refused; by card, where the business takes them, it still can be ordered.
+    private static func pickupRefused(_ code: StorefrontRefusalCode?, cap: String?, cardTaken: Bool) -> StorefrontProblem {
+        let card: Fix? = cardTaken ? .payByCard : nil
+        switch code {
+        case .pickupGuestRefused:
+            return .init(code: code, text: "Sign in to pay at pickup\(cardTaken ? ", or pay by card" : "").", fix: card)
+        case .pickupNeedsVerification:
+            return .init(
+                code: code,
+                text: "To pay at pickup, verify your email and phone, or your address\(cardTaken ? ". Or pay by card" : "").",
+                fix: .verify
+            )
+        case .pickupRestricted:
+            return .init(code: code, text: "Online card payment is required for this order.", fix: card)
+        case .pickupOverCap:
+            let cap = cap ?? "the limit"
+            return .init(
+                code: code,
+                text: "Pay at pickup is up to \(cap). \(cardTaken ? "Pay by card or take something out." : "Take something out.")",
+                fix: card
+            )
+        default:
+            return .init(
+                code: code,
+                text: "You already have 2 orders to pay at pickup. Pick one up first\(cardTaken ? ", or pay by card" : "").",
+                fix: card
+            )
+        }
+    }
+
+    private static func soldOut(_ items: [StorefrontRefusalDetails.Item], said: String?) -> StorefrontProblem {
+        let short = Dictionary(items.map { ($0.catalogItemId, $0.available ?? 0) }) { first, _ in first }
+        let names = items.compactMap(\.name)
+        let text: String
+        if let only = items.first, items.count == 1, let name = only.name {
+            let left = only.available ?? 0
+            text = left > 0 ? "Only \(left) of \(name) left." : "\(name) is sold out."
+        } else if names.count > 1 {
+            text = "\(names.dropLast().joined(separator: ", ")) and \(names.last ?? "") can't be had right now."
+        } else {
+            text = said ?? "Something in your bag is sold out."
+        }
+        return .init(code: .outOfStock, text: text, fix: short.isEmpty ? nil : .takeOutSoldOut, short: short)
+    }
+}

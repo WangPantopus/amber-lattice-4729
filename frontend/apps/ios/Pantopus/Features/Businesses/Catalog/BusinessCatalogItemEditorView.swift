@@ -40,6 +40,7 @@ struct BusinessCatalogItemEditorView: View {
         isSaving: Bool,
         errorMessage: String? = nil,
         businessId: String? = nil,
+        offersOrdering: Bool = false,
         onCancel: @escaping @MainActor () -> Void,
         onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Void
     ) {
@@ -50,10 +51,11 @@ struct BusinessCatalogItemEditorView: View {
         self.businessId = businessId
         self.onCancel = onCancel
         self.onSave = onSave
-        let seed: BusinessCatalogItemDraft = switch target {
+        var seed: BusinessCatalogItemDraft = switch target {
         case .create: BusinessCatalogItemDraft()
         case let .edit(row): BusinessCatalogItemDraft(row: row)
         }
+        seed.offersOrdering = offersOrdering
         _draft = State(initialValue: seed)
         original = seed
     }
@@ -85,6 +87,7 @@ struct BusinessCatalogItemEditorView: View {
                 }
                 itemGroup
                 if draft.kind != .donation { pricingGroup }
+                if draft.canBeOrdered { orderingGroup }
                 placementGroup
                 if bookableId != nil { bookingGroup }
             }
@@ -190,6 +193,38 @@ struct BusinessCatalogItemEditorView: View {
                 keyboardType: .numberPad,
                 identifier: "businessCatalog.editor.duration"
             )
+        }
+    }
+
+    /// The till an item is kept in step with, if any: its count is the till's.
+    private var till: String? {
+        guard case let .edit(row) = target else { return nil }
+        return CatalogSource.words(row.externalProvider)
+    }
+
+    /// Ordering it for pickup (Wave D).
+    private var orderingGroup: some View {
+        FormFieldGroup("Ordering") {
+            toggleRow(
+                title: "Order for pickup",
+                subtitle: "People can add it to their bag on your page while you take orders.",
+                isOn: $draft.isOrderable,
+                identifier: "businessCatalog.editor.orderable"
+            )
+            if draft.isOrderable {
+                if let till {
+                    fieldLabel("\(till): what's left is counted there.")
+                } else {
+                    PantopusTextField(
+                        "How many are left (optional)",
+                        text: $draft.stock,
+                        placeholder: "Leave empty if you don't count",
+                        state: draft.stockError.map { .error($0) } ?? .default,
+                        keyboardType: .numberPad,
+                        identifier: "businessCatalog.editor.stock"
+                    )
+                }
+            }
         }
     }
 

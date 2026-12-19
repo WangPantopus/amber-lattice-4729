@@ -1,0 +1,163 @@
+//
+//  BusinessItemSearchDTOs.swift
+//  Pantopus
+//
+//  Finding what a person wants to buy or book nearby (Wave D, wire contract §6.2): the items themselves, and the few
+//  that made a business match a search (`matched_items`).
+//
+
+import Foundation
+
+/// An item that matched a search, on its business's row or pin.
+public struct MatchedCatalogItemDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let priceText: String?
+    public let isOrderable: Bool
+    public let inStock: Bool
+    public let bookable: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, bookable
+        case priceText = "price_text"
+        case isOrderable = "is_orderable"
+        case inStock = "in_stock"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        priceText = c.lenient(String.self, forKey: .priceText)
+        isOrderable = c.lenient(Bool.self, forKey: .isOrderable) ?? false
+        inStock = c.lenient(Bool.self, forKey: .inStock) ?? true
+        bookable = c.lenient(Bool.self, forKey: .bookable) ?? false
+    }
+}
+
+/// `GET /api/businesses/items/search`.
+public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
+    public let items: [Item]
+    public let total: Int
+    public let hasMore: Bool
+
+    public struct Item: Decodable, Sendable, Hashable, Identifiable {
+        public let match: MatchedCatalogItemDTO
+        public let description: String?
+        public let imageURL: String?
+        public let canAskQuote: Bool
+        public let business: Business
+
+        public var id: String {
+            match.id
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case description, business
+            case imageURL = "image_url"
+            case canAskQuote = "can_ask_quote"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            match = try MatchedCatalogItemDTO(from: decoder)
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            description = c.lenient(String.self, forKey: .description)
+            imageURL = c.lenient(String.self, forKey: .imageURL)
+            canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
+            business = try c.decode(Business.self, forKey: .business)
+        }
+    }
+
+    public struct Business: Decodable, Sendable, Hashable {
+        public let id: String
+        public let name: String
+        public let verified: Bool
+        public let averageRating: Double?
+        public let reviewCount: Int
+        public let distanceMiles: Double?
+        public let openNow: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, name, verified
+            case averageRating = "average_rating"
+            case reviewCount = "review_count"
+            case distanceMiles = "distance_miles"
+            case openNow = "open_now"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            name = c.lenient(String.self, forKey: .name) ?? "Business"
+            verified = c.lenient(Bool.self, forKey: .verified) ?? false
+            averageRating = c.lenient(Double.self, forKey: .averageRating)
+            reviewCount = c.lenient(Int.self, forKey: .reviewCount) ?? 0
+            distanceMiles = c.lenient(Double.self, forKey: .distanceMiles)
+            openNow = c.lenient(Bool.self, forKey: .openNow)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case items, total
+        case hasMore = "has_more"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = c.lossyList(Item.self, forKey: .items)
+        total = c.lenient(Int.self, forKey: .total) ?? items.count
+        hasMore = c.lenient(Bool.self, forKey: .hasMore) ?? false
+    }
+}
+
+/// `GET /api/me/coupons`: a coupon the person or their home saved.
+public struct SavedCouponDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let redemptionId: String
+    public let deliveryId: String
+    /// "20% off".
+    public let label: String
+    public let headline: String?
+    public let code: String?
+    public let minPurchaseCents: Int
+    /// "On $25.00 or more".
+    public let minPurchaseText: String?
+    /// `online`, `in_store` or `both`.
+    public let place: String?
+
+    public var id: String {
+        redemptionId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case label, headline, code
+        case redemptionId = "offer_redemption_id"
+        case deliveryId = "delivery_id"
+        case minPurchaseCents = "min_purchase_cents"
+        case minPurchaseText = "min_purchase_text"
+        case place = "where"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        redemptionId = try c.decode(String.self, forKey: .redemptionId)
+        deliveryId = try c.decode(String.self, forKey: .deliveryId)
+        label = c.lenient(String.self, forKey: .label) ?? "Coupon"
+        headline = c.lenient(String.self, forKey: .headline)
+        code = c.lenient(String.self, forKey: .code)
+        minPurchaseCents = c.lenient(Int.self, forKey: .minPurchaseCents) ?? 0
+        minPurchaseText = c.lenient(String.self, forKey: .minPurchaseText)
+        place = c.lenient(String.self, forKey: .place)
+    }
+}
+
+public struct SavedCouponsResponse: Decodable, Sendable, Hashable {
+    public let coupons: [SavedCouponDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case coupons
+    }
+
+    public init(from decoder: any Decoder) throws {
+        coupons = try decoder.container(keyedBy: CodingKeys.self).lossyList(SavedCouponDTO.self, forKey: .coupons)
+    }
+}

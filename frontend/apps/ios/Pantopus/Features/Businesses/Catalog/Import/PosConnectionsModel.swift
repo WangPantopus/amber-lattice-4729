@@ -1,0 +1,173 @@
+//
+//  PosConnectionsModel.swift
+//  Pantopus
+//
+//  Keeping the catalog in step with the shop's till (Wave D): Square and Shopify are signed in to in the system's
+//  sign-in browser, which comes back to the app with a ticket the person hands in; Stripe Products is read at once.
+//  While a first sync runs its row is asked about every two seconds.
+//
+
+import Foundation
+import Observation
+
+/// `pantopus://pos-connected?business_id=&provider=&result=&ticket=|code=&message=`: back from the till's sign-in page.
+/// The sign-in browser takes it; the deep-link router leaves it alone.
+enum PosConnectReturn {
+    static func matches(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "pantopus" && url.host?.lowercased() == "pos-connected"
+    }
+}
+
+@Observable
+@MainActor
+final class PosConnectionsModel {
+    enum State: Equatable {
+        case loading
+        case loaded
+        case failed(message: String)
+    }
+
+    private(set) var state: State = .loading
+    private(set) var providers: [PosConnectionDTO] = []
+    private(set) var busy: PosProvider?
+    /// The last thing that happened, and whether it went wrong.
+    private(set) var note: (text: String, isProblem: Bool)?
+    /// Something in the catalog may have changed.
+    private(set) var changedCatalog = false
+    private let businessId: String
+    private let api: APIClient
+    private let browser = OAuthWebAuthenticationCoordinator()
+
+    init(businessId: String, api: APIClient = .shared) {
+        self.businessId = businessId
+        self.api = api
+    }
+
+    func load() async {
+        do {
+            let answer: PosConnectionsResponse = try await StorefrontAPI.send(
+                PosSyncEndpoints.connections(businessId: businessId),
+                api: api
+            )
+            providers = answer.providers
+            state = .loaded
+        } catch let failure as StorefrontFailure {
+            guard state != .loaded, !Task.isCancelled else { return }
+            state = .failed(message: failure.message(or: "Couldn't load your connections."))
+        } catch {}
+    }
+
+    // MARK: - Connecting
+
+    func connect(_ provider: PosConnectionDTO, shop: String? = nil) async {
+        await run(provider.provider) {
+            let domain = shop?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let start: PosConnectResponse = try await self.send(
+                PosSyncEndpoints.connect(businessId: self.businessId, provider: provider.provider, shopDomain: domain)
+            )
+            guard let address = start.authorizeURL.flatMap(URL.init(string:)) else {
+                self.note = ("\(provider.label) is connected. \(start.syncedItems ?? 0) items are in step.", false)
+                return
+            }
+            let back = try await self.browser.authenticate(at: address)
+            try await self.finish(provider, from: back)
+        }
+    }
+
+    private func finish(_ provider: PosConnectionDTO, from back: URL) async throws {
+        let values = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (name: String) in values.first { $0.name == name }?.value }
+        // Only this business's own answer is taken.
+        guard PosConnectReturn.matches(back), value("business_id")?.lowercased() == businessId.lowercased() else {
+            note = ("That didn't come back from \(provider.label). Nothing was connected. Try again.", true)
+            return
+        }
+        guard value("result") == "connected", let ticket = value("ticket"), !ticket.isEmpty else {
+            note = (value("message") ?? "\(provider.label) wasn't connected. Try again.", true)
+            return
+        }
+        let _: PosConnectionResponse = try await send(
+            PosSyncEndpoints.finishConnecting(businessId: businessId, provider: provider.provider, ticket: ticket)
+        )
+        note = ("\(provider.label) is connected. Your items are coming in.", false)
+    }
+
+    // MARK: - Once connected
+
+    func sync(_ provider: PosConnectionDTO) async {
+        await run(provider.provider) {
+            let done: PosSyncResponse = try await self.send(
+                PosSyncEndpoints.sync(businessId: self.businessId, provider: provider.provider)
+            )
+            let changes = done.changes
+            self.note = (
+                changes == 0 ? "Everything is already in step." : "In step: \(changes) \(changes == 1 ? "item" : "items") changed.",
+                false
+            )
+        }
+    }
+
+    func set(_ body: PosSettingsBody, on provider: PosConnectionDTO) async {
+        await run(provider.provider) {
+            let _: PosConnectionResponse = try await self.send(
+                PosSyncEndpoints.update(businessId: self.businessId, provider: provider.provider, body: body)
+            )
+        }
+    }
+
+    func disconnect(_ provider: PosConnectionDTO, keepsItems: Bool) async {
+        await run(provider.provider) {
+            let _: PosDisconnectedResponse = try await self.send(
+                PosSyncEndpoints.disconnect(businessId: self.businessId, provider: provider.provider, keepsItems: keepsItems)
+            )
+            self.note = (
+                keepsItems ? "\(provider.label) is disconnected. Its items are yours to edit here." :
+                    "\(provider.label) and its items are gone.",
+                false
+            )
+        }
+    }
+
+    private func send<Response: Decodable & Sendable>(_ endpoint: Endpoint) async throws -> Response {
+        try await StorefrontAPI.send(endpoint, api: api)
+    }
+
+    private func run(_ provider: PosProvider, _ work: @escaping () async throws -> Void) async {
+        guard busy == nil else { return }
+        busy = provider
+        note = nil
+        do {
+            try await work()
+            changedCatalog = true
+        } catch OAuthWebAuthenticationError.cancelled {
+            note = ("You closed the sign-in before it finished. Nothing changed.", false)
+        } catch let failure as StorefrontFailure {
+            note = (Self.words(failure), true)
+        } catch {
+            note = ("Couldn't open the sign-in. Try again.", true)
+        }
+        await load()
+        busy = nil
+        await watchSync(provider)
+    }
+
+    /// A sync that is running is asked about until it ends, for a minute at most.
+    private func watchSync(_ provider: PosProvider) async {
+        for _ in 0..<30 {
+            guard providers.first(where: { $0.provider == provider })?.isSyncing == true, !Task.isCancelled else { return }
+            try? await Task.sleep(for: .seconds(2))
+            await load()
+        }
+    }
+
+    private static func words(_ failure: StorefrontFailure) -> String {
+        switch failure.code {
+        case .posNotConfigured: failure.message(or: "That isn't available yet.")
+        case .posUnavailable: failure.message(or: "It isn't answering right now. Try again in a few minutes.")
+        case .posLocationRequired: "Pick which location to keep in step first."
+        case .posNeedsReconnect: "Connect again: it stopped taking our sign-in."
+        case .posSyncing: "It's syncing already."
+        default: failure.message(or: "That didn't work. Try again.")
+        }
+    }
+}

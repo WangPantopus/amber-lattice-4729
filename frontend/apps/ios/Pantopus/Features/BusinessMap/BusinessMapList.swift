@@ -116,6 +116,57 @@ struct BusinessMapListContent: View {
     // MARK: - The list
 
     @ViewBuilder private var listView: some View {
+        if list.findsItems {
+            itemsView
+        } else {
+            businessesView
+        }
+    }
+
+    /// "Items nearby" (Wave D): what matches the search among everything people sell here.
+    @ViewBuilder private var itemsView: some View {
+        if !list.isSearching {
+            EmptyState(
+                icon: .shoppingBag,
+                headline: "What are you looking for?",
+                subcopy: "Search for what you want to buy or book nearby, like sourdough, a latte or a haircut."
+            )
+            .padding(.top, Spacing.s6)
+        } else if list.items.isEmpty, list.loading {
+            ForEach(0..<4, id: \.self) { _ in BusinessMapRowSkeleton() }
+        } else if list.items.isEmpty, list.failed {
+            EmptyState(
+                icon: .wifiOff,
+                headline: "Couldn\u{2019}t search items",
+                subcopy: "Check your connection and try again.",
+                cta: .init(title: "Try again") { list.retry() }
+            )
+            .padding(.top, Spacing.s6)
+        } else if list.items.isEmpty {
+            EmptyState(
+                icon: .searchX,
+                headline: "Nothing for \u{201C}\(list.searched ?? "")\u{201D} nearby yet",
+                subcopy: "Try another word, or move the map and search that area.",
+                cta: .init(title: "Clear the search") { list.clearSearch(in: map.box) }
+            )
+            .padding(.top, Spacing.s6)
+        } else {
+            ForEach(list.items) { item in
+                BusinessItemRow(item: item) {
+                    BusinessPageOpenSource.mark(.search, businessKey: item.business.id)
+                    if item.match.isOrderable, item.match.inStock { StorefrontOpening.want(.item(item.id), businessId: item.business.id) }
+                    actions.openBusiness(item.business.id)
+                }
+            }
+            if list.failed {
+                retryRow
+            } else if list.hasMore {
+                BusinessMapRowSkeleton().id("items-\(list.items.count)").onAppear { list.loadMore() }
+            }
+        }
+    }
+
+    @ViewBuilder private var businessesView: some View {
         if !list.isSearching, map.mode == .zoomIn {
             EmptyState(
                 icon: .search,
@@ -197,7 +248,9 @@ struct BusinessMapListContent: View {
     }
 
     private func row(_ target: BusinessMapCardTarget, servesArea: Bool = false, city: String? = nil) -> some View {
-        BusinessMapRow(target: target, map: map, servesArea: servesArea, city: city) { onPick(target) }
+        var matched: [MatchedCatalogItemDTO] = []
+        if case let .business(marker) = target { matched = list.matched(marker.businessUserId) }
+        return BusinessMapRow(target: target, map: map, servesArea: servesArea, city: city, matched: matched) { onPick(target) }
     }
 
     @ViewBuilder private var empty: some View {
@@ -240,9 +293,19 @@ struct BusinessMapRow: View {
     /// A live Moment the person may see (contract §11).
     private var live = false
     private let line: String
+    /// What of its catalog matched the search (Wave D).
+    private let matched: [MatchedCatalogItemDTO]
     private let action: () -> Void
 
-    init(target: BusinessMapCardTarget, map: BusinessMapModel, servesArea: Bool, city: String?, action: @escaping () -> Void) {
+    init(
+        target: BusinessMapCardTarget,
+        map: BusinessMapModel,
+        servesArea: Bool,
+        city: String?,
+        matched: [MatchedCatalogItemDTO] = [],
+        action: @escaping () -> Void
+    ) {
+        self.matched = matched
         switch target {
         case let .business(marker):
             let item = BusinessMapItem.business(marker)
@@ -268,6 +331,7 @@ struct BusinessMapRow: View {
 
     /// A Pantopus business the map holds no point for: its page opens.
     init(result: BusinessDiscoverySearchResponse.Item, map _: BusinessMapModel, action: @escaping () -> Void) {
+        matched = result.matchedItems ?? []
         name = result.name
         group = .other
         onPantopus = true
@@ -325,6 +389,7 @@ struct BusinessMapRow: View {
                         .pulseFont(sized: 13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(2)
+                    if !matched.isEmpty { BusinessMatchedItems(items: matched) }
                 }
                 Spacer(minLength: Spacing.s0)
             }

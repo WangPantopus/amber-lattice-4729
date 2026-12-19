@@ -1,0 +1,258 @@
+//
+//  StorefrontSettingsSheet.swift
+//  Pantopus
+//
+//  How a business takes orders (Wave D): on or off, how people pay, the pay-at-pickup limit, how long an order takes,
+//  sales tax, what to tell people about picking up, and a text when an order waits. Someone who may not change a part
+//  sees it as it is.
+//
+
+import SwiftUI
+
+@MainActor
+struct StorefrontSettingsSheet: View {
+    let settings: CommerceSettingsDTO
+    let onOpenPayments: (@MainActor () -> Void)?
+    /// The sentence of a refusal, or nil when it was saved.
+    let onSave: @MainActor (CommerceSettingsPatch) async -> String?
+    @State private var takesOrders: Bool
+    @State private var takesCards: Bool
+    @State private var takesPickupPay: Bool
+    @State private var cap: String
+    @State private var prep: Int
+    @State private var tax: String
+    @State private var instructions: String
+    @State private var acceptsByItself: Bool
+    @State private var texts: Bool
+    @State private var phone: String
+    @State private var error: String?
+    @State private var isSaving = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(
+        settings: CommerceSettingsDTO,
+        onOpenPayments: (@MainActor () -> Void)?,
+        onSave: @escaping @MainActor (CommerceSettingsPatch) async -> String?
+    ) {
+        self.settings = settings
+        self.onOpenPayments = onOpenPayments
+        self.onSave = onSave
+        _takesOrders = State(initialValue: settings.orderingEnabled)
+        _takesCards = State(initialValue: settings.prepaidEnabled)
+        _takesPickupPay = State(initialValue: settings.payAtPickupEnabled)
+        _cap = State(initialValue: CatalogPrice.dollarsText(settings.payAtPickupCapCents))
+        _prep = State(initialValue: settings.defaultPrepMinutes)
+        _tax = State(initialValue: Self.percentText(settings.taxRateBps))
+        _instructions = State(initialValue: settings.pickupInstructions ?? "")
+        _acceptsByItself = State(initialValue: settings.autoAcceptPrepaid)
+        _texts = State(initialValue: settings.smsAlertEnabled)
+        _phone = State(initialValue: settings.smsAlertPhone ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Take orders for pickup", isOn: $takesOrders)
+                        .disabled(!settings.canEdit)
+                        .accessibilityIdentifier("storefrontSettings.ordering")
+                } footer: {
+                    Text("While this is off, your page shows your items without a way to order them.")
+                }
+                paying
+                Section("Getting it ready") {
+                    Stepper("Usually ready in \(prep) min", value: $prep, in: 5...240, step: 5)
+                        .accessibilityIdentifier("storefrontSettings.prep")
+                    TextField("Where to pick up: \u{201C}Left counter, under the sign\u{201D}", text: $instructions, axis: .vertical)
+                        .lineLimit(2...4)
+                        .onChange(of: instructions) { _, new in if new.count > 300 { instructions = String(new.prefix(300)) } }
+                        .accessibilityIdentifier("storefrontSettings.instructions")
+                }
+                .disabled(!settings.canEdit)
+                Section {
+                    HStack {
+                        Text("Sales tax")
+                        Spacer()
+                        TextField("0", text: $tax)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 90)
+                            .accessibilityLabel("Sales tax percent")
+                            .accessibilityIdentifier("storefrontSettings.tax")
+                        Text("%")
+                    }
+                    .disabled(!settings.canEditMoney || !settings.canEdit)
+                } footer: {
+                    Text("Added to orders and paid to you in full. You send it to your state.")
+                }
+                if settings.smsAlertAvailable, settings.canEdit { texting }
+                if let error {
+                    Section { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
+                        .listRowInsets(EdgeInsets())
+                }
+            }
+            .tint(Theme.Color.business)
+            .navigationTitle("Storefront settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(settings.canEdit ? "Cancel" : "Done") { dismiss() }.disabled(isSaving)
+                }
+                if settings.canEdit {
+                    ToolbarItem(placement: .confirmationAction) {
+                        if isSaving {
+                            ProgressView()
+                        } else {
+                            Button("Save") { Task { await save() } }
+                                .accessibilityIdentifier("storefrontSettings.save")
+                        }
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+        .dismissesKeyboardOnTapOutside()
+        .accessibilityIdentifier("storefrontSettings")
+    }
+
+    private var paying: some View {
+        Section {
+            Toggle("Card and Apple Pay", isOn: $takesCards)
+                .disabled(!settings.canEditMoney || !settings.canEdit)
+                .accessibilityIdentifier("storefrontSettings.cards")
+            if takesCards, !settings.payoutReady {
+                if let onOpenPayments, settings.canEditMoney {
+                    Button("Set up payouts to take cards") {
+                        dismiss()
+                        onOpenPayments()
+                    }
+                    .accessibilityIdentifier("storefrontSettings.payouts")
+                } else {
+                    Text("Cards start once the owner sets up payouts.")
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+            if takesCards, settings.payoutReady {
+                Toggle("Accept card orders by itself", isOn: $acceptsByItself)
+                    .disabled(!settings.canEditMoney || !settings.canEdit)
+                    .accessibilityIdentifier("storefrontSettings.autoAccept")
+            }
+            Toggle("Pay at pickup", isOn: $takesPickupPay)
+                .disabled(!settings.canEdit)
+                .accessibilityIdentifier("storefrontSettings.payAtPickup")
+            if takesPickupPay {
+                HStack {
+                    Text("Up to")
+                    Spacer()
+                    Text("$")
+                    TextField("50", text: $cap)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 90)
+                        .accessibilityLabel("Most an order paid at pickup can be, in dollars")
+                        .accessibilityIdentifier("storefrontSettings.cap")
+                }
+                .disabled(!settings.canEdit)
+            }
+        } header: {
+            Text("How people pay")
+        } footer: {
+            Text("A card is held when someone orders and charged when you accept. Pay at pickup can be up to $10 to $200 an order.")
+        }
+    }
+
+    private var texting: some View {
+        Section {
+            Toggle("Text me when an order waits", isOn: $texts)
+                .accessibilityIdentifier("storefrontSettings.texts")
+            if texts {
+                TextField("+1 360 555 0100", text: $phone)
+                    .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
+                    .accessibilityLabel("Phone number for order texts")
+                    .accessibilityIdentifier("storefrontSettings.phone")
+            }
+        } footer: {
+            Text("One text, two minutes after an order nobody opened. Only your managers see this number.")
+        }
+    }
+
+    // MARK: - Saving
+
+    private func save() async {
+        guard let patch = changes() else { return }
+        guard patch != CommerceSettingsPatch() else {
+            dismiss()
+            return
+        }
+        Keyboard.close()
+        isSaving = true
+        error = await onSave(patch)
+        isSaving = false
+        if error == nil { dismiss() }
+    }
+
+    /// Only what changed, so a member who may change some of it isn't refused for the rest. Nil when something typed
+    /// can't be saved; `error` says what.
+    private func changes() -> CommerceSettingsPatch? {
+        var patch = CommerceSettingsPatch()
+        patch.orderingEnabled = changed(takesOrders, from: settings.orderingEnabled)
+        patch.prepaidEnabled = changed(takesCards, from: settings.prepaidEnabled)
+        patch.payAtPickupEnabled = changed(takesPickupPay, from: settings.payAtPickupEnabled)
+        patch.autoAcceptPrepaid = changed(acceptsByItself, from: settings.autoAcceptPrepaid)
+        patch.defaultPrepMinutes = changed(prep, from: settings.defaultPrepMinutes)
+        let words = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        patch.pickupInstructions = changed(words, from: settings.pickupInstructions ?? "")
+        if takesPickupPay {
+            guard let cents = CatalogPrice.cents(cap), (1000...20000).contains(cents) else {
+                error = "The pay-at-pickup limit can be $10 to $200."
+                return nil
+            }
+            patch.payAtPickupCapCents = changed(cents, from: settings.payAtPickupCapCents)
+        }
+        guard let bps = Self.basisPoints(tax), bps <= 2000 else {
+            error = "Enter the sales tax as a percent from 0 to 20, like 8.5."
+            return nil
+        }
+        patch.taxRateBps = changed(bps, from: settings.taxRateBps)
+        return addTexts(to: patch)
+    }
+
+    private func addTexts(to patch: CommerceSettingsPatch) -> CommerceSettingsPatch? {
+        guard settings.smsAlertAvailable else { return patch }
+        let number = Self.e164(phone)
+        guard !texts || number.count >= 9 else {
+            error = "Enter the phone number for the texts."
+            return nil
+        }
+        var patch = patch
+        patch.smsAlertPhone = changed(number, from: settings.smsAlertPhone ?? "")
+        patch.smsAlertEnabled = changed(texts, from: settings.smsAlertEnabled)
+        return patch
+    }
+
+    private func changed<Value: Equatable>(_ new: Value, from old: Value) -> Value? {
+        new == old ? nil : new
+    }
+
+    static func percentText(_ bps: Int) -> String {
+        let value = Decimal(bps) / 100
+        return "\(value)"
+    }
+
+    static func basisPoints(_ typed: String) -> Int? {
+        let cleaned = typed.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !cleaned.isEmpty else { return 0 }
+        guard cleaned.range(of: #"^\d{1,2}(\.\d{1,2})?$"#, options: .regularExpression) != nil,
+              let value = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        return NSDecimalNumber(decimal: value * 100).intValue
+    }
+
+    /// "(360) 555-0100" → "+13605550100".
+    static func e164(_ typed: String) -> String {
+        let digits = typed.filter(\.isNumber)
+        guard !digits.isEmpty else { return "" }
+        if typed.trimmingCharacters(in: .whitespaces).hasPrefix("+") { return "+\(digits)" }
+        return digits.count == 10 ? "+1\(digits)" : "+\(digits)"
+    }
+}

@@ -55,6 +55,7 @@ extension NavigationDrawerViewModel {
                 item(.fileSearch, "Business file", .businessFile),
                 item(.mapPin, "Locations & Hours", .businessLocations),
                 item(.tag, "Catalog", .businessCatalog),
+                item(.shoppingBag, "Orders", .businessOrders),
                 item(.file, "Pages", .businessPages),
                 item(.inbox, "Inbox", .businessInbox),
                 item(.fileText, "Quotes", .businessQuotes),

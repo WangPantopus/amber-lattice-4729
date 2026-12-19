@@ -1,0 +1,157 @@
+//
+//  StorefrontEndpoints.swift
+//  Pantopus
+//
+//  Ordering from a business's storefront, and running its orders (Wave D, wire contract §5). Send them through
+//  `StorefrontAPI.send`, which keeps the code of every refusal.
+//
+
+import Foundation
+
+public enum StorefrontEndpoints {
+    // MARK: - The buyer
+
+    /// `POST /api/businesses/:businessId/orders/preview` — the bag as the server prices it now; nothing is saved.
+    /// Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func preview(businessId: String, body: StorefrontOrderBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/orders/preview", body: body)
+    }
+
+    /// `POST /api/businesses/:businessId/orders` — places it. The same `client_request_id` again answers the same
+    /// order. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func placeOrder(businessId: String, body: StorefrontOrderBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/orders", body: body, timeout: 40)
+    }
+
+    /// `GET /api/orders/mine` — the signed-in person's orders, newest first. `status` is `active`, `past` or `all`.
+    /// Route `backend/routes/businessOrders.js` (buyerRouter).
+    public static func myOrders(status: String, cursor: String? = nil) -> Endpoint {
+        var query = ["status": status]
+        if let cursor { query["cursor"] = cursor }
+        return Endpoint(method: .get, path: "/api/orders/mine", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `GET /api/orders/:orderId`. Route `backend/routes/businessOrders.js` (buyerRouter).
+    public static func order(id: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/orders/\(Endpoint.pathSegment(id))", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST /api/orders/:orderId/confirm-auth` — the card sheet finished: the server asks Stripe whether the card is
+    /// held. Route `backend/routes/businessOrders.js` (buyerRouter).
+    public static func confirmCard(orderId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/confirm-auth")
+    }
+
+    /// `POST /api/orders/:orderId/cancel` — before the business accepts. Lets go of the card, the stock and the
+    /// coupon. Route `backend/routes/businessOrders.js` (buyerRouter).
+    public static func cancel(orderId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/cancel")
+    }
+
+    /// `GET /api/me/coupons?business_id=&usable=1` — the coupons the person or their home saved from this business
+    /// that can be used now. Route `backend/routes/savedCoupons.js`.
+    public static func usableCoupons(businessId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/me/coupons",
+            query: ["business_id": businessId, "usable": "1"],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    // MARK: - The business's queue (`orders.manage`)
+
+    private static func queue(_ businessId: String) -> String {
+        "/api/businesses/\(businessId)/orders"
+    }
+
+    /// `GET /api/businesses/:businessId/orders?status=` — `active` (everything still open, oldest first) or
+    /// `completed` (newest first), with the tabs' counts and the shop's settings. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func businessOrders(businessId: String, status: String, cursor: String? = nil, limit: Int = 100) -> Endpoint {
+        var query = ["status": status, "limit": String(limit)]
+        if let cursor { query["cursor"] = cursor }
+        return Endpoint(method: .get, path: queue(businessId), query: query, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `GET /api/businesses/:businessId/orders/:orderId`. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func businessOrder(businessId: String, orderId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "\(queue(businessId))/\(Endpoint.pathSegment(orderId))",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    /// `POST …/orders/:orderId/accept { prep_minutes }` — a card order is charged here. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func accept(businessId: String, orderId: String, prepMinutes: Int?) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(queue(businessId))/\(orderId)/accept",
+            body: BusinessOrderAcceptBody(prepMinutes: prepMinutes),
+            timeout: 40
+        )
+    }
+
+    /// `POST …/orders/:orderId/status { status }`. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func move(businessId: String, orderId: String, to status: BusinessOrderStatusBody.Status) -> Endpoint {
+        Endpoint(method: .post, path: "\(queue(businessId))/\(orderId)/status", body: BusinessOrderStatusBody(status: status))
+    }
+
+    /// `POST …/orders/:orderId/decline { reason, note }` — also calls off one already accepted. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func decline(businessId: String, orderId: String, body: BusinessOrderDeclineBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(queue(businessId))/\(orderId)/decline", body: body, timeout: 40)
+    }
+
+    /// `POST …/orders/:orderId/refund` (`finance.manage`) — the same `client_request_id` is the same refund. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func refund(businessId: String, orderId: String, body: BusinessOrderRefundBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(queue(businessId))/\(orderId)/refund", body: body, timeout: 40)
+    }
+
+    /// `PATCH /api/businesses/:businessId/catalog/items/:itemId/stock` (`orders.manage` or `catalog.edit`) — sold out,
+    /// or back in stock. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func setInStock(businessId: String, itemId: String, inStock: Bool) -> Endpoint {
+        Endpoint(
+            method: .patch,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
+            body: CatalogItemStockBody(inStock: inStock)
+        )
+    }
+
+    /// `GET /api/businesses/:businessId/commerce-settings`. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func settings(businessId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/commerce-settings",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    /// `PATCH /api/businesses/:businessId/commerce-settings` — a body with only the pause needs just `orders.manage`.
+    /// Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func updateSettings(businessId: String, patch: CommerceSettingsPatch) -> Endpoint {
+        Endpoint(method: .patch, path: "/api/businesses/\(businessId)/commerce-settings", body: patch)
+    }
+
+    // MARK: - Finding items
+
+    /// `GET /api/businesses/items/search?q=&lat=&lon=&radius_miles=`. Route `backend/routes/businessItemSearch.js`.
+    public static func searchItems(
+        q: String,
+        latitude: Double?,
+        longitude: Double?,
+        radiusMiles: Double?,
+        page: Int = 1
+    ) -> Endpoint {
+        var query = ["q": q, "page": String(page), "page_size": "20"]
+        if let latitude, let longitude {
+            query["lat"] = String(format: "%.5f", latitude)
+            query["lon"] = String(format: "%.5f", longitude)
+        }
+        if let radiusMiles { query["radius_miles"] = String(format: "%.1f", min(max(radiusMiles, 0.5), 30)) }
+        return Endpoint(method: .get, path: "/api/businesses/items/search", query: query)
+    }
+}

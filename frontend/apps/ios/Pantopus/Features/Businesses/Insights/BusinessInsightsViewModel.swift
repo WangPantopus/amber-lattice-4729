@@ -162,6 +162,7 @@ extension BusinessInsightsResponse {
             && (reviews?.count ?? 0) == 0 && (reviews?.totalCount ?? 0) == 0
             && (followers?.total ?? 0) == 0
             && (services?.quoteRequests ?? 0) == 0 && (services?.bookingsCompleted ?? 0) == 0
+            && services?.hasOrders != true
             && (presence?.moments?.postedCount ?? 0) == 0
             && (presence?.pulseReplies?.repliesSent ?? 0) == 0
             && (revenue?.grossCents ?? 0) == 0

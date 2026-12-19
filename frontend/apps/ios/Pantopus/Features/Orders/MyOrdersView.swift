@@ -1,0 +1,258 @@
+//
+//  MyOrdersView.swift
+//  Pantopus
+//
+//  "My orders" (Wave D, from the side menu): the storefront orders on their way first, then the finished ones, each
+//  opening its pass. A finished one can be ordered again from its row.
+//
+
+import Observation
+import SwiftUI
+
+@Observable
+@MainActor
+final class MyOrdersViewModel {
+    enum State: Equatable {
+        case loading
+        case loaded
+        case failed(message: String)
+    }
+
+    private(set) var state: State = .loading
+    private(set) var orders: [StorefrontOrderDTO] = []
+    private(set) var isLoadingMore = false
+    private var cursor: String?
+    private let api: APIClient
+
+    init(api: APIClient = .shared) {
+        self.api = api
+    }
+
+    var active: [StorefrontOrderDTO] {
+        orders.filter(\.status.isOpen)
+    }
+
+    var past: [StorefrontOrderDTO] {
+        orders.filter { !$0.status.isOpen }
+    }
+
+    var hasMore: Bool {
+        cursor != nil
+    }
+
+    func load() async {
+        do {
+            let answer = try await page(nil)
+            guard !Task.isCancelled else { return }
+            orders = answer.orders
+            cursor = answer.nextCursor
+            state = .loaded
+        } catch let failure as StorefrontFailure {
+            guard !Task.isCancelled else { return }
+            // A server without storefronts has no orders to list.
+            if failure.refusal?.status == 404 {
+                orders = []
+                state = .loaded
+            } else if state != .loaded {
+                state = .failed(message: failure.message(or: "Couldn't load your orders."))
+            }
+        } catch {}
+    }
+
+    func loadMore() async {
+        guard let cursor, !isLoadingMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        guard let answer = try? await page(cursor) else { return }
+        let known = Set(orders.map(\.id))
+        orders += answer.orders.filter { !known.contains($0.id) }
+        self.cursor = answer.orders.isEmpty ? nil : answer.nextCursor
+    }
+
+    private func page(_ cursor: String?) async throws -> MyStorefrontOrdersResponse {
+        try await StorefrontAPI.send(StorefrontEndpoints.myOrders(status: "all", cursor: cursor), api: api)
+    }
+
+    /// One moved on: the list reads again.
+    func listen() async {
+        let signals = SocketClient.shared.events(
+            named: "order:status", as: StorefrontOrderSignal.self, keyDecodingStrategy: .useDefaultKeys
+        )
+        for await _ in signals {
+            await load()
+        }
+    }
+}
+
+@MainActor
+struct MyOrdersView: View {
+    @State private var viewModel = MyOrdersViewModel()
+    let onBack: @MainActor () -> Void
+    let onOpen: @MainActor (String) -> Void
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            ContentDetailTopBar(title: "My orders", onBack: onBack, action: nil)
+            content
+        }
+        .background(Theme.Color.appBg)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .task { await viewModel.load() }
+        .task { await viewModel.listen() }
+        .onReceive(NotificationCenter.default.publisher(for: .storefrontOrdersChanged)) { _ in
+            Task { await viewModel.load() }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .accessibilityIdentifier("myOrders")
+    }
+
+    @ViewBuilder private var content: some View {
+        switch viewModel.state {
+        case .loading:
+            ScrollView {
+                VStack(spacing: Spacing.s3) {
+                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
+                }
+                .padding(Spacing.s4)
+            }
+            .accessibilityIdentifier("myOrders.loading")
+        case let .failed(message):
+            EmptyState(
+                icon: .alertCircle,
+                headline: "Couldn't load your orders",
+                subcopy: message,
+                cta: EmptyState.CTA(title: "Try again") { await viewModel.load() }
+            )
+            .frame(maxHeight: .infinity)
+        case .loaded where viewModel.orders.isEmpty:
+            ScrollView {
+                EmptyState(
+                    icon: .shoppingBag,
+                    headline: "No orders yet",
+                    subcopy: "Order ahead from a business's page, then follow it here until you pick it up."
+                )
+                .padding(.top, Spacing.s16)
+            }
+            .refreshable { await viewModel.load() }
+            .accessibilityIdentifier("myOrders.empty")
+        case .loaded:
+            list
+        }
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Spacing.s3) {
+                if !viewModel.active.isEmpty {
+                    header("On their way")
+                    ForEach(viewModel.active) { row($0) }
+                }
+                if !viewModel.past.isEmpty {
+                    header("Past orders")
+                    ForEach(viewModel.past) { row($0) }
+                }
+                if viewModel.hasMore {
+                    Shimmer(height: 92, cornerRadius: Radii.lg)
+                        .id(viewModel.orders.count)
+                        .onAppear { Task { await viewModel.loadMore() } }
+                }
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable { await viewModel.load() }
+        .accessibilityIdentifier("myOrders.list")
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text)
+            .scaledFont(13, weight: .bold)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, Spacing.s1)
+    }
+
+    private func row(_ order: StorefrontOrderDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Button { onOpen(order.id) } label: {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    StorefrontItemPicture(url: order.business.logoURL.flatMap(URL.init(string:)), size: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(order.business.name)
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(what(order))
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .lineLimit(2)
+                        HStack(spacing: Spacing.s2) {
+                            StatusChip(Self.words(order), variant: Self.variant(order.status))
+                            Text("\(order.orderNumber) \u{00B7} \(order.totalText)")
+                                .scaledFont(12.5)
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: Spacing.s0)
+                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("myOrders.row")
+            if !order.status.isOpen, order.items.contains(where: { $0.catalogItemId != nil }) {
+                Button { StorefrontReorder.start(order) } label: {
+                    HStack(spacing: Spacing.s1) {
+                        Icon(.rotateCcw, size: 13, color: Theme.Color.business)
+                        Text("Order again")
+                            .scaledFont(13, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                    }
+                    .hitArea(horizontal: 8, vertical: 12)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 44 + Spacing.s3)
+                .accessibilityLabel("Order again from \(order.business.name)")
+                .accessibilityIdentifier("myOrders.orderAgain")
+            }
+        }
+        .padding(14)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+    }
+
+    /// "2× Iced Latte, 1× Sourdough loaf · Dec 18".
+    private func what(_ order: StorefrontOrderDTO) -> String {
+        let items = order.items.map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
+        let day = StorefrontTime.date(order.placedAt ?? order.createdAt)?.formatted(.dateTime.month(.abbreviated).day())
+        return [items, day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    private static func words(_ order: StorefrontOrderDTO) -> String {
+        switch order.status {
+        case .pendingPayment: "Checking your card"
+        case .placed: "Sent"
+        case .accepted, .preparing:
+            StorefrontTime.date(order.readyByAt).map { "Ready around \(StorefrontTime.clock($0))" } ?? "Accepted"
+        case .ready: "Ready for pickup"
+        case .completed: "Picked up"
+        case .declined, .expired: "Not taken"
+        case .cancelled: "Cancelled"
+        case .noShow: "Not picked up"
+        case .other: "In progress"
+        }
+    }
+
+    private static func variant(_ status: StorefrontOrderStatus) -> StatusChipVariant {
+        switch status {
+        case .ready, .completed: .success
+        case .accepted, .preparing: .business
+        case .placed, .pendingPayment: .warning
+        case .declined, .expired, .cancelled, .noShow, .other: .neutral
+        }
+    }
+}

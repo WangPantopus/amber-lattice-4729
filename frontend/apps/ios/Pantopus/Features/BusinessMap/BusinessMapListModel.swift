@@ -27,6 +27,10 @@ final class BusinessMapListModel {
     private(set) var hasMore = false
     private(set) var loading = false
     private(set) var failed = false
+    /// "Items nearby" (Wave D): a search finds what people sell, not who they are.
+    private(set) var findsItems = false
+    private(set) var items: [BusinessItemSearchResponse.Item] = []
+    private(set) var itemsTotal = 0
 
     /// A search made before the map had an area to search: it goes out with the map's first one.
     @ObservationIgnored private var waitsForArea = false
@@ -45,7 +49,21 @@ final class BusinessMapListModel {
 
     /// Nothing at all in the list.
     var isEmpty: Bool {
-        results.isEmpty && listings.isEmpty
+        findsItems && isSearching ? items.isEmpty : results.isEmpty && listings.isEmpty
+    }
+
+    /// What of its catalog made a business match the search.
+    func matched(_ businessId: String) -> [MatchedCatalogItemDTO] {
+        guard isSearching else { return [] }
+        return results.first { $0.businessUserId == businessId }?.matchedItems ?? []
+    }
+
+    /// The "Items nearby" chip: what is searched is looked for among the items, or among the businesses again.
+    func setFindsItems(_ on: Bool, in box: ReinventedMapBox?) {
+        guard on != findsItems else { return }
+        findsItems = on
+        guard isSearching else { return }
+        search(in: box ?? self.box)
     }
 
     /// The map rested on another area: without a search the list follows it; with one, "Search this area" shows.
@@ -121,6 +139,8 @@ final class BusinessMapListModel {
         results = []
         listings = []
         listingsTotal = nil
+        items = []
+        itemsTotal = 0
         hasMore = false
     }
 
@@ -131,6 +151,10 @@ final class BusinessMapListModel {
         waitsForArea = false
         let query = searched
         let filters = filters
+        if findsItems, let query {
+            readItems(query, box: box, page: page)
+            return
+        }
         readTask = Task { [weak self, api] in
             let endpoint = BusinessMapEndpoints.search(
                 q: query, south: box.south, west: box.west, north: box.north, east: box.east, filters: filters, page: page
@@ -145,6 +169,41 @@ final class BusinessMapListModel {
                 failed = true
                 // A failed next page keeps what the list has. A failed first page leaves nothing: the rows before it were
                 // for another area, search or chips. Either says so, with Try again.
+                if page == 1 {
+                    forget()
+                    self.box = box
+                }
+            }
+        }
+    }
+
+    /// What people sell around the middle of the map, as far as its corners.
+    private func readItems(_ query: String, box: ReinventedMapBox, page: Int) {
+        readTask = Task { [weak self, api] in
+            do {
+                let answer: BusinessItemSearchResponse = try await StorefrontAPI.send(
+                    StorefrontEndpoints.searchItems(
+                        q: query,
+                        latitude: (box.south + box.north) / 2,
+                        longitude: (box.west + box.east) / 2,
+                        radiusMiles: box.reachMiles,
+                        page: page
+                    ),
+                    api: api
+                )
+                guard !Task.isCancelled, let self else { return }
+                loading = false
+                self.box = box
+                self.page = page
+                let known = page == 1 ? [] : Set(items.map(\.id))
+                let new = answer.items.filter { !known.contains($0.id) }
+                items = page == 1 ? new : items + new
+                itemsTotal = answer.total
+                hasMore = answer.hasMore && !new.isEmpty
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                loading = false
+                failed = true
                 if page == 1 {
                     forget()
                     self.box = box
@@ -179,8 +238,17 @@ final class BusinessMapListModel {
     /// A search's results as pins: its listings with a point, and its Pantopus businesses the map knows the place of.
     func pins(markers: [BusinessMapMarker]) -> [BusinessMapItem]? {
         guard searched != nil else { return nil }
-        let ids = Set(results.map(\.businessUserId))
+        let ids = Set(findsItems ? items.map(\.business.id) : results.map(\.businessUserId))
         let businesses = markers.filter { ids.contains($0.businessUserId) }.map(BusinessMapItem.business)
         return businesses + listings.compactMap(BusinessMapListing.init).map(BusinessMapItem.listing)
+    }
+}
+
+private extension ReinventedMapBox {
+    /// From the middle to a corner, in miles.
+    var reachMiles: Double {
+        let up = (north - south) / 2 * 69
+        let across = (east - west) / 2 * 69 * cos((south + north) / 2 * .pi / 180)
+        return (up * up + across * across).squareRoot()
     }
 }

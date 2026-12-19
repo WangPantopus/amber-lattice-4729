@@ -398,7 +398,8 @@ extension BusinessOwnerViewModel {
                 permissions: dashboard.access?.permissions ?? []
             ),
             liveInsights: insights,
-            insightsV2: dashboard.features?.insightsV2
+            insightsV2: dashboard.features?.insightsV2,
+            pendingOrders: dashboard.pendingOrders
         )
     }
 

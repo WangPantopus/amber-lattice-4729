@@ -344,6 +344,13 @@ extension MomentsPostSheet {
                                 model.selectedBusinessAction = ref
                             }
                         }
+                        // What can be ordered for pickup, bought from the Moment itself (Wave D).
+                        ForEach(choices.orderItems) { item in
+                            let ref = MomentBusinessActionRefBody(type: "order_item", id: item.id)
+                            actionPill(title: "Order: \(item.label)", selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
                         ForEach(choices.catalogItems) { item in
                             let ref = MomentBusinessActionRefBody(type: "catalog_item", id: item.id)
                             actionPill(title: item.label, selected: model.selectedBusinessAction == ref) {

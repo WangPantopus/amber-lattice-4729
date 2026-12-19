@@ -65,6 +65,8 @@ final class LocalOfferDetailViewModel {
     var checkout: CounterPayTarget?
     /// The business's booking flow to present, when the order target is a service booked and paid online.
     var booking: ServiceBookingStart?
+    /// The business's storefront to present with the coupon already in its bag, when that is the order target (Wave D).
+    var storefront: MomentsViewerProfile?
 
     let deliveryId: String
     /// The Home the offer came to, for "Household offer settings"; nil for a note to the person. Opened from the
@@ -299,6 +301,10 @@ extension LocalOfferDetailViewModel {
         if redemption == nil { redemption = await clip(saveToVault: false) }
         guard let redemption else { return }
         let target = offer.creative.orderTarget
+        if let shop = target?.storefront, target?.available != false {
+            openStorefront(shop, offer: offer)
+            return
+        }
         if let service = target?.booking, target?.kind != "business_page" {
             openBooking(service, target: target, redemption: redemption, offer: offer)
             return
@@ -314,6 +320,18 @@ extension LocalOfferDetailViewModel {
                 minPurchaseCents: offer.creative.minPurchaseCents
             )
         )
+    }
+
+    /// The business's page as a shop: the coupon waits in the bag there, and the item it is for opens, or the bag when
+    /// something is in it already.
+    private func openStorefront(_ shop: LocalOfferOrderTargetDTO.Storefront, offer: LocalOfferDTO) {
+        StorefrontBags.shared.attach(
+            StorefrontBag.Coupon(deliveryId: deliveryId, code: nil, label: offer.creative.discountLabel ?? "Coupon"),
+            businessId: shop.businessId,
+            businessName: offer.business.name
+        )
+        StorefrontOpening.want(shop.itemId.map { .item($0) } ?? .bag, businessId: shop.businessId)
+        storefront = MomentsViewerProfile(id: shop.businessId, isBusiness: true, source: .mailCoupon)
     }
 
     /// A service booked and paid online, in the app's own booking flow while paid booking is on; otherwise the

@@ -1,0 +1,224 @@
+//
+//  StorefrontBag.swift
+//  Pantopus
+//
+//  What a person has put in their bag at each business (Wave D). A bag is kept on the phone, one for each account and
+//  business, so it is still there after the app was closed; the server never has one. The prices in it are what the
+//  page said when the item went in, for the "View bag" bar only: checkout asks the server for every amount.
+//
+
+import Foundation
+import Observation
+
+/// A choice an item was made with, as the bag shows it ("16 oz").
+struct StorefrontBagOption: Codable, Hashable {
+    let id: String
+    let name: String
+    let priceDeltaCents: Int
+}
+
+struct StorefrontBagLine: Codable, Hashable, Identifiable {
+    let itemId: String
+    var name: String
+    var imageURL: String?
+    /// The item alone, without its options.
+    var priceCents: Int
+    var options: [StorefrontBagOption]
+    var note: String?
+    var quantity: Int
+
+    /// The same item made the same way is one line.
+    var id: String {
+        ([itemId] + options.map(\.id).sorted() + [note ?? ""]).joined(separator: "|")
+    }
+
+    var eachCents: Int {
+        options.reduce(priceCents) { $0 + $1.priceDeltaCents }
+    }
+
+    /// "16 oz, Oat milk".
+    var optionsText: String? {
+        options.isEmpty ? nil : options.map(\.name).joined(separator: ", ")
+    }
+
+    static let mostOfOne = 99
+}
+
+struct StorefrontBag: Codable, Hashable {
+    /// A mail coupon the bag carries: one saved from Mail, or a code the person typed.
+    struct Coupon: Codable, Hashable {
+        var deliveryId: String?
+        var code: String?
+        var label: String
+    }
+
+    /// The order being placed from this bag, so an answer that was lost is asked for again, never ordered twice.
+    struct Attempt: Codable, Hashable {
+        let requestId: String
+        /// What was ordered: the same terms keep their request id.
+        let terms: String
+        var orderId: String?
+    }
+
+    let businessId: String
+    var businessName: String
+    var lines: [StorefrontBagLine] = []
+    var coupon: Coupon?
+    /// A note for the whole order.
+    var note = ""
+    /// How the person found the business (`StorefrontWayIn`), as it was when the first thing went in.
+    var wayIn: String
+    /// The place to pick it up, when the business has more than one; nil is its main one.
+    var locationId: String?
+    var attempt: Attempt?
+    var changedAt = Date()
+
+    var count: Int {
+        lines.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// Before a coupon, tax or tip, at the page's prices.
+    var roughCents: Int {
+        lines.reduce(0) { $0 + $1.eachCents * $1.quantity }
+    }
+}
+
+/// How a buyer found the business, as the server takes it.
+enum StorefrontWayIn {
+    static let reorder = "reorder"
+
+    static func from(_ source: BusinessPageSource?) -> String {
+        switch source {
+        case .directLink, nil: "direct"
+        case let source?: source.rawValue
+        }
+    }
+}
+
+@Observable
+@MainActor
+final class StorefrontBags {
+    static let shared = StorefrontBags()
+
+    private var bags: [String: StorefrontBag] = [:]
+    @ObservationIgnored private var account: String?
+    @ObservationIgnored private let defaults: UserDefaults
+    /// A bag nobody has touched for this long is gone: its prices and stock say nothing any more.
+    private static let keptFor: TimeInterval = 14 * 24 * 60 * 60
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// The bag at this business, or nil when nothing is in it.
+    func bag(_ businessId: String) -> StorefrontBag? {
+        guard let bag = bags[businessId], !bag.lines.isEmpty else { return nil }
+        return bag
+    }
+
+    func count(_ itemId: String, at businessId: String) -> Int {
+        bags[businessId]?.lines.filter { $0.itemId == itemId }.reduce(0) { $0 + $1.quantity } ?? 0
+    }
+
+    /// Reads the signed-in person's bags; someone else's are never shown.
+    func signedIn(account new: String?) {
+        guard new != account else { return }
+        account = new
+        bags = [:]
+        guard let key, let data = defaults.data(forKey: key),
+              let kept = try? JSONDecoder().decode([String: StorefrontBag].self, from: data) else { return }
+        bags = kept
+            .filter { (!$0.value.lines.isEmpty || $0.value.coupon != nil) && Date().timeIntervalSince($0.value.changedAt) < Self.keptFor }
+    }
+
+    func add(_ line: StorefrontBagLine, businessId: String, businessName: String, wayIn: String) {
+        edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
+            bag.businessName = businessName
+            if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
+                bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, bag.lines[index].quantity + line.quantity)
+                bag.lines[index].priceCents = line.priceCents
+            } else {
+                bag.lines.append(line)
+            }
+        }
+    }
+
+    /// Puts a whole earlier order in the bag again, in place of what was in it.
+    func replace(_ lines: [StorefrontBagLine], businessId: String, businessName: String, wayIn: String) {
+        bags[businessId] = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
+        save()
+    }
+
+    func setQuantity(_ quantity: Int, of lineId: String, businessId: String) {
+        edit(businessId) { bag in
+            guard let index = bag.lines.firstIndex(where: { $0.id == lineId }) else { return }
+            if quantity <= 0 {
+                bag.lines.remove(at: index)
+            } else {
+                bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, quantity)
+            }
+        }
+    }
+
+    func remove(items ids: Set<String>, businessId: String) {
+        edit(businessId) { $0.lines.removeAll { ids.contains($0.itemId) } }
+    }
+
+    /// The coupon a mail offer opened the storefront with. A bag may not be there yet: it waits for the first item.
+    func attach(_ coupon: StorefrontBag.Coupon, businessId: String, businessName: String) {
+        let wayIn = BusinessPageSource.mailCoupon.rawValue
+        edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
+            bag.coupon = coupon
+            bag.wayIn = wayIn
+        }
+    }
+
+    func setCoupon(_ coupon: StorefrontBag.Coupon?, businessId: String) {
+        edit(businessId) { $0.coupon = coupon }
+    }
+
+    func setNote(_ note: String, businessId: String) {
+        edit(businessId) { $0.note = note }
+    }
+
+    func setLocation(_ locationId: String?, businessId: String) {
+        edit(businessId) { $0.locationId = locationId }
+    }
+
+    func setAttempt(_ attempt: StorefrontBag.Attempt?, businessId: String) {
+        edit(businessId) { $0.attempt = attempt }
+    }
+
+    /// The order was placed, or the person emptied it.
+    func empty(_ businessId: String) {
+        bags[businessId] = nil
+        save()
+    }
+
+    /// The coupon waiting at a business with nothing in the bag yet.
+    func waitingCoupon(_ businessId: String) -> StorefrontBag.Coupon? {
+        bags[businessId]?.coupon
+    }
+
+    private func edit(_ businessId: String, starting new: StorefrontBag? = nil, _ change: (inout StorefrontBag) -> Void) {
+        guard var bag = bags[businessId] ?? new else { return }
+        change(&bag)
+        bag.changedAt = Date()
+        // An empty bag keeps only a coupon that is waiting for its first item.
+        bags[businessId] = bag.lines.isEmpty && bag.coupon == nil ? nil : bag
+        save()
+    }
+
+    private var key: String? {
+        account.map { "pantopus.storefront.bags.\($0)" }
+    }
+
+    private func save() {
+        guard let key else { return }
+        if bags.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(bags) {
+            defaults.set(data, forKey: key)
+        }
+    }
+}

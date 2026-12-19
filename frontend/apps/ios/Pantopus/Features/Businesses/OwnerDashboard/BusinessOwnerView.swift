@@ -208,6 +208,7 @@ public struct BusinessOwnerView: View {
                         onScanCoupon: scanCoupon(payload),
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
+                        onOpenOrders: openOrders(payload),
                         onOpenInbox: { openInbox(.messages) },
                         onOpenMentions: { openInbox(.mentions) },
                         onShareMoment: shareMoment,
@@ -224,11 +225,11 @@ public struct BusinessOwnerView: View {
                     }
                     .transition(.opacity)
                 case .catalog:
-                    BusinessCatalogView(businessId: payload.businessId) {
-                        mode = .owner
-                        Task { await viewModel.refresh() }
-                    }
-                    .transition(.opacity)
+                    catalogFrame(payload)
+                        .transition(.opacity)
+                case .orders:
+                    ordersFrame(payload)
+                        .transition(.opacity)
                 case .inbox:
                     BusinessInboxView(
                         businessId: payload.businessId,
@@ -382,6 +383,39 @@ public struct BusinessOwnerView: View {
     }
 }
 
+// MARK: - The catalog, and the storefront's orders (Wave D)
+
+private extension BusinessOwnerView {
+    /// Opens the order queue, for a member who runs orders on a server that takes them; nil hides its row and pill.
+    func openOrders(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard payload.pendingOrders != nil else { return nil }
+        return { mode = .orders }
+    }
+
+    /// Payouts are the owner's to set up.
+    func openPayments(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        payload.access.isOwner == true ? onOpenPayments : nil
+    }
+
+    func backToDashboard() {
+        mode = .owner
+        Task { await viewModel.refresh() }
+    }
+
+    func catalogFrame(_ payload: BusinessOwnerContent) -> BusinessCatalogView {
+        BusinessCatalogView(
+            businessId: payload.businessId,
+            onBack: backToDashboard,
+            onOpenLocations: onOpenLocations,
+            onOpenPayments: openPayments(payload)
+        )
+    }
+
+    func ordersFrame(_ payload: BusinessOwnerContent) -> BusinessOrdersView {
+        BusinessOrdersView(businessId: payload.businessId, onBack: backToDashboard, onOpenPayments: openPayments(payload))
+    }
+}
+
 // MARK: - Mail & Offers (Wave E)
 
 private extension BusinessOwnerView {
@@ -433,6 +467,8 @@ enum OwnerViewMode: Hashable {
     case preview
     /// C2 — the catalog manager (services / products CRUD + reorder).
     case catalog
+    /// Wave D — the storefront's order queue.
+    case orders
     /// The business-side inbox — rooms addressed to the business identity
     /// plus neighborhood posts matched to it.
     case inbox
@@ -482,6 +518,8 @@ struct OwnerEditFrame: View {
     let onPreview: @MainActor () -> Void
     /// C2 — opens the catalog manager frame ("Manage" / "Add a service").
     var onManageCatalog: @MainActor () -> Void = {}
+    /// Wave D — the order queue, for a member with `orders.manage`; nil hides its row.
+    var onOpenOrders: (@MainActor () -> Void)?
     /// Opens the business inbox frame (Messages + Mentions).
     var onOpenInbox: @MainActor () -> Void = {}
     /// Opens the inbox frame on Mentions (the action queue's nearby Pulse asks).
@@ -603,6 +641,8 @@ struct OwnerEditFrame: View {
             .disabled(!content.allows("catalog.edit"))
             ManageServicesList(services: profile.services, onManage: onManageCatalog)
                 .disabled(!content.allows("catalog.edit"))
+
+            ordersSection
 
             // No gallery backend yet: the Photos rail only offered "Add photo", which
             // opens the page editor, where the gallery is hidden too (#552).
@@ -753,9 +793,12 @@ private extension OwnerEditFrame {
             )
             .padding(.top, 14)
         }
-        if let queue = content.liveInsights?.actionQueue {
+        let waiting = onOpenOrders == nil ? 0 : content.pendingOrders ?? 0
+        if content.liveInsights?.actionQueue != nil || waiting > 0 {
             OwnerActionQueue(
-                queue: queue,
+                queue: content.liveInsights?.actionQueue,
+                pendingOrders: waiting,
+                onOpenOrders: onOpenOrders ?? {},
                 canOpenInbox: content.allows("inbox.reply"),
                 onOpenMessages: onOpenInbox,
                 onOpenMentions: onOpenMentions,
@@ -769,6 +812,23 @@ private extension OwnerEditFrame {
             title: content.hasInsightsV2 ? "Last 7 days" : "This week"
         )
         .padding(.top, 14)
+    }
+
+    /// Wave D: the counter's screen, for whoever runs orders.
+    @ViewBuilder var ordersSection: some View {
+        if let onOpenOrders {
+            let waiting = content.pendingOrders ?? 0
+            OwnerSectionHeader(title: "Orders")
+            OwnerNavRow(
+                icon: .shoppingBag,
+                title: "Storefront orders",
+                subtitle: waiting > 0
+                    ? "\(BusinessInsightsFormat.count(waiting, "order")) waiting for you to accept"
+                    : "Accept, get ready and hand over pickup orders",
+                identifier: "businessOwner.ordersRow",
+                onOpen: onOpenOrders
+            )
+        }
     }
 
     /// Every location with its own hours and holidays (Hours above is the main one's).

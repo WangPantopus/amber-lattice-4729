@@ -1,0 +1,243 @@
+//
+//  BusinessOrderSheets.swift
+//  Pantopus
+//
+//  Saying no to an order or calling one off, and giving money back (Wave D).
+//
+
+import SwiftUI
+
+/// Why, what to tell the customer, and which items to stop selling.
+@MainActor
+struct BusinessOrderDeclineSheet: View {
+    let order: BusinessOrderDTO
+    let viewModel: BusinessOrdersViewModel
+    @State private var reason: BusinessOrderDeclineReason = .soldOut
+    @State private var note = ""
+    @State private var soldOut: Set<String> = []
+    @State private var isSending = false
+    @Environment(\.dismiss) private var dismiss
+
+    /// Already accepted: it is called off, not declined.
+    private var callsOff: Bool {
+        order.status != .placed
+    }
+
+    private var items: [StorefrontOrderLineDTO] {
+        var seen: Set<String> = []
+        return order.items.filter { $0.catalogItemId.map { seen.insert($0).inserted } ?? false }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(money)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: Spacing.s2) {
+                        ForEach(BusinessOrderDeclineReason.allCases, id: \.self) { choice in
+                            StorefrontChoiceRow(title: Self.words(choice), isOn: reason == choice) { reason = choice }
+                                .accessibilityIdentifier("businessOrders.decline.\(choice.rawValue)")
+                        }
+                    }
+                    if reason == .soldOut, !items.isEmpty {
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Text("Stop selling")
+                                .scaledFont(13, weight: .bold)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                            ForEach(items) { line in
+                                let id = line.catalogItemId ?? ""
+                                StorefrontChoiceRow(title: line.name, isOn: soldOut.contains(id), isCheckbox: true) {
+                                    if soldOut.contains(id) { soldOut.remove(id) } else { soldOut.insert(id) }
+                                }
+                            }
+                        }
+                    }
+                    PantopusTextField(
+                        reason == .other ? "What happened?" : "Anything to add? (optional)",
+                        text: $note,
+                        placeholder: "The customer reads this",
+                        identifier: "businessOrders.decline.note"
+                    )
+                }
+                .padding(Spacing.s4)
+            }
+            .background(Theme.Color.appBg)
+            .navigationTitle(callsOff ? "Cancel \(order.orderNumber)" : "Decline \(order.orderNumber)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() }.disabled(isSending) }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DestructiveButton(
+                    title: callsOff ? "Cancel order" : "Decline order",
+                    isLoading: isSending,
+                    isEnabled: reason != .other || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
+                    isSending = true
+                    _ = await viewModel.decline(order, reason: reason, note: note, soldOut: soldOut)
+                    isSending = false
+                    dismiss()
+                }
+                .padding(Spacing.s4)
+                .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+                .accessibilityIdentifier("businessOrders.decline.send")
+            }
+        }
+        .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
+        .interactiveDismissDisabled(isSending)
+        .presentationDetents([.large])
+        .dismissesKeyboardOnTapOutside()
+        .accessibilityIdentifier("businessOrders.declineSheet")
+    }
+
+    private var money: String {
+        guard order.paymentMode == .prepaid else { return "\(order.customer.firstName) hasn't paid anything yet." }
+        return callsOff
+            ? "\(order.customer.firstName) gets all of \(order.totalText) back."
+            : "The hold on \(order.customer.firstName)'s card is let go. Nothing is charged."
+    }
+
+    private static func words(_ reason: BusinessOrderDeclineReason) -> String {
+        switch reason {
+        case .soldOut: "Sold out"
+        case .tooBusy: "Too busy right now"
+        case .closingSoon: "Closing soon"
+        case .other: "Something else"
+        }
+    }
+}
+
+/// All of it back, or a part.
+@MainActor
+struct BusinessOrderRefundSheet: View {
+    let order: BusinessOrderDTO
+    let viewModel: BusinessOrdersViewModel
+    @State private var isPart = false
+    @State private var amount = ""
+    @State private var note = ""
+    @State private var error: String?
+    @State private var isSending = false
+    /// One id for one refund: the same amount asked for again, after an answer that was lost, isn't a second one.
+    @State private var requestId = UUID().uuidString.lowercased()
+    @Environment(\.dismiss) private var dismiss
+
+    private var left: Int {
+        max(0, order.totalCents - order.refundedCents)
+    }
+
+    private var cents: Int? {
+        BusinessMoneyFormat.cents(fromDollars: amount)
+    }
+
+    private var canSend: Bool {
+        !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    if order.refundedCents > 0, let before = order.refundedText {
+                        Text("\(before) was already refunded.")
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    StorefrontChoiceRow(title: "All of it, \(BusinessMoneyFormat.money(left))", isOn: !isPart) { isPart = false }
+                        .accessibilityIdentifier("businessOrders.refund.all")
+                    StorefrontChoiceRow(title: "A part of it", isOn: isPart) { isPart = true }
+                        .accessibilityIdentifier("businessOrders.refund.part")
+                    if isPart {
+                        PantopusTextField(
+                            "Amount",
+                            text: $amount,
+                            placeholder: "5.00",
+                            keyboardType: .decimalPad,
+                            identifier: "businessOrders.refund.amount",
+                            leadingText: "$"
+                        )
+                    }
+                    PantopusTextField(
+                        "Why? (optional)",
+                        text: $note,
+                        placeholder: "One item was missing",
+                        identifier: "businessOrders.refund.note"
+                    )
+                    if let error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
+                    Text("It goes back to \(order.customer.firstName)'s card. Their bank can take a few days.")
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(Spacing.s4)
+            }
+            .background(Theme.Color.appBg)
+            .navigationTitle("Refund \(order.orderNumber)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSending) }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DestructiveButton(title: title, isLoading: isSending, isEnabled: canSend) {
+                    isSending = true
+                    error = await viewModel.refund(order, cents: isPart ? cents : nil, note: note, requestId: requestId)
+                    isSending = false
+                    if error == nil { dismiss() }
+                }
+                .padding(Spacing.s4)
+                .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+                .accessibilityIdentifier("businessOrders.refund.send")
+            }
+        }
+        // Another amount is another refund.
+        .onChange(of: isPart) { _, _ in requestId = UUID().uuidString.lowercased() }
+        .onChange(of: amount) { _, _ in requestId = UUID().uuidString.lowercased() }
+        .interactiveDismissDisabled(isSending)
+        .dismissesKeyboardOnTapOutside()
+        .accessibilityIdentifier("businessOrders.refundSheet")
+    }
+
+    private var title: String {
+        let shown = isPart ? cents : left
+        return shown.map { "Refund \(BusinessMoneyFormat.money($0))" } ?? "Refund"
+    }
+}
+
+/// One choice of a short list.
+@MainActor
+struct StorefrontChoiceRow: View {
+    let title: String
+    let isOn: Bool
+    var isCheckbox = false
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s3) {
+                Icon(isOn ? .checkCircle : .circle, size: 18, color: isOn ? Theme.Color.business : Theme.Color.appTextMuted)
+                Text(title)
+                    .scaledFont(15, weight: isOn ? .semibold : .regular)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Spacing.s0)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 48)
+            .background(
+                isOn ? Theme.Color.businessBg : Theme.Color.appSurface,
+                in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(isOn ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(isCheckbox ? "Can be picked along with others" : "")
+    }
+}

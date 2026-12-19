@@ -103,6 +103,13 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let suggestedAmounts: [Int]
     public let categoryId: String?
     public let categoryName: String?
+    /// People can order it for pickup (Wave D).
+    public let isOrderable: Bool
+    public let inStock: Bool
+    /// How many are left, when someone counts.
+    public let stockQuantity: Int?
+    /// The till it is kept in step with; its price and stock are changed there.
+    public let externalProvider: String?
 
     public init(
         id: String,
@@ -118,8 +125,16 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         taxDeductible: Bool = false,
         suggestedAmounts: [Int] = [],
         categoryId: String? = nil,
-        categoryName: String? = nil
+        categoryName: String? = nil,
+        isOrderable: Bool = false,
+        inStock: Bool = true,
+        stockQuantity: Int? = nil,
+        externalProvider: String? = nil
     ) {
+        self.isOrderable = isOrderable
+        self.inStock = inStock
+        self.stockQuantity = stockQuantity
+        self.externalProvider = externalProvider
         self.id = id
         self.name = name
         self.description = description
@@ -182,6 +197,14 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     public var isFeatured: Bool
     public var isDraft: Bool
     public var categoryId: String?
+    /// People can order it for pickup (Wave D).
+    public var isOrderable = false
+    /// How many are left, as typed; empty when nobody counts.
+    public var stock = ""
+    /// What `stock` was when the editor opened: only a change is sent.
+    private var seededStock = ""
+    /// The server takes orders: only then is any of it sent.
+    public var offersOrdering = false
 
     public init(
         name: String = "",
@@ -221,6 +244,37 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             isDraft: row.status == .draft,
             categoryId: row.categoryId
         )
+        isOrderable = row.isOrderable
+        stock = row.stockQuantity.map(String.init) ?? ""
+        seededStock = stock
+    }
+
+    /// Only a product or a menu item is picked up.
+    public var canBeOrdered: Bool {
+        offersOrdering && (kind == .product || kind == .menuItem)
+    }
+
+    public var stockError: String? {
+        let typed = stock.trimmingCharacters(in: .whitespaces)
+        guard canBeOrdered, isOrderable, !typed.isEmpty else { return nil }
+        guard let count = Int(typed), (0...100_000).contains(count) else { return "Enter a whole number, or leave it empty." }
+        return nil
+    }
+
+    private var orderingError: String? {
+        guard canBeOrdered, isOrderable else { return nil }
+        guard let cents = CatalogPrice.cents(price), cents >= 50, CatalogPrice.cents(priceMax) == nil else {
+            return "To order it for pickup, give it one price of at least $0.50."
+        }
+        return stockError
+    }
+
+    private var ordering: BusinessCatalogItemRequest.Ordering? {
+        guard offersOrdering else { return nil }
+        let typed = stock.trimmingCharacters(in: .whitespaces)
+        let count: BusinessCatalogItemRequest.Ordering.Stock = typed == seededStock ? .unchanged
+            : Int(typed).map { .counted($0) } ?? .notCounted
+        return .init(isOrderable: canBeOrdered && isOrderable, stock: count)
     }
 
     public var isValid: Bool {
@@ -233,7 +287,7 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         if trimmedName.count > 200 { return "Keep the name to 200 characters or fewer." }
         if description.count > 5000 { return "Keep the description to 5,000 characters or fewer." }
         if priceUnit.count > 30 { return "Keep the price unit to 30 characters or fewer." }
-        return priceError ?? priceMaxError ?? durationError
+        return priceError ?? priceMaxError ?? durationError ?? orderingError
     }
 
     public var priceError: String? {
@@ -277,7 +331,8 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             priceUnit: priceUnit.trimmingCharacters(in: .whitespacesAndNewlines),
             durationMinutes: isDonation ? nil : Int(durationMinutes.trimmingCharacters(in: .whitespacesAndNewlines)),
             isFeatured: isFeatured,
-            categoryId: categoryId
+            categoryId: categoryId,
+            ordering: ordering
         )
     }
 }

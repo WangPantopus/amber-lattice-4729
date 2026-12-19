@@ -135,9 +135,21 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let sortOrder: Int?
     public let categoryId: String?
     public let category: BusinessCatalogItemCategoryRefDTO?
+    // Ordering it from the storefront (Wave D); nil from a server without storefronts.
+    public let isOrderable: Bool?
+    public let inStock: Bool?
+    public let trackInventory: Bool?
+    public let stockQuantity: Int?
+    /// The till it is kept in step with: `square`, `shopify` or `stripe_products`.
+    public let externalProvider: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, kind, status, currency, category
+        case isOrderable = "is_orderable"
+        case inStock = "in_stock"
+        case trackInventory = "track_inventory"
+        case stockQuantity = "stock_quantity"
+        case externalProvider = "external_provider"
         case priceCents = "price_cents"
         case priceMaxCents = "price_max_cents"
         case priceUnit = "price_unit"
@@ -193,6 +205,25 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
     /// A create's client key (`client_request_id`): one per intended item,
     /// reused on a retry so a lost reply can't add it twice. Updates leave it nil.
     public let clientRequestId: String?
+    /// Ordering it for pickup (Wave D); nil leaves it as it is.
+    public let ordering: Ordering?
+
+    public struct Ordering: Sendable, Hashable {
+        public enum Stock: Sendable, Hashable {
+            /// As it is: orders may have changed the count while the editor was open.
+            case unchanged
+            case notCounted
+            case counted(Int)
+        }
+
+        public let isOrderable: Bool
+        public let stock: Stock
+
+        public init(isOrderable: Bool, stock: Stock) {
+            self.isOrderable = isOrderable
+            self.stock = stock
+        }
+    }
 
     public init(
         name: String,
@@ -205,7 +236,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         durationMinutes: Int?,
         isFeatured: Bool,
         categoryId: String?,
-        clientRequestId: String? = nil
+        clientRequestId: String? = nil,
+        ordering: Ordering? = nil
     ) {
         self.name = name
         self.description = description
@@ -218,6 +250,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         self.isFeatured = isFeatured
         self.categoryId = categoryId
         self.clientRequestId = clientRequestId
+        self.ordering = ordering
     }
 
     /// The same body carrying a create's client key.
@@ -233,7 +266,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             durationMinutes: durationMinutes,
             isFeatured: isFeatured,
             categoryId: categoryId,
-            clientRequestId: id
+            clientRequestId: id,
+            ordering: ordering
         )
     }
 
@@ -246,6 +280,9 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case isFeatured = "is_featured"
         case categoryId = "category_id"
         case clientRequestId = "client_request_id"
+        case isOrderable = "is_orderable"
+        case trackInventory = "track_inventory"
+        case stockQuantity = "stock_quantity"
     }
 
     /// Explicit — the synthesized encoder would `encodeIfPresent` the
@@ -263,6 +300,19 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         try container.encode(isFeatured, forKey: .isFeatured)
         try container.encode(categoryId, forKey: .categoryId)
         try container.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
+        if let ordering {
+            try container.encode(ordering.isOrderable, forKey: .isOrderable)
+            switch ordering.stock {
+            case .unchanged:
+                break
+            case .notCounted:
+                try container.encode(false, forKey: .trackInventory)
+                try container.encodeNil(forKey: .stockQuantity)
+            case let .counted(count):
+                try container.encode(true, forKey: .trackInventory)
+                try container.encode(count, forKey: .stockQuantity)
+            }
+        }
     }
 }
 

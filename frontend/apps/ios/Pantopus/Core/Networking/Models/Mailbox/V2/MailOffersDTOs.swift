@@ -242,6 +242,20 @@ public struct LocalOfferOrderTargetDTO: Decodable, Sendable, Hashable {
     public let available: Bool?
     public let priceCents: Int?
     public let booking: Booking?
+    /// The business's storefront, and the item to open it at (Wave D); nil for any other checkout.
+    public let storefront: Storefront?
+
+    public struct Storefront: Decodable, Sendable, Hashable {
+        public let businessId: String
+        public let username: String?
+        public let itemId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case username
+            case businessId = "business_id"
+            case itemId = "item_id"
+        }
+    }
 
     public struct Booking: Decodable, Sendable, Hashable {
         public let pageSlug: String
@@ -256,7 +270,7 @@ public struct LocalOfferOrderTargetDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, label, url, username, available, booking
+        case kind, id, label, url, username, available, booking, storefront
         case priceCents = "price_cents"
     }
 
@@ -270,6 +284,7 @@ public struct LocalOfferOrderTargetDTO: Decodable, Sendable, Hashable {
         available = try? c.decodeIfPresent(Bool.self, forKey: .available)
         priceCents = try? c.decodeIfPresent(Int.self, forKey: .priceCents)
         booking = try? c.decodeIfPresent(Booking.self, forKey: .booking)
+        storefront = c.lenient(Storefront.self, forKey: .storefront)
     }
 }
 

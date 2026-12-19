@@ -1,0 +1,294 @@
+//
+//  StorefrontPreviewDTOs.swift
+//  Pantopus
+//
+//  A bag sent to be priced and then ordered (Wave D, wire contract §5.1 and §5.2), and what the server answers. Every
+//  amount is the server's; the app never adds one up.
+//
+
+import Foundation
+
+// MARK: - Asking for a price, and ordering
+
+public enum StorefrontPaymentMode: String, Codable, Sendable, Hashable {
+    /// By card or Apple Pay, held now and charged when the business accepts.
+    case prepaid
+    /// At the counter.
+    case payAtPickup = "pay_at_pickup"
+}
+
+/// One line of the bag, as it is sent.
+public struct StorefrontOrderLineBody: Encodable, Sendable, Hashable {
+    public let catalogItemId: String
+    public let quantity: Int
+    public let modifierOptionIds: [String]
+    public let itemNote: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case quantity
+        case catalogItemId = "catalog_item_id"
+        case modifierOptionIds = "modifier_option_ids"
+        case itemNote = "item_note"
+    }
+}
+
+/// `POST /api/businesses/:id/orders/preview`, and with the keys at the end `POST …/orders`.
+public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
+    public var locationId: String?
+    public var paymentMode: StorefrontPaymentMode
+    public var items: [StorefrontOrderLineBody]
+    public var tipCents: Int
+    public var couponCode: String?
+    public var offerDeliveryId: String?
+    /// Where the buyer found the business (`StorefrontWayIn`), for its fee and its Insights.
+    public var wayIn: String?
+
+    // Placing the order only.
+    public var clientRequestId: String?
+    public var expectedTotalCents: Int?
+    public var customerNote: String?
+
+    public init(
+        locationId: String? = nil,
+        paymentMode: StorefrontPaymentMode,
+        items: [StorefrontOrderLineBody],
+        tipCents: Int = 0,
+        couponCode: String? = nil,
+        offerDeliveryId: String? = nil,
+        wayIn: String? = nil
+    ) {
+        self.locationId = locationId
+        self.paymentMode = paymentMode
+        self.items = items
+        self.tipCents = tipCents
+        self.couponCode = couponCode
+        self.offerDeliveryId = offerDeliveryId
+        self.wayIn = wayIn
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case items
+        case locationId = "location_id"
+        case fulfillmentMode = "fulfillment_mode"
+        case paymentMode = "payment_mode"
+        case tipCents = "tip_cents"
+        case couponCode = "coupon_code"
+        case offerDeliveryId = "offer_delivery_id"
+        case wayIn = "way_in"
+        case clientRequestId = "client_request_id"
+        case expectedTotalCents = "expected_total_cents"
+        case customerNote = "customer_note"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(locationId, forKey: .locationId)
+        try c.encode("pickup", forKey: .fulfillmentMode)
+        try c.encode(paymentMode, forKey: .paymentMode)
+        try c.encode(items, forKey: .items)
+        try c.encode(tipCents, forKey: .tipCents)
+        try c.encodeIfPresent(couponCode, forKey: .couponCode)
+        try c.encodeIfPresent(offerDeliveryId, forKey: .offerDeliveryId)
+        try c.encodeIfPresent(wayIn, forKey: .wayIn)
+        try c.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
+        try c.encodeIfPresent(expectedTotalCents, forKey: .expectedTotalCents)
+        try c.encodeIfPresent(customerNote, forKey: .customerNote)
+    }
+}
+
+/// The bag as the server prices it now (contract §5.1).
+public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
+    public let valid: Bool
+    public let storeOpenNow: Bool
+    public let estimatedPrepMinutes: Int?
+    public let pickupInstructions: String?
+    public let modes: Modes
+    public let items: [Line]
+    public let coupon: Coupon?
+    public let subtotalCents: Int
+    public let subtotalText: String
+    public let discountCents: Int
+    public let discountText: String?
+    public let taxCents: Int
+    public let taxText: String?
+    public let tipCents: Int
+    public let tipText: String?
+    public let totalCents: Int
+    public let totalText: String
+    public let warnings: [Warning]
+
+    public struct Modes: Decodable, Sendable, Hashable {
+        public let prepaid: Bool
+        public let payAtPickup: Bool
+        public let capCents: Int?
+        public let capText: String?
+        public let eligible: Bool
+        public let ineligibleReason: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case prepaid
+            case payAtPickup = "pay_at_pickup"
+            case capCents = "pay_at_pickup_cap_cents"
+            case capText = "pay_at_pickup_cap_text"
+            case eligible = "pay_at_pickup_eligible"
+            case ineligibleReason = "pay_at_pickup_ineligible_reason"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            prepaid = c.lenient(Bool.self, forKey: .prepaid) ?? false
+            payAtPickup = c.lenient(Bool.self, forKey: .payAtPickup) ?? false
+            capCents = c.lenient(Int.self, forKey: .capCents)
+            capText = c.lenient(String.self, forKey: .capText)
+            eligible = c.lenient(Bool.self, forKey: .eligible) ?? false
+            ineligibleReason = c.lenient(String.self, forKey: .ineligibleReason)
+        }
+    }
+
+    public struct Line: Decodable, Sendable, Hashable {
+        public let catalogItemId: String
+        public let name: String
+        public let quantity: Int
+        public let unitPriceCents: Int
+        public let modifiersCents: Int
+        public let modifiers: [Modifier]
+        public let lineTotalText: String?
+        public let inStock: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case name, quantity
+            case catalogItemId = "catalog_item_id"
+            case unitPriceCents = "unit_price_cents"
+            case modifiersCents = "modifiers_cents"
+            case modifiers = "selected_modifiers"
+            case lineTotalText = "line_total_text"
+            case inStock = "in_stock"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            catalogItemId = try c.decode(String.self, forKey: .catalogItemId)
+            name = c.lenient(String.self, forKey: .name) ?? ""
+            quantity = c.lenient(Int.self, forKey: .quantity) ?? 1
+            unitPriceCents = c.lenient(Int.self, forKey: .unitPriceCents) ?? 0
+            modifiersCents = c.lenient(Int.self, forKey: .modifiersCents) ?? 0
+            modifiers = c.lossyList(Modifier.self, forKey: .modifiers)
+            lineTotalText = c.lenient(String.self, forKey: .lineTotalText)
+            inStock = c.lenient(Bool.self, forKey: .inStock) ?? true
+        }
+    }
+
+    public struct Modifier: Decodable, Sendable, Hashable {
+        public let optionId: String
+        public let optionName: String
+        public let priceDeltaCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case optionId = "option_id"
+            case optionName = "option_name"
+            case priceDeltaCents = "price_delta_cents"
+        }
+    }
+
+    public struct Coupon: Decodable, Sendable, Hashable {
+        public let applied: Bool
+        public let offerDeliveryId: String?
+        public let label: String?
+        public let error: String?
+        /// `prepaid_only`, `min_purchase`, `expired` … when it didn't go on.
+        public let reason: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case applied, label, error, reason
+            case offerDeliveryId = "offer_delivery_id"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            applied = c.lenient(Bool.self, forKey: .applied) ?? false
+            offerDeliveryId = c.lenient(String.self, forKey: .offerDeliveryId)
+            label = c.lenient(String.self, forKey: .label)
+            error = c.lenient(String.self, forKey: .error)
+            reason = c.lenient(String.self, forKey: .reason)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case valid, items, coupon, warnings
+        case storeOpenNow = "store_open_now"
+        case estimatedPrepMinutes = "estimated_prep_minutes"
+        case pickupInstructions = "pickup_instructions"
+        case modes = "payment_modes_available"
+        case subtotalCents = "subtotal_cents"
+        case subtotalText = "subtotal_text"
+        case discountCents = "discount_cents"
+        case discountText = "discount_text"
+        case taxCents = "tax_cents"
+        case taxText = "tax_text"
+        case tipCents = "tip_cents"
+        case tipText = "tip_text"
+        case totalCents = "total_cents"
+        case totalText = "total_text"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        valid = c.lenient(Bool.self, forKey: .valid) ?? false
+        storeOpenNow = c.lenient(Bool.self, forKey: .storeOpenNow) ?? false
+        estimatedPrepMinutes = c.lenient(Int.self, forKey: .estimatedPrepMinutes)
+        pickupInstructions = c.lenient(String.self, forKey: .pickupInstructions)
+        modes = try c.decode(Modes.self, forKey: .modes)
+        items = c.lossyList(Line.self, forKey: .items)
+        coupon = c.lenient(Coupon.self, forKey: .coupon)
+        subtotalCents = try c.decode(Int.self, forKey: .subtotalCents)
+        subtotalText = try c.decode(String.self, forKey: .subtotalText)
+        discountCents = c.lenient(Int.self, forKey: .discountCents) ?? 0
+        discountText = c.lenient(String.self, forKey: .discountText)
+        taxCents = c.lenient(Int.self, forKey: .taxCents) ?? 0
+        taxText = c.lenient(String.self, forKey: .taxText)
+        tipCents = c.lenient(Int.self, forKey: .tipCents) ?? 0
+        tipText = c.lenient(String.self, forKey: .tipText)
+        totalCents = try c.decode(Int.self, forKey: .totalCents)
+        totalText = try c.decode(String.self, forKey: .totalText)
+        warnings = c.lossyList(Warning.self, forKey: .warnings)
+    }
+
+    /// Why the bag can't be ordered as it is, as `POST …/orders` would refuse it (contract §2's codes).
+    public struct Warning: Decodable, Sendable, Hashable {
+        public let code: String
+        public let message: String
+        public let details: StorefrontRefusalDetails?
+
+        private enum CodingKeys: String, CodingKey {
+            case code, message, details
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            code = try c.decode(String.self, forKey: .code)
+            message = c.lenient(String.self, forKey: .message) ?? ""
+            details = c.lenient(StorefrontRefusalDetails.self, forKey: .details)
+        }
+    }
+}
+
+/// `201` from `POST …/orders`, or `200` when the same request is sent again (contract §5.2). `payment` is there for a
+/// prepaid order whose card hasn't been asked for yet.
+public struct StorefrontOrderPlacedResponse: Decodable, Sendable, Hashable {
+    public let order: StorefrontOrderDTO
+    public let payment: Payment?
+
+    public struct Payment: Decodable, Sendable, Hashable {
+        public let clientSecret: String
+        public let ephemeralKey: String?
+        public let customerId: String?
+        public let publishableKey: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case clientSecret = "payment_intent_client_secret"
+            case ephemeralKey = "ephemeral_key_secret"
+            case customerId = "stripe_customer_id"
+            case publishableKey = "publishable_key"
+        }
+    }
+}
