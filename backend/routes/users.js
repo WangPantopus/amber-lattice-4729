@@ -3094,6 +3094,9 @@ router.get('/profile', verifyToken, async (req, res) => {
       today_house: todayHouseEnabled(),
       // A profile with sources (utils/featureFlags.js `profileSourcesEnabled`): the apps treat a missing key as off.
       profile_sources: profileSourcesEnabled(),
+      // Real-World Dispatch (the switch `real_world_dispatch`, read per person): the key is only there while it is on
+      // for them, and the apps treat a missing key as off.
+      ...(await require('../services/dispatch').profileKey(req.user)),
     });
   } catch (err) {
     logger.error('Profile fetch error', { error: err.message, userId: req.user.id });
