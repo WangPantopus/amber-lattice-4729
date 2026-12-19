@@ -182,6 +182,7 @@ struct StorefrontItemRow: View {
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
             control
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s3)
         .accessibilityElement(children: .contain)

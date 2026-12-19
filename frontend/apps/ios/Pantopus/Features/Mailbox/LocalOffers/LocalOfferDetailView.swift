@@ -81,6 +81,10 @@ struct LocalOfferDetailView: View {
             // The business's own booking flow; the coupon rides along (`BookingCoupon`) and comes off at payment.
             ServiceBookingFlow(start: start) { viewModel.bookingClosed() }
         }
+        .onChange(of: DeepLinkRouter.shared.pending) { _, link in
+            // What a link opens would be under the storefront: it makes way.
+            if link != nil { viewModel.storefront = nil }
+        }
         .fullScreenCover(item: $viewModel.storefront, onDismiss: { Task { await viewModel.reread() } }, content: { shop in
             MomentsProfilePage(profile: shop) { viewModel.storefront = nil }
         })

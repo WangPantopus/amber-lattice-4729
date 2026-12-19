@@ -193,6 +193,13 @@ extension View {
     func momentsViewerProfile(session: MomentsWatchSession, systemScheme: ColorScheme) -> some View {
         momentsProfileSheet(Binding(get: { session.profile }, set: { session.profile = $0 }), systemScheme: systemScheme)
             .momentsPurchaseSheet(session: session, systemScheme: systemScheme)
+            .onChange(of: DeepLinkRouter.shared.pending) { _, link in
+                // A link opened from what is over the Moment ("Verify my home" in a checkout) would open under it.
+                guard link != nil, session.buying != nil || session.profile != nil else { return }
+                session.buying = nil
+                session.profile = nil
+                session.model.close()
+            }
     }
 
     /// Buying what the Moment sells (Wave D), in the phone's own light or dark.

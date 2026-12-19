@@ -301,6 +301,7 @@ extension StorefrontCheckoutSheet {
                 }
                 .foregroundStyle(Theme.Color.appTextInverse)
                 .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .opacity(model.canPlace || model.isPlacing ? 1 : 0.5)
