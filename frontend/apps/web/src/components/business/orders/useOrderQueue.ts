@@ -1,0 +1,86 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { storefrontOrders } from '@pantopus/api';
+import type { QueueOrder, QueueOrderEvent } from '@pantopus/api/endpoints/storefrontOrders';
+import { useSocket, useSocketConnected } from '@/contexts/SocketContext';
+
+export const queueKey = (businessId: string) => ['business-orders', businessId] as const;
+
+/** The orders still to finish, oldest first: one read for New, In progress and Ready, so a ticket never falls between two. */
+export function useActiveQueue(businessId: string, live: boolean) {
+  return useQuery({
+    queryKey: [...queueKey(businessId), 'active'],
+    queryFn: async () => {
+      const page = await storefrontOrders.listQueue(businessId, { status: 'active', limit: 100 });
+      // The countdowns run on the server's clock, whatever this computer's says.
+      return { ...page, clockAhead: page.server_time ? Date.parse(page.server_time) - Date.now() : 0 };
+    },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    // New orders arrive over the socket; this is the net under it, and all there is while it is down.
+    refetchInterval: live ? 60_000 : 10_000,
+    refetchIntervalInBackground: true,
+    retry: 1,
+  });
+}
+
+export function useClosedQueue(businessId: string, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...queueKey(businessId), 'completed'],
+    queryFn: ({ pageParam }) => storefrontOrders.listQueue(businessId, { status: 'completed', cursor: pageParam, limit: 30 }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    enabled,
+    staleTime: 0,
+  });
+}
+
+/**
+ * The business's orders as they happen, for anyone on its dashboard who may handle them: joins the business's room (again
+ * after every reconnect), keeps the number waiting for an answer, and has every list read again when one moves.
+ */
+export function useBusinessOrdersLive(businessId: string, enabled: boolean, initialPending: number | null | undefined, onNew?: (order: QueueOrder) => void) {
+  const socket = useSocket();
+  const connected = useSocketConnected();
+  const queryClient = useQueryClient();
+  const [live, setLive] = useState(false);
+  const [pending, setPending] = useState<number | null>(null);
+  const tell = useRef(onNew);
+  useEffect(() => { tell.current = onNew; }, [onNew]);
+  useEffect(() => setPending(null), [businessId, initialPending]);
+
+  useEffect(() => {
+    if (!socket || !connected || !enabled) return undefined;
+    let gone = false;
+    const readAgain = () => { void queryClient.invalidateQueries({ queryKey: queueKey(businessId) }); };
+    const moved = (event: QueueOrderEvent) => {
+      if (typeof event?.pending_orders_count === 'number') setPending(event.pending_orders_count);
+      readAgain();
+    };
+    const fresh = (event: QueueOrderEvent) => {
+      moved(event);
+      if (event?.order) tell.current?.(event.order);
+    };
+    socket.on('business:order:new', fresh);
+    socket.on('business:order:updated', moved);
+    socket.emit('business:orders:join', { businessId }, (answer?: { ok?: boolean; pending_orders_count?: number }) => {
+      if (gone || !answer?.ok) return;
+      setLive(true);
+      if (typeof answer.pending_orders_count === 'number') setPending(answer.pending_orders_count);
+      // Whatever came while this page wasn't listening.
+      readAgain();
+    });
+    return () => {
+      gone = true;
+      setLive(false);
+      socket.off('business:order:new', fresh);
+      socket.off('business:order:updated', moved);
+      socket.emit('business:orders:leave', { businessId });
+    };
+  }, [socket, connected, enabled, businessId, queryClient]);
+
+  const readAgain = useCallback(() => queryClient.invalidateQueries({ queryKey: queueKey(businessId) }), [queryClient, businessId]);
+  return { live, pending: enabled ? pending ?? initialPending ?? 0 : 0, setPending, readAgain };
+}

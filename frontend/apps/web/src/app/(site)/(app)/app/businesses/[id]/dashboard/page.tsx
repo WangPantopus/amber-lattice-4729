@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { Building2, ScanLine } from 'lucide-react';
@@ -22,6 +23,7 @@ import {
   InboxTab,
   QuotesTab,
 } from '@/components/business/tabs';
+import { NewOrdersPill } from '@/components/business/tabs/OverviewTab';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
 import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
@@ -33,6 +35,17 @@ import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { safeRedirectPath } from '@/lib/auth-utils';
+import { useBusinessOrdersLive } from '@/components/business/orders/useOrderQueue';
+import { toast } from '@/components/ui/toast-store';
+import type { Lane } from '@/components/business/catalog/importWords';
+import type { PosReturn } from '@/components/business/catalog/PosPanel';
+
+// Wave D: the counter's queue, read by whoever opens it.
+const OrdersTab = dynamic(() => import('@/components/business/tabs/OrdersTab'), { ssr: false });
+
+/** What a link to the catalog asks for. */
+interface CatalogLink { importLane: Lane | null; readNow: boolean; pos: PosReturn | null }
+const NO_CATALOG_LINK: CatalogLink = { importLane: null, readNow: false, pos: null };
 
 export default function BusinessDashboardPage() {
   const router = useRouter();
@@ -58,6 +71,9 @@ export default function BusinessDashboardPage() {
     onboarding,
     foundingOffer,
     features,
+    commerceSettings,
+    pendingOrders,
+    posConnections,
     loading,
     error,
     refresh,
@@ -82,6 +98,33 @@ export default function BusinessDashboardPage() {
   });
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
+  // Wave D: orders as they come in, whichever tab is open. Somewhere else on the dashboard, a new one says so.
+  const onOrders = tab === 'orders';
+  const orderArrived = useCallback((order: { id: string; order_number: string; customer: { first_name: string | null } }) => {
+    if (onOrders) return;
+    toast.info(`New order ${order.order_number}${order.customer?.first_name ? ` from ${order.customer.first_name}` : ''}.`, 10_000,
+      { label: 'Open', onClick: () => router.push(businessTabHref(businessId, 'orders')) });
+  }, [onOrders, router, businessId]);
+  const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived);
+  // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
+  // read once; the ticket leaves the address at once.
+  // Tabs are links on one page: each is read as it comes, and kept until the catalog has acted on it.
+  const [catalogLink, setCatalogLink] = useState(NO_CATALOG_LINK);
+  useEffect(() => {
+    if (!searchParams.get('import') && !searchParams.get('pos')) return;
+    const lane = searchParams.get('import');
+    const pos = searchParams.get('pos');
+    setCatalogLink({
+      importLane: (['url', 'photos', 'pos', 'csv', 'template'] as const).find((key) => key === lane) ?? null,
+      readNow: searchParams.get('read') === '1',
+      pos: pos ? { provider: searchParams.get('provider') || '', ok: pos === 'connected', code: searchParams.get('code'), ticket: searchParams.get('ticket') } : null,
+    });
+    const url = new URL(window.location.href);
+    for (const key of ['import', 'read', 'pos', 'provider', 'code', 'ticket']) url.searchParams.delete(key);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+  }, [searchParams]);
+  const forgetCatalogLink = useCallback(() => setCatalogLink(NO_CATALOG_LINK), []);
+  const payoutsHref = !access.isOwner ? null : money ? `${businessTabHref(businessId, 'money')}&section=payouts` : businessTabHref(businessId, 'payments');
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
 
   // Older links name Invoices or Payments; while Money is on they open its section (and a Money link while it is off
@@ -224,6 +267,9 @@ export default function BusinessDashboardPage() {
               >
                 <t.icon className="w-4 h-4" />
                 <span>{t.shortLabel || t.label}</span>
+                {t.key === 'orders' && orders.pending > 0 && (
+                  <span className="rounded-full bg-violet-600 px-1.5 text-xs font-bold leading-5 text-white" data-testid="orders-tab-count">{orders.pending}<span className="sr-only"> new</span></span>
+                )}
               </button>
             ))}
           </div>
@@ -234,6 +280,9 @@ export default function BusinessDashboardPage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
         {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
+        )}
+        {tabAllowed && tab === 'overview' && orders.pending > 0 && (
+          <nav aria-label="Orders to answer" className="mb-4"><NewOrdersPill count={orders.pending} onOpen={() => router.push(businessTabHref(businessId, 'orders'))} /></nav>
         )}
         {tabAllowed && tab === 'overview' && business && profile && (
           <ClaimBanner
@@ -259,6 +308,7 @@ export default function BusinessDashboardPage() {
             liveHome={insightsV2.on}
             liveHomePending={insightsV2.pending}
             mailOffers={tabs.some((t) => t.key === 'mail')}
+            canImport={commerceSettings !== null && can('catalog.edit')}
           />
         )}
         {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
@@ -282,7 +332,10 @@ export default function BusinessDashboardPage() {
           />
         )}
         {tabAllowed && tab === 'catalog' && (
-          <CatalogTab canEdit={can('catalog.edit')} canManage={can('catalog.manage')} catalog={catalog} businessId={businessId} onUpdate={refresh} />
+          <CatalogTab canEdit={can('catalog.edit')} canManage={can('catalog.manage')} catalog={catalog} businessId={businessId} onUpdate={refresh}
+            commerce={commerceSettings} canStock={can('orders.manage')} posConnections={posConnections} website={profile?.website}
+            pageHref={profile?.is_published ? `/b/${business?.username}` : null} payoutsHref={payoutsHref}
+            startImport={catalogLink.importLane} readNow={catalogLink.readNow} posReturn={catalogLink.pos} onLinkRead={forgetCatalogLink} />
         )}
         {tabAllowed && tab === 'pages' && (
           <PagesTab canEdit={can('pages.edit')} canManage={can('pages.manage')} pages={pages} businessId={businessId} onUpdate={refresh} />
@@ -305,6 +358,10 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
+        {tabAllowed && tab === 'orders' && (
+          <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
+            openOrderId={searchParams.get('order')} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
+        )}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}
         {tab === 'settings' && can('profile.edit') && profile && (

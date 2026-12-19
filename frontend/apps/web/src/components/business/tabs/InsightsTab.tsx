@@ -488,6 +488,13 @@ function ServicesCard({ data, span, reviewsHref, go, onRetry, retrying }: {
             />
             <StatRow label="Typical first reply" hint="Median time to answer a quote request" value={median ?? '—'} />
           </div>
+          {/* Wave D: pickup orders from the page; absent from an older server. */}
+          {s.orders_completed != null && (s.orders_completed > 0 || s.order_acceptance_rate != null) && (
+            <div className="py-2">
+              <StatRow label="Orders picked up" value={count(s.orders_completed)} />
+              {s.order_acceptance_rate != null && <StatRow label="Orders accepted" hint="Of the orders you answered, or that ran out" value={`${s.order_acceptance_rate}%`} />}
+            </div>
+          )}
           {showBookings && (
             <div className="py-2">
               <StatRow label="Bookings completed" value={count(s.bookings_completed)} />

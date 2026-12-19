@@ -1,0 +1,48 @@
+'use client';
+
+import { useCallback, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as api from '@pantopus/api';
+import type { CatalogItem } from '@pantopus/api';
+import { toast } from '@/components/ui/toast-store';
+
+const PAGE = 100;
+/** The whole catalog but what was archived: the dashboard's own answer stops at 50 items and leaves out most fields. */
+async function readCatalog(businessId: string) {
+  const all: CatalogItem[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const { items } = await api.businesses.getCatalogItems(businessId, { limit: PAGE, offset });
+    all.push(...(items || []));
+    if ((items || []).length < PAGE) break;
+  }
+  return [...new Map(all.map((item) => [item.id, item])).values()].filter((item) => item.status !== 'archived');
+}
+
+export const catalogKey = (businessId: string) => ['business-catalog', businessId] as const;
+
+export function useBusinessCatalog(businessId: string, enabled = true) {
+  return useQuery({ queryKey: catalogKey(businessId), queryFn: () => readCatalog(businessId), staleTime: 0, retry: false, enabled });
+}
+
+/** "Sold out" and back, in one tap: shown at once, put back if the server refuses. */
+export function useStockSwitch(businessId: string) {
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState<string | null>(null);
+  const toggle = useCallback(async (item: Pick<CatalogItem, 'id' | 'name'>, inStock: boolean) => {
+    const put = (change: Partial<CatalogItem>) => queryClient.setQueryData<CatalogItem[]>(catalogKey(businessId),
+      (now) => now?.map((row) => (row.id === item.id ? { ...row, ...change } : row)));
+    setSaving(item.id);
+    put({ in_stock: inStock });
+    try {
+      const answer = await api.storefrontOrders.setItemStock(businessId, item.id, { in_stock: inStock });
+      put({ in_stock: answer.item.in_stock, track_inventory: answer.item.track_inventory, stock_quantity: answer.item.stock_quantity });
+      toast.success(inStock ? `${item.name} is back in stock.` : `${item.name} is marked sold out everywhere.`);
+    } catch (error) {
+      put({ in_stock: !inStock });
+      toast.error(error instanceof Error ? error.message : 'That didn’t go through. Please try again.');
+    } finally {
+      setSaving(null);
+    }
+  }, [businessId, queryClient]);
+  return { toggle, saving };
+}

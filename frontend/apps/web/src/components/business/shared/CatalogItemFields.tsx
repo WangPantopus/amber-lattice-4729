@@ -2,15 +2,18 @@ import { useId } from 'react';
 import type { CatalogCategory } from '@pantopus/api';
 import Field from './Field';
 import PriceField from './PriceField';
-import { CATALOG_KINDS, kindLabel, type CatalogItemForm } from './catalogItemForm';
+import { CATALOG_KINDS, kindLabel, ORDERED_KINDS, type CatalogItemForm } from './catalogItemForm';
+import ItemOptions from './ItemOptions';
 
 const CONTROL = 'w-full rounded-lg border border-app-strong bg-surface px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500';
 
 /** A catalog item's fields, the same where one is added and where one is changed. */
-export default function CatalogItemFields({ form, onChange, categories }: {
+export default function CatalogItemFields({ form, onChange, categories, ordering = false }: {
   form: CatalogItemForm;
   onChange: (change: Partial<CatalogItemForm>) => void;
   categories: CatalogCategory[];
+  /** This server takes orders (Wave D): an item people buy can be ordered for pickup. */
+  ordering?: boolean;
 }) {
   const id = useId();
   // An item keeps a kind this list doesn't offer (a donation) until someone changes it.
@@ -42,6 +45,22 @@ export default function CatalogItemFields({ form, onChange, categories }: {
         <textarea id={`${id}-description`} value={form.description} onChange={(e) => onChange({ description: e.target.value })} rows={3} maxLength={5000}
           className={`${CONTROL} resize-none`} />
       </div>
+      {ordering && ORDERED_KINDS.has(form.kind) && (
+        <fieldset className="space-y-3 rounded-xl border border-app bg-surface p-4" data-testid="item-ordering">
+          <legend className="sr-only">Ordering</legend>
+          <label className="flex items-center gap-2 text-sm font-medium text-app">
+            <input type="checkbox" checked={form.is_orderable} onChange={(e) => onChange({ is_orderable: e.target.checked })} className="h-4 w-4" />
+            <span>People can order it for pickup<span className="block text-xs font-normal text-app-muted">It needs one price, not a range.</span></span>
+          </label>
+          {form.is_orderable && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Minutes to make" value={form.prep_minutes} onChange={(v) => onChange({ prep_minutes: v })} placeholder="Your usual time" inputMode="numeric" maxLength={3} />
+              <Field label="How many are left" value={form.stock} onChange={(v) => onChange({ stock: v })} placeholder="Not counted" inputMode="numeric" maxLength={6} hint="Empty means you don’t count them." />
+            </div>
+          )}
+          {form.is_orderable && <ItemOptions groups={form.modifiers} onChange={(modifiers) => onChange({ modifiers })} />}
+        </fieldset>
+      )}
       <Field label="Tags" value={form.tags} onChange={(v) => onChange({ tags: v })} placeholder="wedding, same day" hint="Separate them with commas." />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:items-end">
         <div>

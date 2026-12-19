@@ -184,7 +184,7 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
     const offer: mailCampaigns.CampaignOfferInput = {
       discount_type: form.discountType, redemption_mode: form.mode,
       // An in-store coupon opens no checkout; the server keeps the counter for it.
-      order_target: form.mode === 'instore' || form.orderTarget.type === 'business_page' ? { type: 'business_page' } : { type: form.orderTarget.type, id: form.orderTarget.id },
+      order_target: form.mode === 'instore' || form.orderTarget.type === 'business_page' ? { type: 'business_page' } : { type: form.orderTarget.type, ...(form.orderTarget.id ? { id: form.orderTarget.id } : {}) },
       code_prefix: /^[A-Za-z0-9]{2,8}$/.test(form.codePrefix) ? form.codePrefix.toUpperCase() : null,
     };
     if (form.discountType === 'percentage') {
@@ -620,10 +620,10 @@ export default function CampaignComposer({ businessId, business, verified, locat
                   <select value={targetKey(form.orderTarget)} disabled={!targets} className={field}
                     onChange={(e) => { const next = targets?.find((t) => targetKey(t) === e.target.value); if (next) set('orderTarget', { type: next.type, id: next.id }); }}>
                     {!targets ? <option value={targetKey(form.orderTarget)}>Loading your checkouts…</option> : null}
-                    {targets && !chosenTarget ? <option value={targetKey(form.orderTarget)}>{form.orderTarget.type === 'business_page' ? 'Counter checkout' : 'A service that is no longer offered'}</option> : null}
+                    {targets && !chosenTarget ? <option value={targetKey(form.orderTarget)}>{form.orderTarget.type === 'business_page' ? 'Counter checkout' : 'Something that is no longer offered'}</option> : null}
                     {(targets ?? []).map((t) => (
                       <option key={targetKey(t)} value={targetKey(t)}>
-                        {t.label || (t.type === 'business_page' ? 'Counter checkout' : 'Service')}{t.price_cents ? ` · ${formatCents(t.price_cents)}` : ''}
+                        {t.label || (t.type === 'business_page' ? 'Counter checkout' : t.type === 'storefront_order' ? 'Your storefront' : 'Service')}{t.price_cents ? ` · ${formatCents(t.price_cents)}` : ''}
                       </option>
                     ))}
                   </select>
@@ -632,7 +632,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                       ? "Your counter can't take payments yet. Set up payouts before the campaign goes out, or residents can only use it in store."
                       : chosenTarget?.detail || (chosenTarget?.type === 'business_page'
                         ? 'They enter what they owe and pay with the coupon taken off.'
-                        : chosenTarget ? 'They pick a time and pay when they book, with the coupon taken off.' : 'The counter, or a service people book and pay for online.')}
+                        : chosenTarget ? 'They pick a time and pay when they book, with the coupon taken off.' : 'The counter, your storefront, or a service people book and pay for online.')}
                   </span>
                 </label>
               ) : null}

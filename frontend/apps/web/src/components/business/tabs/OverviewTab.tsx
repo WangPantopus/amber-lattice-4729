@@ -19,6 +19,7 @@ import type {
 import type { LucideIcon } from 'lucide-react';
 import { MapPin, Package, Users, FileText, Sparkles, BarChart3, Contact, Receipt, Mailbox } from 'lucide-react';
 import { toast } from '@/components/ui/toast-store';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 const MomentComposer = dynamic(() => import('./BusinessMomentComposer'), { ssr: false });
 
@@ -41,6 +42,8 @@ interface OverviewTabProps {
   liveHomePending?: boolean;
   /** Wave E: Mail & Offers is open for this person (business_mail_campaigns and ads.view). */
   mailOffers?: boolean;
+  /** Wave D: this person may bring the catalog in (and the server can read one). */
+  canImport?: boolean;
 }
 
 export default function OverviewTab({
@@ -58,6 +61,7 @@ export default function OverviewTab({
   liveHome = false,
   liveHomePending = false,
   mailOffers = false,
+  canImport = false,
 }: OverviewTabProps) {
   const router = useRouter();
   const [momentOpen, setMomentOpen] = useState(false);
@@ -123,6 +127,9 @@ export default function OverviewTab({
     if (action.includes('/team')) return 'team';
     return null;
   };
+
+  const websiteHref = safeHttpUrl(profile?.website);
+  const websiteName = websiteHref ? new URL(websiteHref).hostname.replace(/^www\./, '') : null;
 
   // Quick stats
   const stats: { label: string; value: number; icon: LucideIcon; tab: string; one: string; many: string }[] = [
@@ -280,6 +287,22 @@ export default function OverviewTab({
         </div>
       )}
 
+      {/* Wave D: an empty catalog is one tap from a full one, most of all right after a claim that found the website. */}
+      {canImport && catalog.length === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-violet-200 bg-app-business-bg p-5" data-testid="overview-import">
+          <div className="min-w-0 max-w-2xl">
+            <div className="flex items-center gap-2 text-sm font-semibold text-app"><Sparkles className="h-4 w-4 text-app-business" aria-hidden />{websiteName ? 'Import your menu and services automatically' : 'Import your catalog in 60 seconds'}</div>
+            <p className="mt-0.5 text-xs text-app-secondary">
+              {websiteName ? `Pantopus reads the items, prices and photos on ${websiteName}. You check them before anything goes on your page.` : 'From your website, a photo of your menu, your register or a spreadsheet. You check it before anything goes on your page.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {websiteName && <button type="button" onClick={() => router.push(`${dashPath}?tab=catalog&import=url&read=1`)} data-testid="overview-import-website" className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Read {websiteName}</button>}
+            <button type="button" onClick={() => router.push(`${dashPath}?tab=catalog`)} className={websiteName ? 'rounded-lg border border-app-strong px-4 py-2 text-sm font-semibold text-app-strong hover:bg-surface-raised' : 'rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700'}>{websiteName ? 'Another way' : 'Start'}</button>
+          </div>
+        </div>
+      )}
+
       {live ? (
         <LiveWeek
           businessId={businessId}
@@ -420,6 +443,17 @@ export default function OverviewTab({
         </nav>
       )}
     </div>
+  );
+}
+
+/** "2 new orders" (Wave D): above everything on Overview and in a stronger colour, since each waits only minutes for an answer. */
+export function NewOrdersPill({ count: orders, onOpen }: { count: number; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} data-testid="pending-orders"
+      className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700">
+      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" aria-hidden />
+      {plural(orders, 'new order', 'new orders')}
+    </button>
   );
 }
 

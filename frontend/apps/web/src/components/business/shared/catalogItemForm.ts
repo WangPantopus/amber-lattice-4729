@@ -1,4 +1,5 @@
 import type { CatalogItem } from '@pantopus/api';
+import type { ModifierGroup } from '@pantopus/api/endpoints/storefrontOrders';
 import { centsFromPriceInput, priceInputFromCents, PRICE_INPUT_ERROR } from './catalogPrice';
 
 // One catalog item as its form holds it, for adding one (the Catalog tab) and changing one (the item's edit page).
@@ -15,7 +16,25 @@ export interface CatalogItemForm {
   tags: string;
   is_featured: boolean;
   status: string;
+  // Ordering (Wave D).
+  is_orderable: boolean;
+  prep_minutes: string;
+  /** "" when it isn't counted. */
+  stock: string;
+  modifiers: OptionGroupForm[];
 }
+
+/** A group of choices ("Size") as it is typed. */
+export interface OptionGroupForm {
+  id: string;
+  name: string;
+  required: boolean;
+  many: boolean;
+  options: { id: string; name: string; price: string }[];
+}
+
+/** What people put in a bag; everything else is booked, or asked about. */
+export const ORDERED_KINDS = new Set(['product', 'menu_item']);
 
 export const CATALOG_KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'event', 'membership', 'other'];
 export const kindLabel = (kind: string | null | undefined) => (kind || '').replace('_', ' ');
@@ -33,11 +52,36 @@ export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItem
     tags: (item?.tags || []).join(', '),
     is_featured: item?.is_featured === true,
     status: item?.status || 'active',
+    is_orderable: item?.is_orderable === true,
+    prep_minutes: item?.prep_minutes ? String(item.prep_minutes) : '',
+    stock: item?.track_inventory && item.stock_quantity != null ? String(item.stock_quantity) : '',
+    modifiers: (item?.modifiers || []).map((group) => ({
+      id: group.id, name: group.name, required: group.required, many: group.max_select > 1,
+      options: group.options.map((option) => ({ id: option.id, name: option.name, price: option.price_delta_cents ? priceInputFromCents(option.price_delta_cents) : '' })),
+    })),
   };
 }
 
+/** The choices as the server takes them, or what to fix. Groups left empty are left out. */
+function optionGroups(groups: OptionGroupForm[]): { error: string } | { groups: ModifierGroup[] } {
+  const ready: ModifierGroup[] = [];
+  for (const group of groups) {
+    const options = group.options.filter((option) => option.name.trim());
+    if (!group.name.trim() && options.length === 0) continue;
+    if (!group.name.trim()) return { error: 'Name each group of options, like Size or Milk.' };
+    if (options.length === 0) return { error: `Add at least one option to ${group.name.trim()}, or remove it.` };
+    const priced = options.map((option) => ({ option, cents: centsFromPriceInput(option.price) }));
+    if (priced.some((row) => row.cents === 'invalid')) return { error: `In ${group.name.trim()}, enter what an option adds in dollars, like 1 or 0.50.` };
+    ready.push({
+      id: group.id, name: group.name.trim(), required: group.required, max_select: group.many ? options.length : 1,
+      options: priced.map(({ option, cents }) => ({ id: option.id, name: option.name.trim(), price_delta_cents: typeof cents === 'number' ? cents : 0 })),
+    });
+  }
+  return { groups: ready };
+}
+
 /** What the server takes for this form, or what to fix first. Emptied fields are null or empty, so they are cleared. */
-export function catalogItemFields(form: CatalogItemForm) {
+export function catalogItemFields(form: CatalogItemForm, ordering = false) {
   const name = form.name.trim();
   if (!name) return { error: 'Name is required.' } as const;
   const price = centsFromPriceInput(form.price);
@@ -50,8 +94,26 @@ export function catalogItemFields(form: CatalogItemForm) {
   if (duration && !(/^\d{1,5}$/.test(duration) && Number(duration) > 0)) return { error: 'Enter how long it takes in minutes, like 45.' } as const;
   const tags = [...new Set(form.tags.split(',').map((tag) => tag.trim()).filter(Boolean))];
   if (tags.length > 20 || tags.some((tag) => tag.length > 50)) return { error: 'Use up to 20 tags of 50 characters each.' } as const;
+  // Only where the server takes orders, and only for what is ordered: an older one is sent what it always was.
+  const ordered = ordering && ORDERED_KINDS.has(form.kind);
+  const orderable = ordered && form.is_orderable;
+  const whole = (text: string, least: number, most_: number) => /^\d{1,6}$/.test(text) && Number(text) >= least && Number(text) <= most_;
+  if (orderable && (price === null || most !== null)) return { error: 'To be ordered, it needs one price: fill it in, and leave the max price empty.' } as const;
+  if (orderable && price !== null && price < 50) return { error: 'Something people order costs at least $0.50.' } as const;
+  if (orderable && form.prep_minutes.trim() && !whole(form.prep_minutes.trim(), 1, 240)) return { error: 'Enter 1 to 240 minutes to make it, or leave it empty.' } as const;
+  if (orderable && form.stock.trim() && !whole(form.stock.trim(), 0, 100000)) return { error: 'Enter how many are left as a whole number, or leave it empty.' } as const;
+  const options = optionGroups(orderable ? form.modifiers : []);
+  if ('error' in options) return { error: options.error } as const;
+  const count = form.stock.trim();
   return {
     fields: {
+      ...(ordered ? {
+        is_orderable: orderable,
+        ...(orderable ? {
+          prep_minutes: form.prep_minutes.trim() ? Number(form.prep_minutes) : null,
+          track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count), modifiers: options.groups,
+        } : {}),
+      } : {}),
       name,
       kind: form.kind,
       category_id: form.category_id || null,
