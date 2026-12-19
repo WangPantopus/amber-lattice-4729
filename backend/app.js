@@ -261,6 +261,13 @@ app.use(
   lobWebhookRouter.postgridWebhookRouter
 );
 
+// Square and Shopify tell us about catalog and stock changes (Wave D): signed over the exact bytes, so raw too.
+app.use(
+  '/api/webhooks/pos',
+  express.raw({ type: 'application/json', limit: '2mb' }),
+  require('./routes/posWebhooks')
+);
+
 // Internal email-inbound webhook (P2.9 / §17 #8). The Lambda signs the
 // raw body, so this route MUST receive the raw bytes — mount before
 // the JSON body parser, same pattern as the Stripe + Lob webhooks.
@@ -556,6 +563,8 @@ app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign 
 app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
+app.use('/api/businesses', require('./routes/businessItemSearch')); // Wave D: what nearby businesses sell (static: /items/search)
+app.use('/api/businesses', require('./routes/businessPosSync').businessRouter); // Wave D: Square, Shopify and Stripe Products sync (param: /:businessId/pos/*)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)
 const customerTransactions = require('./routes/customerTransactions');
 app.use('/api/me/coupons', require('./routes/savedCoupons')); // Saved coupons and their codes, with the mailbox on or off (PA-24)
@@ -568,6 +577,7 @@ app.use('/api/orders', require('./routes/businessOrders').buyerRouter); // A buy
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)
+app.use('/api/pos', require('./routes/businessPosSync').oauthRouter); // Wave D: where Square and Shopify send the browser back (/oauth/:provider/callback)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
 app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)

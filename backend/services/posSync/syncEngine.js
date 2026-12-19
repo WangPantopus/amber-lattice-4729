@@ -1,0 +1,388 @@
+'use strict';
+
+/**
+ * Puts a provider's catalog into the business's own (Wave D, pillar 3). One engine for Square, Shopify and Stripe
+ * Products: each provider hands in the same plain snapshot and this writes "BusinessCatalogCategory" and
+ * "BusinessCatalogItem".
+ *
+ * A snapshot is
+ *   { full, categories: [{ external_id, name }],
+ *     items: [{ external_id, external_variation_id, name, description, kind, price_cents, category_external_id,
+ *               image_url, modifiers, track_inventory, stock_quantity, in_stock, external_version }],
+ *     removed: [{ external_id, external_variation_id }] }
+ * `full` means "this is everything": an item of this provider that is not in it was removed there. A partial snapshot
+ * (a webhook's changes) removes only what `removed` names; `external_variation_id: undefined` there means every
+ * variation of that item.
+ *
+ * Rules:
+ *  - An item is matched by (business, provider, external_id, external_variation_id), so running it twice changes nothing.
+ *  - The provider owns name, description, price, modifiers, category (when it names one), stock and the photo. Pantopus
+ *    owns is_featured, tags, sort_order and whether the item can be ordered: those are set once, when the item first
+ *    arrives, and never touched again. So a Moment's chip, a coupon's target or an owner's choice survives every sync.
+ *  - An item removed at the provider is archived and marked out of stock, never deleted: past orders keep their lines.
+ *    One this engine archived comes back if the provider lists it again; one the owner archived stays archived.
+ *  - sync_catalog off: nothing is created, renamed, repriced or archived; only stock moves. sync_inventory off: stock
+ *    is set when an item first arrives and left alone after.
+ *  - A provider's photo is copied into Pantopus's own storage (never linked to), and only when its address changed
+ *    (its hash is kept in details.external_image_hash).
+ */
+
+const crypto = require('node:crypto');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { clip } = require('./shared');
+
+const KINDS = new Set(['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'event', 'other']);
+const ORDERABLE_KINDS = new Set(['product', 'menu_item']);
+const MAX_ITEMS = 2000;
+const MAX_GROUPS = 8;
+const MAX_OPTIONS = 20;
+const MAX_PHOTOS_A_RUN = 50;
+const PAGE = 1000;
+const ITEM_COLUMNS = 'id, category_id, name, description, kind, price_cents, status, image_url, modifiers, track_inventory, '
+  + 'stock_quantity, in_stock, external_id, external_variation_id, external_version, details';
+
+const keyOf = (externalId, variationId) => `${externalId}\u0000${variationId || ''}`;
+const hashOf = (text) => crypto.createHash('sha256').update(String(text)).digest('hex').slice(0, 32);
+// Equal as JSON whatever order the keys come back in (the database does not keep it).
+const ordered = (value) => (Array.isArray(value) ? value.map(ordered)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, ordered(value[key])])) : value);
+const same = (a, b) => JSON.stringify(ordered(a ?? null)) === JSON.stringify(ordered(b ?? null));
+
+/** The provider's option groups in the catalog's own shape, cut to what an item may hold. */
+function cleanModifiers(groups) {
+  const out = [];
+  for (const group of Array.isArray(groups) ? groups : []) {
+    const options = [];
+    for (const option of Array.isArray(group?.options) ? group.options : []) {
+      const name = clip(option?.name, 80);
+      const delta = Number(option?.price_delta_cents);
+      if (!name || !option?.id) continue;
+      options.push({
+        id: String(option.id).slice(0, 80), name,
+        price_delta_cents: Number.isInteger(delta) && delta >= 0 && delta <= 1000000 ? delta : 0,
+        external_id: option.external_id ? String(option.external_id).slice(0, 120) : null,
+      });
+      if (options.length === MAX_OPTIONS) break;
+    }
+    const name = clip(group?.name, 80);
+    if (!name || !group?.id || !options.length) continue;
+    const max = Number(group.max_select);
+    out.push({
+      id: String(group.id).slice(0, 80), name, required: group.required === true,
+      max_select: Number.isInteger(max) && max >= 1 ? Math.min(max, options.length) : 1,
+      options,
+    });
+    if (out.length === MAX_GROUPS) break;
+  }
+  return out;
+}
+
+/** One snapshot item as the columns a provider owns; null when it has no usable name or id. */
+function cleanItem(raw) {
+  const name = clip(raw?.name, 200);
+  if (!name || !raw?.external_id) return null;
+  const price = raw.price_cents == null ? null : Number(raw.price_cents);
+  const quantity = raw.stock_quantity == null ? null : Math.max(0, Math.trunc(Number(raw.stock_quantity)));
+  const tracked = raw.track_inventory === true && Number.isFinite(quantity);
+  return {
+    external_id: String(raw.external_id).slice(0, 200),
+    external_variation_id: raw.external_variation_id ? String(raw.external_variation_id).slice(0, 200) : null,
+    name,
+    description: clip(raw.description, 2000),
+    kind: KINDS.has(raw.kind) ? raw.kind : 'product',
+    price_cents: Number.isInteger(price) && price >= 0 ? price : null,
+    category_external_id: raw.category_external_id ? String(raw.category_external_id).slice(0, 200) : null,
+    image_url: typeof raw.image_url === 'string' && /^https:\/\//i.test(raw.image_url) ? raw.image_url.slice(0, 2000) : null,
+    modifiers: cleanModifiers(raw.modifiers),
+    track_inventory: tracked,
+    stock_quantity: tracked ? quantity : null,
+    // A tracked item with none left is out of stock whatever the provider's flag says.
+    in_stock: raw.in_stock !== false && !(tracked && quantity === 0),
+    external_version: raw.external_version != null ? String(raw.external_version).slice(0, 120) : null,
+  };
+}
+
+async function readAll(build) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/** Copies a provider's photo into Pantopus's storage; null when it can't be (the item then keeps the photo it had). */
+async function copyPhoto(url, businessUserId) {
+  try {
+    // eslint-disable-next-line global-require
+    const { rehostImage } = require('../catalogImport/imageRehost');
+    const copied = await rehostImage(url, { businessId: businessUserId });
+    return typeof copied === 'string' ? copied : copied?.url || null;
+  } catch (err) {
+    if (err.code !== 'MODULE_NOT_FOUND') logger.warn('posSync.photo_not_copied', { businessUserId, error: err.code || err.message });
+    return null;
+  }
+}
+
+/** Makes sure each named category exists for this business; answers external id → category id. */
+async function syncCategories(businessUserId, provider, categories, mayWrite) {
+  const existing = await readAll(() => supabaseAdmin.from('BusinessCatalogCategory')
+    .select('id, name, external_id, is_active').eq('business_user_id', businessUserId).eq('external_provider', provider).order('id'));
+  const byExternal = new Map(existing.map((row) => [row.external_id, row]));
+  if (!mayWrite) return new Map(existing.filter((row) => row.is_active).map((row) => [row.external_id, row.id]));
+  const wanted = new Map();
+  for (const category of categories || []) {
+    const name = clip(category?.name, 120);
+    if (name && category?.external_id) wanted.set(String(category.external_id).slice(0, 200), name);
+  }
+  const fresh = [...wanted].filter(([externalId]) => !byExternal.has(externalId));
+  for (const [index, [externalId, name]] of fresh.entries()) {
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogCategory')
+      .insert({ business_user_id: businessUserId, name, external_provider: provider, external_id: externalId, sort_order: existing.length + index })
+      .select('id, name, external_id, is_active').maybeSingle();
+    if (error && error.code !== '23505') throw new Error(error.message);
+    if (data) {
+      byExternal.set(externalId, data);
+      continue;
+    }
+    // Another run made it at the same moment: read it, don't make it twice.
+    const { data: again, error: readError } = await supabaseAdmin.from('BusinessCatalogCategory').select('id, name, external_id, is_active')
+      .eq('business_user_id', businessUserId).eq('external_provider', provider).eq('external_id', externalId).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    if (again) byExternal.set(externalId, again);
+  }
+  for (const [externalId, name] of wanted) {
+    const row = byExternal.get(externalId);
+    if (row && row.name !== name) {
+      const { error } = await supabaseAdmin.from('BusinessCatalogCategory').update({ name, updated_at: new Date().toISOString() }).eq('id', row.id);
+      if (error) throw new Error(error.message);
+    }
+  }
+  return new Map([...byExternal].filter(([, row]) => row.is_active !== false).map(([externalId, row]) => [externalId, row.id]));
+}
+
+/**
+ * Writes one snapshot. `settings` is the connection's { sync_catalog, sync_inventory }.
+ * Answers { created_count, updated_count, archived_count, synced_items_count }.
+ */
+async function applySnapshot({ businessUserId, provider, snapshot, settings = {} }) {
+  const syncCatalog = settings.sync_catalog !== false;
+  const syncInventory = settings.sync_inventory !== false;
+  const now = new Date().toISOString();
+  const incoming = new Map();
+  for (const raw of (snapshot.items || []).slice(0, MAX_ITEMS)) {
+    const item = cleanItem(raw);
+    if (item) incoming.set(keyOf(item.external_id, item.external_variation_id), item);
+  }
+
+  const [categoryIds, existing] = await Promise.all([
+    syncCategories(businessUserId, provider, snapshot.categories, syncCatalog),
+    readAll(() => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS)
+      .eq('business_user_id', businessUserId).eq('external_provider', provider).order('id')),
+  ]);
+  const have = new Map(existing.map((row) => [keyOf(row.external_id, row.external_variation_id), row]));
+  let created = 0;
+  let updated = 0;
+  let archived = 0;
+  let photos = 0;
+  const adopted = new Set();
+
+  // New items, in the provider's order after what the catalog already holds.
+  const fresh = syncCatalog ? [...incoming.values()].filter((item) => !have.has(keyOf(item.external_id, item.external_variation_id))) : [];
+  // An item the business already has under the same name and with no provider behind it (typed in, imported, or kept
+  // from an earlier connection) is taken over instead of made twice. Only when exactly one such item has that name.
+  if (fresh.length) {
+    const own = await readAll(() => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS)
+      .eq('business_user_id', businessUserId).is('external_provider', null).neq('status', 'archived').order('id'));
+    const byName = new Map();
+    for (const row of own) {
+      const key = String(row.name || '').trim().toLowerCase();
+      byName.set(key, byName.has(key) ? null : row);
+    }
+    for (const item of [...fresh]) {
+      const key = item.name.trim().toLowerCase();
+      const row = byName.get(key);
+      if (!row) continue;
+      byName.set(key, null);
+      adopted.add(row.id);
+      updated += 1;
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({
+        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, updated_at: now,
+      }).eq('id', row.id).is('external_provider', null);
+      if (error) throw new Error(error.message);
+      // From here it is an item this provider owns: the pass below brings its price, stock and the rest in line.
+      have.set(keyOf(item.external_id, item.external_variation_id), { ...row, external_id: item.external_id, external_variation_id: item.external_variation_id });
+      fresh.splice(fresh.indexOf(item), 1);
+    }
+  }
+  if (fresh.length) {
+    const { data: last, error: lastError } = await supabaseAdmin.from('BusinessCatalogItem').select('sort_order')
+      .eq('business_user_id', businessUserId).order('sort_order', { ascending: false }).limit(1);
+    if (lastError) throw new Error(lastError.message);
+    let order = Number(last?.[0]?.sort_order) || 0;
+    const rows = [];
+    for (const item of fresh) {
+      let imageUrl = null;
+      if (item.image_url && photos < MAX_PHOTOS_A_RUN) {
+        photos += 1;
+        imageUrl = await copyPhoto(item.image_url, businessUserId);
+      }
+      order += 1;
+      rows.push({
+        business_user_id: businessUserId,
+        category_id: categoryIds.get(item.category_external_id) || null,
+        name: item.name, description: item.description, kind: item.kind, price_cents: item.price_cents, currency: 'USD',
+        status: 'active', sort_order: order, image_url: imageUrl,
+        // Set once, here: something sold over a counter at a fixed price can be ordered for pickup.
+        is_orderable: ORDERABLE_KINDS.has(item.kind) && Number.isInteger(item.price_cents) && item.price_cents >= 100,
+        fulfillment_modes: ['pickup'],
+        modifiers: item.modifiers, track_inventory: item.track_inventory, stock_quantity: item.stock_quantity, in_stock: item.in_stock,
+        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id,
+        external_version: item.external_version, last_synced_at: now,
+        details: imageUrl ? { external_image_hash: hashOf(item.image_url) } : {},
+      });
+    }
+    for (let i = 0; i < rows.length; i += 200) {
+      const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').insert(rows.slice(i, i + 200)).select('id');
+      if (error) throw new Error(error.message);
+      created += (data || []).length;
+    }
+  }
+
+  // Items already here: only what the provider owns, and only when it differs.
+  for (const [key, item] of incoming) {
+    const row = have.get(key);
+    if (!row) continue;
+    const change = {};
+    const details = { ...(row.details || {}) };
+    let detailsChanged = false;
+    if (syncCatalog) {
+      if (row.name !== item.name) change.name = item.name;
+      if ((row.description || null) !== item.description) change.description = item.description;
+      if (row.price_cents !== item.price_cents) change.price_cents = item.price_cents;
+      if (!same(row.modifiers, item.modifiers)) change.modifiers = item.modifiers;
+      const categoryId = categoryIds.get(item.category_external_id);
+      if (categoryId && row.category_id !== categoryId) change.category_id = categoryId;
+      if (row.status === 'archived' && details.archived_by_sync === true) {
+        change.status = 'active';
+        delete details.archived_by_sync;
+        detailsChanged = true;
+      }
+      if (item.image_url && details.external_image_hash !== hashOf(item.image_url) && photos < MAX_PHOTOS_A_RUN) {
+        photos += 1;
+        const copied = await copyPhoto(item.image_url, businessUserId);
+        if (copied) {
+          change.image_url = copied;
+          details.external_image_hash = hashOf(item.image_url);
+          detailsChanged = true;
+        }
+      }
+      if ((row.external_version || null) !== item.external_version) change.external_version = item.external_version;
+    }
+    const comesBack = change.status === 'active';
+    if (syncInventory || comesBack) {
+      if (row.track_inventory !== item.track_inventory) change.track_inventory = item.track_inventory;
+      if ((row.stock_quantity ?? null) !== item.stock_quantity) change.stock_quantity = item.stock_quantity;
+      // Never back in stock while it stays archived.
+      const inStock = item.in_stock && (row.status !== 'archived' || comesBack);
+      if (row.in_stock !== inStock) change.in_stock = inStock;
+    }
+    if (detailsChanged) change.details = details;
+    if (!Object.keys(change).length) continue;
+    const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
+    if (error) throw new Error(error.message);
+    if (!adopted.has(row.id)) updated += 1;
+  }
+  // Every live item of this provider was looked at just now (one write for all of them, changed or not).
+  if (snapshot.full === true && have.size) {
+    const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
+      .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
+    if (error) throw new Error(error.message);
+  }
+
+  // Removed at the provider: archived here.
+  if (syncCatalog) {
+    const gone = [];
+    if (snapshot.full === true) {
+      for (const [key, row] of have) if (!incoming.has(key) && row.status !== 'archived') gone.push(row);
+    }
+    for (const removed of snapshot.removed || []) {
+      if (!removed?.external_id) continue;
+      for (const row of existing) {
+        const hit = row.external_id === String(removed.external_id)
+          && (removed.external_variation_id === undefined || (row.external_variation_id || null) === (removed.external_variation_id || null));
+        if (hit && row.status !== 'archived' && !gone.includes(row) && !incoming.has(keyOf(row.external_id, row.external_variation_id))) gone.push(row);
+      }
+    }
+    for (const row of gone) {
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem')
+        .update({ status: 'archived', in_stock: false, details: { ...(row.details || {}), archived_by_sync: true }, last_synced_at: now, updated_at: now })
+        .eq('id', row.id);
+      if (error) throw new Error(error.message);
+      archived += 1;
+    }
+  }
+
+  return { created_count: created, updated_count: updated, archived_count: archived, synced_items_count: await syncedCount(businessUserId, provider) };
+}
+
+/**
+ * Stock alone, from a provider's stock notice: [{ external_id?, external_variation_id?, in_stock, stock_quantity? }].
+ * A change names the item by either id (Square's notice knows only the variation). Answers how many items moved.
+ */
+async function applyStock({ businessUserId, provider, changes }) {
+  let moved = 0;
+  const now = new Date().toISOString();
+  for (const change of changes || []) {
+    if (!change || (!change.external_id && !change.external_variation_id)) continue;
+    let query = supabaseAdmin.from('BusinessCatalogItem').select('id, status, in_stock, stock_quantity, track_inventory')
+      .eq('business_user_id', businessUserId).eq('external_provider', provider);
+    if (change.external_id) query = query.eq('external_id', String(change.external_id));
+    if (change.external_variation_id) query = query.eq('external_variation_id', String(change.external_variation_id));
+    const { data: rows, error } = await query.limit(50);
+    if (error) throw new Error(error.message);
+    for (const row of rows || []) {
+      const quantity = change.stock_quantity == null ? null : Math.max(0, Math.trunc(Number(change.stock_quantity)));
+      const tracked = Number.isFinite(quantity);
+      const inStock = change.in_stock !== false && !(tracked && quantity === 0) && row.status !== 'archived';
+      const next = { in_stock: inStock, ...(tracked ? { track_inventory: true, stock_quantity: quantity } : {}) };
+      if (row.in_stock === next.in_stock && (!tracked || (row.stock_quantity === quantity && row.track_inventory === true))) continue;
+      const { error: writeError } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...next, last_synced_at: now, updated_at: now }).eq('id', row.id);
+      if (writeError) throw new Error(writeError.message);
+      moved += 1;
+    }
+  }
+  return moved;
+}
+
+/** How many of the business's live items came from this provider. */
+async function syncedCount(businessUserId, provider) {
+  const { count, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id', { count: 'exact', head: true })
+    .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
+
+/**
+ * On disconnect. keepItems: the items stay and become the business's own to edit (their provider ids are cleared, so a
+ * later connection starts clean). Otherwise the provider's live items are archived, and their ids cleared too.
+ */
+async function detachItems({ businessUserId, provider, keepItems = true }) {
+  const now = new Date().toISOString();
+  const cleared = { external_provider: null, external_id: null, external_variation_id: null, external_version: null, updated_at: now };
+  if (!keepItems) {
+    const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...cleared, status: 'archived', in_stock: false })
+      .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
+    if (error) throw new Error(error.message);
+  }
+  const { error: itemError } = await supabaseAdmin.from('BusinessCatalogItem').update(cleared)
+    .eq('business_user_id', businessUserId).eq('external_provider', provider);
+  if (itemError) throw new Error(itemError.message);
+  const { error: categoryError } = await supabaseAdmin.from('BusinessCatalogCategory')
+    .update({ external_provider: null, external_id: null, updated_at: now }).eq('business_user_id', businessUserId).eq('external_provider', provider);
+  if (categoryError) throw new Error(categoryError.message);
+}
+
+module.exports = { applySnapshot, applyStock, syncedCount, detachItems, cleanItem, cleanModifiers };

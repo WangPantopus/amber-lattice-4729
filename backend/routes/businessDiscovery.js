@@ -20,6 +20,7 @@ const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const { isFeatureEnabled } = require('../services/featureFlagService');
 const businessGroups = require('../services/businessCatalog/groups');
+const storefrontItems = require('../services/storefrontItems');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
@@ -63,6 +64,9 @@ function sensitiveCategoryOf(categories) {
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
+
+// How much a business that sells what was searched for rises in the relevance order (Wave D).
+const ITEM_MATCH_LIFT = 1.15;
 
 
 // ============ HELPERS ============
@@ -349,6 +353,8 @@ function formatSearchResult(row, kThreshold) {
  *                              either side is spelled (SQL business_category_key)
  *   open_now                 — boolean
  *   limit                    — max results (default 500)
+ *   q                        — optional (2–80 chars): each marker then says which of its
+ *                              items match (matched_items, at most 3)
  */
 // With listings=1 the caller is read (optional sign-in) to check the business_map switch; without it nothing about
 // the caller is read and the answer is today's.
@@ -515,6 +521,17 @@ router.get('/map', readCallerForListings, async (req, res) => {
     // Nothing to show only because the listings couldn't be read: the apps offer to try again, not an empty area.
     if (listingsOn && listings === undefined && markers.length === 0) {
       return res.status(503).json({ error: "We couldn't load the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+    }
+
+    // With q (Wave D): what each business in view sells that matches it. Without q the markers are today's.
+    const itemText = storefrontItems.searchText(req.query.q);
+    if (itemText && markers.length > 0) {
+      try {
+        const matched = await storefrontItems.matchedItemsFor(markers.map(marker => marker.business_user_id), itemText);
+        markers = markers.map(marker => ({ ...marker, matched_items: matched.get(String(marker.business_user_id)) || [] }));
+      } catch (itemErr) {
+        logger.warn('business map: item match failed (non-critical)', { error: itemErr.message });
+      }
     }
 
     // When viewport is empty, find the nearest activity center
@@ -688,9 +705,22 @@ router.get('/search', verifyToken, async (req, res) => {
 
     let results = candidates || [];
 
+    // 3a. What these businesses sell that matches q (Wave D): a business is found by its items too, and its row says
+    // which (matched_items). Unread, the search is today's: by name, username, description and categories only.
+    const itemText = storefrontItems.searchText(req.query.q);
+    let matchedItems = null;
+    if (itemText && results.length > 0) {
+      try {
+        matchedItems = await storefrontItems.matchedItemsFor(results.map(r => r.business_user_id), itemText);
+      } catch (itemErr) {
+        logger.warn('business search: item match failed (non-critical)', { error: itemErr.message });
+      }
+    }
+
     // 3b. Apply text-search filter (JS-side, case-insensitive match on name, username, description, categories)
     if (q) {
       results = results.filter(r => {
+        if (matchedItems?.has(String(r.business_user_id))) return true;
         const haystack = [
           r.name,
           r.username,
@@ -742,9 +772,11 @@ router.get('/search', verifyToken, async (req, res) => {
     });
 
     // 5. Compute scores and sort by Trust Lens
+    // A business that sells what was searched for is a better answer to it: a small lift in the organic order, the
+    // same for every business (nothing paid moves a result).
     results = results.map(r => ({
       ...r,
-      _compositeScore: computeCompositeScore(r),
+      _compositeScore: computeCompositeScore(r) * (matchedItems?.has(String(r.business_user_id)) ? ITEM_MATCH_LIFT : 1),
       _isNew: isNewBusiness(r.completed_gigs, r.profile_created_at),
     }));
 
@@ -842,6 +874,7 @@ router.get('/search', verifyToken, async (req, res) => {
     for (const result of formattedResults) {
       result.catalog_preview = catalogMap[result.business_user_id] || [];
       result.address_verified = searchVerifiedSet.has(result.business_user_id);
+      if (matchedItems) result.matched_items = matchedItems.get(String(result.business_user_id)) || [];
     }
 
     // 10. Batch-fetch endorsement counts for search results (Phase 7)
@@ -1417,3 +1450,5 @@ router.get('/:businessId/endorsements/mine', verifyToken, async (req, res) => {
 
 
 module.exports = router;
+// For the item search (routes/businessItemSearch.js): where a search is centred when no point is given.
+module.exports.helpers = { resolveViewerHomeId, resolveHomeLocation };
