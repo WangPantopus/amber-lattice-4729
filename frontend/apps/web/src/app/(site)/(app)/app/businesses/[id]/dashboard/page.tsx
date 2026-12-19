@@ -374,7 +374,7 @@ export default function BusinessDashboardPage() {
           <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
             openOrderId={searchParams.get('order')} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
-        {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} />}
+        {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}
         {tab === 'settings' && can('profile.edit') && profile && (
           <SettingsTab

@@ -38,6 +38,9 @@ const ALLOWED: [string, RegExp][] = ([
   ['DELETE', '/api/ai/follow-ups/:id'],
   ['POST', '/api/ai/rules'],
   ['PATCH', '/api/ai/rules/:id'],
+  // "What do you need?" (Track A): drafting an ask and sending it to the businesses the person approved on the card.
+  ['POST', '/api/dispatch/draft'],
+  ['POST', '/api/dispatch/:id/route'],
 ] as [string, string][]).map(([method, path]) => [
   method,
   new RegExp(`^${path.replace(/:id/g, UUID).replace(':system', SYSTEM_KEY)}$`),

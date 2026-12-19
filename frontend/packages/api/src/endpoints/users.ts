@@ -82,7 +82,34 @@ export async function getMyProfile(config?: ApiRequestConfig): Promise<UserProfi
   // The house on Today's switch, another top-level key: a missing key (an older server) is off.
   lastTodayHouse = response.today_house === true;
   todayHouseListeners.forEach((listener) => listener(lastTodayHouse));
+  // "What do you need?" (Track A): `dispatch` beside `user` only while the server has it on for this person.
+  const gate = response.dispatch;
+  lastDispatchGate = gate && typeof gate === 'object' && gate.enabled === true
+    ? { enabled: true, paid_help: gate.paid_help === true, paid_goods: gate.paid_goods === true }
+    : null;
+  dispatchGateListeners.forEach((listener) => listener(lastDispatchGate));
   return user;
+}
+
+/** The profile's `dispatch` key: present only while dispatch is on for the caller (the two sub-gates already ANDed). */
+export interface DispatchGate {
+  enabled: true;
+  paid_help: boolean;
+  paid_goods: boolean;
+}
+
+type DispatchGateListener = (gate: DispatchGate | null) => void;
+const dispatchGateListeners = new Set<DispatchGateListener>();
+let lastDispatchGate: DispatchGate | null = null;
+
+/**
+ * Hears `dispatch` of every GET /api/users/profile that getMyProfile reads (the latest one at once): null while
+ * dispatch is off for this person or the server is older. Answers the unsubscribe.
+ */
+export function onProfileDispatch(listener: DispatchGateListener): () => void {
+  dispatchGateListeners.add(listener);
+  listener(lastDispatchGate);
+  return () => { dispatchGateListeners.delete(listener); };
 }
 
 type TodayHouseListener = (on: boolean) => void;

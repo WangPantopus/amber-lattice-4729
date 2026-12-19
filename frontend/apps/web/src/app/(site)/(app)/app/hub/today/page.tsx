@@ -72,6 +72,8 @@ import {
   aroundYouQuery, briefsFromEdition, leaveStory, pushStoryPath, replaceStoryPath, storyIdFromPath, storyPath, type TodayHalf,
 } from '@/lib/aroundYou';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
+import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
+import { useDispatchOn } from '@/lib/dispatch';
 import {
   AREA_REREAD_MS,
   areaSunData,
@@ -391,6 +393,11 @@ export default function HubTodayPage() {
     retry: false,
   });
   const upcoming = houseOn ? homeCalendar.data?.calendar?.upcoming : undefined;
+  // "What do you need?" (Track A): one card under Needs you while dispatch is on for this person; an ask about the home
+  // carries its id so the server can read its allowed facts. A 404 from an older server takes the card away.
+  const dispatchOn = useDispatchOn(hasToken);
+  const [dispatchGone, setDispatchGone] = useState(false);
+  const showDispatchAsk = hasToken && dispatchOn && !dispatchGone && !!briefing;
   // The card's own asks: the editor ("Change day"), the schedule's place in the list (the bins, the pickup row),
   // and the green box after the question's "Yes, Tuesday".
   const [pickupAsk, setPickupAsk] = useState<PickupCardAsk | null>(null);
@@ -804,6 +811,7 @@ export default function HubTodayPage() {
                 onYes={() => { void answerQuestion(); }} onChange={() => setPickupAsk({ n: ++askN.current, kind: 'edit' })} />
             ) : null}
             {houseOn && (needs.isFetched || needs.data) ? <TodayNeedsYouCard rows={houseRows} quiet={!!calendarHomeId} /> : null}
+            {showDispatchAsk ? <WhatDoYouNeed homeId={calendarHomeId} onGone={() => setDispatchGone(true)} /> : null}
 
             {/* Your area's city (TABCARD 4a): the sun, how long until it rises or sets */}
             {areaSun ? <SunCard data={areaSun} countdown /> : null}
