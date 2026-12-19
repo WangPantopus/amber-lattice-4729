@@ -1,7 +1,7 @@
 -- Backwards compatible: yes. Additive only: four role-default rows for the permission the previous migration added,
 -- defaulted or nullable columns with their CHECKs and indexes on "BusinessProfile", "BusinessCatalogItem",
--- "BusinessCatalogCategory" and "Review", two CHECKs that each accept one more value, and four new tables only the
--- server reads. No existing column, row, function or policy changes. A backend from before this change
+-- "BusinessCatalogCategory" and "Review", two CHECKs that each accept one more value, one small helper function for
+-- the search vector, and four new tables only the server reads. No existing column, row, function or policy changes. A backend from before this change
 -- never reads the new columns or tables, every existing row passes the new and widened CHECKs (the new columns take
 -- their defaults; no review has source 'order'), and an insert that omits the new columns still succeeds.
 --
@@ -48,6 +48,19 @@ COMMENT ON COLUMN public."BusinessProfile".commerce_settings IS
 
 -- ── 3. BusinessCatalogItem and BusinessCatalogCategory ──────────────────────
 
+/* An item's tags as one text, for its search vector. array_to_string is only STABLE (for element types whose text
+   form follows a setting), which a generated column refuses; over text[] its answer never changes. */
+CREATE OR REPLACE FUNCTION public.catalog_tags_text(p_tags text[])
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT coalesce(array_to_string(p_tags, ' '), '')
+$function$;
+REVOKE ALL ON FUNCTION public.catalog_tags_text(text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.catalog_tags_text(text[]) TO service_role;
+
 ALTER TABLE public."BusinessCatalogItem"
   ADD COLUMN IF NOT EXISTS is_orderable       boolean     NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS fulfillment_modes  text[]      NOT NULL DEFAULT '{pickup}',
@@ -63,7 +76,7 @@ ALTER TABLE public."BusinessCatalogItem"
   ADD COLUMN IF NOT EXISTS last_synced_at     timestamptz,
   ADD COLUMN IF NOT EXISTS search_tsv         tsvector GENERATED ALWAYS AS (
     setweight(to_tsvector('english', coalesce(name, '')), 'A') ||
-    setweight(to_tsvector('english', coalesce(array_to_string(tags, ' '), '')), 'B') ||
+    setweight(to_tsvector('english', public.catalog_tags_text(tags)), 'B') ||
     setweight(to_tsvector('english', coalesce(description, '')), 'C')
   ) STORED;
 

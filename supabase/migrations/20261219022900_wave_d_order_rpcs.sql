@@ -69,7 +69,7 @@ BEGIN
   IF v_payment_mode IS NULL OR v_payment_mode NOT IN ('prepaid', 'pay_at_pickup') THEN
     RAISE EXCEPTION 'place_business_order: payment_mode must be prepaid or pay_at_pickup'; END IF;
   v_status := coalesce(p_order->>'status', CASE WHEN v_payment_mode = 'prepaid' THEN 'pending_payment' ELSE 'placed' END);
-  IF v_status IS DISTINCT FROM CASE WHEN v_payment_mode = 'prepaid' THEN 'pending_payment' ELSE 'placed' END THEN
+  IF v_status <> (CASE WHEN v_payment_mode = 'prepaid' THEN 'pending_payment' ELSE 'placed' END) THEN
     RAISE EXCEPTION 'place_business_order: a % order cannot start as %', v_payment_mode, v_status; END IF;
   IF (v_customer IS NULL) = (v_guest_email IS NULL) THEN
     RAISE EXCEPTION 'place_business_order: exactly one of customer_user_id and guest_email is required'; END IF;
