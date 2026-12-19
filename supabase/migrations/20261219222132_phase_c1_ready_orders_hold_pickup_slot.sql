@@ -1,7 +1,7 @@
 -- Backwards compatible: yes. Additive only: a new body for two service_role-only functions of
 -- 20261219081719_phase_c1_scheduled_pickup.sql (that file is not edited), with the same names, arguments, answers
--- and privileges. No table, column, index, policy or client privilege changes. A backend from before this file
--- calls them exactly as it did.
+-- and privileges, plus one partial index on "BusinessOrder" matching their updated WHERE predicate. No table,
+-- column, policy or client privilege changes. A backend from before this file calls them exactly as it did.
 --
 -- Review fix for PR #6174 (pickup at a chosen later time): an order made ready before its pickup time stopped
 -- counting toward the limit of orders a pickup time takes (commerce_settings.max_orders_per_slot), so a shop that
@@ -10,6 +10,8 @@
 --
 --   * place_scheduled_business_order: the count under the slot's lock that refuses a full pickup time.
 --   * business_pickup_slot_counts: the count that greys a full pickup time out in the list a buyer chooses from.
+--   * idx_business_order_slot_counts_ready: partial index covering the five counted statuses (including 'ready'),
+--     since 20261219221500's idx_business_order_slot_counts omits 'ready' and cannot satisfy the updated predicate.
 --
 -- Everything else in both bodies is as it was. Nothing here raises SQLSTATE 40001.
 BEGIN;
@@ -107,6 +109,13 @@ AS $function$
      AND b.status IN ('pending_payment', 'placed', 'accepted', 'preparing', 'ready')
    GROUP BY b.scheduled_for_at
 $function$;
+
+-- Partial index aligned with the five counted statuses above (20261219221500's idx_business_order_slot_counts
+-- omits 'ready', so Postgres cannot use it once 'ready' is in the WHERE clause). The location is last because it is
+-- compared with IS NOT DISTINCT FROM. Reads "BusinessOrder" once under lock_timeout.
+CREATE INDEX IF NOT EXISTS idx_business_order_slot_counts_ready
+  ON public."BusinessOrder" (business_user_id, scheduled_for_at, location_id)
+  WHERE scheduled_for_at IS NOT NULL AND status IN ('pending_payment', 'placed', 'accepted', 'preparing', 'ready');
 
 -- CREATE OR REPLACE keeps the privileges; said again so this file stands on its own. Only the server calls these.
 REVOKE ALL ON FUNCTION public.place_scheduled_business_order(jsonb, jsonb),
