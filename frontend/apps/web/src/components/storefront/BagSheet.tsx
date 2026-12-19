@@ -7,14 +7,14 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Clock, CreditCard, MapPin, Store } from 'lucide-react';
 import type { Appearance } from '@stripe/stripe-js';
 import { getAuthToken, storefrontOrders, type BusinessLocation } from '@pantopus/api';
-import type { OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
+import type { BuyerOrder, OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import PayWithStripe from '@/components/money/PayWithStripe';
 import { formatCents, requestId } from '@/components/money/money';
-import { renewSignIn } from '@/components/scheduling/public/confirm/renewSignIn';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import { asMyself, stillSignedIn } from './asMyself';
 import { emptyBag, linesFor, setCoupon, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
@@ -29,7 +29,14 @@ import TipChips, { tipCentsOf, type Tip } from './TipChips';
 const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6', borderRadius: '8px', spacingUnit: '4px', fontFamily: 'system-ui, -apple-system, sans-serif' } };
 
 /** An order's page: in the app for someone signed in, on its own for someone without an account. */
-const orderPage = (orderId: string) => (getAuthToken() === null ? `/order/${orderId}` : `/app/orders/${orderId}`);
+const orderPage = (orderId: string, guest: boolean) => (guest ? `/order/${orderId}` : `/app/orders/${orderId}`);
+
+/**
+ * An order this bag made before that came to nothing: its card never started, its time ran out, or it was taken back.
+ * (One paid at pickup that the business declined, or never answered, did reach it: that one is shown.)
+ */
+const cameToNothing = ({ status, payment_mode }: BuyerOrder) =>
+  status === 'cancelled' || (payment_mode === 'prepaid' && (status === 'expired' || status === 'declined'));
 
 /** Where a card is being authorized, for an order the server holds. */
 interface Paying { orderId: string; guestToken: string | null; secret: string; publishableKey: string | null; totalText: string }
@@ -61,7 +68,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const [signedIn, setSignedIn] = useState<boolean | null>(() => (getAuthToken() === null ? false : null));
   useEffect(() => {
     if (signedIn !== null) return;
-    void renewSignIn().catch(() => false).then(() => setSignedIn(getAuthToken() !== null));
+    void stillSignedIn().then(setSignedIn);
   }, [signedIn]);
 
   const [settling, setSettling] = useState(() => unfinishedCheckout(businessId) !== null);
@@ -94,7 +101,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
     queryKey: ['storefront', 'preview', businessId, signedIn, asked],
-    queryFn: ({ signal }) => storefrontOrders.previewOrder(businessId, JSON.parse(asked) as OrderInput, { signal }),
+    queryFn: ({ signal }) => asMyself(
+      () => storefrontOrders.previewOrder(businessId, JSON.parse(asked) as OrderInput, { signal }),
+      (answer) => answer.payment_modes_available.pay_at_pickup_ineligible_reason === 'guest_sign_in_required',
+    ),
     enabled: Boolean(businessId) && signedIn !== null && !settling && ready.length > 0 && !paying,
     placeholderData: keepPreviousData,
     staleTime: 0,
@@ -122,8 +132,8 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     emptyBag(businessId);
     forgetCheckout(businessId);
     dropPurchase(bagScope);
-    router.push(orderPage(orderId));
-  }, [bagScope, businessId, router]);
+    router.push(orderPage(orderId, signedIn === false));
+  }, [bagScope, businessId, router, signedIn]);
 
   // A card form left open the last time (the tab was closed): its order went through, or is let go, before this bag is priced.
   const settledOnce = useRef(false);
@@ -166,16 +176,29 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     // One id for this very order, kept through a reload: a retry is the same order, never a second one.
     const what = JSON.stringify([order, priced.total_cents, note.trim()]);
     const kept = keptPurchase(bagScope);
-    const purchase = kept?.what === what && kept.email.toLowerCase() === email.toLowerCase() ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
-    keepPurchase(bagScope, purchase);
-    try {
-      const made = await storefrontOrders.createOrder(businessId, {
+    let purchase = kept?.what === what && kept.email.toLowerCase() === email.toLowerCase() ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
+    const send = () => {
+      keepPurchase(bagScope, purchase);
+      return asMyself(() => storefrontOrders.createOrder(businessId, {
         ...order,
         client_request_id: purchase.requestId,
         expected_total_cents: priced.total_cents,
         customer_note: note.trim() || null,
         ...(guest ? { guest_email: email, guest_name: name } : {}),
-      });
+      }));
+    };
+    try {
+      let made = await send();
+      // The same id answers the order it made, even one that came to nothing since: this tap is then an order of its own.
+      if (cameToNothing(made.order)) {
+        purchase = { ...purchase, requestId: requestId(), receiptToken: undefined };
+        made = await send();
+      }
+      if (cameToNothing(made.order)) {
+        dropPurchase(bagScope);
+        setMessage({ tone: 'error', text: 'We couldn’t start your order. Please try again.' });
+        return;
+      }
       const token = made.guest_receipt_token;
       // What opens a guest's order stays in this tab, for its page and for a bank's page that comes back to it.
       if (token) keepPurchase(`order:${made.order.id}`, { requestId: purchase.requestId, what: made.order.id, email, name, receiptToken: token });
@@ -186,6 +209,12 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
         openOrder(made.order.id);
       }
     } catch (error) {
+      if (!guest && !(await stillSignedIn())) {
+        // It has ended for good: the bag goes on as a guest's, with the fields that needs.
+        setSignedIn(false);
+        setMessage({ tone: 'note', text: 'You’re signed out now. Sign in again, or add your name and email to go on.' });
+        return;
+      }
       const problem = orderProblem(error);
       if (problem.code === 'COUPON_INVALID') dropCoupon();
       // That id belongs to another order: the next tap makes one of its own.
@@ -212,7 +241,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     setPaying(null);
     dropPurchase(bagScope);
     // If it can't be called off now, the bag tries again the next time it is opened.
-    await storefrontOrders.cancelOrder(orderId, guestToken).then(() => { forgetCheckout(businessId); dropPurchase(`order:${orderId}`); }, () => undefined);
+    await asMyself(() => storefrontOrders.cancelOrder(orderId, guestToken)).then(() => { forgetCheckout(businessId); dropPurchase(`order:${orderId}`); }, () => undefined);
     void preview.refetch();
   };
   const leave = () => {
@@ -237,10 +266,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
             sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
             payLabel={`Authorize ${paying.totalText} and place order`}
             appearance={dark ? NIGHT : undefined}
-            returnUrl={`${window.location.origin}${orderPage(paying.orderId)}`}
+            returnUrl={`${window.location.origin}${orderPage(paying.orderId, guest)}`}
             purchaseScope={`order:${paying.orderId}`}
             overCodes={['ORDER_ALREADY_CLOSED', 'NOT_FOUND']}
-            confirm={() => storefrontOrders.confirmOrderAuth(paying.orderId, paying.guestToken)}
+            confirm={() => asMyself(() => storefrontOrders.confirmOrderAuth(paying.orderId, paying.guestToken))}
             onPaid={({ order }) => openOrder(order.id)}
             onBusy={setCardBusy}
             onOver={() => dropPurchase(bagScope)}
@@ -256,6 +285,9 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
       : mode === 'prepaid' ? `Continue to payment · ${priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
 
+  // Beside the button that was tapped: at the end of a long bag it would be out of sight.
+  const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}</p>;
+
   return (
     <Drawer title="Your bag · Pickup" onClose={onClose} locked={busy} footer={lines.length > 0 && (
       needsSignIn ? (
@@ -265,6 +297,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
         </div>
       ) : (
         <>
+          {said}
           <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
             {busy ? 'One moment…' : button}
@@ -385,7 +418,6 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
               ) : <div className="h-24 animate-pulse rounded-xl bg-app-surface-sunken" aria-label="Getting your total" />}
             </>
           )}
-          {message && <p role="alert" className={`rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}</p>}
         </div>
       )}
     </Drawer>

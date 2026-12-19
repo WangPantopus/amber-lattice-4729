@@ -9,7 +9,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { apiError } from '@/components/money/money';
-import { posKey } from './posCache';
+import { posKey, registersRead } from './posCache';
 
 const DETAIL: Record<string, string> = {
   square: 'Items, prices and stock from Square, kept in step.',
@@ -50,8 +50,7 @@ export default function PosPanel({ businessId, canManage, payoutsHref, returned,
 }) {
   const queryClient = useQueryClient();
   const list = useQuery({
-    queryKey: posKey(businessId),
-    queryFn: async () => (await posSync.listConnections(businessId)).providers,
+    ...registersRead(businessId),
     staleTime: 0,
     retry: 1,
     refetchInterval: (query) => (query.state.data?.some((row) => row.last_sync_status === 'syncing') ? 2000 : false),
@@ -89,7 +88,7 @@ export default function PosPanel({ businessId, canManage, payoutsHref, returned,
 
   if (finishing) return <p role="status" className="py-12 text-center text-sm text-app-text-secondary">Finishing the connection…</p>;
   if (list.isPending) return <div className="space-y-3" aria-label="Loading">{[0, 1, 2].map((n) => <div key={n} className="h-24 animate-pulse rounded-2xl bg-app-surface-sunken" />)}</div>;
-  if (list.isError) return <p role="alert" className="text-sm text-app-text-secondary">{apiError(list.error).message} <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></p>;
+  if (!list.data) return <p role="alert" className="text-sm text-app-text-secondary">{apiError(list.error).message} <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></p>;
   return (
     <div className="space-y-3" data-testid="pos-panel">
       {problem && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="pos-return-problem">{problem}</p>}

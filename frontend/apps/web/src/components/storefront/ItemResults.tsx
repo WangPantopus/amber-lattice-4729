@@ -105,7 +105,7 @@ export default function ItemResults({ words, point, radiusMiles }: {
         <button type="button" aria-pressed={orderable} onClick={() => setOrderable(!orderable)}
           className={`h-8 rounded-full border px-3 text-xs font-semibold ${orderable ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>Order now</button>
       </div>
-      {list.isError ? (
+      {list.isError && !list.data ? (
         <p role="alert" className="p-6 text-center text-sm text-app-text-secondary">
           {code === 'LOCATION_REQUIRED' ? 'Add your home, or share where you are, to look nearby.' : <>This search didn’t load. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></>}
         </p>

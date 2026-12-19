@@ -37,6 +37,7 @@ import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
 import { ctaEventOf, takePageSource, trackBusinessTap } from './public/publicEvents';
 import StorefrontProvider, { useStorefront } from '@/components/storefront/Storefront';
+import { queryKeys } from '@/lib/query-keys';
 import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
 import OrderButton from '@/components/storefront/OrderButton';
 import { storeLine } from '@/components/storefront/storeWords';
@@ -135,6 +136,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     staleTime: 60_000,
   });
   const canPayHere = counter.data?.open === true && !counter.data.checkout && currentUser?.id !== business?.id;
+
+  // The business's own team can't order from it, so its page doesn't offer to. Asked only where there is ordering, and kept
+  // with the side menu's copy of the same list.
+  const myTeams = useQuery({
+    queryKey: queryKeys.myBusinesses(),
+    queryFn: () => api.businesses.getMyBusinesses(),
+    enabled: !!currentUser?.id && commerce?.ordering_enabled === true,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const isTeam = !!business?.id && (currentUser?.id === business.id || !!myTeams.data?.businesses?.some((team) => team.business_user_id === business.id));
 
   // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
   // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
@@ -309,7 +321,6 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const primaryLocation = locations.find((l) => l.is_primary) || locations[0];
   const bookPage = businessBookPath(catalog);
   const ordering = commerce?.ordering_enabled === true && catalog.some((item) => item.is_orderable);
-  const isTeam = currentUser?.id === business.id;
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
@@ -480,6 +491,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               )}
 
               {ordering && <OrderingLine commerce={commerce} />}
+              {ordering && isTeam && <p className="mt-1 text-xs text-app-text-secondary" data-testid="ordering-team-note">Customers see an Order button here. You can’t order from your own business.</p>}
 
               {/* Tagline */}
               {business.tagline && (

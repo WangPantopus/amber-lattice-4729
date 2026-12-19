@@ -15,8 +15,9 @@ import { toast } from '@/components/ui/toast-store';
 import { useSocketConnected } from '@/hooks/useSocket';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import { asMyself } from './asMyself';
 import { emptyBag, reorder } from './bag';
-import { forgetCheckout } from './lastCheckout';
+import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
 import { closedNote, headline, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem } from './storeWords';
@@ -56,7 +57,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const read = useQuery({
     queryKey: key,
     queryFn: async (): Promise<{ order: BuyerOrder; claim_token?: string }> =>
-      guest ? storefrontOrders.openGuestOrder(guest.token) : storefrontOrders.getOrder(id),
+      guest ? storefrontOrders.openGuestOrder(guest.token) : asMyself(() => storefrontOrders.getOrder(id)),
     enabled: looked && (Boolean(guest) || getAuthToken() !== null),
     retry: false,
     staleTime: 0,
@@ -87,7 +88,7 @@ export default function OrderTracker({ id }: { id: string }) {
     if (!pending || !orderId || !businessId || asked.current) return;
     asked.current = true;
     setChecking(true);
-    storefrontOrders.confirmOrderAuth(orderId, guest?.token).then(() => {
+    asMyself(() => storefrontOrders.confirmOrderAuth(orderId, guest?.token)).then(() => {
       emptyBag(businessId);
       forgetCheckout(businessId);
       dropPurchase(`bag:${businessId}`);
@@ -98,6 +99,14 @@ export default function OrderTracker({ id }: { id: string }) {
       void queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
     });
   }, [pending, orderId, businessId, guest, queryClient]);
+  // Stripe can tell the server first: this tab's checkout was already sent when its page opened, so its bag is done with.
+  const sent = Boolean(order?.placed_at);
+  useEffect(() => {
+    if (!sent || !orderId || !businessId || unfinishedCheckout(businessId) !== orderId) return;
+    emptyBag(businessId);
+    forgetCheckout(businessId);
+    dropPurchase(`bag:${businessId}`);
+  }, [sent, orderId, businessId]);
 
   const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);
   const [stars, setStars] = useState(0);
@@ -136,7 +145,7 @@ export default function OrderTracker({ id }: { id: string }) {
     }))) return;
     setBusy('cancel');
     try {
-      await storefrontOrders.cancelOrder(order.id, guest?.token);
+      await asMyself(() => storefrontOrders.cancelOrder(order.id, guest?.token));
     } catch (error) {
       const problem = orderProblem(error);
       // The business answered first: the page shows what it is now.

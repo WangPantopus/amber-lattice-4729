@@ -23,7 +23,7 @@ export default function ItemOptions({ groups, onChange }: { groups: OptionGroupF
           </div>
           {group.options.map((option) => (
             <div key={option.id} className="flex items-center gap-2">
-              <input value={option.name} maxLength={80} placeholder="16 oz" aria-label="Option" className={FIELD}
+              <input value={option.name} maxLength={60} placeholder="16 oz" aria-label="Option" className={FIELD}
                 onChange={(e) => set(group.id, { options: group.options.map((row) => (row.id === option.id ? { ...row, name: e.target.value } : row)) })} />
               <div className="relative w-28 shrink-0">
                 <span aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-app-muted">+$</span>

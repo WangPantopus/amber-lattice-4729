@@ -113,7 +113,8 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
           prep_minutes: form.prep_minutes.trim() ? Number(form.prep_minutes) : null,
           track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count), modifiers: options.groups,
         } : {}),
-      } : {}),
+        // Turned into something people book or ask about: it can't be ordered any more, and the switch for it is gone.
+      } : ordering && form.is_orderable ? { is_orderable: false } : {}),
       name,
       kind: form.kind,
       category_id: form.category_id || null,

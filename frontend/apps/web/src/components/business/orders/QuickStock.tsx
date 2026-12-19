@@ -23,7 +23,7 @@ export default function QuickStock({ businessId, onClose }: { businessId: string
           className="mb-2 h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
       )}
       {list.isPending ? <p className="py-8 text-center text-sm text-app-text-secondary">Loading…</p>
-        : list.isError ? <p role="alert" className="py-8 text-center text-sm text-app-text-secondary">Your items didn’t load. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></p>
+        : list.isError && !list.data ? <p role="alert" className="py-8 text-center text-sm text-app-text-secondary">Your items didn’t load. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></p>
           : sold.length === 0 ? <p className="py-8 text-center text-sm text-app-text-secondary">Nothing in your catalog can be ordered yet.</p>
             : (
               <ul className="divide-y divide-app-border-subtle" data-testid="quick-stock">
