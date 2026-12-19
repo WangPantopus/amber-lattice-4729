@@ -224,7 +224,9 @@ function requesterText(dispatch, quotes, approved) {
   switch (dispatch.status) {
     case 'drafting': return 'Not sent yet';
     case 'routing': return 'Waiting for quotes';
-    case 'offers_ready': return approved ? 'Finish paying the deposit to book it' : quotes.length === 1 ? '1 quote to look at' : `${quotes.length} quotes to look at`;
+    case 'offers_ready':
+      if (approved) return approved === 'deposit' ? 'Finish paying the deposit to book it' : 'Finish booking';
+      return quotes.length === 1 ? '1 quote to look at' : `${quotes.length} quotes to look at`;
     case 'scheduled': return `Scheduled${when}`;
     case 'changed': return 'New terms to approve';
     case 'in_motion': return 'On the way';
@@ -296,7 +298,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
   return {
     ...base(dispatch, 'requester', scope.forViewer(dispatch.scope_packet, 'requester', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     status,
-    status_text: requesterText(dispatch, quotes, Boolean(approved)),
+    status_text: requesterText(dispatch, quotes, !approved ? null : pending?.pay ? 'deposit' : 'booking'),
     scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at),
     price_cents: dispatch.price_cents || 0,
     price_text: dispatch.price_cents ? money(dispatch.price_cents) : null,

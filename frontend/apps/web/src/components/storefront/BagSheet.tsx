@@ -127,10 +127,12 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   }, [businessId, pickup, refetchSlots]);
   const slotGone = scheduling && pickup !== null && Boolean(slots.data) && !slots.isFetching && slot === null;
   useEffect(() => {
-    // Also a time a link asked for that the business doesn't offer, or that filled up: the bag says so and stays on
-    // Schedule, never an order for now that nobody chose.
-    if (slotGone) loseSlot('That pickup time is no longer available. Choose another time.', null);
-  }, [slotGone, loseSlot]);
+    if (!slotGone) return;
+    // A time that came with a link (no end: ./prefill.ts) is told apart, and never quietly becomes an order for now:
+    // the person was expecting that time. (No refusal to remember: the server's own list already says it is gone.)
+    loseSlot(pickup?.end ? 'That pickup time is no longer available. Choose another time.'
+      : 'The pickup time from that link is no longer available. Choose another time, or order for as soon as possible.', null);
+  }, [slotGone, pickup, loseSlot]);
 
   const input = useMemo<OrderInput>(() => ({
     location_id: null,

@@ -713,6 +713,8 @@ export interface PublicBookingInput {
   client_request_id?: string;
   /** Signed in: use one session of a package; nothing is charged. Never with a coupon. */
   credit_id?: string | null;
+  /** The `?source=` of the link the customer came by, when it was one from Pantopus's MCP server. */
+  source?: 'mcp_agent';
   /** Who does it: an id from `hosts`. Left out: anyone. 409 HOST_UNAVAILABLE has `alternatives`. */
   requested_host_id?: string | null;
 }

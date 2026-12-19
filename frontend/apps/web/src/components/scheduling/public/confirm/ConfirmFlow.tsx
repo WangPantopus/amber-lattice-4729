@@ -85,6 +85,8 @@ interface ConfirmFlowProps {
   coupon?: { redemptionId: string; deliveryId: string } | null;
   /** Who they chose to do it; no name when that person is no longer among the choices (the server then says so). */
   host?: { id: string; name: string | null } | null;
+  /** The link they came by was one Pantopus's MCP server gave an AI assistant: the booking says so. */
+  source?: "mcp_agent" | null;
 }
 
 // The smallest card payment, as the server has it: a deposit is taken only when it and the rest both reach it.
@@ -102,6 +104,7 @@ export default function ConfirmFlow({
   durationMin,
   coupon: broughtCoupon = null,
   host = null,
+  source = null,
 }: ConfirmFlowProps) {
   // The one they came with, or one they pick on the last step.
   const [coupon, setCoupon] = useState(broughtCoupon);
@@ -374,6 +377,7 @@ export default function ConfirmFlow({
             // A session is the account's too.
             ...(credit ? { credit_id: credit.id, ...(me?.email ? { email: me.email } : {}) } : {}),
             ...(host ? { requested_host_id: host.id } : {}),
+            ...(source ? { source } : {}),
             ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
@@ -448,6 +452,7 @@ export default function ConfirmFlow({
       credit,
       refetchPackages,
       host,
+      source,
       asGuest,
       guestScope,
     ],

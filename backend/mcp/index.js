@@ -10,7 +10,8 @@
  *
  * Transport: stateless Streamable HTTP. Every POST is answered whole, as JSON; there is no session, no event stream to
  * hold open and no GET. Order of the guards: the kill switch, the caller's limit, then the body (16 KB at most), then
- * the batch cap. Mounted in app.js before the app's CORS check, because this endpoint is for any origin.
+ * the batch cap and the ceiling on tool calls at work. Mounted in app.js before the app's CORS check, because this
+ * endpoint is for any origin; that is also before the app's security headers, so the ones that matter are set here.
  */
 
 const express = require('express');
@@ -29,13 +30,20 @@ const CACHE_PUBLIC = 'public, max-age=30';
 /** A JSON-RPC error with no request to answer (the request never got as far as having an id). */
 const rpcError = (code, message) => ({ jsonrpc: '2.0', error: { code, message }, id: null });
 
+// What the app's own security headers (helmet, in app.js) would have said, had these addresses been mounted after it.
+const SECURITY_HEADERS = Object.freeze({
+  'X-Robots-Tag': 'noindex, nofollow',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+});
+
 /** The headers every answer carries (spec §4.1), and the ones that let a page on any origin call this. */
 function commonHeaders(req, res, next) {
   res.removeHeader('X-Powered-By');
   res.set({
     'Content-Type': 'application/json',
-    'X-Robots-Tag': 'noindex, nofollow',
-    'X-Content-Type-Options': 'nosniff',
+    ...SECURITY_HEADERS,
     'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Expose-Headers': 'Mcp-Session-Id, Mcp-Protocol-Version, Retry-After, X-Request-Id',
@@ -78,14 +86,19 @@ function tooMany(res, refused) {
     : 'Too many requests. Please slow down and try again shortly.'));
 }
 
-/** M-INV-6: one request spent before the body is read (the server's own ceiling is checked first, and answers 503). */
+/** M-INV-6: one request spent before the body is read (the ceiling for everyone together is checked first, and answers 503). */
 function rateLimit(req, res, next) {
   req.mcpCaller = limits.callerOf(req);
   const spent = limits.spend(req.mcpCaller, 1);
   return spent.ok ? next() : tooMany(res, spent);
 }
 
-/** At most five messages in a batch; each one after the first is a request of its own against the limit. */
+/**
+ * At most five messages in a batch; each one after the first is a request of its own against the limit. Then the
+ * ceiling on tool calls at work: a request that would start one while every place is taken is answered 503, and
+ * `initialize`, `tools/list` and `ping`, which read nothing, are let through. A request the limits refuse here gets
+ * back what it had spent; one that is malformed does not.
+ */
 function batchCap(req, res, next) {
   const body = req.body;
   if (Array.isArray(body)) {
@@ -94,16 +107,27 @@ function batchCap(req, res, next) {
     }
     if (body.length > 1) {
       const spent = limits.spend(req.mcpCaller, body.length - 1);
-      if (!spent.ok) return tooMany(res, spent);
+      if (!spent.ok) {
+        limits.refund(req.mcpCaller, 1);
+        return tooMany(res, spent);
+      }
     }
   } else if (!body || typeof body !== 'object') {
     return res.status(400).json(rpcError(-32700, 'Parse error: the body must be a JSON-RPC message.'));
+  }
+  const messages = Array.isArray(body) ? body : [body];
+  if (limits.busy() && messages.some((message) => message && message.method === 'tools/call')) {
+    limits.refund(req.mcpCaller, messages.length);
+    return tooMany(res, { retryAfter: 2, scope: 'server' });
   }
   return next();
 }
 
 async function handlePost(req, res) {
   const calls = [];
+  // A batch is never kept by a cache: one of its messages may have been refused before it reached a tool (an unknown
+  // tool, a malformed message), and that answer is in the same body without ever being counted in `calls`.
+  const single = !Array.isArray(req.body);
   const server = buildServer({
     onCall(call) {
       calls.push(call);
@@ -113,7 +137,7 @@ async function handlePost(req, res) {
       });
       // Only searches and storefront reads that answered may be kept a moment by a cache; slots, handoffs and every
       // refusal never are. Set here, before the answer's headers are written.
-      if (!res.headersSent) res.set('Cache-Control', calls.every((c) => c.cache === 'public') ? CACHE_PUBLIC : 'no-store');
+      if (!res.headersSent) res.set('Cache-Control', single && call.cache === 'public' ? CACHE_PUBLIC : 'no-store');
     },
   });
   // Stateless: no session id is made or expected, and the answer is plain JSON, never an open stream.
@@ -152,13 +176,13 @@ function methodNotAllowed(req, res) {
 /**
  * GET /.well-known/mcp.json: where the server is and what it offers. The address is the API's own configured one
  * (PUBLIC_API_BASE_URL, as sign-in uses), never what a caller sent. Only where none is configured (a local run) is it
- * read from the request, and that answer is never kept by a cache.
+ * read from the request, and that answer is never kept by a cache. Counted against the caller's limit like a POST.
  */
 function discovery(req, res) {
   const configured = config.publicEndpoint();
   const host = req.get('host');
   res.removeHeader('X-Powered-By');
-  res.set({ 'Cache-Control': configured ? 'public, max-age=3600' : 'no-store', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
+  res.set({ ...SECURITY_HEADERS, 'Cache-Control': configured ? 'public, max-age=3600' : 'no-store', 'Access-Control-Allow-Origin': '*' });
   res.json({
     name: config.SERVER_NAME,
     title: config.SERVER_TITLE,
@@ -174,6 +198,12 @@ function discovery(req, res) {
   });
 }
 
+/** The discovery address spends one request of its caller's limit; over it, the answer is the limit's own. */
+function discoveryLimit(req, res, next) {
+  res.set({ ...SECURITY_HEADERS, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After, X-Request-Id' });
+  return rateLimit(req, res, next);
+}
+
 /** Adds the two public addresses to the app. Call before the app's own CORS middleware. */
 function mount(app) {
   const router = express.Router();
@@ -185,7 +215,7 @@ function mount(app) {
   app.use('/mcp', router);
 
   app.options('/.well-known/mcp.json', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); }, preflight('GET, OPTIONS'));
-  app.get('/.well-known/mcp.json', requestId, apmMiddleware, discovery);
+  app.get('/.well-known/mcp.json', requestId, apmMiddleware, discoveryLimit, discovery);
 }
 
 module.exports = { mount, MAX_BATCH, _handlers: { killSwitch, rateLimit, batchCap, bodyErrors } };

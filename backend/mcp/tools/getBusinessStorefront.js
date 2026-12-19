@@ -116,8 +116,11 @@ async function run(args) {
     businessUserId: user.id, columns: ITEM_COLUMNS, featuredFirst: true, locations: place.shown ? [place.shown] : [],
     limit: storefrontPage.MAX_PAGE_ITEMS,
   });
-  if (page.unread) throw new Error('catalog unread');
-  const store = page.commerce || null;
+  // forPage never throws, for the web page's sake: when the ordering settings can't be read it answers the bare catalog
+  // with no `commerce`, which here would read as "takes no orders, everything sold out" and be kept by a cache. A
+  // published business always has settings to read, so no `commerce` is a failed read: the tool answers UNAVAILABLE.
+  if (page.unread || !page.commerce) throw new Error('catalog unread');
+  const store = page.commerce;
   const [catalog, canAsk] = await Promise.all([
     attachBooking(page.items, { businessId: user.id }),
     canAskQuote({ businessId: user.id, businessType: profile.business_type, items: page.items, viewerId: null }),
@@ -179,8 +182,9 @@ async function run(args) {
       default_prep_minutes: store?.ordering_enabled ? store.default_prep_minutes : null,
       tax_rate_bps: store?.ordering_enabled ? store.tax_rate_bps : null,
       pickup_instructions: store?.ordering_enabled ? text(store.pickup_instructions, 300) : null,
-      // How many days ahead a pickup time can be chosen; null where the business doesn't take later pickups.
-      scheduled_pickup_days: daysAhead(store),
+      // How many days ahead a pickup time can be chosen; null where the business doesn't take later pickups, or keeps
+      // no opening hours to take them in.
+      scheduled_pickup_days: daysAhead(store, place),
     },
     catalog_total: matching.length,
     categories,

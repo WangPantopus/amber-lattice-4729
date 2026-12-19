@@ -132,9 +132,11 @@ async function slotCounts(businessUserId, locationId, fromMs, toMs) {
 
 /**
  * The pickup times a buyer can choose (wire contract 4.2). `settings`: the business's, resolved; `location`: its
- * pickup location ({ id, timezone }) or null; `days`: how many days to list (cut to the business's own).
+ * pickup location ({ id, timezone }) or null; `days`: how many days to list (cut to the business's own);
+ * `prepMinutes`: what the bag takes to prepare, where the caller knows it is longer than the business's usual (the
+ * rule `check` holds a time to), so no time is listed that this bag could not have.
  */
-async function list({ businessUserId, settings, location, days = null, nowMs = Date.now() }) {
+async function list({ businessUserId, settings, location, days = null, prepMinutes = null, nowMs = Date.now() }) {
   const on = settingsOf.scheduleView(settings).scheduled_pickup_enabled && !settingsOf.pausedUntil(settings, nowMs);
   const read = on ? await hoursOf(businessUserId, location) : null;
   const zone = read?.zone || location?.timezone || null;
@@ -156,8 +158,9 @@ async function list({ businessUserId, settings, location, days = null, nowMs = D
   const from = answerFrom(open, nowMs);
   // No slot at all when the business cannot answer within the 5 days a card hold allows.
   if (from === null || from + settings.accept_timeout_minutes * MINUTE > nowMs + ACCEPT_WITHIN_MS) return { ...head, days: [] };
+  const prep = Number.isSafeInteger(prepMinutes) && prepMinutes > 0 ? prepMinutes : settings.default_prep_minutes;
   const firstStart = Math.max(nowMs + settings.min_schedule_lead_minutes * MINUTE,
-    from + (settings.accept_timeout_minutes + settings.default_prep_minutes) * MINUTE);
+    from + (settings.accept_timeout_minutes + prep) * MINUTE);
 
   const starts = [];
   for (const w of open) {
