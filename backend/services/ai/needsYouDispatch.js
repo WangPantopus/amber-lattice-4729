@@ -103,6 +103,16 @@ async function perBusiness(read, run) {
 
 const businessLink = (read, business, dispatchId) => links.business(business.id || read.userId, dispatchId);
 
+/**
+ * The clock a job's time is written in: the business's own (its active location, as Wave C's quotes read it), else the
+ * person's. A zone nobody set reads as UTC and is not used (a 9 AM visit would show as 5 PM).
+ */
+async function jobZone(read, business) {
+  const known = (zone) => (zone && zone !== 'UTC' && DateTime.local().setZone(zone).isValid ? zone : null);
+  const own = business.id ? known(await require('../businessMoney/shared').businessTimeZone(business.id)) : null;
+  return own || known(read.timeZone) || zoneOr(null);
+}
+
 async function inviteItems(read) {
   const now = Date.now();
   const rows = await perBusiness(read, async (business) => listOf(
@@ -124,8 +134,11 @@ async function inviteItems(read) {
 
 async function jobItems(read) {
   const soon = Date.now() + JOB_WITHIN_DAYS * 24 * 60 * 60 * 1000;
-  const rows = await perBusiness(read, async (business) => listOf(
-    await v1().listJobs({ user: userFor(read), businessId: business.id, status: 'active', limit: 50 }), 'dispatches'));
+  const rows = await perBusiness(read, async (business) => {
+    const jobs = listOf(await v1().listJobs({ user: userFor(read), businessId: business.id, status: 'active', limit: 50 }), 'dispatches');
+    if (jobs.length) business.zone ||= await jobZone(read, business);
+    return jobs;
+  });
   return rows
     .filter(({ row }) => {
       if (!row || !isUuid(row.id)) return false;
@@ -135,7 +148,7 @@ async function jobItems(read) {
     })
     .map(({ business, row }) => ({
       id: `dispatch_job:${row.id}`, type: 'dispatch_job',
-      title: joined(what(row.scope), row.status === 'in_motion' ? 'Under way' : when(row.scheduled_window?.start_at, read.timeZone)),
+      title: joined(what(row.scope), row.status === 'in_motion' ? 'Under way' : when(row.scheduled_window?.start_at, business.zone)),
       subtitle: joined(clip(row.area_label, 40), business.name ? `for ${business.name}` : null),
       due_at: row.scheduled_window?.start_at || null,
       link: businessLink(read, business, row.id),
