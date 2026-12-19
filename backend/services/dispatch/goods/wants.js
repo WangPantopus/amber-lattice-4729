@@ -126,6 +126,22 @@ async function createWant({ user, prompt = null, query = null, category = null, 
   return { made: true, row: data };
 }
 
+/**
+ * What an ask would find, with NOTHING saved (the assistant shows it before a tap): for someone looking, the matches
+ * or the offer to watch; for someone with a thing to pass on, how they said they would.
+ * @returns {Promise<{ side: 'offer'|'want', suggested_route: string, goods_next: 'create_item'|'matches'|'watch', matches?: object[], watch_offer?: object }>}
+ */
+async function previewAsk({ user, prompt, homeId = null }) {
+  const read = readAsk(prompt);
+  if (read.side === 'offer') return { side: 'offer', suggested_route: read.mode, goods_next: 'create_item' };
+  await people.assertAdult(user.id);
+  const home = await people.homeOf(user.id, homeId);
+  const cleaned = scope.cleanWant({ query: queryOf(prompt), max_price_cents: read.max_price_cents ?? undefined, modes: read.modes });
+  if (!cleaned.ok) throw fail(400, cleaned.code, cleaned.message, { field: cleaned.field });
+  const found = await matchesOf(user, { status: 'drafting', home_id: home.id, scope_packet: scope.wantPacket(cleaned.item_want) });
+  return { side: 'want', suggested_route: cleaned.item_want.modes[0], goods_next: found.matches.length ? 'matches' : 'watch', ...found };
+}
+
 /** The modes a person may be matched to: the paid ones only while paid goods are on for them. */
 async function modesFor(user, wanted) {
   const paidOn = await flag.paidGoodsFor(user);
@@ -286,4 +302,4 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
     { cursor, limit });
 }
 
-module.exports = { WATCH_OFFER, readAsk, queryOf, ownWant, createWant, matchesFor, matchesOf, watch, unwatch, tellWatchers, found, listMine, watching };
+module.exports = { WATCH_OFFER, readAsk, queryOf, previewAsk, ownWant, createWant, matchesFor, matchesOf, watch, unwatch, tellWatchers, found, listMine, watching };

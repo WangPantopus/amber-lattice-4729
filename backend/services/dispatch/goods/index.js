@@ -264,6 +264,13 @@ async function publicFacts(dispatchId, user) {
   return factsOf(row);
 }
 
+/** The offers that wait for the owner on one of their items (never one under the floor, taken back or passed on). */
+async function offersForOwner({ user, dispatchId }) {
+  const row = await items.own(dispatchId, user.id);
+  const view = await views.ownerView(row, { withNote: false });
+  return { dispatch_id: row.id, title: row.scope_packet?.item_specs?.title || '', status: view.status, offers: view.offers };
+}
+
 module.exports = {
   v1,
   // For the engine's own reads (views.readForRole hands a goods row here) and lists.
@@ -272,6 +279,8 @@ module.exports = {
   // For the assistant.
   needsYouFor,
   publicFacts,
+  offersForOwner,
+  previewAsk: wants.previewAsk,
   readAsk: wants.readAsk,
   // For the engine's payment rail: a dispatch payment changed at Stripe.
   onPaymentEvent: (input) => require('./money').onPaymentEvent?.(input),
