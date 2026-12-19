@@ -7,6 +7,7 @@ import { useBusinessInsights, useNow } from '@/components/business/insights/useB
 import { count, isWaveF, legacyTrend, plural, shownTrend, updatedWords } from '@/components/business/insights/insightsFormat';
 import { KpiSkeleton, KpiTile } from '@/components/business/insights/InsightsParts';
 import { businessTabHref } from '@/components/business/workspaceTabs';
+import { kindLabel } from '@/components/business/shared/catalogItemForm';
 import { formatCents } from '@/components/money/money';
 import * as api from '@pantopus/api';
 import type {
@@ -415,7 +416,7 @@ export default function OverviewTab({
               <div key={item.id} className="flex items-center justify-between py-1.5">
                 <div>
                   <div className="text-sm font-medium text-app">{item.name}</div>
-                  <div className="text-xs text-app-secondary capitalize">{item.kind}</div>
+                  <div className="text-xs text-app-secondary capitalize">{kindLabel(item.kind)}</div>
                 </div>
                 {item.price_cents != null && (
                   <div className="text-sm font-semibold text-app-strong">

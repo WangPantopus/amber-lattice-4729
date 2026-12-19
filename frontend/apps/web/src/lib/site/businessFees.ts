@@ -15,6 +15,8 @@ export interface BusinessFees {
     pantopus_customers: string;
     tips: string;
     free_bookings: string;
+    /** Orders paid at pickup (a server from before December 19, 2026 doesn't say). */
+    pickup_paid_there?: string;
     customers: string;
   };
 }
@@ -30,8 +32,14 @@ export const FEES_UNREAD = 'Pantopus keeps a fee only when a customer pays you b
 /** The whole answer to "what does a business pay?", in the server's sentences. */
 export function feeAnswer(fees: BusinessFees | null): string {
   if (!fees) return FEES_UNREAD;
-  const { own_customers: own, founding, pantopus_customers: brought, tips, free_bookings: free, customers } = fees.summary;
-  return [own, founding, brought, tips, free, customers, fees.payout.text].join(' ');
+  const { own_customers: own, founding, pantopus_customers: brought, tips, free_bookings: free, pickup_paid_there: there, customers } = fees.summary;
+  return [own, founding, brought, tips, free, there, customers, fees.payout.text].filter(Boolean).join(' ');
+}
+
+/** One kind of sale's line ("Invoices, from your own customers: …"), or nothing when the server doesn't list it. */
+export function saleLine(fees: BusinessFees, key: string): string[] {
+  const sale = fees.sales.find((one) => one.key === key);
+  return sale ? [`${sale.label}, from your own customers: ${sale.own_text}.`] : [];
 }
 
 /** The fees as a list: each kind of sale, then what is the same for all of them. */
@@ -42,6 +50,7 @@ export function feeLines(fees: BusinessFees | null): string[] {
     fees.summary.pantopus_customers,
     fees.summary.tips,
     fees.summary.free_bookings,
+    ...(fees.summary.pickup_paid_there ? [fees.summary.pickup_paid_there] : []),
     fees.summary.customers,
     fees.payout.text,
   ];
