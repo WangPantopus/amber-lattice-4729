@@ -21,6 +21,11 @@ const CAPTURED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pendi
 const NO_SHOW_GRACE_MS = 30 * 60 * 1000;
 
 const money = (cents) => shared.money(cents);
+/** A time as the wire carries it (contract 1.3): ISO-8601 UTC with milliseconds and Z; null for none. */
+const iso = (at) => {
+  const t = at ? new Date(at) : null;
+  return t && !Number.isNaN(t.getTime()) ? t.toISOString() : null;
+};
 const discountText = (cents) => (cents > 0 ? `-${money(cents)}` : money(0));
 
 /** Where the order's money stands: see the addendum's O3 for the values. */
@@ -100,13 +105,13 @@ function core(order, items, payment) {
     tip_cents: order.tip_cents || 0, tip_text: money(order.tip_cents || 0),
     total_cents: order.total_cents, total_text: money(order.total_cents),
     prep_minutes: order.prep_minutes || null,
-    ready_by_at: order.ready_by_at || null,
-    accept_deadline_at: order.accept_deadline_at || null,
-    placed_at: order.placed_at || null,
-    accepted_at: order.accepted_at || null,
-    ready_at: order.ready_at || null,
-    completed_at: order.completed_at || null,
-    closed_at: order.closed_at || null,
+    ready_by_at: iso(order.ready_by_at),
+    accept_deadline_at: iso(order.accept_deadline_at),
+    placed_at: iso(order.placed_at),
+    accepted_at: iso(order.accepted_at),
+    ready_at: iso(order.ready_at),
+    completed_at: iso(order.completed_at),
+    closed_at: iso(order.closed_at),
     decline_reason: order.decline_reason || null,
     customer_note: order.customer_note || null,
     payment_state: state,
@@ -354,6 +359,6 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
 }
 
 module.exports = {
-  OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, paymentState, buyerView, businessView, buyerViews, businessViews, allowedActions, canRefund,
+  OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, businessView, buyerViews, businessViews, allowedActions, canRefund,
   itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView,
 };

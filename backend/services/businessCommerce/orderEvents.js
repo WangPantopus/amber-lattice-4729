@@ -83,7 +83,7 @@ function toBuyerSockets(order, businessName) {
     if (!io || !connectedUsers || !order.customer_user_id) return;
     const entry = connectedUsers.get(order.customer_user_id);
     const sockets = !entry ? [] : entry instanceof Set ? [...entry] : [entry];
-    const payload = { order_id: order.id, order_number: order.order_number, status: order.status, ready_by_at: order.ready_by_at || null, business_name: businessName };
+    const payload = { order_id: order.id, order_number: order.order_number, status: order.status, ready_by_at: views.iso(order.ready_by_at), business_name: businessName };
     for (const socketId of sockets) io.to(socketId).emit('order:status', payload);
   } catch (err) {
     logger.warn('businessCommerce.buyer_event_skipped', { orderId: order.id, error: err.message });
