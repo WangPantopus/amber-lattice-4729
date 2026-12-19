@@ -490,7 +490,9 @@ class ProfilePieceEditorViewModel
 
         /** On screen again with nothing back from the site: the person closed it. A return that still comes is taken. */
         fun backOnScreen() {
-            if (_state.value.proof?.signInStep != SignInStep.AtSite || LinkProofReturns.waiting.value != null) return
+            val now = _state.value
+            // Only a return for this piece is worth waiting for: one left behind for another piece never comes here.
+            if (now.proof?.signInStep != SignInStep.AtSite || LinkProofReturns.isFor(LinkProofReturns.waiting.value, now.id)) return
             _state.update { s ->
                 val proof = s.proof ?: return@update s
                 s.copy(
@@ -509,10 +511,11 @@ class ProfilePieceEditorViewModel
          * model, which must not take the answer meant for the open one.
          */
         suspend fun followReturns() {
-            combine(LinkProofReturns.waiting, _state) { back, s -> s.id?.takeIf { back != null && !s.loading } }
+            // The return itself is watched, not the piece: one left waiting for another piece must not hide a later one.
+            combine(LinkProofReturns.waiting, _state) { back, s -> back?.takeIf { !s.loading && LinkProofReturns.isFor(it, s.id) } }
                 .distinctUntilChanged()
                 .filterNotNull()
-                .collect { id -> LinkProofReturns.take(id)?.let { back -> viewModelScope.launch { finishSignIn(back) } } }
+                .collect { waiting -> LinkProofReturns.take(waiting.pieceId)?.let { back -> viewModelScope.launch { finishSignIn(back) } } }
         }
 
         private suspend fun finishSignIn(back: LinkProofReturns.Return) {

@@ -15,6 +15,7 @@ import { useState, type CSSProperties, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { tabKeyDown } from './sandboxTabs';
 import styles from './businesses.module.css';
 
@@ -627,9 +628,12 @@ function MapPanel() {
           <b>Invite a business in one tap</b>
           <span>From an unclaimed pin, text your favorite local crew a link to claim their listing.</span>
         </div>
-        <Link className={styles.sideLink} href="/businesses/explore">
-          Open the business map →
-        </Link>
+        {/* Only while the public directory is on: switched off, its address sends people back to this page. */}
+        {isLaunchCutPath('/businesses/explore') ? null : (
+          <Link className={styles.sideLink} href="/businesses/explore">
+            Open the business map →
+          </Link>
+        )}
       </div>
     </div>
   );

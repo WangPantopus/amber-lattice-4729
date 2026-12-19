@@ -38,6 +38,12 @@ object LinkProofReturns {
         _waiting.value = Return(piece.lowercase(), link.lowercase(), uri.getQueryParameter("ticket")?.takeIf(TICKET::matches).orEmpty())
     }
 
+    /** Whether [back] is a return for this piece. One for another piece waits for that piece's editor, or is replaced. */
+    fun isFor(
+        back: Return?,
+        pieceId: String?,
+    ): Boolean = back != null && pieceId != null && back.pieceId == pieceId.lowercase()
+
     /** The return for this piece, handed out once; null when there is none. */
     fun take(pieceId: String): Return? {
         val found = _waiting.value?.takeIf { it.pieceId == pieceId.lowercase() } ?: return null
