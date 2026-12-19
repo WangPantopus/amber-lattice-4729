@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.pantopus.android.data.api.models.orders.OrderPreviewItemDto
 import app.pantopus.android.data.auth.AuthRepository
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -77,6 +78,23 @@ data class StorefrontBag(
                     if (next <= 0) null else line.copy(quantity = next)
                 },
         )
+
+    /** Each line at what the server just priced it, so the bag says what the total says. [items] come back in the bag's order. */
+    fun pricedAs(items: List<OrderPreviewItemDto>): StorefrontBag {
+        if (items.size != lines.size) return this
+        return copy(
+            lines =
+                lines.zip(items) { line, now ->
+                    if (now.catalogItemId != line.itemId) return@zip line
+                    line.copy(unitCents = now.unitPriceCents, modifiersCents = now.modifiersCents)
+                },
+        )
+    }
+
+    /** The same things, as many of each: nothing to price again. */
+    fun asksTheSame(other: StorefrontBag): Boolean =
+        offerDeliveryId == other.offerDeliveryId && couponCode == other.couponCode &&
+            lines.map { it.key to it.quantity } == other.lines.map { it.key to it.quantity }
 
     companion object {
         /** The server takes 1 to 99 of an item. */

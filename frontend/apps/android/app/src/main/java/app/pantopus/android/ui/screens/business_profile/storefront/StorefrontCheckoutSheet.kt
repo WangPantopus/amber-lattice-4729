@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -128,13 +129,13 @@ internal fun StorefrontCheckoutSheet(
                 label = "Note for ${ui.businessName} (optional)",
                 value = ui.bag.note,
                 onValueChange = viewModel::setNote,
-                placeholder = "Will be there in 15 min",
+                placeholder = "e.g. I will be there in 15 min",
                 enabled = !ui.placing,
                 fieldTestTag = "checkout.note",
             )
             Totals(ui)
             ui.warning?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.warning")) }
-            ui.notice?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
+            ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
             ui.failed?.let {
                 CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("checkout.failed"))
                 CommerceButton("Try again", viewModel::priceAgain, style = CommerceButtonStyle.Outline, modifier = Modifier.fillMaxWidth())
@@ -246,12 +247,23 @@ private fun BagLineRow(
                 CommercePill(if (left > 0) "Only $left left" else "Sold out", tone)
             }
         }
-        CommerceStepper(
-            quantity = line.quantity,
-            name = line.name,
-            onStep = { if (enabled) onStep(it) },
-            tag = "checkout.line.quantity",
-        )
+        if (gone != null && (gone.available ?: 0) <= 0) {
+            CommerceButton(
+                title = "Take out",
+                onClick = { onStep(-line.quantity) },
+                style = CommerceButtonStyle.Outline,
+                enabled = enabled,
+                minHeight = 44.dp,
+                modifier = Modifier.semantics { contentDescription = "Take ${line.name} out of your bag" }.testTag("checkout.line.takeOut"),
+            )
+        } else {
+            CommerceStepper(
+                quantity = line.quantity,
+                name = line.name,
+                onStep = { if (enabled) onStep(it) },
+                tag = "checkout.line.quantity",
+            )
+        }
     }
 }
 
@@ -268,14 +280,16 @@ private fun CouponCard(
     val coupon = ui.preview?.coupon
     val offered = ui.coupons.firstOrNull { it.deliveryId != null && it.deliveryId != bag.offerDeliveryId }
     val shape = RoundedCornerShape(Radii.lg)
+    // Coloured only while there is a coupon to speak of; a box for a code is quiet.
+    val hasCoupon = inBag || offered != null
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(palette.accentBg)
-                .border(1.dp, palette.accent.copy(alpha = 0.3f), shape)
-                .padding(Spacing.s3)
+                .background(if (hasCoupon) palette.accentBg else palette.surface)
+                .border(1.dp, if (hasCoupon) palette.accent.copy(alpha = 0.3f) else palette.border, shape)
+                .padding(if (hasCoupon || typing) Spacing.s3 else Spacing.s1)
                 .testTag("checkout.coupon"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {

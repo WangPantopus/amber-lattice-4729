@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 
 /** One thing on a business's page, and what a customer can do with it: put it in the bag, book it, or ask about it. */
 data class StorefrontItem(
@@ -87,7 +88,9 @@ data class StorefrontItem(
             name = dto.name,
             description = dto.description?.takeIf { it.isNotBlank() },
             kind = dto.kind,
-            priceLabel = priceLabel,
+            // To the cent while it can be ordered, as the bag and the total say it.
+            priceLabel =
+                dto.priceCents?.takeIf { dto.isOrderable == true && dto.priceUnit.isNullOrBlank() }?.let(MoneyText::money) ?: priceLabel,
             priceCents = dto.priceCents,
             imageUrl = dto.imageUrl,
             category = dto.categoryName?.takeIf { it.isNotBlank() },

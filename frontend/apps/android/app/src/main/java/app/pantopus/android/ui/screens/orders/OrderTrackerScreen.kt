@@ -273,7 +273,14 @@ private fun Pass(order: BuyerOrderDto) {
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         Column {
-            Text("Show at the counter", color = palette.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            // Only an order still to be picked up is shown to anybody.
+            val toShow = order.step != null && order.status != OrderStatus.COMPLETED
+            Text(
+                if (toShow) "Show at the counter" else "Pickup order",
+                color = palette.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
             Text(
                 "Order ${order.orderNumber}",
                 color = palette.accent,
@@ -283,7 +290,7 @@ private fun Pass(order: BuyerOrderDto) {
             )
             Text(order.businessName, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        Column {
+        Column(horizontalAlignment = Alignment.End) {
             Text(order.moneyWords, color = palette.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             Text(order.total, color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
         }

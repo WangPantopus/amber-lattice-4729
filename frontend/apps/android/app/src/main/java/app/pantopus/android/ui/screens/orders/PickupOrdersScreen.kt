@@ -219,7 +219,7 @@ private fun OrdersList(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         if (ui.active.isNotEmpty()) {
-            item(key = "active") { CommerceLabel("On their way") }
+            item(key = "active") { CommerceLabel("In progress") }
             items(ui.active, key = { it.id }) { OrderRow(it, onOpen = { onOpen(it.id) }, onAgain = null) }
         }
         if (ui.past.isNotEmpty()) {

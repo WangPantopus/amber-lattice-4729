@@ -4,6 +4,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -161,11 +162,13 @@ private val clock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val day = DateTimeFormatter.ofPattern("EEEE", Locale.US)
 private val dayAndClock = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US)
 
+/** A time off the wire, written with `Z` or with its offset; null when it isn't one. */
+fun commerceInstant(iso: String?): Instant? = iso?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+
 /** An instant as this phone's clock reads it ("2:30 PM"), with its day when it isn't today. */
 fun clockWords(iso: String?): String? {
-    val at = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault()) ?: return null
+    val at = commerceInstant(iso)?.atZone(ZoneId.systemDefault()) ?: return null
     return at.format(if (at.toLocalDate() == LocalDate.now()) clock else dayAndClock)
 }
 
-private fun dayWords(iso: String?): String? =
-    iso?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault())?.format(day)
+private fun dayWords(iso: String?): String? = commerceInstant(iso)?.atZone(ZoneId.systemDefault())?.format(day)

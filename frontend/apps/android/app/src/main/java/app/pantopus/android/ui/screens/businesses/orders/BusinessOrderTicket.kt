@@ -30,6 +30,7 @@ import app.pantopus.android.data.api.models.orders.OrderCustomerDto
 import app.pantopus.android.data.api.models.orders.OrderItemDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.orders.clockWords
+import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
@@ -41,7 +42,6 @@ import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
-import java.time.Instant
 
 private const val MINUTE_MS = 60_000L
 
@@ -164,7 +164,7 @@ private fun acceptWithin(
     deadline: String?,
     now: Long,
 ): String? {
-    val at = deadline?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return null
+    val at = commerceInstant(deadline)?.toEpochMilli() ?: return null
     val left = at - now
     return if (left <= 0) "Time to accept has run out" else "Accept within ${(left + MINUTE_MS - 1) / MINUTE_MS}m"
 }
@@ -311,7 +311,7 @@ private fun NobodyCame(
     actions: OrderTicketActions,
 ) {
     if (order.isPrepaid) return
-    val from = order.noShowAvailableAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+    val from = commerceInstant(order.noShowAvailableAt)?.toEpochMilli()
     val open = "no_show" in can || (from != null && now >= from)
     if (open) {
         CommerceButton(

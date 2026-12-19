@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -41,6 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.businesses.CatalogPublishResultDto
+import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.businesses.money.MoneySwitchRow
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -93,8 +99,22 @@ internal fun CatalogImportReviewScreen(
 ) {
     val palette = commercePalette
     var editing by remember { mutableStateOf<String?>(null) }
+    // The list and its button end at the keyboard. The tab bar under this screen is behind it already, so only the rest counts.
+    KeyboardResizeEffect()
+    val density = LocalDensity.current
+    val rootView = LocalView.current.rootView
+    var belowScreen by remember { mutableStateOf(0.dp) }
     Column(
-        modifier = Modifier.fillMaxSize().background(palette.background).statusBarsPadding().imePadding().testTag("catalogImport.review"),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(palette.background)
+                .onGloballyPositioned { at ->
+                    belowScreen = with(density) { (rootView.height - at.boundsInWindow().bottom).coerceAtLeast(0f).toDp() }
+                }.consumeWindowInsets(PaddingValues(bottom = belowScreen))
+                .statusBarsPadding()
+                .imePadding()
+                .testTag("catalogImport.review"),
     ) {
         ContentDetailTopBar(title = "Review & publish", onBack = onBack)
         LazyColumn(
@@ -186,7 +206,7 @@ private fun ReviewLine(
                 .clip(shape)
                 .background(palette.surface)
                 .border(1.dp, if (line.priceWrong && line.kept) palette.down else palette.border, shape)
-                .padding(end = Spacing.s3, bottom = Spacing.s2)
+                .padding(top = Spacing.s1, end = Spacing.s3, bottom = Spacing.s2)
                 .testTag("catalogImport.line.${line.tempId}"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -395,13 +415,24 @@ internal fun CatalogPublishedDialog(
     val cardsWait = result.orderingEnabled == true && result.payoutReady == false
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text(if (result.orderingEnabled == true) "Your storefront is open!" else "Your catalog is live!") },
+        title = {
+            Text(
+                when {
+                    total == 0 -> "Nothing changed"
+                    result.createdCount == 0 -> "Your catalog is updated"
+                    result.orderingEnabled == true -> "Your storefront is open!"
+                    else -> "Your catalog is live!"
+                },
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                Text(
-                    "Published $total ${if (total == 1) "item" else "items"}" +
-                        if (kinds.isEmpty()) "." else ": ${kinds.joinToString(", ")}.",
-                )
+                if (total > 0) {
+                    Text(
+                        "${if (result.createdCount == 0) "Updated" else "Published"} $total ${if (total == 1) "item" else "items"}" +
+                            if (kinds.isEmpty()) "." else ": ${kinds.joinToString(", ")}.",
+                    )
+                }
                 result.skippedCount?.takeIf { it > 0 }?.let { Text("$it ${if (it == 1) "was" else "were"} left as they are.") }
                 result.imagesPendingCount?.takeIf { it > 0 }?.let { Text("Some photos are still on their way in.") }
                 blocked.mapNotNull { it.text }.forEach { Text(it) }

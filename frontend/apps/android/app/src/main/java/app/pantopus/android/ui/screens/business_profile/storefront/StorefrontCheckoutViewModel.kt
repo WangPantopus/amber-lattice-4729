@@ -23,6 +23,7 @@ import app.pantopus.android.data.orders.SoldOutLine
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.data.orders.capWords
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.orders.commerceWords
 import app.pantopus.android.data.orders.soldOutLines
@@ -98,8 +99,13 @@ data class StorefrontCheckoutUi(
                     "prepaid_required" -> CommerceCode.PICKUP_RESTRICTED
                     else -> return "This store isn't taking pay at pickup right now."
                 }
-            return commerceWords(code, mapOf("cap_text" to modes.payAtPickupCapText), "")
+            val cap = mapOf("cap_text" to modes.payAtPickupCapText)
+            return if (takesCards) commerceWords(code, cap, "") else pickupOnlyWords(code, capWords(modes.payAtPickupCapText))
         }
+
+    /** [notice], unless the sheet already says it where it belongs. */
+    val noticeToShow: String?
+        get() = notice?.takeIf { it != warning && (isPrepaid || pickupRefusal == null) }
 
     val needsVerifying: Boolean
         get() = modes?.payAtPickupIneligibleReason == "verification_required" || warningCode == CommerceCode.VERIFICATION_REQUIRED
@@ -112,6 +118,18 @@ data class StorefrontCheckoutUi(
             preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
+
+/** The same refusals at a store that takes no cards online, where "pay by card" would be no way out. */
+private fun pickupOnlyWords(
+    code: String,
+    cap: String?,
+): String =
+    when (code) {
+        CommerceCode.VERIFICATION_REQUIRED -> "To pay at pickup, verify your home in Pantopus first."
+        CommerceCode.CAP_EXCEEDED -> "Pay at pickup is up to ${cap ?: "the store's limit"}. Take something out of your bag."
+        CommerceCode.LIMIT_REACHED -> "You already have 2 pickup orders to pay for. Pick one up first, then order here."
+        else -> "This store can't take your order right now."
+    }
 
 /**
  * The bag's checkout. Every total is the server's, asked again after each change. An order is one `client_request_id`
@@ -171,9 +189,12 @@ class StorefrontCheckoutViewModel
                     bags.bag(businessId).collect { bag ->
                         val before = _ui.value.bag
                         val inBag = bag.lines.map { it.itemId }.toSet()
-                        _ui.update { ui -> ui.copy(bag = bag, soldOut = ui.soldOut.filter { it.itemId in inBag }) }
-                        val couponChanged = bag.offerDeliveryId != before.offerDeliveryId || bag.couponCode != before.couponCode
-                        if (first || couponChanged || bag.lines != before.lines) {
+                        _ui.update { ui ->
+                            // The note is the one on screen: what comes back from the phone may be a letter behind the typing.
+                            val note = if (first) bag.note else ui.bag.note
+                            ui.copy(bag = bag.copy(note = note), soldOut = ui.soldOut.filter { it.itemId in inBag })
+                        }
+                        if (first || !bag.asksTheSame(before)) {
                             price(wait = !first)
                         }
                         first = false
@@ -301,15 +322,17 @@ class StorefrontCheckoutViewModel
                     payMode = other ?: it.payMode,
                     warning = warning?.let { w -> commerceWords(w.code.orEmpty(), w.details, w.message ?: CANT_ORDER) },
                     warningCode = warning?.code,
-                    soldOut =
-                        preview.warnings.orEmpty().filter {
-                                w ->
-                            w.code == CommerceCode.OUT_OF_STOCK
-                        }.flatMap { w -> soldOutLines(w.details) },
+                    soldOut = preview.warnings.orEmpty().filter(::isSoldOut).flatMap { w -> soldOutLines(w.details) },
                 )
             }
             if (other != null) price()
+            viewModelScope.launch {
+                val bag = _ui.value.bag
+                if (bag.pricedAs(preview.items.orEmpty()) != bag) bags.update(businessId) { it.pricedAs(preview.items.orEmpty()) }
+            }
         }
+
+        private fun isSoldOut(warning: OrderWarningDto): Boolean = warning.code == CommerceCode.OUT_OF_STOCK
 
         /** Pay at pickup's own refusals are drawn beside that choice, and don't stop a card. */
         private fun blocks(
@@ -408,10 +431,7 @@ class StorefrontCheckoutViewModel
                     )
                 // Paused, closed, not eligible, over the limit: the price says it, beside what can be done about it.
                 CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY ->
-                    refusedWith(
-                        problem.message,
-                        repriced = true,
-                    )
+                    refusedWith(problem.message, repriced = true)
                 else -> refusedWith(problem.message)
             }
         }

@@ -18,6 +18,7 @@ import app.pantopus.android.data.businesses.BusinessCatalogRepository
 import app.pantopus.android.data.orders.CommerceCode
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.clockWords
+import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.realtime.SocketManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,7 +32,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 
@@ -571,7 +571,7 @@ class BusinessOrdersViewModel
             )
 
         private fun clockAhead(serverTime: String?): Long? =
-            serverTime?.let { runCatching { Instant.parse(it).toEpochMilli() - System.currentTimeMillis() }.getOrNull() }
+            commerceInstant(serverTime)?.let { it.toEpochMilli() - System.currentTimeMillis() }
 
         private companion object {
             /** With the room joined, a slow read only catches what a lost event would miss. */

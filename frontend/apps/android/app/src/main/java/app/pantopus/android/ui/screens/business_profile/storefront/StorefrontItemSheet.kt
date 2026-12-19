@@ -117,7 +117,7 @@ internal fun StorefrontItemSheet(
                 label = "Anything to add? (optional)",
                 value = note,
                 onValueChange = { note = it.take(MAX_ITEM_NOTE) },
-                placeholder = "Light ice please",
+                placeholder = "e.g. sliced, or light ice",
                 fieldTestTag = "storefront.itemSheet.note",
             )
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -206,6 +206,7 @@ internal fun OrderSettingsSheet(
                 "After this the order is cancelled and the customer's card hold is let go.",
                 color = commercePalette.textSecondary,
                 fontSize = 12.5.sp,
+                lineHeight = 17.sp,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (ACCEPT_OPTIONS + form.acceptMinutes).distinct().sorted().forEach { minutes ->
@@ -223,7 +224,7 @@ internal fun OrderSettingsSheet(
                 label = "Pickup instructions",
                 value = form.instructions,
                 onValueChange = { form = form.copy(instructions = it.take(MAX_INSTRUCTIONS)) },
-                placeholder = "Walk straight to the left counter",
+                placeholder = "e.g. Walk straight to the left counter",
                 enabled = canEdit,
                 minLines = 2,
                 fieldTestTag = "businessOrders.settings.instructions",
