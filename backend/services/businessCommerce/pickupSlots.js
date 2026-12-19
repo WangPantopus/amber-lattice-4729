@@ -249,6 +249,17 @@ async function acceptDeadline(order, settings, nowMs = Date.now()) {
   return iso(Math.max(deadline, nowMs + MINUTE));
 }
 
+/**
+ * From when the business could answer a scheduled order that reached it (ms): when it was placed if the shop was open
+ * then, else its next opening after that. Null when its hours can't say. Throws when they can't be read.
+ */
+async function answerableFrom(order) {
+  const placed = Date.parse(order.placed_at);
+  const read = await hoursOf(order.business_user_id, { id: order.location_id });
+  if (!read || Number.isNaN(placed)) return null;
+  return answerFrom(stretches(read.hours, placed, placed + ACCEPT_WITHIN_MS), placed);
+}
+
 /** When preparing a scheduled order must start (ms), or null for an order for now. */
 function prepStartMs(order) {
   const scheduled = order?.scheduled_for_at ? Date.parse(order.scheduled_for_at) : NaN;
@@ -267,7 +278,7 @@ function payoutAfter(order, capturedAt = null) {
 }
 
 module.exports = {
-  list, asked, check, isFull, acceptDeadline, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
+  list, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
   LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS,
   // For the checks of this module alone.
   _internals: { stretches, answerFrom, deadlineIn, dayLabel, rangeText },

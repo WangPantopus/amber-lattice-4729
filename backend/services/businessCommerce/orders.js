@@ -1082,15 +1082,30 @@ async function sweepUnpaid({ limit = 50 } = {}) {
   return ended;
 }
 
-/** Orders two minutes old that nobody answered: the team is told once more (and texted, where the business asked). */
+const REMIND_AFTER_MS = 2 * 60 * 1000;
+
+/**
+ * Orders two minutes old that nobody answered: the team is told once more (and texted, where the business asked).
+ * An order for a later pickup time may have been placed while the shop was closed, with until its next opening to be
+ * answered: its reminder waits until the shop has been able to answer for two minutes, never the middle of the night.
+ */
 async function sweepReminders({ limit = 50 } = {}) {
+  const now = Date.now();
+  // A scheduled order is read only once its deadline is within the longest time it was given to answer (so those
+  // waiting for a shop to open never crowd out the orders for now); the loop then asks its hours for the exact time.
+  const scheduledDue = new Date(now + slots.LATER_DAY_ACCEPT_MINUTES * 60 * 1000 - REMIND_AFTER_MS).toISOString();
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
-    .lte('placed_at', new Date(Date.now() - 2 * 60 * 1000).toISOString()).gt('accept_deadline_at', new Date().toISOString())
+    .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString())
+    .or(`scheduled_for_at.is.null,accept_deadline_at.lte."${scheduledDue}"`)
     .order('placed_at').limit(limit);
   if (error) throw new Error(error.message);
   let sent = 0;
   for (const order of data || []) {
     try {
+      if (order.scheduled_for_at) {
+        const from = await slots.answerableFrom(order).catch(() => null);
+        if (from !== null && now < from + REMIND_AFTER_MS) continue;
+      }
       // Marked first, by one conditional write, so two runs never remind twice.
       const { data: mine, error: markError } = await supabaseAdmin.from('BusinessOrder').update({ sms_reminder_sent_at: new Date().toISOString() })
         .eq('id', order.id).eq('status', 'placed').is('sms_reminder_sent_at', null).select('id');
