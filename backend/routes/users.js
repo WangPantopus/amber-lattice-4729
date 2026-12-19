@@ -19,6 +19,7 @@ const { isConnected, isSearchable, loadUserSearchAccess, isScopedBlocked, isUnpu
 const affinityService = require('../services/gig/affinityService');
 const inviteRewardService = require('../services/inviteRewardService');
 const emailService = require('../services/emailService');
+const accountPhone = require('../services/accountPhone');
 const { recordFunnelEvent } = require('../services/funnelEvents');
 const {
   buildGeneratedUsername,
@@ -1878,10 +1879,10 @@ router.post(
       }
 
       // Check phone number availability
-      logger.info('Checking phone availability', { phoneNumber });
+      logger.info('Checking phone availability');
       const phoneAvailable = await isPhoneAvailable(phoneNumber);
       if (!phoneAvailable) {
-        logger.warn('Registration rejected - phone in use', { phoneNumber });
+        logger.warn('Registration rejected - phone in use');
         return res.status(400).json({ error: 'Phone number already in use' });
       }
 
@@ -3048,6 +3049,7 @@ router.get('/profile', verifyToken, async (req, res) => {
         lastName: userData.last_name,
         name: userData.name,
         phoneNumber: userData.phone_number,
+        ...accountPhone.ownFields(userData),
         dateOfBirth: userData.date_of_birth,
         address: userData.address,
         city: userData.city,
@@ -3283,6 +3285,7 @@ router.patch('/profile', verifyToken, validate(updateProfileSchema), async (req,
     if (req.body.lastName !== undefined) updates.last_name = req.body.lastName;
     if (req.body.dateOfBirth !== undefined) updates.date_of_birth = req.body.dateOfBirth || null;
 
+    // Another number drops the proof of the old one in the same write (user_phone_change_clears_proof on "User").
     if (req.body.phoneNumber !== undefined) updates.phone_number = req.body.phoneNumber;
 
     if (req.body.address !== undefined) updates.address = req.body.address;
@@ -3504,6 +3507,7 @@ router.patch('/profile', verifyToken, validate(updateProfileSchema), async (req,
         lastName: userData.last_name,
         name: userData.name,
         phoneNumber: userData.phone_number,
+        ...accountPhone.ownFields(userData),
         address: userData.address,
         city: userData.city,
         state: userData.state,
