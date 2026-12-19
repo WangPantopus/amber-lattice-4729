@@ -29,6 +29,7 @@ const handoff = require('./handoff');
 const wants = require('./wants');
 const people = require('./people');
 const money = require('./money');
+const runner = require('./runner');
 
 /** The caller's view of an item or a want, once what they asked for is done. */
 const viewOf = async (user, dispatchId) => (await views.readById({ user, dispatchId })).dispatch;
@@ -218,6 +219,13 @@ const v1 = {
   answerWindow: (input) => after(handoff.answerWindow(input), input.user),
   attention: (input) => after(handoff.attention(input), input.user),
   resolve: (input) => after(handoff.resolve(input), input.user),
+  /** POST /goods/:id/pickup-run: `{ run (the asker's own view of the run), dispatch (the item) }`. */
+  async pickupRun(input) {
+    const { made, run } = await runner.start(input);
+    return { made, run, dispatch: await viewOf(input.user, input.dispatchId) };
+  },
+  pickupFor: (input) => runner.pickupFor(input),
+  collected: (input) => runner.collected(input),
   proposeDeposit: (input) => after(handoff.proposeDeposit(input), input.user),
   answerDeposit: (input) => after(handoff.answerDeposit(input), input.user),
 

@@ -286,7 +286,7 @@ const NO_ACTIONS = Object.freeze({
   route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, decline: false,
   publish: false, edit: false, unpublish: false, offer: false, withdraw: false, approve_offer: false, pay: false,
   handed_off: false, picked_up: false, returned: false, confirm_return: false, refund: false, ask_window: false, answer_window: false,
-  pickup_run: false, watch: false, unwatch: false, resolve_sorted: false, resolve_give_back: false, propose_deposit: false, answer_deposit: false,
+  pickup_run: false, collected: false, watch: false, unwatch: false, resolve_sorted: false, resolve_give_back: false, propose_deposit: false, answer_deposit: false,
 });
 
 function base(row, role, scopeView) {
@@ -435,6 +435,8 @@ function forOther(row, ctx) {
         returned: back && status === 'in_motion',
         cancel: ['scheduled', 'changed'].includes(status),
         ask_window: status === 'scheduled' && !row.completion_proof?.handoff,
+        // Someone nearby may collect it for them, where the owner allows it (a sale or a giveaway).
+        pickup_run: status === 'scheduled' && !back && !row.completion_proof?.handoff && packet.terms?.allow_runner === true,
         attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (isPaid(row.route_mode) && ['confirmed', 'recorded'].includes(status)),
         // The one whose money it is may say it is sorted; for a free or lent item they may call it off.
         resolve_sorted: status === 'needs_attention' && isPaid(row.route_mode),
@@ -478,6 +480,38 @@ function forOther(row, ctx) {
       pay: allowed && state === 'approved_pay_now',
     },
     ...(again ? { offer_under_asking_from: again } : {}),
+  };
+}
+
+/**
+ * What a runner reads of the item they are collecting for someone (2C.8): its name, the pickup window, and the
+ * street address and access note under the item's own unlock rule, only while their run is booked or under way.
+ * Never the price, an offer, the owner or the person it is for.
+ * @param {object} row   the item
+ * @param {object} run   the runner's own run (a `service` dispatch whose parent is the item)
+ */
+async function runnerView(row, run) {
+  const packet = row.scope_packet || {};
+  const live = ['scheduled', 'in_motion'].includes(run.status);
+  const unlocked = live && unlockedFor(row, { holdsOk: await holdsAuthorized(row) });
+  const files = await filesFor((packet.item_specs?.photo_file_ids || []).slice(0, 1));
+  const address = unlocked ? await readAddress(row.home_id) : null;
+  return {
+    id: row.id,
+    run_id: run.id,
+    viewer_role: 'runner',
+    dispatch_kind: 'item',
+    area_label: row.area_label || null,
+    scope: { schema_version: scope.SCHEMA_VERSION, side: 'offer', item_specs: { title: packet.item_specs?.title || '', photos: [...files.values()] } },
+    status: row.status,
+    pickup: {
+      window: windowOf(row.scheduled_start_at, row.scheduled_end_at),
+      unlocks_at: UNLOCKED.includes(row.status) && row.access_valid_from && Date.now() < Date.parse(row.access_valid_from) ? iso(row.access_valid_from) : null,
+      handoff_recorded: Boolean(row.completion_proof?.handoff),
+    },
+    ...(address ? { address } : {}),
+    ...(UNLOCKED.includes(row.status) ? { access: accessOf(row, unlocked) } : {}),
+    actions: { ...NO_ACTIONS, collected: live && row.status === 'scheduled' && !row.completion_proof?.handoff },
   };
 }
 
@@ -643,5 +677,5 @@ async function readById({ user, dispatchId }) {
 module.exports = {
   OPEN, UNLOCKED, CLOSED,
   offerState, standingOffers, unlockedFor, forOwner, forOther, forWant, card,
-  ownerView, otherView, readForRole, readById, filesFor, homesOfPeople, asking, proofPhotoIds,
+  ownerView, otherView, runnerView, readForRole, readById, filesFor, homesOfPeople, asking, proofPhotoIds,
 };

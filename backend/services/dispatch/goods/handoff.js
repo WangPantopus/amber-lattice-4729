@@ -134,9 +134,14 @@ async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null
       if (isPaid(row.route_mode) && !(await money().holdsAuthorized(row))) {
         throw fail(409, 'PAYMENT_NOT_READY', "The card payment hasn't gone through, so this can't be confirmed yet.", { dispatchId: row.id });
       }
+      // The money first: nothing is confirmed over a card that couldn't be charged.
+      await money().captureMain(row);
       const proof = { ...(row.completion_proof || {}), received: { by: 'other', at } };
       const moved = await store.transition(row.id, ['scheduled'], 'confirmed', { ...actorOf(party, user), completion_proof: proof });
       const done = await record(moved.dispatch);
+      // A run that brought it is confirmed with it.
+      // eslint-disable-next-line global-require
+      await require('./runner').confirmRuns(done, user);
       if (!moved.replayed) {
         await notices.update(done, 'owner', { key: 'picked-up', title: 'Picked up', body: `The ${notices.titleOf(done)} is with its new owner. Thanks for passing it on.` });
       }
@@ -178,6 +183,8 @@ async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null
     const proof = media.length || note ? proofWith(row, 'after', { by: row.completion_proof?.after?.by || 'owner', at: row.completion_proof?.after?.at || at, media_file_ids: media, ...(note ? { notes: note } : {}) })
       : { ...(row.completion_proof || {}) };
     proof.return_confirmed = { by: 'owner', at };
+    // The rent first, then the move; the deposit is released once it is confirmed.
+    await money().captureMain(row);
     const moved = await store.transition(row.id, ['in_motion', 'reported_done'], 'confirmed', { ...actorOf(party, user), completion_proof: proof });
     const done = await record(moved.dispatch);
     if (!moved.replayed) {
@@ -238,6 +245,9 @@ async function cancel({ user, dispatchId, relist = false }) {
   // The money first: the database cannot see a card hold, and a deal is never reopened or closed with one still held.
   if (isPaid(row.route_mode)) await money().releaseAll(row, party.side === 'owner' ? 'owner_cancelled' : 'buyer_cancelled');
   const other = row.accepted_fulfiller_id;
+  // A runner on the way to it is stood down first.
+  // eslint-disable-next-line global-require
+  await require('./runner').endRuns(row);
   let after;
   if (party.side === 'other' || relist === true) {
     after = await reopen(row, actorOf(party, user));

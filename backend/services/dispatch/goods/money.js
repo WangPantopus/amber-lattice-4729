@@ -228,6 +228,19 @@ async function onPaymentEvent({ payment, event }) {
   }
 }
 
+/**
+ * Takes the price (or the rent) of an item that is about to be confirmed. Asked BEFORE the status moves, as the
+ * engine does: an item is never confirmed over a card that couldn't be charged. Answers at once when it was taken
+ * already; throws PAYMENT_PENDING while Stripe can't say (asking again is safe).
+ */
+async function captureMain(row) {
+  if (!isPaid(row.route_mode) || !row.payment_id) return;
+  const state = await need().capture(row.payment_id);
+  if (!['captured', 'refunded_part', 'refunded'].includes(state)) {
+    throw fail(409, 'PAYMENT_PENDING', 'The card payment is still going through. Try again in a moment.', { dispatchId: row.id });
+  }
+}
+
 /** Lets every hold of a row go in full. Throws (and nothing after it runs) when the rail can't say one is gone. */
 async function releaseHolds(row) {
   if (!hasPayments(row)) return;
@@ -381,5 +394,5 @@ async function payeeGets(routeMode, amountCents, payeeId) {
 
 module.exports = {
   rail, holdsFor, holdsOfRow, assertPayeeReady, holdsAuthorized, pay, payConfirm, finishDeal, onPaymentEvent, releaseDeal, releaseAll,
-  settleConfirmed, giveBackAll, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets,
+  captureMain, settleConfirmed, giveBackAll, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets,
 };

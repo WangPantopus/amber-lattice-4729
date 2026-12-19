@@ -178,6 +178,11 @@ async function matchesOf(user, want) {
   if (!['drafting', 'routing'].includes(want.status)) return answer([]);
   const home = (await people.placesOf([want.home_id])).get(people.key(want.home_id));
   if (!home?.point) return answer([]);
+  const none = async () => {
+    const out = answer([]);
+    const people_ = asked.modes.includes('item_borrow') ? await askPeople(user, want, asked) : null;
+    return people_ ? { ...out, ask_people: people_ } : out;
+  };
   const pool = await openItems(await modesFor(user, asked.modes), user.id);
   const places = await people.placesOf(pool.map((row) => row.home_id));
   const near = [];
@@ -185,15 +190,36 @@ async function matchesOf(user, want) {
     const miles = matching.coarseMiles(home.point, places.get(people.key(item.home_id))?.point);
     if (matching.fits(asked, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles)) near.push({ item, miles });
   }
-  if (!near.length) return answer([]);
+  if (!near.length) return none();
   const blocked = await people.blockedAmong(user.id, near.map(({ item }) => item.origin_user_id));
   const shown = near.filter(({ item }) => !blocked.has(people.key(item.origin_user_id)))
     .sort((a, b) => a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).slice(0, SHOWN);
+  if (!shown.length) return none();
   const files = await views.filesFor(shown.flatMap(({ item }) => (item.scope_packet.item_specs.photo_file_ids || []).slice(0, 3)));
   return answer(shown.map(({ item, miles }) => views.card(item, {
     photos: (item.scope_packet.item_specs.photo_file_ids || []).map((id) => files.get(people.key(id))).filter(Boolean),
     distance: matching.distanceShown(miles),
   })));
+}
+
+/**
+ * Nothing to borrow is up: where enough people nearby opted in to lending (the engine's free-favor pool, its own
+ * count floor), the answer also says they can be asked, with the words to ask with. Asking is the engine's own
+ * "What do you need?" (POST /draft, then POST /:id/route as a favor). Only a count, never who. Null otherwise.
+ */
+async function askPeople(user, want, asked) {
+  try {
+    // eslint-disable-next-line global-require
+    const { v1 } = require('..');
+    if (typeof v1.previewDraft !== 'function') return null;
+    const prompt = `Could I borrow a ${asked.query}?`;
+    const preview = await v1.previewDraft({ user, prompt, dispatchKind: 'service', homeId: want.home_id });
+    const count = (preview?.candidates_preview || []).find((entry) => entry.kind === 'people')?.eligible_count;
+    return preview?.suggested_route === 'favor' && count ? { prompt, eligible_count: count, route_mode: 'favor' } : null;
+  } catch (err) {
+    logger.warn('dispatch.goods.ask_people_unread', { error: err.message });
+    return null;
+  }
 }
 
 async function watchCount(userId) {

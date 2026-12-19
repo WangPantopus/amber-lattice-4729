@@ -112,6 +112,7 @@ async function sweepHandoffs() {
   done += await each((await itemsIn(['scheduled'])).filter((row) => scope.isOffer(row) && !comesBack(row.route_mode)
     && row.completion_proof?.handoff?.at && Date.parse(row.completion_proof.handoff.at) < Date.now() - waited), 'handoff', async (row) => {
     if (isPaid(row.route_mode) && !(await money().holdsAuthorized(row))) return false;
+    await money().captureMain(row);
     const proof = { ...row.completion_proof, received: { by: 'system', at: new Date().toISOString() } };
     const moved = await store.transition(row.id, ['scheduled'], 'confirmed', { actor: 'system', completion_proof: proof });
     await handoff.record(moved.dispatch);
@@ -123,6 +124,7 @@ async function sweepHandoffs() {
   });
   // Something lent or rented that was reported back a day ago.
   done += await each((await itemsIn(['reported_done'], (query) => query.lt('updated_at', ago(waited)))).filter((row) => scope.isOffer(row) && comesBack(row.route_mode)), 'return', async (row) => {
+    await money().captureMain(row);
     const proof = { ...(row.completion_proof || {}), return_confirmed: { by: 'system', at: new Date().toISOString() } };
     const moved = await store.transition(row.id, ['reported_done'], 'confirmed', { actor: 'system', completion_proof: proof });
     await handoff.record(moved.dispatch);
@@ -182,6 +184,8 @@ async function sweepNoShows() {
   const rows = [...late, ...ending];
   return each(rows, 'no_show', async (row) => {
     if (isPaid(row.route_mode)) await money().releaseAll(row, 'nobody_confirmed');
+    // eslint-disable-next-line global-require
+    await require('./runner').endRuns(row);
     const moved = await store.transition(row.id, ['scheduled', 'changed'], 'cancelled', { actor: 'system' });
     await floor.endFloor(row.id);
     if (moved.replayed) return false;

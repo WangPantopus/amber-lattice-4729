@@ -37,6 +37,10 @@
  *     POST /:id/pay   POST /:id/pay/confirm  the approved person's card hold(s): the price; or the rent and the deposit
  *     POST /:id/refund                      the owner gives it all back, before it is paid out
  *     POST /:id/deposit                     a rental under attention: the owner proposes to keep part, the renter answers
+ *     POST /:id/pickup-run                  the accepted person asks someone nearby to collect it (where the owner allows)
+ *   A runner
+ *     GET  /pickup-run/:runId               the item they are collecting: its name, the window, the address while open
+ *     POST /pickup-run/:runId/collected     they have it
  *   Anyone it is for
  *     GET  /mine?side=offer|want|offers&status=
  *     GET  /:id                             the caller's own view
@@ -205,6 +209,14 @@ router.get('/matches', member, route("Couldn't look for this", async (req, res) 
   res.json(await v1.matches({ user: req.user, dispatchId: uuid(req.query.want_id, 'want_id', { required: true }) }));
 }));
 
+router.get('/pickup-run/:runId', member, route("Couldn't load this pickup", async (req, res) => {
+  res.json(await v1.pickupFor({ user: req.user, runId: req.params.runId }));
+}));
+
+router.post('/pickup-run/:runId/collected', member, contentCreationLimiter, route("Couldn't save that", async (req, res) => {
+  res.json(await v1.collected({ user: req.user, runId: req.params.runId }));
+}));
+
 router.get('/mine', member, route("Couldn't load this", async (req, res) => {
   const side = req.query.side || 'offer';
   if (!['offer', 'want', 'offers'].includes(side)) throw refuse('side', 'Choose offer, want or offers.');
@@ -311,6 +323,11 @@ router.post('/:id/attention', member, contentCreationLimiter, route("Couldn't re
     notes: text(body.notes, 'notes', { max: 500 }),
     mediaFileIds: uuidList(body.media_file_ids, 'media_file_ids', { max: 6 }),
   }));
+}));
+
+router.post('/:id/pickup-run', member, contentCreationLimiter, route("Couldn't ask for a pickup", async (req, res) => {
+  const { made, ...answer } = await v1.pickupRun({ user: req.user, dispatchId: req.params.id, clientRequestId: uuid(bodyOf(req).client_request_id, 'client_request_id', { required: true }) });
+  res.status(made ? 201 : 200).json(answer);
 }));
 
 router.post('/:id/pay', member, financialWriteLimiter, route("Couldn't start this payment", async (req, res) => {
