@@ -482,6 +482,11 @@ async function create(businessUserId, body, user) {
     throw unavailable("We couldn't place this order. Please try again.");
   }
   let order = placed.order;
+  // The database answered an order this request id made before (two sends that crossed): it must be for the same
+  // pickup time. An order for now is placed by a function that does not compare pickup times, so it is compared here.
+  if (placed.replayed && (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) !== (want ? want.startMs : null)) {
+    throw fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: order.id } });
+  }
   if (slot && !order.scheduled_for_at) {
     // The pickup time was not kept: never an order for now by mistake.
     await transition(order.id, ['pending_payment', 'placed'], 'cancelled', {}).catch(() => null);
