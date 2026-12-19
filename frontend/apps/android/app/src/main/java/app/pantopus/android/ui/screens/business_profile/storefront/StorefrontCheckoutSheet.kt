@@ -122,7 +122,8 @@ internal fun StorefrontCheckoutSheet(
                 return@Column
             }
             BagLines(ui, viewModel)
-            CouponCard(ui, viewModel)
+            // A coupon comes off a card order only, so a store that takes no cards has no box for one.
+            if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
             PaymentChoice(ui, viewModel, onVerify)
             if (ui.isPrepaid && ui.takesCards) TipRow(ui, viewModel)
             PantopusTextField(

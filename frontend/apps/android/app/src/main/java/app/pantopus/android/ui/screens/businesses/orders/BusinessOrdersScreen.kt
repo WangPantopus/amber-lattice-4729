@@ -334,8 +334,8 @@ private fun CardsUnlockBanner(
     CommerceBanner(
         title = "You just took a $total pickup order!",
         text =
-            "Set up payouts in about 2 minutes and customers can pay by card or Google Pay when they order: fewer no-shows, " +
-                "and no limit on pay at pickup to think about.",
+            "Set up payouts in about 2 minutes and customers can pay by card or Google Pay when they order, so fewer orders " +
+                "go uncollected.",
         tone = CommerceTone.Business,
         modifier = Modifier.testTag("businessOrders.unlock"),
         action = {
