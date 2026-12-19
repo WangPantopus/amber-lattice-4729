@@ -53,7 +53,7 @@ export default function TermsPage() {
               Plain language, no tricks. Here is what you agree to when you use Pantopus and what we commit to in return.
             </p>
             <p className="text-sm text-app-text-muted dark:text-app-text-secondary">
-              Last updated: November 2026
+              Last updated: December 2026
             </p>
           </div>
         </section>
@@ -93,6 +93,12 @@ export default function TermsPage() {
             </p>
             <p>
               These Terms apply to all users of Pantopus, including residents, gig workers, household members, and local businesses.
+            </p>
+            <p>
+              If you choose to prove that a YouTube video or channel linked from your Work is yours by signing in to YouTube, you are also agreeing to be bound by the{' '}
+              <a href="https://www.youtube.com/t/terms" className="text-rose-600 dark:text-rose-400 underline underline-offset-2 hover:decoration-2">
+                YouTube Terms of Service
+              </a>.
             </p>
           </TermsSection>
 
@@ -209,12 +215,6 @@ export default function TermsPage() {
             </p>
             <p>
               We are not liable for the actions of other users, the outcome of gig transactions, or content posted by third parties on the platform.
-            </p>
-            <p>
-              If you prove that a YouTube video or channel on your profile is yours by signing in to YouTube, you are also agreeing to the{' '}
-              <a href="https://www.youtube.com/t/terms" className="text-rose-600 dark:text-rose-400 underline underline-offset-2 hover:decoration-2">
-                YouTube Terms of Service
-              </a>.
             </p>
           </TermsSection>
 

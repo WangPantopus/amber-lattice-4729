@@ -53,7 +53,7 @@ export default function PrivacyPage() {
               We built Pantopus around real homes and real people, so we treat privacy as a default — not a setting you have to hunt for.
             </p>
             <p className="text-sm text-app-text-muted dark:text-app-text-secondary">
-              Last updated: November 2026
+              Last updated: December 2026
             </p>
           </div>
         </section>
@@ -148,9 +148,11 @@ export default function PrivacyPage() {
               <div className="bg-app-surface-raised/60 border border-app-border-subtle rounded-xl p-5">
                 <p className="font-semibold text-app-text dark:text-white text-sm mb-1">Proving a link is yours with GitHub or YouTube.</p>
                 <p className="text-app-text-secondary dark:text-app-text-muted text-sm">
-                  If you choose to prove that a page linked from your Work is yours by signing in to the site it is on, that site tells Pantopus once which account or channel you signed in with, and we compare it with the page. We keep only that the link was proven, with which site and when; not your account&apos;s name, your access or anything else from the site. We give the access back straight after, share nothing from it with anyone, and never post or change anything there. Removing the link or the piece deletes the record. Proving a video or a channel uses YouTube API Services and is also covered by the{' '}
-                  <a href="https://policies.google.com/privacy" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">Google Privacy Policy</a>. You can see and end any access you gave at your{' '}
-                  <a href="https://security.google.com/settings/security/permissions" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">Google security settings</a>. Questions: privacy@pantopus.com.
+                  If you choose to prove that a page linked from your Work is yours by signing in to GitHub or YouTube, that site tells Pantopus once which account or channel you signed in with so we can compare it with the page. We keep only that the link was proven, with which site, and when — not your account or channel name, your access token, or anything else from the site. People who can see that piece see that the link was proven, with which site, and in which month; we do not share any GitHub or YouTube data with third parties. We revoke that access straight after and never post or change anything on your account. Removing the link, removing the piece, or deleting your account deletes the record. Proving a YouTube video or channel uses YouTube API Services and is also covered by the{' '}
+                  <a href="https://policies.google.com/privacy" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">Google Privacy Policy</a>. Pantopus&apos;s use and transfer to any other app of information received from Google APIs adheres to the{' '}
+                  <a href="https://developers.google.com/terms/api-services-user-data-policy" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">Google API Services User Data Policy</a>, including the Limited Use requirements. You can also view or revoke access at your{' '}
+                  <a href="https://security.google.com/settings/security/permissions" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">Google security settings</a>. Questions:{' '}
+                  <a href="mailto:privacy@pantopus.com" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2">privacy@pantopus.com</a>.
                 </p>
               </div>
             </div>
