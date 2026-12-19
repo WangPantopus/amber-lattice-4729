@@ -1879,10 +1879,10 @@ router.post(
       }
 
       // Check phone number availability
-      logger.info('Checking phone availability', { phoneNumber });
+      logger.info('Checking phone availability');
       const phoneAvailable = await isPhoneAvailable(phoneNumber);
       if (!phoneAvailable) {
-        logger.warn('Registration rejected - phone in use', { phoneNumber });
+        logger.warn('Registration rejected - phone in use');
         return res.status(400).json({ error: 'Phone number already in use' });
       }
 
