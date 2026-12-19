@@ -97,7 +97,7 @@ final class StorefrontCheckoutModel {
 
     /// The coupons that could go on: not the one already there, nor one for the counter only.
     var offeredCoupons: [SavedCouponDTO] {
-        guard mode == .prepaid, bag?.coupon == nil else { return [] }
+        guard mode == .prepaid, bag?.coupon == nil, bag?.usesReward != true else { return [] }
         return coupons.filter { $0.place != "in_store" }
     }
 
@@ -200,6 +200,11 @@ final class StorefrontCheckoutModel {
         changed(after: .zero)
     }
 
+    func useReward(_ on: Bool) {
+        bags.setReward(on, businessId: businessId)
+        changed(after: .zero)
+    }
+
     func removeCoupon() {
         bags.setCoupon(nil, businessId: businessId)
         changed(after: .zero)
@@ -249,7 +254,8 @@ final class StorefrontCheckoutModel {
             offerDeliveryId: mode == .prepaid ? bag.coupon?.deliveryId : nil,
             wayIn: bag.wayIn,
             scheduledForAt: bag.pickup?.startAt,
-            pickupWindowEndAt: bag.pickup?.endAt
+            pickupWindowEndAt: bag.pickup?.endAt,
+            appliesReward: mode == .prepaid ? bag.usesReward : nil
         )
     }
 
@@ -309,6 +315,10 @@ final class StorefrontCheckoutModel {
         } else if let label = answer.coupon?.label, answer.coupon?.applied == true, var kept = bag?.coupon, kept.label != label {
             kept.label = label
             bags.setCoupon(kept, businessId: businessId)
+        }
+        if let loyalty = answer.loyalty, !loyalty.applied, let said = loyalty.error, bag?.usesReward == true, mode == .prepaid {
+            bags.setReward(false, businessId: businessId)
+            notice = said
         }
         problem = answer.warnings.first.map {
             StorefrontProblem.reading(

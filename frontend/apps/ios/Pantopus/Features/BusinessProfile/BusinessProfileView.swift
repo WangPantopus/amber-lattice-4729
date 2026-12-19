@@ -579,6 +579,7 @@ private struct BusinessProfileSections: View {
             if WideLayout.isPad {
                 padColumns
             } else {
+                punchCardSection
                 storefrontSection
                 aboutSection
                 hoursSection
@@ -606,6 +607,7 @@ private struct BusinessProfileSections: View {
             }
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s0) {
+                punchCardSection
                 storefrontSection
                 servicesSection
                 recentWorkSection
@@ -686,6 +688,14 @@ private struct BusinessProfileSections: View {
     }
 
     // Services
+
+    /// The business's punch card, and how far this person is on it (Phase C1).
+    @ViewBuilder private var punchCardSection: some View {
+        if let loyalty = content.loyalty {
+            BizSectionHeader(title: "Punch card")
+            PunchCardView(card: loyalty, progress: loyalty.mine)
+        }
+    }
 
     /// What can be ordered comes first on the page (Wave D), and takes the place of the Services list.
     @ViewBuilder private var storefrontSection: some View {

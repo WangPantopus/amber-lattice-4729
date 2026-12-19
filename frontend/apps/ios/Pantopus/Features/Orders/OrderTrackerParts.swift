@@ -133,7 +133,9 @@ struct OrderReceiptCard: View {
             }
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             if let text = order.subtotalText { amount("Subtotal", text) }
-            if order.discountCents > 0, let text = order.discountText { amount("Coupon", text) }
+            if order.discountCents > 0, let text = order.discountText {
+                amount(order.usedReward ? "Punch card reward" : "Coupon", text)
+            }
             if order.taxCents > 0, let text = order.taxText { amount("Tax", text) }
             if order.tipCents > 0, let text = order.tipText { amount("Tip", text) }
             amount("Total", order.totalText, strong: true)

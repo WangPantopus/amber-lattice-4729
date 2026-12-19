@@ -24,6 +24,8 @@ struct NavigationDrawerAccess: Equatable {
     var businessFileOn = false
     /// Business: the `business_insights_v2` server switch is on for the person.
     var insightsOn = false
+    /// Business: this server keeps punch cards and lets this member read the business's (Phase C1).
+    var punchCardOn = false
 
     /// A Home section the web sidebar shows: a verified member who may see
     /// the Home (`home.view`) and holds `permission`.
@@ -46,7 +48,8 @@ struct NavigationDrawerAccess: Equatable {
         isVerified: Bool = false,
         moneyHubOn: Bool = false,
         businessFileOn: Bool = false,
-        insightsOn: Bool = false
+        insightsOn: Bool = false,
+        punchCardOn: Bool = false
     ) {
         self.hasAccess = hasAccess
         self.isOwner = isOwner
@@ -55,6 +58,7 @@ struct NavigationDrawerAccess: Equatable {
         self.moneyHubOn = moneyHubOn
         self.businessFileOn = businessFileOn
         self.insightsOn = insightsOn
+        self.punchCardOn = punchCardOn
     }
 
     init(home dto: HomeAccessDTO) {
@@ -86,6 +90,7 @@ struct NavigationDrawerAccess: Equatable {
         case let .business(id, _, _):
             async let money = BusinessMoneyViewModel.canView(businessId: id, client: api)
             async let insightsFlag = try? api.request(PlansEndpoints.flag("business_insights_v2"), as: FeatureFlagDTO.self)
+            async let punchCard = try? api.request(LoyaltyEndpoints.program(businessId: id), as: LoyaltyOverviewDTO.self)
             // `business_file` (reused for 30 seconds, so usually at once).
             await BusinessClaimFlags.shared.refreshCurrent()
             let dto: BusinessTeamAccessDTO
@@ -96,6 +101,7 @@ struct NavigationDrawerAccess: Equatable {
             }
             let moneyRead = await money
             let insights = await insightsFlag
+            let punchCardRead = await punchCard
             return NavigationDrawerAccess(
                 hasAccess: dto.hasAccess,
                 isOwner: dto.isOwner == true,
@@ -103,7 +109,8 @@ struct NavigationDrawerAccess: Equatable {
                 // A failed Money read leaves Invoices and Payments, as the web does.
                 moneyHubOn: moneyRead.canView == true,
                 businessFileOn: BusinessClaimFlags.shared.file,
-                insightsOn: insights?.enabled == true
+                insightsOn: insights?.enabled == true,
+                punchCardOn: punchCardRead != nil
             )
         }
     }

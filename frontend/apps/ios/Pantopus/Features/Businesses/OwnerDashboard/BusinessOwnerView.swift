@@ -44,6 +44,8 @@ public struct BusinessOwnerView: View {
     @State private var inboxSection: BusinessInboxSection = .messages
     /// The server lists this business among those the person may post Moments for (verified, with a public storefront).
     @State private var canShareMoment = false
+    /// The business's punch card (Phase C1), once read; nil (no row) on a server without them or without the permission.
+    @State private var punchCard: LoyaltyOverviewDTO?
 
     private let businessId: String
     private let onBack: @MainActor () -> Void
@@ -154,6 +156,7 @@ public struct BusinessOwnerView: View {
             .task { await claimFlags.refreshCurrent() }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await showMailOpening() } }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
+            .task(id: isDashboardLoaded && mode == .owner) { if isDashboardLoaded, mode == .owner { await readPunchCard() } }
             // An order notice opens the queue right over this page, which then isn't shown anew on the way back.
             .onReceive(NotificationCenter.default.publisher(for: .storefrontQueueMoved)) { viewModel.queueMoved($0) }
             .onAppear { isVisible = true }
@@ -211,6 +214,8 @@ public struct BusinessOwnerView: View {
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
                         onOpenOrders: openOrders(payload),
+                        punchCard: punchCard,
+                        onOpenPunchCard: { mode = .punchCard },
                         onOpenInbox: { openInbox(.messages) },
                         onOpenMentions: { openInbox(.mentions) },
                         onShareMoment: shareMoment,
@@ -231,6 +236,9 @@ public struct BusinessOwnerView: View {
                         .transition(.opacity)
                 case .orders:
                     ordersFrame(payload)
+                        .transition(.opacity)
+                case .punchCard:
+                    PunchCardSetupView(businessId: payload.businessId, onBack: backToDashboard)
                         .transition(.opacity)
                 case .inbox:
                     BusinessInboxView(
@@ -330,16 +338,6 @@ public struct BusinessOwnerView: View {
         mode = .inbox
     }
 
-    /// "Share your page link" on an empty Insights: the public page once it's live, else the app's link.
-    private func pageShareText(_ profile: BusinessProfileContent) -> String {
-        let link = if profile.hasPublicPage, let handle = profile.header.handle, !handle.isEmpty {
-            InviteLinks.businessURLString(username: handle)
-        } else {
-            InviteLinks.siteURLString
-        }
-        return "Check out \(profile.header.displayName) on Pantopus \u{2014} \(link)"
-    }
-
     private var isDashboardLoaded: Bool {
         if case .loaded = viewModel.state { return true }
         return false
@@ -392,6 +390,21 @@ private extension BusinessOwnerView {
     func openOrders(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
         guard payload.pendingOrders != nil else { return nil }
         return { mode = .orders }
+    }
+
+    /// "Share your page link" on an empty Insights: the public page once it's live, else the app's link.
+    func pageShareText(_ profile: BusinessProfileContent) -> String {
+        let link = if profile.hasPublicPage, let handle = profile.header.handle, !handle.isEmpty {
+            InviteLinks.businessURLString(username: handle)
+        } else {
+            InviteLinks.siteURLString
+        }
+        return "Check out \(profile.header.displayName) on Pantopus \u{2014} \(link)"
+    }
+
+    func readPunchCard() async {
+        let answer: LoyaltyOverviewDTO? = try? await StorefrontAPI.send(LoyaltyEndpoints.program(businessId: businessId))
+        if let answer { punchCard = answer }
     }
 
     /// Payouts are the owner's to set up.
@@ -471,6 +484,8 @@ enum OwnerViewMode: Hashable {
     case catalog
     /// Wave D — the storefront's order queue.
     case orders
+    /// Phase C1 — the punch card and how it is set up.
+    case punchCard
     /// The business-side inbox — rooms addressed to the business identity
     /// plus neighborhood posts matched to it.
     case inbox
@@ -522,6 +537,9 @@ struct OwnerEditFrame: View {
     var onManageCatalog: @MainActor () -> Void = {}
     /// Wave D — the order queue, for a member with `orders.manage`; nil hides its row.
     var onOpenOrders: (@MainActor () -> Void)?
+    /// Phase C1 — the punch card, for a member who may see it; nil hides its row.
+    var punchCard: LoyaltyOverviewDTO?
+    var onOpenPunchCard: @MainActor () -> Void = {}
     /// Opens the business inbox frame (Messages + Mentions).
     var onOpenInbox: @MainActor () -> Void = {}
     /// Opens the inbox frame on Mentions (the action queue's nearby Pulse asks).
@@ -645,6 +663,8 @@ struct OwnerEditFrame: View {
                 .disabled(!content.allows("catalog.edit"))
 
             ordersSection
+
+            punchCardSection
 
             // No gallery backend yet: the Photos rail only offered "Add photo", which
             // opens the page editor, where the gallery is hidden too (#552).
@@ -831,6 +851,27 @@ private extension OwnerEditFrame {
                 onOpen: onOpenOrders
             )
         }
+    }
+
+    /// Phase C1: a card customers fill by ordering.
+    @ViewBuilder var punchCardSection: some View {
+        if let punchCard {
+            OwnerNavRow(
+                icon: .ribbon,
+                title: "Punch card",
+                subtitle: punchCardWords(punchCard),
+                identifier: "businessOwner.punchCardRow",
+                onOpen: onOpenPunchCard
+            )
+            .padding(.top, Spacing.s2)
+        }
+    }
+
+    private func punchCardWords(_ card: LoyaltyOverviewDTO) -> String {
+        guard let program = card.program else { return "Give people a reason to come back" }
+        guard program.isActive else { return "Off" }
+        let people = card.stats?.enrolled ?? 0
+        return people > 0 ? "On \u{00B7} \(BusinessInsightsFormat.count(people, "customer"))" : "On"
     }
 
     /// Every location with its own hours and holidays (Hours above is the main one's).

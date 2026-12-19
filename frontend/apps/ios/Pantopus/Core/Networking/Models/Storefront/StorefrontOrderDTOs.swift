@@ -136,11 +136,14 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let scheduledForAt: String?
     /// "Sun, Dec 20 · 9:00 AM – 9:15 AM", where the business is.
     public let scheduledPickupText: String?
+    /// What came off is a punch card's reward, not a coupon.
+    public let usedReward: Bool
 
     private enum CodingKeys: String, CodingKey {
         case id, status, items
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
+        case usedReward = "loyalty_reward_applied"
         case paymentState = "payment_state"
         case paymentStateText = "payment_state_text"
         case statusText = "status_text"
@@ -202,6 +205,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         refundedText = c.lenient(String.self, forKey: .refundedText)
         scheduledForAt = c.lenient(String.self, forKey: .scheduledForAt)
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
+        usedReward = c.lenient(Bool.self, forKey: .usedReward) ?? false
     }
 }
 

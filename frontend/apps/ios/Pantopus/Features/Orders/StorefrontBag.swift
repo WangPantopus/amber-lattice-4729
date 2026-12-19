@@ -79,6 +79,8 @@ struct StorefrontBag: Codable, Hashable {
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
     var pickup: Pickup?
+    /// A reward from the business's punch card comes off; nil is no. Never together with a coupon.
+    var usesReward: Bool?
     var attempt: Attempt?
     var changedAt = Date()
 
@@ -187,12 +189,24 @@ final class StorefrontBags {
         let wayIn = BusinessPageSource.mailCoupon.rawValue
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.coupon = coupon
+            bag.usesReward = nil
             bag.wayIn = wayIn
         }
     }
 
+    /// One thing comes off an order: a coupon puts a reward back on its card.
     func setCoupon(_ coupon: StorefrontBag.Coupon?, businessId: String) {
-        edit(businessId) { $0.coupon = coupon }
+        edit(businessId) { bag in
+            bag.coupon = coupon
+            if coupon != nil { bag.usesReward = nil }
+        }
+    }
+
+    func setReward(_ on: Bool, businessId: String) {
+        edit(businessId) { bag in
+            bag.usesReward = on ? true : nil
+            if on { bag.coupon = nil }
+        }
     }
 
     func setNote(_ note: String, businessId: String) {
