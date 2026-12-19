@@ -32,7 +32,7 @@ const businessReviews = require('../services/businessReviews');
 const { canViewProfessionalProfile, isBlocked, isScopedBlocked, canViewProfileField } = require('../utils/visibilityPolicy');
 const { hasBlocked } = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
-const { openPieceIds } = require('../services/profilePage');
+const { professionalParts } = require('../services/profilePage');
 
 // What this page sends of a piece, named so a column added later isn't sent by itself. The job or plan it came from, its
 // city, who sees it and how its links are proven are the profile page's to show, under its own rules.
@@ -491,26 +491,28 @@ router.get('/:username', optionalAuth, async (req, res) => {
     }
 
     // Their finished pieces, only those that open for this viewer on their profile page: never a draft, a hidden one,
-    // or one kept to connections or to people signed in.
-    const openPieces = await openPieceIds(viewerId, user.id);
-    const { data: portfolio } = openPieces.length === 0 ? { data: [] } : await supabaseAdmin
+    // or one kept to connections or to people signed in. Their skills go with Work and their review numbers with Reviews,
+    // once they have chosen who sees those.
+    const open = await professionalParts(viewerId, user.id);
+    const { data: portfolio } = open.pieceIds.length === 0 ? { data: [] } : await supabaseAdmin
       .from('UserPortfolio')
       .select(PORTFOLIO_COLUMNS)
       .eq('user_id', user.id)
-      .in('id', openPieces)
+      .in('id', open.pieceIds)
       .order('display_order', { ascending: true })
       .limit(12);
 
     // Get skills
-    const { data: skills } = await supabaseAdmin
+    const { data: skills } = !open.skills ? { data: [] } : await supabaseAdmin
       .from('UserSkill')
       .select('skill_name')
       .eq('user_id', user.id);
 
     // Review stats, counted in the database (services/businessReviews.js); none when they can't be read.
-    const numbers = await businessReviews.summary(user.id).catch((err) => {
+    const noNumbers = { review_count: 0, average_rating: 0 };
+    const numbers = !open.reviews ? noNumbers : await businessReviews.summary(user.id).catch((err) => {
       logger.warn('Professional profile: review stats unread', { userId: user.id, error: err.message });
-      return { review_count: 0, average_rating: 0 };
+      return noNumbers;
     });
 
     // Named by the Local Profile, as in discovery.
