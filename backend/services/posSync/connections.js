@@ -64,8 +64,10 @@ async function patch(row, change) {
 }
 
 /**
- * The same write, made only if the row's kept state is still exactly what `row` read (so a one-time value in it is
- * used by one caller only). Answers the new row, or null when another write got there first.
+ * The same write, made only if nobody has written the row since `row` was read (so a one-time value in it is used by
+ * one caller only). Every write here sets `updated_at`, so that one short value stands for the whole row: comparing
+ * the kept state itself would put a text that grows with a merchant's locations into the request's address.
+ * Answers the new row, or null when another write got there first.
  */
 async function patchIfUnchanged(row, change) {
   const next = { ...change, updated_at: new Date().toISOString() };
@@ -73,9 +75,9 @@ async function patchIfUnchanged(row, change) {
     next.sync_cursor = JSON.stringify(change.state);
     delete next.state;
   }
-  let query = supabaseAdmin.from(TABLE).update(next).eq('id', row.id);
-  query = row.sync_cursor == null ? query.is('sync_cursor', null) : query.eq('sync_cursor', row.sync_cursor);
-  const { data, error } = await query.select('*');
+  // Never the same stamp as the one being replaced, or a second caller holding the old row would match too.
+  if (new Date(next.updated_at).getTime() === new Date(row.updated_at).getTime()) next.updated_at = new Date(Date.now() + 1).toISOString();
+  const { data, error } = await supabaseAdmin.from(TABLE).update(next).eq('id', row.id).eq('updated_at', row.updated_at).select('*');
   if (error) throw new Error(error.message);
   return data?.[0] || null;
 }
