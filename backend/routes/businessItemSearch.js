@@ -102,7 +102,9 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
     }
 
     const ids = [...businesses.keys()];
-    const [matches, ordering] = await Promise.all([storefrontItems.matchItems(ids, text, { kinds }), storefrontItems.orderingOn(ids)]);
+    const ordering = await storefrontItems.orderingOn(ids);
+    // Only what can be ordered: only the businesses that take orders are asked, and only for their orderable items.
+    const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly });
     const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id));
     const distance = (item) => parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0;
     const ranked = matches
