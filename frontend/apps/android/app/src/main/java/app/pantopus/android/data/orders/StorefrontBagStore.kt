@@ -162,8 +162,13 @@ class StorefrontBagStore
             return if (System.currentTimeMillis() - bag.at > KEPT_MS) StorefrontBag() else bag
         }
 
-        private companion object {
+        companion object {
             /** A bag left this long is forgotten: its prices and items are another season's. */
-            const val KEPT_MS = 30L * 24 * 60 * 60 * 1000
+            private const val KEPT_MS = 30L * 24 * 60 * 60 * 1000
+
+            /** Sign-out: no bag of the last account stays on the phone. */
+            suspend fun forgetAccounts(context: Context) {
+                context.storefrontBags.edit { it.clear() }
+            }
         }
     }

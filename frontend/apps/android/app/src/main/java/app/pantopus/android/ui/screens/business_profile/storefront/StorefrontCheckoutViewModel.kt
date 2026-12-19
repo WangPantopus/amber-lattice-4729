@@ -34,6 +34,7 @@ import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +42,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -507,16 +507,15 @@ class StorefrontCheckoutViewModel
             }
         }
 
-        private suspend fun finish(order: BuyerOrderDto) {
-            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-            watch?.cancel()
-            bags.clear(businessId)
-            _ui.update { it.copy(placing = false, sheet = null, unheard = false, bag = StorefrontBag(), preview = null) }
-            _placed.emit(order.id)
-        }
-
-        /** The bag as it is on the phone, for a host that only wants to know whether there is one. */
-        suspend fun hasBag(businessId: String): Boolean = !bags.bag(businessId).first().isEmpty
+        /** Runs to its end even when [watch], which it stops, is what found the order. */
+        private suspend fun finish(order: BuyerOrderDto) =
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                watch?.cancel()
+                bags.clear(businessId)
+                _ui.update { it.copy(placing = false, sheet = null, unheard = false, bag = StorefrontBag(), preview = null) }
+                _placed.emit(order.id)
+            }
 
         private companion object {
             const val SETTLE_MS = 350L
