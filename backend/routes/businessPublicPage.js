@@ -28,6 +28,7 @@ const { canAskQuote, withAskQuote } = require('../services/quotes/askForQuote');
 const { attachBooking } = require('../services/scheduling/serviceBooking');
 const { publicHours } = require('../services/scheduling/businessHours');
 const storefrontPage = require('../services/businessCommerce/storefront');
+const { pageExtras } = require('../services/businessCommerce/pageExtras');
 
 const PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 const { businessCardExtras } = require('../services/businessMap/live');
@@ -205,6 +206,8 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
     const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PAGE_ITEM_COLUMNS,
       featuredFirst: true, locations });
+    // Its punch card, and whether this viewer can buy its gift cards (Phase C1; never throws).
+    const extras = pageExtras({ businessUserId: bizUser.id, viewer: req.user || null, commerce: storefront.commerce || null });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
@@ -294,6 +297,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
+      ...(await extras),
       can_ask_quote: canAsk,
       review_summary: reviewSummary,
       trust: {
@@ -391,6 +395,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
     const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PAGE_ITEM_COLUMNS,
       featuredFirst: true, locations });
+    // Its punch card, and whether this viewer can buy its gift cards (Phase C1; never throws).
+    const extras = pageExtras({ businessUserId: bizUser.id, viewer: req.user || null, commerce: storefront.commerce || null });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
@@ -483,6 +489,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
       special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
+      ...(await extras),
       can_ask_quote: canAsk,
       booking,
       active_moments: live,
