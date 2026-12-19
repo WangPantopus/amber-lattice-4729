@@ -21,6 +21,14 @@ struct StorefrontProblem: Equatable {
     var fix: Fix?
     /// The lines that can't be had, and how many there are of each.
     var short: [String: Int] = [:]
+    /// What the server takes as proof to pay at pickup; a server that only knows homes doesn't say.
+    var verifyWith: [String] = []
+
+    /// The words for `proof`: a server that verifies phones too says so.
+    func text(for proof: PickupProof?) -> String {
+        guard fix == .verify, proof?.offersPhone == true else { return text }
+        return text.replacingOccurrences(of: "verify your home first", with: "verify your phone or your home first")
+    }
 
     /// Nothing the person does to the bag changes it.
     var endsHere: Bool {
@@ -68,7 +76,9 @@ extension StorefrontProblem {
                 fix: pickupTaken ? .payAtPickup : nil
             )
         case .pickupGuestRefused, .pickupNeedsVerification, .pickupRestricted, .pickupOverCap, .pickupLimitReached:
-            return pickupRefused(code, cap: details?.capText, cardTaken: cardTaken)
+            var refused = pickupRefused(code, cap: details?.capText, cardTaken: cardTaken)
+            refused.verifyWith = details?.verifyWith ?? []
+            return refused
         case .priceChanged:
             return .init(code: code, text: "A price changed. Check the new total, then place your order.")
         case .couponInvalid:

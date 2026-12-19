@@ -340,6 +340,7 @@ struct ClaimCodeBoxes: View {
     @Binding var code: String
     var isError = false
     var isDisabled = false
+    var identifier = "businessClaim.codeField"
     var onComplete: ((String) -> Void)?
     @FocusState private var focused: Bool
 
@@ -358,7 +359,7 @@ struct ClaimCodeBoxes: View {
                 .opacity(0.02)
                 .frame(width: 1, height: 1)
                 .disabled(isDisabled)
-                .accessibilityIdentifier("businessClaim.codeField")
+                .accessibilityIdentifier(identifier)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())

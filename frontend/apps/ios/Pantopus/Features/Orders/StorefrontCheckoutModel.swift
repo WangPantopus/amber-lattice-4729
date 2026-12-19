@@ -32,6 +32,10 @@ final class StorefrontCheckoutModel {
     private(set) var problem: StorefrontProblem?
     /// A line that isn't a refusal: a price that changed, a coupon taken off, a card that was declined.
     private(set) var notice: String?
+    /// Something that worked, said until the bag changes: the phone is verified.
+    private(set) var goodNews: String?
+    /// What can be verified to pay at pickup, read once the server asks for it.
+    private(set) var proof: PickupProof?
     /// The bag couldn't be priced at all (offline, a server fault): Try again.
     private(set) var pricingFailed: String?
     private(set) var coupons: [SavedCouponDTO] = []
@@ -184,6 +188,7 @@ final class StorefrontCheckoutModel {
     /// The bag isn't what was priced: the old refusal says nothing about it any more.
     private func changed(after delay: Duration = .milliseconds(300)) {
         notice = nil
+        goodNews = nil
         problem = nil
         guard bag != nil else {
             pricing?.cancel()
@@ -292,6 +297,24 @@ final class StorefrontCheckoutModel {
                 pickupTaken: answer.modes.payAtPickup && mode == .prepaid
             )
         }
+        askForProof()
+    }
+
+    /// Paying at pickup needs a verified phone or home: which of them this person can verify is read now.
+    private func askForProof() {
+        guard let problem, problem.fix == .verify, proof == nil else { return }
+        Task {
+            let read = await PickupProof.read(ways: problem.verifyWith, api: api)
+            proof = read
+        }
+    }
+
+    /// Their phone is proven: the bag goes straight on with paying at pickup.
+    func phoneVerified() async {
+        proof = nil
+        problem = nil
+        await price()
+        if problem == nil, pricingFailed == nil { goodNews = "Your phone is verified. You can pay at pickup." }
     }
 
     private func notPriced(_ failure: StorefrontFailure) {
@@ -435,6 +458,7 @@ extension StorefrontCheckoutModel {
             notice = failure.message(or: "Couldn't place your order. Please try again.")
         default:
             problem = read
+            askForProof()
         }
     }
 }
