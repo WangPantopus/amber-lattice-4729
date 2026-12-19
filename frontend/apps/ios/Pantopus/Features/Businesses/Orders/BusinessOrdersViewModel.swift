@@ -85,6 +85,7 @@ final class BusinessOrdersViewModel {
     /// Runs while the queue shows.
     func follow() async {
         await load()
+        let waiting = orders(.placed).count
         await showFocused()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.listen("business:order:new", isNew: true) }
@@ -93,6 +94,10 @@ final class BusinessOrdersViewModel {
             group.addTask { await self.keepReading() }
         }
         SocketClient.shared.emit("business:orders:leave", payload: ["businessId": businessId])
+        // The business's home under this screen says how many wait.
+        if orders(.placed).count != waiting {
+            NotificationCenter.default.post(name: .storefrontQueueMoved, object: businessId)
+        }
     }
 
     func load() async {
@@ -368,4 +373,9 @@ final class BusinessOrdersViewModel {
         }
         return failure.message(or: fallback)
     }
+}
+
+extension Notification.Name {
+    /// Fewer or more orders wait at a business (its id) than when its queue was opened.
+    static let storefrontQueueMoved = Notification.Name("storefrontQueueMoved")
 }

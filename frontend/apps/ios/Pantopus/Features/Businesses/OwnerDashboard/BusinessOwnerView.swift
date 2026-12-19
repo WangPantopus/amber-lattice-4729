@@ -154,6 +154,8 @@ public struct BusinessOwnerView: View {
             .task { await claimFlags.refreshCurrent() }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await showMailOpening() } }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
+            // An order notice opens the queue right over this page, which then isn't shown anew on the way back.
+            .onReceive(NotificationCenter.default.publisher(for: .storefrontQueueMoved)) { viewModel.queueMoved($0) }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
             // Access can change while the app is away (a removed teammate), so coming
