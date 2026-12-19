@@ -23,6 +23,17 @@ final class PickupTimes {
     private(set) var otherTimeZone: String?
     private let businessId: String
     private let api: APIClient
+    /// The times an order was just refused for, by when they start. The server keeps its list for 30 seconds, so until
+    /// that has surely passed these are full, or gone, whatever the list says.
+    private var lost: [Date: (full: Bool, until: Date)] = [:]
+    /// The days as the server last sent them.
+    private var days: [PickupDayDTO]?
+    private static let lostFor: TimeInterval = 35
+
+    /// The times were read, whatever they are.
+    var isRead: Bool {
+        days != nil
+    }
 
     init(businessId: String, api: APIClient) {
         self.businessId = businessId
@@ -34,12 +45,32 @@ final class PickupTimes {
             let answer: PickupSlotsResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.pickupSlots(businessId: businessId, locationId: locationId), api: api
             )
-            otherTimeZone = Self.zoneName(answer.timezone)
-            state = .loaded(answer.days)
+            otherTimeZone = StorefrontTime.otherZoneName(answer.timezone)
+            days = answer.days
+            state = .loaded(withoutLost(answer.days))
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled else { return }
             state = .failed(message: failure.message(or: "Couldn't load the pickup times."))
         } catch {}
+    }
+
+    /// An order for this time was refused: it is full, or not offered at all, until the server's list has caught up.
+    func lose(_ startAt: String, full: Bool, now: Date = Date()) {
+        guard let start = StorefrontTime.date(startAt) else { return }
+        lost[start] = (full, now.addingTimeInterval(Self.lostFor))
+        if let days { state = .loaded(withoutLost(days, now: now)) }
+    }
+
+    private func withoutLost(_ days: [PickupDayDTO], now: Date = Date()) -> [PickupDayDTO] {
+        lost = lost.filter { $0.value.until > now }
+        guard !lost.isEmpty else { return days }
+        return days.compactMap { day in
+            let slots = day.slots.compactMap { slot -> PickupSlotDTO? in
+                guard let refused = StorefrontTime.date(slot.startAt).flatMap({ lost[$0] }) else { return slot }
+                return refused.full ? slot.full : nil
+            }
+            return slots.isEmpty ? nil : day.with(slots)
+        }
     }
 
     /// The time that starts then, while it can still be had.
@@ -49,12 +80,6 @@ final class PickupTimes {
             if let slot = day.slots.first(where: { $0.available && StorefrontTime.date($0.startAt) == start }) { return (day, slot) }
         }
         return nil
-    }
-
-    private static func zoneName(_ identifier: String?, now: Date = Date()) -> String? {
-        guard let zone = identifier.flatMap(TimeZone.init(identifier:)),
-              zone.secondsFromGMT(for: now) != TimeZone.current.secondsFromGMT(for: now) else { return nil }
-        return zone.localizedName(for: .generic, locale: .current)
     }
 }
 

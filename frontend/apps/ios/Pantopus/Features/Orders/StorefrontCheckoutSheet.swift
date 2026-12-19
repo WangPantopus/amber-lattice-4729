@@ -33,7 +33,7 @@ extension StorefrontCheckoutTarget {
             businessName: page.header.displayName,
             places: storefront.places,
             takesCards: storefront.commerce.prepaidAvailable,
-            takesSchedule: storefront.commerce.scheduledPickup,
+            takesSchedule: storefront.takesSchedule,
             pickupAt: pickupAt
         )
     }

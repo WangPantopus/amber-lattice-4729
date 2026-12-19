@@ -34,6 +34,18 @@ public struct PickupSlotDTO: Decodable, Sendable, Hashable, Identifiable {
         label = try c.decode(String.self, forKey: .label)
         available = c.lenient(Bool.self, forKey: .available) ?? true
     }
+
+    private init(startAt: String, endAt: String, label: String, available: Bool) {
+        self.startAt = startAt
+        self.endAt = endAt
+        self.label = label
+        self.available = available
+    }
+
+    /// The same time, taken: an order for it was just refused as full.
+    public var full: PickupSlotDTO {
+        PickupSlotDTO(startAt: startAt, endAt: endAt, label: label, available: false)
+    }
 }
 
 public struct PickupDayDTO: Decodable, Sendable, Hashable, Identifiable {
@@ -56,6 +68,17 @@ public struct PickupDayDTO: Decodable, Sendable, Hashable, Identifiable {
         date = try c.decode(String.self, forKey: .date)
         label = c.lenient(String.self, forKey: .label) ?? date
         slots = c.lossyList(PickupSlotDTO.self, forKey: .slots)
+    }
+
+    private init(date: String, label: String, slots: [PickupSlotDTO]) {
+        self.date = date
+        self.label = label
+        self.slots = slots
+    }
+
+    /// The same day with these times.
+    public func with(_ slots: [PickupSlotDTO]) -> PickupDayDTO {
+        PickupDayDTO(date: date, label: label, slots: slots)
     }
 }
 

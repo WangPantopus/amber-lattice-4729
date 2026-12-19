@@ -158,7 +158,7 @@ extension StorefrontCheckoutModel {
         case .giftCardBalanceChanged:
             await price(saying: read.text)
         case .slotUnavailable, .slotFull:
-            loseTime(saying: read.text)
+            loseTime(saying: read.text, full: failure.code == .slotFull)
         case .requestReused:
             notice = "Your bag changed while the last order was going through. Check My orders first, then try again."
         case .validation, nil:
