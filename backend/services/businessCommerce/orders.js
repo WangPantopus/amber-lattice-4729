@@ -409,9 +409,10 @@ async function create(businessUserId, body, user, { network = null } = {}) {
     const stub = { loyalty: { applied: body.apply_loyalty_reward === true }, giftCard: null };
     if (!earlier.gift_card_id && tender.sentGiftCard(body)) {
       stub.giftCard = await tender.tenderFor({ businessUserId, body, viewer, paymentMode: mode, totalCents: earlier.total_cents, network });
-      if (stub.giftCard && !stub.giftCard.applied) {
+      if (!stub.giftCard?.applied) {
         await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
         tender.assertUsable(stub);
+        throw giftCardsOff(body);
       }
     }
     const again = await withTender(earlier, stub, viewer);
@@ -421,7 +422,7 @@ async function create(businessUserId, body, user, { network = null } = {}) {
   }
 
   // Gift cards are off for this buyer: one sent all the same is refused, never left out of a total in silence.
-  if (!giftCardsOn && tender.sentGiftCard(body)) throw invalid(body.gift_card_id ? 'gift_card_id' : 'gift_card_code', "That can't be used on this order.");
+  if (!giftCardsOn && tender.sentGiftCard(body)) throw giftCardsOff(body);
 
   const location = await pickupLocation(ctx, body.location_id || null);
   const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
@@ -540,6 +541,8 @@ async function create(businessUserId, body, user, { network = null } = {}) {
   if (tender.nothingDue(order)) return answer(await sendUnpaid(order, 'create'), placed.replayed ? 200 : 201);
   return startCard(order, { ctx, viewer, priced, basis, answer, status: placed.replayed ? 200 : 201 });
 }
+
+const giftCardsOff = (body) => invalid(body.gift_card_id ? 'gift_card_id' : 'gift_card_code', "That can't be used on this order.");
 
 /** An order whose card payment was already started: its payment sheet again, or the order as Stripe says it now stands. */
 async function pickUp(order, answer) {
@@ -760,9 +763,10 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
   } catch (err) {
     logger.warn('businessOrders.after_accept_later', { orderId: order.id, error: err.message });
   }
-  // The gift card's money is spent now, and the sale is credited to the buyer's punch card (neither throws, and
-  // neither is waited on by anything that follows).
-  await tender.afterAccepted(order);
+  // The gift card's money is spent now, and the sale is credited to the buyer's punch card. Started here and not waited
+  // for: an accept is never late or refused for either. Neither throws, and one that fails is tried again by the capture
+  // webhook (orderPayments.onCaptured) or the sweeper (orderTender.sweepAccepted).
+  void tender.afterAccepted(order);
   if (actorId) {
     await require('../businessActing').audit({ businessUserId: order.business_user_id, actorUserId: actorId, action: 'orders.accept',
       targetType: 'BusinessOrder', targetId: order.id, metadata: { order_number: order.order_number } }).catch(() => null);
