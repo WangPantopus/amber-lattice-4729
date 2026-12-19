@@ -75,7 +75,7 @@ class SlotPickerViewModel
             selectedSlotStart = null
             hosts = emptyList()
             selectedHostId = null
-            val wanted = pickerArgs.wantedStart?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            val wanted = pickerArgs.wantedStart?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
             // A time already gone, or further off than anybody books, is no time to look up: this month as usual.
             val now = Instant.now()
             val near = wanted != null && wanted.isAfter(now) && wanted.isBefore(now.plus(WANTED_WITHIN_DAYS, ChronoUnit.DAYS))

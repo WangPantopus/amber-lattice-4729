@@ -27,6 +27,7 @@ import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.capWords
+import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.orders.commerceWords
 import app.pantopus.android.data.orders.soldOutLines
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -213,7 +215,7 @@ class StorefrontCheckoutViewModel
             val sameBusiness = this.businessId == businessId
             this.businessId = businessId
             // A link asks once: the phone turned later doesn't bring its window back over the person's own choice.
-            askedPickupAt = pickupAt.takeIf { it != heardPickupAt }
+            askedPickupAt = pickupAt?.takeIf { it != heardPickupAt && commerceInstant(it) != null }
             heardPickupAt = pickupAt
             watch?.cancel()
             val mode = if (commerce?.prepaidAvailable == false) OrderPaymentMode.PAY_AT_PICKUP else OrderPaymentMode.PREPAID
@@ -266,13 +268,15 @@ class StorefrontCheckoutViewModel
 
         /** A closed store that takes orders for later starts on those; a paused one takes none at all. */
         private fun pickupTimeOf(commerce: StorefrontCommerceDto?): PickupTimeUi {
-            val offered = commerce?.scheduledPickupEnabled == true && commerce.pausedUntil == null
+            val paused = commerceInstant(commerce?.pausedUntil)?.isAfter(Instant.now()) == true
+            val offered = commerce?.scheduledPickupEnabled == true && !paused
             return PickupTimeUi(offered = offered, later = offered && commerce?.openForOrdersNow == false)
         }
 
         fun pickUpLater(later: Boolean) {
             val ui = _ui.value
             if (ui.placing || ui.pickup.later == later) return
+            askedPickupAt = null
             _ui.update { it.copy(pickup = it.pickup.copy(later = later, gone = null), notice = null) }
             if (later && ui.pickup.days.isEmpty()) readPickupTimes()
             price()
@@ -283,6 +287,7 @@ class StorefrontCheckoutViewModel
         /** A window to pick it up in; null to choose again. */
         fun pickSlot(slot: PickupSlotDto?) {
             if (_ui.value.placing) return
+            askedPickupAt = null
             _ui.update { it.copy(pickup = it.pickup.copy(slot = slot, gone = null), notice = null) }
             if (slot == null) readPickupTimes()
             price()
@@ -314,18 +319,27 @@ class StorefrontCheckoutViewModel
                             if (!sameWindow || (before.later && off)) price()
                         }
                         is NetworkResult.Failure ->
-                            _ui.update { it.copy(pickup = it.pickup.copy(loading = false, failed = it.pickup.offered)) }
+                            _ui.update {
+                                // A link that asked for a pickup window stays on Schedule if the read fails: never ASAP unasked.
+                                val wantsLater = askedPickupAt != null
+                                val offered = it.pickup.offered || wantsLater
+                                val later = it.pickup.later || wantsLater
+                                it.copy(pickup = it.pickup.copy(offered = offered, later = later, loading = false, failed = offered))
+                            }
                     }
                 }
         }
 
         /** The chosen window filled up, or went: the others come up to choose from, and the sentence says why. */
-        private fun windowGone(message: String) {
+        private fun windowGone(
+            message: String,
+            full: Boolean,
+        ) {
             // The windows are kept for half a minute on their way here and would offer this one again: it is drawn full
-            // for that long whatever they say.
+            // (or left out) for that long whatever they say.
             val until = System.currentTimeMillis() + LOST_MS
             _ui.update {
-                val lost = it.pickup.losing(it.pickup.slot?.startAt, until)
+                val lost = it.pickup.losing(it.pickup.slot?.startAt, full = full, until = until)
                 it.copy(placing = false, sheet = null, pickup = lost.copy(slot = null, gone = message))
             }
             readPickupTimes(fresh = true)
@@ -354,9 +368,11 @@ class StorefrontCheckoutViewModel
 
         /** The punch card's reward, on or off this bag. An order takes one discount, so a coupon makes way for it. */
         fun useReward(on: Boolean) {
-            if (_ui.value.placing) return
+            val ui = _ui.value
+            if (ui.placing) return
+            if (on && ui.modes != null && !ui.takesCards) return
             // A reward comes off a card order: using it moves the bag to paying by card where the store takes cards.
-            if (on) _ui.update { if (!it.isPrepaid && it.takesCards) it.copy(payMode = OrderPaymentMode.PREPAID, notice = null) else it }
+            if (on && !ui.isPrepaid && ui.takesCards) _ui.update { it.copy(payMode = OrderPaymentMode.PREPAID, notice = null) }
             change { if (on) it.copy(useReward = true, offerDeliveryId = null, couponCode = null) else it.copy(useReward = false) }
         }
 
@@ -484,9 +500,14 @@ class StorefrontCheckoutViewModel
         private fun show(preview: OrderPreviewDto) {
             val current = _ui.value
             val gone = preview.warnings.orEmpty().firstOrNull { it.code in CommerceCode.WINDOW_GONE }
-            if (gone != null && current.pickup.chosen != null) return windowGone(gone.message ?: WINDOW_GONE)
+            if (gone != null && current.pickup.chosen != null) {
+                return windowGone(gone.message ?: WINDOW_GONE, full = gone.code == CommerceCode.SLOT_FULL)
+            }
             val other = preview.paymentModesAvailable?.let { otherWay(current.isPrepaid, it) }
             val warning = preview.warnings.orEmpty().firstOrNull { it.code != null && blocks(it, other ?: current.payMode) }
+            val cardGone = preview.giftCard?.applied == false && preview.giftCard.reason in GONE_GIFT_CARD_REASONS
+            val rejectedCardId = current.bag.giftCardId?.takeIf { cardGone }
+            val refreshCards = rejectedCardId != null && current.giftCards?.any { it.id == rejectedCardId } == true
             _ui.update {
                 it.copy(
                     preview = preview,
@@ -496,8 +517,10 @@ class StorefrontCheckoutViewModel
                     warning = warning?.let { w -> commerceWords(w.code.orEmpty(), w.details, w.message ?: CANT_ORDER) },
                     warningCode = warning?.code,
                     soldOut = preview.warnings.orEmpty().filter(::isSoldOut).flatMap { w -> soldOutLines(w.details) },
+                    giftCards = if (refreshCards) it.giftCards?.filterNot { card -> card.id == rejectedCardId } else it.giftCards,
                 )
             }
+            if (refreshCards) viewModelScope.launch { readGiftCards() }
             if (other != null) price()
             viewModelScope.launch {
                 val bag = _ui.value.bag
@@ -633,7 +656,7 @@ class StorefrontCheckoutViewModel
                     _soldOut.emit(Unit)
                     refusedWith(problem.message, repriced = true)
                 }
-                in CommerceCode.WINDOW_GONE -> windowGone(problem.message)
+                in CommerceCode.WINDOW_GONE -> windowGone(problem.message, full = problem.code == CommerceCode.SLOT_FULL)
                 CommerceCode.COUPON_INVALID -> {
                     bags.update(businessId) { it.copy(offerDeliveryId = null, couponCode = null) }
                     refusedWith(problem.message, repriced = true)
@@ -799,5 +822,6 @@ class StorefrontCheckoutViewModel
             /** Longer than the half minute the windows are kept for on their way here. */
             const val LOST_MS = 45_000L
             const val CANT_ORDER = "This can't be ordered right now."
+            val GONE_GIFT_CARD_REASONS = setOf("not_found", "no_balance")
         }
     }

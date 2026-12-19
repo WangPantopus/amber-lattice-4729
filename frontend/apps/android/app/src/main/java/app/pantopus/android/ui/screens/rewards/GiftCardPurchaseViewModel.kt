@@ -122,8 +122,12 @@ class GiftCardPurchaseViewModel
                         wayIn = wayIn,
                     )
                 when (val result = rewards.buyGiftCard(businessId, request)) {
-                    is NetworkResult.Failure ->
-                        failed(if (result.error == NetworkError.NotFound) OFF else result.error.commerceProblem(FAILED).message)
+                    is NetworkResult.Failure -> {
+                        val problem = result.error.commerceProblem(FAILED)
+                        // A 4xx refusal (such as GIFT_CARD_REQUEST_REUSED) ended that request: the next tap gets a new id.
+                        if (!problem.mayPassLater) withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                        failed(if (result.error == NetworkError.NotFound) OFF else problem.message)
+                    }
                     is NetworkResult.Success -> {
                         val card = result.data.giftCard
                         withContext(Dispatchers.IO) { pending.save(accountId, subject, started.copy(invoiceId = card.id)) }

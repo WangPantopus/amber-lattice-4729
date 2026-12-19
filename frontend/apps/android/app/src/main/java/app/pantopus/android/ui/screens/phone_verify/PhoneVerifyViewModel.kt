@@ -41,11 +41,11 @@ data class PhoneVerifyUi(
     val callOnly: Boolean = false,
     /** When a code can be asked for again (elapsed realtime, ms): the usual wait, or the one the server asked for. */
     val resendAt: Long = 0L,
-    /** The number [resendAt] is for: another number waits for nothing. */
-    val heldDigits: String = "",
+    /** The number [resendAt] is for; null when a server rate limit holds every number. */
+    val heldDigits: String? = null,
 ) {
     /** When this number can be sent a code; 0 when it waits for nothing. Every way of sending keeps to it. */
-    val sendAt: Long get() = if (digits == heldDigits) resendAt else 0L
+    val sendAt: Long get() = if (resendAt > 0L && (heldDigits == null || digits == heldDigits)) resendAt else 0L
 
     val canSend: Boolean get() = digits.length == US_DIGITS && sending == null && !checking
     val canCheck: Boolean get() = codeSent && code.length == CODE_LENGTH && !checking && sending == null
@@ -138,7 +138,8 @@ class PhoneVerifyViewModel
                     callOnly = it.callOnly || problem.code == SMS_UNSUPPORTED,
                     error = if (error == NetworkError.NotFound) OFF else problem.message,
                     resendAt = held ?: it.resendAt,
-                    heldDigits = if (held != null) it.digits else it.heldDigits,
+                    // RATE_LIMITED holds the account/IP, not just this number.
+                    heldDigits = if (held != null) it.digits.takeUnless { problem.code == RATE_LIMITED } else it.heldDigits,
                 )
             }
         }
@@ -171,9 +172,9 @@ class PhoneVerifyViewModel
                     // A code the server couldn't be asked about may still be right.
                     code = if (problem.mayPassLater) it.code else "",
                     error = if (error == NetworkError.NotFound) OFF else problem.message,
-                    // An expired code can be asked for again at once; a stopped one not before its time is up.
-                    resendAt = held ?: if (problem.code == CODE_EXPIRED) 0L else it.resendAt,
-                    heldDigits = if (held != null) it.digits else it.heldDigits,
+                    // An expired code can be asked for again at once (unless globally rate-limited); a stopped one waits.
+                    resendAt = held ?: if (problem.code == CODE_EXPIRED && it.heldDigits != null) 0L else it.resendAt,
+                    heldDigits = if (held != null) it.digits.takeUnless { problem.code == RATE_LIMITED } else it.heldDigits,
                 )
             }
         }
@@ -186,6 +187,7 @@ class PhoneVerifyViewModel
             const val RESEND_MS = 30_000L
             const val SMS_UNSUPPORTED = "SMS_UNSUPPORTED"
             const val CODE_EXPIRED = "CODE_EXPIRED"
+            const val RATE_LIMITED = "RATE_LIMITED"
             const val MS = 1000L
             const val WRONG_CODE = "That code didn't match. Check it and try again."
             const val SEND_FAILED = "We couldn't send a code. Check the number and try again."

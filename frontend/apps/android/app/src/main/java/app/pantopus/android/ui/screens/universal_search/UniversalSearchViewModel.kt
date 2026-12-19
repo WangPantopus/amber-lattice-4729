@@ -242,6 +242,7 @@ class UniversalSearchViewModel
                                             rows = (items.rows + result.data.items.orEmpty()).distinctBy { it.id },
                                             page = items.page + 1,
                                             hasMore = result.data.hasMore == true,
+                                            missed = 0,
                                         ),
                                 )
                             is NetworkResult.Failure -> loaded.copy(items = items.copy(missed = items.missed + 1))

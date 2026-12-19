@@ -99,6 +99,7 @@ class RewardsViewModel
                                 claiming = false,
                                 adding = false,
                                 giftCards = listOf(card) + ui.giftCards.orEmpty().filterNot { it.id == card.id },
+                                giftCardsUnread = false,
                             )
                         }
                         val name = card.business?.name ?: "the business"

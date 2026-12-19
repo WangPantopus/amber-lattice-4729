@@ -110,25 +110,13 @@ internal fun RewardRow(
                             else -> card.error ?: ui.unanswered
                         },
                 ) { OfferButton("Remove", "checkout.reward.remove", !ui.placing, filled = false) { viewModel.useReward(false) } }
-            card.rewardsAvailable > 0 -> {
-                val coupon = ui.bag.offerDeliveryId != null || ui.bag.couponCode != null
-                val title = if (card.rewardsAvailable == 1) "Reward ready" else "${card.rewardsAvailable} rewards ready"
-                when {
-                    // A reward comes off a card order: a store that takes no cards has nothing to tap.
-                    ui.modes != null && !ui.takesCards ->
-                        OfferLine(title = title, text = "$reward. Rewards come off card orders, which this store isn't taking.")
-                    else ->
-                        OfferLine(
-                            title = title,
-                            text =
-                                when {
-                                    !ui.isPrepaid -> "$reward. Rewards come off card orders: using it pays by card."
-                                    coupon -> "$reward. It takes the place of your coupon."
-                                    else -> reward
-                                },
-                        ) { OfferButton("Use it", "checkout.reward.use", !ui.placing, filled = true) { viewModel.useReward(true) } }
-                }
-            }
+            card.rewardsAvailable > 0 ->
+                ReadyRewardLine(
+                    count = card.rewardsAvailable,
+                    reward = reward,
+                    ui = ui,
+                    onUse = { viewModel.useReward(true) },
+                )
             else ->
                 OfferLine(
                     title = card.title ?: "Punch card",
@@ -140,6 +128,31 @@ internal fun RewardRow(
                         ).joinToString(" · "),
                 )
         }
+    }
+}
+
+@Composable
+private fun ReadyRewardLine(
+    count: Int,
+    reward: String,
+    ui: StorefrontCheckoutUi,
+    onUse: () -> Unit,
+) {
+    val title = if (count == 1) "Reward ready" else "$count rewards ready"
+    // A reward comes off a card order: a store that takes no cards has nothing to tap.
+    if (ui.modes != null && !ui.takesCards) {
+        OfferLine(title = title, text = "$reward. Rewards come off card orders, which this store isn't taking.")
+        return
+    }
+    val hasCoupon = ui.bag.offerDeliveryId != null || ui.bag.couponCode != null
+    val text =
+        when {
+            !ui.isPrepaid -> "$reward. Rewards come off card orders: using it pays by card."
+            hasCoupon -> "$reward. It takes the place of your coupon."
+            else -> reward
+        }
+    OfferLine(title = title, text = text) {
+        OfferButton("Use it", "checkout.reward.use", !ui.placing, filled = true, onClick = onUse)
     }
 }
 

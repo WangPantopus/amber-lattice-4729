@@ -231,7 +231,7 @@ private fun ColumnScope.CodeStep(
     GhostButton(
         title = "Change number",
         onClick = viewModel::changeNumber,
-        isEnabled = !ui.checking,
+        isEnabled = !ui.busy,
         modifier = Modifier.testTag("phoneVerify.changeNumber"),
     )
 }

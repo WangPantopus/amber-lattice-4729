@@ -134,10 +134,10 @@ private fun RewardsList(
         }
         items(ui.cards, key = { it.id }) { card -> PunchCardRow(card) { card.business?.id?.let(onOpenBusiness) } }
         if (ui.giftCardsUnread) {
-            item(key = "gifts") { CommerceLabel("Gift cards", modifier = Modifier.padding(top = Spacing.s2)) }
+            // Gift cards may be off for this person, so a failed read doesn't name them.
             item(key = "gifts.unread") {
                 CommerceBanner(
-                    text = "Couldn't load your gift cards. Check your connection and try again.",
+                    text = "Some of your rewards didn't load. Check your connection and try again.",
                     tone = CommerceTone.Wait,
                     modifier = Modifier.testTag("rewards.gifts.unread"),
                     action = { CommerceButton("Try again", { viewModel.refresh() }, minHeight = 44.dp) },
