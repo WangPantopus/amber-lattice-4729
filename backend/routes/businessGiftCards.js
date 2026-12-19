@@ -11,8 +11,9 @@
  *   GET  /mine                          the signed-in person's cards and balances
  *   POST /:giftCardId/confirm           the payment sheet closed: the card once Stripe says it is paid for
  *
- * All of it is behind the switch `business_gift_cards`: while it is off for the caller, every route here answers the
- * same plain 404 a path that doesn't exist would, before anything else is read. Spending a card is part of checkout
+ * All of it is behind the switch `business_gift_cards`: while it is off for the caller, every route here answers one
+ * plain 404 ({ error: "Not found", code: "NOT_FOUND" }) before anything of the request is read: the same for a real
+ * card's id and a made-up one, a right code and a wrong one. Spending a card is part of checkout
  * (`gift_card_id` / `gift_card_code` on an order). Every answer is private: no-store, noindex. A code is never
  * logged, and never read from a query string.
  */
@@ -59,7 +60,7 @@ async function switchedOn(req, res, next) {
   return next();
 }
 
-/** Signed in and switched on. Someone signed out gets the same 404 as a path that doesn't exist, unless it is on for all. */
+/** Signed in and switched on. Someone signed out gets that same 404, unless gift cards are on for everyone. */
 function member(req, res, next) {
   return optionalAuth(req, res, async () => {
     if (!req.user) {
