@@ -550,6 +550,9 @@ public enum HubRoute: Hashable {
     case businessOrders(businessId: String, orderId: String?)
     /// A storefront order's pass, for its buyer (Wave D). `pantopus://order/:id`.
     case order(id: String)
+    /// A "What do you need?" request (Track A dispatch): the requester's, or a business's quote request or job when
+    /// `businessId` is set. `pantopus://dispatch/:id`, `/app/businesses/:businessId/dispatch/:id`.
+    case dispatchDetail(id: String, businessId: String?)
     /// "My orders" (Wave D), from the side menu.
     case myOrders
     /// "Rewards": the person's punch cards (Phase C1).
@@ -1249,7 +1252,7 @@ public struct HubTabRoot: View {
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .viewAs,
-             .businessOrders, .order, .myOrders, .rewards, .businessPunchCard,
+             .businessOrders, .order, .myOrders, .rewards, .businessPunchCard, .dispatchDetail,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
@@ -1823,6 +1826,14 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .order(id):
             path.append(.order(id: id))
+            _ = router.consume()
+        case let .dispatch(id):
+            path.append(.dispatchDetail(id: id, businessId: nil))
+            _ = router.consume()
+        case let .businessDispatch(businessId, dispatchId):
+            // A business's quote request or job: the owner view underneath, so Back lands on the business.
+            path.append(.businessOwner(businessId: businessId))
+            path.append(.dispatchDetail(id: dispatchId, businessId: businessId))
             _ = router.consume()
         case .myOrders:
             path.append(.myOrders)
@@ -4271,7 +4282,11 @@ public struct HubTabRoot: View {
         case let .businessActivity(businessId):
             BusinessActivityLogView(businessId: businessId)
         case let .businessQuotes(businessId):
-            BusinessQuotesListView(businessId: businessId) { push(.chatConversation($0)) }
+            BusinessQuotesListView(
+                businessId: businessId,
+                onOpenChat: { push(.chatConversation($0)) },
+                onOpenRequest: { push(.dispatchDetail(id: $0, businessId: businessId)) }
+            )
         case let .businessCatalog(businessId):
             BusinessCatalogView(
                 businessId: businessId,
@@ -4288,6 +4303,8 @@ public struct HubTabRoot: View {
             )
         case let .order(id):
             OrderTrackerView(orderId: id) { pop() }
+        case let .dispatchDetail(id, businessId):
+            DispatchDetailView(dispatchId: id, businessId: businessId) { pop() }
         case .myOrders:
             MyOrdersView(onBack: { pop() }, onOpen: { id in push(.order(id: id)) })
         case .rewards:

@@ -160,6 +160,11 @@ struct PlaceTodayDetailContent: View {
             }
             .placeColumn(.leading, order: 1)
             VStack(alignment: .leading, spacing: 0) {
+                // "What do you need?" (Track A dispatch), only while it is on for the person.
+                if tab != nil, DispatchFlags.shared.isOn {
+                    DispatchNeedEntry(homeId: vm.calendarHomeId)
+                        .padding(.top, houseOn ? 0 : Spacing.s3)
+                }
                 // With the house on Today the card sits under the picture instead (`houseUnderPicture`).
                 if let needsYou = tab?.needsYou, !houseOn {
                     TodayNeedsYouCard(model: needsYou, hiddenTaskIds: agendaTaskIds, onOpenTask: tab?.onOpenTask)

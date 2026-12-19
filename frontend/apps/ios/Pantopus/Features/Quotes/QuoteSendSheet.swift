@@ -16,6 +16,8 @@ struct QuoteSendSheet: View {
     let onSent: @MainActor (BusinessQuoteSentResponse) -> Void
     let onDismiss: @MainActor () -> Void
     let onOpenPayouts: @MainActor () -> Void
+    /// Answering a quote request (Track A dispatch): the quote went to whoever asked.
+    var onAnswered: (@MainActor (DispatchRespondResponse) -> Void)?
 
     var body: some View {
         NavigationStack {
@@ -61,7 +63,7 @@ struct QuoteSendSheet: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text("For \(viewModel.customer.name)")
+                Text(viewModel.dispatch?.forText ?? "For \(viewModel.customer?.name ?? "your customer")")
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityIdentifier("quoteSheet.customer")
@@ -85,7 +87,11 @@ struct QuoteSendSheet: View {
                 identifier: "quoteSheet"
             ) {
                 Keyboard.close()
-                if let sent = await viewModel.send() { onSent(sent) }
+                if viewModel.dispatch != nil {
+                    if let answer = await viewModel.sendAnswer() { onAnswered?(answer) }
+                } else if let sent = await viewModel.send() {
+                    onSent(sent)
+                }
             }
         }
     }

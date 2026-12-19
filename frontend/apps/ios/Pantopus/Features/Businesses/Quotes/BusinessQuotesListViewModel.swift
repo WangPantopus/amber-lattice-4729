@@ -75,6 +75,8 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
 
     private var filter: BusinessQuoteFilter = .pending
     private var cards: [BusinessQuoteCardDTO] = []
+    /// Private quote requests and jobs from them (Track A dispatch), over the quotes while the switch is on.
+    private var requests = DispatchInviteRows.Lists()
     private var cursor: String?
     /// Which read is the latest, so an older one that answers late changes nothing.
     private var readNumber = 0
@@ -82,15 +84,18 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
     private let businessId: String
     private let api: APIClient
     private let onOpenChat: @MainActor (InboxConversationDestination) -> Void
+    private let onOpenRequest: @MainActor @Sendable (String) -> Void
 
     init(
         businessId: String,
         api: APIClient = .shared,
-        onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void
+        onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void,
+        onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in }
     ) {
         self.businessId = businessId
         self.api = api
         self.onOpenChat = onOpenChat
+        self.onOpenRequest = onOpenRequest
     }
 
     public func load() async {
@@ -118,11 +123,15 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
     private func read(after start: String?) async {
         readNumber += 1
         let number = readNumber
+        let (kept, client, business, status) = (requests, api, businessId, filter.status)
+        async let lists = start == nil ? DispatchInviteRows.load(businessId: business, filter: status, api: client) : kept
         do {
             let answer: BusinessQuotesResponse = try await api.request(
                 BusinessQuotesEndpoints.list(businessId: businessId, status: filter.status, cursor: start)
             )
+            let requests = await lists
             guard number == readNumber else { return }
+            self.requests = requests
             var seen = Set<String>()
             cards = ((start == nil ? [] : cards) + answer.quotes).filter { seen.insert($0.id).inserted }
             cursor = answer.nextCursor
@@ -143,6 +152,12 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
     }
 
     private func show() {
+        let open = onOpenRequest
+        let mine = DispatchInviteRows.sections(requests) { id in open(id) }
+        guard !cards.isEmpty || mine.isEmpty else {
+            state = .loaded(sections: mine, hasMore: false)
+            return
+        }
         guard !cards.isEmpty else {
             state = .empty(.init(
                 icon: .fileText,
@@ -153,7 +168,7 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
             ))
             return
         }
-        state = .loaded(sections: [RowSection(id: "quotes", rows: cards.map(row))], hasMore: cursor != nil)
+        state = .loaded(sections: mine + [RowSection(id: "quotes", rows: cards.map(row))], hasMore: cursor != nil)
     }
 
     private func row(_ card: BusinessQuoteCardDTO) -> RowModel {

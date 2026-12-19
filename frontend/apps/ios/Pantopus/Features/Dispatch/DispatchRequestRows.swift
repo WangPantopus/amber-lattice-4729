@@ -1,0 +1,64 @@
+//
+//  DispatchRequestRows.swift
+//  Pantopus
+//
+//  The person's "What do you need?" requests in Orders & receipts (Track A Sub-Wave 2A, spec §4 2A step 6): one
+//  section over the orders, from `GET /api/dispatch/mine`, only while `real_world_dispatch` is on for them and only
+//  when there is something to list (never an empty section, D2-INV-4). Each row opens the request, where its quotes
+//  sit side by side. A row says only what arrived: never how many were asked or who passed.
+//
+
+import Foundation
+
+@MainActor
+enum DispatchRequestRows {
+    /// The requests for one of the hub's filters; none while the switch is off or the server has no such route.
+    static func load(filter: String, api: APIClient) async -> [DispatchDTO] {
+        guard DispatchFlags.shared.isOn, filter != "receipts" else { return [] }
+        let status = filter == "past" ? "closed" : "active"
+        do {
+            let page: DispatchPage = try await api.request(DispatchEndpoints.mine(status: status))
+            return page.dispatches.filter { matches($0, filter: filter) }
+        } catch {
+            if DispatchFailure.isOff(error) { DispatchFlags.shared.noteOff() }
+            return []
+        }
+    }
+
+    private static func matches(_ dispatch: DispatchDTO, filter: String) -> Bool {
+        switch filter {
+        case "action_needed":
+            dispatch.actions.approve || dispatch.actions.confirm || dispatch.pendingApproval?.pay != nil
+                || dispatch.status == "changed"
+        case "upcoming":
+            ["scheduled", "changed", "in_motion"].contains(dispatch.status ?? "")
+        default:
+            true
+        }
+    }
+
+    /// The section, or nil when there is nothing to list.
+    static func section(_ requests: [DispatchDTO]) -> RowSection? {
+        guard !requests.isEmpty else { return nil }
+        return RowSection(id: "dispatch", header: "Your requests", rows: requests.map(row))
+    }
+
+    private static func row(_ dispatch: DispatchDTO) -> RowModel {
+        let status = dispatch.status ?? ""
+        let words = DispatchStatusLook.words(status, role: dispatch.role)
+        let quotes = dispatch.openQuotes.count
+        let compare = quotes == 1 ? "1 quote to compare" : "\(quotes) quotes to compare"
+        let detail = quotes > 0 && dispatch.actions.approve ? compare : dispatch.statusText
+        let id = dispatch.id
+        return RowModel(
+            id: "customerHub.dispatch.\(id)",
+            title: dispatch.title,
+            subtitle: [dispatch.fulfiller?.shownName, dispatch.areaLabel].compactMap { $0 }.joined(separator: " \u{00B7} "),
+            template: .fileChevron,
+            leading: .typeIcon(DispatchStatusLook.icon(status), background: Theme.Color.primary50, foreground: Theme.Color.primary600),
+            trailing: .amountWithChip(amount: dispatch.priceText ?? "", chipText: words, chipVariant: DispatchStatusLook.variant(status)),
+            onTap: { Task { @MainActor in DeepLinkRouter.shared.handle(path: "/app/dispatch/\(id)") } },
+            body: detail
+        )
+    }
+}

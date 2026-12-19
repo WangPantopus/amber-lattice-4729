@@ -59,9 +59,12 @@ final class QuoteSendViewModel: Identifiable {
     }
 
     let businessId: String
-    let customer: InvoiceRecipientDTO
+    /// Nil while answering a quote request (Track A dispatch): who asked comes only with the quote.
+    let customer: InvoiceRecipientDTO?
     /// The quote this one will replace.
     let replacing: BusinessQuoteCardDTO?
+    /// A private quote request this quote answers (`POST /api/dispatch/invites/:id/respond`), instead of a customer.
+    var dispatch: DispatchQuoteTarget?
 
     private(set) var phase: Phase
 
@@ -109,7 +112,7 @@ final class QuoteSendViewModel: Identifiable {
 
     init(
         businessId: String,
-        customer: InvoiceRecipientDTO,
+        customer: InvoiceRecipientDTO?,
         replacing: BusinessQuoteCardDTO? = nil,
         offersTax: Bool,
         api: APIClient = .shared
@@ -300,7 +303,7 @@ final class QuoteSendViewModel: Identifiable {
             return
         }
         let body = BusinessQuotePreviewRequest(
-            customerUserId: customer.id,
+            customerUserId: customer?.id,
             lineItems: items,
             taxCents: try? QuoteDraft.amount(extras.contains(.tax) ? taxText : "", named: "sales tax").get(),
             depositCents: try? QuoteDraft.amount(extras.contains(.deposit) ? depositText : "", named: "deposit").get()
@@ -362,6 +365,7 @@ final class QuoteSendViewModel: Identifiable {
     }
 
     private func makeDraft() -> Result<SendBusinessQuoteRequest, DraftError> {
+        guard let customer else { return .failure(DraftError("Check this quote and try again.")) }
         do {
             let items = try QuoteDraft.items(lines).get()
             let deposit = try QuoteDraft.amount(extras.contains(.deposit) ? depositText : "", named: "deposit").get()
@@ -390,6 +394,32 @@ final class QuoteSendViewModel: Identifiable {
     }
 }
 
+// MARK: - Answering a quote request (Track A dispatch)
+
+extension QuoteSendViewModel {
+    /// The same draft, as a quote to whoever asked; nil when it stays (the sentence is in `sendError`).
+    func sendAnswer() async -> DispatchRespondResponse? {
+        guard let dispatch, !isSending, phase == .ready else { return nil }
+        sendError = nil
+        let made = DispatchQuoteBody.make(from: self, target: dispatch)
+        guard case var .success(body) = made else {
+            sendError = made.problem
+            return nil
+        }
+        body.clientRequestId = dispatch.requestId(for: body)
+        isSending = true
+        defer { isSending = false }
+        do {
+            let answer: DispatchRespondResponse = try await api.request(DispatchEndpoints.respond(inviteId: dispatch.inviteId, body: body))
+            dispatch.sent()
+            return answer
+        } catch {
+            sendError = DispatchFailure.message(error, fallback: "Couldn't send this quote. Try again.")
+            return nil
+        }
+    }
+}
+
 // MARK: - The business's services, and where it is
 
 private extension QuoteSendViewModel {
@@ -411,7 +441,7 @@ private extension QuoteSendViewModel {
     /// Where the business is, known before a price is typed: an empty preview says it. Best effort; until it
     /// answers the sheet's times are the phone's.
     func loadTimeZone() async {
-        let body = BusinessQuotePreviewRequest(customerUserId: customer.id, lineItems: [], taxCents: nil, depositCents: nil)
+        let body = BusinessQuotePreviewRequest(customerUserId: customer?.id, lineItems: [], taxCents: nil, depositCents: nil)
         let answer: BusinessQuotePreviewResponse? = try? await api.request(
             BusinessQuotesEndpoints.preview(businessId: businessId, body: body)
         )

@@ -179,12 +179,16 @@ public struct ProfileResponse: Decodable, Sendable, Hashable {
     public let todayHouse: Bool
     /// The account's phone number and whether it is proven (Phase C1); nil from a server that can't verify one.
     public let phone: AccountPhoneDTO?
+    /// "What do you need?" (Track A dispatch): present only while `real_world_dispatch` is on for the person; absent
+    /// (off) on older servers.
+    public let dispatch: DispatchSwitchDTO?
 
     private enum CodingKeys: String, CodingKey {
         case user
         case inviteProgress = "invite_progress"
         case guidance
         case todayHouse = "today_house"
+        case dispatch
     }
 
     private enum UserGuidanceKey: String, CodingKey {
@@ -199,6 +203,7 @@ public struct ProfileResponse: Decodable, Sendable, Hashable {
         guidance = (try? container.decodeIfPresent(GuidanceStateDTO.self, forKey: .guidance))
             ?? (try? nested?.decodeIfPresent(GuidanceStateDTO.self, forKey: .guidance))
         todayHouse = (try? container.decodeIfPresent(Bool.self, forKey: .todayHouse)) ?? false
+        dispatch = container.lenient(DispatchSwitchDTO.self, forKey: .dispatch)
         phone = try AccountPhoneDTO(in: decoder.container(keyedBy: AccountPhoneDTO.ProfileKey.self))
     }
 }
