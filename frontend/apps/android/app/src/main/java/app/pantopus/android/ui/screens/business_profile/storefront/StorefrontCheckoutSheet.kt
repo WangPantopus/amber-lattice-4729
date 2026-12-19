@@ -275,7 +275,6 @@ private fun CouponCard(
 ) {
     val palette = commercePalette
     var typing by rememberSaveable { mutableStateOf(false) }
-    var code by rememberSaveable { mutableStateOf("") }
     val bag = ui.bag
     val inBag = bag.offerDeliveryId != null || bag.couponCode != null
     val coupon = ui.preview?.coupon
@@ -320,33 +319,46 @@ private fun CouponCard(
                 ) { viewModel.useCoupon(offered.deliveryId) }
         }
         if (!inBag) {
-            if (typing) {
-                PantopusTextField(
-                    label = "Coupon code",
-                    value = code,
-                    onValueChange = { code = it.take(MAX_CODE) },
-                    placeholder = "SPRING20",
-                    fieldTestTag = "checkout.coupon.code",
-                    enabled = !ui.placing,
-                )
-                CommerceButton(
-                    title = "Use this code",
-                    onClick = {
-                        viewModel.useCode(code)
-                        typing = false
-                        code = ""
-                    },
-                    enabled = code.isNotBlank(),
-                    minHeight = 44.dp,
-                    modifier = Modifier.fillMaxWidth().testTag("checkout.coupon.useCode"),
-                )
-            } else {
-                TextButton(onClick = { typing = true }, modifier = Modifier.testTag("checkout.coupon.type")) {
-                    Text("Have a coupon code?", color = palette.accent, fontWeight = FontWeight.SemiBold)
-                }
+            CouponCode(typing, enabled = !ui.placing, onType = { typing = true }) {
+                viewModel.useCode(it)
+                typing = false
             }
         }
     }
+}
+
+/** A printed code, typed in: a quiet button until somebody has one. */
+@Composable
+private fun CouponCode(
+    typing: Boolean,
+    enabled: Boolean,
+    onType: () -> Unit,
+    onUse: (String) -> Unit,
+) {
+    var code by rememberSaveable { mutableStateOf("") }
+    if (!typing) {
+        return TextButton(onClick = onType, modifier = Modifier.testTag("checkout.coupon.type")) {
+            Text("Have a coupon code?", color = commercePalette.accent, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    PantopusTextField(
+        label = "Coupon code",
+        value = code,
+        onValueChange = { code = it.take(MAX_CODE) },
+        placeholder = "SPRING20",
+        fieldTestTag = "checkout.coupon.code",
+        enabled = enabled,
+    )
+    CommerceButton(
+        title = "Use this code",
+        onClick = {
+            onUse(code)
+            code = ""
+        },
+        enabled = enabled && code.isNotBlank(),
+        minHeight = 44.dp,
+        modifier = Modifier.fillMaxWidth().testTag("checkout.coupon.useCode"),
+    )
 }
 
 private fun couponWords(coupon: SavedCouponDto): String =

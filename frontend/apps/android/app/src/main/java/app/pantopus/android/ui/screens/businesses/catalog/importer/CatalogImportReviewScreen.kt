@@ -395,6 +395,27 @@ private fun ReviewSwitches(
     }
 }
 
+private fun publishedTitle(result: CatalogPublishResultDto): String =
+    when {
+        result.createdCount + result.updatedCount == 0 -> "Nothing changed"
+        result.createdCount == 0 -> "Your catalog is updated"
+        result.orderingEnabled == true -> "Your storefront is open!"
+        else -> "Your catalog is live!"
+    }
+
+/** "Published 12 items: 10 to order for pickup, 2 to book online."; null when nothing was. */
+private fun publishedWords(result: CatalogPublishResultDto): String? {
+    val total = (result.createdCount + result.updatedCount).takeIf { it > 0 } ?: return null
+    val kinds =
+        listOf(
+            result.orderableCount to "to order for pickup",
+            result.bookableCount to "to book online",
+            (result.quoteCount ?: 0) to "to ask a quote for",
+        ).filter { (count, _) -> count > 0 }.joinToString(", ") { (count, words) -> "$count $words" }
+    val done = if (result.createdCount == 0) "Updated" else "Published"
+    return "$done $total ${if (total == 1) "item" else "items"}${if (kinds.isEmpty()) "" else ": $kinds"}."
+}
+
 /** What publishing made, and what still needs the owner. */
 @Composable
 internal fun CatalogPublishedDialog(
@@ -403,36 +424,15 @@ internal fun CatalogPublishedDialog(
     onFix: (String) -> Unit,
     onDone: () -> Unit,
 ) {
-    val total = result.createdCount + result.updatedCount
-    val kinds =
-        listOfNotNull(
-            result.orderableCount.takeIf { it > 0 }?.let { "$it to order for pickup" },
-            result.bookableCount.takeIf { it > 0 }?.let { "$it to book online" },
-            result.quoteCount?.takeIf { it > 0 }?.let { "$it to ask a quote for" },
-        )
     val blocked = listOfNotNull(result.orderingBlocked, result.bookingBlocked)
     val fix = blocked.firstOrNull { it.fix != null }
     val cardsWait = result.orderingEnabled == true && result.payoutReady == false
     AlertDialog(
         onDismissRequest = onDone,
-        title = {
-            Text(
-                when {
-                    total == 0 -> "Nothing changed"
-                    result.createdCount == 0 -> "Your catalog is updated"
-                    result.orderingEnabled == true -> "Your storefront is open!"
-                    else -> "Your catalog is live!"
-                },
-            )
-        },
+        title = { Text(publishedTitle(result)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                if (total > 0) {
-                    Text(
-                        "${if (result.createdCount == 0) "Updated" else "Published"} $total ${if (total == 1) "item" else "items"}" +
-                            if (kinds.isEmpty()) "." else ": ${kinds.joinToString(", ")}.",
-                    )
-                }
+                publishedWords(result)?.let { Text(it) }
                 result.skippedCount?.takeIf { it > 0 }?.let { Text("$it ${if (it == 1) "was" else "were"} left as they are.") }
                 result.imagesPendingCount?.takeIf { it > 0 }?.let { Text("Some photos are still on their way in.") }
                 blocked.mapNotNull { it.text }.forEach { Text(it) }
