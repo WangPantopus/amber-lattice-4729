@@ -127,6 +127,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   useEffect(() => {
     if (linkRead.current || !commerce) return;
     linkRead.current = true;
+    // The business's own account can't order here: a link's bag, coupon and pickup time are left alone.
+    if (isTeam) return;
     const link = takeStorefrontLink();
     if (!link) return;
     if (!open) {
@@ -142,13 +144,17 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       for (const line of handed) addToBag(businessId, line, wayIn);
       // With the pickup time it was put together for; the bag drops one the business doesn't offer.
       setPickup(businessId, pickupFromLink(link.pickupAt));
+    } else if (link.prefill) {
+      // Nothing of the handed-over bag can be ordered now (sold out, taken off the menu): say so, and show the menu
+      // rather than a bag from another day.
+      toast.info('The items from that link aren’t available right now. Here’s the menu.');
     }
     if (link.offer) setCoupon(businessId, link.offer);
-    if (link.bag) { setBagOpen(true); return; }
+    if (link.bag && (handed.length || !link.prefill)) { setBagOpen(true); return; }
     onOrderLink();
     const item = link.itemId ? catalog.find((candidate) => candidate.id === link.itemId) : null;
     if (item && item.is_orderable && item.in_stock !== false) setChoosing(item);
-  }, [business.name, businessId, catalog, commerce, getSource, onOrderLink, open]);
+  }, [business.name, businessId, catalog, commerce, getSource, isTeam, onOrderLink, open]);
 
   const value = useMemo<StorefrontValue | null>(() => (open && commerce && !isTeam ? {
     businessId, businessName: business.name, username, signedIn, commerce, catalog, bag, lines, add,

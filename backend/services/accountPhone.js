@@ -103,6 +103,8 @@ async function verify(userId, { e164, code }) {
   try {
     checked = await provider.checkVerification(e164, code);
   } catch (err) {
+    // Twilio is busy: the code was not checked and may still be good, so nobody is told to get a new one.
+    if (err.status === 429) throw wait(60, 'A lot of codes are being checked right now. Wait a minute, then try the same code again.');
     logger.warn('account_phone.check_failed', { status: err.status, twilio_code: err.twilioCode });
     throw unavailable();
   }

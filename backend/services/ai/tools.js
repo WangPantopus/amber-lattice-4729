@@ -30,6 +30,7 @@ const { memoryToolDefinitions, runMemoryTool } = require('./memory');
 const { followUpToolDefinitions, runFollowUpTool } = require('./followUps');
 const { ruleToolDefinitions, runRuleTool } = require('./rules');
 const { needsYouDefinition, runNeedsYou } = require('./needsYou');
+const { dispatchToolDefinitions, runDispatchTool } = require('./dispatchTools');
 const { OUT_OF_SCOPE, outOfScopeDefinition, runOutOfScope } = require('./scope');
 const { homesOf, localToUtc } = require('./assistantKit');
 
@@ -261,6 +262,8 @@ const toolDefinitions = [
   // Phase 3: what waits on them (needsYou.js), and check-backs (followUps.js).
   needsYouDefinition,
   ...followUpToolDefinitions,
+  // Real-world dispatch: a job drafted for 2–3 local businesses, sent with one tap (dispatchTools.js).
+  ...dispatchToolDefinitions,
   // Phase 3: standing rules, what Pantopus does on its own once they turn it on (rules.js).
   ...ruleToolDefinitions,
   showLinkDefinition,
@@ -365,6 +368,10 @@ const TOOL_TIMEOUTS_MS = {
   draft_plan_alert: 8000,
   recall_memory: 8000,
   needs_you: 8000,
+  // The dispatch service's preview: the classifier, the home's facts and the ranker's reads.
+  draft_dispatch: 12000,
+  rebook_dispatch: 12000,
+  route_dispatch: 8000,
   draft_follow_up: 8000,
   draft_follow_up_cancel: 5000,
   list_follow_ups: 5000,
@@ -454,6 +461,8 @@ async function _executeToolImpl(name, args, ctx) {
   const remembered = await runMemoryTool(name, args, ctx);
   if (remembered) return remembered;
   if (name === 'needs_you') return runNeedsYou(ctx);
+  const dispatched = await runDispatchTool(name, args, ctx);
+  if (dispatched) return dispatched;
   const followed = await runFollowUpTool(name, args, ctx);
   if (followed) return followed;
   const ruled = await runRuleTool(name, args, ctx);

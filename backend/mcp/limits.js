@@ -15,7 +15,8 @@
  *   everyone          600 requests a minute, and 8 tool calls at work at once
  *
  * Over either, the answer is 503 with Retry-After at once, and nothing is spent. A tool call counts as at work until
- * its reads have really finished, also after its caller was answered with a timeout.
+ * its reads have really finished, also after its caller was answered with a timeout. The eight places are for tool
+ * calls alone: `initialize`, `tools/list` and `ping` read nothing and are answered while every place is taken.
  */
 
 const { clientIpKey } = require('../utils/clientIpKey');
@@ -59,6 +60,11 @@ function windowCounter(windowMs) {
       if (!entry || now - entry.since >= windowMs) seen.set(key, { since: now, used: cost });
       else entry.used += cost;
     },
+    /** Gives `cost` back to this key, while the window it was counted in is still open. */
+    remove(key, cost = 1, now = Date.now()) {
+      const entry = seen.get(key);
+      if (entry && now - entry.since < windowMs) entry.used = Math.max(0, entry.used - cost);
+    },
     clear() { seen.clear(); },
   };
 }
@@ -75,12 +81,12 @@ function callerOf(req) {
 }
 
 /**
- * Spend `cost` requests for this caller: { ok: true } or { ok: false, retryAfter, scope: 'minute'|'day' }.
- * A refused request spends nothing, in either window.
+ * Spend `cost` requests for this caller: { ok: true } or { ok: false, retryAfter, scope: 'server'|'minute'|'day' }.
+ * A refused request spends nothing, in either window. (A batch is spent in two steps, its first message before its
+ * body is read: the caller of a batch refused at the second step gives the first back with `refund`.)
  */
 function spend(caller, cost = 1, now = Date.now()) {
   // The whole server first: a caller refused because everyone together is over the ceiling spends none of their own.
-  if (atWork >= MAX_TOOLS_AT_WORK) return { ok: false, retryAfter: 2, scope: 'server' };
   const everyoneWait = everyonePerMinute.wait(EVERYONE, EVERYONE_PER_MINUTE, cost, now);
   if (everyoneWait) return { ok: false, retryAfter: everyoneWait, scope: 'server' };
   const minuteLimit = caller.partner ? PARTNER_PER_MINUTE : ANON_PER_MINUTE;
@@ -93,6 +99,16 @@ function spend(caller, cost = 1, now = Date.now()) {
   everyonePerMinute.add(EVERYONE, cost, now);
   return { ok: true };
 }
+
+/** Gives back `cost` requests that `spend` counted for a request the limits then refused. */
+function refund(caller, cost = 1, now = Date.now()) {
+  perMinute.remove(caller.key, cost, now);
+  if (!caller.partner) perDay.remove(caller.key, cost, now);
+  everyonePerMinute.remove(EVERYONE, cost, now);
+}
+
+/** Whether as many tool calls are at work as the server allows: one more would be refused. */
+const busy = () => atWork >= MAX_TOOLS_AT_WORK;
 
 /**
  * A tool call starts work: false when as many as the server allows are at work already. Every true is followed by
@@ -110,7 +126,7 @@ function finishWork() {
 
 module.exports = {
   ANON_PER_MINUTE, ANON_PER_DAY, PARTNER_PER_MINUTE, EVERYONE_PER_MINUTE, MAX_TOOLS_AT_WORK,
-  callerOf, spend, startWork, finishWork,
+  callerOf, spend, refund, busy, startWork, finishWork,
   _reset: () => { perMinute.clear(); perDay.clear(); everyonePerMinute.clear(); atWork = 0; },
   _atWork: () => atWork,
 };

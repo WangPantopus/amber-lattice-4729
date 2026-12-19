@@ -1,0 +1,490 @@
+'use strict';
+
+/**
+ * The role-scoped serializer of Real-World Dispatch (Stage 2): the ONLY way a "Dispatch" or a "DispatchInvite" row
+ * leaves the server (D2-INV-2, D2-INV-3). No route, tool or notice answers a row or picks columns itself.
+ *
+ * Four viewers, each built from nothing (a key is added only where the role may read it; nothing is ever copied from
+ * the row and trimmed afterwards):
+ *
+ *   requester   the person who asked. Reads everything of their own request; of the businesses, only who they chose to
+ *               ask (as they chose them: that list never changes and carries no status) and the quotes that arrived
+ *               and still stand. Never an invite that was declined, is unanswered, was released or ran out, as a
+ *               status, a count, a time or a word.
+ *   invited     a business with an open invite. Before and after it quotes: the area's name, an approximate distance,
+ *               the whitelisted scope and the wanted window. Never the requester (id, name, picture), the home, a
+ *               street, a postal code, a point, the typed words, the access note, the dispatch's status, or anything
+ *               about the other businesses.
+ *   released    a business whose invite was released or ran out: its own invite's state and the category. Nothing else.
+ *   fulfiller   the accepted business. From `scheduled` on, the customer's display name (what any business sees of a
+ *               customer). The street address only while the dispatch is `scheduled` or `in_motion` and the access
+ *               window has not ended; the access note only inside the window. Both lock again when the work is
+ *               reported done and at every close.
+ *
+ * A business that declined has no view at all (the routes answer 404 before reaching this file).
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const parsePostGISPoint = require('../../utils/parsePostGISPoint');
+const { money } = require('../businessMoney/shared');
+const quoteCards = require('../quotes/quoteCards');
+const scope = require('./scope');
+const sealing = require('./sealing');
+const candidates = require('./candidates');
+const { unavailable, same } = require('./errors');
+
+const iso = (value) => (value ? new Date(value).toISOString() : null);
+const key = (id) => String(id || '').toLowerCase();
+const UNLOCKED = ['scheduled', 'in_motion'];
+const SHOWS_STATUS = ['requester', 'fulfiller'];
+const ACCESS_KINDS = ['exterior_only', 'porch_pickup', 'gate_code', 'smart_lock_token', 'person_present'];
+
+const businessRef = (user) => (user ? { id: user.id, name: user.name || user.username, username: user.username, avatar_url: user.profile_picture_url || null } : null);
+
+function windowOf(startAt, endAt, label = null) {
+  if (!startAt && !endAt && !label) return null;
+  return { start_at: iso(startAt), end_at: iso(endAt), label: label || null };
+}
+
+const dayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+// ── What is loaded once for a page of dispatches ─────────────
+
+/**
+ * Everything the serializers read beside the rows themselves, for these dispatches and this viewer. Only what the
+ * role may be given is read at all: the home's address is never loaded for an invited or released business.
+ *
+ * @param {object[]} dispatches
+ * @param {object} viewer  { role: 'requester'|'business', userId, businessId? }
+ * @param {object[]} invites  every invite of these dispatches (requester), or the viewer's own (business)
+ */
+async function load(dispatches, viewer, invites) {
+  const requester = viewer.role === 'requester';
+  const userIds = new Set();
+  const quoteIds = new Set();
+  const photoIds = new Set();
+  const homeIds = new Set();
+  for (const invite of invites) {
+    if (requester) userIds.add(key(invite.candidate_id));
+    if (invite.quote_id && ['quoted', 'accepted'].includes(invite.status)) quoteIds.add(key(invite.quote_id));
+  }
+  for (const dispatch of dispatches) {
+    for (const id of dispatch.scope_packet?.photo_file_ids || []) photoIds.add(key(id));
+    for (const id of dispatch.completion_proof?.media_file_ids || []) photoIds.add(key(id));
+    if (requester) {
+      if (dispatch.accepted_fulfiller_id) userIds.add(key(dispatch.accepted_fulfiller_id));
+      if (dispatch.home_id) homeIds.add(key(dispatch.home_id));
+    } else if (same(dispatch.accepted_fulfiller_id, viewer.businessId)) {
+      userIds.add(key(dispatch.origin_user_id));
+      if (addressOpenFor(dispatch)) homeIds.add(key(dispatch.home_id));
+    }
+  }
+  const read = async (query) => {
+    const { data, error } = await query;
+    if (error) throw unavailable();
+    return data || [];
+  };
+  const [users, files, homes, cards] = await Promise.all([
+    userIds.size ? read(supabaseAdmin.from('User').select('id, name, username, profile_picture_url, average_rating, review_count').in('id', [...userIds])) : [],
+    photoIds.size ? read(supabaseAdmin.from('File').select('id, file_url, is_deleted').in('id', [...photoIds])) : [],
+    homeIds.size ? read(supabaseAdmin.from('Home').select('id, address, address2, city, state, zipcode').in('id', [...homeIds])) : [],
+    // The requester's quote cards, as Wave C draws them for a customer.
+    requester && quoteIds.size ? quoteCards.readRows([...quoteIds], viewer.userId).catch((err) => {
+      logger.warn('dispatch.quote_cards_unread', { error: err.message });
+      throw unavailable();
+    }) : new Map(),
+  ]);
+  return {
+    users: new Map(users.map((row) => [key(row.id), row])),
+    files: new Map(files.filter((row) => !row.is_deleted && row.file_url).map((row) => [key(row.id), { id: row.id, url: row.file_url }])),
+    homes: new Map(homes.map((row) => [key(row.id), row])),
+    cards,
+    licences: new Map(),
+    distances: new Map(),
+  };
+}
+
+const photosIn = (context, ids) => (ids || []).map((id) => context.files.get(key(id))).filter(Boolean);
+
+// ── Parts ────────────────────────────────────────────────────
+
+/** The street address is open to the accepted business only while the work is on and the access window has not ended. */
+function addressOpenFor(dispatch, now = Date.now()) {
+  return UNLOCKED.includes(dispatch.status) && Boolean(dispatch.access_expires_at) && now < Date.parse(dispatch.access_expires_at);
+}
+
+/** The access note itself opens later than the address: only from the window's start. */
+function noteOpenFor(dispatch, now = Date.now()) {
+  return addressOpenFor(dispatch, now) && Boolean(dispatch.access_valid_from) && now >= Date.parse(dispatch.access_valid_from);
+}
+
+function addressOf(home) {
+  if (!home) return null;
+  return { line1: home.address, line2: home.address2 || null, city: home.city, state: home.state, postal_code: home.zipcode };
+}
+
+/** `withNote`: whether this viewer may read the note's words right now. */
+function accessOf(dispatch, withNote) {
+  const sealed = dispatch.access_grant_encrypted || null;
+  const access = {
+    kind: ACCESS_KINDS.includes(dispatch.access_kind) ? dispatch.access_kind : null,
+    has_instructions: Boolean(sealed),
+    valid_from: iso(dispatch.access_valid_from),
+    expires_at: iso(dispatch.access_expires_at),
+  };
+  if (withNote && sealed) {
+    const note = sealing.open(sealed, dispatch.id);
+    if (note != null) access.instructions = note;
+  }
+  return access;
+}
+
+function proofOf(dispatch, context) {
+  const proof = dispatch.completion_proof;
+  if (!proof) return null;
+  return { notes: proof.notes || null, media: photosIn(context, proof.media_file_ids), reported_at: iso(proof.reported_at) };
+}
+
+function inviteState(invite, now = Date.now()) {
+  // The time to answer, then (quoted) the quote's own "good until".
+  if (['sent', 'quoted'].includes(invite.status) && invite.expires_at && Date.parse(invite.expires_at) <= now) return 'expired';
+  return invite.status;
+}
+
+const INVITE_TEXT = {
+  sent: 'Waiting for your quote',
+  quoted: 'Quote sent',
+  accepted: 'You got the job',
+  released: 'This request was filled. Thanks for looking at it.',
+  expired: 'This request has closed.',
+};
+
+/** What a business reads about its own invite. Never called for a declined one. */
+function inviteDTO(invite) {
+  const state = inviteState(invite);
+  return {
+    id: invite.id,
+    dispatch_id: invite.dispatch_id,
+    business_id: invite.candidate_id,
+    status: state,
+    status_text: INVITE_TEXT[state] || INVITE_TEXT.expired,
+    sent_at: iso(invite.sent_at),
+    expires_at: iso(invite.expires_at),
+    responded_at: iso(invite.responded_at),
+    quote_id: invite.quote_id || null,
+    quote_cents: invite.quote_cents ?? null,
+    quote_text: invite.quote_cents != null ? money(invite.quote_cents) : null,
+    deposit_cents: invite.deposit_cents ?? null,
+    proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label) : null,
+  };
+}
+
+/** The quotes that arrived and still stand, for the requester's side-by-side. */
+function quotesOf(dispatch, invites, context) {
+  const out = [];
+  for (const invite of invites) {
+    if (!['quoted', 'accepted'].includes(invite.status) || !invite.quote_id) continue;
+    const row = context.cards.get(key(invite.quote_id));
+    if (!row) continue;
+    const card = quoteCards.cardFromRow(row, 'customer');
+    // One the business took back, changed, or that ran out is not a quote any more (the invite follows on the next read).
+    const standing = invite.status === 'accepted' ? ['sent', 'accepted', 'done'].includes(card.state) : card.state === 'sent';
+    if (!standing) continue;
+    const user = context.users.get(key(invite.candidate_id));
+    const rating = Number(user?.average_rating);
+    out.push({
+      invite_id: invite.id,
+      business: businessRef(user) || card.business,
+      rating: Number(user?.review_count) > 0 && Number.isFinite(rating) ? Math.round(rating * 10) / 10 : null,
+      review_count: Number(user?.review_count) || 0,
+      license_verified: Boolean(context.licences.get(key(invite.candidate_id))),
+      quote_id: invite.quote_id,
+      quote_card: card,
+      total_cents: card.total_cents,
+      total_text: card.total_text,
+      deposit_cents: card.deposit_cents,
+      deposit_text: card.deposit_text,
+      scope_notes: invite.quote_scope_notes || null,
+      proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label) : null,
+      terms_digest: invite.terms_digest,
+      room_id: row.quote.room_id || null,
+      state: invite.status,
+      _deposit_state: card.deposit_state,
+      _deposit_invoice_id: row.quote.deposit_invoice_id || row.deposit?.id || null,
+    });
+  }
+  return out.sort((a, b) => a.total_cents - b.total_cents || String(a.invite_id).localeCompare(String(b.invite_id)));
+}
+
+const NO_ACTIONS = { route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, decline: false };
+
+function requesterText(dispatch, quotes, approved) {
+  const when = dispatch.scheduled_start_at ? ` for ${dayFormat.format(new Date(dispatch.scheduled_start_at))}` : '';
+  switch (dispatch.status) {
+    case 'drafting': return 'Not sent yet';
+    case 'routing': return 'Waiting for quotes';
+    case 'offers_ready':
+      if (approved) return approved === 'deposit' ? 'Finish paying the deposit to book it' : 'Finish booking';
+      return quotes.length === 1 ? '1 quote to look at' : `${quotes.length} quotes to look at`;
+    case 'scheduled': return `Scheduled${when}`;
+    case 'changed': return 'New terms to approve';
+    case 'in_motion': return 'On the way';
+    case 'reported_done': return "Marked done. Confirm when you've looked.";
+    case 'confirmed':
+    case 'recorded': return 'Done';
+    case 'needs_attention': return 'Paused: the Pantopus team has been told';
+    case 'unfilled': return 'No quotes came in';
+    case 'cancelled': return 'Cancelled';
+    case 'refunded': return 'Refunded';
+    default: return '';
+  }
+}
+
+function fulfillerText(dispatch) {
+  const when = dispatch.scheduled_start_at ? ` for ${dayFormat.format(new Date(dispatch.scheduled_start_at))}` : '';
+  switch (dispatch.status) {
+    case 'offers_ready': return 'Chosen: waiting for the deposit';
+    case 'scheduled': return `Scheduled${when}`;
+    case 'changed': return 'Waiting for the customer to approve new terms';
+    case 'in_motion': return 'On the way';
+    case 'reported_done': return 'Marked done. Waiting for the customer to confirm.';
+    case 'confirmed':
+    case 'recorded': return 'Done';
+    case 'needs_attention': return 'Paused: the Pantopus team has been told';
+    case 'cancelled': return 'Cancelled';
+    case 'refunded': return 'Refunded';
+    default: return '';
+  }
+}
+
+// A candidate that isn't the accepted one reads a rebook as any other request: "rebook" beside the area and the home's
+// facts would narrow who is asking to a few past customers.
+const routeModeFor = (dispatch, role) => (['invited', 'released'].includes(role) && dispatch.route_mode === 'direct_rebook' ? 'business_quote' : dispatch.route_mode);
+
+function base(dispatch, role, scopeView) {
+  return {
+    id: dispatch.id,
+    viewer_role: role,
+    dispatch_kind: dispatch.dispatch_kind,
+    route_mode: routeModeFor(dispatch, role),
+    license_required: Boolean(dispatch.license_required),
+    area_label: dispatch.area_label || null,
+    scope: scopeView,
+    created_at: iso(dispatch.created_at),
+    updated_at: iso(dispatch.updated_at),
+  };
+}
+
+// ── The four views ───────────────────────────────────────────
+
+/**
+ * The requester's own dispatch. `invites`: every invite of it (their statuses are read here and never written out,
+ * but for the quotes that stand). `withNote`: open the sealed access note (one dispatch read by itself; never a list).
+ */
+function forRequester(dispatch, invites, context, { supportUrl = null, withNote = false } = {}) {
+  const quotes = quotesOf(dispatch, invites, context);
+  const approved = invites.find((invite) => invite.status === 'accepted') || null;
+  const approvedQuote = approved ? quotes.find((quote) => same(quote.invite_id, approved.id)) : null;
+  const status = dispatch.status;
+  const depositPaid = approvedQuote?._deposit_state === 'paid';
+  const pending = status === 'offers_ready' && approved
+    ? { invite_id: approved.id,
+      pay: approvedQuote && approvedQuote.deposit_cents > 0 && !depositPaid && approvedQuote._deposit_invoice_id
+        ? { invoice_id: approvedQuote._deposit_invoice_id, amount_cents: approvedQuote.deposit_cents, amount_text: money(approvedQuote.deposit_cents) } : null }
+    : null;
+  const fulfiller = dispatch.accepted_fulfiller_id ? businessRef(context.users.get(key(dispatch.accepted_fulfiller_id))) : null;
+  const closed = ['confirmed', 'recorded', 'cancelled', 'refunded', 'unfilled'].includes(status);
+  return {
+    ...base(dispatch, 'requester', scope.forViewer(dispatch.scope_packet, 'requester', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
+    status,
+    status_text: requesterText(dispatch, quotes, !approved ? null : pending?.pay ? 'deposit' : 'booking'),
+    scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at),
+    price_cents: dispatch.price_cents || 0,
+    price_text: dispatch.price_cents ? money(dispatch.price_cents) : null,
+    deposit_cents: dispatch.deposit_cents || 0,
+    deposit_text: dispatch.deposit_cents ? money(dispatch.deposit_cents) : null,
+    linked_quote_id: dispatch.linked_quote_id || null,
+    room_id: approvedQuote?.room_id || null,
+    completion_proof: proofOf(dispatch, context),
+    attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    home_id: dispatch.home_id || null,
+    routing_expires_at: iso(dispatch.routing_expires_at),
+    // Who they chose to ask, exactly as they chose: every invite, whatever became of it, in the order sent, no status.
+    invited_businesses: invites.filter((invite) => invite.candidate_type === 'business')
+      .map((invite) => businessRef(context.users.get(key(invite.candidate_id)))).filter(Boolean),
+    // eslint-disable-next-line no-unused-vars
+    quotes: quotes.map(({ _deposit_state, _deposit_invoice_id, ...quote }) => quote),
+    fulfiller,
+    pending_approval: pending,
+    home_log_id: dispatch.home_log_id || null,
+    terms_digest: dispatch.terms_digest || null,
+    address: addressOf(context.homes.get(key(dispatch.home_id))) || undefined,
+    // The note's words only where one dispatch is read by itself (`withNote`); a list says there is one.
+    access: closed && !dispatch.access_kind ? undefined : accessOf(dispatch, withNote),
+    actions: {
+      ...NO_ACTIONS,
+      route: status === 'drafting',
+      // Also once a quote is chosen and the booking isn't finished: the same call again finishes it.
+      approve: status === 'offers_ready' && quotes.length > 0,
+      // With a deposit paid, calling the job off is the business's (it refunds it): the requester messages them.
+      cancel: ['drafting', 'routing', 'offers_ready'].includes(status) || (['scheduled', 'changed', 'in_motion'].includes(status) && !depositPaid),
+      confirm: ['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(status),
+      attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status),
+    },
+  };
+}
+
+/** An invited business's view, before or after it quotes: never who, never where, never the dispatch's status. */
+function forInvited(dispatch, invite, context, { distance = null } = {}) {
+  const state = inviteState(invite);
+  const open = ['routing', 'offers_ready'].includes(dispatch.status) && !dispatch.accepted_fulfiller_id;
+  return {
+    ...base(dispatch, 'invited', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
+    // Its own invite's time, never the dispatch's: that one moves when another business quotes.
+    updated_at: iso(invite.responded_at || invite.sent_at),
+    invite: inviteDTO(invite),
+    ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
+    actions: { ...NO_ACTIONS, quote: open && ['sent', 'quoted'].includes(state), decline: open && state === 'sent' },
+  };
+}
+
+/** A business whose invite was released or ran out: its invite's state and the category. */
+function forReleased(dispatch, invite) {
+  return {
+    id: dispatch.id,
+    viewer_role: 'released',
+    dispatch_kind: dispatch.dispatch_kind,
+    route_mode: routeModeFor(dispatch, 'released'),
+    license_required: Boolean(dispatch.license_required),
+    area_label: dispatch.area_label || null,
+    scope: scope.forViewer(dispatch.scope_packet, 'closed'),
+    created_at: iso(dispatch.created_at),
+    updated_at: iso(invite.responded_at || invite.sent_at),
+    invite: inviteDTO(invite.status === 'sent' || invite.status === 'quoted' ? { ...invite, status: 'expired' } : invite),
+    actions: { ...NO_ACTIONS },
+  };
+}
+
+/** The accepted business's view. */
+function forFulfiller(dispatch, invite, context, { distance = null, supportUrl = null, roomId = null } = {}) {
+  const status = dispatch.status;
+  const customer = context.users.get(key(dispatch.origin_user_id));
+  const addressOpen = addressOpenFor(dispatch);
+  return {
+    ...base(dispatch, 'fulfiller', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
+    status,
+    status_text: fulfillerText(dispatch),
+    scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at),
+    price_cents: dispatch.price_cents || 0,
+    price_text: dispatch.price_cents ? money(dispatch.price_cents) : null,
+    deposit_cents: dispatch.deposit_cents || 0,
+    deposit_text: dispatch.deposit_cents ? money(dispatch.deposit_cents) : null,
+    linked_quote_id: dispatch.linked_quote_id || null,
+    room_id: roomId,
+    completion_proof: proofOf(dispatch, context),
+    attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    invite: inviteDTO(invite),
+    // What any business sees of a customer, once the job is theirs for certain.
+    ...(status !== 'offers_ready' && customer ? { customer: { id: customer.id, name: customer.name || customer.username, avatar_url: customer.profile_picture_url || null } } : {}),
+    ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
+    ...(addressOpen && context.homes.get(key(dispatch.home_id)) ? { address: addressOf(context.homes.get(key(dispatch.home_id))) } : {}),
+    ...(UNLOCKED.includes(status) ? { access: accessOf(dispatch, noteOpenFor(dispatch)) } : {}),
+    actions: {
+      ...NO_ACTIONS,
+      cancel: ['scheduled', 'changed', 'in_motion'].includes(status),
+      attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status),
+      mark_in_motion: status === 'scheduled',
+      report_done: ['scheduled', 'in_motion'].includes(status),
+    },
+  };
+}
+
+/** One row of a business's open invites (its Quotes tab). */
+function inviteCard(dispatch, invite, { distance = null } = {}) {
+  const packet = scope.forViewer(dispatch.scope_packet, 'business');
+  return {
+    ...inviteDTO(invite),
+    category: packet.category,
+    category_label: packet.category_label,
+    summary: packet.summary,
+    area_label: dispatch.area_label || null,
+    distance_text: distance?.text || null,
+    urgency: packet.urgency,
+    preferred_window: packet.preferred_window,
+    photo_count: (dispatch.scope_packet?.photo_file_ids || []).length,
+    license_required: Boolean(dispatch.license_required),
+    deep_link: `/app/businesses/${invite.candidate_id}/dispatch/${dispatch.id}`,
+  };
+}
+
+// ── Distances and badges, read where a view needs them ───────
+
+// A business never reads a distance measured from the home's own point: by moving its pin and reading again it could
+// find where each half-mile band ends and place the home. Every distance a candidate can read is measured from the
+// centre of the home's cell on a fixed grid about a mile wide: the same cell every time for that home (a random
+// offset would average out over many reads).
+const CELL_MILES = 1;
+const MILES_PER_DEGREE = 69.0;
+
+/** The centre of the fixed grid cell a point falls in. */
+function coarsePoint(point) {
+  const latStep = CELL_MILES / MILES_PER_DEGREE;
+  const latitude = (Math.floor(point.latitude / latStep) + 0.5) * latStep;
+  // The cell's width in degrees is fixed by its own row, so a cell is about a mile wide at any latitude.
+  const lonStep = CELL_MILES / (MILES_PER_DEGREE * Math.max(0.2, Math.cos((latitude * Math.PI) / 180)));
+  const longitude = (Math.floor(point.longitude / lonStep) + 0.5) * lonStep;
+  return { latitude, longitude };
+}
+
+/**
+ * About how far each of these candidates is from each dispatch's home, as a candidate may read it (from the home's
+ * coarse cell, never its point): Map `${dispatchId}|${businessId}` → { miles, text }.
+ */
+async function distancesFor(pairs) {
+  const out = new Map();
+  const homeIds = [...new Set(pairs.map((pair) => pair.dispatch.home_id).filter(Boolean))];
+  const businessIds = [...new Set(pairs.map((pair) => pair.businessId).filter(Boolean))];
+  if (!homeIds.length || !businessIds.length) return out;
+  try {
+    const [homes, places] = await Promise.all([
+      supabaseAdmin.from('Home').select('id, location, map_center_lat, map_center_lng').in('id', homeIds),
+      supabaseAdmin.from('BusinessLocation').select('business_user_id, location, is_primary').in('business_user_id', businessIds).eq('is_active', true),
+    ]);
+    if (homes.error || places.error) throw homes.error || places.error;
+    const pointOf = (row) => {
+      const point = parsePostGISPoint(row.location);
+      if (point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) return point;
+      return row.map_center_lat != null && row.map_center_lng != null ? { latitude: Number(row.map_center_lat), longitude: Number(row.map_center_lng) } : null;
+    };
+    const homePoints = new Map(homes.data.map((row) => {
+      const point = pointOf(row);
+      return [key(row.id), point ? coarsePoint(point) : null];
+    }));
+    const placePoints = new Map();
+    for (const row of places.data) if (row.is_primary || !placePoints.has(key(row.business_user_id))) placePoints.set(key(row.business_user_id), pointOf(row));
+    for (const { dispatch, businessId } of pairs) {
+      const a = homePoints.get(key(dispatch.home_id));
+      const b = placePoints.get(key(businessId));
+      if (!a || !b) continue;
+      const rad = (deg) => (deg * Math.PI) / 180;
+      const h = Math.sin(rad(b.latitude - a.latitude) / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(rad(b.longitude - a.longitude) / 2) ** 2;
+      out.set(`${key(dispatch.id)}|${key(businessId)}`, candidates.distanceOf(2 * 6371000 * Math.asin(Math.sqrt(h))));
+    }
+  } catch (err) {
+    logger.warn('dispatch.distance_unread', { error: err.message });
+  }
+  return out;
+}
+
+/** Fills the licence badge of the businesses whose quotes a requester is comparing. */
+async function loadLicences(context, invites) {
+  const ids = [...new Set(invites.filter((invite) => ['quoted', 'accepted'].includes(invite.status) && invite.candidate_type === 'business').map((invite) => key(invite.candidate_id)))];
+  const read = await Promise.all(ids.map((id) => candidates.licenceOf(id)));
+  ids.forEach((id, index) => context.licences.set(id, read[index].active));
+}
+
+module.exports = {
+  load, loadLicences, distancesFor, forRequester, forInvited, forReleased, forFulfiller, inviteCard, inviteDTO, inviteState,
+  addressOpenFor, noteOpenFor, businessRef,
+};

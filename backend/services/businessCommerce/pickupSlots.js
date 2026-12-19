@@ -32,7 +32,9 @@ const LATER_DAY_ACCEPT_MINUTES = 60;
 const PREP_ALERT_MINUTES = 30;
 /** A prepaid scheduled order is paid out no sooner than this after its pickup window (PC-INV-1). */
 const PAYOUT_AFTER_PICKUP_MS = 48 * 60 * MINUTE;
-const COUNTED = ['pending_payment', 'placed', 'accepted', 'preparing'];
+// The orders that hold a place in a pickup time (the database's own list: place_scheduled_business_order). One made
+// ready early still holds its place until it is picked up.
+const COUNTED = ['pending_payment', 'placed', 'accepted', 'preparing', 'ready'];
 
 const UNAVAILABLE_WORDS = 'That pickup time is no longer available. Choose another time.';
 const FULL_WORDS = 'That pickup time just filled up. Choose another time.';
@@ -132,9 +134,11 @@ async function slotCounts(businessUserId, locationId, fromMs, toMs) {
 
 /**
  * The pickup times a buyer can choose (wire contract 4.2). `settings`: the business's, resolved; `location`: its
- * pickup location ({ id, timezone }) or null; `days`: how many days to list (cut to the business's own).
+ * pickup location ({ id, timezone }) or null; `days`: how many days to list (cut to the business's own);
+ * `prepMinutes`: what the bag takes to prepare, where the caller knows it is longer than the business's usual (the
+ * rule `check` holds a time to), so no time is listed that this bag could not have.
  */
-async function list({ businessUserId, settings, location, days = null, nowMs = Date.now() }) {
+async function list({ businessUserId, settings, location, days = null, prepMinutes = null, nowMs = Date.now() }) {
   const on = settingsOf.scheduleView(settings).scheduled_pickup_enabled && !settingsOf.pausedUntil(settings, nowMs);
   const read = on ? await hoursOf(businessUserId, location) : null;
   const zone = read?.zone || location?.timezone || null;
@@ -156,8 +160,9 @@ async function list({ businessUserId, settings, location, days = null, nowMs = D
   const from = answerFrom(open, nowMs);
   // No slot at all when the business cannot answer within the 5 days a card hold allows.
   if (from === null || from + settings.accept_timeout_minutes * MINUTE > nowMs + ACCEPT_WITHIN_MS) return { ...head, days: [] };
+  const prep = Number.isSafeInteger(prepMinutes) && prepMinutes > 0 ? prepMinutes : settings.default_prep_minutes;
   const firstStart = Math.max(nowMs + settings.min_schedule_lead_minutes * MINUTE,
-    from + (settings.accept_timeout_minutes + settings.default_prep_minutes) * MINUTE);
+    from + (settings.accept_timeout_minutes + prep) * MINUTE);
 
   const starts = [];
   for (const w of open) {
@@ -177,6 +182,30 @@ async function list({ businessUserId, settings, location, days = null, nowMs = D
     });
   }
   return { ...head, days: [...byDay.values()] };
+}
+
+// The list as last worked out, for 30 seconds: it is the same for everyone who asks the same thing, and a busy shop's
+// page asks once. Held by this server alone, so another server's copy is up to 30 seconds behind a change.
+const KEPT_MS = 30 * 1000;
+const KEPT_MOST = 500;
+const kept = new Map();
+
+/** `read()`'s answer for this business and `ask` (what else was asked, as text), read again once it is 30 seconds old. */
+async function keptList(businessUserId, ask, read) {
+  const key = `${String(businessUserId).toLowerCase()}:${ask}`;
+  let held = kept.get(key);
+  if (!held || Date.now() - held.at >= KEPT_MS) {
+    held = { at: Date.now(), body: await read() };
+    if (kept.size >= KEPT_MOST) kept.clear();
+    kept.set(key, held);
+  }
+  return held.body;
+}
+
+/** The business changed what its pickup times are worked out from (its settings, its hours): its lists are read again. */
+function forget(businessUserId) {
+  const mine = `${String(businessUserId).toLowerCase()}:`;
+  for (const key of kept.keys()) if (key.startsWith(mine)) kept.delete(key);
 }
 
 /** A time a request sent, in ms; null for none. Throws 400 for what is no time. */
@@ -279,7 +308,7 @@ function payoutAfter(order, capturedAt = null) {
 }
 
 module.exports = {
-  list, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
+  list, keptList, forget, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
   LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS,
   // For the checks of this module alone.
   _internals: { stretches, answerFrom, deadlineIn, dayLabel, rangeText },

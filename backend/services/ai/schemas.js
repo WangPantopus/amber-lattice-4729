@@ -414,7 +414,21 @@ function toClaudeSchema(schema) {
   return node;
 }
 
+// Real-world dispatch's optional enrichment of a draft (dispatchEnrich.js): a category key from the server's own
+// table (checked against it there), what a business needs to quote, and how soon. The rules decide without it.
+const dispatchEnrichJsonSchemaStrict = {
+  type: 'object',
+  properties: {
+    category: { type: 'string', maxLength: 40 },
+    summary: { type: 'string', maxLength: 500 },
+    urgency: { type: 'string', enum: ['emergency', 'soon', 'flexible', 'unknown'] },
+  },
+  required: ['category', 'summary', 'urgency'],
+  additionalProperties: false,
+};
+
 const claudeSchemas = {
+  dispatchEnrich: toClaudeSchema(dispatchEnrichJsonSchemaStrict),
   gigDraft: toClaudeSchema(gigDraftJsonSchemaStrict),
   listingDraft: toClaudeSchema(listingDraftJsonSchemaStrict),
   postDraft: toClaudeSchema(postDraftJsonSchemaStrict),

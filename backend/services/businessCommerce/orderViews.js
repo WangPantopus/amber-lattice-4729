@@ -340,8 +340,11 @@ async function giftOf(orders) {
   return out;
 }
 
-/** Which of these people have a verified home (the check that draws "Verified home"). Never throws: unread is false. */
-async function verifiedHomes(userIds) {
+/**
+ * Which of these people have a verified home (the check that draws "Verified home"). Unread is false, and never
+ * throws, unless `throwOnError`: then a read that failed throws, for a caller that must not take it for "no home".
+ */
+async function verifiedHomes(userIds, { throwOnError = false } = {}) {
   const out = new Set();
   const ids = [...new Set(userIds.filter(Boolean))];
   if (!ids.length) return out;
@@ -352,6 +355,7 @@ async function verifiedHomes(userIds) {
     for (const row of rows) if (isVerified(row)) out.add(row.user_id);
   } catch (err) {
     logger.warn('businessCommerce.verified_homes_unread', { error: err.message });
+    if (throwOnError) throw err;
   }
   return out;
 }

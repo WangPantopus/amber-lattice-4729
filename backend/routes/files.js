@@ -121,6 +121,9 @@ const STANDALONE_FILE_PURPOSES = {
   // A picture on a person's profile shelf (services/profilePage/shelf.js). Kept as `other`, a kind the public
   // portfolio grid never lists.
   profile_shelf: 'other',
+  // A photo on a private request (Real-World Dispatch): invited businesses see it by its address, which must not
+  // name who took it (services/dispatch/scope.js only takes photos uploaded this way).
+  dispatch_photo: 'other',
 };
 // Kinds of standalone upload shown to other people by their address (a task's photos, a post's media, a profile's
 // pictures). Some apps send these without a visibility, which reads as private, so a kind outside this list decides
@@ -953,7 +956,7 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
     await checkStorageQuota(userId, file.size);
 
     const ext = path.extname(file.originalname).toLowerCase();
-    const folder = purpose === 'voice_postscript' ? 'voice-postscripts' : 'uploads';
+    const folder = purpose === 'voice_postscript' ? 'voice-postscripts' : purpose === 'dispatch_photo' ? 'dispatch-photos' : 'uploads';
 
     // Verification documents (licenses, EIN letters, utility bills) go to private storage with no
     // public URL; admins review them through short-lived links.
@@ -977,7 +980,7 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
       ({ url: fileUrl, key: s3Key } = await s3.uploadToS3(
         uploadBody.body,
         // A voice postscript goes into a letter, which may go out as a business: its key names no uploader.
-        purpose === 'voice_postscript'
+        purpose === 'voice_postscript' || purpose === 'dispatch_photo'
           ? s3.generateOpaqueS3Key(folder, file.originalname)
           : s3.generateS3Key(folder, file.originalname, userId),
         file.mimetype,

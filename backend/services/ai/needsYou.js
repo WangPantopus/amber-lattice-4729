@@ -24,6 +24,7 @@ const { pendingReceived } = require('../connectionRequests');
 const { localDisplayNames } = require('../../utils/identityProfiles');
 const { isUuid, clip, homesOf, zoneOr, firstNameOf } = require('./assistantKit');
 const { userTimeZone } = require('./chatContext');
+const { dispatchSources } = require('./needsYouDispatch');
 
 const SOURCE_MS = 1500;
 const MAX_ITEMS = 20;
@@ -31,8 +32,10 @@ const ASSIGNED_WITHIN_DAYS = 7;
 const NUDGE_DAYS = 7;
 const QUESTIONS = 3;
 const QUESTION_LOOKBACK_DAYS = 7;
-// Most urgent first (§6.2).
-const ORDER = ['still_coming', 'plan_requests', 'task_overdue', 'home_invite', 'household_request', 'connection_request', 'task_assigned', 'nudge_card', 'question_answered'];
+// Most urgent first (§6.2), with real-world dispatch's kinds where the Wave 2 addendum ("ta-ai" C) puts them.
+const ORDER = ['still_coming', 'dispatch_changed', 'dispatch_done', 'dispatch_quotes', 'plan_requests', 'dispatch_invite', 'task_overdue', 'home_invite', 'household_request', 'connection_request', 'task_assigned', 'dispatch_job', 'nudge_card', 'question_answered'];
+// Kinds listed soonest first by due_at.
+const BY_DUE = new Set(['still_coming', 'task_assigned', 'plan_requests', 'task_overdue', 'dispatch_quotes', 'dispatch_invite', 'dispatch_job']);
 
 const when = (iso, zone) => {
   const at = iso ? DateTime.fromISO(String(iso), { zone: 'utc' }).setZone(zoneOr(zone)) : null;
@@ -253,9 +256,11 @@ const byTime = (field) => (a, b) => (Date.parse(a[field]) || Infinity) - (Date.p
  */
 async function needsYou(ctx) {
   const user = ctx.user || { id: ctx.userId, role: null };
-  const [timeZone, plans] = await Promise.all([
+  const [timeZone, plans, dispatch] = await Promise.all([
     ctx.timeZone || userTimeZone(ctx.userId).catch(() => undefined),
     isFeatureEnabled('plans', user).catch(() => false),
+    // Real-world dispatch is per person: while it is off, none of its kinds exist here.
+    isFeatureEnabled('real_world_dispatch', user).catch(() => false),
   ]);
   // The tasks and the household requests both go by the person's homes: one read for the two.
   let homes = null;
@@ -268,6 +273,7 @@ async function needsYou(ctx) {
     ['connection_request', connectionItems],
     ['nudge_card', nudgeItems],
     ['question_answered', questionItems],
+    ...(dispatch ? dispatchSources : []),
   ].filter(([, run]) => run);
   const results = await Promise.allSettled(sources.map(([, run]) => withinTime(run(read))));
   let partial = false;
@@ -281,10 +287,7 @@ async function needsYou(ctx) {
   });
   const sorted = ORDER.flatMap((type) => {
     const ofType = all.filter((item) => item.type === type);
-    if (type === 'still_coming' || type === 'task_assigned') return ofType.sort(byTime('due_at'));
-    if (type === 'plan_requests') return ofType.sort(byTime('due_at'));
-    if (type === 'task_overdue') return ofType.sort(byTime('due_at'));
-    return ofType;
+    return BY_DUE.has(type) ? ofType.sort(byTime('due_at')) : ofType;
   });
   const counts = {};
   for (const item of all) counts[item.type] = (counts[item.type] || 0) + 1;
