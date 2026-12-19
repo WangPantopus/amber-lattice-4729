@@ -388,7 +388,7 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
  * Places an order (wire contract 5.2). `user`: the signed-in buyer or null (then `body` carries the guest).
  * Answers { status: 201|200, body: { order, payment, guest_receipt_token } }.
  */
-async function create(businessUserId, body, user, { network = null } = {}) {
+async function create(businessUserId, body, user, { network = null, attempt = 0 } = {}) {
   const mode = modeOf(body);
   if (!UUID.test(String(body.client_request_id || ''))) throw invalid('client_request_id', 'This order could not be started. Reload and try again.');
   const note = body.customer_note === undefined || body.customer_note === null ? null : String(body.customer_note).trim();
@@ -450,8 +450,8 @@ async function create(businessUserId, body, user, { network = null } = {}) {
         // An order that has ended meanwhile (that other try failed for real, and closed it) is not such a one: this try
         // is refused as that one was, never answered 200 with a cancelled order.
         const now = await readOrder(earlier.id);
-        if (now && (now.gift_card_id || (now.status !== 'pending_payment' && !views.RELEASED.includes(now.status)))) {
-          return create(businessUserId, body, user, { network });
+        if (attempt < 2 && now && !views.RELEASED.includes(now.status) && (now.gift_card_id || now.status !== 'pending_payment')) {
+          return create(businessUserId, body, user, { network, attempt: attempt + 1 });
         }
         if (!now || !views.RELEASED.includes(now.status)) {
           await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
@@ -492,7 +492,8 @@ async function create(businessUserId, body, user, { network = null } = {}) {
     tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
   } catch (err) {
     // Unless it went to this very request: another copy of it was placed since it was looked for above.
-    if (await earlierRequest(businessUserId, body, viewer, mode, want)) return create(businessUserId, body, user, { network });
+    const made = attempt < 2 ? await earlierRequest(businessUserId, body, viewer, mode, want) : null;
+    if (made && !views.RELEASED.includes(made.status)) return create(businessUserId, body, user, { network, attempt: attempt + 1 });
     throw err;
   }
   if (mode === 'prepaid' && !(ctx.settings.prepaid_enabled && ctx.payoutReady)) throw refusalError(CANNOT_RECEIVE);
@@ -1057,7 +1058,8 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   }
   // This request already went back to the gift card and asked nothing of the buyer's card (the gift card is refunded
   // first, and still has some of this order's money to take back): sent again with a larger amount it is another
-  // refund, and starts no card refund under the first one's id.
+  // refund, and starts no card refund under the first one's id. (Once giftLeft is 0, a reuse cannot be distinguished
+  // from a retry of a split refund whose card step had not yet written PaymentRefundRequest.)
   if (earlier.data && !prior.data && cardPart > 0 && giftLeft > 0) {
     throw fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund more, start a new refund.`);
   }
