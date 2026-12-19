@@ -777,13 +777,13 @@ async function listForBusiness(businessUserId, { status = 'active', cursor = nul
   if (!statuses) throw invalid('status', 'Choose which orders to show.');
   const history = status === 'completed';
   const [found, counts, read] = await Promise.all([
-    page(supabaseAdmin.from('BusinessOrder').select('*').eq('business_user_id', businessUserId).in('status', statuses),
+    // Only orders that reached the business: an unpaid checkout that ran out of time was never one.
+    page(supabaseAdmin.from('BusinessOrder').select('*').eq('business_user_id', businessUserId).in('status', statuses).not('placed_at', 'is', null),
       { column: history ? 'closed_at' : 'placed_at', ascending: !history, cursor, limit: limitOf(limit, 50, 100) }),
     queueCounts(businessUserId),
     settingsOf.read(businessUserId),
   ]);
-  // History lists orders that reached the business: an unpaid checkout that ran out of time was never one.
-  const rows = history ? found.rows.filter((o) => o.placed_at) : found.rows;
+  const { rows } = found;
   return {
     orders: await views.businessViews(businessUserId, rows, { perms, payoutReady: read.payoutReady }),
     counts,
