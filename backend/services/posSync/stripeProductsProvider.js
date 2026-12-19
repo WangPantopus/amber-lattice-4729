@@ -21,16 +21,17 @@ const accountOf = (businessUserId) => payoutAccountReady(businessUserId);
 const oneTimeUsd = (price) => Boolean(price) && typeof price === 'object' && price.active !== false && price.type === 'one_time'
   && String(price.currency).toLowerCase() === 'usd' && Number.isInteger(price.unit_amount);
 
+/** Every row of a list, up to MAX_PAGES pages: { rows, truncated } (truncated: there was more than was read). */
 async function everyPage(read) {
   const rows = [];
   let after;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const answer = await read(after);
     rows.push(...(answer.data || []));
-    if (!answer.has_more || !answer.data?.length) break;
+    if (!answer.has_more || !answer.data?.length) return { rows, truncated: false };
     after = answer.data[answer.data.length - 1].id;
   }
-  return rows;
+  return { rows, truncated: true };
 }
 
 /** The account's sellable products as a full snapshot for the sync engine. */
@@ -38,7 +39,7 @@ async function snapshot(stripeAccountId) {
   const stripe = getStripeClient();
   const on = { stripeAccount: stripeAccountId };
   try {
-    const [products, prices] = await Promise.all([
+    const [{ rows: products, truncated: moreProducts }, { rows: prices, truncated: morePrices }] = await Promise.all([
       everyPage((after) => stripe.products.list({ active: true, limit: 100, expand: ['data.default_price'], ...(after ? { starting_after: after } : {}) }, on)),
       everyPage((after) => stripe.prices.list({ active: true, type: 'one_time', currency: 'usd', limit: 100, ...(after ? { starting_after: after } : {}) }, on)),
     ]);
@@ -65,7 +66,9 @@ async function snapshot(stripeAccountId) {
         external_version: String(price.id),
       });
     }
-    return { snapshot: { full: true, categories: [], items, removed: [] }, cursor: null };
+    // An account with more products or prices than one sync reads is never taken to be "everything": nothing that
+    // wasn't read is archived.
+    return { snapshot: { full: !moreProducts && !morePrices, categories: [], items, removed: [] }, cursor: null };
   } catch (err) {
     if (isStripeFault(err)) throw upstream(KEY, err.type || 'stripe');
     throw err;

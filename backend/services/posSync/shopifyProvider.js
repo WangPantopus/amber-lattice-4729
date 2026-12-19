@@ -19,7 +19,10 @@ const KEY = 'shopify';
 const SCOPES = ['read_products', 'read_inventory', 'write_orders'];
 const API_VERSION = '2026-10';
 const SHOP = /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/;
-const MAX_PAGES = 40;
+// A page is 5 products with up to 50 variants each: Shopify prices a query by what it could return, and refuses one
+// that could cost more than 1,000 points (this one comes to about 530).
+const MAX_PAGES = 200;
+const THROTTLE_TRIES = 4;
 const WEBHOOK_TOPICS = ['PRODUCTS_CREATE', 'PRODUCTS_UPDATE', 'PRODUCTS_DELETE', 'INVENTORY_LEVELS_UPDATE', 'APP_UNINSTALLED'];
 
 const configured = () => Boolean(env('SHOPIFY_CLIENT_ID') && env('SHOPIFY_CLIENT_SECRET') && tokenCrypto.isConfigured());
@@ -94,16 +97,27 @@ const refreshFor = (row) => (refreshToken) => token(row.shop_domain, { grant_typ
 
 /** One GraphQL call as the shop. Throws POS_NEEDS_REAUTH when the shop uninstalled the app. */
 async function graphql(accessToken, shop, query, variables = {}) {
-  const { status, body } = await call(KEY, `${shopBase(shop)}/admin/api/${API_VERSION}/graphql.json`, {
-    method: 'POST', headers: jsonHeaders({ 'X-Shopify-Access-Token': accessToken }), body: JSON.stringify({ query, variables }),
-  });
-  if (status === 401 || status === 403 || status === 402 || status === 404) throw needsReauth(KEY);
-  if (status !== 200 || !body) throw upstream(KEY, `status ${status}`);
-  if (Array.isArray(body.errors) && body.errors.length) {
+  for (let attempt = 1; ; attempt += 1) {
+    const { status, body } = await call(KEY, `${shopBase(shop)}/admin/api/${API_VERSION}/graphql.json`, {
+      method: 'POST', headers: jsonHeaders({ 'X-Shopify-Access-Token': accessToken }), body: JSON.stringify({ query, variables }),
+    });
+    if (status === 401 || status === 403 || status === 402 || status === 404) throw needsReauth(KEY);
+    if (status !== 200 || !body) throw upstream(KEY, `status ${status}`);
+    if (!Array.isArray(body.errors) || !body.errors.length) return body.data || {};
     const throttled = body.errors.some((e) => e?.extensions?.code === 'THROTTLED');
-    throw upstream(KEY, throttled ? 'throttled' : 'query refused');
+    // The shop's allowance refills by the second: a call that came too soon did nothing, and is made again.
+    if (!throttled || attempt >= THROTTLE_TRIES) throw upstream(KEY, throttled ? 'throttled' : 'query refused');
+    await new Promise((resolve) => { setTimeout(resolve, throttleWaitMs(body)); });
   }
-  return body.data || {};
+}
+
+/** How long until the shop's allowance covers the call it just refused: 1 to 10 seconds. */
+function throttleWaitMs(body) {
+  const cost = body?.extensions?.cost || {};
+  const short = Number(cost.requestedQueryCost) - Number(cost.throttleStatus?.currentlyAvailable);
+  const rate = Number(cost.throttleStatus?.restoreRate);
+  const seconds = short > 0 && rate > 0 ? Math.ceil(short / rate) : 1;
+  return Math.min(Math.max(seconds, 1), 10) * 1000;
 }
 
 /** Gives the permission back (uninstalls the app from the shop, which also ends its webhooks). Best effort. */
@@ -131,7 +145,7 @@ async function registerWebhooks(accessToken, row) {
 
 const PRODUCTS = `query($after: String, $query: String) {
   shop { currencyCode }
-  products(first: 40, after: $after, query: $query, sortKey: ID) {
+  products(first: 5, after: $after, query: $query, sortKey: ID) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id title description productType status updatedAt

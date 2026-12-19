@@ -33,6 +33,7 @@ const views = require('./orderViews');
 const events = require('./orderEvents');
 
 const UNPAID_CHECKOUT_MS = 15 * 60 * 1000;
+const STALE_OPEN_MS = 24 * 60 * 60 * 1000;
 const NO_SHOW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
 const MAX_OPEN_PICKUP = 2;
 const MAX_NO_SHOWS = 2;
@@ -110,6 +111,16 @@ function clock(at, timeZone) {
     return new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
   } catch (_) {
     return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+  }
+}
+
+/** Today's date where the pickup location is (YYYY-MM-DD): the day an order's number belongs to. Null when it has no time zone. */
+function dayIn(timeZone) {
+  if (!timeZone) return null;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch (_) {
+    return null;
   }
 }
 
@@ -206,16 +217,24 @@ async function preview(businessUserId, body, viewer) {
   const mode = modeOf(body);
   const ctx = await context(businessUserId);
   const location = await pickupLocation(ctx, body.location_id || null);
-  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode });
-  const warnings = [...await storeRefusals(ctx, location), ...await buyerRefusals(ctx, viewer)];
+  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, locationId: location?.id || null });
+  // What paying at pickup would come to: the bag with no tip (and no coupon, which is the card's).
+  const pickupTotal = mode === 'pay_at_pickup' ? priced.totalCents
+    : priced.subtotalCents + Math.round((priced.subtotalCents * ctx.settings.tax_rate_bps) / 10000);
+  const [store, buyer, reason] = await Promise.all([
+    storeRefusals(ctx, location),
+    buyerRefusals(ctx, viewer),
+    // A card order never rests on this: when it can't be read, the bag is still priced and paying at pickup is not offered.
+    pickupReason(ctx, viewer, pickupTotal).catch((err) => {
+      if (mode === 'pay_at_pickup') throw err;
+      return 'unavailable';
+    }),
+  ]);
+  const warnings = [...store, ...buyer];
   if (priced.outOfStock.length) {
     warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: 'Some of your bag just sold out.', details: { items: priced.outOfStock } });
   }
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
-  // What paying at pickup would come to: the bag with no tip (and no coupon, which is the card's).
-  const pickupTotal = mode === 'pay_at_pickup' ? priced.totalCents
-    : priced.subtotalCents + Math.round((priced.subtotalCents * ctx.settings.tax_rate_bps) / 10000);
-  const reason = await pickupReason(ctx, viewer, pickupTotal);
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup' && reason) warnings.push(pickupRefusal(ctx, reason));
   const coupon = priced.coupon;
@@ -383,7 +402,7 @@ async function create(businessUserId, body, user) {
   const refusals = [...await storeRefusals(ctx, location), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
 
-  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode });
+  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, locationId: location?.id || null });
   if (priced.outOfStock.length) throw fail(409, 'OUT_OF_STOCK', 'Some of your bag just sold out.', { details: { items: priced.outOfStock } });
   if (priced.coupon && !priced.coupon.applied) {
     throw fail(409, 'COUPON_INVALID', priced.coupon.error, { details: { reason: priced.coupon.reason } });
@@ -407,6 +426,8 @@ async function create(businessUserId, body, user) {
       fulfillment_mode: 'pickup',
       ...(viewer.id ? { customer_user_id: viewer.id } : { guest_email: guest.email, guest_name: guest.name, guest_token_hash: receipt.hash }),
       ...(location ? { location_id: location.id } : {}),
+      // Order numbers start again with the business's own day, not the UTC day (which turns over mid-afternoon here).
+      ...(dayIn(location?.timezone) ? { order_day: dayIn(location.timezone) } : {}),
       subtotal_cents: priced.subtotalCents, discount_cents: priced.discountCents, tax_cents: priced.taxCents, tip_cents: priced.tipCents,
       total_cents: priced.totalCents,
       ...(basis ? { fee_basis: basis } : {}),
@@ -642,7 +663,7 @@ async function updateStatus(order, to, { actorId = null } = {}) {
   if (order.status === to) return order;
   if (to === 'no_show') {
     if (order.payment_mode !== 'pay_at_pickup' || order.status !== 'ready') throw closedError(order.status);
-    const from = order.ready_by_at ? Date.parse(order.ready_by_at) + views.NO_SHOW_GRACE_MS : null;
+    const from = views.noShowFrom(order);
     if (!from || Date.now() < from) {
       throw fail(409, 'NO_SHOW_TOO_EARLY', 'Give them 30 minutes past the ready time first.', { details: { available_at: from ? new Date(from).toISOString() : null } });
     }
@@ -1053,8 +1074,33 @@ async function sweepUnsettled({ limit = 50 } = {}) {
   return open.length;
 }
 
+/**
+ * Orders accepted a day ago that nobody closed (the bag was handed over and "Picked up" never tapped): marked picked
+ * up, quietly. Left open they would count against the buyer for good: towards the two they may have to pay for at
+ * pickup, and against closing their account. Answers how many were closed.
+ */
+async function sweepStale({ limit = 50 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', ['accepted', 'preparing', 'ready'])
+    .lte('accepted_at', new Date(Date.now() - STALE_OPEN_MS).toISOString()).order('accepted_at').limit(limit);
+  if (error) throw new Error(error.message);
+  let ended = 0;
+  for (const order of data || []) {
+    try {
+      const through = order.status === 'ready' ? { ok: true } : await transition(order.id, ['accepted', 'preparing'], 'ready', {});
+      const moved = through.ok ? await transition(order.id, ['ready'], 'completed', {}) : through;
+      if (!moved.ok || !moved.changed) continue;
+      ended += 1;
+      logger.info('businessOrders.closed_stale', { orderId: order.id, from: order.status });
+      await events.moved(moved.order, { quiet: true }).catch(() => null);
+    } catch (err) {
+      logger.warn('businessOrders.stale_item_failed', { orderId: order.id, error: err.message });
+    }
+  }
+  return ended;
+}
+
 module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, readOrder,
-  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, context, lowStock, pickupReason, DECLINE_WORDS,
+  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepStale, context, lowStock, pickupReason, DECLINE_WORDS,
 };

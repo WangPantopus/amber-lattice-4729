@@ -4215,16 +4215,9 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       });
     }
 
-    // Get featured catalog items
-    const { data: featuredItems } = await supabaseAdmin
-      .from('BusinessCatalogItem')
-      .select(PUBLIC_PAGE_ITEM_COLUMNS)
-      .eq('business_user_id', bizUser.id)
-      .eq('status', 'active')
-      .order('sort_order')
-      .limit(20);
-    // Storefront ordering (Wave D): each item's ordering fields and the page's `commerce` object. Never throws.
-    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, items: featuredItems || [], columns: PUBLIC_PAGE_ITEM_COLUMNS, locations });
+    // The featured catalog items, with storefront ordering (Wave D): each item's ordering fields and the page's
+    // `commerce` object, read in one go. Never throws.
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, columns: PUBLIC_PAGE_ITEM_COLUMNS, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
 
