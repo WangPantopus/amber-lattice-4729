@@ -80,7 +80,8 @@ async function pushAcceptedOrder(order) {
     await note(order.id, { external_provider: provider, external_order_id: sent.external_order_id, external_sync_error: null });
     return { pushed: true, provider, external_order_id: sent.external_order_id };
   } catch (err) {
-    const words = err instanceof PosError ? err.message : `The order couldn't be sent to ${LABELS[provider] || 'the POS'}.`;
+    const words = err instanceof PosError && err.code !== 'POS_UPSTREAM_UNAVAILABLE' ? err.message
+      : `${LABELS[provider] || 'The POS'} didn't answer, so this order wasn't sent to it. Enter it there by hand.`;
     if (!(err instanceof PosError)) logger.warn('posSync.order_push_failed', { orderId: order?.id, provider, error: err.message });
     if (order?.id && provider) await note(order.id, { external_provider: provider, external_sync_error: clip(words, 300) });
     return { pushed: false, provider, error: words };

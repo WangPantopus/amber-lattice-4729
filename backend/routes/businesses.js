@@ -1587,6 +1587,14 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       logger.warn('Business dashboard: ordering keys unread', { businessId, error: err.message });
       return {};
     });
+    // POS live sync (Wave D): the providers this business has connected, for those who may edit its catalog. Left
+    // out when it can't be read.
+    const posSummary = can('catalog.edit')
+      ? await require('../services/posSync').summaryFor(businessId).catch((err) => {
+        logger.warn('Business dashboard: POS connections unread', { businessId, error: err.message });
+        return null;
+      })
+      : null;
 
     res.json({
       business: bizUser,
@@ -1598,6 +1606,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       verification_status: profile?.verification_status || 'unverified',
       features: { insights_v2: insightsV2 === true },
       ...commerce,
+      ...(posSummary ? { pos_connections_summary: posSummary } : {}),
       access: {
         hasAccess: access.hasAccess,
         isOwner: access.isOwner,

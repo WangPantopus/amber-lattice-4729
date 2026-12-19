@@ -619,8 +619,11 @@ async function afterAccepted(order, actorId) {
       targetType: 'BusinessOrder', targetId: order.id, metadata: { order_number: order.order_number } }).catch(() => null);
   }
   await events.accepted(order).catch((err) => logger.warn('businessOrders.accept_events_skipped', { orderId: order.id, error: err.message }));
-  // D-PR4 (wd-search-pos): the optional push of an accepted order to the business's POS goes here, after everything
-  // above. It must be caught and never awaited for long: an order is accepted whether or not a POS hears of it.
+  // The business's own POS hears of it when it turned that on (services/posSync/orderPush). Started here and not
+  // waited for: an order is accepted whether or not a POS hears of it, and a failure is only noted on the order.
+  try { require('../posSync/orderPush').afterAccepted(order); } catch (err) {
+    logger.warn('businessOrders.pos_push_not_started', { orderId: order.id, error: err.message });
+  }
 }
 
 /** preparing, ready, completed or no_show (wire contract 5.4). */
