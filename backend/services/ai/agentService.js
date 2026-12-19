@@ -60,6 +60,7 @@ const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
+const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
 
 // Reading chats (find_chats, read_chat) happens only in a person's own chat turn, when they ask about
 // a chat: these tools exist nowhere else (not in briefs, nudges or any background call).
@@ -91,13 +92,16 @@ const PLAYDATE_TOOLS = new Map([...playdateReadToolDefinitions, ...playdateCardD
 function launchScopedChatTools({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
-  cardDrafts = false,
+  cardDrafts = false, dispatch = false,
 } = {}) {
   const giftFunds = isLaunchFeatureEnabled('gift_funds');
   return toolDefinitions
     .filter((tool) => {
       if (['find_games', 'find_teams', 'draft_sports_teams'].includes(tool.name)) return plans && sports && (tool.name !== 'draft_sports_teams' || actionCards);
       if (tool.name === 'draft_pickup_schedule') return pickupSchedule;
+      // Real-world dispatch (Track A): only for a person whose real_world_dispatch is on, in an app that shows its
+      // cards (`cards` lists "dispatch" with "action"); for anyone else the tools do not exist.
+      if (DISPATCH_TOOL_NAMES.has(tool.name)) return dispatch;
       // Phase 3 memory (`cards` lists "memory"): its cards also need "action", and plan alerts Plans.
       if (memory.MEMORY_TOOL_NAMES.has(tool.name)) {
         if (!memory.MEMORY_CARD_TOOLS.has(tool.name)) return remembers;
@@ -158,7 +162,7 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -184,6 +188,7 @@ function launchScopedChatInstructions({
     moments,
     around: aroundYouEnabled(),
     cards: cardsOn(),
+    dispatch,
     ...draftsFor,
     buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules }) : '',
     guide: appGuide({
@@ -225,6 +230,9 @@ const TOOL_STATUS = {
   create_listing_draft: 'Drafting your listing…',
   draft_support_train_from_story: 'Drafting your Support Train…',
   draft_pickup_schedule: 'Drafting your pickup days…',
+  draft_dispatch: 'Finding businesses that can help…',
+  rebook_dispatch: 'Looking up who you paid last time…',
+  route_dispatch: 'Getting your request ready…',
   get_place_alerts: 'Checking alerts near your place…',
   get_user_context: 'Looking at your places…',
   list_user_support_trains: 'Looking up your Support Trains…',
@@ -516,6 +524,8 @@ async function streamChat({
   const playdatesRead = isFeatureEnabled('plans_playdates', viewer).catch(() => false);
   // Moments is a per-person flag: its lookups and guide exist only for people who have the tab.
   const momentsRead = isFeatureEnabled('moments', viewer).catch(() => false);
+  // Real-world dispatch is per person too: its tools and guide exist only for people who have it.
+  const dispatchRead = isFeatureEnabled(DISPATCH_FLAG, viewer).catch(() => false);
 
   // Pantopus's context, the screen they asked from and the photos are read while the conversation loads.
   const contextRead = buildChatContext(userId).catch((err) => {
@@ -618,6 +628,7 @@ async function streamChat({
     // The app asks for that check in the thread: a refused Mail or Wallet lookup says so (tools.js).
     identityAsk: shown.has('identity_ask') && shown.has('link'),
     momentsEnabled,
+    dispatchEnabled: (await dispatchRead) && shown.has('action') && shown.has('dispatch'),
   };
   if (images?.length && photos.length === 0) {
     // Answering without the photo or PDF would only confuse: say it couldn't be opened.
@@ -678,6 +689,8 @@ async function streamChat({
     momentDrafts: shown.has('moment'),
     letterDrafts: shown.has('letter'),
     cardDrafts: shown.has('christmas_card'),
+    // Real-world dispatch: the person has it and this app shows its cards.
+    dispatch: toolContext.dispatchEnabled,
   };
   const tools = launchScopedChatTools(capabilities);
   const toolNames = tools.map((tool) => tool.name);
@@ -729,7 +742,10 @@ async function streamChat({
         if (firstTextMs === null) firstTextMs = Date.now() - startTime;
         shownText.push(delta);
       },
-      onToolStart: (name) => sseWriter.write('status', { tool: name, message: TOOL_STATUS[name] || 'Working on it…' }),
+      // A dispatch tool this turn didn't offer (real_world_dispatch off, or an app without its cards) is never named back.
+      onToolStart: (name) => sseWriter.write('status', DISPATCH_TOOL_NAMES.has(name) && !toolNames.includes(name)
+        ? { tool: null, message: 'Working on it…' }
+        : { tool: name, message: TOOL_STATUS[name] || 'Working on it…' }),
       // Run one tool Claude asked for; a draft goes to the client as soon as it exists.
       runTool: async (use) => {
         const name = toolNames.find((known) => known === use.name)

@@ -24,6 +24,9 @@ const OPTIONAL = new Set([
   // Wave E: a read asks the Earn gate whether paid reads are open; until that module is merged it falls back to the
   // mailbox_earn_rewards switch alone (off).
   'services/coupons/readSessions.js ../campaignMoney/earnGate',
+  // Real-World Dispatch: a draft is made from the words alone (trades.js) until the assistant's enrichment module is
+  // merged, and whenever that is slow or fails: the model only ever adds to what the fixed table decided.
+  'services/dispatch/requests.js ../ai/dispatchEnrich',
 ]);
 
 // A require inside a comment isn't one.

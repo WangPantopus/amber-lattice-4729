@@ -18,7 +18,7 @@ import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtil
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
-type Search = { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string };
+type Search = { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string; source?: string };
 
 function hostName(
   title: string | null | undefined,
@@ -135,6 +135,7 @@ export default async function ConfirmPage({
       durationMin={Number.isFinite(duration) && duration > 0 ? duration : null}
       host={sp.host ? { id: sp.host, name: (asked.data as { hosts?: PublicBookingHost[] } | null)?.hosts?.find((h) => h.id === sp.host)?.name ?? null } : null}
       coupon={sp.coupon && sp.offer ? { redemptionId: sp.coupon, deliveryId: sp.offer } : null}
+      source={sp.source === "mcp_agent" ? "mcp_agent" : null}
     />
   );
 }

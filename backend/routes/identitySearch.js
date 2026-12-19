@@ -410,9 +410,11 @@ function sortResults(results) {
 
 /** The point items are searched around: the one sent, else the person's home; null when there is neither. */
 async function itemsCenter(query, viewerId) {
-  const lat = Number.parseFloat(query.lat);
-  const lon = Number.parseFloat(query.lon);
-  if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+  // Whole numbers only ("45.5abc" is no point), and never 0, 0: that is a device with no location yet, not a place.
+  const sent = (value) => (typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN);
+  const lat = sent(query.lat);
+  const lon = sent(query.lon);
+  if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0)) return { lat, lon };
   // eslint-disable-next-line global-require
   const { resolveViewerHomeId, resolveHomeLocation } = require('./businessDiscovery').helpers;
   const homeId = await resolveViewerHomeId(viewerId);
@@ -466,6 +468,8 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
     const normalizedQuery = normalizeText(queryText);
     const patterns = Array.from(new Set([queryText, tokens[0]].filter(Boolean)));
     const results = [];
+    // Asked for under any scope: the apps read items alone with scope=public_profiles&limit=1, and the web asks under
+    // local_profiles, so a narrowed scope is no sign that items are unwanted.
     const nearbyItems = ['1', 'true'].includes(String(req.query.include_items)) ? itemsBeside({ query: req.query, text: queryText, viewerId }) : null;
 
     // The search index answers the local profiles in one call. A database that has no index yet is searched the way

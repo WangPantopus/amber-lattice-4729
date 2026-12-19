@@ -7,7 +7,6 @@ const publicSearch = require('../../services/businessDiscovery/publicSearch');
 const settingsOf = require('../../services/businessCommerce/settings');
 const { bookingSlugs } = require('../../services/scheduling/serviceBooking');
 const { ASKABLE_KINDS } = require('../../services/quotes/askForQuote');
-const { readByIds } = require('../../services/businessMoney/shared');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
 const { businessUrl } = require('../config');
@@ -34,13 +33,17 @@ const inputSchema = {
 
 /** Which of these businesses someone can ask for a quote: a home-service business, or one that lists something askable. */
 async function quotable(rows) {
-  const ids = rows.map((row) => row.business_user_id);
   const out = new Set(rows.filter((row) => row.business_type === 'home_service').map((row) => String(row.business_user_id)));
-  try {
-    const items = await readByIds(ids, (chunk) => supabaseAdmin.from('BusinessCatalogItem').select('business_user_id')
-      .in('business_user_id', chunk).eq('status', 'active').in('kind', ASKABLE_KINDS).limit(1000));
-    for (const item of items) out.add(String(item.business_user_id));
-  } catch { /* Unread: only the home-service ones are said to take quote requests. */ }
+  // One row is asked of each of the others (60 at most), so a business with a long catalog can't use up a shared
+  // read's rows and leave the rest looking as if they list nothing.
+  const others = [...new Set(rows.map((row) => String(row.business_user_id)))].filter((id) => !out.has(id));
+  await Promise.all(others.map(async (id) => {
+    try {
+      const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id')
+        .eq('business_user_id', id).eq('status', 'active').in('kind', ASKABLE_KINDS).limit(1);
+      if (!error && (data || []).length) out.add(id);
+    } catch { /* Unread: this one is not said to take quote requests. */ }
+  }));
   return out;
 }
 

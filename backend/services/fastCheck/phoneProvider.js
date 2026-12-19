@@ -107,15 +107,15 @@ async function startVerification(e164, { channel = 'sms' } = {}) {
 /**
  * Check the code the person typed. Returns 'approved', 'pending' (a wrong code), 'locked' (Verify's five checks of
  * this verification are used up: error 60202; it stays shut until it ends, ten minutes after it was made, and a new
- * send in that time is the same verification), or 'closed' (no pending verification: expired or used). Throws
- * PhoneProviderError on anything else.
+ * send in that time is the same verification), or 'closed' (no pending verification: expired or used, a 404). Throws
+ * PhoneProviderError on anything else, a 429 that is Twilio being busy included: the code may still be good.
  */
 async function checkVerification(e164, code) {
   const url = `${base('verify')}/v2/Services/${encodeURIComponent(env('TWILIO_VERIFY_SERVICE_SID'))}/VerificationCheck`;
   const { status, body } = await call('POST', url, { To: e164, Code: String(code) });
   if (status >= 200 && status < 300 && body) return body.status === 'approved' ? 'approved' : body.status === 'pending' ? 'pending' : 'closed';
   if (status === 429 && body && Number(body.code) === MAX_CHECKS_REACHED) return 'locked';
-  if (status === 404 || status === 429) return 'closed';
+  if (status === 404) return 'closed';
   throw new PhoneProviderError('verification check failed', { status, code: body && body.code });
 }
 

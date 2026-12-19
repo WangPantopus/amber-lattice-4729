@@ -32,7 +32,8 @@ const anHour = (limit, keyGenerator) => rateLimit({
     return res.status(429).json({ error: 'Too many tries. Please wait a while and try again.', code: 'RATE_LIMITED', details: { retry_after_seconds: seconds } });
   },
 });
-const startLimits = [anHour(5, (req) => `phone-start:${req.user.id}`), anHour(10, (req) => `phone-start:${clientIpKey(req)}`)];
+// The network's limit first: a request it refuses doesn't use up one of the person's own five.
+const startLimits = [anHour(10, (req) => `phone-start:${clientIpKey(req)}`), anHour(5, (req) => `phone-start:${req.user.id}`)];
 const verifyLimit = anHour(10, (req) => `phone-verify:${req.user.id}`);
 
 function sendError(res, err, logLine) {
@@ -44,6 +45,15 @@ function sendError(res, err, logLine) {
   return res.status(500).json({ error: 'Something went wrong. Please try again.', code: 'INTERNAL_ERROR' });
 }
 
+/**
+ * A person's own account only. A business account is signed in to the same way, and a number proven on it would be
+ * taken off the person who holds it, to vouch for nobody: only a person is vouched for at a counter.
+ */
+const personOnly = (req, res, next) => {
+  if (req.user.accountType !== 'business') return next();
+  return res.status(403).json({ error: 'Sign in to your own account to add a phone number.', code: 'PERSONAL_ACCOUNT_REQUIRED' });
+};
+
 /** Read what was sent before the limits count it. */
 const read = (reader) => (req, res, next) => {
   try {
@@ -54,7 +64,7 @@ const read = (reader) => (req, res, next) => {
   return next();
 };
 
-router.post('/start', verifyToken, read(accountPhone.startRequest), startLimits, async (req, res) => {
+router.post('/start', verifyToken, personOnly, read(accountPhone.startRequest), startLimits, async (req, res) => {
   try {
     res.json(await accountPhone.start(res.locals.asked));
   } catch (err) {
@@ -62,7 +72,7 @@ router.post('/start', verifyToken, read(accountPhone.startRequest), startLimits,
   }
 });
 
-router.post('/verify', verifyToken, read(accountPhone.verifyRequest), verifyLimit, async (req, res) => {
+router.post('/verify', verifyToken, personOnly, read(accountPhone.verifyRequest), verifyLimit, async (req, res) => {
   try {
     res.json(await accountPhone.verify(req.user.id, res.locals.asked));
   } catch (err) {

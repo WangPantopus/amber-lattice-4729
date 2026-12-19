@@ -19,6 +19,8 @@
  * So an order that stopped anywhere in between holds nothing its columns don't name, and settleClosed (run for every
  * order that ends unfulfilled, any number of times) gives back exactly that: the reward once, the hold once, and a
  * tender already taken (the order was accepted, then cancelled) back onto the gift card.
+ * An order that ends while step 2 is still on its way takes nothing afterwards: once settleClosed has run, the reward
+ * is refused for that order (REWARD_ALREADY_RESTORED) and so is the hold (ORDER_CLOSED), both by the database.
  *
  * A stamp is credited after the fact (afterAccepted) and can neither fail nor delay an order: credit and reverse
  * never throw, and both are keyed `order:<order id>`.
@@ -244,6 +246,8 @@ async function attach(order, priced, { viewer }) {
     const taken = await loyalty.consume({ businessUserId: now.business_user_id, userId: now.customer_user_id || viewer?.id, orderId: now.id });
     if (!taken.ok) {
       if (taken.reason === 'unavailable') throw fail(503, 'UNAVAILABLE', "We couldn't check your reward. Please try again.");
+      // The order ended (and gave back what it held) while this checkout was still on its way: nothing is taken for it.
+      if (taken.reason === 'order_ended') throw moved();
       throw fail(409, 'LOYALTY_REWARD_UNAVAILABLE', "You don't have a reward to use right now.", { details: { reason: 'no_reward' } });
     }
   }
@@ -255,6 +259,8 @@ async function attach(order, priced, { viewer }) {
     if (held.ok !== true) {
       logger.info('orderTender.hold_refused', { orderId: now.id, error: held.error });
       if (held.error === 'INSUFFICIENT_BALANCE') throw balanceChanged(held.balance_cents);
+      // As for the reward: an order that already ended holds nothing more (the function refuses the hold).
+      if (held.error === 'ORDER_CLOSED') throw moved();
       throw fail(409, 'GIFT_CARD_INVALID', giftCards.NOT_FOUND_HERE, { details: { reason: 'not_found' } });
     }
   }
