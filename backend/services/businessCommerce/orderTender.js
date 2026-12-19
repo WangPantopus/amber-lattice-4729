@@ -79,7 +79,7 @@ async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents
       // Another business's card, one somebody else holds, an unpaid or a voided one: all the same as no card at all.
       if (!card || card.business_user_id !== businessUserId || !SPENDABLE.includes(card.status)
         || (card.recipient_user_id && card.recipient_user_id !== (viewer?.id || null))) {
-        giftCards.noteWrong(who);
+        giftCards.noteWrong(who, code);
         return missing();
       }
     } else {
@@ -311,11 +311,12 @@ async function settleClosed(order) {
     if (order.loyalty_reward_applied && order.customer_user_id) {
       done = (await loyalty.restore({ businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id })) && done;
     }
-    if (order.gift_card_id && order.gift_card_applied_cents > 0) {
+    if (order.accepted_at) {
+      // Accepted, so its gift card's part was spent (or is about to be: creditBack takes it first): it is refunded.
+      done = (await creditBack(order, null, `refund:closed:${order.id}`)).ok && done;
+    } else if (order.gift_card_id && order.gift_card_applied_cents > 0) {
       const freed = await giftCards.ledger({ card: cardOf(order), kind: 'release', amountCents: null, orderId: order.id, key: `release:${order.id}` });
-      if (freed.ok !== true && freed.error === 'ORDER_ALREADY_CAPTURED') {
-        done = (await creditBack(order, null, `refund:closed:${order.id}`)).ok && done;
-      } else if (freed.ok !== true && freed.error !== 'NOTHING_HELD') {
+      if (freed.ok !== true && freed.error !== 'NOTHING_HELD') {
         logger.error('orderTender.release_refused', { orderId: order.id, error: freed.error });
         done = false;
       }
@@ -348,17 +349,22 @@ async function afterFullRefund(order) {
   await loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` });
 }
 
+// Ended orders this process has seen with nothing left to give back: never asked about again.
+const settled = new Set();
+
 /**
- * Orders that ended in the last day with a reward or a gift card: settled again (a step that failed the first time
- * is finished; one that went through is asked again and changes nothing). Answers how many were looked at.
+ * Orders that ended in the last day with a reward or a gift card: settled again, once each while this process runs (a
+ * step that failed the first time is finished; one that went through changes nothing). Answers how many were looked at.
  */
-async function sweepClosed({ limit = 100 } = {}) {
+async function sweepClosed({ limit = 500 } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('payment_mode', 'prepaid').in('status', RELEASED)
     .or('loyalty_reward_applied.eq.true,gift_card_id.not.is.null')
     .gte('closed_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('closed_at', { ascending: false }).limit(limit);
   if (error) throw new Error(error.message);
-  for (const order of data || []) await settleClosed(order);
-  return (data || []).length;
+  if (settled.size > 20000) settled.clear();
+  const left = (data || []).filter((order) => !settled.has(order.id));
+  for (const order of left) if (await settleClosed(order)) settled.add(order.id);
+  return left.length;
 }
 
 /**

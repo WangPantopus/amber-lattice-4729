@@ -264,6 +264,11 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
   if (perms.finance) Object.assign(out, refundedOf(payment, gift));
+  else if (out.gift_card) {
+    // What went back is for finance.view, to a gift card as to a card.
+    const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
+    out.gift_card = paid;
+  }
   return out;
 }
 
