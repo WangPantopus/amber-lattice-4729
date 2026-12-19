@@ -53,6 +53,7 @@ export type {
 } from './endpoints/authDevices';
 export * as users from './endpoints/users';
 export type { UsernameAvailability } from './endpoints/users';
+export * as accountPhone from './endpoints/accountPhone'; // Proving your own phone number with a code (Phase C1)
 export * as gigs from './endpoints/gigs';
 export * as homes from './endpoints/homes';
 export type { MyHome, MyHomeOccupancy } from './endpoints/homes';

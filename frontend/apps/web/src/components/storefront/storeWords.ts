@@ -34,15 +34,14 @@ export interface OrderProblem {
 
 /**
  * Why this buyer can't pay this order at pickup, from the refusal's code or the preview's reason, and what they can do:
- * paying by card is offered only where the business takes cards.
+ * paying by card is offered only where the business takes cards, and proving a phone only where the server can check one.
  */
-export function pickupText(why: string | null | undefined, capText: string, cardOk: boolean): string {
+export function pickupText(why: string | null | undefined, capText: string, cardOk: boolean, phoneOk = false): string {
   switch (why) {
     case 'PAY_AT_PICKUP_GUEST_REFUSED': case 'guest_sign_in_required':
       return cardOk ? 'Sign in to pay at pickup, or pay by card now.' : 'Sign in to order: this business takes payment at pickup, from people with an account.';
     case 'PAY_AT_PICKUP_VERIFICATION_REQUIRED': case 'verification_required':
-      // Accounts have no phone check of their own today, so a verified home is what opens this.
-      return `To pay at pickup, verify your home first.${cardOk ? ' Or pay by card now.' : ''}`;
+      return `To pay at pickup, verify your ${phoneOk ? 'phone or your home' : 'home'} first.${cardOk ? ' Or pay by card now.' : ''}`;
     case 'PAY_AT_PICKUP_CAP_EXCEEDED': case 'over_cap':
       return `Pay at pickup is up to ${capText}. ${cardOk ? 'Pay by card or trim your bag.' : 'Trim your bag to go on.'}`;
     case 'PAY_AT_PICKUP_LIMIT_REACHED': case 'open_order_limit':

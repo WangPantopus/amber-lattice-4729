@@ -17,6 +17,7 @@ import { setMe, useMe } from '@/lib/me';
 import { useProfileGuidance } from '@/components/guidance/profileGuidance';
 import PenNameSettings from '@/components/penName/PenNameSettings';
 import PantopusAiSetting from '@/components/reinvented/settings/PantopusAiSetting';
+import PhoneSettingRow from '@/components/phone/PhoneSettingRow';
 
 type SettingField = 'email_notifications' | 'push_notifications' | 'profile_visibility' | 'show_email' | 'show_phone';
 
@@ -342,6 +343,7 @@ export default function SettingsPage() {
                   Contact support
                 </button>
               </div>
+              <PhoneSettingRow />
               <div className="flex items-center justify-between py-3 border-b border-app">
                 <div>
                   <p className="font-medium text-app">Password</p>

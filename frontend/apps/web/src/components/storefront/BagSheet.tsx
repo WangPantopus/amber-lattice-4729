@@ -10,8 +10,12 @@ import { getAuthToken, storefrontOrders, type BusinessLocation } from '@pantopus
 import type { BuyerOrder, OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import PayWithStripe from '@/components/money/PayWithStripe';
+import PhoneSteps from '@/components/phone/PhoneSteps';
+import { usePhoneProof } from '@/components/phone/usePhoneProof';
 import { formatCents, requestId } from '@/components/money/money';
 import { streetLine } from '@/components/business/shared/streetLine';
+import { toast } from '@/components/ui/toast-store';
+import useViewerHome from '@/hooks/useViewerHome';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself, stillSignedIn } from './asMyself';
@@ -83,6 +87,8 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const [message, setMessage] = useState<{ tone: 'error' | 'note'; text: string } | null>(null);
   const [paying, setPaying] = useState<Paying | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
+  const [proving, setProving] = useState(false);
+  const [proofBusy, setProofBusy] = useState(false);
 
   const coupon: BagCoupon | null = useMemo(() => (offerDeliveryId ? { deliveryId: offerDeliveryId } : typedCode ? { code: typedCode } : null), [offerDeliveryId, typedCode]);
   const ready = useMemo(() => lines.filter((line) => !line.problem), [lines]);
@@ -143,6 +149,12 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     void settleCheckout(businessId).then((placed) => { if (placed) openOrder(placed); else setSettling(false); });
   }, [settling, signedIn, businessId, openOrder]);
 
+  // Paying at pickup takes a verified phone or a verified home. Which is offered first depends on whether they have a home.
+  const unproved = signedIn === true && mode === 'pay_at_pickup' && needsVerifying(priced?.payment_modes_available.pay_at_pickup_ineligible_reason);
+  const phoneOk = priced?.payment_modes_available.pay_at_pickup_verify_with?.includes('phone') === true;
+  const phone = usePhoneProof((unproved && phoneOk) || proving);
+  const { hasHome, loading: homeLoading } = useViewerHome({ enabled: unproved });
+
   if (!store || !commerce) return null;
 
   const warnings: OrderWarning[] = priced?.warnings ?? [];
@@ -154,7 +166,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
   const reason = mode === 'pay_at_pickup' && available && !available.pay_at_pickup_eligible ? available.pay_at_pickup_ineligible_reason : null;
-  const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk) : null;
+  const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk, phoneOk) : null;
   const guest = signedIn === false;
   const needsSignIn = guest && mode === 'pay_at_pickup';
   const guestReady = !guest || (guestEmailOk(person.email) && person.name.trim() !== '');
@@ -280,6 +292,32 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     );
   }
 
+  if (proving) {
+    return (
+      <Drawer title="Verify your phone" onBack={() => setProving(false)} onClose={onClose} locked={proofBusy}>
+        <PhoneSteps phone={phone.phone} onBusy={setProofBusy}
+          why={`Verify your phone once, and you can pay at pickup here and at other businesses. ${businessName} sees your first name, never your number.`}
+          onVerified={() => {
+            // Straight on with the order they were making, paid at pickup.
+            setProving(false);
+            setPicked('pay_at_pickup');
+            setMessage(null);
+            toast.success('Your phone is verified. You can pay at pickup.');
+            void preview.refetch();
+          }} />
+      </Drawer>
+    );
+  }
+
+  const verifyPhone = phoneOk && (
+    <button type="button" key="phone" onClick={() => setProving(true)} data-testid="bag-verify-phone"
+      className={hasHome ? 'underline' : 'h-10 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700'}>Verify your phone (30 sec)</button>
+  );
+  const verifyHome = (
+    <Link key="home" href="/app/homes" data-testid="bag-verify-home"
+      className={hasHome && verifyPhone ? 'inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700' : 'underline'}>Verify your home</Link>
+  );
+
   const button = wrong.length > 0 || stockWarning ? 'Fix what’s marked above to go on'
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
@@ -382,10 +420,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
               {pickupProblem && (
                 <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="pickup-problem">
                   <p>{pickupProblem}</p>
-                  <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-semibold">
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 font-semibold">
+                    {needsVerifying(pickupWarning?.code ?? reason) && !phone.loading && !homeLoading && (hasHome ? [verifyHome, verifyPhone] : [verifyPhone, verifyHome])}
                     {prepaidOk && <button type="button" onClick={() => setPicked('prepaid')} className="underline">Pay by card</button>}
-                    {needsVerifying(pickupWarning?.code ?? reason) && <Link href="/app/homes" className="underline">Verify your home</Link>}
-                  </p>
+                  </div>
                 </div>
               )}
               {mode === 'pay_at_pickup' && !pickupProblem && priced && (
