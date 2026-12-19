@@ -2,10 +2,14 @@
 
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import type { ItemSearchResult } from '@pantopus/api';
 import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { SHOW_BEACON_RESULTS } from './discoverTypes';
 import { queryKeys } from '@/lib/query-keys';
 import { launchFeatures } from '@/lib/featureFlags';
+
+const NONE: UnifiedResult[] = [];
+const NONE_FOR_SALE: ItemSearchResult[] = [];
 
 /**
  * Performs universal search across profile identities, businesses, tasks, and
@@ -22,16 +26,24 @@ export function useUniversalSearch(
   debouncedQuery: string,
   scope: SearchScope,
   showUniversalUI: boolean,
+  /** Where to look for things to buy or book; the person's home when there is none. */
+  center: { lat: number; lng: number } | null = null,
 ) {
   const trimmed = debouncedQuery.trim();
-  const enabled = showUniversalUI && trimmed.length >= 2;
+  // The Items tab reads its own, longer list (ItemResults).
+  const enabled = showUniversalUI && scope !== 'items' && trimmed.length >= 2;
+  const withItems = scope === 'all';
 
-  const query = useQuery<UnifiedResult[]>({
-    queryKey: queryKeys.discover('universal', { query: trimmed, scope }),
+  const query = useQuery<{ results: UnifiedResult[]; items: ItemSearchResult[]; itemsTotal: number }>({
+    queryKey: [...queryKeys.discover('universal', { query: trimmed, scope }), 'with-items', withItems && center ? [center.lat, center.lng] : null],
     enabled,
     staleTime: 30_000,
+    // Where the person is came in after the first answer: that one stays until the next is here.
+    placeholderData: (shown, before) => (JSON.stringify(before?.queryKey.slice(0, -1)) === JSON.stringify([...queryKeys.discover('universal', { query: trimmed, scope }), 'with-items']) ? shown : undefined),
     queryFn: async ({ signal }) => {
       const unified: UnifiedResult[] = [];
+      let items: ItemSearchResult[] = [];
+      let itemsTotal = 0;
       const limit = scope === 'all' ? 5 : 20;
 
       const shouldSearchProfiles = scope === 'all' || scope === 'local_profiles' || scope === 'public_profiles';
@@ -49,7 +61,10 @@ export function useUniversalSearch(
             // Launch cuts #1 + #2: Beacons (public personas) are left out.
             scope: scope === 'local_profiles' || scope === 'public_profiles' ? scope : SHOW_BEACON_RESULTS ? 'all' : 'local_profiles',
             limit,
+            ...(withItems ? { include_items: 1 as const, ...(center ? { lat: center.lat, lon: center.lng } : {}) } : {}),
           }).then((res) => {
+            items = Array.isArray(res?.items) ? res.items : [];
+            itemsTotal = res?.items_total ?? items.length;
             for (const profile of res?.results || []) {
               if (profile.type !== 'local_profile' && profile.type !== 'public_profile') continue;
               if (profile.type === 'public_profile' && !SHOW_BEACON_RESULTS) continue;
@@ -129,12 +144,15 @@ export function useUniversalSearch(
 
       // Discard results from superseded queries.
       if (signal.aborted) throw new Error('aborted');
-      return unified;
+      return { results: unified, items, itemsTotal };
     },
   });
 
   return {
-    uniResults: query.data ?? [],
+    uniResults: query.data?.results ?? NONE,
+    /** Things to buy or book nearby; empty when the server found none or is too old to look. */
+    uniItems: query.data?.items ?? NONE_FOR_SALE,
+    uniItemsTotal: query.data?.itemsTotal ?? 0,
     uniLoading: enabled && query.isPending,
   };
 }

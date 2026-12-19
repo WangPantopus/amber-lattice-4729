@@ -103,6 +103,7 @@ const SOURCE_WORDS: Record<string, string> = {
   business_map: 'Business Map',
   business_moment: 'Business Moments',
   pulse_reply: 'Pulse replies',
+  global_search: 'Items in search',
   search: 'Search',
   plan: 'Plans',
   mail_coupon: 'Digital Mail offers',
