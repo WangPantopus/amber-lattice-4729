@@ -16,7 +16,8 @@ const PLACE_SLUG_SECTIONS = {
   money: ['bill_benchmark', 'incentives', 'rent_band', 'real_rent', 'exemption_check'],
   civic: ['civic_districts', 'civic_election'],
 };
-const SURFACES = ['today', 'place', 'nearby', 'post', 'plans', 'plan'];
+// 'dispatch': one of their own requests to local businesses (Track A), for people who have real-world dispatch.
+const SURFACES = ['today', 'place', 'nearby', 'post', 'plans', 'plan', 'dispatch'];
 const MAX_CONTEXT_CHARS = 6000;
 
 // The conversation goes on across screens, so "this" in a message sent from one means
@@ -42,6 +43,7 @@ function screenName(context) {
   if (!screen) return null;
   if (screen.surface === 'place' && !screen.home_id && screen.saved_place_id) return 'a saved place on the Place tab';
   if (screen.surface === 'place') return screen.section ? `the Place tab, the "${screen.section}" screen` : 'the Place tab';
+  if (screen.surface === 'dispatch') return 'one of their requests to local businesses';
   return { today: 'the Today tab', nearby: 'the Pulse tab', post: 'a post on Pulse', plans: 'the Plans tab', plan: 'a plan' }[screen.surface];
 }
 
@@ -112,6 +114,15 @@ async function screenContextText(context, ctx) {
         if (!screen.home_id) return null;
         const result = await readTools.getToday({ home_id: screen.home_id }, ctx);
         return result.sections ? asText(screen, result) : null;
+      }
+      case 'dispatch': {
+        // Only their own request, only while they have real-world dispatch, and only what the model may read of it
+        // (dispatchTools.modelView: never the address, the access note or any invite's status).
+        const dispatchTools = require('./dispatchTools');
+        if (!screen.id || !(await dispatchTools.dispatchOn(ctx))) return null;
+        const found = await require('../dispatch').v1.readForRole({ user: { id: ctx.userId, role: ctx.user?.role || null }, dispatchId: screen.id });
+        const view = dispatchTools.modelView(found?.dispatch);
+        return view ? asText(screen, view) : null;
       }
       default:
         return null;

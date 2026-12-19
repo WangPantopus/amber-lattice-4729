@@ -1,0 +1,298 @@
+'use strict';
+
+/**
+ * Real-World Dispatch, Stage 2 (mounted at /api/dispatch). The rules are in services/dispatch/; this file checks the
+ * shape of a request, calls the versioned service (`dispatch.v1`) and answers.
+ *
+ * All of it is behind the switch `real_world_dispatch`, read per caller: while it is off for someone, every route here
+ * answers the same 404 an address that doesn't exist would, signed in or not. Every answer is private
+ * (`Cache-Control: private, no-store`, `X-Robots-Tag: noindex, nofollow`): nothing here is ever a public page.
+ *
+ *   The requester
+ *     GET  /categories                         the kinds of work, for a picker
+ *     POST /draft                              "What do you need?" → a drafting dispatch and who could be asked
+ *     POST /:id/route                          privately ask the chosen businesses
+ *     GET  /mine?status=active|closed&cursor=  their dispatches, with the quotes that arrived
+ *   Either side (the answer is the caller's role's view; a team member passes business_id)
+ *     GET  /:id
+ *     POST /:id/approve                        pick a quote (with a deposit: the invoice to pay comes back)
+ *     POST /:id/access                         give, change or take back how to get in
+ *     POST /:id/confirm                        the work is done
+ *   Either side
+ *     POST /:id/attention                      something is wrong: payouts held, the Pantopus team told
+ *     POST /:id/cancel
+ *   A business
+ *     GET  /invites/mine?business_id=          its open quote requests
+ *     POST /invites/:inviteId/respond          pass (silently) or send a quote (a real Wave C quote)
+ *     GET  /jobs/mine?business_id=&status=     the dispatches it was chosen for
+ *     POST /:id/status                         on the way, done (with proof)
+ *
+ * A body is checked here, by hand: a refusal names the field and never repeats what was typed (a request's words and
+ * an access note are not for the logs).
+ */
+
+const express = require('express');
+const { contentCreationLimiter, financialWriteLimiter } = require('../middleware/rateLimiter');
+const logger = require('../utils/logger');
+const { isStripeFault } = require('../services/businessMoney/shared');
+const dispatch = require('../services/dispatch');
+const { member, privateAnswer, NOT_FOUND } = require('../services/dispatch/gate');
+
+const router = express.Router();
+const { v1 } = dispatch;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.use(privateAnswer);
+
+/** A refusal carries its status, code and words safe to show; about a dispatch that moved on, the dispatch as it is now. */
+async function sendError(req, res, err, fallback) {
+  if (err?.code === 'BLOCK_CHECK_UNAVAILABLE' || err?.code === 'INSIDER_CHECK_UNAVAILABLE') {
+    return res.status(503).json({ error: "Couldn't check this right now. Please try again.", code: 'UNAVAILABLE' });
+  }
+  if (err?.statusCode && (err.statusCode < 500 || err.statusCode === 503) && !isStripeFault(err)) {
+    let now = null;
+    if (err.dispatchId && err.statusCode === 409) {
+      now = await v1.readForRole({ user: req.user, dispatchId: err.dispatchId, businessId: businessIdOf(req) }).then((read) => read.dispatch).catch(() => null);
+    }
+    return res.status(err.statusCode).json({
+      error: err.message, code: err.code || 'VALIDATION', ...(err.field ? { field: err.field } : {}), ...(now ? { dispatch: now } : {}),
+      ...(err.room_id ? { room_id: err.room_id } : {}), ...(err.paid_text ? { paid_text: err.paid_text } : {}), ...(err.doors ? { doors: err.doors } : {}),
+      ...(err.support_url ? { support_url: err.support_url } : {}),
+    });
+  }
+  logger.error(fallback, { error: err?.message, code: err?.code });
+  return res.status(500).json({ error: `${fallback}. Please try again.`, code: 'INTERNAL_ERROR' });
+}
+
+// ── Checking a body, without ever echoing it ─────────────────
+
+const refuse = (field, message) => Object.assign(new Error(message), { statusCode: 400, code: 'VALIDATION', field });
+const isObject = (value) => value != null && typeof value === 'object' && !Array.isArray(value);
+const uuid = (value, field, { required = false } = {}) => {
+  if (value == null || value === '') {
+    if (required) throw refuse(field, 'This is missing.');
+    return null;
+  }
+  if (typeof value !== 'string' || !UUID.test(value)) throw refuse(field, "That id isn't right.");
+  return value.toLowerCase();
+};
+const text = (value, field, { max, required = false }) => {
+  if (value == null || value === '') {
+    if (required) throw refuse(field, 'This is missing.');
+    return null;
+  }
+  if (typeof value !== 'string') throw refuse(field, 'This must be text.');
+  if (value.length > max) throw refuse(field, `Keep this under ${max} characters.`);
+  return value;
+};
+const uuidList = (value, field, { max }) => {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > max) throw refuse(field, `Choose up to ${max}.`);
+  return value.map((id) => uuid(id, field, { required: true }));
+};
+const objectOrNull = (value, field) => {
+  if (value == null) return value;
+  if (!isObject(value)) throw refuse(field, "That isn't right.");
+  return value;
+};
+const bodyOf = (req) => (isObject(req.body) ? req.body : {});
+/** The business a team member acts for: `business_id` in the query of a read, in the body of a write. */
+const businessIdOf = (req) => {
+  const given = req.method === 'GET' ? req.query.business_id : bodyOf(req).business_id;
+  return given == null || given === '' ? null : String(given);
+};
+
+// ── The requester ────────────────────────────────────────────
+
+router.get('/categories', member, (req, res) => {
+  res.json({ categories: v1.categories() });
+});
+
+router.post('/draft', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    const { made, ...answer } = await v1.createScope({
+      user: req.user,
+      prompt: text(body.prompt, 'prompt', { max: 1000, required: true }),
+      dispatchKind: body.dispatch_kind == null ? null : text(body.dispatch_kind, 'dispatch_kind', { max: 20 }),
+      homeId: uuid(body.home_id, 'home_id'),
+      photoFileIds: uuidList(body.photo_file_ids, 'photo_file_ids', { max: 6 }),
+      rebookBusinessId: uuid(body.rebook_business_id, 'rebook_business_id'),
+      preferredWindow: objectOrNull(body.preferred_window, 'preferred_window') ?? null,
+      clientRequestId: uuid(body.client_request_id, 'client_request_id', { required: true }),
+    });
+    res.status(made ? 201 : 200).json(answer);
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't start this request");
+  }
+});
+
+router.get('/mine', member, async (req, res) => {
+  try {
+    res.json(await v1.listMine({ user: req.user, status: req.query.status || 'active', cursor: req.query.cursor || null, limit: req.query.limit }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't load your requests");
+  }
+});
+
+// ── A business ───────────────────────────────────────────────
+
+router.get('/invites/mine', member, async (req, res) => {
+  try {
+    res.json(await v1.listInvites({ user: req.user, businessId: businessIdOf(req), cursor: req.query.cursor || null, limit: req.query.limit }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't load the quote requests");
+  }
+});
+
+router.get('/jobs/mine', member, async (req, res) => {
+  try {
+    res.json(await v1.listJobs({
+      user: req.user, businessId: businessIdOf(req), status: req.query.status || 'active', cursor: req.query.cursor || null, limit: req.query.limit,
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't load the jobs");
+  }
+});
+
+router.post('/invites/:inviteId/respond', member, financialWriteLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    const action = text(body.action, 'action', { max: 20, required: true });
+    const answer = await v1.respond({
+      user: req.user,
+      inviteId: req.params.inviteId,
+      businessId: uuid(body.business_id, 'business_id'),
+      body: action !== 'quote' ? { action } : {
+        action,
+        quote_id: uuid(body.quote_id, 'quote_id'),
+        quote_cents: body.quote_cents,
+        deposit_cents: body.deposit_cents,
+        tax_cents: body.tax_cents,
+        quote_scope_notes: text(body.quote_scope_notes, 'quote_scope_notes', { max: 1000 }),
+        proposed_window: objectOrNull(body.proposed_window, 'proposed_window') ?? null,
+        title: text(body.title, 'title', { max: 120 }),
+        line_items: body.line_items == null ? null : (Array.isArray(body.line_items) ? body.line_items : [null]),
+        expires_at: text(body.expires_at, 'expires_at', { max: 40 }),
+        client_request_id: uuid(body.client_request_id, 'client_request_id'),
+      },
+    });
+    if (action !== 'quote') return res.json(answer);
+    const { made, ...rest } = answer;
+    return res.status(made ? 201 : 200).json(rest);
+  } catch (err) {
+    return sendError(req, res, err, "Couldn't answer this request");
+  }
+});
+
+// ── By id (after the fixed paths above) ──────────────────────
+
+router.post('/:id/route', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    const edits = objectOrNull(body.scope_edits, 'scope_edits');
+    res.json(await v1.route({
+      user: req.user,
+      dispatchId: req.params.id,
+      selectedBusinessIds: uuidList(body.selected_business_ids, 'selected_business_ids', { max: 5 }),
+      scopeEdits: edits ? {
+        ...(edits.summary !== undefined ? { summary: text(edits.summary, 'scope_edits.summary', { max: 1000, required: true }) } : {}),
+        ...(edits.urgency !== undefined ? { urgency: edits.urgency === null ? null : text(edits.urgency, 'scope_edits.urgency', { max: 20 }) } : {}),
+        ...(edits.category !== undefined ? { category: text(edits.category, 'scope_edits.category', { max: 40, required: true }) } : {}),
+      } : null,
+      preferredWindow: objectOrNull(body.preferred_window, 'preferred_window'),
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't send this request");
+  }
+});
+
+router.post('/:id/approve', member, financialWriteLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    res.json(await v1.approve({
+      user: req.user,
+      dispatchId: req.params.id,
+      inviteId: uuid(body.invite_id, 'invite_id', { required: true }),
+      termsDigest: text(body.terms_digest, 'terms_digest', { max: 64, required: true }),
+      accessKind: text(body.access_kind, 'access_kind', { max: 40 }),
+      accessInstructions: text(body.access_instructions, 'access_instructions', { max: 500 }),
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't approve this quote");
+  }
+});
+
+router.post('/:id/access', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    res.json(await v1.setAccess({
+      user: req.user,
+      dispatchId: req.params.id,
+      revoke: body.revoke === true,
+      accessKind: text(body.access_kind, 'access_kind', { max: 40 }),
+      accessInstructions: text(body.access_instructions, 'access_instructions', { max: 500 }),
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't save how to get in");
+  }
+});
+
+router.post('/:id/status', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    const proof = objectOrNull(body.completion_proof, 'completion_proof');
+    res.json(await v1.status({
+      user: req.user,
+      dispatchId: req.params.id,
+      businessId: businessIdOf(req),
+      status: text(body.status, 'status', { max: 20, required: true }),
+      completionProof: proof ? {
+        notes: text(proof.notes, 'completion_proof.notes', { max: 1000 }),
+        media_file_ids: uuidList(proof.media_file_ids, 'completion_proof.media_file_ids', { max: 6 }),
+      } : null,
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't update this job");
+  }
+});
+
+router.post('/:id/confirm', member, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.complete({ user: req.user, dispatchId: req.params.id }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't confirm this");
+  }
+});
+
+router.post('/:id/attention', member, financialWriteLimiter, async (req, res) => {
+  try {
+    // No words are taken here: what is wrong is written to the team at the answer's `attention.support_url`.
+    res.json(await v1.attention({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't report this");
+  }
+});
+
+router.post('/:id/cancel', member, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.cancel({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't cancel this");
+  }
+});
+
+router.get('/:id', member, async (req, res) => {
+  try {
+    res.json(await v1.readForRole({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't load this request");
+  }
+});
+
+// Anything else under /api/dispatch: the one 404, so an address that exists can't be told from one that doesn't by
+// someone the switch is off for.
+router.use((req, res) => res.status(404).json(NOT_FOUND));
+
+module.exports = router;
