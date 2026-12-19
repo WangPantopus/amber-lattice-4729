@@ -22,6 +22,7 @@ final class GiftCardBuyModel {
     let businessId: String
     let businessName: String
     let offer: GiftCardOfferDTO
+    private let wayIn: String?
     var cents: Int?
     /// An amount of their own, as typed.
     var typed = ""
@@ -39,16 +40,11 @@ final class GiftCardBuyModel {
     /// The same choices keep their request id, so asking twice makes one card.
     private var attempt: (terms: [String], requestId: String)?
 
-    init(
-        businessId: String,
-        businessName: String,
-        offer: GiftCardOfferDTO,
-        api: APIClient = .shared,
-        checkout: CheckoutCoordinator = CheckoutCoordinator()
-    ) {
-        self.businessId = businessId
-        self.businessName = businessName
-        self.offer = offer
+    init(_ target: GiftCardTarget, api: APIClient = .shared, checkout: CheckoutCoordinator = CheckoutCoordinator()) {
+        businessId = target.businessId
+        businessName = target.businessName
+        offer = target.offer
+        wayIn = target.wayIn
         self.api = api
         self.checkout = checkout
         cents = offer.presets.count > 1 ? offer.presets[1] : offer.presets.first
@@ -141,7 +137,8 @@ final class GiftCardBuyModel {
             clientRequestId: attempt?.requestId ?? UUID().uuidString.lowercased(),
             recipientEmail: email,
             recipientName: name,
-            note: words
+            note: words,
+            wayIn: wayIn
         )
     }
 

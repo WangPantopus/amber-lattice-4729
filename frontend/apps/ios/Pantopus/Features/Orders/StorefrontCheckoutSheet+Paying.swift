@@ -125,8 +125,10 @@ extension StorefrontCheckoutSheet {
 
     func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String {
         guard model.mode == .payAtPickup else {
-            if model.preview?.needsCard == false {
-                return "Your gift card pays for this order, only when \(model.businessName) accepts. No other card is needed."
+            if let preview = model.preview, !preview.needsCard {
+                return preview.giftCard?.applied == true
+                    ? "Your gift card pays for this order, only when \(model.businessName) accepts. No other card is needed."
+                    : "There's nothing left to pay. No card is needed."
             }
             return "Your card is held now and charged only when \(model.businessName) accepts. If they can't, the hold is let go."
         }

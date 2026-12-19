@@ -122,6 +122,8 @@ public struct GiftCardPurchaseBody: Encodable, Sendable, Hashable {
     public let recipientEmail: String?
     public let recipientName: String?
     public let note: String?
+    /// How the buyer came to the business, as an order says it.
+    public let wayIn: String?
 
     private enum CodingKeys: String, CodingKey {
         case amountCents = "amount_cents"
@@ -129,6 +131,7 @@ public struct GiftCardPurchaseBody: Encodable, Sendable, Hashable {
         case recipientEmail = "recipient_email"
         case recipientName = "recipient_name"
         case note = "personal_note"
+        case wayIn = "way_in"
     }
 }
 
@@ -191,5 +194,17 @@ public struct OrderGiftCardDTO: Decodable, Sendable, Hashable {
         appliedText = c.lenient(String.self, forKey: .appliedText)
         refundedCents = c.lenient(Int.self, forKey: .refundedCents) ?? 0
         refundedText = c.lenient(String.self, forKey: .refundedText)
+    }
+}
+
+public extension BusinessStatementDTO {
+    struct GiftCardOrders: Decodable, Sendable, Hashable {
+        public let orders: Int
+        public let paidCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case orders
+            case paidCents = "paid_cents"
+        }
     }
 }

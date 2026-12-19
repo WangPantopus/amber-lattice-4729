@@ -12,6 +12,7 @@ struct GiftCardTarget: Identifiable, Hashable {
     let businessId: String
     let businessName: String
     let offer: GiftCardOfferDTO
+    let wayIn: String?
 
     var id: String {
         businessId
@@ -24,9 +25,7 @@ struct GiftCardBuySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(target: GiftCardTarget) {
-        _model = State(initialValue: GiftCardBuyModel(
-            businessId: target.businessId, businessName: target.businessName, offer: target.offer
-        ))
+        _model = State(initialValue: GiftCardBuyModel(target))
     }
 
     var body: some View {

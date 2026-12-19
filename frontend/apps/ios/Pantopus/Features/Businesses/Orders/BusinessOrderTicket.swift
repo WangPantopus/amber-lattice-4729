@@ -39,6 +39,12 @@ struct BusinessOrderTicket: View {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            ForEach(paidWith, id: \.self) { line in
+                Text(line)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let why = order.declineReason, !why.isEmpty, !order.status.isOpen {
                 Text(why)
                     .scaledFont(13)
@@ -162,6 +168,17 @@ struct BusinessOrderTicket: View {
     }
 
     // MARK: - What
+
+    /// "Punch card reward used: -$5.00", and "Gift card ending 7K2M paid $7.50, their card $2.54".
+    private var paidWith: [String] {
+        var words: [String] = []
+        if order.usedReward { words.append("Punch card reward used" + (order.discountText.map { ": \($0)" } ?? "")) }
+        if let gift = order.giftCard, let paid = gift.appliedText {
+            let card = "Gift card \(StorefrontCheckoutSheet.ending(gift.last4)) \(order.status == .placed ? "pays" : "paid") \(paid)"
+            words.append(card + (order.needsNoCard ? "" : order.amountDueText.map { ", their card \($0)" } ?? ""))
+        }
+        return words
+    }
 
     private var lines: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {

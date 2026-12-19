@@ -95,9 +95,9 @@ struct BusinessOrderDeclineSheet: View {
 
     private var money: String {
         guard order.paymentMode == .prepaid else { return "\(order.customer.firstName) hasn't paid anything yet." }
-        return callsOff
-            ? "\(order.customer.firstName) gets all of \(order.totalText) back."
-            : "The hold on \(order.customer.firstName)'s card is let go. Nothing is charged."
+        if callsOff { return "\(order.customer.firstName) gets all of \(order.totalText) back." }
+        if order.needsNoCard { return "Nothing is taken from \(order.customer.firstName)." }
+        return "The hold on \(order.customer.firstName)'s card is let go. Nothing is charged."
     }
 
     private static func words(_ reason: BusinessOrderDeclineReason) -> String {
@@ -166,7 +166,7 @@ struct BusinessOrderRefundSheet: View {
                         identifier: "businessOrders.refund.note"
                     )
                     if let error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
-                    Text("It goes back to \(order.customer.firstName)'s card. Their bank can take a few days.")
+                    Text(whereItGoes)
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -197,6 +197,15 @@ struct BusinessOrderRefundSheet: View {
         .interactiveDismissDisabled(isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
+    }
+
+    private var whereItGoes: String {
+        let who = order.customer.firstName
+        guard let gift = order.giftCard, let paid = gift.appliedText else {
+            return "It goes back to \(who)'s card. Their bank can take a few days."
+        }
+        if order.needsNoCard { return "It goes back on \(who)'s gift card, which paid for this." }
+        return "A gift card paid \(paid) of this. That goes back on it first, then to \(who)'s card. Their bank can take a few days."
     }
 
     private var title: String {

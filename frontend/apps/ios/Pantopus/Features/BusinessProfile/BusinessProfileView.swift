@@ -378,7 +378,10 @@ private extension BusinessProfileView {
         if followableBusinessId != nil, let offer = payload.giftCards {
             links.onGiftCard = {
                 givingCard = GiftCardTarget(
-                    businessId: payload.businessId, businessName: payload.header.displayName, offer: offer
+                    businessId: payload.businessId,
+                    businessName: payload.header.displayName,
+                    offer: offer,
+                    wayIn: viewModel.storefrontWayIn
                 )
             }
         }

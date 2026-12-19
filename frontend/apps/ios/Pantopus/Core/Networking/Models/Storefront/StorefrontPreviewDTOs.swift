@@ -53,6 +53,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     // Placing the order only.
     public var clientRequestId: String?
     public var expectedTotalCents: Int?
+    /// With a gift card on the bag: what the buyer was last shown their own card pays. Another amount is refused.
+    public var expectedDueCents: Int?
     public var customerNote: String?
 
     public init(
@@ -96,6 +98,7 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         case giftCardId = "gift_card_id"
         case clientRequestId = "client_request_id"
         case expectedTotalCents = "expected_total_cents"
+        case expectedDueCents = "expected_amount_due_cents"
         case customerNote = "customer_note"
     }
 
@@ -115,6 +118,7 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(giftCardId, forKey: .giftCardId)
         try c.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
         try c.encodeIfPresent(expectedTotalCents, forKey: .expectedTotalCents)
+        try c.encodeIfPresent(expectedDueCents, forKey: .expectedDueCents)
         try c.encodeIfPresent(customerNote, forKey: .customerNote)
     }
 }
@@ -148,6 +152,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
     public let giftCard: GiftCardPreviewDTO?
     /// What the buyer's own card is charged once a gift card has paid its part; nil from an older server, where that is
     /// the total.
+    public let amountDueCents: Int?
     public let amountDueText: String?
     /// Nothing is left to pay by card: no card is asked for.
     public let needsCard: Bool
@@ -267,6 +272,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         case scheduledPickupText = "scheduled_pickup_text"
         case loyalty
         case giftCard = "gift_card"
+        case amountDueCents = "amount_due_cents"
         case amountDueText = "amount_due_text"
         case needsCard = "payment_required"
     }
@@ -295,6 +301,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         loyalty = c.lenient(LoyaltyPreviewDTO.self, forKey: .loyalty)
         offersGiftCards = c.contains(.giftCard)
         giftCard = c.lenient(GiftCardPreviewDTO.self, forKey: .giftCard)
+        amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
         needsCard = c.lenient(Bool.self, forKey: .needsCard) ?? true
     }

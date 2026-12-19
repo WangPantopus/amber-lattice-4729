@@ -17,6 +17,7 @@ extension StorefrontCheckoutModel {
         let note = bag.note.trimmingCharacters(in: .whitespacesAndNewlines)
         request.customerNote = note.isEmpty ? nil : note
         request.expectedTotalCents = preview.totalCents
+        if preview.giftCard?.applied == true { request.expectedDueCents = preview.amountDueCents }
         let attempt = attempt(for: request, in: bag)
         request.clientRequestId = attempt.requestId
         bags.setAttempt(attempt, businessId: businessId)

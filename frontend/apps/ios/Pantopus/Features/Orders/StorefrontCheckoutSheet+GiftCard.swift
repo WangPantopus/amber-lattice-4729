@@ -48,7 +48,11 @@ extension StorefrontCheckoutModel {
 
     /// What the price says of the card: one that can't pay comes off, and the sentence says why.
     func takeGiftCard(_ answer: StorefrontPreviewDTO) {
-        guard answer.offersGiftCards else { return }
+        guard answer.offersGiftCards else {
+            // Off for this person now: an order that still named one would be refused.
+            if bag?.giftCardId != nil, mode == .prepaid { bags.setGiftCard(nil, businessId: businessId) }
+            return
+        }
         if !askedForGiftCards {
             askedForGiftCards = true
             Task { await readGiftCards() }
