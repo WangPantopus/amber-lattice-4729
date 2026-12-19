@@ -133,7 +133,7 @@ extension StorefrontCheckoutSheet {
 
     var tips: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            title("Add a tip? All of it goes to them.")
+            title("Add a tip? Pantopus takes nothing from it.")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.s2) {
                     tipChip("No tip", .none)

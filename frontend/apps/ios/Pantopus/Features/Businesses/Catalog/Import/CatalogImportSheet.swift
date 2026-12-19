@@ -292,7 +292,7 @@ private extension CatalogImportSheet {
             .autocorrectionDisabled()
             .submitLabel(.go)
             .onSubmit { model.read(website: website) }
-            PrimaryButton(title: "Read my website", isEnabled: !website.trimmingCharacters(in: .whitespaces).isEmpty) {
+            PantopusButton(title: "Read my website", kind: .business, isEnabled: !website.trimmingCharacters(in: .whitespaces).isEmpty) {
                 Keyboard.close()
                 model.read(website: website)
             }
@@ -327,7 +327,7 @@ private extension CatalogImportSheet {
                 GhostButton(title: "Choose a PDF") { picksFile = .pdf }
                     .accessibilityIdentifier("catalogImport.photos.pdf")
             } else {
-                PrimaryButton(title: photos.count == 1 ? "Read this photo" : "Read these \(photos.count) photos") {
+                PantopusButton(title: photos.count == 1 ? "Read this photo" : "Read these \(photos.count) photos", kind: .business) {
                     model.read(.photos(photos.map(\.jpeg)))
                 }
                 .accessibilityIdentifier("catalogImport.photos.read")

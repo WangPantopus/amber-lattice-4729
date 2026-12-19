@@ -144,8 +144,9 @@ struct CatalogImportReview: View {
     private var publish: some View {
         let count = model.kept.count
         return VStack(spacing: Spacing.s1) {
-            PrimaryButton(
+            PantopusButton(
                 title: count == 1 ? "Publish 1 item" : "Publish \(count) items",
+                kind: .business,
                 isLoading: model.phase == .publishing,
                 isEnabled: model.canPublish
             ) {
@@ -444,7 +445,7 @@ struct CatalogImportDone: View {
                     GhostButton(title: "Set up payouts") { onFix(.payouts) }
                         .accessibilityIdentifier("catalogImport.payouts")
                 }
-                PrimaryButton(title: "See my catalog") { onDone() }
+                PantopusButton(title: "See my catalog", kind: .business) { onDone() }
                     .accessibilityIdentifier("catalogImport.seeCatalog")
             }
             .padding(Spacing.s4)

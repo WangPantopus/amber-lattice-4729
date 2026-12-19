@@ -179,7 +179,7 @@ private extension BusinessOrdersView {
                     tone: .info
                 )
                 if settings.canEdit {
-                    PrimaryButton(title: "Start taking orders", isLoading: viewModel.isChangingSettings) {
+                    PantopusButton(title: "Start taking orders", kind: .business, isLoading: viewModel.isChangingSettings) {
                         await viewModel.startTakingOrders()
                     }
                     .accessibilityIdentifier("businessOrders.start")
@@ -226,7 +226,7 @@ private extension BusinessOrdersView {
                 .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            PrimaryButton(title: "Turn on card and Apple Pay") { open() }
+            PantopusButton(title: "Turn on card and Apple Pay", kind: .business) { open() }
                 .accessibilityIdentifier("businessOrders.unlock")
         }
         .padding(14)

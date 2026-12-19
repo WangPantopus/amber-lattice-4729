@@ -100,7 +100,7 @@ struct MomentBuySheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .task { await page.readPage() }
         .accessibilityIdentifier("momentBuy")
     }
