@@ -1,0 +1,255 @@
+'use strict';
+
+/**
+ * The requester's side of Real-World Dispatch (Stage 2, Sub-Wave 2A): "What do you need?" becomes a private request.
+ *
+ *   previewDraft  what the server makes of the words (nothing saved): service or item, the category, whether a licence
+ *                 is required, the shop to hand a buyer to, the one business to rebook, the two or three to ask.
+ *   createScope   POST /api/dispatch/draft: the same, saved as a `drafting` dispatch. Safe to repeat (the client's id).
+ *   route         POST /api/dispatch/:id/route: the requester's chosen businesses are privately invited.
+ *
+ * Nothing is ever shown as an empty list (D2-INV-4): with nobody to suggest, the answer carries a calm ask the person
+ * can post in Pulse instead. The home's point is used here to find businesses and goes no further: a dispatch keeps the
+ * home's id and the name of its area.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const trades = require('./trades');
+const scope = require('./scope');
+const homes = require('./homes');
+const candidates = require('./candidates');
+const storefront = require('./storefront');
+const store = require('./store');
+const notices = require('./notices');
+const { fail, notFound, unavailable, invalidState, notAvailable, validation, isUuid, same } = require('./errors');
+
+const ROUTING_HOURS = 72;
+const MAX_BUSINESSES = 3;
+const ENRICH_WAIT_MS = 2500;
+
+const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+
+/**
+ * What a model adds to a draft, when the assistant's own module is there and answers in time: a category where the
+ * words found none, a tidier summary, how soon. Never the licence rule, the route or a business. Absent, slow or
+ * failing, the draft is made from the words alone.
+ */
+async function enrichment(prompt, dispatchKind) {
+  let enrich;
+  try {
+    ({ enrichDraft: enrich } = require('../ai/dispatchEnrich'));
+  } catch {
+    return null;
+  }
+  if (typeof enrich !== 'function') return null;
+  let timer;
+  try {
+    return await Promise.race([
+      enrich({ prompt, dispatchKind, categories: trades.categories().map(({ key, label }) => ({ key, label })) }),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), ENRICH_WAIT_MS); }),
+    ]);
+  } catch (err) {
+    logger.warn('dispatch.enrich_skipped', { error: err.message });
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A ready-to-post ask for Pulse, in the requester's own (scrubbed) words: what is offered when nobody can be suggested,
+ * so the answer is never an empty list.
+ */
+function pulseAsk(summary, areaLabel, buying) {
+  const words = clean(summary).replace(/[.!?]+$/, '');
+  const near = areaLabel ? ` near ${areaLabel.split(',')[0]}` : ' nearby';
+  const text = buying ? `Does anyone know a good place for this${near}? ${words}.` : `Looking for a recommendation${near}. ${words}. Who would you call?`;
+  return { kind: 'pulse_ask', text: text.slice(0, 480) };
+}
+
+/** Everything a draft answers, before anything is saved. */
+async function understand({ user, prompt, dispatchKind = null, homeId = null, rebookBusinessId = null, preferredWindow = null, photoFileIds = [] }) {
+  const words = clean(prompt);
+  if (words.length < 3 || words.length > scope.MAX_PROMPT) throw validation('prompt', 'Say what you need in a few words.');
+  if (dispatchKind != null && !['service', 'item'].includes(dispatchKind)) throw validation('dispatch_kind', 'Choose a service or an item.');
+  if (rebookBusinessId != null && !isUuid(rebookBusinessId)) throw validation('rebook_business_id', "That business isn't here.");
+  const window = scope.windowFrom(preferredWindow);
+  const [home, photos, added] = await Promise.all([
+    homes.resolve(user.id, homeId),
+    scope.ownPhotos(photoFileIds, user.id),
+    enrichment(words, dispatchKind),
+  ]);
+  const classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
+  const packet = scope.build({ prompt: words, classification, home: home.row, photoIds: photos.map((photo) => photo.id), preferredWindow: window });
+  if (added?.summary) packet.summary = scope.scrub(added.summary) || packet.summary;
+  if (!packet.urgency && scope.URGENCIES.includes(added?.urgency)) packet.urgency = added.urgency;
+  // The firewall reads the words that will be sent too: a summary can't say less than the request did.
+  const licenseRequired = classification.licenseRequired || trades.licenseRequiredFor(classification.category, packet.summary);
+
+  let handoff = null;
+  let found = { candidates: [], rebook: null };
+  if (classification.buying) {
+    packet.side = 'want';
+    handoff = await storefront.handoffFor({ prompt: words, userId: user.id, lat: home.lat, lon: home.lon });
+  } else {
+    found = await candidates.poolC({ userId: user.id, home, category: classification.category, licenseRequired, rebookBusinessId });
+  }
+  const suggestedRoute = classification.buying ? 'wave_d_storefront' : found.rebook ? 'direct_rebook' : 'business_quote';
+  const nobody = !handoff && found.candidates.length === 0;
+  return {
+    home,
+    photos,
+    packet,
+    classification,
+    licenseRequired,
+    rebook: found.rebook,
+    answer: {
+      suggested_route: suggestedRoute,
+      license_required: licenseRequired,
+      candidates_preview: found.candidates,
+      ...(handoff ? { storefront_handoff: handoff } : {}),
+      classification: {
+        category: classification.category, category_label: classification.categoryLabel, dispatch_kind: classification.dispatchKind,
+        confidence: classification.confidence, source: classification.source,
+      },
+      ...(nobody ? { fallback: pulseAsk(packet.summary, home.areaLabel, classification.buying) } : {}),
+    },
+  };
+}
+
+/**
+ * What the server makes of a request, with nothing saved (the assistant's card shows it; a tap then drafts and routes).
+ * @returns the draft answer without `dispatch`, plus `area_label` and the whitelisted `scope`
+ */
+async function previewDraft(input) {
+  const made = await understand(input);
+  return { ...made.answer, area_label: made.home.areaLabel, scope: scope.forViewer(made.packet, 'requester', made.photos) };
+}
+
+const routeModeOf = (made) => (made.classification.buying ? 'item_sale' : made.rebook ? 'direct_rebook' : 'business_quote');
+
+/**
+ * POST /api/dispatch/draft. Saves the request as a `drafting` dispatch; the same `clientRequestId` again answers the
+ * same one (and what the server makes of it now), another prompt under that id is refused.
+ * @returns {Promise<{ made: boolean, row: object, answer: object }>} `row` is the Dispatch row, for the serializer
+ */
+async function createScope({ user, clientRequestId, ...input }) {
+  if (!isUuid(clientRequestId)) throw validation('client_request_id', 'This request needs an id.');
+  const earlier = await byRequestId(user.id, clientRequestId);
+  if (earlier && clean(input.prompt).slice(0, scope.MAX_PROMPT) !== (earlier.scope_packet?.prompt || '')) {
+    throw fail(409, 'REQUEST_REUSED', 'This request was already made with other words.', { dispatchId: earlier.id });
+  }
+  if (earlier && earlier.status !== 'drafting') return { made: false, row: earlier, answer: null };
+  const made = await understand({ user, ...input, homeId: earlier?.home_id || input.homeId });
+  if (earlier) return { made: false, row: earlier, answer: made.answer };
+
+  const { data, error } = await supabaseAdmin.from('Dispatch').insert({
+    dispatch_kind: made.classification.dispatchKind,
+    route_mode: routeModeOf(made),
+    origin_type: 'user',
+    origin_user_id: user.id,
+    home_id: made.home.id,
+    area_label: made.home.areaLabel,
+    license_required: made.licenseRequired,
+    scope_packet: made.packet,
+    rebook_source_business_id: made.rebook ? made.rebook.business.id : null,
+    client_request_id: clientRequestId,
+  }).select('*').maybeSingle();
+  if (error) {
+    // The same request sent twice at once: the other one saved it.
+    if (error.code === '23505') {
+      const row = await byRequestId(user.id, clientRequestId);
+      if (row) return { made: false, row, answer: made.answer };
+    }
+    logger.error('dispatch.draft_not_saved', { error: error.message, code: error.code });
+    throw unavailable("We couldn't save your request. Please try again.");
+  }
+  return { made: true, row: data, answer: made.answer };
+}
+
+async function byRequestId(userId, clientRequestId) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('*').eq('origin_user_id', userId).eq('client_request_id', clientRequestId).maybeSingle();
+  if (error) throw unavailable();
+  return data || null;
+}
+
+/** The draft answer for a dispatch still `drafting`, made again from what was saved (a reload of the picker). */
+async function draftAnswer(row, user) {
+  const packet = row.scope_packet || {};
+  const made = await understand({
+    user, prompt: packet.prompt || packet.summary || '', dispatchKind: row.dispatch_kind, homeId: row.home_id,
+    rebookBusinessId: row.rebook_source_business_id, preferredWindow: null, photoFileIds: [],
+  });
+  return made.answer;
+}
+
+/** The requester's own dispatch, or the 404. */
+async function own(dispatchId, userId) {
+  const row = await store.readDispatch(dispatchId);
+  if (!row || !same(row.origin_user_id, userId)) throw notFound();
+  return row;
+}
+
+/**
+ * POST /api/dispatch/:id/route. The chosen businesses (1 to 3) are privately invited and the dispatch moves
+ * `drafting` → `routing`. Every id must be a business that may be asked for this job right now, whoever suggested it;
+ * one that may not refuses the whole request, without saying which rule. Asked again once routing, with the same
+ * businesses: the same answer, nobody told twice.
+ * @returns {Promise<object>} the Dispatch row, in `routing`
+ */
+async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null, preferredWindow }) {
+  let row = await own(dispatchId, user.id);
+  if (['fleet'].includes(row.route_mode) || row.origin_type === 'external_agent') throw notAvailable();
+  if (row.dispatch_kind !== 'service') throw notAvailable("That can't be sent to businesses. Ask for the work you need instead.");
+  const ids = [...new Set((selectedBusinessIds || []).map((id) => String(id).toLowerCase()))];
+  if (!ids.length || ids.length > MAX_BUSINESSES || ids.some((id) => !isUuid(id))) {
+    throw validation('selected_business_ids', `Choose one to ${MAX_BUSINESSES} businesses to ask.`);
+  }
+  if (row.status !== 'drafting') {
+    // A repeat of a request that went through: the same businesses, already asked.
+    const invited = (await store.invitesOf([row.id])).filter((invite) => invite.candidate_type === 'business').map((invite) => String(invite.candidate_id).toLowerCase());
+    if (row.status === 'routing' && ids.every((id) => invited.includes(id)) && invited.length === ids.length) return row;
+    throw invalidState(row.id, 'This request was already sent.');
+  }
+
+  let packet = scopeEdits ? scope.edited(row.scope_packet, scopeEdits) : { ...row.scope_packet };
+  if (scopeEdits?.category != null) {
+    const trade = trades.tradeOf(scopeEdits.category);
+    if (!trade || trade.key === 'buy_item') throw validation('scope_edits.category', 'Choose a kind of work from the list.');
+    packet = { ...packet, category: trade.key, category_label: trade.label };
+  }
+  if (preferredWindow !== undefined) packet.preferred_window = scope.windowFrom(preferredWindow);
+  // The firewall again, over the category and the words as they will be sent.
+  const licenseRequired = trades.licenseRequiredFor(packet.category, packet.prompt, packet.summary);
+
+  const home = await homes.resolve(user.id, row.home_id);
+  const passed = await candidates.eligible({
+    userId: user.id, home, category: packet.category, licenseRequired, businessIds: ids, rebookBusinessId: row.rebook_source_business_id,
+  });
+  if (passed.length !== ids.length) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', "One of those businesses can't be asked. Choose again.");
+
+  const rebook = ids.length === 1 && same(ids[0], row.rebook_source_business_id);
+  const expires = new Date(Date.now() + ROUTING_HOURS * 60 * 60 * 1000).toISOString();
+  // The rebook link is only kept for a rebook: guarded by `drafting`, and never a status.
+  if (!rebook && row.rebook_source_business_id) {
+    const { error } = await supabaseAdmin.from('Dispatch').update({ rebook_source_business_id: null }).eq('id', row.id).eq('status', 'drafting');
+    if (error) throw unavailable();
+  }
+  const moved = await store.transition(row.id, ['drafting'], 'routing', {
+    actor: 'origin',
+    actor_id: user.id,
+    invites: ids.map((id) => ({ candidate_type: 'business', candidate_id: id, expires_at: expires })),
+    routing_expires_at: expires,
+    scope_packet: packet,
+    route_mode: rebook ? 'direct_rebook' : 'business_quote',
+    license_required: licenseRequired,
+  });
+  row = moved.dispatch;
+  // Told once each (the notice's own key), also when this is the second try of a request that went through.
+  const invites = (await store.invitesOf([row.id])).filter((invite) => invite.status === 'sent');
+  await Promise.all(invites.map((invite) => notices.inviteSent(row, invite)));
+  return row;
+}
+
+module.exports = { previewDraft, createScope, draftAnswer, route, own, ROUTING_HOURS, MAX_BUSINESSES };

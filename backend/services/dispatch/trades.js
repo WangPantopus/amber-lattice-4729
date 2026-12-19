@@ -1,0 +1,196 @@
+'use strict';
+
+/**
+ * The category table and the regulated-trade firewall of Real-World Dispatch (Stage 2, D2-INV-1).
+ *
+ * This file is the only source of `license_required`. It is a fixed table and a word scan: never a model's judgment.
+ * A model may suggest a category where the words here found none (classify's `suggested`), and the scan still runs
+ * on top, so nothing a model says can lower `license_required`.
+ *
+ *  - regulated trades (plumbing, electrical, HVAC, roofing, structural construction, tree felling, gas and fire
+ *    systems) are `license_required` always: they go to businesses holding an active licence, never to a person.
+ *  - any other category becomes `license_required` when the request's words name regulated work.
+ *  - work on a home that fits no category (`home_other`) is treated as regulated.
+ *  - the categories a person may be paid for (Pool B, Sub-Wave 2B) are an allow-list: PAID_HELP_CATEGORIES. Anything
+ *    not on it can't be paid individual help.
+ */
+
+const GROUPS = { regulated: 'Licensed trades', home: 'Home services', personal: 'Everyday help', buying: 'Buying', other: 'Other' };
+
+// `words`: what a request says. `business`: what a business's categories, licence type or name say.
+// `log`: the home record's own category for the job (HomeMaintenanceLog.category), for the write-back.
+const TRADES = [
+  { key: 'plumbing', label: 'Plumbing', group: 'regulated', licenseRequired: true, log: 'plumbing',
+    words: /\b(plumb\w*|pipes?|leak(s|ing|y)?|drip(s|ping)?|drain(s|ing)?|clog\w*|faucets?|toilets?|spigots?|hose bibb?|shower ?(head|valve)s?|sewer|septic|garbage disposal|sump pump|water (line|main|pressure|heater|softener)|no hot water|re-?pipe|backflow)\b/i,
+    business: /plumb|drain|sewer|septic|rooter|backflow/i },
+  { key: 'electrical', label: 'Electrical', group: 'regulated', licenseRequired: true, log: 'electrical',
+    words: /\b(electric\w*|wiring|re-?wir\w*|outlets?|breakers?|circuits?|(sub)?panel|light (fixture|switch)\w*|ceiling fan|ev charger|generator hook\w*|knob and tube)\b/i,
+    business: /electric/i },
+  { key: 'hvac', label: 'Heating & cooling', group: 'regulated', licenseRequired: true, log: 'hvac',
+    words: /\b(hvac|furnace|heat pump|air condition\w*|a\/?c (unit|repair|install\w*)|ac (unit|repair|install\w*|isn'?t|is not|stopped)|ductwork|ducts?|mini[- ]split|thermostat|boiler|heater (repair|install\w*))\b/i,
+    business: /hvac|heating|cooling|air condition|furnace|refrigeration|mechanical/i },
+  { key: 'roofing', label: 'Roofing', group: 'regulated', licenseRequired: true, log: 'roof',
+    words: /\b(roof\w*|re-?roof\w*|shingles?|flashing|skylight (leak|install\w*))\b/i,
+    business: /roof/i },
+  { key: 'structural', label: 'Construction & remodeling', group: 'regulated', licenseRequired: true, log: 'generic',
+    words: /\b(structural|load[- ]bearing|foundation|framing|addition|remodel\w*|renovat\w*|build (a|an|the|my|our) (deck|garage|shed|addition|wall|adu)|retaining wall|demolition|tear down (a|the) wall|remove (a|the) wall|general contractor|drywall (install\w*|replace\w*)|concrete (slab|pour\w*|driveway)|seismic)\b/i,
+    business: /general contractor|construction|remodel|renovat|builder|framing|foundation|concrete|carpent|drywall|mason/i },
+  { key: 'tree_removal', label: 'Tree removal', group: 'regulated', licenseRequired: true, log: 'landscape',
+    words: /\b(tree (removal|felling|cutting|service)|(cut|take|chop|bring) down (a|an|the|my|our|this|that|some|two|three|\d+) ?[\w ]{0,20}trees?|remove (a|an|the|my|our|this|that) ?[\w ]{0,20}tree|fell (a|the|my|our) tree|stump (grinding|removal)|dead tree|tree (fell|is leaning|leaning))\b/i,
+    business: /tree|arbor/i },
+  { key: 'gas_fire', label: 'Gas & fire systems', group: 'regulated', licenseRequired: true, log: 'safety',
+    words: /\b(gas (line|leak|pipe|piping|meter|fireplace|appliance|range|stove|dryer|furnace|smell)|smell (of )?gas|propane (line|tank)|fire (sprinkler|alarm|suppression)\w*|sprinkler system inspection|chimney (liner|repair|rebuild)|wood stove install\w*)\b/i,
+    business: /gas (fitting|piping|line)|fire (protection|sprinkler|alarm|suppression)|chimney/i },
+
+  { key: 'gutters', label: 'Gutters', group: 'home', licenseRequired: false, log: 'gutter',
+    words: /\b(gutters?|downspouts?|gutter (clean\w*|guard\w*|repair\w*))\b/i,
+    business: /gutter/i },
+  { key: 'cleaning', label: 'Cleaning', group: 'home', licenseRequired: false, log: 'cleaning',
+    words: /\b(clean\w*|maid|housekeep\w*|deep clean|move[- ]out clean\w*|carpet (clean\w*|shampoo\w*)|window (clean\w*|wash\w*))\b/i,
+    business: /clean|maid|housekeep|janitor/i },
+  { key: 'landscaping', label: 'Lawn & landscaping', group: 'home', licenseRequired: false, log: 'landscape',
+    words: /\b(landscap\w*|lawn\w*|mow\w*|yard (work|clean\w*|care)|hedges?|shrubs?|mulch\w*|weed\w*|leaf (removal|blowing)|rak(e|ing) leaves|sod|irrigation|sprinkler (repair|head)s?|garden(ing|er)?|prun\w*|trim (the|my|our) (hedge|bush|shrub|tree)\w*)\b/i,
+    business: /landscap|lawn|garden|yard|irrigation|nursery/i },
+  { key: 'handyman', label: 'Handyman', group: 'home', licenseRequired: false, log: 'generic',
+    words: /\b(handyman|handy ?(man|person)|odd jobs?|small repairs?|fix (a|an|the|my|our) (door|drawer|shelf|cabinet|gate|fence board|squeak\w*)|hang (a|the|my|some) (tv|shelf|shelves|picture|mirror|curtain)\w*|assembl\w*|mount (a|the|my) tv|caulk\w*|patch (a|the) (hole|drywall))\b/i,
+    business: /handy|home repair|maintenance|property maintenance/i },
+  { key: 'painting', label: 'Painting', group: 'home', licenseRequired: false, log: 'painting',
+    words: /\b(paint\w*|stain (the|my|our) (deck|fence)|wallpaper\w*)\b/i,
+    business: /paint|wallcover/i },
+  { key: 'appliance_repair', label: 'Appliance repair', group: 'home', licenseRequired: false, log: 'appliance',
+    words: /\b(appliance\w*|dishwasher|washer|dryer|washing machine|refrigerator|fridge|freezer|oven|stove|range hood|microwave|ice maker)\b/i,
+    business: /appliance/i },
+  { key: 'flooring', label: 'Flooring', group: 'home', licenseRequired: false, log: 'generic',
+    words: /\b(floor\w*|hardwood|laminate|vinyl plank|tile (install\w*|repair\w*|floor)|carpet (install\w*|replace\w*)|refinish\w* (the |my |our )?floors?)\b/i,
+    business: /floor|tile|carpet/i },
+  { key: 'windows_doors', label: 'Windows & doors', group: 'home', licenseRequired: false, log: 'generic',
+    words: /\b(window (repair|replace\w*|install\w*|screen)s?|broken window|door (repair|replace\w*|install\w*)|sliding door|screen door|weather ?strip\w*)\b/i,
+    business: /window|door|glass|glazing/i },
+  { key: 'fencing', label: 'Fencing', group: 'home', licenseRequired: false, log: 'generic',
+    words: /\b(fenc\w*|gate (repair|install\w*))\b/i,
+    business: /fenc/i },
+  { key: 'pressure_washing', label: 'Pressure washing', group: 'home', licenseRequired: false, log: 'cleaning',
+    words: /\b(pressure wash\w*|power wash\w*|soft wash\w*|wash (the|my|our) (driveway|siding|deck|patio))\b/i,
+    business: /pressure wash|power wash|soft wash/i },
+  { key: 'junk_removal', label: 'Junk removal', group: 'home', licenseRequired: false, log: 'generic',
+    words: /\b(junk|haul\w* away|haul off|debris removal|dump run|get rid of (an |a |my |our |the |some )?(old )?(couch|sofa|mattress|furniture|appliance|junk|stuff))\b/i,
+    business: /junk|hauling|haul|debris|dump/i },
+  { key: 'moving', label: 'Moving', group: 'home', licenseRequired: false, log: 'generic',
+    words: /\b(movers?|moving (company|truck|help|day)|help (me |us )?mov(e|ing)|move (a|an|my|our|the) (couch|sofa|piano|fridge|furniture|boxes|bed|dresser)|load (a|the|my) (truck|u-?haul))\b/i,
+    business: /mover|moving|relocation/i },
+  { key: 'pest_control', label: 'Pest control', group: 'home', licenseRequired: false, log: 'pest',
+    words: /\b(pest\w*|exterminat\w*|termites?|ants|wasps?|hornets?|rodents?|mice|rats?|bed ?bugs?|roaches|cockroach\w*|moles?|yellow ?jackets?)\b/i,
+    business: /pest|exterminat|termite/i },
+  { key: 'locksmith', label: 'Locksmith', group: 'home', licenseRequired: false, log: 'safety',
+    words: /\b(locksmith|locked out|re-?key\w*|change (the|my|our) locks?|deadbolt|lock (install\w*|repair\w*|replace\w*))\b/i,
+    business: /lock/i },
+  { key: 'garage_door', label: 'Garage doors', group: 'home', licenseRequired: false, log: 'generic',
+    words: /\b(garage door\w*|garage opener|garage spring)\b/i,
+    business: /garage door|overhead door/i },
+
+  { key: 'pet_care', label: 'Pet care', group: 'personal', licenseRequired: false, log: null,
+    words: /\b(pet ?sit\w*|dog ?(walk\w*|sit\w*)|cat ?sit\w*|walk (my|our|the) dogs?|feed (my|our|the) (cat|dog|pets?)s?|pet care|watch (my|our) (dog|cat|pets?)s?)\b/i,
+    business: /pet (sit|care|board)|dog (walk|daycare|board)|kennel|grooming/i },
+  { key: 'tutoring', label: 'Tutoring', group: 'personal', licenseRequired: false, log: null,
+    words: /\b(tutor\w*|homework help|(math|reading|spanish|piano|guitar|sat|act) (lessons?|help|prep))\b/i,
+    business: /tutor|learning center|music lesson|test prep/i },
+  { key: 'yard_snow', label: 'Yard & snow help', group: 'personal', licenseRequired: false, log: 'landscape',
+    words: /\b(shovel\w*|snow (removal|blow\w*|clear\w*|plow\w*)|clear (the|my|our) (driveway|walk|sidewalk)|de-?ic\w*)\b/i,
+    business: /snow (removal|plow)|plowing/i },
+  { key: 'house_watching', label: 'House watching', group: 'personal', licenseRequired: false, log: null,
+    words: /\b(house ?(sit\w*|watch\w*)|watch (my|our|the) house|water (my|our|the) plants|collect (my|our|the) mail|check on (my|our|the) (house|home|place))\b/i,
+    business: /house ?sit|home watch|property watch/i },
+  { key: 'errands', label: 'Errands', group: 'personal', licenseRequired: false, log: null,
+    words: /\b(errands?|pick ?up (my|our|a|the|some) (prescription|dry cleaning|groceries|package|order)s?|grocery (run|pickup|shopping)|drop off (a|my|our|the) (package|donation)s?|wait in line)\b/i,
+    business: /errand|concierge|courier|delivery service/i },
+  { key: 'tech_setup', label: 'Tech setup', group: 'personal', licenseRequired: false, log: null,
+    words: /\b(tech (support|help|setup)|set ?up (my|our|a|the) (wifi|wi-fi|router|printer|computer|laptop|tv|smart \w+|phone|tablet)|computer (help|repair|setup)|wifi (problem|issue|setup|isn'?t)|printer (won'?t|setup|problem))\b/i,
+    business: /computer|it (support|service)|tech support|electronics repair/i },
+
+  { key: 'buy_item', label: 'Something to buy', group: 'buying', licenseRequired: false, log: null, words: null, business: null },
+  // Work on a home that fits nothing above: unclear, so treated as regulated (Pool C only).
+  { key: 'home_other', label: 'Home project', group: 'other', licenseRequired: true, log: 'generic', words: null,
+    business: /general contractor|construction|remodel|handy|home (repair|improvement|service)/i },
+];
+
+const BY_KEY = new Map(TRADES.map((trade) => [trade.key, trade]));
+
+// The only categories a person may be paid for (Pool B): the spec's list. `moving` is its "moving help".
+const PAID_HELP_CATEGORIES = Object.freeze(['pet_care', 'tutoring', 'moving', 'yard_snow', 'house_watching', 'errands', 'tech_setup']);
+
+// Regulated work named in a request of any category. Each line is a trade from the firewall's list.
+const REGULATED_WORDS = [
+  /\b(re-?wir\w*|wiring|(sub)?panel|breaker box|new circuit|add (a|an) (outlet|circuit)|install (a|an|the|new) (outlet|circuit|light fixture|ceiling fan|ev charger)|hard-?wire\w*|knob and tube)\b/i,
+  /\b(gas (line|leak|pipe|piping|meter|valve)|smell (of )?gas|propane line|fire (sprinkler|alarm|suppression)\w*)\b/i,
+  /\b(water heater|boiler|furnace|heat pump|air condition\w* (install\w*|replace\w*)|refrigerant|ductwork|mini[- ]split)\b/i,
+  /\b(sewer (line|main)|main (water )?line|re-?pipe|repip\w*|septic (tank|system)|move (a|the) (drain|toilet|sink))\b/i,
+  /\b(load[- ]bearing|structural|foundation (repair|crack)\w*|remove (a|the) wall|tear down (a|the) wall|build (a|an) addition|framing|seismic)\b/i,
+  /\b(re-?roof\w*|roof (repair|replace\w*|leak\w*|install\w*)|replace (the |my |our )?shingles)\b/i,
+  /\b(tree (removal|felling)|(cut|take|chop|bring) down (a|an|the|my|our|this|that|\d+) ?[\w ]{0,20}trees?|fell (a|the|my|our) tree|stump grinding)\b/i,
+  /\b(needs? (a )?permits?|pull (a |the )?permits?|licensed (and|&) (bonded|insured)|asbestos|lead paint (removal|abatement)|mold remediation)\b/i,
+];
+
+// Someone who wants to buy a thing, not have a job done.
+const BUY_WORDS = /\b(buy|purchase|order (a|an|some|the|two|\d+)|where (can|do) i (get|buy|find)|looking (to buy|for (a|an|some) (new|used|good|cheap)?)|shop for|pick up (a|an|some) (new )?|need to get (a|an|some) (new )?)\b/i;
+const SERVICE_WORDS = /\b(fix|repair|install|replace|clean|service|inspect|remove|build|paint|mow|trim|haul|unclog|quote|estimate|someone to|somebody to|come (out|by|over)|help (me|us) (with|move))\b/i;
+
+const view = (trade) => ({ key: trade.key, label: trade.label, group: trade.group, group_label: GROUPS[trade.group], license_required: trade.licenseRequired });
+
+/** Every category, for a picker. Clients show these labels and never keep their own list. */
+const categories = () => TRADES.map(view);
+const tradeOf = (key) => BY_KEY.get(String(key || '')) || null;
+
+/** Whether these words name regulated work, whatever the category. */
+const namesRegulatedWork = (...texts) => REGULATED_WORDS.some((pattern) => texts.some((text) => pattern.test(String(text || ''))));
+
+/**
+ * `license_required` for a category and the words of the request: the table, then the scan. The one place it is
+ * decided; an unknown key is treated as work on a home that fits nothing (regulated).
+ */
+function licenseRequiredFor(categoryKey, ...texts) {
+  const trade = tradeOf(categoryKey) || BY_KEY.get('home_other');
+  if (trade.key === 'buy_item') return false;
+  return trade.licenseRequired || namesRegulatedWork(...texts);
+}
+
+/**
+ * What a request is, from its words alone (works with no model): service or item, its category, whether a licence
+ * is required. `asked` is the kind the app said (`service` | `item` | null); `suggested` a category key a model
+ * offered, used only when the words here matched none.
+ * @returns {{ dispatchKind: 'service'|'item', category: string, categoryLabel: string, licenseRequired: boolean,
+ *   confidence: 'high'|'low', source: 'rules'|'model', buying: boolean }}
+ */
+function classify(prompt, { asked = null, suggested = null } = {}) {
+  const text = String(prompt || '');
+  const hits = TRADES.filter((trade) => trade.words && trade.words.test(text));
+  // A regulated trade named beside a plain one wins: "clean the gutters and fix the roof leak" is a roofing job.
+  let trade = hits.find((hit) => hit.licenseRequired) || hits[0] || null;
+  let source = 'rules';
+  // The app may say which it is; unsaid, wanting to buy a thing shows in the words, and only where no trade does.
+  const buying = asked === 'item' || (asked !== 'service' && !trade && BUY_WORDS.test(text) && !SERVICE_WORDS.test(text));
+  if (buying) trade = BY_KEY.get('buy_item');
+  if (!trade && suggested && BY_KEY.has(suggested) && suggested !== 'buy_item') {
+    trade = BY_KEY.get(suggested);
+    source = 'model';
+  }
+  const confidence = trade && source === 'rules' && (hits.length === 1 || trade.key === 'buy_item') ? 'high' : 'low';
+  if (!trade) trade = BY_KEY.get('home_other');
+  return {
+    dispatchKind: trade.key === 'buy_item' ? 'item' : 'service',
+    category: trade.key,
+    categoryLabel: trade.label,
+    licenseRequired: licenseRequiredFor(trade.key, text),
+    confidence,
+    source,
+    buying: trade.key === 'buy_item',
+  };
+}
+
+/** Whether a business's own words (categories, licence types, name) say it does this trade. */
+function businessDoes(categoryKey, texts) {
+  const trade = tradeOf(categoryKey);
+  if (!trade?.business) return false;
+  return (texts || []).some((text) => trade.business.test(String(text || '')));
+}
+
+module.exports = { TRADES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, businessDoes };
