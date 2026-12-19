@@ -237,6 +237,9 @@ extension StorefrontCheckoutSheet {
         case .payAtPickup:
             GhostButton(title: "Pay at pickup instead") { model.pay(.payAtPickup) }
                 .accessibilityIdentifier("checkout.fix.pickup")
+        case .schedule:
+            GhostButton(title: "Schedule for later") { model.schedule(true) }
+                .accessibilityIdentifier("checkout.fix.schedule")
         case .takeOutSoldOut:
             GhostButton(title: "Take out what's sold out") { model.takeOutSoldOut() }
                 .accessibilityIdentifier("checkout.fix.soldOut")
@@ -310,7 +313,7 @@ extension StorefrontCheckoutSheet {
         VStack(spacing: Spacing.s2) {
             Button {
                 Keyboard.close()
-                Task { await model.place() }
+                if model.needsTime { picksTime = true } else { Task { await model.place() } }
             } label: {
                 ZStack {
                     Text(placeTitle)
@@ -324,10 +327,10 @@ extension StorefrontCheckoutSheet {
                 .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .opacity(model.canPlace || model.isPlacing ? 1 : 0.5)
+                .opacity(model.canPlace || model.isPlacing || model.needsTime ? 1 : 0.5)
             }
             .buttonStyle(.plain)
-            .disabled(!model.canPlace)
+            .disabled(!model.canPlace && !model.needsTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
         }
@@ -340,6 +343,7 @@ extension StorefrontCheckoutSheet {
     }
 
     var placeTitle: String {
+        if model.needsTime { return "Choose a pickup time" }
         guard let total = model.preview?.totalText else { return "Place order" }
         return model.mode == .prepaid ? "Place order \u{00B7} \(total)" : "Place order \u{00B7} pay \(total) at pickup"
     }

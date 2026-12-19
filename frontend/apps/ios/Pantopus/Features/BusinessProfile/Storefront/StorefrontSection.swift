@@ -74,11 +74,12 @@ struct StorefrontSection: View {
                 .accessibilityIdentifier("storefront.coupon")
         }
         if let closed = storefront.closedLine() {
-            StorefrontNotice(icon: .clock, text: closed, tone: .warning)
+            StorefrontNotice(icon: .clock, text: closed, tone: storefront.isOpenForLater ? .info : .warning)
                 .padding(.bottom, Spacing.s2)
                 .accessibilityIdentifier("storefront.closed")
         } else if let minutes = storefront.commerce.defaultPrepMinutes {
-            Text("Usually ready in about \(minutes) min. No fee is added.")
+            let later = storefront.commerce.scheduledPickup ? ", or pick a later day" : ""
+            Text("Usually ready in about \(minutes) min\(later). No fee is added.")
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

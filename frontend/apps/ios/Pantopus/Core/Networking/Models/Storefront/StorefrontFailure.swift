@@ -43,6 +43,8 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case paymentNotAuthorized = "PAYMENT_NOT_AUTHORIZED"
     case captureFailed = "PAYMENT_CAPTURE_FAILED"
     case noShowTooEarly = "NO_SHOW_TOO_EARLY"
+    case slotUnavailable = "SLOT_UNAVAILABLE"
+    case slotFull = "SLOT_FULL"
     case smsUnsupported = "SMS_UNSUPPORTED"
     case codeWrong = "CODE_WRONG"
     case codeExpired = "CODE_EXPIRED"

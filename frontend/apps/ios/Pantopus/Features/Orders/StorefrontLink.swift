@@ -36,6 +36,8 @@ struct StorefrontLink: Equatable {
     var itemId: String?
     var opensBag = false
     var entries: [Entry] = []
+    /// When to pick it up, if that time is still offered.
+    var pickupAt: Date?
     /// Where the person came from, kept for the order.
     var source: BusinessPageSource?
 
@@ -48,6 +50,7 @@ struct StorefrontLink: Equatable {
         itemId = value("item").flatMap(UUID.init(uuidString:))?.uuidString.lowercased()
         opensBag = value("bag") == "1"
         entries = value("prefill").map(Self.entries) ?? []
+        pickupAt = StorefrontTime.date(value("pickup_at"))
         source = value("source").flatMap(BusinessPageSource.init(rawValue:)).flatMap { $0 == .businessPage ? nil : $0 }
         guard itemId != nil || opensBag || !entries.isEmpty || source != nil else { return nil }
     }
@@ -59,7 +62,8 @@ struct StorefrontLink: Equatable {
 
     /// base64url of a JSON list. A list that can't be read is no list; an entry that can't be is left out.
     static func entries(_ value: String) -> [Entry] {
-        guard value.count <= longest, let data = base64URL(value),
+        guard value.count <= longest, value.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil,
+              let data = base64URL(value),
               let list = try? JSONDecoder().decode([Readable].self, from: data), list.count <= most else { return [] }
         return list.compactMap(\.entry)
     }

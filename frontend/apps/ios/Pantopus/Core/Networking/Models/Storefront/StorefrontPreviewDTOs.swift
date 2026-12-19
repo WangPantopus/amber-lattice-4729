@@ -42,6 +42,9 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     public var offerDeliveryId: String?
     /// Where the buyer found the business (`StorefrontWayIn`), for its fee and its Insights.
     public var wayIn: String?
+    /// The pickup time as `pickup-slots` gave it; nil orders for now.
+    public var scheduledForAt: String?
+    public var pickupWindowEndAt: String?
 
     // Placing the order only.
     public var clientRequestId: String?
@@ -55,7 +58,9 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         tipCents: Int = 0,
         couponCode: String? = nil,
         offerDeliveryId: String? = nil,
-        wayIn: String? = nil
+        wayIn: String? = nil,
+        scheduledForAt: String? = nil,
+        pickupWindowEndAt: String? = nil
     ) {
         self.locationId = locationId
         self.paymentMode = paymentMode
@@ -64,6 +69,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         self.couponCode = couponCode
         self.offerDeliveryId = offerDeliveryId
         self.wayIn = wayIn
+        self.scheduledForAt = scheduledForAt
+        self.pickupWindowEndAt = pickupWindowEndAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -75,6 +82,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         case couponCode = "coupon_code"
         case offerDeliveryId = "offer_delivery_id"
         case wayIn = "way_in"
+        case scheduledForAt = "scheduled_for_at"
+        case pickupWindowEndAt = "pickup_window_end_at"
         case clientRequestId = "client_request_id"
         case expectedTotalCents = "expected_total_cents"
         case customerNote = "customer_note"
@@ -90,6 +99,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(couponCode, forKey: .couponCode)
         try c.encodeIfPresent(offerDeliveryId, forKey: .offerDeliveryId)
         try c.encodeIfPresent(wayIn, forKey: .wayIn)
+        try c.encodeIfPresent(scheduledForAt, forKey: .scheduledForAt)
+        try c.encodeIfPresent(pickupWindowEndAt, forKey: .pickupWindowEndAt)
         try c.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
         try c.encodeIfPresent(expectedTotalCents, forKey: .expectedTotalCents)
         try c.encodeIfPresent(customerNote, forKey: .customerNote)
@@ -116,6 +127,8 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
     public let totalCents: Int
     public let totalText: String
     public let warnings: [Warning]
+    /// "Sun, Dec 20 · 9:00 AM – 9:15 AM", for a pickup time the server took.
+    public let scheduledPickupText: String?
 
     public struct Modes: Decodable, Sendable, Hashable {
         public let prepaid: Bool
@@ -229,6 +242,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         case tipText = "tip_text"
         case totalCents = "total_cents"
         case totalText = "total_text"
+        case scheduledPickupText = "scheduled_pickup_text"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -251,6 +265,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         totalCents = try c.decode(Int.self, forKey: .totalCents)
         totalText = try c.decode(String.self, forKey: .totalText)
         warnings = c.lossyList(Warning.self, forKey: .warnings)
+        scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
     }
 
     /// Why the bag can't be ordered as it is, as `POST …/orders` would refuse it (contract §2's codes).

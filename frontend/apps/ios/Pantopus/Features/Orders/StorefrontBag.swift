@@ -60,6 +60,14 @@ struct StorefrontBag: Codable, Hashable {
         var orderId: String?
     }
 
+    /// The time it will be picked up, when it isn't as soon as possible.
+    struct Pickup: Codable, Hashable {
+        let startAt: String
+        let endAt: String
+        /// As it was picked, then as the server says it ("Sun, Dec 20 · 9:00 AM – 9:15 AM").
+        var words: String
+    }
+
     let businessId: String
     var businessName: String
     var lines: [StorefrontBagLine] = []
@@ -70,6 +78,7 @@ struct StorefrontBag: Codable, Hashable {
     var wayIn: String
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
+    var pickup: Pickup?
     var attempt: Attempt?
     var changedAt = Date()
 
@@ -190,8 +199,16 @@ final class StorefrontBags {
         edit(businessId) { $0.note = note }
     }
 
+    /// Another place has its own hours, so the time is chosen again.
     func setLocation(_ locationId: String?, businessId: String) {
-        edit(businessId) { $0.locationId = locationId }
+        edit(businessId) { bag in
+            bag.locationId = locationId
+            bag.pickup = nil
+        }
+    }
+
+    func setPickup(_ pickup: StorefrontBag.Pickup?, businessId: String) {
+        edit(businessId) { $0.pickup = pickup }
     }
 
     func setAttempt(_ attempt: StorefrontBag.Attempt?, businessId: String) {

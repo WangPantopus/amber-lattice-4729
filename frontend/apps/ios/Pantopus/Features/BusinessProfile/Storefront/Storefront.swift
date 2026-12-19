@@ -56,11 +56,17 @@ struct Storefront: Hashable {
         items.first { $0.id == id }
     }
 
+    /// Closed by its hours, and still taking orders for later.
+    var isOpenForLater: Bool {
+        commerce.scheduledPickup && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
+    }
+
     /// "Not taking orders right now. Back at 2:30 PM." while it is paused or closed; nil while orders are taken.
     func closedLine(now: Date = Date()) -> String? {
         if let back = StorefrontTime.date(commerce.pausedUntil), back > now {
             return "Not taking orders right now \u{2014} back \(StorefrontTime.backWords(back, now: now))."
         }
+        if isOpenForLater { return "Closed right now. You can still order and choose when to pick it up." }
         return commerce.openForOrdersNow ? nil : "Not taking orders right now. You can fill your bag and order when they open."
     }
 

@@ -229,7 +229,8 @@ struct MyOrdersView: View {
     private func what(_ order: StorefrontOrderDTO) -> String {
         let items = order.items.map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
         let day = StorefrontTime.date(order.placedAt ?? order.createdAt)?.formatted(.dateTime.month(.abbreviated).day())
-        return [items, day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        let pickup = order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
+        return [items, pickup ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     private static func words(_ order: StorefrontOrderDTO) -> String {
@@ -237,7 +238,9 @@ struct MyOrdersView: View {
         case .pendingPayment: "Checking your card"
         case .placed: "Sent"
         case .accepted, .preparing:
-            StorefrontTime.date(order.readyByAt).map { "Ready around \(StorefrontTime.clock($0))" } ?? "Accepted"
+            order.scheduledPickupText
+                ?? StorefrontTime.date(order.readyByAt).map { "Ready around \(StorefrontTime.clock($0))" }
+                ?? "Accepted"
         case .ready: "Ready for pickup"
         case .completed: "Picked up"
         case .declined, .expired: "Not taken"

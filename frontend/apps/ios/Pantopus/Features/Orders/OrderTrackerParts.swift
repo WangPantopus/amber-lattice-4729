@@ -1,0 +1,164 @@
+//
+//  OrderTrackerParts.swift
+//  Pantopus
+//
+//  The parts of an order the buyer's screens and the business's share (Wave D): its steps, where its money stands, and
+//  the receipt.
+//
+
+import SwiftUI
+
+/// Sent, Accepted, Ready, Picked up: the steps behind it filled, the one it is on lit.
+@MainActor
+struct OrderSteps: View {
+    let status: StorefrontOrderStatus
+
+    private static let names = ["Sent", "Accepted", "Ready", "Picked up"]
+
+    /// Which step it is on; nil when it went no further.
+    private var step: Int? {
+        switch status {
+        case .pendingPayment, .placed, .other: 0
+        case .accepted, .preparing: 1
+        case .ready: 2
+        case .completed: 3
+        case .declined, .cancelled, .expired, .noShow: nil
+        }
+    }
+
+    var body: some View {
+        if let step {
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                ForEach(Array(Self.names.enumerated()), id: \.offset) { index, name in
+                    VStack(spacing: 5) {
+                        Capsule()
+                            .fill(fill(index, step: step))
+                            .frame(height: 6)
+                        Text(name)
+                            .scaledFont(12, weight: index == step ? .bold : .medium)
+                            .foregroundStyle(index <= step ? Theme.Color.appText : Theme.Color.appTextMuted)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .animation(.easeInOut(duration: 0.3), value: step)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Step \(step + 1) of 4: \(Self.names[step])")
+            .accessibilityIdentifier("orderTracker.steps")
+        }
+    }
+
+    private func fill(_ index: Int, step: Int) -> Color {
+        if index < step || step == 3 { return Theme.Color.successSolid }
+        return index == step ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken
+    }
+}
+
+/// Where an order's money stands, in the server's words.
+@MainActor
+struct StorefrontPaymentChip: View {
+    let order: StorefrontOrderCore
+    /// The amount after the words, for the business's ticket ("Paid · $24.50").
+    var showsTotal = false
+
+    var body: some View {
+        StatusChip(showsTotal ? withTotal : words, variant: variant)
+    }
+
+    private var withTotal: String {
+        if order.paymentState == .partiallyRefunded, let refunded = order.refundedText {
+            return "\(refunded) of \(order.totalText) refunded"
+        }
+        return "\(words) \u{00B7} \(order.totalText)"
+    }
+
+    private var words: String {
+        if let text = order.paymentStateText, !text.isEmpty { return text }
+        switch order.paymentState {
+        case .unpaid: return "Not paid yet"
+        case .authorized: return "Card authorized"
+        case .paid: return "Paid"
+        case .partiallyRefunded: return "Partly refunded"
+        case .refunded: return "Refunded"
+        case .released: return "Not charged"
+        case .dueAtPickup: return "Pay at pickup"
+        case .collectedAtPickup: return "Paid at pickup"
+        case .notCollected: return "Not paid"
+        case .other: return order.paymentMode == .prepaid ? "By card" : "Pay at pickup"
+        }
+    }
+
+    private var variant: StatusChipVariant {
+        switch order.paymentState {
+        case .authorized, .paid, .collectedAtPickup: .success
+        case .dueAtPickup, .unpaid: .warning
+        case .partiallyRefunded, .refunded, .released, .notCollected, .other: .neutral
+        }
+    }
+}
+
+/// What was ordered and what it came to.
+@MainActor
+struct OrderReceiptCard: View {
+    let order: StorefrontOrderCore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            ForEach(order.items) { line in
+                HStack(alignment: .top, spacing: Spacing.s2) {
+                    Text("\(line.quantity)\u{00D7}")
+                        .scaledFont(14, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(line.name)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        if let made = line.modifiersSummary, !made.isEmpty {
+                            Text(made).scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                        if let note = line.itemNote, !note.isEmpty {
+                            Text("\u{201C}\(note)\u{201D}").scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: Spacing.s2)
+                    if let total = line.lineTotalText {
+                        Text(total).scaledFont(14).monospacedDigit().foregroundStyle(Theme.Color.appText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            if let text = order.subtotalText { amount("Subtotal", text) }
+            if order.discountCents > 0, let text = order.discountText { amount("Coupon", text) }
+            if order.taxCents > 0, let text = order.taxText { amount("Tax", text) }
+            if order.tipCents > 0, let text = order.tipText { amount("Tip", text) }
+            amount("Total", order.totalText, strong: true)
+            if order.refundedCents > 0, let text = order.refundedText { amount("Refunded", text) }
+            if let note = order.customerNote, !note.isEmpty {
+                Text("Note: \(note)")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("orderTracker.receipt")
+    }
+
+    private func amount(_ label: String, _ text: String, strong: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).foregroundStyle(strong ? Theme.Color.appText : Theme.Color.appTextSecondary)
+            Spacer(minLength: Spacing.s2)
+            Text(text).monospacedDigit().foregroundStyle(Theme.Color.appText)
+        }
+        .scaledFont(strong ? 16 : 14, weight: strong ? .bold : .regular)
+        .accessibilityElement(children: .combine)
+    }
+}
