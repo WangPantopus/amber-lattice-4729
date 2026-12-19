@@ -9,6 +9,8 @@
 --     charged, as an invoice, booking, package or plan already can. The account becomes the order's customer.
 --   * business_payment_release_after_partial_refund: a storefront order's payment refunded in part is paid out at its
 --     re-priced share, as an invoice's or a booking's is. A task's payment is refused as before.
+--     Its one consistency error now carries PT409 (answered as a plain 409) where it carried 40001, which the API
+--     layer retries without end; no server code reads either code.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -132,7 +134,8 @@ BEGIN
   p.id, p.gig_id, p.payer_id, p.stripe_payment_intent_id, 'gig_income:' || p.id,
   jsonb_build_object('refunded_cents', p.refunded_amount, 'sold_type', p.sold_type));
  IF tx.payment_id IS DISTINCT FROM p.id OR tx.amount IS DISTINCT FROM p.amount_to_payee::bigint OR tx.user_id IS DISTINCT FROM p.payee_id THEN
-  RAISE EXCEPTION 'Wallet income receipt does not match' USING ERRCODE = '40001'; END IF;
+  -- PT409, not 40001: the API layer retries a serialization failure without end, and this is no such failure.
+  RAISE EXCEPTION 'Wallet income receipt does not match' USING ERRCODE = 'PT409'; END IF;
  UPDATE public."Payment" SET payment_status = 'transferred', transfer_status = 'wallet_credited',
   transfer_completed_at = coalesce(transfer_completed_at, clock_timestamp()), updated_at = clock_timestamp()
   WHERE id = p.id RETURNING * INTO p;
