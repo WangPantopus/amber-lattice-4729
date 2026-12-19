@@ -64,12 +64,6 @@ struct CatalogImportSheet: View {
         .task { await model.loadTemplates() }
         .interactiveDismissDisabled(model.phase != .choosing)
         .dismissesKeyboardOnTapOutside()
-        .confirmationDialog("Leave without publishing?", isPresented: $asksToLeave, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) { close() }
-            Button("Stay", role: .cancel) {}
-        } message: {
-            Text("What you changed here isn't kept.")
-        }
         .photosPicker(
             isPresented: $isPicking,
             selection: $picked,
@@ -128,6 +122,12 @@ struct CatalogImportSheet: View {
             case .reviewing:
                 Button("Close") { asksToLeave = true }
                     .accessibilityIdentifier("catalogImport.close")
+                    .confirmationDialog("Leave without publishing?", isPresented: $asksToLeave, titleVisibility: .visible) {
+                        Button("Leave", role: .destructive) { close() }
+                        Button("Stay", role: .cancel) {}
+                    } message: {
+                        Text("What you changed here isn't kept.")
+                    }
             case .publishing:
                 EmptyView()
             case .published:

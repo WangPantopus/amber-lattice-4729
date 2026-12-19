@@ -38,12 +38,6 @@ struct OrderTrackerView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await model.follow() }
-        .confirmationDialog("Cancel this order?", isPresented: $asksToCancel, titleVisibility: .visible) {
-            Button("Cancel order", role: .destructive) { Task { await model.cancel() } }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text(model.order?.paymentMode == .prepaid ? "The hold on your card is let go." : "Nothing has been charged.")
-        }
         .fullScreenCover(item: $model.chat) { BookingChatScreen(chat: $0) }
         .sheet(item: $model.review) { review in
             BusinessReviewSheet(
@@ -120,6 +114,12 @@ struct OrderTrackerView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .confirmationDialog("Cancel this order?", isPresented: $asksToCancel, titleVisibility: .visible) {
+                        Button("Cancel order", role: .destructive) { Task { await model.cancel() } }
+                        Button("Keep it", role: .cancel) {}
+                    } message: {
+                        Text(model.order?.paymentMode == .prepaid ? "The hold on your card is let go." : "Nothing has been charged.")
+                    }
                     .disabled(model.isCancelling)
                     .accessibilityIdentifier("orderTracker.cancel")
                 }
@@ -380,7 +380,14 @@ struct StorefrontPaymentChip: View {
     var showsTotal = false
 
     var body: some View {
-        StatusChip(showsTotal ? "\(words) \u{00B7} \(order.totalText)" : words, variant: variant)
+        StatusChip(showsTotal ? withTotal : words, variant: variant)
+    }
+
+    private var withTotal: String {
+        if order.paymentState == .partiallyRefunded, let refunded = order.refundedText {
+            return "\(refunded) of \(order.totalText) refunded"
+        }
+        return "\(words) \u{00B7} \(order.totalText)"
     }
 
     private var words: String {

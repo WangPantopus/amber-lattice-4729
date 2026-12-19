@@ -57,14 +57,6 @@ struct BusinessOrdersView: View {
         .task { await viewModel.follow() }
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
-        .confirmationDialog("Pause new orders", isPresented: $asksPause, titleVisibility: .visible) {
-            Button("For 30 minutes") { Task { await viewModel.pause(.minutes(30)) } }
-            Button("For 1 hour") { Task { await viewModel.pause(.minutes(60)) } }
-            Button("For the rest of today") { Task { await viewModel.pause(.restOfDay) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Orders you already accepted stay here.")
-        }
         .confirmationDialog(
             "Not picked up?",
             isPresented: Binding(get: { missed != nil }, set: { if !$0 { missed = nil } }),
@@ -255,6 +247,14 @@ private extension BusinessOrdersView {
         if viewModel.pausedUntil == nil, viewModel.settings?.canPause != false {
             control("Pause orders", icon: .pause) { asksPause = true }
                 .accessibilityIdentifier("businessOrders.pause")
+                .confirmationDialog("Pause new orders", isPresented: $asksPause, titleVisibility: .visible) {
+                    Button("For 30 minutes") { Task { await viewModel.pause(.minutes(30)) } }
+                    Button("For 1 hour") { Task { await viewModel.pause(.minutes(60)) } }
+                    Button("For the rest of today") { Task { await viewModel.pause(.restOfDay) } }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Orders you already accepted stay here.")
+                }
         }
         control("Sold out", icon: .circleSlash) { sheet = .stock }
             .accessibilityHint("Marks items sold out or back in stock")
