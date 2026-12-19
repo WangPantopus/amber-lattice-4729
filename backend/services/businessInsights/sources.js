@@ -8,7 +8,8 @@
 // Where a business page view came from (BusinessProfileView.source). A client may say one of these; anything else is
 // stored as the reading route's default. 'public_page' is the default the /api/b page reads have always stored.
 // 'global_search' is an item shown in the app's main search; 'search' is business search.
-const VIEW_SOURCES = Object.freeze(['business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'direct_link']);
+// 'mcp_agent' is a link an outside AI assistant got from Pantopus's MCP server (backend/mcp); every link it returns says so.
+const VIEW_SOURCES = Object.freeze(['business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mcp_agent', 'direct_link']);
 const LEGACY_VIEW_SOURCES = Object.freeze(['public_page']);
 
 // How Insights names each source. A view with any other stored source (none, 'public_page', or something an older
@@ -21,6 +22,7 @@ const VIEW_SOURCE_LABELS = Object.freeze({
   global_search: 'Items in search',
   plan: 'Plans',
   mail_coupon: 'Digital Mail',
+  mcp_agent: 'AI assistants',
   direct_link: 'Direct & other',
 });
 
@@ -37,7 +39,7 @@ function reportedViewSource(stored) {
 
 // POST /:businessId/public-events: what a person did on the business's public surfaces, and where.
 const PUBLIC_EVENTS = Object.freeze(['map_card_open', 'cta_call', 'cta_directions', 'cta_website', 'cta_message', 'cta_quote', 'cta_book']);
-const PUBLIC_EVENT_SOURCES = Object.freeze(['business_map', 'business_page', 'business_moment', 'pulse_reply', 'search', 'global_search', 'mail_coupon']);
+const PUBLIC_EVENT_SOURCES = Object.freeze(['business_map', 'business_page', 'business_moment', 'pulse_reply', 'search', 'global_search', 'mail_coupon', 'mcp_agent']);
 const PUBLIC_EVENT_PREFIX = 'business_public_';
 const CTA_EVENTS = Object.freeze(PUBLIC_EVENTS.filter((e) => e.startsWith('cta_')));
 

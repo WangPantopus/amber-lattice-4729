@@ -107,7 +107,7 @@ export interface OrderLineInput {
 
 /** What opened the storefront. */
 export type OrderWayIn =
-  | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'reorder' | 'direct';
+  | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'mcp_agent' | 'reorder' | 'direct';
 
 export interface OrderInput {
   location_id?: string | null;

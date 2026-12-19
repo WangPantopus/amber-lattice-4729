@@ -1637,13 +1637,13 @@ export type BusinessPublicEvent =
   | 'cta_quote'
   | 'cta_book';
 
-export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'mail_coupon';
+export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'mail_coupon' | 'mcp_agent';
 
 /** Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). */
-export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'direct_link';
+export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'mcp_agent' | 'direct_link';
 
 export const BUSINESS_PAGE_SOURCES: readonly BusinessPageSource[] = [
-  'business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'direct_link',
+  'business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mcp_agent', 'direct_link',
 ];
 
 export function isBusinessPageSource(value: unknown): value is BusinessPageSource {
