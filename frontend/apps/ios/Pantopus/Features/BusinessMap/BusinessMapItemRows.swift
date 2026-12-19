@@ -67,7 +67,7 @@ struct BusinessItemRow: View {
     private var seller: String {
         let business = item.business
         let rating = business.averageRating.flatMap { business.reviewCount > 0 ? String(format: "%.1f\u{2605}", $0) : nil }
-        let distance = business.distanceMiles.map { String(format: "%.1f mi", $0) }
+        let distance = business.distanceMiles.map { String(format: "%.1f mi", max($0, 0.1)) }
         return [business.name, business.verified ? "Verified" : nil, rating, distance, business.openNow == true ? "Open now" : nil]
             .compactMap { $0 }
             .joined(separator: " \u{00B7} ")
