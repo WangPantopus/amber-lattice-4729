@@ -289,6 +289,12 @@ async function fetchLatestSecFeed(prefix, dest) {
       signal: AbortSignal.timeout(45000),
     });
     if (res.status === 404) continue;
+    // A day whose file isn't published yet answers 403 with the file store's AccessDenied XML, not 404: try the day
+    // before. Any other 403 (a block page) still stops here.
+    if (res.status === 403) {
+      const body = await res.text().catch(() => '');
+      if (/<Code>(AccessDenied|NoSuchKey)<\/Code>/.test(body)) continue;
+    }
     if (!res.ok) throw new Error(`SEC IAPD ${prefix} HTTP ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     fs.writeFileSync(dest, buf);
