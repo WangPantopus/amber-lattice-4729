@@ -3,6 +3,7 @@ package app.pantopus.android.data.api.services
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchBusinessesResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchGigsResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchHomesResponse
+import app.pantopus.android.data.api.models.universalsearch.UniversalSearchItemsResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchPeopleResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchProfilesResponse
 import retrofit2.http.GET
@@ -68,6 +69,20 @@ interface UniversalSearchApi {
         @Query("limit") limit: Int,
         @Query("scope") scope: String = "public_profiles",
     ): UniversalSearchProfilesResponse
+
+    /**
+     * `GET api/identity/search?include_items=1`, read only for the items it adds: at most 6 things local businesses sell
+     * that fit [query], around the person's home or the point sent. An older server adds none.
+     */
+    @GET("api/identity/search")
+    suspend fun items(
+        @Query("q") query: String,
+        @Query("lat") lat: Double?,
+        @Query("lon") lon: Double?,
+        @Query("include_items") includeItems: Int = 1,
+        @Query("scope") scope: String = "public_profiles",
+        @Query("limit") limit: Int = 1,
+    ): UniversalSearchItemsResponse
 
     /**
      * `GET api/businesses/discover?q=&limit=` — route

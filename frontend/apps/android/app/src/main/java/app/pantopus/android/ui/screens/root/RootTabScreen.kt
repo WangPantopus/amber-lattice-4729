@@ -10259,6 +10259,12 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
         is UniversalSearchDestination.Business ->
             ChildRoutes.businessProfile(destination.businessId, source = BusinessBeaconSource.Search.key)
         is UniversalSearchDestination.Home -> ChildRoutes.homeDashboard(destination.homeId)
+        is UniversalSearchDestination.Item ->
+            ChildRoutes.businessProfile(
+                destination.businessId,
+                source = BusinessBeaconSource.GlobalSearch.key,
+                opening = StorefrontOpening(itemId = destination.itemId, bag = destination.orderable),
+            )
     }
 
 /**

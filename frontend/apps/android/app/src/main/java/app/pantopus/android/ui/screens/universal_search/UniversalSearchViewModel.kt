@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.universalsearch.UniversalSearchProfi
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.data.universalsearch.UniversalSearchRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -45,6 +46,8 @@ sealed interface UniversalSearchUiState {
     data class Loaded(
         val sections: List<UniversalSearchSection>,
         val failedSources: List<UniversalSearchKind> = emptyList(),
+        /** "Items nearby" above the sections, or the whole Items tab; empty draws nothing. */
+        val items: UniversalSearchItems = UniversalSearchItems(),
     ) : UniversalSearchUiState
 
     /**
@@ -85,6 +88,7 @@ class UniversalSearchViewModel
     @Inject
     constructor(
         private val repo: UniversalSearchRepository,
+        private val things: SearchItemsRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow<UniversalSearchUiState>(UniversalSearchUiState.Idle)
         val state: StateFlow<UniversalSearchUiState> = _state.asStateFlow()
@@ -94,6 +98,11 @@ class UniversalSearchViewModel
 
         private val _activeTab = MutableStateFlow(UniversalSearchTab.All)
         val activeTab: StateFlow<UniversalSearchTab> = _activeTab.asStateFlow()
+
+        private val _offersItems = MutableStateFlow(false)
+
+        /** The last search of everything found things to buy or book: the Items tab is there for the rest of them. */
+        val offersItems: StateFlow<Boolean> = _offersItems.asStateFlow()
 
         private var searchJob: Job? = null
 
@@ -141,6 +150,7 @@ class UniversalSearchViewModel
         fun clearQuery() {
             searchJob?.cancel()
             _query.value = ""
+            _offersItems.value = false
             _state.value = UniversalSearchUiState.Idle
         }
 
@@ -167,11 +177,52 @@ class UniversalSearchViewModel
             tab: UniversalSearchTab,
         ) {
             val kind = tab.kind
-            if (kind != null) {
-                searchSingleKind(trimmed, kind)
-            } else {
-                searchAll(trimmed)
+            when {
+                kind != null -> searchSingleKind(trimmed, kind)
+                tab == UniversalSearchTab.Items -> searchItems(trimmed)
+                else -> searchAll(trimmed)
             }
+        }
+
+        private suspend fun searchItems(trimmed: String) {
+            _state.value =
+                when (val result = things.page(trimmed, page = 1)) {
+                    is NetworkResult.Success -> {
+                        val rows = result.data.items.orEmpty()
+                        val items = UniversalSearchItems(rows, result.data.total ?: rows.size, hasMore = result.data.hasMore == true)
+                        if (rows.isEmpty()) {
+                            UniversalSearchUiState.Empty()
+                        } else {
+                            UniversalSearchUiState.Loaded(
+                                sections = emptyList(),
+                                items = items,
+                            )
+                        }
+                    }
+                    is NetworkResult.Failure -> UniversalSearchUiState.Error(result.error.displayMessage(FALLBACK_ERROR))
+                }
+        }
+
+        /** The Items tab's end is near: its next page. A page that can't be read leaves the list as it is. */
+        fun moreItems() {
+            val loaded = _state.value as? UniversalSearchUiState.Loaded ?: return
+            val items = loaded.items
+            if (_activeTab.value != UniversalSearchTab.Items || !items.hasMore || items.loadingMore) return
+            val trimmed = _query.value.trim()
+            _state.value = loaded.copy(items = items.copy(loadingMore = true))
+            searchJob =
+                viewModelScope.launch {
+                    val next = (things.page(trimmed, items.page + 1) as? NetworkResult.Success)?.data
+                    _state.value =
+                        loaded.copy(
+                            items =
+                                items.copy(
+                                    rows = (items.rows + next?.items.orEmpty()).distinctBy { it.id },
+                                    page = items.page + 1,
+                                    hasMore = next?.hasMore == true,
+                                ),
+                        )
+                }
         }
 
         private suspend fun searchSingleKind(
@@ -197,7 +248,15 @@ class UniversalSearchViewModel
         }
 
         private suspend fun searchAll(trimmed: String) {
-            val outcomes = fanOut(trimmed)
+            val (outcomes, found) =
+                coroutineScope {
+                    val sources = async { fanOut(trimmed) }
+                    val items = async { things.few(trimmed) }
+                    sources.await() to items.await()
+                }
+            val rows = found?.items.orEmpty()
+            val items = UniversalSearchItems(rows, found?.itemsTotal ?: rows.size)
+            _offersItems.value = rows.isNotEmpty()
 
             val sections = mutableListOf<UniversalSearchSection>()
             val failed = mutableListOf<UniversalSearchKind>()
@@ -220,18 +279,18 @@ class UniversalSearchViewModel
 
             // Every reachable source failed → the screen is genuinely broken.
             val reachable = outcomes.size - unavailable.size
-            if (sections.isEmpty() && failed.isNotEmpty() && failed.size == reachable) {
+            if (sections.isEmpty() && rows.isEmpty() && failed.isNotEmpty() && failed.size == reachable) {
                 _state.value = UniversalSearchUiState.Error(lastFailureMessage ?: FALLBACK_ERROR)
                 return
             }
 
             _state.value =
-                if (sections.isEmpty()) {
+                if (sections.isEmpty() && rows.isEmpty()) {
                     UniversalSearchUiState.Empty(
                         beaconsUnavailable = unavailable.contains(UniversalSearchKind.Beacon),
                     )
                 } else {
-                    UniversalSearchUiState.Loaded(sections = sections, failedSources = failed)
+                    UniversalSearchUiState.Loaded(sections = sections, failedSources = failed, items = items)
                 }
         }
 
