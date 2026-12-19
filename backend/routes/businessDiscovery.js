@@ -21,6 +21,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const { isFeatureEnabled } = require('../services/featureFlagService');
 const businessGroups = require('../services/businessCatalog/groups');
 const storefrontItems = require('../services/storefrontItems');
+const publicSearch = require('../services/businessDiscovery/publicSearch');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
@@ -30,7 +31,6 @@ const { getSeatForUser } = require('../utils/seatPermissions');
 const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 const {
   isNewBusiness,
-  computeCompositeScore,
   NEW_BUSINESS_GIG_THRESHOLD,
   NEW_BUSINESS_MAX_AGE_DAYS,
   NEW_BUSINESS_PHANTOM_COUNT,
@@ -64,9 +64,6 @@ function sensitiveCategoryOf(categories) {
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
-
-// How much a business that sells what was searched for rises in the relevance order (Wave D).
-const ITEM_MATCH_LIFT = 1.15;
 
 
 // ============ HELPERS ============
@@ -616,7 +613,6 @@ router.get('/search', verifyToken, async (req, res) => {
     const radiusMeters = Math.round(radiusMiles * MILES_TO_METERS);
 
     const sort = req.query.sort || 'relevance';
-    const q = (req.query.q || '').toString().trim().toLowerCase();
     const ratingMin = req.query.rating_min ? parseFloat(req.query.rating_min) : null;
     const openNow = req.query.open_now === 'true';
     const workedNearby = req.query.worked_nearby === 'true';
@@ -682,57 +678,22 @@ router.get('/search', verifyToken, async (req, res) => {
       });
     }
 
-    // 3. Call SQL function to get candidates
-    const { data: candidates, error: searchErr } = await supabaseAdmin.rpc(
-      'find_businesses_nearby',
-      {
-        p_center_lat: centerLat,
-        p_center_lon: centerLon,
-        p_radius_meters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
-        p_viewer_home_id: viewerHomeId,
-        p_categories: categories,
-        p_rating_min: ratingMin,
-        // A Verified filter keeps few of them, so it reads as many of the nearest as one read answers.
-        p_limit: req.query.verified_only === 'true' || (listingsOn && req.query.verified === 'true') ? 1000 : 200,
-        p_entity_types: entityTypes,
-      },
-    );
-
-    if (searchErr) {
-      logger.error('Error calling find_businesses_nearby', { error: searchErr.message });
-      return res.status(500).json({ error: 'Search failed' });
-    }
-
-    let results = candidates || [];
-
-    // 3a. What these businesses sell that matches q (Wave D): a business is found by its items too, and its row says
-    // which (matched_items). Unread, the search is today's: by name, username, description and categories only.
-    const itemText = storefrontItems.searchText(req.query.q);
-    let matchedItems = null;
-    if (itemText && results.length > 0) {
-      try {
-        matchedItems = await storefrontItems.matchedItemsFor(results.map(r => r.business_user_id), itemText);
-      } catch (itemErr) {
-        logger.warn('business search: item match failed (non-critical)', { error: itemErr.message });
-      }
-    }
-
-    // 3b. Apply text-search filter (JS-side, case-insensitive match on name, username, description, categories)
-    if (q) {
-      results = results.filter(r => {
-        if (matchedItems?.has(String(r.business_user_id))) return true;
-        const haystack = [
-          r.name,
-          r.username,
-          r.description,
-          ...(Array.isArray(r.categories) ? r.categories : []),
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return q.split(/\s+/).every(word => haystack.includes(word));
-      });
-    }
+    // 3. The candidates near the centre that what was typed finds, by their own text or by an item they sell (Wave D):
+    // the read this route shares with the public MCP server (services/businessDiscovery/publicSearch.js).
+    const found = await publicSearch.findCandidates({
+      lat: centerLat,
+      lon: centerLon,
+      radiusMeters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
+      viewerHomeId,
+      categories,
+      ratingMin,
+      // A Verified filter keeps few of them, so it reads as many of the nearest as one read answers.
+      candidateLimit: req.query.verified_only === 'true' || (listingsOn && req.query.verified === 'true') ? 1000 : 200,
+      entityTypes,
+      q: req.query.q,
+    });
+    let results = found.rows;
+    const matchedItems = found.matchedItems;
 
     // 4. Apply JS-side filters
     if (openNow) {
@@ -771,52 +732,8 @@ router.get('/search', verifyToken, async (req, res) => {
       return true;
     });
 
-    // 5. Compute scores and sort by Trust Lens
-    // A business that sells what was searched for is a better answer to it: a small lift in the organic order, the
-    // same for every business (nothing paid moves a result).
-    results = results.map(r => ({
-      ...r,
-      _compositeScore: computeCompositeScore(r) * (matchedItems?.has(String(r.business_user_id)) ? ITEM_MATCH_LIFT : 1),
-      _isNew: isNewBusiness(r.completed_gigs, r.profile_created_at),
-    }));
-
-    switch (sort) {
-      case 'distance':
-        results.sort((a, b) => (a.distance_meters || 0) - (b.distance_meters || 0));
-        break;
-      case 'rating':
-        results.sort((a, b) => {
-          const ra = (parseFloat(b.average_rating) || 0) * Math.min((b.review_count || 0), 20) / 20;
-          const rb = (parseFloat(a.average_rating) || 0) * Math.min((a.review_count || 0), 20) / 20;
-          return ra - rb; // desc
-        });
-        break;
-      case 'fastest_response':
-        results.sort((a, b) => {
-          const aMin = a.avg_response_minutes;
-          const bMin = b.avg_response_minutes;
-          if (aMin == null && bMin == null) return 0;
-          if (aMin == null) return 1; // nulls last
-          if (bMin == null) return -1;
-          return aMin - bMin;
-        });
-        break;
-      case 'relevance':
-      default:
-        results.sort((a, b) => b._compositeScore - a._compositeScore);
-        break;
-    }
-
-    // 6. Reserved new-business slot: the best new business is fourth at the latest. Every other one, new or not, keeps
-    // its place.
-    if (sort === 'relevance' && !newOnly) {
-      const at = results.findIndex((r) => r._isNew);
-      const RESERVED = 3;
-      if (at > RESERVED) {
-        const [bestNew] = results.splice(at, 1);
-        results.splice(RESERVED, 0, bestNew);
-      }
-    }
+    // 5–6. Scores, the Trust Lens order and the reserved new-business slot (publicSearch.rankRows).
+    results = publicSearch.rankRows(results, { matchedItems, sort, newOnly });
 
     // 7. Paginate
     const totalCount = results.length;
