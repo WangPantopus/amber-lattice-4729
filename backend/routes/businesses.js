@@ -1479,6 +1479,8 @@ router.get('/:businessId', verifyToken, async (req, res) => {
 
     // A business made with its owner's own email shows that email, not its internal account address.
     if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
+    // What stands for a proven phone number on the server never leaves it.
+    delete bizUser.phone_e164_hash;
 
     res.json({
       business: bizUser,

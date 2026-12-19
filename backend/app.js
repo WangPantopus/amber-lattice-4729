@@ -482,6 +482,7 @@ app.use('/api/public', previewLimiter, require('./routes/public'));
 app.use('/api/scheduling', require('./routes/scheduling'));
 
 app.use('/api/users/me/businesses', require('./routes/myBusinesses')); // Businesses that know me (Wave A, U1)
+app.use('/api/users/me/phone', require('./routes/userPhone')); // Proving the phone number on your own account
 app.use('/api/users', blockRoutes);    // Block routes (must be before userRoutes for /blocked static path)
 app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
