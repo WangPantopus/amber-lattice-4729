@@ -107,7 +107,7 @@ data class StorefrontItem(
 /** What a link, a coupon, a Moment or "Order again" opened a business's page for. */
 data class StorefrontOpening(
     val itemId: String? = null,
-    /** Straight to the bag. */
+    /** Straight to the bag; to the menu while there is nothing in it. */
     val bag: Boolean = false,
     /** A clipped mail coupon to put on the bag. */
     val offerDeliveryId: String? = null,

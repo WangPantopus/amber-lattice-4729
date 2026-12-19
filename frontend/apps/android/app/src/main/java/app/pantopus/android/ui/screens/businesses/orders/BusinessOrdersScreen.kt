@@ -6,6 +6,7 @@ import android.content.Context
 import android.media.RingtoneManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -25,7 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -188,7 +192,17 @@ private fun Queue(
     onOpenPayments: (() -> Unit)?,
 ) {
     val rows = ui.orders(ui.tab)
+    val list = rememberLazyListState()
+    // The order a notice or a link named is kept in view while the queue comes in, until a finger moves the list.
+    var moved by rememberSaveable { mutableStateOf(false) }
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) moved = true }
+    val focusAt = rows.indexOfFirst { it.id == ui.focusId }
+    LaunchedEffect(focusAt) {
+        if (!moved && focusAt >= 0) list.scrollToItem(focusAt + if (ui.unlockTotal != null) 2 else 1)
+    }
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxSize().testTag("businessOrders.list"),
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),

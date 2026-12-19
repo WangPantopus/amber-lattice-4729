@@ -552,6 +552,8 @@ data class BusinessMomentsOptionsResponse(
 data class BusinessMomentActionChoiceItemDto(
     val id: String,
     val label: String,
+    /** An item to order (Wave D): whether there is any now. */
+    @Json(name = "in_stock") val inStock: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

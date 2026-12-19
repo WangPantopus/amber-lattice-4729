@@ -611,7 +611,7 @@ private fun TopLine(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (state.typed.isEmpty()) {
                         Text(
-                            "Coffee, plumber, a name…",
+                            if (state.showsItems) "Sourdough, haircut, dog food…" else "Coffee, plumber, a name…",
                             fontSize = 15.sp,
                             color = PantopusColors.appTextMuted,
                             maxLines = 1,

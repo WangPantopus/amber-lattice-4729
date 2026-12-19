@@ -1239,7 +1239,7 @@ private fun BusinessMomentActionPicker(
         // Wave D: people order it for pickup without leaving the Moment.
         choices?.orderItems.orEmpty().forEach { item ->
             BusinessOptionChip(
-                label = "Order: ${item.label}",
+                label = "Order: ${item.label}" + if (item.inStock == false) " · sold out" else "",
                 selected = selected?.type == "order_item" && selected.id == item.id,
                 isBusiness = true,
                 tag = "moments.post.action.order.${item.id}",

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,12 +43,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -212,6 +216,10 @@ fun BusinessProfileScreen(
     LaunchedEffect(loadedId) { loadedId?.let(review::check) }
     val storefront = (state as? BusinessProfileUiState.Loaded)?.content?.storefront
     LaunchedEffect(loadedId) { loadedId?.let(bagViewModel::bind) }
+    val menu = remember { BringIntoViewRequester() }
+    // The menu's heading and most of a screen under it.
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val menuView = with(density) { Rect(0f, -Spacing.s12.toPx(), 1f, (screenHeight * MENU_VIEW).toPx()) }
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
     LaunchedEffect(loadedId, storefront != null) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
@@ -221,8 +229,13 @@ fun BusinessProfileScreen(
         val item = loaded.storefront.item(opening.itemId)
         if (item?.canAdd == true) {
             choosing = item.id
-        } else if (opening.bag) {
+        } else if (opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(loaded.businessId))) {
             showsBag = true
+        }
+        // Behind them, or with nothing to open yet: the menu itself, not the top of the page.
+        if (opening.bag || opening.itemId != null) {
+            withFrameNanos { }
+            menu.bringIntoView(menuView)
         }
     }
     LaunchedEffect(reviewCheck) {
@@ -346,6 +359,7 @@ fun BusinessProfileScreen(
                         storefrontActions =
                             StorefrontActions(
                                 bag = bag,
+                                menu = menu,
                                 onAdd = { item ->
                                     bagViewModel.add(item.line(emptySet()), viewModel.wayIn)
                                     viewModel.showToast("Added ${item.name}")
@@ -689,6 +703,9 @@ private fun bannerStatus(status: BusinessOpenState?): BizStatusBadge? =
 
 /** How many services the page shows before "See all". */
 private const val SERVICES_SHOWN = 5
+
+/** How much of the screen the menu takes when a link opens the page at it. */
+private const val MENU_VIEW = 0.7f
 
 /** The Services list of a business that takes no orders. */
 @Composable

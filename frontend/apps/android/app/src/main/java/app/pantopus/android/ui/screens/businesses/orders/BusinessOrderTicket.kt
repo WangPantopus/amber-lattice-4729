@@ -166,7 +166,7 @@ private fun acceptWithin(
 ): String? {
     val at = commerceInstant(deadline)?.toEpochMilli() ?: return null
     val left = at - now
-    return if (left <= 0) "Time to accept has run out" else "Accept within ${(left + MINUTE_MS - 1) / MINUTE_MS}m"
+    return if (left <= 0) "Time to accept has run out" else "Accept within ${((left + MINUTE_MS / 2) / MINUTE_MS).coerceAtLeast(1)}m"
 }
 
 /** "Priya · Verified home · 3 past orders": a first name and nothing that finds the person. */

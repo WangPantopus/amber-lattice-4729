@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +65,8 @@ data class StorefrontActions(
     val onOpen: (StorefrontItem) -> Unit,
     val onBook: (BusinessServiceBooking) -> Unit,
     val onAskForQuote: (itemId: String) -> Unit,
+    /** Lets the page bring the menu into view, for a link that came here to order. */
+    val menu: BringIntoViewRequester? = null,
 )
 
 /** Everything the business sells, by category, each with the one thing a customer does with it. */
@@ -83,7 +87,14 @@ internal fun StorefrontMenu(
             (category == null || item.category == category) &&
                 (words.isEmpty() || listOfNotNull(item.name, item.description).any { it.contains(words, ignoreCase = true) })
         }
-    Column(modifier = modifier.fillMaxWidth().testTag("storefront.menu"), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(actions?.menu?.let { Modifier.bringIntoViewRequester(it) } ?: Modifier)
+                .testTag("storefront.menu"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
         storefront.closedText?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("storefront.closed")) }
         storefront.readyText?.let {
             Text(

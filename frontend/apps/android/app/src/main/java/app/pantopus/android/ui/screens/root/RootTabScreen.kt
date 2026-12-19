@@ -4611,7 +4611,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 ChildRoutes.businessProfile(
                                     businessId,
                                     source = BusinessBeaconSource.BusinessMap.key,
-                                    opening = StorefrontOpening(itemId = itemId),
+                                    opening = StorefrontOpening(itemId = itemId, bag = itemId == null),
                                 ),
                             )
                         },

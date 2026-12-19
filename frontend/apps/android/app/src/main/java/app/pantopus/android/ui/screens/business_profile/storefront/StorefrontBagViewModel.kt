@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -36,6 +37,8 @@ class StorefrontBagViewModel
         fun bind(businessId: String) {
             business.value = businessId
         }
+
+        suspend fun hasItems(businessId: String): Boolean = !store.bag(businessId).first().isEmpty
 
         /** [wayIn]: where the person found the business, kept with the bag's first item. */
         fun add(
