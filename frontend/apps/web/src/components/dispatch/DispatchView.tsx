@@ -13,7 +13,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { QuoteDialogsProvider } from '@/components/quotes/QuoteContext';
-import { CLOSED_STATUSES, dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch, useDispatch } from '@/lib/dispatch';
+import { CLOSED_STATUSES, dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch, useDispatch, windowText } from '@/lib/dispatch';
 import DispatchPicker from './DispatchPicker';
 import QuoteCompare, { AccessFields } from './QuoteCompare';
 import ScopeSummary, { BusinessFace } from './ScopeSummary';
@@ -167,7 +167,7 @@ function InvitedBody({ value, businessId }: { value: dispatch.DispatchDTO; busin
       {invite?.status_text ? <p data-testid="dispatch.invite.status" className="text-[15px] font-medium text-app-text">{invite.status_text}</p> : null}
       {invite?.quote_text ? (
         <p className="text-sm text-app-text-secondary">
-          {`Your quote: ${invite.quote_text}`}{invite.proposed_window?.label ? ` · ${invite.proposed_window.label}` : ''}
+          {`Your quote: ${invite.quote_text}`}{windowText(invite.proposed_window) ? ` · ${windowText(invite.proposed_window)}` : ''}
         </p>
       ) : null}
       <div className={CARD}>
@@ -232,7 +232,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const [editing, setEditing] = useState(false);
   const fulfiller = value.viewer_role === 'fulfiller';
   const who = fulfiller ? null : value.fulfiller;
-  const when = value.scheduled_window?.label || null;
+  const when = windowText(value.scheduled_window);
   const address = addressText(value.address);
   const closed = CLOSED_STATUSES.has(value.status ?? '');
   const access = value.access ?? null;
@@ -371,14 +371,8 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     }))) return;
     await run('confirm', () => api.dispatch.confirm(value.id), 'Saved to your home’s record.');
   };
-  const somethingWrong = async () => {
-    if (!(await confirmStore.open({
-      title: 'Something’s wrong?',
-      description: 'The job is paused and the Pantopus team is told. Payments not yet paid out are held while they look.',
-      confirmLabel: 'Tell Pantopus', cancelLabel: 'Back',
-    }))) return;
-    await run('attention', () => api.dispatch.attention(value.id), 'The Pantopus team is on it.');
-  };
+  // One tap (addendum, 13:47): the job pauses and the team is told; the words go by the support link it then shows.
+  const somethingWrong = () => run('attention', () => api.dispatch.attention(value.id), 'The job is paused and the Pantopus team is told.');
   const cancel = async () => {
     if (!(await confirmStore.open({
       title: 'Cancel this request?',
@@ -408,7 +402,10 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
         <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done. It’s on your home’s record.</p>
       ) : null}
       {supportUrl ? (
-        <a href={supportUrl} target="_blank" rel="noreferrer noopener" data-testid="dispatch.support" className="inline-block text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">Contact Pantopus support</a>
+        <p className="text-sm text-app-text">
+          Payments not yet paid out are held while the team looks.{' '}
+          <a href={supportUrl} target="_blank" rel="noreferrer noopener" data-testid="dispatch.support" className="font-semibold text-primary-700 hover:underline dark:text-primary-300">Tell them what happened</a>
+        </p>
       ) : null}
       {actions.confirm ? (
         <button type="button" data-testid="dispatch.confirm" disabled={!!busy} onClick={() => void confirmComplete()}

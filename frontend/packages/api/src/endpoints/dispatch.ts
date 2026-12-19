@@ -315,9 +315,9 @@ export const setAccess = (dispatchId: string, data: { access_kind: DispatchAcces
 /** "Confirm complete": recorded on the home. The final bill is the business's (Wave C), not this. */
 export const confirm = (dispatchId: string) => post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/confirm`, {});
 
-/** "Something's wrong": the Pantopus team is told and what can be held is held. */
-export const attention = (dispatchId: string, data: { note?: string | null; business_id?: string | null } = {}) =>
-  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/attention`, data);
+/** "Something's wrong", one tap: the team is told and what can be held is held; `attention.support_url` takes the words. */
+export const attention = (dispatchId: string, businessId?: string | null) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/attention`, asBusiness(businessId));
 
 /** 409 DEPOSIT_PAID (with `room_id`): the business refunds a paid deposit; message it, or use attention. */
 export const cancel = (dispatchId: string, businessId?: string | null) =>

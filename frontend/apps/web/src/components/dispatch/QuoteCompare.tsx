@@ -10,7 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import { apiError, requestId } from '@/components/money/money';
 import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
 import { setQuoteCard } from '@/components/quotes/useBusinessQuote';
-import { dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch, useDispatch } from '@/lib/dispatch';
+import { dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch, useDispatch, windowText } from '@/lib/dispatch';
 import { BusinessFace } from './ScopeSummary';
 
 type Quote = dispatch.DispatchQuote;
@@ -20,7 +20,7 @@ function rowsOf(quote: Quote): { label: string; value: string | null }[] {
   return [
     { label: 'Price', value: quote.total_text || null },
     { label: 'Deposit', value: quote.deposit_text || (quote.deposit_cents === 0 ? 'None' : null) },
-    { label: 'When', value: quote.proposed_window?.label || null },
+    { label: 'When', value: windowText(quote.proposed_window) },
     { label: 'Includes', value: quote.scope_notes || null },
   ];
 }

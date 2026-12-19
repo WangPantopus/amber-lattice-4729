@@ -2,6 +2,7 @@
 
 import { BadgeCheck, CalendarDays, MapPin, Zap } from 'lucide-react';
 import type { dispatch } from '@pantopus/api';
+import { windowText } from '@/lib/dispatch';
 
 const URGENCY: Record<string, string> = { emergency: 'Urgent', soon: 'Soon', flexible: 'Flexible' };
 
@@ -43,7 +44,7 @@ export default function ScopeSummary({ scope, areaLabel, distanceText, licenseRe
       {scope?.summary && !hideSummary ? <p className="whitespace-pre-wrap break-words text-[15px] leading-6 text-app-text">{scope.summary}</p> : null}
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-app-text-secondary">
         {where ? <span className="inline-flex items-center gap-1.5"><MapPin aria-hidden className="h-3.5 w-3.5" />{where}</span> : null}
-        {scope?.preferred_window?.label ? <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden className="h-3.5 w-3.5" />{scope.preferred_window.label}</span> : null}
+        {windowText(scope?.preferred_window) ? <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden className="h-3.5 w-3.5" />{windowText(scope?.preferred_window)}</span> : null}
         {urgency ? <span className="inline-flex items-center gap-1.5"><Zap aria-hidden className="h-3.5 w-3.5" />{urgency}</span> : null}
         {licenseRequired ? <span className="inline-flex items-center gap-1.5 text-app-text"><BadgeCheck aria-hidden className="h-3.5 w-3.5 text-emerald-600" />Licensed pros only</span> : null}
       </div>

@@ -112,3 +112,15 @@ export function dispatchErrorText(code: string | undefined, fallback: string): s
     default: return fallback;
   }
 }
+
+/** A window's words: the server's label, or its times when it sent none ("Sun, Dec 20, 10:00 AM–12:00 PM"). */
+export function windowText(w: dispatch.DispatchWindow | null | undefined): string | null {
+  if (!w) return null;
+  if (w.label) return w.label;
+  const start = w.start_at ? new Date(w.start_at) : null;
+  if (!start || !Number.isFinite(start.getTime())) return null;
+  const end = w.end_at ? new Date(w.end_at) : null;
+  const day = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const time = (at: Date) => at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return end && Number.isFinite(end.getTime()) ? `${day}, ${time(start)}–${time(end)}` : `${day}, ${time(start)}`;
+}

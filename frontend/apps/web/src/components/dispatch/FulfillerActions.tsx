@@ -76,12 +76,8 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
       setPhotos([]);
     }
   };
-  const attention = async () => {
-    if (!(await confirmStore.open({
-      title: 'Something’s wrong?', description: 'The job is paused and the Pantopus team is told. They’ll be in touch.', confirmLabel: 'Tell Pantopus', cancelLabel: 'Back',
-    }))) return;
-    await run('attention', () => api.dispatch.attention(value.id, { business_id: businessId }), 'The Pantopus team is on it.');
-  };
+  // One tap: the job pauses and the team is told; the words go by the support link shown next.
+  const attention = () => run('attention', () => api.dispatch.attention(value.id, businessId), 'The job is paused and the Pantopus team is told.');
   const cancel = async () => {
     if (!(await confirmStore.open({
       title: 'Cancel this job?', description: 'The customer is told, and any deposit goes back to them in full.', confirmLabel: 'Cancel the job', cancelLabel: 'Keep it', variant: 'destructive',
@@ -98,7 +94,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
 
   const supportUrl = value.status === 'needs_attention' ? value.attention?.support_url ?? null : null;
   if (!actions.mark_in_motion && !actions.report_done && !actions.attention && !actions.cancel) {
-    return supportUrl ? <a href={supportUrl} target="_blank" rel="noreferrer noopener" className="text-sm font-semibold text-violet-700 hover:underline">Contact Pantopus support</a> : null;
+    return supportUrl ? <a href={supportUrl} target="_blank" rel="noreferrer noopener" data-testid="dispatch.fulfiller.support" className="text-sm font-semibold text-violet-700 hover:underline">Tell the Pantopus team what happened</a> : null;
   }
   return (
     <div className="space-y-2" data-testid="dispatch.fulfillerActions">

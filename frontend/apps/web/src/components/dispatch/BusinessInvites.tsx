@@ -9,7 +9,7 @@ import * as api from '@pantopus/api';
 import type { dispatch } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
-import { businessDispatchPath, dispatchErrorText, dispatchKeys, useDispatchOn } from '@/lib/dispatch';
+import { businessDispatchPath, dispatchErrorText, dispatchKeys, useDispatchOn, windowText } from '@/lib/dispatch';
 import FulfillerActions from './FulfillerActions';
 
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
@@ -92,7 +92,7 @@ function InviteRow({ invite, businessId }: { invite: Invite; businessId: string 
 
   const facts = [
     invite.area_label || invite.distance_text ? { icon: MapPin, text: [invite.area_label, invite.distance_text].filter(Boolean).join(' · ') } : null,
-    invite.preferred_window?.label ? { icon: CalendarDays, text: invite.preferred_window.label } : null,
+    windowText(invite.preferred_window) ? { icon: CalendarDays, text: windowText(invite.preferred_window) as string } : null,
     invite.urgency && URGENCY[invite.urgency] ? { icon: Zap, text: URGENCY[invite.urgency] } : null,
     invite.photo_count ? { icon: ImageIcon, text: invite.photo_count === 1 ? '1 photo' : `${invite.photo_count} photos` } : null,
     invite.license_required ? { icon: BadgeCheck, text: 'Licensed pros only' } : null,
@@ -157,7 +157,7 @@ function JobRow({ job, businessId }: { job: dispatch.DispatchDTO; businessId: st
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-app-text">{job.scope?.category_label || 'Job'}</span>
           {job.status_text ? <span className="mt-0.5 block text-sm text-app-text-secondary">{job.status_text}</span> : null}
-          {job.scheduled_window?.label ? <span className="mt-1 flex items-center gap-1.5 text-xs text-app-text"><CalendarDays aria-hidden className="h-3.5 w-3.5" />{job.scheduled_window.label}</span> : null}
+          {windowText(job.scheduled_window) ? <span className="mt-1 flex items-center gap-1.5 text-xs text-app-text"><CalendarDays aria-hidden className="h-3.5 w-3.5" />{windowText(job.scheduled_window)}</span> : null}
         </span>
         {job.price_text ? <span className="text-lg font-bold tabular-nums text-app-text">{job.price_text}</span> : null}
         <ChevronRight aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-muted" />
