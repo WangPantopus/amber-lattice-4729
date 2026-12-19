@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.scheduling._shared
 
+import android.net.Uri
+
 /**
  * The canonical Calendarly route paths, nav-arg keys, and path builders —
  * **public** so every feature stream can `onNavigate(SchedulingRoutes.x)` and
@@ -175,7 +177,12 @@ object SchedulingRoutes {
         slug: String,
         service: String? = null,
         slot: String? = null,
-    ) = if (service == null) "book/$slug" else "book/$slug?$ARG_SERVICE=$service" + (slot?.let { "&$ARG_SLOT=$it" } ?: "")
+    ) = if (service == null) {
+        "book/$slug"
+    } else {
+        // Encoded: a time's colons, or a "+" in its offset, would be read as something else in a route.
+        "book/$slug?$ARG_SERVICE=${Uri.encode(service)}" + (slot?.let { "&$ARG_SLOT=${Uri.encode(it)}" } ?: "")
+    }
 
     /** A booking's final bill: the invoice screen every bill is paid in. */
     fun bookingBill(invoiceId: String) = "invoices/$invoiceId"

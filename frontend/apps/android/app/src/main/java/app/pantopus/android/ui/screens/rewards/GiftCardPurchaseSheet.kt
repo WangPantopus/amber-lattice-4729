@@ -86,12 +86,14 @@ fun GiftCardPurchaseHost(
     businessName: String,
     offer: GiftCardOfferDto,
     onClose: () -> Unit,
+    /** Where the buyer found the business, sent with the purchase. */
+    wayIn: String? = null,
     viewModel: GiftCardPurchaseViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val paymentSheet = rememberPaymentSheet { viewModel.onOutcome(StripePaymentSheets.checkoutOutcome(it)) }
-    LaunchedEffect(open, businessId) { if (open) viewModel.open(businessId, offer) }
+    LaunchedEffect(open, businessId) { if (open) viewModel.open(businessId, offer, wayIn) }
     val sheet = ui.sheet
     LaunchedEffect(sheet) {
         val params = sheet ?: return@LaunchedEffect
@@ -160,7 +162,15 @@ private fun GiftCardPurchaseSheet(
                         text = "We haven't heard back yet. Please don't buy it again: if it went through, the code comes by email.",
                         tone = CommerceTone.Wait,
                         modifier = Modifier.testTag("giftCard.unheard"),
-                        action = { CommerceButton("Check again", viewModel::checkAgain, minHeight = 44.dp) },
+                        action = {
+                            CommerceButton(
+                                "Check again",
+                                viewModel::checkAgain,
+                                loading = ui.working,
+                                minHeight = 44.dp,
+                                modifier = Modifier.testTag("giftCard.checkAgain"),
+                            )
+                        },
                     )
                 else -> PurchaseForm(ui, businessName, viewModel)
             }

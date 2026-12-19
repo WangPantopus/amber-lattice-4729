@@ -183,6 +183,8 @@ data class BuyGiftCardRequest(
     @Json(name = "recipient_email") val recipientEmail: String? = null,
     @Json(name = "recipient_name") val recipientName: String? = null,
     @Json(name = "personal_note") val personalNote: String? = null,
+    /** Where the buyer found the business, as an order carries it. */
+    @Json(name = "way_in") val wayIn: String? = null,
 ) {
     override fun toString(): String = "BuyGiftCardRequest(amountCents=$amountCents)"
 }

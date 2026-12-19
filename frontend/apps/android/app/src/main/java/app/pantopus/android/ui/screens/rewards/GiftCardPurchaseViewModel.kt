@@ -76,13 +76,18 @@ class GiftCardPurchaseViewModel
         val ui: StateFlow<GiftCardPurchaseUi> = _ui.asStateFlow()
 
         private var businessId = ""
+
+        /** Where the buyer found the business. */
+        private var wayIn: String? = null
         private val accountId: String get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id.orEmpty()
         private val subject: String get() = "gift:$businessId"
 
         fun open(
             businessId: String,
             offer: GiftCardOfferDto,
+            wayIn: String? = null,
         ) {
+            this.wayIn = wayIn
             if (this.businessId == businessId && _ui.value.offer == offer && _ui.value.bought == null) return
             this.businessId = businessId
             val fresh = GiftCardPurchaseUi(offer = offer)
@@ -114,6 +119,7 @@ class GiftCardPurchaseViewModel
                         recipientEmail = ui.recipientEmail.trim().takeIf { someone && it.isNotEmpty() },
                         recipientName = ui.recipientName.trim().takeIf { someone && it.isNotEmpty() },
                         personalNote = ui.note.trim().takeIf { someone && it.isNotEmpty() },
+                        wayIn = wayIn,
                     )
                 when (val result = rewards.buyGiftCard(businessId, request)) {
                     is NetworkResult.Failure ->
@@ -143,7 +149,7 @@ class GiftCardPurchaseViewModel
             return PendingCheckout(amountCents = cents, memo = memo).also { pending.save(accountId, subject, it) }
         }
 
-        private fun failed(message: String) = _ui.update { it.copy(working = false, sheet = null, error = message) }
+        private fun failed(message: String) = _ui.update { it.copy(working = false, sheet = null, unheard = false, error = message) }
 
         private suspend fun done(card: GiftCardDto) {
             withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
@@ -160,23 +166,43 @@ class GiftCardPurchaseViewModel
             }
         }
 
+        /** Asked again from the "we're checking" words, which stay up meanwhile: the form doesn't come back under them. */
         fun checkAgain() {
-            _ui.update { it.copy(unheard = false, working = true) }
+            if (_ui.value.working) return
+            _ui.update { it.copy(working = true) }
             viewModelScope.launch { settle() }
         }
 
         private suspend fun settle() {
             val id = withContext(Dispatchers.IO) { pending.read(accountId, subject) }?.invoiceId ?: return failed(FAILED)
             repeat(CONFIRM_TRIES) { attempt ->
-                val result = rewards.confirmGiftCard(id)
-                if (result is NetworkResult.Success && result.data.status == ACTIVE) return done(result.data)
+                when (val result = rewards.confirmGiftCard(id)) {
+                    is NetworkResult.Success ->
+                        when (result.data.status) {
+                            ACTIVE -> return done(result.data)
+                            PENDING -> Unit
+                            // Any other answer is the purchase's last word: asking again won't change it.
+                            else -> return ended(ENDED)
+                        }
+                    // The purchase is gone (its time ran out, or it was called off): there is nothing to wait for.
+                    is NetworkResult.Failure -> if (result.error == NetworkError.NotFound) return ended(RAN_OUT)
+                }
                 delay(CONFIRM_WAIT_MS * (attempt + 1))
             }
             _ui.update { it.copy(working = false, unheard = true) }
         }
 
+        /** The purchase came to nothing: the next tap is one of its own. */
+        private suspend fun ended(message: String) {
+            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+            failed(message)
+        }
+
         private companion object {
             const val ACTIVE = "active"
+            const val PENDING = "pending_payment"
+            const val RAN_OUT = "That purchase ran out of time and your card wasn't charged. You can buy it again."
+            const val ENDED = "That gift card purchase didn't go through. You can try again."
             const val CONFIRM_TRIES = 4
             const val CONFIRM_WAIT_MS = 900L
             const val FAILED = "That didn't go through. Try again."

@@ -69,6 +69,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 /**
  * S2 — Universal search. Search field + six tab chips (All / Tasks /
@@ -505,7 +506,11 @@ private fun ItemsList(
         }
         if (items.hasMore) {
             item("more") {
-                LaunchedEffect(items.page) { onMore() }
+                // A page that couldn't be read is asked for again after a moment, while the list's end is still in sight.
+                LaunchedEffect(items.page, items.missed) {
+                    if (items.missed > 0) delay(MORE_RETRY_MS)
+                    onMore()
+                }
                 Shimmer(width = 320.dp, height = 56.dp, modifier = Modifier.fillMaxWidth().padding(Spacing.s4))
             }
         }
@@ -762,3 +767,5 @@ private fun joinedSearchNouns(nouns: List<String>): String =
         2 -> "${nouns[0]} and ${nouns[1]}"
         else -> nouns.dropLast(1).joinToString(", ") + ", and " + nouns.last()
     }
+
+private const val MORE_RETRY_MS = 3_000L

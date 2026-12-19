@@ -253,6 +253,8 @@ private fun declineWords(
     when {
         isNew && order.isPrepaid && order.amountDueCents == 0 ->
             "What the customer's gift card or reward paid goes back to them. They see the reason you pick."
+        isNew && order.isPrepaid && order.giftCard != null ->
+            "The customer's card hold is let go, and what their gift card paid goes back to it. They see the reason you pick."
         isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
         isNew -> "Nothing has been paid. The customer sees the reason you pick."
         order.isPrepaid -> "The customer gets all of their money back. They see the reason you pick."

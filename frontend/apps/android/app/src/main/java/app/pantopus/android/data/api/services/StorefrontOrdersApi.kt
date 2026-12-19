@@ -20,6 +20,7 @@ import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -40,6 +41,8 @@ interface StorefrontOrdersApi {
     @GET("api/businesses/{businessId}/pickup-slots")
     suspend fun pickupSlots(
         @Path("businessId") businessId: String,
+        /** `no-cache` after a window was refused: a copy kept on the way would offer it again. */
+        @Header("Cache-Control") cacheControl: String? = null,
     ): PickupSlotsResponse
 
     @POST("api/businesses/{businessId}/orders")

@@ -58,7 +58,11 @@ open class StorefrontOrdersRepository
             body: OrderPreviewRequest,
         ): NetworkResult<OrderPreviewDto> = safeApiCall { api.preview(businessId, body) }
 
-        open suspend fun pickupSlots(businessId: String): NetworkResult<PickupSlotsResponse> = safeApiCall { api.pickupSlots(businessId) }
+        /** [fresh]: a window was just refused, so no copy kept on the way will do. */
+        open suspend fun pickupSlots(
+            businessId: String,
+            fresh: Boolean = false,
+        ): NetworkResult<PickupSlotsResponse> = safeApiCall { api.pickupSlots(businessId, if (fresh) "no-cache" else null) }
 
         open suspend fun create(
             businessId: String,

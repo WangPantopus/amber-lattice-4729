@@ -39,9 +39,14 @@ data class PhoneVerifyUi(
     val error: String? = null,
     /** The number can't take a text (a landline): only a call will do. */
     val callOnly: Boolean = false,
-    /** When "Send again" opens (elapsed realtime, ms). */
+    /** When a code can be asked for again (elapsed realtime, ms): the usual wait, or the one the server asked for. */
     val resendAt: Long = 0L,
+    /** The number [resendAt] is for: another number waits for nothing. */
+    val heldDigits: String = "",
 ) {
+    /** When this number can be sent a code; 0 when it waits for nothing. Every way of sending keeps to it. */
+    val sendAt: Long get() = if (digits == heldDigits) resendAt else 0L
+
     val canSend: Boolean get() = digits.length == US_DIGITS && sending == null && !checking
     val canCheck: Boolean get() = codeSent && code.length == CODE_LENGTH && !checking && sending == null
 
@@ -97,12 +102,13 @@ class PhoneVerifyViewModel
         /** Back to the number, kept as typed. */
         fun changeNumber() {
             job?.cancel()
-            _ui.update { PhoneVerifyUi(digits = it.digits) }
+            // The same number still waits as long as it did; a corrected one waits for nothing.
+            _ui.update { PhoneVerifyUi(digits = it.digits, resendAt = it.resendAt, heldDigits = it.heldDigits) }
         }
 
         fun send(channel: String) {
             val ui = _ui.value
-            if (!ui.canSend) return
+            if (!ui.canSend || SystemClock.elapsedRealtime() < ui.sendAt) return
             _ui.update { it.copy(sending = channel, error = null) }
             job =
                 viewModelScope.launch {
@@ -115,6 +121,7 @@ class PhoneVerifyViewModel
                                     code = "",
                                     sending = null,
                                     resendAt = SystemClock.elapsedRealtime() + RESEND_MS,
+                                    heldDigits = it.digits,
                                 )
                             }
                         is NetworkResult.Failure -> notSent(result.error)
@@ -124,12 +131,14 @@ class PhoneVerifyViewModel
 
         private fun notSent(error: NetworkError) {
             val problem = error.commerceProblem(SEND_FAILED)
+            val held = heldUntil(problem)
             _ui.update {
                 it.copy(
                     sending = null,
                     callOnly = it.callOnly || problem.code == SMS_UNSUPPORTED,
                     error = if (error == NetworkError.NotFound) OFF else problem.message,
-                    resendAt = heldUntil(problem) ?: it.resendAt,
+                    resendAt = held ?: it.resendAt,
+                    heldDigits = if (held != null) it.digits else it.heldDigits,
                 )
             }
         }
@@ -142,7 +151,12 @@ class PhoneVerifyViewModel
                 viewModelScope.launch {
                     when (val result = phones.verify(e164(ui.digits), ui.code)) {
                         // It stays busy: whoever opened the sheet closes it now.
-                        is NetworkResult.Success -> _verified.emit(Unit)
+                        is NetworkResult.Success ->
+                            if (result.data.verified == true) {
+                                _verified.emit(Unit)
+                            } else {
+                                _ui.update { it.copy(checking = false, code = "", error = WRONG_CODE) }
+                            }
                         is NetworkResult.Failure -> notVerified(result.error)
                     }
                 }
@@ -150,6 +164,7 @@ class PhoneVerifyViewModel
 
         private fun notVerified(error: NetworkError) {
             val problem = error.commerceProblem(WRONG_CODE)
+            val held = heldUntil(problem)
             _ui.update {
                 it.copy(
                     checking = false,
@@ -157,7 +172,8 @@ class PhoneVerifyViewModel
                     code = if (problem.mayPassLater) it.code else "",
                     error = if (error == NetworkError.NotFound) OFF else problem.message,
                     // An expired code can be asked for again at once; a stopped one not before its time is up.
-                    resendAt = heldUntil(problem) ?: if (problem.code == CODE_EXPIRED) 0L else it.resendAt,
+                    resendAt = held ?: if (problem.code == CODE_EXPIRED) 0L else it.resendAt,
+                    heldDigits = if (held != null) it.digits else it.heldDigits,
                 )
             }
         }

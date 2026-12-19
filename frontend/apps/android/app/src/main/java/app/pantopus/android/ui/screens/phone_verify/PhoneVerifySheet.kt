@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.phone_verify
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,13 +17,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -46,6 +50,7 @@ import app.pantopus.android.ui.screens.place.verify.CodeBoxes
 import app.pantopus.android.ui.screens.place.verify.ResendLine
 import app.pantopus.android.ui.screens.place.verify.UsPhoneTransformation
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
 
 /**
  * The account's own mobile number, proven in two steps over whatever asked for it (the bag, Settings): the number, then
@@ -67,13 +72,18 @@ fun PhoneVerifySheet(
             verified()
         }
     }
+    // While a code is sent or checked the sheet stays: swiped away, a number the server just verified would go unheard.
+    val busy by rememberUpdatedState(ui.busy)
+    val stays = remember { { value: SheetValue -> value != SheetValue.Hidden || !busy } }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = {
-            viewModel.reset()
-            onDismiss()
+            if (!ui.busy) {
+                viewModel.reset()
+                onDismiss()
+            }
         },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays),
         containerColor = commercePalette.background,
     ) {
         Column(
@@ -91,6 +101,28 @@ fun PhoneVerifySheet(
         }
     }
 }
+
+/** Seconds until [until] (elapsed realtime, ms), counted down on screen; 0 once it has come. */
+@Composable
+private fun secondsUntil(until: Long): Long {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(until) {
+        while (SystemClock.elapsedRealtime() < until) {
+            now = SystemClock.elapsedRealtime()
+            delay(TICK_MS)
+        }
+        now = SystemClock.elapsedRealtime()
+    }
+    return ((until - now + MS - 1) / MS).coerceAtLeast(0)
+}
+
+/** " in 0:42" while a code can't be asked for yet. */
+private fun waitWords(seconds: Long): String =
+    if (seconds > 0) " in ${seconds / MINUTE}:${(seconds % MINUTE).toString().padStart(2, '0')}" else ""
+
+private const val TICK_MS = 500L
+private const val MS = 1000L
+private const val MINUTE = 60L
 
 @Composable
 private fun SheetWords(
@@ -128,26 +160,29 @@ private fun ColumnScope.NumberStep(
         modifier = Modifier.fillMaxWidth().testTag("phoneVerify.number"),
     )
     ui.error?.let { CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("phoneVerify.error")) }
+    // A wait the server asked for holds both ways of sending, here as on the code's step.
+    val wait = secondsUntil(ui.sendAt)
+    val canSend = ui.canSend && wait == 0L
     if (!ui.callOnly) {
         PrimaryButton(
-            title = "Text me a code",
+            title = "Text me a code${waitWords(wait)}",
             onClick = { viewModel.send(PhoneChannel.SMS) },
-            isEnabled = ui.canSend || ui.sending == PhoneChannel.SMS,
+            isEnabled = canSend || ui.sending == PhoneChannel.SMS,
             isLoading = ui.sending == PhoneChannel.SMS,
             modifier = Modifier.testTag("phoneVerify.text"),
         )
         GhostButton(
             title = "Call me instead",
             onClick = { viewModel.send(PhoneChannel.CALL) },
-            isEnabled = ui.canSend || ui.sending == PhoneChannel.CALL,
+            isEnabled = canSend || ui.sending == PhoneChannel.CALL,
             isLoading = ui.sending == PhoneChannel.CALL,
             modifier = Modifier.testTag("phoneVerify.call"),
         )
     } else {
         PrimaryButton(
-            title = "Call me with a code",
+            title = "Call me with a code${waitWords(wait)}",
             onClick = { viewModel.send(PhoneChannel.CALL) },
-            isEnabled = ui.canSend || ui.sending == PhoneChannel.CALL,
+            isEnabled = canSend || ui.sending == PhoneChannel.CALL,
             isLoading = ui.sending == PhoneChannel.CALL,
             modifier = Modifier.testTag("phoneVerify.call"),
         )
@@ -181,12 +216,14 @@ private fun ColumnScope.CodeStep(
         isLoading = ui.checking,
         modifier = Modifier.testTag("phoneVerify.verify"),
     )
-    ResendLine(ui.resendAt, sending = ui.busy, onSend = { viewModel.send(ui.channel) })
+    ResendLine(ui.sendAt, sending = ui.busy, onSend = { viewModel.send(ui.channel) })
     if (!called) {
+        // A call is another code to the same number: it waits as long as "Send again" does.
+        val wait = secondsUntil(ui.sendAt)
         GhostButton(
             title = "Call me instead",
             onClick = { viewModel.send(PhoneChannel.CALL) },
-            isEnabled = ui.canSend || ui.sending == PhoneChannel.CALL,
+            isEnabled = (ui.canSend && wait == 0L) || ui.sending == PhoneChannel.CALL,
             isLoading = ui.sending == PhoneChannel.CALL,
             modifier = Modifier.testTag("phoneVerify.call"),
         )

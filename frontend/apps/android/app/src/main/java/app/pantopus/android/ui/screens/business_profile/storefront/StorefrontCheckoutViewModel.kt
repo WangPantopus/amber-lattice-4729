@@ -209,6 +209,8 @@ class StorefrontCheckoutViewModel
             commerce: StorefrontCommerceDto?,
             pickupAt: String? = null,
         ) {
+            // What was chosen here before is kept for the same store only: two stores can share a name.
+            val sameBusiness = this.businessId == businessId
             this.businessId = businessId
             // A link asks once: the phone turned later doesn't bring its window back over the person's own choice.
             askedPickupAt = pickupAt.takeIf { it != heardPickupAt }
@@ -216,12 +218,15 @@ class StorefrontCheckoutViewModel
             watch?.cancel()
             val mode = if (commerce?.prepaidAvailable == false) OrderPaymentMode.PAY_AT_PICKUP else OrderPaymentMode.PREPAID
             _ui.update {
-                val kept = it.takeIf { ui -> ui.businessName == businessName }
+                val kept = it.takeIf { sameBusiness }
+                val fresh = pickupTimeOf(commerce)
                 StorefrontCheckoutUi(
                     businessName = businessName,
                     payMode = kept?.payMode ?: mode,
                     tip = kept?.tip ?: TipChoice.None,
-                    pickup = kept?.pickup?.takeIf { time -> time.offered } ?: pickupTimeOf(commerce),
+                    // The page's word that the store takes no orders for later now (switched off, or paused) wins over
+                    // what was read before.
+                    pickup = kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh,
                     giftCode = kept?.giftCode,
                 )
             }
@@ -283,18 +288,25 @@ class StorefrontCheckoutViewModel
             price()
         }
 
-        fun readPickupTimes() {
+        fun readPickupTimes() = readPickupTimes(fresh = false)
+
+        private fun readPickupTimes(fresh: Boolean) {
             timesJob?.cancel()
             _ui.update { it.copy(pickup = it.pickup.copy(loading = true, failed = false)) }
             timesJob =
                 viewModelScope.launch {
                     val before = _ui.value.pickup
-                    when (val result = orders.pickupSlots(businessId)) {
+                    when (val result = orders.pickupSlots(businessId, fresh)) {
                         is NetworkResult.Success -> {
                             val off = result.data.enabled != true
+                            val asked = askedPickupAt
                             _ui.update {
                                 val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
-                                it.copy(pickup = if (off) PickupTimeUi() else read.copy(offered = true).asking(askedPickupAt))
+                                it.copy(
+                                    pickup = if (off) PickupTimeUi() else read.copy(offered = true).asking(asked, WINDOW_GONE),
+                                    // A link's time at a store that takes none for later: said, not dropped unseen.
+                                    notice = if (off && asked != null) NO_LATER else it.notice,
+                                )
                             }
                             askedPickupAt = null
                             // The window chosen changed with them, or the store stopped taking orders for later.
@@ -309,8 +321,14 @@ class StorefrontCheckoutViewModel
 
         /** The chosen window filled up, or went: the others come up to choose from, and the sentence says why. */
         private fun windowGone(message: String) {
-            _ui.update { it.copy(placing = false, sheet = null, pickup = it.pickup.copy(slot = null, gone = message)) }
-            readPickupTimes()
+            // The windows are kept for half a minute on their way here and would offer this one again: it is drawn full
+            // for that long whatever they say.
+            val until = System.currentTimeMillis() + LOST_MS
+            _ui.update {
+                val lost = it.pickup.losing(it.pickup.slot?.startAt, until)
+                it.copy(placing = false, sheet = null, pickup = lost.copy(slot = null, gone = message))
+            }
+            readPickupTimes(fresh = true)
             price()
         }
 
@@ -335,8 +353,12 @@ class StorefrontCheckoutViewModel
             }
 
         /** The punch card's reward, on or off this bag. An order takes one discount, so a coupon makes way for it. */
-        fun useReward(on: Boolean) =
+        fun useReward(on: Boolean) {
+            if (_ui.value.placing) return
+            // A reward comes off a card order: using it moves the bag to paying by card where the store takes cards.
+            if (on) _ui.update { if (!it.isPrepaid && it.takesCards) it.copy(payMode = OrderPaymentMode.PREPAID, notice = null) else it }
             change { if (on) it.copy(useReward = true, offerDeliveryId = null, couponCode = null) else it.copy(useReward = false) }
+        }
 
         // ---- a gift card ----
 
@@ -621,11 +643,18 @@ class StorefrontCheckoutViewModel
                     refusedWith(problem.message, repriced = true)
                 }
                 CommerceCode.GIFT_CARD_INVALID -> {
-                    _ui.update { it.copy(giftCode = null) }
+                    // The card is used up or void: it goes from the ones offered at once, and they are read again.
+                    val spent = _ui.value.bag.giftCardId
+                    _ui.update { it.copy(giftCode = null, giftCards = it.giftCards?.filter { card -> card.id != spent }) }
                     bags.update(businessId) { it.copy(giftCardId = null) }
                     refusedWith(problem.message, repriced = true)
+                    viewModelScope.launch { readGiftCards() }
                 }
-                CommerceCode.GIFT_CARD_CHANGED -> refusedWith(problem.message, repriced = true)
+                CommerceCode.GIFT_CARD_CHANGED -> {
+                    refusedWith(problem.message, repriced = true)
+                    // Its balance moved somewhere else: what is offered says the new one.
+                    viewModelScope.launch { readGiftCards() }
+                }
                 CommerceCode.REQUEST_REUSED -> {
                     withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
                     refusedWith("That didn't start. Place your order again.")
@@ -765,6 +794,10 @@ class StorefrontCheckoutViewModel
             const val CONFIRM_TRIES = 4
             const val CONFIRM_WAIT_MS = 900L
             const val WINDOW_GONE = "That pickup time is no longer available. Choose another time."
+            const val NO_LATER = "This store isn't taking orders for a later time right now."
+
+            /** Longer than the half minute the windows are kept for on their way here. */
+            const val LOST_MS = 45_000L
             const val CANT_ORDER = "This can't be ordered right now."
         }
     }
