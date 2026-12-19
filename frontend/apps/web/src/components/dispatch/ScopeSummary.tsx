@@ -10,9 +10,12 @@ function homeFacts(facts: dispatch.ScopePacket['home_facts']): { label: string; 
   if (!facts) return [];
   const rows: { label: string; value: string }[] = [];
   if (facts.home_type) rows.push({ label: 'Home', value: facts.home_type.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) });
+  // A business reads the decade and a rounded size; the person who asked reads their own exact values.
   if (typeof facts.year_built === 'number' && facts.year_built > 0) rows.push({ label: 'Built', value: String(facts.year_built) });
+  else if (facts.built_decade) rows.push({ label: 'Built', value: `In the ${facts.built_decade}` });
   if (typeof facts.stories === 'number' && facts.stories > 0) rows.push({ label: 'Stories', value: String(facts.stories) });
   if (typeof facts.sqft === 'number' && facts.sqft > 0) rows.push({ label: 'Size', value: `${facts.sqft.toLocaleString('en-US')} sq ft` });
+  else if (typeof facts.sqft_about === 'number' && facts.sqft_about > 0) rows.push({ label: 'Size', value: `About ${facts.sqft_about.toLocaleString('en-US')} sq ft` });
   return rows;
 }
 

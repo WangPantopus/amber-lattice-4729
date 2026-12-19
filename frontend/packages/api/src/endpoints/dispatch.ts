@@ -56,7 +56,11 @@ export interface ScopePacket {
   /** What invited businesses read; the requester may edit it before sending. */
   summary?: string | null;
   urgency?: 'emergency' | 'soon' | 'flexible' | (string & {}) | null;
-  home_facts?: { home_type?: string | null; year_built?: number | null; stories?: number | null; sqft?: number | null } | null;
+  /** The requester's own view: `year_built`, `sqft`. A business's view is banded: `built_decade` ("1970s"), `sqft_about`. */
+  home_facts?: {
+    home_type?: string | null; year_built?: number | null; stories?: number | null; sqft?: number | null;
+    built_decade?: string | null; sqft_about?: number | null;
+  } | null;
   photos?: DispatchPhoto[];
   preferred_window?: DispatchWindow | null;
   /** Requester only: the words they typed. */
