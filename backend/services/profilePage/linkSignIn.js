@@ -57,28 +57,8 @@ function webOrigin(req) {
   return own.includes(asked) ? asked : (own[0] || 'http://localhost:3000');
 }
 
-/**
- * Puts `change` on one link, only while its attempt is still `attempt` (a hash only one caller can match; null:
- * whatever it is). The piece's whole list is written, so it is written only if the piece wasn't saved since it was
- * read: after a save in between it is read again, and neither loses what the other wrote.
- */
-async function swap(pieceId, linkId, attempt, change) {
-  const guard = JSON.stringify([{ id: linkId, ...(attempt ? { sign_in: attempt } : {}) }]);
-  for (let turn = 0; turn < 3; turn += 1) {
-    const { data, error } = await supabaseAdmin.from('UserPortfolio').select('links, updated_at').eq('id', pieceId)
-      .contains('links', guard).maybeSingle();
-    if (error) throw error;
-    const card = (data?.links || []).find((c) => c.id === linkId);
-    if (!card) return null;
-    change(card);
-    const write = supabaseAdmin.from('UserPortfolio').update({ links: data.links }).eq('id', pieceId).contains('links', guard);
-    const { data: rows, error: failed } = await (data.updated_at ? write.eq('updated_at', data.updated_at) : write.is('updated_at', null))
-      .select('id');
-    if (failed) throw failed;
-    if (rows?.length) return card;
-  }
-  return null;
-}
+/** One link changed, only while its attempt is still the one named (pieces.js changeLink). */
+const swap = (...args) => require('./pieces').changeLink(...args);
 
 /** POST /me/pieces/:id/links/:linkId/sign-in: the site's address to open. */
 async function start(req) {

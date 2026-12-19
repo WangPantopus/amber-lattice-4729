@@ -28,8 +28,8 @@ final class HandshakeNearby {
     nonisolated static let touching: Float = 0.2
     /// This many readings in a row, so one stray reading from across the room never counts.
     nonisolated static let readingsNeeded = 3
-    /// Within a step or two: the phone someone is about to hold to this one. A phone that hasn't measured this close
-    /// for `patience` seconds gives its place to another.
+    /// Within a step or two: the phone someone is about to hold to this one. A phone the chip is measuring that hasn't
+    /// been this close for `patience` seconds gives its place to another.
     nonisolated static let close: Float = 0.5
     nonisolated static let patience: TimeInterval = 3
     /// Each phone takes the chip's time, so only this many are measured at once.
@@ -152,9 +152,12 @@ final class HandshakeNearby {
     }
 
     private func again(_ start: @escaping @MainActor () -> Void) {
+        // Only for the sheet that asked: `name` is made up at each start, so one closed and opened again within the
+        // second doesn't get the old one's second try on top of its own.
+        let asked = name
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            if self?.running == true { start() }
+            if let self, running, name == asked { start() }
         }
     }
 
@@ -163,7 +166,8 @@ final class HandshakeNearby {
         found = now
         let waiting = now.filter { other, _ in name < other && !peers.values.contains { $0.name == other } }
             .sorted { called[$0.key, default: .distantPast] < called[$1.key, default: .distantPast] }
-        for (other, endpoint) in waiting {
+        // No place left: the rest wait, with no connection made only to be dropped.
+        for (other, endpoint) in waiting where makeRoom() {
             add(NWConnection(to: endpoint, using: parameters), to: other)
         }
         // No place for some of them yet: one comes free within a few seconds.
@@ -181,7 +185,8 @@ final class HandshakeNearby {
     }
 
     /// A place for one more phone. In a room full of people shaking hands, a phone that hasn't been close for a few
-    /// seconds gives its up, so the one held to this phone is never kept out by phones across the room.
+    /// seconds gives its up, so the one held to this phone is never kept out by phones across the room. One still
+    /// being put in touch keeps its place: it has `longestCall` for that, and the chip hasn't measured it yet.
     private func makeRoom() -> Bool {
         if peers.count < Self.most { return true }
         guard let far = peers.values.filter(\.isFar).min(by: { $0.lastClose < $1.lastClose }) else { return false }
@@ -233,7 +238,8 @@ final class HandshakeNearbyPeer: NSObject, NISessionDelegate {
     private var seal: SymmetricKey?
     private var configuration: NINearbyPeerConfiguration?
     private var distance = HandshakeTouchingDistance()
-    /// When it last measured within a step or two of this phone; from the start, so it has time to be measured at all.
+    /// When it last measured within a step or two of this phone; from when the chip began, so it has time to be
+    /// measured at all.
     private(set) var lastClose = Date.now
     private var sent: String?
     private var received: String?
@@ -322,6 +328,7 @@ final class HandshakeNearbyPeer: NSObject, NISessionDelegate {
             )
             let configuration = NINearbyPeerConfiguration(peerToken: token)
             self.configuration = configuration
+            lastClose = .now
             session.run(configuration)
         }
         // Only the phone that called shows; one that shows takes no code from the other.
@@ -346,9 +353,10 @@ final class HandshakeNearbyPeer: NSObject, NISessionDelegate {
         }
     }
 
-    /// Not beside this phone: nothing close for a few seconds, or no reading at all.
+    /// Not beside this phone: the chip is measuring it, and nothing close for a few seconds or no reading at all.
+    /// Never while the two are still being put in touch, which can take longer than that in a full room.
     var isFar: Bool {
-        Date.now.timeIntervalSince(lastClose) > HandshakeNearby.patience
+        seal != nil && Date.now.timeIntervalSince(lastClose) > HandshakeNearby.patience
     }
 
     private func measured(_ reading: Float?) {

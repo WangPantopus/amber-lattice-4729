@@ -213,8 +213,8 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
     // list with no numbers, as for someone with no reviews.
     if (!(await reviewsShownTo(req.user?.id || null, userId))) {
       return res.json({
-        reviews: [], total: 0, average_rating: 0, paid_customer_count: 0, has_more: false,
-        counts: { worker: 0, poster: 0, unknown: 0 }, page, limit,
+        reviews: [], total: 0, average_rating: 0, paid_customer_count: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+        has_more: false, counts: { worker: 0, poster: 0, unknown: 0 }, page, limit,
       });
     }
 
