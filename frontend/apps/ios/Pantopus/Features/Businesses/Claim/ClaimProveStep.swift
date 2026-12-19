@@ -2,11 +2,10 @@
 //  ClaimProveStep.swift
 //  Pantopus
 //
-//  K3 Prove it: the code went to the phone on record (masked), to an address
-//  at the business's domain, or by post; six boxes that take the phone's
-//  one-time-code autofill, "Send it again" with its wait, "Call me
-//  instead", "Try another way". For a website check: the line to add, with
-//  Copy. Every refusal (K5) is said in place, under the boxes.
+//  K3 Prove it: the code went to the phone on record (masked), to an address at the business's domain, or by
+//  post; six boxes that take the phone's one-time-code autofill, "Send it again" with its wait, "Call me instead",
+//  "Try another way". For a website check: the line to add, with Copy. Every refusal (K5) is said in place, under
+//  the boxes.
 //
 
 import SwiftUI
@@ -343,7 +342,7 @@ struct ClaimCodeBoxes: View {
     var identifier = "businessClaim.codeField"
     var onComplete: ((String) -> Void)?
     @FocusState private var focused: Bool
-    /// The code that was just refused, while it is still in the boxes (the business claim leaves it there).
+    /// The code just refused, while it is in the boxes (the business claim leaves it there, until a new one is sent).
     @State private var refused: String?
 
     var body: some View {
@@ -373,6 +372,7 @@ struct ClaimCodeBoxes: View {
         .accessibilityHint(isDisabled ? "" : "Double-tap to type the code")
         .accessibilityAction { if !isDisabled { focused = true } }
         .onChange(of: isError, initial: true) { if isError { refused = code.count == 6 ? code : nil } }
+        .onChange(of: code) { if code.isEmpty { refused = nil } }
         .task(id: isDisabled) {
             guard !isDisabled, code.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)

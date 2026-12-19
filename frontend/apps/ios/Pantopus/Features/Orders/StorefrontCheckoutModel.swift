@@ -62,6 +62,8 @@ final class StorefrontCheckoutModel {
     let bags: StorefrontBags
     let checkout: CheckoutCoordinator
     private var pricing: Task<Void, Never>?
+    /// The one read of what can be verified; let go when the bag changes, so an old answer is never written back.
+    @ObservationIgnored private var proofTask: Task<Void, Never>?
     private var chosenMode = false
     /// They said as soon as possible themselves: a closed shop then says so, and doesn't switch it back.
     @ObservationIgnored var choseNow = false
@@ -220,6 +222,7 @@ final class StorefrontCheckoutModel {
         notice = nil
         goodNews = nil
         problem = nil
+        stopAskingForProof()
         guard bag != nil else {
             pricing?.cancel()
             preview = nil
@@ -341,23 +344,6 @@ final class StorefrontCheckoutModel {
         takeTime(answer)
     }
 
-    /// Paying at pickup needs a verified phone or home: which of them this person can verify is read now.
-    func askForProof() {
-        guard let problem, problem.fix == .verify, proof == nil else { return }
-        Task {
-            let read = await PickupProof.read(ways: problem.verifyWith, api: api)
-            proof = read
-        }
-    }
-
-    /// Their phone is proven: the bag goes straight on with paying at pickup.
-    func phoneVerified() async {
-        proof = nil
-        problem = nil
-        await price()
-        if problem == nil, pricingFailed == nil { goodNews = "Your phone is verified. You can pay at pickup." }
-    }
-
     private func notPriced(_ failure: StorefrontFailure) {
         guard let refusal = failure.refusal, failure.code != nil else {
             pricingFailed = failure.message(or: "Couldn't price your bag. Please try again.")
@@ -372,6 +358,38 @@ final class StorefrontCheckoutModel {
             cardTaken: false,
             pickupTaken: false
         )
+    }
+}
+
+// MARK: - Proof to pay at pickup
+
+extension StorefrontCheckoutModel {
+    /// Paying at pickup needs a verified phone or home: which of them this person can verify is read now.
+    func askForProof() {
+        guard let problem, problem.fix == .verify, proof == nil, proofTask == nil else { return }
+        let ways = problem.verifyWith
+        proofTask = Task { [weak self] in
+            guard let self else { return }
+            let read = await PickupProof.read(ways: ways, api: api)
+            // Let go since: a newer read, if one is needed, is its own.
+            guard !Task.isCancelled else { return }
+            proofTask = nil
+            if self.problem?.fix == .verify { proof = read }
+        }
+    }
+
+    private func stopAskingForProof() {
+        proofTask?.cancel()
+        proofTask = nil
+    }
+
+    /// Their phone is proven: the bag goes straight on with paying at pickup.
+    func phoneVerified() async {
+        stopAskingForProof()
+        proof = nil
+        problem = nil
+        await price()
+        if problem == nil, pricingFailed == nil { goodNews = "Your phone is verified. You can pay at pickup." }
     }
 }
 

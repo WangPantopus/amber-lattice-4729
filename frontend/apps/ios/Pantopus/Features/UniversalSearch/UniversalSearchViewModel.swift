@@ -80,6 +80,8 @@ public final class UniversalSearchViewModel {
     /// More items under the "Items" tab, after the pages read so far.
     var itemsHaveMore = false
     @ObservationIgnored var itemPageRead = 0
+    /// The search `items` answered: another one's items, and its "Items" chip, are never shown for this one.
+    @ObservationIgnored var itemsQuery: String?
 
     let api: APIClient
     private var searchTask: Task<Void, Never>?
@@ -130,6 +132,8 @@ public final class UniversalSearchViewModel {
         state = .loading
         let snapshot = trimmedQuery
         let tab = activeTab
+        // "All" and "Items" read the items again themselves; the other tabs never do.
+        if tab != .all, tab != .items { dropItems(unlessFor: snapshot) }
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.debounceNanoseconds)
             guard !Task.isCancelled else { return }
@@ -149,6 +153,7 @@ public final class UniversalSearchViewModel {
         }
         state = .loading
         let snapshot = trimmedQuery
+        dropItems(unlessFor: snapshot)
         searchTask = Task { [weak self] in
             await self?.performSearch(query: snapshot, tab: tab)
         }
@@ -178,20 +183,9 @@ public final class UniversalSearchViewModel {
         beaconsUnavailable = false
         items = UniversalSearchItems()
         itemsHaveMore = false
+        itemsQuery = nil
         // With nothing searched for there is no "Items" chip to stand on.
         if activeTab == .items { activeTab = .all }
-    }
-
-    /// The "Items" tab's own answer.
-    func showItems(_ found: UniversalSearchItems) {
-        items = found
-        failedSources = []
-        beaconsUnavailable = false
-        state = found.isEmpty ? .empty : .loaded([])
-    }
-
-    func showItemsFailed(_ message: String) {
-        state = .error(message: message)
     }
 
     // MARK: - Fetch
@@ -249,6 +243,7 @@ public final class UniversalSearchViewModel {
         let found = await itemsFound
         guard !Task.isCancelled else { return }
         items = found
+        itemsQuery = text
         // First-launch scope: sources hidden for the first launch never count.
         let outcomes = allOutcomes.filter(\.0.isAvailableAtLaunch)
 
@@ -446,5 +441,30 @@ private extension String {
     var nonEmpty: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+// MARK: - Items of another search
+
+extension UniversalSearchViewModel {
+    /// What an earlier search found is let go, so its items and its "Items" chip don't stand under these words.
+    private func dropItems(unlessFor text: String) {
+        guard itemsQuery != text else { return }
+        items = UniversalSearchItems()
+        itemsHaveMore = false
+        itemsQuery = nil
+    }
+
+    /// The "Items" tab's own answer.
+    func showItems(_ found: UniversalSearchItems, for text: String) {
+        items = found
+        itemsQuery = text
+        failedSources = []
+        beaconsUnavailable = false
+        state = found.isEmpty ? .empty : .loaded([])
+    }
+
+    func showItemsFailed(_ message: String) {
+        state = .error(message: message)
     }
 }

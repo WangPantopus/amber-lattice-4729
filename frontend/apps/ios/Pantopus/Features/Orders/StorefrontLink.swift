@@ -91,7 +91,7 @@ struct StorefrontLink: Equatable {
         for entry in entries {
             guard let line = Self.line(entry, from: storefront) else { continue }
             if let same = lines.firstIndex(where: { $0.id == line.id }) {
-                lines[same].quantity += line.quantity
+                lines[same].quantity = min(StorefrontBagLine.mostOfOne, lines[same].quantity + line.quantity)
             } else {
                 lines.append(line)
             }
