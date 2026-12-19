@@ -122,6 +122,7 @@ struct StorefrontCheckoutSheet: View {
             note = model.bag?.note ?? ""
             await model.open()
         }
+        .onChange(of: model.codeRefused) { _, refused in if refused { typesCode = true } }
         .accessibilityIdentifier("checkout")
     }
 }

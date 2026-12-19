@@ -37,6 +37,8 @@ final class StorefrontCheckoutModel {
     private(set) var coupons: [SavedCouponDTO] = []
     private(set) var mode: StorefrontPaymentMode
     private(set) var tip: Tip = .none
+    /// The code they typed wasn't taken: it stays in its box to be corrected.
+    private(set) var codeRefused = false
     /// The order, once it is in: the sheet becomes its tracker.
     private(set) var placed: StorefrontOrderDTO?
 
@@ -169,6 +171,7 @@ final class StorefrontCheckoutModel {
     func apply(code: String) {
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !code.isEmpty else { return }
+        codeRefused = false
         bags.setCoupon(.init(deliveryId: nil, code: code, label: code), businessId: businessId)
         changed(after: .zero)
     }
@@ -251,6 +254,12 @@ final class StorefrontCheckoutModel {
             take(answer, saying: note)
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled else { return }
+            if failure.refusal?.field == "tip_cents", tip != .none {
+                // Only the tip was too much: the order is priced without it, and the sentence says so.
+                tip = .none
+                await price(saying: failure.message(or: "That tip can't be added. Pick another."))
+                return
+            }
             notPriced(failure)
         } catch {}
     }
@@ -267,6 +276,7 @@ final class StorefrontCheckoutModel {
         preview = answer
         if let coupon = answer.coupon, !coupon.applied, let said = coupon.error, bag?.coupon != nil {
             // Off the bag, so it doesn't stand in the way; the sentence says why.
+            codeRefused = bag?.coupon?.deliveryId == nil
             bags.setCoupon(nil, businessId: businessId)
             notice = said
         } else if let label = answer.coupon?.label, answer.coupon?.applied == true, var kept = bag?.coupon, kept.label != label {

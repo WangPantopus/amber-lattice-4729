@@ -148,7 +148,7 @@ struct OrderTrackerView: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
         return layout {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Show at the counter")
+                Text(order.status.isOpen ? "Show at the counter" : "Order number")
                     .scaledFont(12, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Text(order.orderNumber)

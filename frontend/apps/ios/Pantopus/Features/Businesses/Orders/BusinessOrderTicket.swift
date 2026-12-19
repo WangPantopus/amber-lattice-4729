@@ -249,6 +249,7 @@ struct BusinessOrderTicket: View {
             }
             .foregroundStyle(Theme.Color.appTextInverse)
             .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, Spacing.s2)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }

@@ -231,7 +231,10 @@ struct CatalogImportRow: View {
     }
 
     private var more: String? {
-        let options = line.optionNames.isEmpty ? nil : "Customers pick: \(line.optionNames.joined(separator: ", ").lowercased())"
+        // A spreadsheet's choices come without a name of their own ("Option").
+        let names = line.optionNames.map { $0.lowercased() }.filter { !["option", "options"].contains($0) }
+        let options = line.optionNames.isEmpty ? nil
+            : names.isEmpty ? "Customers pick an option" : "Customers pick: \(names.joined(separator: ", "))"
         let time = Int(line.minutes).map { "\($0) min" }
         let top = line.topCents.map { "up to \(BusinessMoneyFormat.money($0))" }
         let parts = [time, options, top, line.unit.map { "per \($0)" }, line.isUpdate ? "Already in your catalog: this updates it" : nil]
