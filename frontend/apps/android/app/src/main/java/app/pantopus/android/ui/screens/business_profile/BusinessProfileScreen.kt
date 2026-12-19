@@ -223,7 +223,15 @@ fun BusinessProfileScreen(
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
     LaunchedEffect(loadedId, storefront != null) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
-        if (opened || loaded.storefront == null || loaded.viewerOnTeam) return@LaunchedEffect
+        if (opened || loaded.viewerOnTeam) return@LaunchedEffect
+        if (loaded.storefront == null) {
+            // One service found by name, at a business that takes no orders: its services, not the top of the page.
+            if (loaded.services.none { it.id == opening.itemId }) return@LaunchedEffect
+            opened = true
+            withFrameNanos { }
+            menu.show(menuView)
+            return@LaunchedEffect
+        }
         opened = true
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
         val item = loaded.storefront.item(opening.itemId)
@@ -375,6 +383,7 @@ fun BusinessProfileScreen(
                                 },
                             ).takeIf { current.content.storefront != null && !current.content.viewerOnTeam },
                         onOpenBag = { showsBag = true },
+                        servicesPlace = menu,
                     )
                 }
         }
@@ -606,6 +615,8 @@ internal fun BusinessProfileLoadedFrame(
     // Wave D: the buttons on what can be ordered; null (the team, the owner preview) draws the menu without them.
     storefrontActions: StorefrontActions? = null,
     onOpenBag: () -> Unit = {},
+    // Where the Services list of a business that takes no orders is, so a link to one of them opens at it.
+    servicesPlace: StorefrontMenuPlace? = null,
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -655,6 +666,7 @@ internal fun BusinessProfileLoadedFrame(
                     onSeeAllReviews = onSeeAllReviews,
                     endorsements = endorsements,
                     storefrontActions = storefrontActions,
+                    servicesPlace = servicesPlace,
                 )
             }
         }
@@ -754,6 +766,7 @@ private fun Sections(
     onSeeAllReviews: (() -> Unit)? = null,
     endorsements: BusinessEndorsementsDto? = null,
     storefrontActions: StorefrontActions? = null,
+    servicesPlace: StorefrontMenuPlace? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -864,7 +877,11 @@ private fun Sections(
     }
 
     // Services
-    if (content.storefront == null) ServicesSection(content, onAskForQuote, onBookService)
+    if (content.storefront == null) {
+        Column(modifier = Modifier.fillMaxWidth().then(servicesPlace?.marker ?: Modifier)) {
+            ServicesSection(content, onAskForQuote, onBookService)
+        }
+    }
 
     // Recent work
     SectionHeader(title = "Recent work")
