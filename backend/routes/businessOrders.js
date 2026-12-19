@@ -266,7 +266,7 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
   try {
     const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
     if (!order) return res.status(404).json(NOT_FOUND);
-    res.json({ order: await orders.viewForBuyer(order), ...guestCheckout.claimTokenFor({ kind: 'order', row: order }) });
+    res.json({ order: await orders.viewForBuyer(order), claimed: guestCheckout.isClaimed('order', order), ...guestCheckout.claimTokenFor({ kind: 'order', row: order }) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
   }
