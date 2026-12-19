@@ -79,6 +79,8 @@ export * as posts from './endpoints/posts';                 // Scoped feeds & po
 export * as plans from './endpoints/plans';
 export * as businesses from './endpoints/businesses';       // Business profiles
 export * as storefrontOrders from './endpoints/storefrontOrders'; // Ordering from a business's page, and its order queue (Wave D)
+export * as loyalty from './endpoints/loyalty'; // A business's punch card, and the cards a person has (Phase C1)
+export * as giftCards from './endpoints/giftCards'; // Gift cards for one business: buy, claim, list (Phase C1; off unless the server says)
 export * as catalogImport from './endpoints/catalogImport'; // Bringing a catalog in: website, photos or PDF, CSV, starter lists (Wave D)
 export * as posSync from './endpoints/posSync'; // Square, Shopify and Stripe Products kept in step (Wave D)
 export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)

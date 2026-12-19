@@ -11,6 +11,7 @@
 
 import { apiRequest, get, patch, post } from '../client';
 import type { CatalogItem } from './businesses';
+import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 
 /** What the stock switch answers (team only, so a count is in it). */
 export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity'> & { low_stock?: boolean; updated_at?: string };
@@ -135,6 +136,11 @@ export interface OrderInput {
   coupon_code?: string | null;
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
+  /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
+  apply_loyalty_reward?: boolean;
+  /** One of the two, on a card order: a gift card this person claimed, or the code of one. */
+  gift_card_id?: string | null;
+  gift_card_code?: string | null;
   /** A slot of `getPickupSlots`, unchanged: its `start_at` and `end_at`. Left out for an order for now. */
   scheduled_for_at?: string | null;
   pickup_window_end_at?: string | null;
@@ -197,6 +203,34 @@ export interface OrderWarning {
   details?: OrderErrorDetails | null;
 }
 
+export interface PreviewLoyalty extends LoyaltyProgress, Pick<LoyaltySummary, 'title' | 'program_kind' | 'target_value' | 'min_order_cents' | 'reward_text' | 'target_text'> {
+  applied: boolean;
+  discount_cents: number;
+  discount_text: string;
+  /** "Loyalty reward" */
+  label: string | null;
+  error: string | null;
+  reason?: 'sign_in_required' | 'prepaid_only' | 'no_reward' | 'unavailable' | (string & {}) | null;
+  /** This order adds to the card once it is accepted. */
+  earns: boolean;
+}
+
+export interface PreviewGiftCard {
+  applied: boolean;
+  /** Only for a card this person claimed. */
+  gift_card_id: string | null;
+  last4: string | null;
+  balance_cents: number | null;
+  balance_text: string | null;
+  applied_cents: number;
+  /** With its minus sign ("-$10.04"), as the discount's. */
+  applied_text: string;
+  remaining_balance_cents: number | null;
+  remaining_balance_text: string | null;
+  error: string | null;
+  reason?: 'not_found' | 'no_balance' | 'prepaid_only' | 'rate_limited' | 'unavailable' | (string & {}) | null;
+}
+
 /** Never fails for a state of the business: `valid` is false and `warnings` say why. */
 export interface OrderPreview {
   valid: boolean;
@@ -238,6 +272,14 @@ export interface OrderPreview {
   total_cents: number;
   total_text: string;
   warnings: OrderWarning[];
+  /** The business's loyalty card and what it does for this bag; absent when it has none running. */
+  loyalty?: PreviewLoyalty | null;
+  /** Only while gift cards are on for the buyer: null when none was sent. */
+  gift_card?: PreviewGiftCard | null;
+  /** What is left to pay once a gift card is used: the total without one. 0: nothing, and no card is asked for. */
+  amount_due_cents?: number;
+  amount_due_text?: string;
+  payment_required?: boolean;
   /** The slot as the server read it. */
   scheduled_for_at?: string | null;
   pickup_window_end_at?: string | null;
@@ -298,6 +340,13 @@ interface OrderCore {
   payment_state_text?: string;
   /** "Waiting for Sunrise Bakery to accept" */
   status_text?: string;
+  /** Phase C1: `discount_cents` is a loyalty reward, not a coupon. */
+  loyalty_reward_applied?: boolean;
+  /** What the buyer's card was, or will be, charged: the total, less a gift card. */
+  amount_due_cents?: number;
+  amount_due_text?: string;
+  /** Only on an order a gift card helped pay. */
+  gift_card?: { last4: string; applied_cents: number; applied_text: string; refunded_cents: number; refunded_text: string | null } | null;
   /** Phase C1: an order for later, and when it is picked up ("Sun, Dec 20 · 9:00 AM – 9:15 AM", at the business). */
   is_scheduled?: boolean;
   scheduled_for_at?: string | null;
@@ -365,7 +414,7 @@ export interface OrderPaymentSheet {
 
 export interface CreatedOrder {
   order: BuyerOrder;
-  /** Null for an order paid at pickup. */
+  /** Null for an order paid at pickup, or one a gift card (or a reward) covers whole: that one is already sent. */
   payment: OrderPaymentSheet | null;
   /** Only for someone without an account: opens the order's page. */
   guest_receipt_token: string | null;
@@ -402,12 +451,15 @@ export const getPickupSlots = (businessId: string, params: { location_id?: strin
 
 /**
  * 409 OUT_OF_STOCK | PRICE_CHANGED | STORE_PAUSED | STORE_CLOSED | BUSINESS_CANNOT_RECEIVE | ORDER_REQUEST_REUSED |
- * COUPON_INVALID | SLOT_UNAVAILABLE | SLOT_FULL, 422 PAY_AT_PICKUP_CAP_EXCEEDED | PAY_AT_PICKUP_LIMIT_REACHED, 403 PAY_AT_PICKUP_* | BLOCKED |
+ * COUPON_INVALID | SLOT_UNAVAILABLE | SLOT_FULL | LOYALTY_REWARD_UNAVAILABLE | GIFT_CARD_INVALID | GIFT_CARD_BALANCE_CHANGED, 422 PAY_AT_PICKUP_CAP_EXCEEDED | PAY_AT_PICKUP_LIMIT_REACHED, 403 PAY_AT_PICKUP_* | BLOCKED |
  * UNPUBLISHED_BUSINESS, 400 OWN_BUSINESS | VALIDATION.
  */
 export const createOrder = (businessId: string, data: OrderInput & {
+  /** After any refusal (4xx) the next try is an order of its own: another id. */
   client_request_id: string;
   expected_total_cents: number;
+  /** With a gift card: the `amount_due_cents` last shown. If the card now pays less, GIFT_CARD_BALANCE_CHANGED and nothing is charged. */
+  expected_amount_due_cents?: number;
   customer_note?: string | null;
   guest_email?: string | null;
   guest_name?: string | null;
@@ -497,6 +549,8 @@ export interface OrderRefund {
   refunded_total_cents: number;
   refunded_total_text: string;
   full: boolean;
+  /** The part that went back to a gift card, which is paid back first. */
+  gift_card?: { credited_cents: number; credited_text: string } | null;
 }
 
 /** finance.manage. No amount refunds all that is left (and a tip); 503 refund_pending is sent again with the same id. */

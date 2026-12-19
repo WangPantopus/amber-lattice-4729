@@ -32,7 +32,7 @@ const SITE_PAGES: [string, string, string][] = [
   ['/tax-check', 'Property tax check', 'Where county records allow it, compare the county value of a home with similar houses on its street.'],
   ['/property-records', 'Property records', "Each county's own property offices, the federal hazard ratings for the area and a lookup for any U.S. home, with every source named."],
   ['/news', 'Local news', 'Short, factual local news briefs built from local outlets and official sources, each linking to every original story, with state and city hubs.'],
-  ['/businesses', 'Local businesses', 'Claim and verify your business, check official licenses and registrations in the Business File, publish a free public page at /b/<username>, bring in a menu or catalog, and take orders for pickup.'],
+  ['/businesses', 'Local businesses', 'Claim and verify your business, check official licenses and registrations in the Business File, publish a free public page at /b/<username>, bring in a menu or catalog, take orders for pickup now or at a chosen time up to 14 days ahead, and offer a punch card. A customer pays by card, or at pickup with a verified home or a verified phone number.'],
   ['/businesses/explore', 'Find a business', 'Local businesses with a published page on Pantopus, by place and kind, with hours, services, prices and reviews. Never a home-based business’s street.'],
   ['/list-your-business', 'List your business', 'Make a free page for a business in about a minute.'],
   ['/cards', 'Christmas cards', 'Pick a card and send it to someone. It arrives with their morning mail, and they open it like real mail.'],

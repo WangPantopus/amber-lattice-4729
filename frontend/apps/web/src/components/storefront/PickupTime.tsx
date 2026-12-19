@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { storefrontOrders } from '@pantopus/api';
@@ -73,6 +73,16 @@ export default function PickupTime({ closedNow, scheduling, onScheduling, slots,
   useEffect(() => { if (problem) setChoosing(true); }, [problem]);
   const zone = times ? otherZone(times.timezone, day?.slots[0]?.start_at) : null;
   const picking = scheduling && (choosing || !chosen);
+  // The button that was pressed goes as the list opens or closes: the focus goes to what took its place, not out of the bag.
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!pressed.current) return;
+    const next = box.current?.querySelector<HTMLElement>(picking ? '[data-testid="pickup-slot"][aria-checked="true"], [aria-label="Day"] [aria-checked="true"]' : '[data-testid="pickup-change"]');
+    if (!next) return;
+    pressed.current = false;
+    next.focus();
+  }, [picking, chosen]);
 
   const kind = (later: boolean, label: string, Icon: typeof Clock) => (
     <button type="button" role="radio" aria-checked={scheduling === later} disabled={disabled || (!later && closedNow)} onClick={() => onScheduling(later)}
@@ -83,7 +93,7 @@ export default function PickupTime({ closedNow, scheduling, onScheduling, slots,
   );
 
   return (
-    <div data-testid="pickup-time">
+    <div ref={box} data-testid="pickup-time">
       <p className="mb-2 text-sm font-semibold text-app-text" id="bag-pickup-time">Pickup time</p>
       <div role="radiogroup" aria-labelledby="bag-pickup-time" className="grid grid-cols-2 gap-1 rounded-xl bg-app-surface-sunken p-1">
         {kind(false, 'As soon as possible', Clock)}
@@ -96,7 +106,7 @@ export default function PickupTime({ closedNow, scheduling, onScheduling, slots,
             <span className="block font-semibold">{chosen.day}</span>
             {chosen.slot.label}{zone ? ` (${zone})` : ''}
           </p>
-          <button type="button" disabled={disabled} onClick={() => setChoosing(true)} className="shrink-0 text-sm font-semibold text-violet-700 hover:underline">Change</button>
+          <button type="button" disabled={disabled} data-testid="pickup-change" onClick={() => { pressed.current = true; setChoosing(true); }} className="shrink-0 text-sm font-semibold text-violet-700 hover:underline">Change</button>
         </div>
       ) : slots.isPending ? (
         <div className="mt-2 h-32 animate-pulse rounded-xl bg-app-surface-sunken" aria-label="Getting the pickup times" />
@@ -117,7 +127,7 @@ export default function PickupTime({ closedNow, scheduling, onScheduling, slots,
               const mine = Boolean(pickup) && at(slot.start_at) === at(pickup!.start);
               return (
                 <button key={slot.start_at} type="button" role="radio" aria-checked={mine} disabled={disabled || !slot.available} data-testid="pickup-slot" data-start={slot.start_at}
-                  onClick={() => { onPick({ start: slot.start_at, end: slot.end_at }); setChoosing(false); }}
+                  onClick={() => { pressed.current = true; onPick({ start: slot.start_at, end: slot.end_at }); setChoosing(false); }}
                   className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg border px-1 text-center text-xs font-semibold tabular-nums ${mine ? 'border-violet-600 bg-violet-50 text-violet-700' : slot.available ? 'border-app-border text-app-text hover:bg-app-hover' : 'border-app-border-subtle text-app-text-muted'}`}>
                   <span className={slot.available ? '' : 'line-through'}>{slot.label}</span>
                   {!slot.available && <span className="font-normal">Full</span>}
