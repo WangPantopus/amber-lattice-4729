@@ -85,7 +85,9 @@ async function resolveArea(args) {
   }
   const place = await lookUp(typed);
   if (!place) throw toolError('LOCATION_NOT_FOUND', "That place wasn't found. Try a city and state like 'Camas, WA', or a ZIP code.");
-  return { ...place, label: place.label || typed };
+  // A place found with no town, state or ZIP of its own is named by its point, never by what was typed: that may be
+  // somebody's street.
+  return { ...place, label: place.label || `${place.lat.toFixed(2)}, ${place.lon.toFixed(2)}` };
 }
 
 module.exports = { resolveArea, _forget: () => kept.clear() };

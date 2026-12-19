@@ -98,6 +98,10 @@ async function run(args) {
   if (asked?.warning) warnings.push(asked.warning);
   if (!store.prepaid_available) {
     warnings.push({ code: 'PAY_AT_PICKUP_ONLY', message: `This business takes payment at pickup only, for orders up to ${store.pay_at_pickup_cap_text}. Paying at pickup needs a signed-in Pantopus account.` });
+    // The check an order gets (businessCommerce/orders.js): over the limit it can't be placed, whoever asks.
+    if (priced.subtotalCents + priced.taxCents > store.pay_at_pickup_cap_cents) {
+      warnings.push({ code: 'OVER_PAY_AT_PICKUP_CAP', message: `This bag comes to ${money(priced.subtotalCents + priced.taxCents)}, more than the ${store.pay_at_pickup_cap_text} this business takes at pickup, so it can't be ordered as it is. Take something out to bring it to ${store.pay_at_pickup_cap_text} or less.` });
+    }
   }
 
   const prefill = soldOut ? null : encodePrefill(priced.lines.map((line) => ({
