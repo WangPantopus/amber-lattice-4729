@@ -1,0 +1,32 @@
+'use strict';
+
+/**
+ * Storefront orders that need a nudge from the clock (Wave D), every minute:
+ *   1. a card checkout nobody finished in 15 minutes ends (after Stripe is asked once more whether the card was
+ *      authorized), and its stock goes back;
+ *   2. an order nobody answered in two minutes: the team is told again, and texted where the business asked for it;
+ *   3. an order nobody accepted by its deadline ends: the card hold is let go, the stock and coupon return, both
+ *      sides are told;
+ *   4. a card order that ended with its payment still neither let go nor returned is settled.
+ * Each step stands alone: one that fails is logged and the others still run. Every step can run twice at once
+ * (two servers) and still do each thing once: the moves are the database's, under the order's row lock.
+ */
+
+const logger = require('../utils/logger');
+const orders = require('../services/businessCommerce/orders');
+
+async function businessOrderSweeper() {
+  const done = {};
+  for (const [name, step] of [['unpaid', orders.sweepUnpaid], ['reminders', orders.sweepReminders], ['expired', orders.sweepExpired],
+    ['unsettled', orders.sweepUnsettled]]) {
+    try {
+      done[name] = await step();
+    } catch (err) {
+      logger.warn('businessOrderSweeper: step failed', { step: name, error: err.message });
+    }
+  }
+  if (Object.values(done).some((n) => n > 0)) logger.info('businessOrderSweeper: done', done);
+  return done;
+}
+
+module.exports = businessOrderSweeper;

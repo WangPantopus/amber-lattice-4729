@@ -465,6 +465,11 @@ async function getGigInfo(gigId) {
 // ============================================================
 
 // A payment for a business invoice: a gig_payment with no gig, tagged by the invoice route.
+/** A storefront order's card payment (Wave D, services/businessCommerce/orderPayments.js). */
+function isOrderPayment(payment) {
+  return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'catalog_order';
+}
+
 function isInvoicePayment(payment) {
   return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'invoice_payment';
 }
@@ -713,6 +718,14 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
     }
   }
 
+  // A storefront order (Wave D) is charged when its business accepts it. The charge is recorded from Stripe's own
+  // reading; an order that was declined, expired or cancelled meanwhile gets all of it back at once. A failure throws,
+  // so the event comes back.
+  if (isOrderPayment(payment)) {
+    await require('../services/businessCommerce/orderPayments').onCaptured(payment);
+    return;
+  }
+
   if (paymentIntent.capture_method === 'manual') {
     // ─── Manual capture PI: this means capture() was called ───
     // The capturePayment() in stripeService already transitions to captured_hold,
@@ -956,6 +969,8 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
       }, 'Payment cancel record failed');
     }
   }
+  // A storefront order (Wave D) whose hold is gone ends: its stock and coupon go back.
+  if (isOrderPayment(payment)) await require('../services/businessCommerce/orderPayments').onCanceled(payment);
 }
 
 async function handlePaymentIntentRequiresAction(paymentIntent, req) {
@@ -1080,6 +1095,13 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   // capture still in progress elsewhere throws, and the event comes back.
   if (isInvoicePayment(payment)) {
     await require('../services/businessMoney/invoicePayments').onPaymentAuthorized(payment);
+    return;
+  }
+
+  // A storefront order (Wave D): the hold is placed, so the order reaches the business, as the buyer's confirm does.
+  // It is never charged here: only the business accepting it does that.
+  if (isOrderPayment(payment)) {
+    await require('../services/businessCommerce/orderPayments').onAuthorized(payment);
     return;
   }
 

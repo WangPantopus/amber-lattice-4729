@@ -21,7 +21,7 @@ const logger = require('../utils/logger');
 const { money } = require('./businessMoney/shared');
 
 // The sources a review can be posted for besides a task: the body's field → the source's name.
-const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote', plan_request_id: 'plan', package_credit_id: 'package' };
+const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote', plan_request_id: 'plan', package_credit_id: 'package', order_id: 'order' };
 const FIELD_OF = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
 
 const REFUSALS = {

@@ -1,0 +1,312 @@
+'use strict';
+
+/**
+ * Storefront orders (Wave D). Two routers:
+ *
+ * businessRouter, mounted at /api/businesses before the business routes:
+ *   POST  /:businessId/orders/preview                 the server's price of a bag (anyone)
+ *   POST  /:businessId/orders                         place an order (signed in, or a guest paying by card)
+ *   GET   /:businessId/orders                         the business's queue (orders.manage)
+ *   GET   /:businessId/orders/:orderId                one order (orders.manage)
+ *   POST  /:businessId/orders/:orderId/accept         { prep_minutes? }
+ *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
+ *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
+ *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id } (finance.manage)
+ *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
+ *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
+ *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
+ *
+ * buyerRouter, mounted at /api/orders:
+ *   GET   /mine                                       the signed-in buyer's orders
+ *   POST  /guest-receipt                              { guest_receipt_token }: a guest's order by its token alone
+ *   GET   /:orderId                                   one order (the buyer, or a guest by their token)
+ *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
+ *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
+ *
+ * A guest sends their receipt token as body `guest_receipt_token` or header X-Guest-Receipt-Token; it is never logged
+ * and never read from a query string. Every answer is private: no-store, noindex.
+ */
+
+const express = require('express');
+const rateLimit = require('express-rate-limit');
+const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
+const logger = require('../utils/logger');
+const { financialWriteLimiter } = require('../middleware/rateLimiter');
+const { clientIpKey } = require('../utils/clientIpKey');
+const { isStripeFault } = require('../services/businessMoney/shared');
+const { checkBusinessPermission } = require('../utils/businessPermissions');
+const { actingForBusiness, audit } = require('../services/businessActing');
+const guestCheckout = require('../services/guestCheckout');
+const orders = require('../services/businessCommerce/orders');
+const settingsOf = require('../services/businessCommerce/settings');
+
+const businessRouter = express.Router();
+const buyerRouter = express.Router();
+
+const privateAnswer = (req, res, next) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Cache-Control', 'no-store');
+  next();
+};
+buyerRouter.use(privateAnswer);
+
+const NOT_FOUND = { error: 'Not found', code: 'NOT_FOUND' };
+
+function sendError(res, err, logLine) {
+  if (err?.statusCode && err.statusCode < 500 && !isStripeFault(err)) {
+    return res.status(err.statusCode).json({ error: err.message, code: err.code || 'VALIDATION', ...(err.field ? { field: err.field } : {}),
+      ...(err.details ? { details: err.details } : {}) });
+  }
+  if ((err?.statusCode === 503 || err?.status === 503) && !isStripeFault(err)) {
+    return res.status(503).json({ error: err.message || "We couldn't do that right now. Please try again.", code: err.code || 'UNAVAILABLE' });
+  }
+  logger.error(logLine, { error: err?.message });
+  return res.status(500).json({ error: 'Something went wrong. Please try again.', code: 'INTERNAL_ERROR' });
+}
+
+/** A sign-in that couldn't be checked is never taken for "signed out": the buyer would be treated as a guest. */
+function knownViewer(req, res, next) {
+  return optionalAuth(req, res, () => {
+    if (!req.user && req.authUnavailable) {
+      return res.status(503).json({ error: "We couldn't check your sign-in. Please try again in a moment.", code: 'UNAVAILABLE' });
+    }
+    return next();
+  });
+}
+
+/** Placing an order: as any payment write for a signed-in buyer; by network for a guest. */
+const createLimiter = (req, res, next) => (req.user ? financialWriteLimiter : guestCheckout.guestStartLimiter)(req, res, next);
+const tokenLimiter = (req, res, next) => (req.user ? financialWriteLimiter : guestCheckout.guestTokenLimiter)(req, res, next);
+const previewLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: (req) => (req.user ? 120 : 40),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `order-preview:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
+});
+
+const guestTokenOf = (req) => {
+  const sent = req.body?.guest_receipt_token || req.get('X-Guest-Receipt-Token');
+  return typeof sent === 'string' ? sent : null;
+};
+
+// ── Buyers, at a business ────────────────────────────────────
+
+businessRouter.post('/:businessId/orders/preview', privateAnswer, knownViewer, previewLimiter, async (req, res) => {
+  try {
+    res.json(await orders.preview(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null));
+  } catch (err) {
+    sendError(res, err, 'Order preview error');
+  }
+});
+
+businessRouter.post('/:businessId/orders', privateAnswer, knownViewer, createLimiter, async (req, res) => {
+  try {
+    const made = await orders.create(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null);
+    res.status(made.status).json(made.body);
+  } catch (err) {
+    sendError(res, err, 'Order create error');
+  }
+});
+
+// ── The business's team ──────────────────────────────────────
+
+/** The signed-in person acting for the business with `permission` (or any of several); answers the refusal itself. */
+async function actingFor(req, res, permission) {
+  const wanted = Array.isArray(permission) ? permission : [permission];
+  let last = null;
+  for (const one of wanted) {
+    last = await actingForBusiness({ businessUserId: req.params.businessId, actorUserId: req.user.id, permission: one });
+    if (last.ok) return last;
+    if (last.code !== 'not_allowed') break;
+  }
+  res.status(last.status).json({ error: last.error, code: last.status === 404 ? 'NOT_FOUND' : last.code });
+  return null;
+}
+
+const has = async (req, permission) => (await checkBusinessPermission(req.params.businessId, req.user.id, permission, { throwOnError: true })).hasAccess === true;
+
+/** What this member of the team may see and do with orders and the ordering settings. */
+async function permsOf(req) {
+  const [manage, refund, finance, catalog] = await Promise.all([
+    has(req, 'orders.manage'), has(req, 'finance.manage'), has(req, 'finance.view'), has(req, 'catalog.manage'),
+  ]);
+  return { manage, refund, finance, settings: { manage: catalog, money: refund, pause: manage } };
+}
+
+async function teamOrder(req, res) {
+  const order = await orders.orderOfBusiness(req.params.businessId, req.params.orderId);
+  if (!order) res.status(404).json(NOT_FOUND);
+  return order;
+}
+
+businessRouter.get('/:businessId/orders', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    res.json(await orders.listForBusiness(req.params.businessId, { status: req.query.status || 'active', cursor: req.query.cursor, limit: req.query.limit },
+      await permsOf(req)));
+  } catch (err) {
+    sendError(res, err, 'Order queue error');
+  }
+});
+
+businessRouter.get('/:businessId/orders/:orderId', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    res.json({ order: await orders.viewForBusiness(order, await permsOf(req)) });
+  } catch (err) {
+    sendError(res, err, 'Order read error');
+  }
+});
+
+businessRouter.post('/:businessId/orders/:orderId/accept', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const prep = req.body?.prep_minutes;
+    const now = await orders.accept(order, { actorId: req.user.id, prepMinutes: prep === undefined || prep === null ? null : Number(prep) });
+    res.json({ order: await orders.viewForBusiness(now, await permsOf(req)) });
+  } catch (err) {
+    sendError(res, err, 'Order accept error');
+  }
+});
+
+businessRouter.post('/:businessId/orders/:orderId/status', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const now = await orders.updateStatus(order, req.body?.status, { actorId: req.user.id });
+    const view = await orders.viewForBusiness(now, await permsOf(req));
+    res.json({ order: view, show_stripe_unlock_prompt: view.show_stripe_unlock_prompt });
+  } catch (err) {
+    sendError(res, err, 'Order status error');
+  }
+});
+
+businessRouter.post('/:businessId/orders/:orderId/decline', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const perms = await permsOf(req);
+    const now = await orders.decline(order, { reason: req.body?.reason, note: req.body?.note || null, soldOutItemIds: req.body?.sold_out_item_ids || null,
+      actorId: req.user.id, canRefund: perms.refund });
+    res.json({ order: await orders.viewForBusiness(now, perms) });
+  } catch (err) {
+    sendError(res, err, 'Order decline error');
+  }
+});
+
+businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const amount = req.body?.amount_cents;
+    const done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
+      note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id });
+    res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req)), refund: done.refund });
+  } catch (err) {
+    sendError(res, err, 'Order refund error');
+  }
+});
+
+businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
+    const [read, perms] = await Promise.all([settingsOf.read(req.params.businessId), permsOf(req)]);
+    res.json({ commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings }) });
+  } catch (err) {
+    sendError(res, err, 'Commerce settings read error');
+  }
+});
+
+businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['catalog.manage', 'orders.manage']))) return;
+    const perms = await permsOf(req);
+    const saved = await settingsOf.patch(req.params.businessId, req.body, perms.settings);
+    if (saved.changed.length) {
+      // The keys that changed, never their values: one of them is a phone number.
+      await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'commerce.settings_update', targetType: 'BusinessProfile',
+        targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);
+    }
+    res.json({ commerce_settings: settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings }) });
+  } catch (err) {
+    sendError(res, err, 'Commerce settings update error');
+  }
+});
+
+businessRouter.patch('/:businessId/catalog/items/:itemId/stock', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
+    res.json({ item: await orders.quickStockToggle(req.params.businessId, req.params.itemId, req.body || {}, req.user.id) });
+  } catch (err) {
+    sendError(res, err, 'Stock toggle error');
+  }
+});
+
+// ── Buyers, their own orders ─────────────────────────────────
+
+buyerRouter.get('/mine', verifyToken, async (req, res) => {
+  try {
+    res.json(await orders.listMine(req.user.id, { status: req.query.status || 'all', cursor: req.query.cursor, limit: req.query.limit }));
+  } catch (err) {
+    sendError(res, err, 'My orders error');
+  }
+});
+
+buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, res) => {
+  try {
+    const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
+    if (!order) return res.status(404).json(NOT_FOUND);
+    res.json({ order: await orders.viewForBuyer(order), ...guestCheckout.claimTokenFor({ kind: 'order', row: order }) });
+  } catch (err) {
+    sendError(res, err, 'Guest order receipt error');
+  }
+});
+
+/** The buyer's own order, or the one their guest token opens; anything else is "not found". */
+async function buyerOrder(req, res) {
+  const order = await orders.orderOfBuyer(req.params.orderId, { userId: req.user?.id || null, guestToken: guestTokenOf(req) });
+  if (!order) res.status(404).json(NOT_FOUND);
+  return order;
+}
+
+buyerRouter.get('/:orderId', knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    res.json({ order: await orders.viewForBuyer(order) });
+  } catch (err) {
+    sendError(res, err, 'Order read error');
+  }
+});
+
+buyerRouter.post('/:orderId/confirm-auth', knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order)) });
+  } catch (err) {
+    sendError(res, err, 'Order confirm error');
+  }
+});
+
+buyerRouter.post('/:orderId/cancel', knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order)) });
+  } catch (err) {
+    sendError(res, err, 'Order cancel error');
+  }
+});
+
+module.exports = { businessRouter, buyerRouter };

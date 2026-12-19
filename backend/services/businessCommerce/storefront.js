@@ -1,0 +1,154 @@
+'use strict';
+
+/**
+ * What a business's public page and its catalog editor carry for ordering (Wave D, wire contract 3.1; addendum O15).
+ *
+ *  - The public page: a `commerce` object (whether the business takes orders now and how they can be paid) and, on each
+ *    catalog item, whether it can be ordered, its options and whether it is in stock. Never how many are left: only
+ *    in stock, and running low (3 or fewer), so nobody can read a shop's daily sales off its page.
+ *  - The catalog editor: the same fields, with the count, for the team; and the checks on what a team may save.
+ * The page helpers never throw: a page still loads, without these keys, when they can't be read.
+ */
+
+const Joi = require('joi');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const settingsOf = require('./settings');
+
+const MAX_PAGE_ITEMS = 300;
+const ORDERABLE_KINDS = ['product', 'menu_item'];
+const MIN_ORDERABLE_CENTS = 50;
+const COMMERCE_COLUMNS = 'id, category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes';
+const KEYS = ['is_orderable', 'fulfillment_modes', 'modifiers', 'track_inventory', 'stock_quantity', 'in_stock', 'prep_minutes'];
+
+const tracked = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
+const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0);
+const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
+
+/** An item's options as a buyer sees them: never the POS's own ids. */
+function publicModifiers(modifiers) {
+  return (Array.isArray(modifiers) ? modifiers : []).map((group) => ({
+    id: String(group.id), name: String(group.name || ''), required: group.required === true, max_select: Math.max(1, Number(group.max_select) || 1),
+    options: (Array.isArray(group.options) ? group.options : []).map((option) => ({
+      id: String(option.id), name: String(option.name || ''), price_delta_cents: Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0,
+    })),
+  }));
+}
+
+/**
+ * The page's catalog and its `commerce` object. `items` are the rows the page read (its own columns); `columns` is that
+ * select list; `ordered`: how the page orders its items ('featured' first, or plain sort order). With ordering on, the
+ * page carries the whole active catalog (up to 300 items), not only its first 20.
+ * @returns {Promise<{ items: object[], commerce: object|undefined }>}
+ */
+async function forPage({ businessUserId, items, columns, featuredFirst = false, locations = [], profile = null }) {
+  try {
+    const read = await settingsOf.read(businessUserId);
+    if (!read.profile) return { items, commerce: undefined };
+    let rows = items || [];
+    if (read.settings.ordering_enabled) {
+      let query = supabaseAdmin.from('BusinessCatalogItem').select(columns).eq('business_user_id', businessUserId).eq('status', 'active');
+      if (featuredFirst) query = query.order('is_featured', { ascending: false });
+      const { data, error } = await query.order('sort_order').order('id').limit(MAX_PAGE_ITEMS);
+      if (!error && data) rows = data;
+    }
+    const ids = rows.map((row) => row.id);
+    const [{ data: extra, error }, { data: categories }] = await Promise.all([
+      ids.length ? supabaseAdmin.from('BusinessCatalogItem').select(COMMERCE_COLUMNS).in('id', ids) : { data: [], error: null },
+      supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
+    ]);
+    if (error) throw new Error(error.message);
+    const extraOf = new Map((extra || []).map((row) => [row.id, row]));
+    const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
+    const decorated = rows.map((row) => {
+      const more = extraOf.get(row.id) || {};
+      return {
+        ...row,
+        category_id: more.category_id || null,
+        category_name: more.category_id ? categoryName.get(more.category_id) || null : null,
+        is_orderable: more.is_orderable === true,
+        fulfillment_modes: Array.isArray(more.fulfillment_modes) ? more.fulfillment_modes : ['pickup'],
+        in_stock: inStock(more),
+        track_inventory: more.track_inventory === true,
+        low_stock: lowStock(more),
+        prep_minutes: Number.isSafeInteger(more.prep_minutes) ? more.prep_minutes : null,
+        modifiers: publicModifiers(more.modifiers),
+      };
+    });
+    const pickup = locations.find((l) => l.id === (profile?.primary_location_id || read.profile.primary_location_id))
+      || locations.find((l) => l.is_primary) || locations[0] || null;
+    return { items: decorated, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
+  } catch (err) {
+    logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
+    return { items, commerce: undefined };
+  }
+}
+
+// ── The catalog editor ───────────────────────────────────────
+
+const ID = Joi.string().pattern(/^[A-Za-z0-9_-]{1,40}$/);
+const modifiersSchema = Joi.array().max(8).items(Joi.object({
+  id: ID.required(),
+  name: Joi.string().trim().min(1).max(60).required(),
+  required: Joi.boolean().default(false),
+  max_select: Joi.number().integer().min(1).max(20).default(1),
+  options: Joi.array().min(1).max(20).items(Joi.object({
+    id: ID.required(),
+    name: Joi.string().trim().min(1).max(60).required(),
+    price_delta_cents: Joi.number().integer().min(0).max(1000000).default(0),
+    external_id: Joi.string().max(120).allow(null).optional(),
+  })).required(),
+}));
+
+/** The keys the item create and update bodies gain (routes/businesses.js). */
+const itemKeys = {
+  is_orderable: Joi.boolean().optional(),
+  fulfillment_modes: Joi.array().items(Joi.string().valid('pickup')).min(1).max(1).optional(),
+  in_stock: Joi.boolean().optional(),
+  track_inventory: Joi.boolean().optional(),
+  stock_quantity: Joi.number().integer().min(0).max(100000).optional().allow(null),
+  prep_minutes: Joi.number().integer().min(1).max(240).optional().allow(null),
+  modifiers: modifiersSchema.optional(),
+};
+
+/**
+ * Checks the ordering fields of an item about to be saved, against the item as it will stand (`current` is the stored
+ * row for an update, {} for a create). Answers null, or { error, code, field } for a 400.
+ */
+function checkItem(body, current = {}) {
+  const next = { ...current, ...body };
+  const refuse = (field, error) => ({ error, code: 'VALIDATION', field });
+  if (Array.isArray(body.modifiers)) {
+    const groups = body.modifiers.map((g) => g.id);
+    if (new Set(groups).size !== groups.length) return refuse('modifiers', 'Each group of options needs its own id.');
+    const options = body.modifiers.flatMap((g) => g.options.map((o) => o.id));
+    if (new Set(options).size !== options.length) return refuse('modifiers', 'Each option needs its own id.');
+    if (body.modifiers.some((g) => g.max_select > g.options.length)) return refuse('modifiers', "A group can't allow more choices than it has options.");
+  }
+  if (next.is_orderable === true) {
+    if (!ORDERABLE_KINDS.includes(next.kind || 'service')) return refuse('is_orderable', 'Only products and menu items can be ordered for pickup.');
+    if (!Number.isSafeInteger(next.price_cents) || next.price_cents < MIN_ORDERABLE_CENTS || next.price_max_cents) {
+      return refuse('is_orderable', 'Give it one fixed price of at least $0.50 before people can order it.');
+    }
+  }
+  if (next.track_inventory === true && !Number.isSafeInteger(next.stock_quantity)) return refuse('stock_quantity', 'Enter how many you have.');
+  return null;
+}
+
+/** What saving `body` writes for the ordering fields: a count of 0 is sold out; turning the count off clears it. */
+function itemWrites(body) {
+  const out = {};
+  for (const key of KEYS) if (body[key] !== undefined) out[key] = body[key];
+  if (out.track_inventory === false) out.stock_quantity = null;
+  if (Number.isSafeInteger(out.stock_quantity) && out.stock_quantity === 0) out.in_stock = false;
+  return out;
+}
+
+/** An item as the team's catalog lists it: the search column left out, and whether it is running low. */
+function teamItem(item) {
+  if (!item) return item;
+  const { search_tsv: _search, ...rest } = item;
+  return { ...rest, low_stock: lowStock(rest) };
+}
+
+module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, KEYS, MAX_PAGE_ITEMS };

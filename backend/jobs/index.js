@@ -37,6 +37,7 @@
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
+//   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
 // ============================================================
 
 const cron = require('node-cron');
@@ -159,6 +160,7 @@ const publicRecordsLoad = require('./publicRecordsLoad');
 // Fast business onboarding: the business file's expiry and status alerts (F2)
 const businessFileAlerts = require('./businessFileAlerts');
 const sweepOverdueInvoices = require('./sweepOverdueInvoices');
+const businessOrderSweeper = require('./businessOrderSweeper');
 // Assistant nudges and briefs: pushes held for quiet hours
 const { releaseHeldNudges } = require('../services/ai/nudges/engine');
 const { runBookingReminders } = require('./bookingReminders');
@@ -971,6 +973,14 @@ function startJobs(options = {}) {
   // Daily at 17:05 UTC (9:05 AM Pacific, early afternoon Eastern): a business's invoices and pay-links whose due day has
   // passed are marked overdue, and each customer gets one reminder. Never about one more than 14 days late.
   scheduleCron('5 17 * * *', wrapJob('sweepOverdueInvoices', sweepOverdueInvoices), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Storefront orders (Wave D) ───
+  // Every minute: a card checkout nobody finished in 15 minutes ends; an order nobody answered in two minutes is
+  // brought up again; an order nobody accepted by its deadline ends, its card hold let go and its stock returned.
+  scheduleCron('* * * * *', wrapJob('businessOrderSweeper', businessOrderSweeper), {
     scheduled: true,
     timezone: 'UTC',
   });

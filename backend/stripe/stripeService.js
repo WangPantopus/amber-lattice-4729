@@ -49,7 +49,7 @@ function percentOfCents(cents, pct) {
 
 // What Pantopus takes on a sale to the business's own customer, and on one to a customer Pantopus brought where that is
 // not the business's full rate. The public fee table (services/businessMoney/publicFees) is made from these.
-const OWN_PCT = Object.freeze({ plan_spot: 5, plan_bill: 1, invoice: 2, pay_link: 1, booking: 5, package: 5 });
+const OWN_PCT = Object.freeze({ plan_spot: 5, plan_bill: 1, invoice: 2, pay_link: 1, booking: 5, package: 5, catalog_order: 2 });
 const PANTOPUS_CEILING_PCT = Object.freeze({ plan_bill: 5, pay_link: 5 });
 
 class StripeService {
@@ -836,6 +836,7 @@ class StripeService {
    *   pay_link    5% or lower                              1% or lower (0 in the founding year)     business
    *   booking,    the business's rate                      5% or lower (0 in the founding year)     Pantopus / business
    *   package
+   *   catalog_order  the business's rate                   2% or lower (0 in the founding year)     Pantopus / business
    *   plan_tip, invoice_tip, booking_tip: nothing; the whole card fee is the business's
    *   anything else (a task, a cancellation fee): the business's rate, card fee by Pantopus; 'own' is refused
    *
@@ -861,7 +862,7 @@ class StripeService {
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
     const feeBasis = basis === 'own' ? 'own' : 'pantopus';
     const tipKind = ['plan_tip', 'invoice_tip', 'booking_tip'].includes(soldType);
-    const priced = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package'].includes(soldType);
+    const priced = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order'].includes(soldType);
     if (feeBasis === 'own' && !priced && !tipKind) throw new Error(`priceSale: the own basis is not for ${soldType}`);
 
     let feePct;
@@ -1406,7 +1407,9 @@ class StripeService {
       }
       try {
         intent = await stripe.paymentIntents.capture(payment.stripe_payment_intent_id, {}, {
-          idempotencyKey: `gig-capture:${payment.id}:${payment.stripe_payment_intent_id}`,
+          // A storefront order (Wave D) is charged once per order, however many times its accept is tried.
+          idempotencyKey: payment.metadata?.type === 'catalog_order' && payment.metadata.order_id
+            ? `order-capture:${payment.metadata.order_id}` : `gig-capture:${payment.id}:${payment.stripe_payment_intent_id}`,
         });
       } catch (error) {
         // Even a network error can follow a successful provider capture. Only

@@ -563,6 +563,8 @@ app.use('/api/me/transactions', customerTransactions.router); // Everything a cu
 app.use('/api/invoices', customerTransactions.invoiceRouter); // An invoice's receipt, or the invoice itself, as a PDF (PA-06)
 app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
 app.use('/api/businesses', require('./routes/businessCatalogImport')); // The 60-second catalog importer (Wave D; param: /:businessId/catalog/import/*)
+app.use('/api/businesses', require('./routes/businessOrders').businessRouter); // Storefront orders and ordering settings (Wave D; param: /:businessId/orders/*, /:businessId/commerce-settings)
+app.use('/api/orders', require('./routes/businessOrders').buyerRouter); // A buyer's storefront orders (Wave D; /mine before /:orderId; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)
