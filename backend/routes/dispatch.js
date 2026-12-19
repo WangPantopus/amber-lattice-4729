@@ -15,16 +15,24 @@
  *     GET  /mine?status=active|closed&cursor=  their dispatches, with the quotes that arrived
  *   Either side (the answer is the caller's role's view; a team member passes business_id)
  *     GET  /:id
+ *     POST /:id/approve                        pick a quote (with a deposit: the invoice to pay comes back)
+ *     POST /:id/access                         give, change or take back how to get in
+ *     POST /:id/confirm                        the work is done
+ *   Either side
+ *     POST /:id/attention                      something is wrong: payouts held, the Pantopus team told
+ *     POST /:id/cancel
  *   A business
  *     GET  /invites/mine?business_id=          its open quote requests
+ *     POST /invites/:inviteId/respond          pass (silently) or send a quote (a real Wave C quote)
  *     GET  /jobs/mine?business_id=&status=     the dispatches it was chosen for
+ *     POST /:id/status                         on the way, done (with proof)
  *
  * A body is checked here, by hand: a refusal names the field and never repeats what was typed (a request's words and
  * an access note are not for the logs).
  */
 
 const express = require('express');
-const { contentCreationLimiter } = require('../middleware/rateLimiter');
+const { contentCreationLimiter, financialWriteLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const dispatch = require('../services/dispatch');
@@ -148,6 +156,36 @@ router.get('/jobs/mine', member, async (req, res) => {
   }
 });
 
+router.post('/invites/:inviteId/respond', member, financialWriteLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    const action = text(body.action, 'action', { max: 20, required: true });
+    const answer = await v1.respond({
+      user: req.user,
+      inviteId: req.params.inviteId,
+      businessId: uuid(body.business_id, 'business_id'),
+      body: action !== 'quote' ? { action } : {
+        action,
+        quote_id: uuid(body.quote_id, 'quote_id'),
+        quote_cents: body.quote_cents,
+        deposit_cents: body.deposit_cents,
+        tax_cents: body.tax_cents,
+        quote_scope_notes: text(body.quote_scope_notes, 'quote_scope_notes', { max: 1000 }),
+        proposed_window: objectOrNull(body.proposed_window, 'proposed_window') ?? null,
+        title: text(body.title, 'title', { max: 120 }),
+        line_items: body.line_items == null ? null : (Array.isArray(body.line_items) ? body.line_items : [null]),
+        expires_at: text(body.expires_at, 'expires_at', { max: 40 }),
+        client_request_id: uuid(body.client_request_id, 'client_request_id'),
+      },
+    });
+    if (action !== 'quote') return res.json(answer);
+    const { made, ...rest } = answer;
+    return res.status(made ? 201 : 200).json(rest);
+  } catch (err) {
+    return sendError(req, res, err, "Couldn't answer this request");
+  }
+});
+
 // ── By id (after the fixed paths above) ──────────────────────
 
 router.post('/:id/route', member, contentCreationLimiter, async (req, res) => {
@@ -167,6 +205,82 @@ router.post('/:id/route', member, contentCreationLimiter, async (req, res) => {
     }));
   } catch (err) {
     await sendError(req, res, err, "Couldn't send this request");
+  }
+});
+
+router.post('/:id/approve', member, financialWriteLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    res.json(await v1.approve({
+      user: req.user,
+      dispatchId: req.params.id,
+      inviteId: uuid(body.invite_id, 'invite_id', { required: true }),
+      termsDigest: text(body.terms_digest, 'terms_digest', { max: 64, required: true }),
+      accessKind: text(body.access_kind, 'access_kind', { max: 40 }),
+      accessInstructions: text(body.access_instructions, 'access_instructions', { max: 500 }),
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't approve this quote");
+  }
+});
+
+router.post('/:id/access', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    res.json(await v1.setAccess({
+      user: req.user,
+      dispatchId: req.params.id,
+      revoke: body.revoke === true,
+      accessKind: text(body.access_kind, 'access_kind', { max: 40 }),
+      accessInstructions: text(body.access_instructions, 'access_instructions', { max: 500 }),
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't save how to get in");
+  }
+});
+
+router.post('/:id/status', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    const proof = objectOrNull(body.completion_proof, 'completion_proof');
+    res.json(await v1.status({
+      user: req.user,
+      dispatchId: req.params.id,
+      businessId: businessIdOf(req),
+      status: text(body.status, 'status', { max: 20, required: true }),
+      completionProof: proof ? {
+        notes: text(proof.notes, 'completion_proof.notes', { max: 1000 }),
+        media_file_ids: uuidList(proof.media_file_ids, 'completion_proof.media_file_ids', { max: 6 }),
+      } : null,
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't update this job");
+  }
+});
+
+router.post('/:id/confirm', member, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.complete({ user: req.user, dispatchId: req.params.id }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't confirm this");
+  }
+});
+
+router.post('/:id/attention', member, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.attention({
+      user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req), note: text(bodyOf(req).note, 'note', { max: 500 }),
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't report this");
+  }
+});
+
+router.post('/:id/cancel', member, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.cancel({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't cancel this");
   }
 });
 

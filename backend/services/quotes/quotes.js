@@ -50,6 +50,8 @@ const STATES = ['sent', 'accepted', 'declined', 'expired', 'withdrawn', 'replace
 const UNPAID = ['sent', 'viewed', 'overdue'];
 
 const { money } = shared;
+// Real-World Dispatch: a quote that answers a private invite keeps its dispatch in step (loaded when first asked).
+const dispatchLink = () => require('../dispatch/quoteLink');
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 const notFound = () => fail(404, 'QUOTE_NOT_FOUND', "That quote isn't here any more.");
@@ -388,7 +390,7 @@ function sameQuote(saved, wanted) {
  * POST /businesses/:id/quotes — sends a quote, or (replacesQuoteId) changes one. The caller has checked quotes.manage.
  * Answers { quote, made }: made is false when a retry found the first.
  */
-async function send({ businessId, businessName, actorId, body }) {
+async function send({ businessId, businessName, actorId, body, invited = false }) {
   const { customer_user_id: customerId, client_request_id: clientRequestId, replaces_quote_id: replacesId = null } = body;
   const { data: earlier, error: earlierError } = await supabaseAdmin.from('BusinessQuote').select('*')
     .eq('business_user_id', businessId).eq('client_request_id', clientRequestId).maybeSingle();
@@ -405,7 +407,8 @@ async function send({ businessId, businessName, actorId, body }) {
   if (await isUnpublishedBusiness(businessId)) throw fail(403, UNPUBLISHED_BUSINESS_REFUSAL.code, UNPUBLISHED_BUSINESS_REFUSAL.error);
   const customer = await invoiceSending.readRecipient(customerId);
   // Never says why: someone the business doesn't know, a block either way, or one of its own team.
-  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
+  // `invited`: the quote answers a private dispatch invite the customer chose to send this business (services/dispatch).
+  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true, agreed: invited }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
   const columns = await checkedQuote(businessId, body);
   if (columns.deposit_cents > 0 && !(await shared.payoutAccountReady(businessId))) {
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before asking for a deposit.');
@@ -432,6 +435,8 @@ async function send({ businessId, businessName, actorId, body }) {
   letGo(data.voided);
   if (replacesId) await require('../scheduling/quoteVisits').letGoHeld(replacesId);
   const { quote } = data;
+  // A dispatch invite the old quote answered follows the new one (the dispatch's own send does that itself).
+  if (replacesId && !invited) await dispatchLink().quoteReplaced(replacesId, quote);
   void audit({ businessUserId: businessId, actorUserId: actorId, action: replacesId ? 'quotes.revise' : 'quotes.send', targetType: 'BusinessQuote',
     targetId: quote.id, metadata: { total_cents: quote.total_cents, deposit_cents: quote.deposit_cents, ...(replacesId ? { replaces_quote_id: replacesId } : {}) } });
   void quoteNotices.quoteArrived(quote, businessName);
@@ -483,7 +488,7 @@ function letGo(voided) {
   }
 }
 
-async function close(quote, status, { side, from = 'sent', reason = null }) {
+async function close(quote, status, { side, from = 'sent', reason = null, fromDispatch = false }) {
   await settlePayments(quote, side);
   const { data, error } = await supabaseAdmin.rpc('close_business_quote', {
     p_quote_id: quote.id, p_status: status, p_from: from, p_business_id: quote.business_user_id, p_customer_id: quote.customer_user_id, p_reason: reason,
@@ -502,6 +507,8 @@ async function close(quote, status, { side, from = 'sent', reason = null }) {
   if (quote.start_at) await require('../scheduling/quoteVisits').letGoHeld(quote.id);
   // An accepted job called off (by either side, or by its deadline) has no clock any more.
   if (data.closed === 'accepted') await stopClock(quote.id);
+  // A dispatch whose invite this quote answered follows it (services/dispatch/quoteLink).
+  if (data.closed && !fromDispatch) await dispatchLink().quoteClosed(data.quote || quote);
   return data;
 }
 
@@ -525,7 +532,7 @@ async function paidError(quoteId) {
  * what they saw) calls an accepted job off, while no payment stands. With a final bill out, that also needs
  * finance.manage.
  */
-async function withdraw({ businessId, businessName, quoteId, actorId, expectedState = 'sent', waitForVisit = false }) {
+async function withdraw({ businessId, businessName, quoteId, actorId, expectedState = 'sent', waitForVisit = false, fromDispatch = false }) {
   let row = await readRow(quoteId, actorId);
   if (!row || !same(row.quote.business_user_id, businessId)) throw notFound();
   if (row.balance && row.quote.status === 'accepted' && !row.can_bill) throw fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
@@ -543,7 +550,7 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
   }
   // Asked again under the quote's lock ('accepted_unbilled'): a bill sent since this was read refuses it too.
   const from = expectedState !== 'accepted' ? 'sent' : row.can_bill ? 'accepted' : 'accepted_unbilled';
-  const done = await close(row.quote, 'withdrawn', { side: 'business', from });
+  const done = await close(row.quote, 'withdrawn', { side: 'business', from, fromDispatch });
   if (!done.closed) return;
   void audit({ businessUserId: businessId, actorUserId: actorId, action: 'quotes.withdraw', targetType: 'BusinessQuote', targetId: quoteId, metadata: { was: done.closed } });
   if (done.closed !== 'accepted') return;
@@ -631,21 +638,26 @@ const isUnscheduled = (quote, visit) => quote.status === 'accepted' && Boolean(v
  * POST /quotes/:quoteId/cancel — the customer calls off an accepted job whose visit the business unscheduled, and gets
  * its deposit back in full: the way out when no new time comes.
  */
-async function customerCancel({ quoteId, customerId }) {
+async function customerCancel({ quoteId, customerId, fromDispatch = false }) {
   const quote = await readQuote(quoteId);
   if (!quote || !same(quote.customer_user_id, customerId)) throw notFound();
   let row = await readRow(quoteId, customerId);
   if (!row) throw notFound();
   row = await caughtUp(row, customerId);
   if (row.quote.status !== 'accepted') throw closedError(row.quote.status, quoteId, 'customer');
-  const visit = await visitOf(row.quote);
-  if (visit && OPEN_VISIT.includes(visit.status)) {
-    throw fail(409, 'VISIT_BOOKED', "Your visit is booked again, so the job can't be cancelled here. Message the business.", { quoteId });
+  if (fromDispatch) {
+    // A dispatch its requester cancels: free while no deposit is paid. A paid one is the business's to give back.
+    if (row.deposit?.status === 'paid') throw fail(409, 'DEPOSIT_PAID', 'The deposit for this job is paid. Message the business.', { quoteId });
+  } else {
+    const visit = await visitOf(row.quote);
+    if (visit && OPEN_VISIT.includes(visit.status)) {
+      throw fail(409, 'VISIT_BOOKED', "Your visit is booked again, so the job can't be cancelled here. Message the business.", { quoteId });
+    }
+    if (!isUnscheduled(row.quote, visit)) throw fail(409, 'NOT_CANCELLABLE', "This job can't be cancelled here. Message the business.", { quoteId });
   }
-  if (!isUnscheduled(row.quote, visit)) throw fail(409, 'NOT_CANCELLABLE', "This job can't be cancelled here. Message the business.", { quoteId });
   await settlePayments(row.quote, 'customer');
-  const back = await refundDeposit(row, { side: 'customer' });
-  const done = await close(row.quote, 'withdrawn', { side: 'customer', from: 'accepted' });
+  const back = fromDispatch ? 0 : await refundDeposit(row, { side: 'customer' });
+  const done = await close(row.quote, 'withdrawn', { side: 'customer', from: 'accepted', fromDispatch });
   if (done.closed !== 'accepted') return;
   // One booked while the refund ran goes with the job.
   void cancelVisit(done.quote, customerId);
@@ -653,10 +665,10 @@ async function customerCancel({ quoteId, customerId }) {
 }
 
 /** POST /quotes/:quoteId/decline */
-async function decline({ quoteId, customerId, reason }) {
+async function decline({ quoteId, customerId, reason, fromDispatch = false }) {
   const quote = await readQuote(quoteId);
   if (!quote || !same(quote.customer_user_id, customerId)) throw notFound();
-  const done = await close(quote, 'declined', { side: 'customer', reason: String(reason || '').trim() || null });
+  const done = await close(quote, 'declined', { side: 'customer', reason: String(reason || '').trim() || null, fromDispatch });
   if (done.closed) void quoteNotices.quoteDeclined(done.quote).catch((err) => logger.warn('quotes.decline_notice_skipped', { quoteId, error: err.message }));
 }
 
@@ -679,10 +691,13 @@ async function checkCustomer(quote) {
  * POST /quotes/:quoteId/accept — accepted at once, or (with a deposit) the invoice to pay: accepted when it is paid.
  * Answers the deposit to pay, { invoice_id, amount_cents, amount_text }, or null.
  */
-async function accept({ quoteId, customerId, expectedTotalCents }) {
+async function accept({ quoteId, customerId, expectedTotalCents, fromDispatch = false }) {
   const quote = await readQuote(quoteId);
   if (!quote || !same(quote.customer_user_id, customerId)) throw notFound();
   await checkCustomer(quote);
+  // A quote that answers a private dispatch invite is approved by its dispatch first, under the dispatch's lock: of
+  // two quotes for one request only one can ever be accepted (the dispatch's own approve has done this already).
+  if (!fromDispatch && quote.status === 'sent') await dispatchLink().beforeAccept(quote);
   let fee = 0;
   let basis = null;
   if (quote.deposit_cents > 0 && quote.status === 'sent') {
@@ -723,6 +738,8 @@ async function accept({ quoteId, customerId, expectedTotalCents }) {
 async function afterAccepted(quote, { depositCents = 0 } = {}) {
   void bookVisit(quote);
   await recordQuoteCustomer(quote);
+  // The dispatch this quote was approved for is scheduled now (never throws; a read of the dispatch repairs a miss).
+  await dispatchLink().quoteAccepted(quote);
   await quoteNotices.quoteAccepted(quote, { depositCents }).catch((err) => logger.warn('quotes.accepted_notice_skipped', { quoteId: quote.id, error: err.message }));
 }
 
@@ -1750,4 +1767,6 @@ module.exports = {
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
   quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
+  // For a dispatch that needs attention: the payout hold an unscheduled visit already uses.
+  holdPayouts, restorePayouts, releaseHeld,
 };
