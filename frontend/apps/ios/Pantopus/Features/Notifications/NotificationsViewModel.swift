@@ -109,8 +109,8 @@ public struct NotificationDeleteRequest: Sendable, Identifiable, Hashable {
     }
 }
 
-/// Seven type buckets the Notifications design surfaces. Each one drives
-/// the row's tile icon + chip variant + chip label.
+/// The type buckets the Notifications design surfaces, and storefront orders
+/// (Wave D). Each one drives the row's tile icon + chip variant + chip label.
 public enum NotificationCategory: Sendable, Hashable {
     case reply
     case mention
@@ -119,6 +119,7 @@ public enum NotificationCategory: Sendable, Hashable {
     case listing
     case safety
     case system
+    case order
 
     private static let rawTypeMap: [String: NotificationCategory] = [
         "reply": .reply,
@@ -162,6 +163,8 @@ public enum NotificationCategory: Sendable, Hashable {
     }
 
     private static func heuristicCategory(for raw: String) -> NotificationCategory {
+        // A storefront order, for its buyer (`order_ready`) or the business (`business_order_new`).
+        if raw.hasPrefix("order_") || raw.hasPrefix("business_order_") { return .order }
         // Heuristic fallbacks for the noisier prefixes the backend emits today.
         if raw.contains("gig") { return .gig }
         if raw.contains("listing") { return .listing }
@@ -182,6 +185,7 @@ public enum NotificationCategory: Sendable, Hashable {
         case .listing: "Listing"
         case .safety: "Safety"
         case .system: "System"
+        case .order: "Order"
         }
     }
 
@@ -194,6 +198,7 @@ public enum NotificationCategory: Sendable, Hashable {
         case .listing: .tag
         case .safety: .shieldAlert
         case .system: .info
+        case .order: .shoppingBag
         }
     }
 
@@ -206,6 +211,7 @@ public enum NotificationCategory: Sendable, Hashable {
         case .listing: .home
         case .safety: .error
         case .system: .neutral
+        case .order: .business
         }
     }
 
@@ -220,6 +226,7 @@ public enum NotificationCategory: Sendable, Hashable {
         case .listing: Theme.Color.homeBg
         case .safety: Theme.Color.errorBg
         case .system: Theme.Color.appSurfaceSunken
+        case .order: Theme.Color.businessBg
         }
     }
 
@@ -233,6 +240,7 @@ public enum NotificationCategory: Sendable, Hashable {
         case .listing: Theme.Color.home
         case .safety: Theme.Color.error
         case .system: Theme.Color.appTextSecondary
+        case .order: Theme.Color.business
         }
     }
 }
