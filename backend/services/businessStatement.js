@@ -39,7 +39,7 @@ const PAYMENT_COLUMNS = 'id, payer_id, payee_id, gig_id, amount_total, refunded_
 // What each sale is called on the statement (M1's "What you sold").
 const FEATURE_LABELS = {
   invoice: 'Invoices', pay_link: 'Pay-links & QR', plan_spot: 'Plans · Spots', plan_bill: 'Plans · Bills', booking: 'Bookings',
-  package: 'Packages', catalog_order: 'Storefront orders', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
+  package: 'Packages', catalog_order: 'Storefront orders', gift_card: 'Gift cards', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
 };
 
 /** The month `month` (YYYY-MM; this one when none is given) where the business is: { month, time_zone, from, to }. */

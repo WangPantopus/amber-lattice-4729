@@ -4252,6 +4252,12 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // page and live Business Moments (business-discovery-map CONTRACT §11).
     const [trust, canAsk, booking, live] = await Promise.all([
       trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
+    // The business's punch card, and whether this viewer can buy its gift cards (Phase C1; neither throws). Each key
+    // is simply absent when there is nothing to show.
+    const [loyaltyKeys, giftCardKeys] = await Promise.all([
+      require('../services/businessCommerce/loyalty').pageKeys({ businessUserId: bizUser.id, viewerId: req.user?.id || null }),
+      require('../services/businessCommerce/giftCards').pageKeys({ viewer: req.user || null, commerce: storefront.commerce || null }),
+    ]);
 
     res.json({
       business: bizUser,
@@ -4266,6 +4272,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       } : null,
       catalog: askForQuote.withAskQuote(await catalog, canAsk),
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
+      ...loyaltyKeys,
+      ...giftCardKeys,
       can_ask_quote: canAsk,
       booking,
       active_moments: live,

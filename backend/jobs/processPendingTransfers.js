@@ -89,6 +89,7 @@ function saleWords(payment) {
   if (payment.payment_type === 'package_payment') return 'A package payment';
   if (payment.sold_type === 'pay_link') return 'A pay-link payment';
   if (payment.sold_type === 'catalog_order') return 'A storefront order';
+  if (payment.sold_type === 'gift_card') return 'A gift card sale';
   return 'An invoice payment';
 }
 
@@ -204,6 +205,12 @@ function isOrderPayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'catalog_order';
 }
 
+// A business's gift card bought by card (Phase C1, services/businessCommerce/giftCards.js): also a gig_payment with no
+// task behind it. It is paid out only for a card that was issued and not voided (giftCards.releasable).
+function isGiftCardPayment(payment) {
+  return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'gift_card';
+}
+
 // A marketplace listing paid for by card (routes/pays.js): also a gig_payment with no task behind it.
 function isListingPayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'listing_offer_checkout';
@@ -306,6 +313,13 @@ async function captureMissedHolds() {
     if (finished > 0) logger.info('processPendingTransfers: finished paid invoices left half done', { count: finished });
   } catch (err) {
     logger.warn('processPendingTransfers: paid-invoice follow-up sweep failed', { error: err.message });
+  }
+  // A paid gift card whose code email never went (Phase C1) has it sent now.
+  try {
+    const sent = await require('../services/businessCommerce/giftCards').sweepCodes();
+    if (sent > 0) logger.info('processPendingTransfers: sent gift card codes left unsent', { count: sent });
+  } catch (err) {
+    logger.warn('processPendingTransfers: gift card code sweep failed', { error: err.message });
   }
   // Counter payments a customer started and left a day ago are closed, and their unfinished payment let go.
   try {
@@ -467,7 +481,9 @@ async function processPendingTransfers() {
         const invoicePayment = isInvoicePayment(payment);
         const listingPayment = isListingPayment(payment);
         const orderPayment = isOrderPayment(payment);
-        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment && !orderPayment;
+        const giftCardPayment = isGiftCardPayment(payment);
+        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment && !orderPayment
+          && !giftCardPayment;
         const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
         const admittedStates = protectedWalletPayment ? ['captured_hold', 'refunded_partial', 'refunded_full']
           : partialBusinessPayment ? ['refunded_partial'] : ['captured_hold'];
@@ -530,6 +546,7 @@ async function processPendingTransfers() {
         } else {
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
           if (orderPayment && !(await orderPayments.releasable(payment))) { skipCount++; continue; }
+          if (giftCardPayment && !(await require('../services/businessCommerce/giftCards').releasable(payment))) { skipCount++; continue; }
           if (listingPayment) {
             payment.listing = await soldListingOf(payment);
             if (!payment.listing) { skipCount++; continue; }
@@ -587,6 +604,15 @@ async function processPendingTransfers() {
               payment.id,
               payment.payer_id,
               { description: 'Storefront order paid' },
+            );
+          } else if (giftCardPayment) {
+            await walletService.creditGigIncome(
+              payment.payee_id,
+              transferAmount,
+              payment.gig_id,
+              payment.id,
+              payment.payer_id,
+              { description: 'Gift card sold' },
             );
           } else if (isPlanPayment(payment)) {
             await walletService.creditGigIncome(
