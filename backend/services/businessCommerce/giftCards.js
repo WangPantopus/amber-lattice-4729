@@ -465,7 +465,7 @@ async function sendCode(card) {
   const gift = Boolean(card.recipient_email) && card.recipient_email !== String(buyer?.email || '').toLowerCase();
   const hello = card.recipient_name && gift ? `Hi ${card.recipient_name},` : 'Hi,';
   const lead = gift ? `${fromName || 'Someone'} sent you a ${amount} gift card for ${businessName}.` : `Here is your ${amount} gift card for ${businessName}.`;
-  const how = `Use it when you order from ${businessName} on Pantopus: add the code at checkout, or save it to your account under Orders & payments. `
+  const how = `Use it when you order from ${businessName} on Pantopus: add the code at checkout, or save it to your account under Rewards in the menu. `
     + `It can be used only at ${businessName}.`;
   const lines = [hello, lead, ...(gift && card.personal_note ? [`"${card.personal_note}"`] : []), `Your code: ${shown(code)}`, how, link];
   const html = `<p>${esc(hello)}</p><p>${esc(lead)}</p>${gift && card.personal_note ? `<p><em>${esc(card.personal_note)}</em></p>` : ''}`
