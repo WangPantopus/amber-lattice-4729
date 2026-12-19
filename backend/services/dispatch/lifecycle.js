@@ -145,9 +145,23 @@ async function quote({ user, inviteId, businessId = null, body }) {
     sent = result.quote;
     made = result.made;
   }
-  await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', {
-    actor: 'candidate', actor_id: invite.candidate_id, invite: quoteLink.inviteTerms(dispatch.id, invite, sent),
-  });
+  try {
+    await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', {
+      actor: 'candidate', actor_id: invite.candidate_id, invite: quoteLink.inviteTerms(dispatch.id, invite, sent),
+    });
+  } catch (err) {
+    // The request moved on while the quote was being sent (the requester chose another business or cancelled; the
+    // invite ran out): no invite points at this quote, so left open it could be accepted beside the one they chose.
+    // The quote this call sent is taken back. A failure that may pass leaves it: the same answer again finds it.
+    if (!body.quote_id && ['INVITE_CLOSED', 'NOT_FOUND', 'INVALID_STATE', 'ALREADY_APPROVED'].includes(err.code)) {
+      await quotes().withdraw({
+        businessId: invite.candidate_id, businessName: await invoicePayments().businessNameOf(invite.candidate_id),
+        quoteId: sent.id, actorId: user.id, expectedState: 'sent', fromDispatch: true,
+      }).catch((failed) => logger.error('dispatch.orphan_quote_not_withdrawn', { quoteId: sent.id, error: failed.message }));
+      throw inviteClosed(dispatch.id);
+    }
+    throw err;
+  }
   return { made, quoteId: sent.id, dispatchId: dispatch.id, inviteId: invite.id };
 }
 
@@ -247,7 +261,11 @@ async function setAccess({ user, dispatchId, accessKind = null, accessInstructio
     return { dispatchId: dispatch.id };
   }
   if (!accessKind) throw validation('access_kind', 'Choose how they get in.');
-  const window = accessWindow(dispatch);
+  let window = accessWindow(dispatch);
+  // The job ran past its day (the computed window is over): giving access again opens it from now, for a day.
+  if (Date.parse(window.access_expires_at) <= Date.now()) {
+    window = { access_valid_from: new Date().toISOString(), access_expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() };
+  }
   // A window that was ended on purpose is opened again by giving access again.
   await saveAccess(dispatch, { ...accessColumns(dispatch, { accessKind, accessInstructions }), ...window });
   return { dispatchId: dispatch.id };
@@ -310,6 +328,27 @@ async function record(dispatch) {
   }
 }
 
+const RELEASE_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * A job its requester confirmed holds no payout back: whatever "Something's wrong" held (payout_after 'infinity') goes
+ * out 48 hours from now, as Wave C releases a payment it held. Run at the confirm, at every confirm again, and by any
+ * read while the dispatch is confirmed or recorded (views.upToDate), so one failed write never leaves a business's
+ * money held on a job that reads Done. Only payments still held are touched. Never throws.
+ */
+async function releaseAfterConfirm(dispatch) {
+  try {
+    if (!dispatch.linked_quote_id || !['confirmed', 'recorded'].includes(dispatch.status)) return;
+    if (!dispatch.confirmed_at || Date.now() - Date.parse(dispatch.confirmed_at) > RELEASE_LOOKBACK_MS) return;
+    const [deposit, bill] = await Promise.all([
+      quotes().depositPaymentOf(dispatch.linked_quote_id, { strict: true }), quotes().billPaymentOf(dispatch.linked_quote_id, { strict: true }),
+    ]);
+    await quotes().releaseHeld([deposit, bill]);
+  } catch (err) {
+    logger.error('dispatch.hold_not_released', { dispatchId: dispatch.id, error: err.message });
+  }
+}
+
 /**
  * POST /api/dispatch/:id/confirm. The requester confirms the work. No money moves here in 2A: the final bill is Wave
  * C's and arrives as any bill does. Confirming a dispatch that needed attention ends the hold on its payouts.
@@ -317,15 +356,16 @@ async function record(dispatch) {
 async function complete({ user, dispatchId }) {
   let dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (dispatch.dispatch_kind !== 'service') throw notAvailable();
-  if (['confirmed', 'recorded'].includes(dispatch.status)) return { dispatchId: (await record(dispatch)).id };
+  if (['confirmed', 'recorded'].includes(dispatch.status)) {
+    // Confirmed already: what a first try left undone is done now (a payout still held; the home's record).
+    await releaseAfterConfirm(dispatch);
+    return { dispatchId: (await record(dispatch)).id };
+  }
   const held = dispatch.status === 'needs_attention';
+  // The status first, then the release: the other order would let money move while the dispatch still says paused.
   const moved = await store.transition(dispatch.id, held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'], 'confirmed', { actor: 'origin', actor_id: user.id });
   dispatch = moved.dispatch;
-  if (held && dispatch.linked_quote_id) {
-    // Paid out 48 hours from now, as Wave C releases a payment it held. Unsaved, the next confirm (a replay) tries again.
-    const [deposit, bill] = await Promise.all([quotes().depositPaymentOf(dispatch.linked_quote_id), quotes().billPaymentOf(dispatch.linked_quote_id)]);
-    await quotes().releaseHeld([deposit, bill]).catch((err) => logger.error('dispatch.hold_not_released', { dispatchId: dispatch.id, error: err.message }));
-  }
+  await releaseAfterConfirm(dispatch);
   if (!moved.replayed && dispatch.accepted_fulfiller_id) {
     await notices.toTeam(dispatch.accepted_fulfiller_id, {
       type: 'dispatch_status', title: 'The customer confirmed the work', body: `${notices.what(dispatch)}${notices.where(dispatch)} is confirmed.`,
@@ -350,9 +390,10 @@ async function partyOf(user, dispatchId, businessId, permission = 'quotes.manage
 /**
  * POST /api/dispatch/:id/attention. Either side says something is wrong. Every payment of the job not yet paid out is
  * held (Wave C's own hold), the Pantopus team is told (ids only), and the other side hears. It can't freeze money
- * already paid out, and it refunds nothing by itself.
+ * already paid out, and it refunds nothing by itself. It takes no words: what is wrong is written to the team at the
+ * address the answer carries (`attention.support_url`), never kept here, logged or sent to a model.
  */
-async function attention({ user, dispatchId, businessId = null, note = null }) {
+async function attention({ user, dispatchId, businessId = null }) {
   const party = await partyOf(user, dispatchId, businessId);
   const dispatch = await quoteLink.reconcile(party.dispatch);
   if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id };
@@ -374,7 +415,7 @@ async function attention({ user, dispatchId, businessId = null, note = null }) {
   void require('../alertingService').sendAlert({
     severity: 'warning',
     title: 'A dispatch needs attention',
-    message: `Reported by the ${party.side}. Payouts of its quote are held.${note ? ' A note was left (read it in the record).' : ''}`,
+    message: `Reported by the ${party.side}. Payouts of its quote are held. They were sent to write to support.`,
     metadata: { dispatch_id: dispatch.id, quote_id: dispatch.linked_quote_id || null, reported_by_side: party.side, reported_by: user.id },
     dedup_key: `dispatch-attention:${dispatch.id}`,
   }).catch((err) => logger.warn('dispatch.attention_alert_failed', { dispatchId: dispatch.id, error: err.message }));
@@ -453,7 +494,8 @@ async function cancel({ user, dispatchId, businessId = null }) {
       if (err.code === 'not_allowed') {
         throw fail(409, 'INVALID_STATE', "The business has sent its bill for this job. Message them, or tell us there's a problem.", { dispatchId: dispatch.id, room_id: quote.room_id || null });
       }
-      if (err.code !== 'DEPOSIT_PAID') throw Object.assign(err, { dispatchId: err.statusCode === 409 ? dispatch.id : undefined });
+      // A deposit recorded between Wave C's read and its close is refused there ("Refund the deposit first"): the same answer.
+      if (!['DEPOSIT_PAID', 'QUOTE_ALREADY_ACCEPTED'].includes(err.code)) throw Object.assign(err, { dispatchId: err.statusCode === 409 ? dispatch.id : undefined });
       const paid = quote.status === 'done' ? quote.total_cents : quote.deposit_cents;
       throw fail(409, 'DEPOSIT_PAID',
         `You paid ${money(paid)} for this job, so the business cancels it and refunds you. Message them, or tell us there's a problem.`,
@@ -465,4 +507,4 @@ async function cancel({ user, dispatchId, businessId = null }) {
   return { dispatchId: dispatch.id };
 }
 
-module.exports = { decline, quote, approve, setAccess, status, complete, record, attention, cancel, ACCESS_KINDS, trades };
+module.exports = { decline, quote, approve, setAccess, status, complete, record, releaseAfterConfirm, attention, cancel, ACCESS_KINDS, trades };

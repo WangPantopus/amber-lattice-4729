@@ -40,6 +40,8 @@ async function candidateIdFor(user, businessId, permission = 'quotes.manage') {
  */
 async function upToDate(row) {
   const now = await require('./quoteLink').reconcile(row);
+  // A confirmed job: a payout still held from "Something's wrong" is released, and the home's record gets its turn.
+  if (['confirmed', 'recorded'].includes(now.status)) await require('./lifecycle').releaseAfterConfirm(now);
   return now.status === 'confirmed' ? require('./lifecycle').record(now) : now;
 }
 

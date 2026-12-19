@@ -308,7 +308,9 @@ async function settleInvite(dispatch, invite, quote, newer) {
     if (!moved.replayed) {
       await notices.toRequester(moved.dispatch, {
         type: 'dispatch_cancelled', title: 'The quote you chose is no longer open',
-        body: quote.status === 'declined' ? 'This request was closed. You can ask again any time.' : "The business took its quote back before it was booked. You weren't charged. You can ask again any time.",
+        body: quote.status === 'declined' ? 'This request was closed. You can ask again any time.'
+          : expired ? "The quote you chose ran out before it was booked. You weren't charged. You can ask again any time."
+            : "The business took its quote back before it was booked. You weren't charged. You can ask again any time.",
         idempotencyKey: `dispatch-quote-gone:${dispatch.id}`,
       });
     }

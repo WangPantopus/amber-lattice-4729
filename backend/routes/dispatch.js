@@ -268,9 +268,8 @@ router.post('/:id/confirm', member, financialWriteLimiter, async (req, res) => {
 
 router.post('/:id/attention', member, financialWriteLimiter, async (req, res) => {
   try {
-    res.json(await v1.attention({
-      user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req), note: text(bodyOf(req).note, 'note', { max: 500 }),
-    }));
+    // No words are taken here: what is wrong is written to the team at the answer's `attention.support_url`.
+    res.json(await v1.attention({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
   } catch (err) {
     await sendError(req, res, err, "Couldn't report this");
   }
