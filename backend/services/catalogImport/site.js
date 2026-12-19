@@ -158,13 +158,15 @@ class SiteReader {
   /** One address read through both guards; throws RobotsRefusal, SafeFetchError or an abort. */
   async read(url, { makeReader, accept, contentType, bytes = false, maxBytes, sameSite = null }) {
     let hopUrl = url;
+    // For the address and its robots.txt alike: a site that takes a connection and never answers is given up on.
+    const limit = AbortSignal.any([this.signal, AbortSignal.timeout(REQUEST_DEADLINE_MS)]);
     const result = await fetchFollowing(url, {
-      signal: AbortSignal.any([this.signal, AbortSignal.timeout(REQUEST_DEADLINE_MS)]),
+      signal: limit,
       makeReader: () => makeReader(hopUrl),
       beforeHop: async (target) => {
         hopUrl = target;
         if (sameSite && siteOf(target.hostname) !== siteOf(sameSite.hostname)) throw new SafeFetchError('invalid_url', 'Another site');
-        const verdict = await mayRead(target, { signal: this.signal });
+        const verdict = await mayRead(target, { signal: limit });
         if (!verdict.allowed) throw new RobotsRefusal(Boolean(verdict.unreachable));
       },
       accept, contentType, bytes, ...(maxBytes ? { maxBytes } : {}),

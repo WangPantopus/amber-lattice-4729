@@ -37,13 +37,14 @@ const skip = (reason) => Object.assign(new Error(reason), { skip: reason });
 async function rehostOne({ businessId, url, signal }) {
   const chunks = [];
   let size = 0;
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(ONE_DEADLINE_MS)]);
   const result = await fetchFollowing(parsePublicUrl(url), {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(ONE_DEADLINE_MS)]),
+    signal: limit,
     makeReader: () => ({ write(chunk) { chunks.push(chunk); size += chunk.length; }, done: () => size >= MAX_BYTES }),
     beforeHop: async (target) => {
       chunks.length = 0;
       size = 0;
-      const verdict = await mayRead(target, { signal });
+      const verdict = await mayRead(target, { signal: limit });
       if (!verdict.allowed) throw skip(verdict.unreachable ? 'fetch' : 'robots');
     },
     accept: 'image/webp,image/jpeg,image/png;q=0.9', contentType: null, bytes: true, maxBytes: MAX_BYTES,
