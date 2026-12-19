@@ -336,6 +336,8 @@ public final class BusinessCatalogViewModel {
             isOrderable: dto.isOrderable ?? false,
             inStock: dto.inStock ?? true,
             stockQuantity: dto.trackInventory == true ? dto.stockQuantity : nil,
+            prepMinutes: dto.prepMinutes,
+            modifiers: dto.modifiers ?? [],
             externalProvider: dto.externalProvider
         )
     }

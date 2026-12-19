@@ -223,6 +223,15 @@ struct BusinessCatalogItemEditorView: View {
                         keyboardType: .numberPad,
                         identifier: "businessCatalog.editor.stock"
                     )
+                    PantopusTextField(
+                        "Minutes to make it (optional)",
+                        text: $draft.prepMinutes,
+                        placeholder: "Your usual time",
+                        state: draft.prepError.map { .error($0) } ?? .default,
+                        keyboardType: .numberPad,
+                        identifier: "businessCatalog.editor.prep"
+                    )
+                    CatalogOptionsEditor(groups: $draft.options)
                 }
             }
         }

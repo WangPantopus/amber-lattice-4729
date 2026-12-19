@@ -140,11 +140,15 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let inStock: Bool?
     public let trackInventory: Bool?
     public let stockQuantity: Int?
+    public let prepMinutes: Int?
+    /// What it is made with or in: sizes, milks, extras.
+    public let modifiers: [StorefrontModifierGroupDTO]?
     /// The till it is kept in step with: `square`, `shopify` or `stripe_products`.
     public let externalProvider: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, description, kind, status, currency, category
+        case id, name, description, kind, status, currency, category, modifiers
+        case prepMinutes = "prep_minutes"
         case isOrderable = "is_orderable"
         case inStock = "in_stock"
         case trackInventory = "track_inventory"
@@ -216,12 +220,26 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             case counted(Int)
         }
 
+        /// How long it takes and its options, as the editor holds them.
+        public struct Making: Sendable, Hashable {
+            public let prepMinutes: Int?
+            public let modifiers: [StorefrontModifierGroupDTO]
+
+            public init(prepMinutes: Int?, modifiers: [StorefrontModifierGroupDTO]) {
+                self.prepMinutes = prepMinutes
+                self.modifiers = modifiers
+            }
+        }
+
         public let isOrderable: Bool
         public let stock: Stock
+        /// Nil leaves both as they are.
+        public let making: Making?
 
-        public init(isOrderable: Bool, stock: Stock) {
+        public init(isOrderable: Bool, stock: Stock, making: Making? = nil) {
             self.isOrderable = isOrderable
             self.stock = stock
+            self.making = making
         }
     }
 
@@ -283,6 +301,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case isOrderable = "is_orderable"
         case trackInventory = "track_inventory"
         case stockQuantity = "stock_quantity"
+        case prepMinutes = "prep_minutes"
+        case modifiers
     }
 
     /// Explicit — the synthesized encoder would `encodeIfPresent` the
@@ -302,6 +322,10 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         try container.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
         if let ordering {
             try container.encode(ordering.isOrderable, forKey: .isOrderable)
+            if let making = ordering.making {
+                try container.encode(making.prepMinutes, forKey: .prepMinutes)
+                try container.encode(making.modifiers, forKey: .modifiers)
+            }
             switch ordering.stock {
             case .unchanged:
                 break
