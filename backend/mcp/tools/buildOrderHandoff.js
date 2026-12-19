@@ -66,6 +66,7 @@ async function run(args) {
       },
       viewer: { id: null },
       paymentMode: store.prepaid_available ? 'prepaid' : 'pay_at_pickup',
+      locationId: place.row?.id || null,
     });
   } catch (err) {
     if (err?.statusCode === 400) {

@@ -38,6 +38,8 @@ const MAX_GROUPS = 8;
 const MAX_OPTIONS = 20;
 const MAX_PHOTOS_A_RUN = 50;
 const PAGE = 1000;
+// Item writes of one sync that go to the database at a time: a menu repriced at the provider is a write for every item.
+const WRITES_AT_ONCE = 8;
 const ITEM_COLUMNS = 'id, category_id, name, description, kind, price_cents, status, image_url, modifiers, track_inventory, '
   + 'stock_quantity, in_stock, external_id, external_variation_id, external_version, details';
 
@@ -99,6 +101,18 @@ function cleanItem(raw) {
     in_stock: raw.in_stock !== false && !(tracked && quantity === 0),
     external_version: raw.external_version != null ? String(raw.external_version).slice(0, 120) : null,
   };
+}
+
+/** Runs `run` for each of `list`, a few at a time. The first failure is thrown once those under way have ended. */
+async function inTurns(list, run) {
+  const queue = [...list];
+  let failed = null;
+  await Promise.all(Array.from({ length: WRITES_AT_ONCE }, async () => {
+    while (queue.length && !failed) {
+      try { await run(queue.shift()); } catch (err) { failed ||= err; }
+    }
+  }));
+  if (failed) throw failed;
 }
 
 async function readAll(build) {
@@ -289,9 +303,9 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   }
 
   // Items already here: only what the provider owns, and only when it differs.
-  for (const [key, item] of incoming) {
+  await inTurns([...incoming], async ([key, item]) => {
     const row = have.get(key);
-    if (!row) continue;
+    if (!row) return;
     const change = {};
     const details = { ...(row.details || {}) };
     let detailsChanged = false;
@@ -324,11 +338,11 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (row.in_stock !== inStock) change.in_stock = inStock;
     }
     if (detailsChanged) change.details = details;
-    if (!Object.keys(change).length) continue;
+    if (!Object.keys(change).length) return;
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
     if (error) throw new Error(error.message);
     if (!adopted.has(row.id)) updated += 1;
-  }
+  });
   // Every live item of this provider was looked at just now (one write for all of them, changed or not).
   if (everything && have.size) {
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
@@ -350,13 +364,13 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
         if (hit && row.status !== 'archived' && !gone.includes(row) && !incoming.has(keyOf(row.external_id, row.external_variation_id))) gone.push(row);
       }
     }
-    for (const row of gone) {
+    await inTurns(gone, async (row) => {
       const { error } = await supabaseAdmin.from('BusinessCatalogItem')
         .update({ status: 'archived', in_stock: false, details: { ...(row.details || {}), archived_by_sync: true }, last_synced_at: now, updated_at: now })
         .eq('id', row.id);
       if (error) throw new Error(error.message);
       archived += 1;
-    }
+    });
   }
 
   return { created_count: created, updated_count: updated, archived_count: archived, synced_items_count: await syncedCount(businessUserId, provider) };

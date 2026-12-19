@@ -532,7 +532,7 @@ class StorefrontCheckoutViewModel
             if (!ui.canPlace || preview == null) return
             _ui.update { it.copy(placing = true, notice = null) }
             viewModelScope.launch {
-                val started = withContext(Dispatchers.IO) { record(ui, preview.totalCents) }
+                var started = withContext(Dispatchers.IO) { record(ui, preview.totalCents) }
                 val body =
                     CreateOrderRequest(
                         clientRequestId = started.requestId,
@@ -552,11 +552,23 @@ class StorefrontCheckoutViewModel
                         giftCardCode = ui.giftCode?.takeIf { ui.bag.giftCardId == null && preview.giftCard?.applied == true },
                         expectedAmountDueCents = preview.amountDueCents?.takeIf { preview.giftCard?.applied == true },
                     )
-                when (val result = orders.create(businessId, body)) {
+                var sent = orders.create(businessId, body)
+                // The same request answers the order it made before, even one that came to nothing since (its time ran
+                // out, it was let go): this tap is then an order of its own.
+                if ((sent as? NetworkResult.Success)?.data?.order?.let(::cameToNothing) == true) {
+                    started = PendingCheckout(amountCents = started.amountCents, memo = started.memo)
+                    withContext(Dispatchers.IO) { pending.save(accountId, subject, started) }
+                    sent = orders.create(businessId, body.copy(clientRequestId = started.requestId))
+                }
+                when (val result = sent) {
                     is NetworkResult.Failure -> refused(result.error)
                     is NetworkResult.Success -> {
                         val order = result.data.order
                         val payment = result.data.payment
+                        if (cameToNothing(order)) {
+                            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                            return@launch refusedWith("Couldn't start your order. Try again.")
+                        }
                         withContext(Dispatchers.IO) { pending.save(accountId, subject, started.copy(invoiceId = order.id)) }
                         when {
                             order.status != OrderStatus.PENDING_PAYMENT -> finish(order)
@@ -567,6 +579,11 @@ class StorefrontCheckoutViewModel
                 }
             }
         }
+
+        /** An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go. */
+        private fun cameToNothing(order: BuyerOrderDto): Boolean =
+            order.status == OrderStatus.CANCELLED ||
+                (order.paymentMode == OrderPaymentMode.PREPAID && order.status in setOf(OrderStatus.EXPIRED, OrderStatus.DECLINED))
 
         /**
          * The order as it is kept: the one already started while the bag, the way of paying and the total are the same,

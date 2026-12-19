@@ -21,6 +21,8 @@ export interface CatalogItemForm {
   prep_minutes: string;
   /** "" when it isn't counted. */
   stock: string;
+  /** `stock` as the item came: the count is sent only when it was changed, since orders move it meanwhile. */
+  stock_was: string;
   modifiers: OptionGroupForm[];
 }
 
@@ -30,6 +32,8 @@ export interface OptionGroupForm {
   name: string;
   required: boolean;
   many: boolean;
+  /** How many may be chosen, as the group came (2 of 6 toppings); a new group has none. */
+  max_select?: number;
   options: { id: string; name: string; price: string }[];
 }
 
@@ -40,6 +44,7 @@ export const CATALOG_KINDS = ['service', 'product', 'menu_item', 'class', 'renta
 export const kindLabel = (kind: string | null | undefined) => (kind || '').replace('_', ' ');
 
 export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItemForm {
+  const stock = item?.track_inventory && item.stock_quantity != null ? String(item.stock_quantity) : '';
   return {
     name: item?.name || '',
     kind: item?.kind || 'service',
@@ -54,9 +59,10 @@ export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItem
     status: item?.status || 'active',
     is_orderable: item?.is_orderable === true,
     prep_minutes: item?.prep_minutes ? String(item.prep_minutes) : '',
-    stock: item?.track_inventory && item.stock_quantity != null ? String(item.stock_quantity) : '',
+    stock,
+    stock_was: stock,
     modifiers: (item?.modifiers || []).map((group) => ({
-      id: group.id, name: group.name, required: group.required, many: group.max_select > 1,
+      id: group.id, name: group.name, required: group.required, many: group.max_select > 1, max_select: group.max_select,
       options: group.options.map((option) => ({ id: option.id, name: option.name, price: option.price_delta_cents ? priceInputFromCents(option.price_delta_cents) : '' })),
     })),
   };
@@ -73,7 +79,9 @@ function optionGroups(groups: OptionGroupForm[]): { error: string } | { groups: 
     const priced = options.map((option) => ({ option, cents: centsFromPriceInput(option.price) }));
     if (priced.some((row) => row.cents === 'invalid')) return { error: `In ${group.name.trim()}, enter what an option adds in dollars, like 1 or 0.50.` };
     ready.push({
-      id: group.id, name: group.name.trim(), required: group.required, max_select: group.many ? options.length : 1,
+      // "More than one" keeps the limit the group came with (2 of 6), and is any number of them where it had none.
+      id: group.id, name: group.name.trim(), required: group.required,
+      max_select: !group.many ? 1 : group.max_select && group.max_select > 1 ? Math.min(group.max_select, options.length) : options.length,
       options: priced.map(({ option, cents }) => ({ id: option.id, name: option.name.trim(), price_delta_cents: typeof cents === 'number' ? cents : 0 })),
     });
   }
@@ -111,7 +119,9 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
         is_orderable: orderable,
         ...(orderable ? {
           prep_minutes: form.prep_minutes.trim() ? Number(form.prep_minutes) : null,
-          track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count), modifiers: options.groups,
+          // Only a count the owner changed: orders may have moved it while this form was open.
+          ...(count !== form.stock_was.trim() ? { track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count) } : {}),
+          modifiers: options.groups,
         } : {}),
         // Turned into something people book or ask about: it can't be ordered any more, and the switch for it is gone.
       } : ordering && form.is_orderable ? { is_orderable: false } : {}),

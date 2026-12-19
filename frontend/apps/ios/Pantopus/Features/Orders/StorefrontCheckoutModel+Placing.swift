@@ -18,16 +18,25 @@ extension StorefrontCheckoutModel {
         request.customerNote = note.isEmpty ? nil : note
         request.expectedTotalCents = preview.totalCents
         if preview.giftCard?.applied == true { request.expectedDueCents = preview.amountDueCents }
-        let attempt = attempt(for: request, in: bag)
-        request.clientRequestId = attempt.requestId
-        bags.setAttempt(attempt, businessId: businessId)
-        let answer: StorefrontOrderPlacedResponse
+        var attempt = attempt(for: request, in: bag)
+        var answer: StorefrontOrderPlacedResponse
         do {
-            answer = try await StorefrontAPI.send(StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api)
+            answer = try await send(request, as: attempt)
+            // The same request answers the order it made before, even one that came to nothing since: this tap is
+            // then an order of its own.
+            if Self.cameToNothing(answer.order) {
+                attempt = .init(requestId: UUID().uuidString.lowercased(), terms: attempt.terms, orderId: nil)
+                answer = try await send(request, as: attempt)
+            }
         } catch let failure as StorefrontFailure {
             await notPlaced(failure)
             return
         } catch {
+            return
+        }
+        guard !Self.cameToNothing(answer.order) else {
+            bags.setAttempt(nil, businessId: businessId)
+            notice = "Couldn't start your order. Please try again."
             return
         }
         guard let payment = answer.payment else {
@@ -39,6 +48,20 @@ extension StorefrontCheckoutModel {
         started.orderId = answer.order.id
         bags.setAttempt(started, businessId: businessId)
         await hold(payment, order: answer.order)
+    }
+
+    /// Sends the order under this attempt's request id, written down first so a lost answer can be asked for again.
+    private func send(_ body: StorefrontOrderBody, as attempt: StorefrontBag.Attempt) async throws -> StorefrontOrderPlacedResponse {
+        var request = body
+        request.clientRequestId = attempt.requestId
+        bags.setAttempt(attempt, businessId: businessId)
+        return try await StorefrontAPI.send(StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api)
+    }
+
+    /// An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go.
+    /// (One paid at pickup that the business declined, or never answered, did reach it: that one is shown.)
+    private static func cameToNothing(_ order: StorefrontOrderDTO) -> Bool {
+        order.status == .cancelled || (order.paymentMode == .prepaid && (order.status == .expired || order.status == .declined))
     }
 
     /// The same bag keeps its request id, so asking twice makes one order.

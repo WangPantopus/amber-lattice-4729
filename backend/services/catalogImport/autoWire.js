@@ -68,7 +68,7 @@ async function settleCategories({ businessId, jobId, categories }) {
  * The catalog row for a line: a new one, or the matched item with what the line has. What the import didn't find stays
  * as the item has it; what the owner took out in the review (`cleared`) goes from the item as well.
  */
-function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image }) {
+function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, orderingOn = false }) {
   const kept = (key, value) => value ?? (line.cleared.has(key) ? null : existing?.[key] ?? null);
   const price = line.price_cents !== null || line.cleared.has('price_cents') || !existing ? line : existing;
   // Only a shop's own feed knows stock; any other import leaves what the business set.
@@ -100,7 +100,10 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image })
     updated_at: new Date().toISOString(),
   };
   if (row.kind === 'donation') Object.assign(row, { price_cents: null, price_max_cents: null });
-  row.is_orderable = canOrder(row) && line.is_orderable;
+  // While the business already takes orders, an item its owner keeps off ordering stays off: an import never
+  // switches it back on. Before that, nothing has been chosen yet, and what can be ordered is.
+  const keptOff = orderingOn && Boolean(existing) && existing.is_orderable !== true;
+  row.is_orderable = canOrder(row) && line.is_orderable && !keptOff;
   return row;
 }
 
@@ -150,6 +153,13 @@ async function bookOnline({ businessId, actorUserId, rows }) {
   await one(rows[0]);
   await inTurns(rows.slice(1), one);
   return { count, blocked };
+}
+
+/** Whether the business takes orders already (its own setting), before this publish changes anything. */
+async function takesOrders(businessId) {
+  const { data, error } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings').eq('business_user_id', businessId).maybeSingle();
+  if (error) throw error;
+  return data?.commerce_settings?.ordering_enabled === true;
 }
 
 /**
@@ -213,7 +223,9 @@ async function settleOrdering({ businessId, actorUserId, turnOn, orderable, payo
  * @returns {Promise<object>}  the publish answer (contract §4.6 and addendum I4)
  */
 async function publishCatalog({ job, businessId, actorUserId, categories, items, options, onStep = () => {} }) {
-  const [existing, payoutReady] = await Promise.all([existingItems(businessId), payoutAccountReady(businessId).then(Boolean)]);
+  const [existing, payoutReady, orderingOn] = await Promise.all([
+    existingItems(businessId), payoutAccountReady(businessId).then(Boolean), takesOrders(businessId),
+  ]);
   const mine = new Map(existing.map((row) => [row.id, row]));
   const match = matcher(existing.filter((row) => !items.some((item) => rowId('item', job.id, item.temp_id) === row.id)));
   let skipped = 0;
@@ -246,7 +258,7 @@ async function publishCatalog({ job, businessId, actorUserId, categories, items,
     const copy = copied.get(id);
     return rowOf(line, before, {
       id, businessId, categoryId: line.category ? categoryIds.get(nameKey(line.category.name)) : null, sortOrder: last + 1 + i,
-      image: line.image?.hosted ? { url: line.image.url } : copy?.url ? copy : null,
+      image: line.image?.hosted ? { url: line.image.url } : copy?.url ? copy : null, orderingOn,
     });
   });
   if (rows.length) {

@@ -34,12 +34,17 @@ const pickupSlots = () => require('./pickupSlots');
 // The zone a location's pickup times are worked out in, so its words are always in that same one.
 const locationZone = (location) => require('../scheduling/businessHours').locationZone(location);
 
-/** From when an order nobody came for may be marked a no-show (ms): 30 minutes past ready, or past its pickup window. */
+/**
+ * From when an order nobody came for may be marked a no-show (ms): 30 minutes after it was ready, and never before 30
+ * minutes past the time it was promised for or the end of the pickup window it was placed for. Null for an order that was
+ * neither ready nor promised for a time.
+ */
 function noShowFromMs(order) {
-  if (!order.ready_by_at) return null;
-  const windowEnd = order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : NaN;
-  const ready = Date.parse(order.ready_by_at);
-  return (Number.isNaN(windowEnd) ? ready : Math.max(ready, windowEnd)) + NO_SHOW_GRACE_MS;
+  const ms = (at) => (at ? Date.parse(at) : NaN);
+  const ready = [ms(order.ready_at), ms(order.ready_by_at)].filter((at) => !Number.isNaN(at));
+  if (!ready.length) return null;
+  const windowEnd = ms(order.pickup_window_end_at);
+  return Math.max(...ready, ...(Number.isNaN(windowEnd) ? [] : [windowEnd])) + NO_SHOW_GRACE_MS;
 }
 
 /** The pickup time an order was placed for, as both views carry it. `timeZone`: the pickup location's. */
@@ -219,7 +224,7 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
   if (order.status === 'preparing') out.push('ready', 'completed');
   if (order.status === 'ready') {
     out.push('completed');
-    if (!prepaid && order.ready_by_at && nowMs >= noShowFromMs(order)) out.push('no_show');
+    if (!prepaid && noShowFromMs(order) !== null && nowMs >= noShowFromMs(order)) out.push('no_show');
   }
   if (['accepted', 'preparing', 'ready'].includes(order.status) && (!prepaid || perms.refund)) out.push('cancel');
   if (canRefund(order, payment, perms, gift)) out.push('refund');
@@ -257,7 +262,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     allowed_actions: allowedActions(order, payment, perms, nowMs, gift),
     accept_seconds_left: order.status === 'placed' && order.accept_deadline_at
       ? Math.max(0, Math.round((Date.parse(order.accept_deadline_at) - nowMs) / 1000)) : null,
-    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && order.ready_by_at
+    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && noShowFromMs(order) !== null
       ? new Date(noShowFromMs(order)).toISOString() : null,
     external_sync: order.external_provider
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
@@ -422,11 +427,16 @@ async function businessCards(orders) {
   return out;
 }
 
-/** Whether the buyer may review the business for this order now: { post, prompt, paid_customer }, or null. Never throws. */
-async function reviewFor(order, businessName) {
+/**
+ * Whether the buyer may review the business for this order now: { post, prompt, paid_customer }, or null. Never throws.
+ * `asked` keeps what was already read for a buyer at a business, so a list of their orders there asks once.
+ */
+async function reviewFor(order, businessName, asked = new Map()) {
   if (order.status !== 'completed' || !order.customer_user_id) return null;
   try {
-    const found = await require('../businessReviews').eligible({ userId: order.customer_user_id, businessUserId: order.business_user_id });
+    const key = `${order.customer_user_id}:${order.business_user_id}`;
+    if (!asked.has(key)) asked.set(key, require('../businessReviews').eligible({ userId: order.customer_user_id, businessUserId: order.business_user_id }));
+    const found = await asked.get(key);
     const opening = found?.status === 200 ? (found.body?.eligible || []).find((item) => item?.post?.order_id === String(order.id)) : null;
     return opening ? { post: opening.post, prompt: opening.prompt || `How was ${businessName || 'this business'}?`, paid_customer: Boolean(opening.paid_customer) } : null;
   } catch (err) {
@@ -439,10 +449,11 @@ async function reviewFor(order, businessName) {
 async function buyerViews(orders, { withReview = false, giftCards = false } = {}) {
   if (!orders.length) return [];
   const [items, payments, businesses, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders), giftOf(orders)]);
+  const asked = new Map();
   return Promise.all(orders.map(async (order) => buyerView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, business: businesses.get(order.id),
     gift: gifts.get(order.id) || null, giftCards,
-    review: withReview ? await reviewFor(order, businesses.get(order.id)?.name) : null,
+    review: withReview ? await reviewFor(order, businesses.get(order.id)?.name, asked) : null,
   })));
 }
 

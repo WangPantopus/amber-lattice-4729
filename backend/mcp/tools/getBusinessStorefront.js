@@ -103,20 +103,20 @@ async function run(args) {
   const { user, profile } = await business.publishedBusiness(args.username);
   const username = user.username;
 
-  const [place, { data: rows, error }, pages, trustLines] = await Promise.all([
+  const [place, pages, trustLines] = await Promise.all([
     business.mainLocation(user.id, profile.primary_location_id),
-    // Active items only: drafts, paused and archived ones are never read (M-INV-1).
-    supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS).eq('business_user_id', user.id).eq('status', 'active')
-      .order('is_featured', { ascending: false }).order('sort_order').order('id').limit(storefrontPage.MAX_PAGE_ITEMS),
     bookingPages(user.id),
     business.trustLines(user.id),
   ]);
-  if (error) throw new Error(error.message);
 
-  // The same two steps the public page takes: ordering fields and the `commerce` object, then which can be booked.
+  // The same two steps the public page takes: the catalog with its ordering fields and the `commerce` object, then which
+  // can be booked. Active items only: drafts, paused and archived ones are never read (M-INV-1). The whole catalog, not
+  // only the page's first items, whether or not the business takes orders.
   const page = await storefrontPage.forPage({
-    businessUserId: user.id, items: rows || [], columns: ITEM_COLUMNS, featuredFirst: true, locations: place.shown ? [place.shown] : [],
+    businessUserId: user.id, columns: ITEM_COLUMNS, featuredFirst: true, locations: place.shown ? [place.shown] : [],
+    limit: storefrontPage.MAX_PAGE_ITEMS,
   });
+  if (page.unread) throw new Error('catalog unread');
   const store = page.commerce || null;
   const [catalog, canAsk] = await Promise.all([
     attachBooking(page.items, { businessId: user.id }),

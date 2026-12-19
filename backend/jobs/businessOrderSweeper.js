@@ -8,7 +8,9 @@
  *   3. an order nobody accepted by its deadline ends: the card hold is let go, the stock and coupon return, both
  *      sides are told;
  *   4. a card order that ended with its payment still neither let go nor returned is settled;
- *   5. an accepted order for a later pickup time: the team is reminded once, 30 minutes before preparing must start.
+ *   5. an accepted order for a later pickup time: the team is reminded once, 30 minutes before preparing must start;
+ *   6. an order accepted a day ago that nobody marked picked up (a day past its pickup time, for one placed for later) is
+ *      closed as picked up, so it stops counting against its buyer.
  * Each step stands alone: one that fails is logged and the others still run. Every step can run twice at once
  * (two servers) and still do each thing once: the moves are the database's, under the order's row lock.
  */
@@ -19,7 +21,7 @@ const orders = require('../services/businessCommerce/orders');
 async function businessOrderSweeper() {
   const done = {};
   for (const [name, step] of [['unpaid', orders.sweepUnpaid], ['reminders', orders.sweepReminders], ['expired', orders.sweepExpired],
-    ['unsettled', orders.sweepUnsettled], ['scheduled_prep', orders.sweepScheduledPrep]]) {
+    ['unsettled', orders.sweepUnsettled], ['scheduled_prep', orders.sweepScheduledPrep], ['stale', orders.sweepStale]]) {
     try {
       done[name] = await step();
     } catch (err) {

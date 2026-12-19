@@ -159,10 +159,11 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
  * priced and listed in `outOfStock`, so the buyer sees which.
  *
  * @param {{ businessUserId: string, settings: object, body: object, viewer: { id: string|null, guest?: object }|null,
- *   paymentMode: 'prepaid'|'pay_at_pickup', paymentIntentId?: string|null, network?: string|null }} input
+ *   paymentMode: 'prepaid'|'pay_at_pickup', paymentIntentId?: string|null, network?: string|null, locationId?: string|null }} input
  *   `network`: where the request came from, for counting wrong gift-card codes of someone signed out.
+ *   `locationId`: where the order is picked up, when the business has a location.
  */
-async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null }) {
+async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null }) {
   const bag = bagFrom(body.items);
   // One discount an order: a reward asked for beside a coupon is refused before anything is read.
   loyalty().assertOneSource(body);
@@ -185,6 +186,11 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     }
     if (Array.isArray(item.fulfillment_modes) && item.fulfillment_modes.length && !item.fulfillment_modes.includes('pickup')) {
       throw invalid('items', `${item.name} can't be ordered for pickup.`);
+    }
+    // An item the business sells at only some of its locations is picked up at one of those.
+    const places = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
+    if (locationId && places.length && !places.includes(locationId)) {
+      throw invalid('items', `${item.name} isn't sold at this pickup location.`);
     }
     const { selected, cents } = chosenOptions(item, line.modifier_option_ids);
     const tracked = item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);

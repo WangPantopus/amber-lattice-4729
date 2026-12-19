@@ -111,7 +111,12 @@ const HOME_CREATION = { name: 'home-creation', limit: 5, windowMs: 60 * 60 * 100
  * anonymous, 300 signed in), and 60 a minute per signed-in person in userWriteLimits.
  * Per-route limiters are stricter and still apply on their own routes.
  */
-const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30 });
+// A guest's order page reads its order with a POST, so the receipt token travels in the body and never in an address.
+// It is a read, asked again every few seconds while the order is open and capped on its own route
+// (guestCheckout.guestTokenLimiter): it doesn't spend the writes of everyone else on the same network.
+const isGuestOrderRead = (req) => req.method === 'POST'
+  && String(req.originalUrl || req.url || '').split('?')[0] === '/api/orders/guest-receipt';
+const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
 const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
   ? chatIpWriteLimiter(req, res, next) : ordinaryIpWriteLimiter(req, res, next));

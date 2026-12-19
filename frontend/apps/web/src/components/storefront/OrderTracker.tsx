@@ -66,7 +66,8 @@ export default function OrderTracker({ id }: { id: string }) {
     refetchInterval: (query) => {
       const status = query.state.data?.order.status;
       if (!status || CLOSED.has(status)) return false;
-      return guest || !connected ? 10_000 : 60_000;
+      // A guest's read is a POST from a network others share: asked half as often.
+      return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
   });
   const order = read.data?.order;

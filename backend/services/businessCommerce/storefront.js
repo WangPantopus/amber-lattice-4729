@@ -16,9 +16,10 @@ const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 
 const MAX_PAGE_ITEMS = 300;
+const PAGE_ITEMS = 20;
 const ORDERABLE_KINDS = ['product', 'menu_item'];
 const MIN_ORDERABLE_CENTS = 50;
-const COMMERCE_COLUMNS = 'id, category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes';
+const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes';
 const KEYS = ['is_orderable', 'fulfillment_modes', 'modifiers', 'track_inventory', 'stock_quantity', 'in_stock', 'prep_minutes'];
 
 const tracked = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
@@ -36,43 +37,46 @@ function publicModifiers(modifiers) {
 }
 
 /**
- * The page's catalog and its `commerce` object. `items` are the rows the page read (its own columns); `columns` is that
- * select list; `ordered`: how the page orders its items ('featured' first, or plain sort order). With ordering on, the
- * page carries the whole active catalog (up to 300 items), not only its first 20.
- * @returns {Promise<{ items: object[], commerce: object|undefined }>}
+ * The page's catalog and its `commerce` object, read here in one go. `columns` is the page's own select list;
+ * `featuredFirst`: how the page orders its items (featured first, or plain sort order). With ordering on, the page
+ * carries the whole active catalog (up to 300 items), not only its first 20 (`limit`: how many while ordering is off).
+ * Never throws: a catalog that couldn't be read is empty, with `unread` true.
+ * @returns {Promise<{ items: object[], commerce: object|undefined, unread?: boolean }>}
  */
-async function forPage({ businessUserId, items, columns, featuredFirst = false, locations = [], profile = null }) {
+async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, limit = PAGE_ITEMS }) {
+  const readItems = async (select, most) => {
+    let query = supabaseAdmin.from('BusinessCatalogItem').select(select).eq('business_user_id', businessUserId).eq('status', 'active');
+    if (featuredFirst) query = query.order('is_featured', { ascending: false });
+    const { data, error } = await query.order('sort_order').order('id').limit(most);
+    if (error) throw new Error(error.message);
+    return data || [];
+  };
+  // The page as it was before ordering: its first items, with none of the ordering keys.
+  const plain = () => readItems(columns, limit)
+    .then((items) => ({ items, commerce: undefined }), () => ({ items: [], commerce: undefined, unread: true }));
   try {
     const read = await settingsOf.read(businessUserId);
-    if (!read.profile) return { items, commerce: undefined };
-    let rows = items || [];
-    if (read.settings.ordering_enabled) {
-      let query = supabaseAdmin.from('BusinessCatalogItem').select(columns).eq('business_user_id', businessUserId).eq('status', 'active');
-      if (featuredFirst) query = query.order('is_featured', { ascending: false });
-      const { data, error } = await query.order('sort_order').order('id').limit(MAX_PAGE_ITEMS);
-      if (!error && data) rows = data;
-    }
-    const ids = rows.map((row) => row.id);
-    const [{ data: extra, error }, { data: categories }] = await Promise.all([
-      ids.length ? supabaseAdmin.from('BusinessCatalogItem').select(COMMERCE_COLUMNS).in('id', ids) : { data: [], error: null },
+    if (!read.profile) return plain();
+    const [rows, { data: categories }] = await Promise.all([
+      readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? MAX_PAGE_ITEMS : limit),
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
-    if (error) throw new Error(error.message);
-    const extraOf = new Map((extra || []).map((row) => [row.id, row]));
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
-    const decorated = rows.map((row) => {
-      const more = extraOf.get(row.id) || {};
+    const decorated = rows.map((item) => {
+      // How many are left stays here: the page gets in stock and running low.
+      const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
+        prep_minutes: _p, ...row } = item;
       return {
         ...row,
-        category_id: more.category_id || null,
-        category_name: more.category_id ? categoryName.get(more.category_id) || null : null,
-        is_orderable: more.is_orderable === true,
-        fulfillment_modes: Array.isArray(more.fulfillment_modes) ? more.fulfillment_modes : ['pickup'],
-        in_stock: inStock(more),
-        track_inventory: more.track_inventory === true,
-        low_stock: lowStock(more),
-        prep_minutes: Number.isSafeInteger(more.prep_minutes) ? more.prep_minutes : null,
-        modifiers: publicModifiers(more.modifiers),
+        category_id: item.category_id || null,
+        category_name: item.category_id ? categoryName.get(item.category_id) || null : null,
+        is_orderable: item.is_orderable === true,
+        fulfillment_modes: Array.isArray(item.fulfillment_modes) ? item.fulfillment_modes : ['pickup'],
+        in_stock: inStock(item),
+        track_inventory: item.track_inventory === true,
+        low_stock: lowStock(item),
+        prep_minutes: Number.isSafeInteger(item.prep_minutes) ? item.prep_minutes : null,
+        modifiers: publicModifiers(item.modifiers),
       };
     });
     const pickup = locations.find((l) => l.id === (profile?.primary_location_id || read.profile.primary_location_id))
@@ -80,7 +84,7 @@ async function forPage({ businessUserId, items, columns, featuredFirst = false, 
     return { items: decorated, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
-    return { items, commerce: undefined };
+    return plain();
   }
 }
 
@@ -141,6 +145,8 @@ function itemWrites(body) {
   for (const key of KEYS) if (body[key] !== undefined) out[key] = body[key];
   if (out.track_inventory === false) out.stock_quantity = null;
   if (Number.isSafeInteger(out.stock_quantity) && out.stock_quantity === 0) out.in_stock = false;
+  // A count typed in for an item that had run out puts it back on sale, unless the same save says it is sold out.
+  else if (Number.isSafeInteger(out.stock_quantity) && out.stock_quantity > 0 && body.in_stock === undefined) out.in_stock = true;
   return out;
 }
 
