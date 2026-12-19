@@ -6388,6 +6388,22 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
+    // Block while a storefront order of theirs is still on its way (Wave D): a business must never be left making
+    // an order for nobody. A card order's money is also caught below; one to be paid at pickup has no payment at all.
+    const { count: openOrders, error: openOrdersError } = await supabaseAdmin
+      .from('BusinessOrder')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_user_id', userId)
+      .in('status', ['pending_payment', 'placed', 'accepted', 'preparing', 'ready']);
+    if (openOrdersError) throw openOrdersError;
+    if (openOrders > 0) {
+      return res.status(409).json({
+        error: 'Cannot delete account while you have an order in progress. Please pick it up or cancel it first.',
+        code: 'ORDER_IN_PROGRESS',
+        openOrderCount: openOrders,
+      });
+    }
+
     // Block if user has payments held in escrow. Payment has payment_status
     // (not status): money that is authorized, captured and held, moving,
     // disputed or being refunded, or a partial refund whose remaining
@@ -6580,6 +6596,15 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion stopped: a write failed', { userId, step, table, errorCode: error?.code || null });
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     };
+
+    // The notes they wrote on past storefront orders are their own words: blanked before the account goes. The order
+    // rows stay for the businesses, naming nobody (their customer column empties itself when the account is deleted).
+    const { error: orderNotesError } = await supabaseAdmin.from('BusinessOrder').update({ customer_note: null })
+      .eq('customer_user_id', userId).not('customer_note', 'is', null);
+    if (orderNotesError) {
+      logger.error('Account deletion: order notes not cleared', { userId, error: orderNotesError.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
 
     // ── 2. Nullify bare FK columns (NO ON DELETE clause) ─────────
     // These columns reference User(id) without an ON DELETE rule,
