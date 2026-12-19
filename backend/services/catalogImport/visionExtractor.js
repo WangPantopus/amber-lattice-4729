@@ -52,26 +52,33 @@ async function photoBlock(buffer) {
 
 const text = (words) => ({ type: 'text', text: words });
 
-/** @returns the AI reading of the photos (readParts). Throws FILE_UNREADABLE when no photo could be opened. */
-async function readPhotos(buffers, { userId, signal }) {
+/**
+ * `uploads` is emptied as it goes: once a photo or PDF is written out for the request, the bytes that were sent are let
+ * go, rather than held beside it for as long as the reading takes.
+ * @returns the AI reading of the photos (readParts). Throws FILE_UNREADABLE when no photo could be opened.
+ */
+async function readPhotos(uploads, { userId, signal }) {
+  const sent = uploads.length;
   const blocks = [];
-  for (const buffer of buffers) {
-    const block = await photoBlock(buffer);
+  while (uploads.length) {
+    const block = await photoBlock(uploads.shift());
     if (block) blocks.push(block);
   }
   if (!blocks.length) throw failure('FILE_UNREADABLE', { lane: 'photo_vision', message: "We couldn't open those photos. Take them again, or try another way." });
+  const opened = blocks.length;
   const read = await readParts(blocks.map((block) => ({ content: [block, text('Read this photo of a menu or price list.')] })), { userId, signal });
-  return { ...read, partial: read.partial || blocks.length < buffers.length };
+  return { ...read, partial: read.partial || opened < sent };
 }
 
 /** The PDF's text, kept for both readings: the AI's, and the plain one that still works past the AI limit. */
-async function openPdf(bytes) {
-  const read = await readPdf(bytes);
+async function openPdf(bytes, { signal }) {
+  const read = await readPdf(bytes, { signal });
   return { ...read, plain: read.scanned ? null : menuLines(read.pages) };
 }
 
-/** @returns the AI reading of a PDF (readParts). */
-function readPdfWithAi(bytes, opened, { userId, signal }) {
+/** @returns the AI reading of a PDF (readParts). Empties `uploads`, as readPhotos does. */
+function readPdfWithAi(uploads, opened, { userId, signal }) {
+  const bytes = uploads.shift();
   if (opened.scanned || opened.pages.length <= WHOLE_PDF_PAGES) {
     const source = opened.scanned ? null : opened.pages.flat().join('\n');
     return readParts([{ content: [pdfBlock(bytes), text('Read this menu or price list.')], source }], { userId, signal });

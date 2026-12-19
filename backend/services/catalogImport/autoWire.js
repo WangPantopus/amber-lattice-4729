@@ -64,36 +64,39 @@ async function settleCategories({ businessId, jobId, categories }) {
   return ids;
 }
 
-/** The catalog row for a line: a new one, or the matched item with what the line has (nothing it lacks is blanked). */
+/**
+ * The catalog row for a line: a new one, or the matched item with what the line has. What the import didn't find stays
+ * as the item has it; what the owner took out in the review (`cleared`) goes from the item as well.
+ */
 function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image }) {
-  const priced = line.price_cents !== null || !existing;
-  const price = priced ? line : existing;
+  const kept = (key, value) => value ?? (line.cleared.has(key) ? null : existing?.[key] ?? null);
+  const price = line.price_cents !== null || line.cleared.has('price_cents') || !existing ? line : existing;
   // Only a shop's own feed knows stock; any other import leaves what the business set.
   const stock = line.ref && !existing?.track_inventory ? line.in_stock : existing?.in_stock ?? line.in_stock;
+  // A photo taken out of the review goes from the item when it is that photo; one the business put there stays.
+  const dropped = line.cleared.has('source_image_url') && existing?.details?.external_image_hash === imageUrlHash(line.image_read);
+  const { external_image_hash: hash, ...details } = existing?.details || {};
+  const photo = image || (dropped ? { url: null } : { url: existing?.image_url ?? null, hash, file: existing?.image_file_id });
   const row = {
     id,
     business_user_id: businessId,
-    category_id: categoryId ?? existing?.category_id ?? null,
+    category_id: categoryId ?? (line.cleared.has('category_temp_id') ? null : existing?.category_id ?? null),
     name: line.name,
-    description: line.description ?? existing?.description ?? null,
+    description: kept('description', line.description),
     kind: line.kind,
     price_cents: price.price_cents,
     price_max_cents: price.price_max_cents,
     price_unit: price.price_unit,
-    currency: priced ? 'USD' : existing.currency,
-    duration_minutes: line.duration_minutes ?? existing?.duration_minutes ?? null,
-    modifiers: line.modifiers.length ? line.modifiers : existing?.modifiers || [],
-    image_url: image?.url ?? existing?.image_url ?? null,
-    image_file_id: image ? null : existing?.image_file_id ?? null,
+    currency: price === existing ? existing.currency : 'USD',
+    duration_minutes: kept('duration_minutes', line.duration_minutes),
+    modifiers: line.modifiers.length || line.cleared.has('modifiers') ? line.modifiers : existing?.modifiers || [],
+    image_url: photo.url,
+    image_file_id: photo.file ?? null,
     status: 'active',
     sort_order: existing?.sort_order ?? sortOrder,
     in_stock: stock,
     fulfillment_modes: existing?.fulfillment_modes?.length ? existing.fulfillment_modes : ['pickup'],
-    details: {
-      ...existing?.details,
-      ...(line.ref ? { import_ref: line.ref } : {}),
-      ...(image?.hash ? { external_image_hash: image.hash } : {}),
-    },
+    details: { ...details, ...(line.ref ? { import_ref: line.ref } : {}), ...(photo.hash ? { external_image_hash: photo.hash } : {}) },
     updated_at: new Date().toISOString(),
   };
   if (row.kind === 'donation') Object.assign(row, { price_cents: null, price_max_cents: null });

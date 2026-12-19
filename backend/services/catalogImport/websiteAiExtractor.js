@@ -46,7 +46,8 @@ const block = (text) => ({ type: 'text', text });
 
 /**
  * @param {{ pages: object[], menus: { pages: string[][] }[], scans: Buffer[], userId: string, signal: AbortSignal }} p
- * @returns {Promise<{ lines: object[], tokens: number, partial: boolean, failure: string|null }|null>}  null: no text to read
+ * @returns {Promise<{ lines: object[], tokens: number, partial: boolean, failure: string|null }|null>}  null: no text to
+ *   read. `scans` is emptied: a PDF's bytes aren't held beside the request made of them.
  */
 async function readPagesWithAi({ pages, menus, scans, userId, signal }) {
   const sources = [
@@ -70,7 +71,7 @@ async function readPagesWithAi({ pages, menus, scans, userId, signal }) {
   }
   const calls = parts.map(({ text, images }) => ({ content: [block(`<website_pages>\n${text}\n</website_pages>`)], source: text, images }));
   // A menu that is a picture of a page is read as one.
-  for (const bytes of scans.slice(0, 1)) calls.push({ content: [pdfBlock(bytes), block('Read this menu or price list.')] });
+  for (const bytes of scans.splice(0).slice(0, 1)) calls.push({ content: [pdfBlock(bytes), block('Read this menu or price list.')] });
   return calls.length ? readParts(calls, { userId, signal }) : null;
 }
 
