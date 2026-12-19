@@ -24,8 +24,10 @@ function homeFacts(facts: dispatch.ScopePacket['home_facts']): { label: string; 
  * server allows, photos without their location, the wanted time and the area. Never a name, a street or a home
  * (D2-INV-2): what the server sends is all there is to draw.
  */
-export default function ScopeSummary({ scope, areaLabel, distanceText, licenseRequired, testId = 'dispatch.scope' }: {
+export default function ScopeSummary({ scope, areaLabel, distanceText, licenseRequired, hideSummary = false, testId = 'dispatch.scope' }: {
   scope: dispatch.ScopePacket | null | undefined;
+  /** The words are drawn elsewhere on the page (the picker's "What they'll read"). */
+  hideSummary?: boolean;
   areaLabel?: string | null;
   distanceText?: string | null;
   licenseRequired?: boolean;
@@ -38,7 +40,7 @@ export default function ScopeSummary({ scope, areaLabel, distanceText, licenseRe
   return (
     <div data-testid={testId} className="space-y-3">
       {scope?.category_label ? <h2 className="text-[17px] font-bold leading-6 text-app-text">{scope.category_label}</h2> : null}
-      {scope?.summary ? <p className="whitespace-pre-wrap break-words text-[15px] leading-6 text-app-text">{scope.summary}</p> : null}
+      {scope?.summary && !hideSummary ? <p className="whitespace-pre-wrap break-words text-[15px] leading-6 text-app-text">{scope.summary}</p> : null}
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-app-text-secondary">
         {where ? <span className="inline-flex items-center gap-1.5"><MapPin aria-hidden className="h-3.5 w-3.5" />{where}</span> : null}
         {scope?.preferred_window?.label ? <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden className="h-3.5 w-3.5" />{scope.preferred_window.label}</span> : null}

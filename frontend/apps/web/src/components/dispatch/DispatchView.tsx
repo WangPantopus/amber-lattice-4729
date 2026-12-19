@@ -109,7 +109,7 @@ function Body({ value, answer, businessId }: {
 
       {status === 'drafting' && !fulfiller ? (
         <>
-          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required} /></div>
+          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required} hideSummary={value.actions?.route === true} /></div>
           <DispatchPicker answer={{ ...(answer ?? {}), dispatch: value }} />
         </>
       ) : (
