@@ -68,14 +68,16 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
   // It couldn't be told yet (the bank is still settling, the connection dropped): asked again from here, never from an
   // empty form. The address no longer says which card it was.
   const [unsure, setUnsure] = useState<string | null>(null);
-  // Where the code went, as this tab kept it before the bank's page: the form's fields are empty after it.
-  const [returnedTo, setReturnedTo] = useState<string | null | undefined>(undefined);
+  // Where the code went, as this tab kept it before the bank's page (the form's fields are empty after it); undefined when
+  // nothing kept says. Null for a card bought from the form, which says it itself.
+  const [returnedTo, setReturnedTo] = useState<string | null | undefined>(null);
   const check = useCallback((cardId: string) => {
     setChecking(true);
     setUnsure(null);
     const kept = keptPurchase(scope);
-    if (kept) setReturnedTo(keptRecipient(kept.what));
-    giftCards.confirmGiftCard(cardId).then(({ gift_card: card }) => { dropPurchase(scope); setBought(card); }, (error) => {
+    setReturnedTo(keptRecipient(kept?.what));
+    // A guest's purchase is theirs by its receipt token.
+    giftCards.confirmGiftCard(cardId, kept?.receiptToken).then(({ gift_card: card }) => { dropPurchase(scope); setBought(card); }, (error) => {
       const refused = apiError(error);
       if (refused.code && OVER.includes(refused.code)) { dropPurchase(scope); setProblem({ text: refused.message }); } else setUnsure(refused.message);
     }).finally(() => setChecking(false));
@@ -96,6 +98,8 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
     if (!ready || amount === null || busy) return;
     setBusy(true);
     setProblem(null);
+    // A new purchase: who the card from before the bank's page was for says nothing about this one.
+    setReturnedTo(null);
     const about = {
       amount_cents: amount,
       ...(forMe ? {} : { recipient_email: to.email.trim(), recipient_name: to.name.trim() || null, personal_note: to.note.trim() || null }),
@@ -152,7 +156,7 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
         <div className="py-10 text-center" role="status" data-testid="gift-card-bought">
           <CheckCircle2 className="mx-auto h-12 w-12 text-green-600" aria-hidden />
           <p className="mt-3 text-lg font-bold text-app-text">{bought.initial_text} for {businessName}</p>
-          <p className="mt-1 text-sm text-app-text">{sentTo ? `The code is on its way to ${sentTo}.` : bought.recipient_name ? `The code is on its way to ${bought.recipient_name}.` : returned && returnedTo === undefined ? 'The code is on its way by email.' : 'The code is on its way to your email.'}</p>
+          <p className="mt-1 text-sm text-app-text">{sentTo ? `The code is on its way to ${sentTo}.` : bought.recipient_name ? `The code is on its way to ${bought.recipient_name}.` : returnedTo === undefined ? 'The code is on its way by email.' : 'The code is on its way to your email.'}</p>
           <p className="mx-auto mt-3 max-w-xs text-sm text-app-text-secondary">
             It’s added with its code under Rewards, or used straight from the bag.
             {!guest && <> <Link href="/app/rewards" className="font-semibold text-app-text underline">Open Rewards</Link></>}
@@ -176,7 +180,7 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
             returnUrl={`${window.location.origin}/b/${encodeURIComponent(username)}?gift_card=${buying.gift_card.id}`}
             purchaseScope={scope}
             overCodes={OVER}
-            confirm={() => giftCards.confirmGiftCard(buying.gift_card.id)}
+            confirm={() => giftCards.confirmGiftCard(buying.gift_card.id, buying.guest_receipt_token)}
             onPaid={({ gift_card: card }) => { dropPurchase(scope); setBought(card); }}
             onBusy={setCardBusy}
             onOver={() => dropPurchase(scope)}

@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
 import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
+import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import StarPicker from '@/components/reviews/StarPicker';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -153,6 +154,9 @@ export default function OrderTracker({ id }: { id: string }) {
       // The business answered first: the page shows what it is now.
       toast.error(problem.code === 'ORDER_ALREADY_CLOSED' ? `${shop.name} already answered this order.` : problem.text);
     } finally {
+      // Calling it off gives back the reward or the gift card's money it used.
+      void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
+      void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
       await queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
       setBusy(null);
     }
