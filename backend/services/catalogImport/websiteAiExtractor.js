@@ -29,16 +29,37 @@ function pageTexts(pages) {
   return out;
 }
 
-/** A page cut into calls of a few thousand characters, at its headings when it can be. */
+// "Add grilled chicken", "Substitute gluten free bun": it belongs with the dish above it.
+const ADD_ON = /^(?:## )?[\W\d]*(?:hh )?(?:add|sub|substitute|swap|upgrade|extra|make it|with)\b/i;
+
+/**
+ * A page cut into calls of a few thousand characters, where a reader would put the page down: at a new section, else
+ * before a new thing, never between a dish and its add-ons. A part that starts inside a section starts with its heading.
+ */
 function cutText(text) {
+  // A menu drawn without line breaks comes as one endless line: taken in pieces, at a space, rather than cut short.
+  const lines = text.split('\n').flatMap((line) => (line.length > 2000 ? line.match(/[^]{1,1900}(?:\s|$)|[^]{1,1900}/g) : line));
+  const heading = (i) => lines[i]?.startsWith('## ');
+  // A heading with another right under it names a section; one with a price or words under it can be the thing itself.
+  const section = (i) => heading(i) && heading(i + 1) && !ADD_ON.test(lines[i + 1]);
+  const rank = (i) => (ADD_ON.test(lines[i]) ? 0 : section(i) ? 3 : heading(i) ? 2 : 1);
   const parts = [];
-  let part = '';
-  for (const line of text.split('\n')) {
-    const full = part.length + line.length > PART_CHARS || (line.startsWith('## ') && part.length > PART_CHARS * 0.75);
-    if (full && part) { parts.push(part); part = ''; }
-    part += `${line.slice(0, 2000)}\n`;
+  let under = null;
+  for (let start = 0; start < lines.length;) {
+    let end = start;
+    let size = 0;
+    let cut = null;
+    while (end < lines.length && (end === start || size + lines[end].length < PART_CHARS)) {
+      if (end > start && size > PART_CHARS * 0.6 && (!cut || rank(end) >= cut.rank)) cut = { at: end, rank: rank(end) };
+      size += lines[end].length + 1;
+      end += 1;
+    }
+    if (end < lines.length && cut && rank(end) < cut.rank) end = cut.at;
+    const part = lines.slice(start, end).join('\n');
+    if (part.trim()) parts.push(under && !section(start) ? `${under}\n${part}` : part);
+    for (let i = start; i < end; i += 1) if (section(i)) under = lines[i];
+    start = end;
   }
-  if (part.trim()) parts.push(part);
   return parts;
 }
 
