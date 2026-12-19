@@ -33,7 +33,7 @@ export default function PhoneSteps({ phone: known = '', why, onVerified, onBusy 
   const [busy, setBusy] = useState<'sms' | 'call' | 'verify' | null>(null);
   const [problem, setProblem] = useState<PhoneProblem | null>(null);
   // Another code, once the last one had time to arrive; later still after five wrong ones, when a new one couldn't pass.
-  const [hold, setHold] = useState({ seconds: 0, since: 0 });
+  const [hold, setHold] = useState({ seconds: 0, since: 0, refused: false });
   const wait = useCountdown(hold.seconds, hold.since);
 
   const run = async (what: NonNullable<typeof busy>, work: () => Promise<void>) => {
@@ -46,7 +46,7 @@ export default function PhoneSteps({ phone: known = '', why, onVerified, onBusy 
     } catch (error) {
       const refused = phoneProblem(error);
       setProblem(refused);
-      if (refused.wait) setHold({ seconds: refused.wait, since: Date.now() });
+      if (refused.wait) setHold({ seconds: refused.wait, since: Date.now(), refused: true });
       setCode('');
     } finally {
       setBusy(null);
@@ -58,7 +58,7 @@ export default function PhoneSteps({ phone: known = '', why, onVerified, onBusy 
     const answer = await accountPhone.startPhoneVerification(phone, channel);
     setCode('');
     setSent({ ...answer, phone, channel });
-    setHold({ seconds: AGAIN_AFTER_S, since: Date.now() });
+    setHold({ seconds: AGAIN_AFTER_S, since: Date.now(), refused: false });
   });
   const start = (channel: PhoneCodeChannel) => {
     const phone = normalizePhoneToE164(typed);
@@ -78,8 +78,11 @@ export default function PhoneSteps({ phone: known = '', why, onVerified, onBusy 
   };
 
   if (!sent) {
+    // Enter does what the main button does: a number that can't get texts is called.
+    const main: PhoneCodeChannel = problem?.call ? 'call' : 'sms';
+    const later = wait > 0 ? ` ${waitText(wait)}` : '';
     return (
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); start('sms'); }} data-testid="phone-number-step">
+      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (wait === 0) start(main); }} data-testid="phone-number-step">
         <p className="text-sm text-app-text">{why}</p>
         <div>
           <label htmlFor={id} className="mb-1 block text-sm font-medium text-app-text">Mobile number</label>
@@ -92,12 +95,12 @@ export default function PhoneSteps({ phone: known = '', why, onVerified, onBusy 
           )}
         </div>
         {problem?.call ? (
-          <button type="button" disabled={busy !== null} onClick={() => start('call')} className={MAIN} data-testid="phone-call-me">{busy ? 'Calling…' : 'Call me with the code'}</button>
+          <button type="submit" disabled={busy !== null || wait > 0 || !typed.trim()} className={MAIN} data-testid="phone-call-me">{busy ? 'Calling…' : `Call me with the code${later}`}</button>
         ) : (
           <>
-            <button type="submit" disabled={busy !== null || !typed.trim()} className={MAIN} data-testid="phone-text-me">{busy === 'sms' ? 'Sending…' : 'Text me a code'}</button>
+            <button type="submit" disabled={busy !== null || wait > 0 || !typed.trim()} className={MAIN} data-testid="phone-text-me">{busy === 'sms' ? 'Sending…' : `Text me a code${later}`}</button>
             <p className="text-center">
-              <button type="button" disabled={busy !== null || !typed.trim()} onClick={() => start('call')} className={LINK} data-testid="phone-call-instead">{busy === 'call' ? 'Calling…' : 'Call me instead'}</button>
+              <button type="button" disabled={busy !== null || wait > 0 || !typed.trim()} onClick={() => start('call')} className={LINK} data-testid="phone-call-instead">{busy === 'call' ? 'Calling…' : 'Call me instead'}</button>
             </p>
           </>
         )}
@@ -127,7 +130,11 @@ export default function PhoneSteps({ phone: known = '', why, onVerified, onBusy 
         <button type="button" disabled={busy !== null || wait > 0} onClick={() => void send(other, sent.phone)} className={LINK}>
           {busy === other ? 'One moment…' : other === 'call' ? 'Call me instead' : 'Text me instead'}
         </button>
-        <button type="button" disabled={busy !== null} onClick={() => { setSent(null); setCode(''); setProblem(null); }} className={LINK}>Change the number</button>
+        <button type="button" disabled={busy !== null} onClick={() => {
+          setSent(null); setCode(''); setProblem(null);
+          // The pause between two codes to one number is over with the number; one the server asked for stays.
+          if (!hold.refused) setHold({ seconds: 0, since: Date.now(), refused: false });
+        }} className={LINK}>Change the number</button>
       </div>
     </div>
   );
