@@ -71,6 +71,8 @@ function paymentState(order, payment, gift = null) {
   if (!payment && dueOf(order) === 0) {
     // Nothing was ever asked of a card: a gift card (or a reward) covered it all.
     if (order.status === 'pending_payment') return 'unpaid';
+    // Its gift card's money is set aside until the business accepts.
+    if (order.status === 'placed') return 'authorized';
     if (RELEASED.includes(order.status)) return order.accepted_at && giftPaid > 0 ? 'refunded' : 'released';
     if (giftPaid > 0 && giftBack >= giftPaid) return 'refunded';
     return giftBack > 0 ? 'partially_refunded' : 'paid';
@@ -88,6 +90,8 @@ const PAYMENT_WORDS = {
   unpaid: 'Not paid yet', authorized: 'Card authorized', paid: 'Paid', partially_refunded: 'Partly refunded', refunded: 'Refunded',
   released: 'Card hold released', due_at_pickup: 'Pay at pickup', collected_at_pickup: 'Paid at pickup', not_collected: 'Not paid',
 };
+
+const NO_CARD_WORDS = { authorized: 'Nothing charged yet', released: 'Not charged' };
 
 function buyerStatusText(order, businessName, pickupText = null) {
   const name = businessName || 'the business';
@@ -165,8 +169,9 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     customer_note: order.customer_note || null,
     ...scheduleKeys(order, timeZone),
     payment_state: state,
-    // An order no card was asked for has no hold to speak of.
-    payment_state_text: state === 'released' && !payment && due === 0 ? 'Not charged' : PAYMENT_WORDS[state],
+    // An order no card was asked for has no card hold to speak of.
+    payment_state_text: (order.payment_mode === 'prepaid' && !payment && due === 0 && (order.total_cents === 0 && state === 'paid' ? 'Nothing to pay' : NO_CARD_WORDS[state]))
+      || PAYMENT_WORDS[state],
   };
 }
 
