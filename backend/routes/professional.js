@@ -32,7 +32,7 @@ const businessReviews = require('../services/businessReviews');
 const { canViewProfessionalProfile, isBlocked, isScopedBlocked, canViewProfileField } = require('../utils/visibilityPolicy');
 const { hasBlocked } = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
-const { professionalParts } = require('../services/profilePage');
+const { professionalParts, reviewsShownToEveryone } = require('../services/profilePage');
 
 // What this page sends of a piece, named so a column added later isn't sent by itself. The job or plan it came from, its
 // city, who sees it and how its links are proven are the profile page's to show, under its own rules.
@@ -317,17 +317,26 @@ router.get('/discover', async (req, res) => {
       return res.status(500).json({ error: 'Failed to discover professionals' });
     }
 
-    // A person's own city and state only where their privacy setting shows them to everyone (this list is public).
+    // This list is public: a person's own city and state only where their privacy setting shows them to everyone, and
+    // their rating only where their Reviews show to everyone (otherwise null, as for someone with no reviews).
     const rows = profiles || [];
-    const [areaShown, people] = await Promise.all([
+    const ids = rows.map((p) => p.user?.id);
+    const [areaShown, ratingShown, people] = await Promise.all([
       areasShownToEveryone(rows.map((p) => p.user)),
-      loadChatPeople(rows.map((p) => p.user?.id)),
+      reviewsShownToEveryone(ids),
+      loadChatPeople(ids),
     ]);
-    const withAreas = rows.map((p) => (p.user && !areaShown.has(String(p.user.id))
-      ? { ...p, user: { ...p.user, city: null, state: null } } : p));
+    const listed = rows.map((p) => (p.user ? {
+      ...p,
+      user: {
+        ...p.user,
+        ...(areaShown.has(String(p.user.id)) ? {} : { city: null, state: null }),
+        ...(ratingShown.has(String(p.user.id)) ? {} : { average_rating: null }),
+      },
+    } : p));
 
     // Filter by city/state at app level (for flexibility)
-    let filtered = withAreas;
+    let filtered = listed;
     if (city) {
       filtered = filtered.filter(p =>
         p.user?.city?.toLowerCase().includes(city.toLowerCase()) ||
