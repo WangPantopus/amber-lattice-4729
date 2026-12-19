@@ -2,8 +2,9 @@
 // /businesses: public landing page for local businesses on Pantopus (claiming your business, official licence/bond/
 // insurance verification, your Business File, free public pages at pantopus.com/b/<name>, invoicing, Plans and Mail).
 // Describes ONLY live features (business_claim and business_file turned on globally Dec 4, 2026; business pages,
-// invoices, Plans and Mail live; importing a catalog and orders for pickup since Wave D, December 2026, with no switch:
-// they are live wherever this page is. Square and Shopify are not named until the server has their keys). The directory (/businesses/explore) is linked only
+// invoices, Plans and Mail live; importing a catalog and orders for pickup since Wave D, December 2026, and pickup at a
+// chosen time, punch cards and a verified phone for paying at pickup since Phase C1, December 2026, with no switch:
+// they are live wherever this page is. Gift cards are not named while their switch is off. Square and Shopify are not named until the server has their keys). The directory (/businesses/explore) is linked only
 // while its launch key is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -67,7 +68,11 @@ const GROUPS = [
       },
       {
         text: 'Take orders ahead, by card or paid at pickup',
-        small: 'Customers choose options, leave a note and order from your page. A card is held when they order and charged only when you accept.',
+        small: 'Customers choose options, leave a note and order from your page. A card is held when they order and charged only when you accept. Paying at pickup is for people with a verified home or a verified phone number.',
+      },
+      {
+        text: 'Pickup now, or at a time they choose',
+        small: 'Offer pickup times from your opening hours, up to 14 days ahead, also while you’re closed. You set how much notice you need and how many orders each time takes.',
       },
       {
         text: 'One queue for the counter',
@@ -82,6 +87,10 @@ const GROUPS = [
       {
         text: 'Send invoices and get paid by card',
         small: 'Bill households directly through Pantopus after a job or a street Crew Day. Invoices arrive in their digital Mail with a Pay button.',
+      },
+      {
+        text: 'A punch card that brings people back',
+        small: 'Give something off after a number of orders, or an amount spent. Orders paid by card count by themselves, and the customer uses the reward with one tap.',
       },
       {
         text: 'Host local Plans and classes',
@@ -117,6 +126,10 @@ const questions = (fees: BusinessFees | null) => [
   {
     q: 'Can customers order ahead from my Pantopus page?',
     a: `Yes. Turn on pickup orders and people can order the products and menu items on your page. They pay by card, held when they order and charged only when you accept, or at pickup if you allow it (up to $50 an order unless you change it).${fees ? ['', ...saleLine(fees, 'orders'), fees.summary.pickup_paid_there].filter((part) => part !== undefined).join(' ') : ''}`,
+  },
+  {
+    q: 'Can customers schedule a pickup for another day?',
+    a: 'Yes, if you turn it on. They choose a day and time from your opening hours, up to 14 days ahead, and can order while you’re closed. You set how much notice you need and how many orders each time takes. They pay by card, or at pickup if you allow it: for that they need a verified home, or a phone number verified with a code.',
   },
   {
     q: 'How do I put my menu or price list on Pantopus?',
