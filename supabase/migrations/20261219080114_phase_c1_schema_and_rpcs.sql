@@ -565,7 +565,8 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'restored', true, 'reason', NULL, 'card', public.loyalty_card_json(c.id));
 END $function$;
 
-/* A business's program in three numbers, for its owner. */
+/* A business's program in three numbers, for its owner. Enrolled: customers whose card has earned at least once
+   (a card made only to remember a refund that came before its credit is not a customer of the program). */
 CREATE OR REPLACE FUNCTION public.business_loyalty_stats(p_business_user_id uuid)
  RETURNS jsonb
  LANGUAGE sql
@@ -576,7 +577,7 @@ AS $function$
   SELECT jsonb_build_object('enrolled_count', count(*)::integer,
       'rewards_issued', coalesce(sum(c.lifetime_earned), 0)::integer,
       'rewards_redeemed', coalesce(sum(c.lifetime_redeemed), 0)::integer)
-    FROM "CustomerLoyaltyCard" c WHERE c.business_user_id = p_business_user_id
+    FROM "CustomerLoyaltyCard" c WHERE c.business_user_id = p_business_user_id AND c.last_earned_at IS NOT NULL
 $function$;
 
 -- ── 6. The gift card ledger function ────────────────────────────────────────
