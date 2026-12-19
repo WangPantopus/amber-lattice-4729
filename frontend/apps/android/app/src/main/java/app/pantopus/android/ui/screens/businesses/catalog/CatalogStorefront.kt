@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber")
+@file:Suppress("PackageNaming", "MagicNumber", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
@@ -34,6 +34,8 @@ import app.pantopus.android.ui.theme.Spacing
 
 /** What Wave D adds to the catalog: bringing items in, the POS that keeps them, and "Sold out" on each. */
 internal data class CatalogStorefrontActions(
+    /** The server can read a catalog for the business; off draws no importer. */
+    val canImport: Boolean,
     val onImport: (ImportLane) -> Unit,
     val onImportChoices: () -> Unit,
     val connected: List<PosProviderDto>,
@@ -45,7 +47,7 @@ internal data class CatalogStorefrontActions(
 @Composable
 internal fun CatalogStorefrontHead(actions: CatalogStorefrontActions) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        CatalogImportRow(onOpen = actions.onImportChoices)
+        if (actions.canImport) CatalogImportRow(onOpen = actions.onImportChoices)
         actions.connected.forEach { provider ->
             val lost = provider.status == "needs_reauth"
             CatalogImportRow(
@@ -57,7 +59,13 @@ internal fun CatalogStorefrontHead(actions: CatalogStorefrontActions) {
                     } else {
                         listOfNotNull(
                             provider.syncedItemsCount?.let { if (it == 1) "1 item" else "$it items" },
-                            if (provider.lastSyncStatus == "syncing") "syncing now" else clockWords(provider.lastSyncedAt)?.let { "synced $it" },
+                            if (provider.lastSyncStatus == "syncing") {
+                                "syncing now"
+                            } else {
+                                clockWords(
+                                    provider.lastSyncedAt,
+                                )?.let { "synced $it" }
+                            },
                         ).joinToString(" · ").ifEmpty { "Keeps your items in step" }
                     },
                 icon = if (lost) PantopusIcon.AlertTriangle else PantopusIcon.Zap,

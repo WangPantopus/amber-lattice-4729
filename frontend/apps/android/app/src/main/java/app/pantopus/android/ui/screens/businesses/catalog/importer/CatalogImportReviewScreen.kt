@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions", "LongParameterList")
 
 package app.pantopus.android.ui.screens.businesses.catalog.importer
 
@@ -93,7 +93,9 @@ internal fun CatalogImportReviewScreen(
 ) {
     val palette = commercePalette
     var editing by remember { mutableStateOf<String?>(null) }
-    Column(modifier = Modifier.fillMaxSize().background(palette.background).statusBarsPadding().imePadding().testTag("catalogImport.review")) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(palette.background).statusBarsPadding().imePadding().testTag("catalogImport.review"),
+    ) {
         ContentDetailTopBar(title = "Review & publish", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f).testTag("catalogImport.review.list"),

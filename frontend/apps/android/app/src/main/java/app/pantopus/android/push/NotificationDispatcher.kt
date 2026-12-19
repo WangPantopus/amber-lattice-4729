@@ -241,11 +241,12 @@ class NotificationDispatcher
             setOf("daily_briefing", "morning_briefing", "evening_briefing")
 
         /**
-         * Map a backend notification `type` to one of the four channels.
+         * Map a backend notification `type` to one of the app's channels.
          * The substring/prefix shapes catch the families enumerated in
          * `backend/services/pushService.js` (e.g. `bid_received`,
          * `gig_started`, `mail_delivered`, `chat_message`).
          */
+        @Suppress("CyclomaticComplexMethod")
         internal fun channelFor(type: String?): Channel {
             val key = type?.lowercase() ?: return Channel.SYSTEM
             return when {

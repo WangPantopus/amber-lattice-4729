@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "TooManyFunctions")
+@file:Suppress("PackageNaming", "MagicNumber", "TooManyFunctions", "LongParameterList")
 
 package app.pantopus.android.ui.screens.orders
 
@@ -382,7 +382,12 @@ fun CommerceAmountRow(
             fontWeight = if (total) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.weight(1f),
         )
-        Text(text, color = ink, fontSize = if (total) 16.sp else 14.sp, fontWeight = if (total || good) FontWeight.Bold else FontWeight.Normal)
+        Text(
+            text,
+            color = ink,
+            fontSize = if (total) 16.sp else 14.sp,
+            fontWeight = if (total || good) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }
 

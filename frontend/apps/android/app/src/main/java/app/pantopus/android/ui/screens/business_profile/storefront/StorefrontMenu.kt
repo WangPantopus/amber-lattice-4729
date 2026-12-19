@@ -81,19 +81,30 @@ internal fun StorefrontMenu(
     val rows =
         storefront.items.filter { item ->
             (category == null || item.category == category) &&
-                (words.isEmpty() || item.name.contains(words, ignoreCase = true) || item.description?.contains(words, ignoreCase = true) == true)
+                (words.isEmpty() || listOfNotNull(item.name, item.description).any { it.contains(words, ignoreCase = true) })
         }
     Column(modifier = modifier.fillMaxWidth().testTag("storefront.menu"), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         storefront.closedText?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("storefront.closed")) }
         storefront.readyText?.let {
-            Text(it, color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("storefront.ready"))
+            Text(
+                it,
+                color = palette.up,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("storefront.ready"),
+            )
         }
         if (categories.size > 1) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                CommerceChip("All items", selected = category == null, onClick = { category = null }, modifier = Modifier.testTag("storefront.category.all"))
+                CommerceChip(
+                    text = "All items",
+                    selected = category == null,
+                    onClick = { category = null },
+                    modifier = Modifier.testTag("storefront.category.all"),
+                )
                 categories.forEach { name ->
                     CommerceChip(
                         text = name,
@@ -114,7 +125,12 @@ internal fun StorefrontMenu(
             )
         }
         if (rows.isEmpty()) {
-            Text("Nothing here by that name.", color = palette.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(vertical = Spacing.s4))
+            Text(
+                "Nothing here by that name.",
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(vertical = Spacing.s4),
+            )
             return@Column
         }
         val shape = RoundedCornerShape(Radii.lg)
@@ -157,9 +173,17 @@ private fun StorefrontRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(item.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
             item.description?.let {
-                Text(it, color = palette.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    it,
+                    color = palette.textSecondary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            val line = listOfNotNull(item.priceLabel, "Few left".takeIf { item.canAdd && item.fewLeft }, "$inBag in your bag".takeIf { inBag > 0 })
+            val line =
+                listOfNotNull(item.priceLabel, "Few left".takeIf { item.canAdd && item.fewLeft }, "$inBag in your bag".takeIf { inBag > 0 })
             Text(line.joinToString(" · "), color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         when {

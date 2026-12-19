@@ -165,7 +165,10 @@ private fun StockSheet(
                 Text(error, color = palette.down, fontSize = 14.sp)
                 CommerceButton("Try again", viewModel::retryStock, style = CommerceButtonStyle.Outline, modifier = Modifier.fillMaxWidth())
             }
-            rows == null -> repeat(4) { Shimmer(width = 320.dp, height = 52.dp, cornerRadius = Radii.md, modifier = Modifier.fillMaxWidth()) }
+            rows == null ->
+                repeat(
+                    4,
+                ) { Shimmer(width = 320.dp, height = 52.dp, cornerRadius = Radii.md, modifier = Modifier.fillMaxWidth()) }
             rows.isEmpty() ->
                 Text(
                     "Nothing here can be ordered yet. Add a product or menu item with a price to your catalog.",

@@ -145,12 +145,15 @@ class CatalogImportViewModel
         private fun refusal(words: String): NetworkResult.Failure =
             NetworkResult.Failure(NetworkError.ClientError(UNREADABLE, JSONObject().put("error", words).toString()))
 
+        /** The catalog came up for a person who may add to it. */
+        fun check() = readTemplates()
+
         private fun readTemplates() {
             if (_ui.value.templates != null) return
             _ui.update { it.copy(templatesFailed = false) }
             viewModelScope.launch {
                 when (val result = imports.templates(businessId)) {
-                    is NetworkResult.Success -> _ui.update { it.copy(templates = result.data) }
+                    is NetworkResult.Success -> _ui.update { it.copy(templates = result.data, available = true) }
                     is NetworkResult.Failure -> _ui.update { it.copy(templatesFailed = true) }
                 }
             }
@@ -191,7 +194,12 @@ class CatalogImportViewModel
                     // One lost poll isn't the end of the read.
                     is NetworkResult.Failure -> if (result.error.refuses) return failed(result.error)
                 }
-                if (System.currentTimeMillis() > giveUpAt) return stop("This is taking too long. Try again, or pick another way.", emptyList())
+                if (System.currentTimeMillis() > giveUpAt) {
+                    return stop(
+                        "This is taking too long. Try again, or pick another way.",
+                        emptyList(),
+                    )
+                }
             }
         }
 
@@ -200,7 +208,10 @@ class CatalogImportViewModel
         /** True when the read has ended, one way or the other. */
         private fun settled(read: CatalogImportJobDto): Boolean {
             when (read.status) {
-                "ready_for_review" -> _ui.update { it.copy(working = false, progress = null, open = false, photos = emptyList(), review = ImportReview(read)) }
+                "ready_for_review" ->
+                    _ui.update {
+                        it.copy(working = false, progress = null, open = false, photos = emptyList(), review = ImportReview(read))
+                    }
                 "failed" -> stop(read.errorMessage ?: FAILED, lanes(read.suggestedLanes))
                 "published", "expired" -> {
                     saved.remove<String>(KEY_JOB)
@@ -262,7 +273,16 @@ class CatalogImportViewModel
         fun setPrice(
             tempId: String,
             text: String,
-        ) = line(tempId) { it.copy(priceText = text.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(MAX_PRICE), priceMaxCents = null) }
+        ) = line(tempId) {
+            it.copy(
+                priceText =
+                    text.filter {
+                            c ->
+                        c.isDigit() || c == '.' || c == ','
+                    }.take(MAX_PRICE),
+                priceMaxCents = null,
+            )
+        }
 
         fun setKind(
             tempId: String,

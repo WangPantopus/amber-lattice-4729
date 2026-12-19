@@ -177,7 +177,11 @@ private fun Tracker(
         if (order.step == null) {
             CommerceBanner(
                 title = order.statusText ?: order.statusLine,
-                text = listOfNotNull(order.declineReason?.takeIf { it.isNotBlank() }, order.endedMoneyLine).joinToString(" · ").ifEmpty { "This order is closed." },
+                text =
+                    listOf(order.declineReason, order.endedMoneyLine)
+                        .filterNot { it.isNullOrBlank() }
+                        .joinToString(" · ")
+                        .ifEmpty { "This order is closed." },
                 tone = CommerceTone.Bad,
                 modifier = Modifier.testTag("orderTracker.ended"),
             )
@@ -348,7 +352,15 @@ private fun PickupNote(business: OrderBusinessDto) {
     if (note == null && address == null) return
     CommerceCard {
         address?.let { Text(it, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-        note?.let { Text(it, color = palette.textStrong, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.testTag("orderTracker.note")) }
+        note?.let {
+            Text(
+                it,
+                color = palette.textStrong,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.testTag("orderTracker.note"),
+            )
+        }
     }
 }
 
@@ -401,9 +413,8 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("${item.quantity}× ${item.name}", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                    listOfNotNull(item.modifiersSummary, item.itemNote).filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-                        Text(it, color = palette.textSecondary, fontSize = 12.5.sp)
-                    }
+                    val detail = listOf(item.modifiersSummary, item.itemNote).filterNot { it.isNullOrBlank() }.joinToString(" · ")
+                    if (detail.isNotEmpty()) Text(detail, color = palette.textSecondary, fontSize = 12.5.sp)
                 }
                 Text(item.lineTotalText ?: MoneyText.money(item.lineTotalCents), color = palette.text, fontSize = 14.5.sp)
             }
@@ -412,7 +423,13 @@ private fun ReceiptCard(order: BuyerOrderDto) {
         HorizontalDivider(color = palette.borderSubtle)
         Column {
             CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
-            if (order.discountCents > 0) CommerceAmountRow("Coupon", order.discountText ?: MoneyText.money(-order.discountCents), good = true)
+            if (order.discountCents > 0) {
+                CommerceAmountRow(
+                    "Coupon",
+                    order.discountText ?: MoneyText.money(-order.discountCents),
+                    good = true,
+                )
+            }
             if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
             if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
             CommerceAmountRow("Total", order.total, total = true)

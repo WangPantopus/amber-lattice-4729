@@ -53,22 +53,19 @@ open class CatalogImportRepository
         open suspend fun fromPhotos(
             businessId: String,
             files: List<CatalogImportFile>,
-        ): NetworkResult<CatalogImportJobDto> =
-            safeApiCall { api.fromPhotos(businessId, files.map { part("files", it) }).job }
+        ): NetworkResult<CatalogImportJobDto> = safeApiCall { api.fromPhotos(businessId, files.map { part("files", it) }).job }
 
         open suspend fun fromCsv(
             businessId: String,
             file: CatalogImportFile,
         ): NetworkResult<CatalogImportJobDto> = safeApiCall { api.fromCsv(businessId, part("file", file)).job }
 
-        open suspend fun templates(businessId: String): NetworkResult<CatalogTemplatesResponse> =
-            safeApiCall { api.templates(businessId) }
+        open suspend fun templates(businessId: String): NetworkResult<CatalogTemplatesResponse> = safeApiCall { api.templates(businessId) }
 
         open suspend fun fromTemplate(
             businessId: String,
             key: String,
-        ): NetworkResult<CatalogImportJobDto> =
-            safeApiCall { api.fromTemplate(businessId, CatalogImportTemplateRequest(key)).job }
+        ): NetworkResult<CatalogImportJobDto> = safeApiCall { api.fromTemplate(businessId, CatalogImportTemplateRequest(key)).job }
 
         open suspend fun job(
             businessId: String,

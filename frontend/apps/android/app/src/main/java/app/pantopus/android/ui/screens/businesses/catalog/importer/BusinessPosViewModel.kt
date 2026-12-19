@@ -149,9 +149,8 @@ class BusinessPosViewModel
                 when (val result = pos.sync(businessId, provider.provider)) {
                     is NetworkResult.Success -> {
                         val changes = result.data.createdCount + result.data.updatedCount + result.data.archivedCount
-                        _ui.update {
-                            it.copy(note = if (changes == 1) "Synced. 1 change from ${provider.label}." else "Synced. $changes changes from ${provider.label}.")
-                        }
+                        val counted = if (changes == 1) "1 change" else "$changes changes"
+                        _ui.update { it.copy(note = "Synced. $counted from ${provider.label}.") }
                         _synced.emit(Unit)
                         refresh()
                         null

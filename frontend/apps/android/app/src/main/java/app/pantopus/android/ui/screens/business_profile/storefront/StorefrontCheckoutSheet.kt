@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.business_profile.storefront
 
@@ -159,7 +159,13 @@ private fun PickupCard(
                 Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             preview?.pickupInstructions?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = palette.textStrong, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.testTag("checkout.instructions"))
+                Text(
+                    it,
+                    color = palette.textStrong,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.testTag("checkout.instructions"),
+                )
             }
         }
     }
@@ -178,7 +184,11 @@ private fun EmptyBag(
     ) {
         Text("Your bag is empty", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Text(
-            if (ui.bag.offerDeliveryId != null) "Your coupon is ready. Add something and it comes off." else "Add anything you like from the menu.",
+            if (ui.bag.offerDeliveryId != null) {
+                "Your coupon is ready. Add something and it comes off."
+            } else {
+                "Add anything you like from the menu."
+            },
             color = palette.textSecondary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,

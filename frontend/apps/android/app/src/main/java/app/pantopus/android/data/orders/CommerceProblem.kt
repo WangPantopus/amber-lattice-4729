@@ -99,6 +99,7 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
  * The words for a refusal, from a failed request or from a preview's warning: the registry's own where it gives them, else
  * the server's sentence ([said]).
  */
+@Suppress("CyclomaticComplexMethod")
 fun commerceWords(
     code: String,
     details: Map<String, Any?>?,
@@ -109,7 +110,7 @@ fun commerceWords(
         CommerceCode.BLOCKED -> "You can't order from this business right now."
         CommerceCode.UNPUBLISHED_BUSINESS -> "This business isn't open on Pantopus right now."
         CommerceCode.GUEST_REFUSED -> "Sign in to pay at pickup, or pay by card."
-        CommerceCode.VERIFICATION_REQUIRED -> "Verify your phone and email, or your address, to pay at pickup. You can also pay by card."
+        CommerceCode.VERIFICATION_REQUIRED -> "To pay at pickup, verify your home in Pantopus first. You can also pay by card."
         CommerceCode.PICKUP_RESTRICTED -> "Online card payment is required for this order."
         CommerceCode.CAP_EXCEEDED ->
             "Pay at pickup is up to ${capWords(details?.get("cap_text") as? String) ?: "the store's limit"}. Pay by card or trim your bag."

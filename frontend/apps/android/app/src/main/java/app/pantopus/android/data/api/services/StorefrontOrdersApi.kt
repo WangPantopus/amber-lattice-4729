@@ -25,6 +25,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 /** Wave D storefront orders (`backend/routes/businessOrders.js`): the buyer's bag and order, and the business's queue. */
+@Suppress("TooManyFunctions")
 interface StorefrontOrdersApi {
     // ---- the buyer ----
 

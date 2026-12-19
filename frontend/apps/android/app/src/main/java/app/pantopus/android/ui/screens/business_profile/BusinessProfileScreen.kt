@@ -125,8 +125,8 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
-import java.util.Locale
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 /**
  * A10.6 — public Business Profile, reshaped (B3.1) from the old tabbed
@@ -219,7 +219,11 @@ fun BusinessProfileScreen(
         opened = true
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
         val item = loaded.storefront.item(opening.itemId)
-        if (item?.canAdd == true) choosing = item.id else if (opening.bag) showsBag = true
+        if (item?.canAdd == true) {
+            choosing = item.id
+        } else if (opening.bag) {
+            showsBag = true
+        }
     }
     LaunchedEffect(reviewCheck) {
         val about = reviewCheck?.eligible?.firstOrNull() ?: return@LaunchedEffect

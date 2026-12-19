@@ -105,7 +105,7 @@ fun BusinessCatalogScreen(
     serviceBooking: ServiceBookingViewModel = hiltViewModel(),
     importer: CatalogImportViewModel = hiltViewModel(),
     pos: BusinessPosViewModel = hiltViewModel(),
-    /** A website to read straight away, from the claim's last page. */
+    /** Opens the importer with this website filled in (blank: none), from the dashboard's "Import your menu and services". */
     importUrl: String? = null,
 ) {
     val importing by importer.ui.collectAsStateWithLifecycle()
@@ -166,7 +166,12 @@ fun BusinessCatalogScreen(
     }
 
     LaunchedEffect(pos) { pos.synced.collect { viewModel.refresh() } }
-    LaunchedEffect(commerce != null) { if (commerce != null && canEditItems) pos.refresh() }
+    LaunchedEffect(access.canEditItems) {
+        if (access.canEditItems) {
+            importer.check()
+            pos.refresh()
+        }
+    }
     LaunchedEffect(posUi.returned) {
         if (posUi.returned) {
             importer.open(ImportLane.Pos)
@@ -174,8 +179,8 @@ fun BusinessCatalogScreen(
         }
     }
     var importStarted by rememberSaveable { mutableStateOf(importUrl == null) }
-    LaunchedEffect(commerce != null) {
-        if (commerce != null && !importStarted) {
+    LaunchedEffect(importing.available) {
+        if (importing.available && !importStarted) {
             importStarted = true
             importer.open(ImportLane.Website, importUrl)
         }
@@ -251,12 +256,13 @@ fun BusinessCatalogScreen(
                     onRequestDelete = ({ row: BusinessCatalogItemRow -> pendingDelete = row }).takeIf { canManage },
                     storefront =
                         CatalogStorefrontActions(
+                            canImport = importing.available,
                             onImport = importer::open,
                             onImportChoices = importer::openChoices,
                             connected = posUi.connected,
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
-                        ).takeIf { commerce != null && canEditItems },
+                        ).takeIf { (importing.available || commerce != null) && canEditItems },
                     onRetry = viewModel::refresh,
                     accessNotice = { accessNotice(null) },
                 )
@@ -381,7 +387,7 @@ private fun CatalogListFrame(
                 when (state) {
                     BusinessCatalogUiState.Loading -> CatalogLoadingLayout()
                     is BusinessCatalogUiState.Empty ->
-                        if (storefront != null) {
+                        if (storefront?.canImport == true) {
                             EmptyCatalogWithImport(storefront)
                         } else {
                             EmptyState(

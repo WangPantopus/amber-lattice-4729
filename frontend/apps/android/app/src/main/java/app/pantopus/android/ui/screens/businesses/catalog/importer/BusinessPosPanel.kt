@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions", "CyclomaticComplexMethod")
 
 package app.pantopus.android.ui.screens.businesses.catalog.importer
 
@@ -152,6 +152,35 @@ private fun ConnectCard(
     }
 }
 
+/** What a connected till also does: keep the stock, and take accepted orders where it can. */
+@Composable
+private fun PosSwitches(
+    provider: PosProviderDto,
+    enabled: Boolean,
+    viewModel: BusinessPosViewModel,
+) {
+    if (provider.provider != "stripe_products") {
+        MoneySwitchRow(
+            title = "Keep stock in step",
+            subtitle = "Sold out there shows as sold out here",
+            checked = provider.syncInventory == true,
+            onCheckedChange = { viewModel.change(provider, PosSettingsRequest(syncInventory = it)) },
+            testTag = "catalogImport.pos.${provider.provider}.inventory",
+            enabled = enabled,
+        )
+    }
+    if (provider.pushOrdersAvailable == true) {
+        MoneySwitchRow(
+            title = "Send accepted orders there",
+            subtitle = "With a first name and the order code only",
+            checked = provider.pushOrders == true,
+            onCheckedChange = { viewModel.change(provider, PosSettingsRequest(pushOrders = it)) },
+            testTag = "catalogImport.pos.${provider.provider}.push",
+            enabled = enabled,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConnectedCard(
@@ -205,26 +234,7 @@ private fun ConnectedCard(
                 }
             }
         }
-        if (!lost && provider.provider != "stripe_products") {
-            MoneySwitchRow(
-                title = "Keep stock in step",
-                subtitle = "Sold out there shows as sold out here",
-                checked = provider.syncInventory == true,
-                onCheckedChange = { viewModel.change(provider, PosSettingsRequest(syncInventory = it)) },
-                testTag = "catalogImport.pos.${provider.provider}.inventory",
-                enabled = canManage && !working,
-            )
-        }
-        if (!lost && provider.pushOrdersAvailable == true) {
-            MoneySwitchRow(
-                title = "Send accepted orders there",
-                subtitle = "With a first name and the order code only",
-                checked = provider.pushOrders == true,
-                onCheckedChange = { viewModel.change(provider, PosSettingsRequest(pushOrders = it)) },
-                testTag = "catalogImport.pos.${provider.provider}.push",
-                enabled = canManage && !working,
-            )
-        }
+        if (!lost) PosSwitches(provider, enabled = canManage && !working, viewModel)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             if (lost) {
                 CommerceButton(

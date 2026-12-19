@@ -101,9 +101,11 @@ data class StorefrontCheckoutUi(
             return commerceWords(code, mapOf("cap_text" to modes.payAtPickupCapText), "")
         }
 
-    val needsVerifying: Boolean get() = modes?.payAtPickupIneligibleReason == "verification_required" || warningCode == CommerceCode.VERIFICATION_REQUIRED
+    val needsVerifying: Boolean
+        get() = modes?.payAtPickupIneligibleReason == "verification_required" || warningCode == CommerceCode.VERIFICATION_REQUIRED
 
-    val tipWrong: Boolean get() = isPrepaid && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
+    val tipWrong: Boolean
+        get() = isPrepaid && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
 
     val canPlace: Boolean
         get() =
@@ -168,8 +170,10 @@ class StorefrontCheckoutViewModel
                     var first = true
                     bags.bag(businessId).collect { bag ->
                         val before = _ui.value.bag
-                        _ui.update { it.copy(bag = bag, soldOut = it.soldOut.filter { gone -> bag.lines.any { l -> l.itemId == gone.itemId } }) }
-                        if (first || bag.lines != before.lines || bag.offerDeliveryId != before.offerDeliveryId || bag.couponCode != before.couponCode) {
+                        val inBag = bag.lines.map { it.itemId }.toSet()
+                        _ui.update { ui -> ui.copy(bag = bag, soldOut = ui.soldOut.filter { it.itemId in inBag }) }
+                        val couponChanged = bag.offerDeliveryId != before.offerDeliveryId || bag.couponCode != before.couponCode
+                        if (first || couponChanged || bag.lines != before.lines) {
                             price(wait = !first)
                         }
                         first = false
@@ -297,7 +301,11 @@ class StorefrontCheckoutViewModel
                     payMode = other ?: it.payMode,
                     warning = warning?.let { w -> commerceWords(w.code.orEmpty(), w.details, w.message ?: CANT_ORDER) },
                     warningCode = warning?.code,
-                    soldOut = preview.warnings.orEmpty().filter { w -> w.code == CommerceCode.OUT_OF_STOCK }.flatMap { w -> soldOutLines(w.details) },
+                    soldOut =
+                        preview.warnings.orEmpty().filter {
+                                w ->
+                            w.code == CommerceCode.OUT_OF_STOCK
+                        }.flatMap { w -> soldOutLines(w.details) },
                 )
             }
             if (other != null) price()
@@ -399,7 +407,11 @@ class StorefrontCheckoutViewModel
                         repriced = true,
                     )
                 // Paused, closed, not eligible, over the limit: the price says it, beside what can be done about it.
-                CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY -> refusedWith(problem.message, repriced = true)
+                CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY ->
+                    refusedWith(
+                        problem.message,
+                        repriced = true,
+                    )
                 else -> refusedWith(problem.message)
             }
         }
@@ -427,7 +439,9 @@ class StorefrontCheckoutViewModel
 
         /** Asks the server whether the card went through; [sure] when the card sheet said it did. */
         private suspend fun settle(sure: Boolean) {
-            val orderId = withContext(Dispatchers.IO) { pending.read(accountId, subject) }?.invoiceId ?: return refusedWith("Place your order again.")
+            val orderId =
+                withContext(Dispatchers.IO) { pending.read(accountId, subject) }?.invoiceId
+                    ?: return refusedWith("Place your order again.")
             repeat(CONFIRM_TRIES) { attempt ->
                 when (val result = orders.confirmAuth(orderId)) {
                     is NetworkResult.Success -> return finish(result.data)
@@ -437,7 +451,11 @@ class StorefrontCheckoutViewModel
                             withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
                             return refusedWith("That order ran out of time and your card wasn't charged. Place it again.")
                         }
-                        if (!sure && problem.code == CommerceCode.NOT_AUTHORIZED) return refusedWith("Your card wasn't charged. Your bag is still here.")
+                        if (!sure && problem.code == CommerceCode.NOT_AUTHORIZED) {
+                            return refusedWith(
+                                "Your card wasn't charged. Your bag is still here.",
+                            )
+                        }
                     }
                 }
                 delay(CONFIRM_WAIT_MS * (attempt + 1))

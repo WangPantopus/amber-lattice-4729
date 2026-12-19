@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "CyclomaticComplexMethod")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "CyclomaticComplexMethod", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.businesses.orders
 
@@ -30,7 +30,6 @@ import app.pantopus.android.ui.screens.orders.CommerceChip
 import app.pantopus.android.ui.screens.orders.CommerceLabel
 import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.commercePalette
-import app.pantopus.android.ui.theme.Spacing
 import java.math.BigDecimal
 
 /** The form's answers while the sheet is open; [changes] is only what differs from what is saved. */
@@ -71,7 +70,10 @@ internal data class OrderSettingsForm(
             return bps?.takeIf { it in 0..MAX_TAX_BPS }
         }
 
-    val phoneDigits: String? get() = phone.filter { it.isDigit() || it == '+' }.let { if (it.length == US_DIGITS) "+1$it" else it }.ifEmpty { null }
+    val phoneDigits: String? get() =
+        phone.filter {
+            it.isDigit() || it == '+'
+        }.let { if (it.length == US_DIGITS) "+1$it" else it }.ifEmpty { null }
 
     val valid: Boolean get() = (!payAtPickup || capCents != null) && taxBps != null && (!sms || phoneDigits != null)
 

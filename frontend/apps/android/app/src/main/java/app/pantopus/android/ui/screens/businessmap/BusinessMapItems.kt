@@ -177,7 +177,13 @@ private fun ItemRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(businessLine(hit), color = PantopusColors.appTextSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                businessLine(hit),
+                color = PantopusColors.appTextSecondary,
+                fontSize = 13.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         actionWords(hit.isOrderable, hit.inStock, hit.bookable, hit.canAskQuote)?.let { (words, tone) -> CommercePill(words, tone) }
     }

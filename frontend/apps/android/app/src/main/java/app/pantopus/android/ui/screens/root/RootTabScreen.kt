@@ -566,12 +566,10 @@ import app.pantopus.android.ui.screens.scheduling.invitee.customer.MyBookingsScr
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.RecurringSetupScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.discovery.BookerLandingScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.OpenInAppInterstitialScreen
-import app.pantopus.android.ui.screens.scheduling.invoices.InvoiceDetailScreen as SchedulingInvoiceDetailScreen
 import app.pantopus.android.ui.screens.scheduling.invoices.InvoicesListScreen
 import app.pantopus.android.ui.screens.scheduling.packages.BuyPackageScreen
 import app.pantopus.android.ui.screens.scheduling.packages.MyPackagesScreen
 import app.pantopus.android.ui.screens.scheduling.packages.PackageEditorScreen
-import app.pantopus.android.ui.screens.scheduling.packages.PackagesListScreen as SchedulingPackagesListScreen
 import app.pantopus.android.ui.screens.scheduling.payments.CancellationRefundPolicyScreen
 import app.pantopus.android.ui.screens.scheduling.polish.NotificationPermissionPromptScreen
 import app.pantopus.android.ui.screens.scheduling.resources.BookResourceScreen
@@ -636,6 +634,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import app.pantopus.android.ui.screens.scheduling.invoices.InvoiceDetailScreen as SchedulingInvoiceDetailScreen
+import app.pantopus.android.ui.screens.scheduling.packages.PackagesListScreen as SchedulingPackagesListScreen
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
@@ -8917,7 +8917,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         BusinessOrdersScreen(
                             onBack = { navController.popBackStack() },
                             onOpenPayments =
-                                ({ navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) }).takeIf { access.canOpenPayments },
+                                (
+                                    {
+                                        navController.navigate(
+                                            ChildRoutes.businessPaymentsOwner(businessId),
+                                        )
+                                    }
+                                ).takeIf { access.canOpenPayments },
                         )
                     }
                 }

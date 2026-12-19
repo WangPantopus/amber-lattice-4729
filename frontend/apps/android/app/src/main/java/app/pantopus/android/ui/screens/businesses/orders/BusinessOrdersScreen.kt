@@ -295,7 +295,9 @@ private fun OrderingOffBanner(
                     CommerceButton(
                         title = "Turn on ordering",
                         onClick = {
-                            viewModel.saveSettings(mapOf("ordering_enabled" to true)) { "Ordering is on. Your page takes pickup orders now." }
+                            viewModel.saveSettings(
+                                mapOf("ordering_enabled" to true),
+                            ) { "Ordering is on. Your page takes pickup orders now." }
                         },
                         loading = saving,
                         minHeight = 44.dp,

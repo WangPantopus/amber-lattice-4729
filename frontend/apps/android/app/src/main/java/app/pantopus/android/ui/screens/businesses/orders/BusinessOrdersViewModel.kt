@@ -248,7 +248,9 @@ class BusinessOrdersViewModel
                         }
                         page += 1
                     } while (cursor != null && page < MAX_PAGES)
-                    _ui.update { it.copy(active = found.distinctBy(BusinessOrderDto::id), loading = false, refreshing = false, failed = null) }
+                    _ui.update {
+                        it.copy(active = found.distinctBy(BusinessOrderDto::id), loading = false, refreshing = false, failed = null)
+                    }
                     openFocused()
                 }
         }

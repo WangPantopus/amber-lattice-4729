@@ -125,7 +125,11 @@ data class ImportReview(
     val sections: List<Pair<CatalogImportCategoryDto?, List<ImportLine>>>
         get() {
             val known = categories.map { it.tempId }.toSet()
-            val named = categories.mapNotNull { c -> lines.filter { it.categoryTempId == c.tempId }.takeIf { it.isNotEmpty() }?.let { c to it } }
+            val named =
+                categories.mapNotNull {
+                        c ->
+                    lines.filter { it.categoryTempId == c.tempId }.takeIf { it.isNotEmpty() }?.let { c to it }
+                }
             val rest = lines.filter { it.categoryTempId !in known }
             return named + if (rest.isEmpty()) emptyList() else listOf(null to rest)
         }
@@ -183,6 +187,8 @@ data class ImportProblem(
 )
 
 data class CatalogImportUi(
+    /** The server reads catalogs: its trade packs answered. An older one has no such page, and nothing is drawn. */
+    val available: Boolean = false,
     /** The sheet with the four ways in is open. */
     val open: Boolean = false,
     /** The sheet lists the four ways instead of showing one. */

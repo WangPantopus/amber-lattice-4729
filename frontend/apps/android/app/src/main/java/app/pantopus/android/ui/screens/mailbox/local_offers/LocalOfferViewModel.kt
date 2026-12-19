@@ -102,7 +102,10 @@ sealed interface LocalOfferEvent {
         val eventTypeSlug: String,
     ) : LocalOfferEvent
 
-    /** The business's checkout by its address: its counter, which the app opens itself, or a booking page while booking is not in this build. */
+    /**
+     * The business's checkout by its address: its counter, which the app opens itself, or a booking page while booking is
+     * not in this build.
+     */
     data class OpenWeb(
         val url: String,
     ) : LocalOfferEvent
