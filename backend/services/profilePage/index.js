@@ -390,7 +390,8 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
  * { pieceIds, skills, reviews }.
  * `pieceIds`: their own pieces that open for this viewer on their page, by the rules getPiece opens one by (the profile
  * opens for them, then the Work part and the piece's own "who sees it"), for every piece at once. Never a draft or a
- * hidden one, the owner's own view included; none where the page itself is refused.
+ * hidden one, the owner's own view included; none where the page itself is refused. Null for a business or a curator
+ * account, which has no personal page and no parts: its page lists every shown piece, as it always has.
  * `skills` and `reviews`: whether the Work and Reviews parts reach this viewer, once the person has saved who sees what.
  * Until then both show, as that page always has (the older profile reads wait for a save too: oldReads.js). A business
  * has no parts, so both show. A failed read throws.
@@ -401,8 +402,12 @@ async function professionalParts(viewerId, userId) {
     if (err instanceof PageRefusal) return null;
     throw err;
   };
-  const found = await findPerson({ id: userId }).catch(unlessRefused);
-  if (!found) return { pieceIds: [], skills: true, reviews: true };
+  let notPersonal = false;
+  const found = await findPerson({ id: userId }).catch((err) => {
+    notPersonal = err instanceof PageRefusal && err.code === 'PROFILE_PAGE_NOT_PERSONAL';
+    return unlessRefused(err);
+  });
+  if (!found) return { pieceIds: notPersonal ? null : [], skills: true, reviews: true };
   const rowsRead = personRows(userId, viewer);
   const [opened, rows] = await Promise.all([
     openFor({ user: viewerId ? { id: viewerId } : null, query: {} }, found, { rows: rowsRead }).catch(unlessRefused), rowsRead,
@@ -417,6 +422,19 @@ async function professionalParts(viewerId, userId) {
   const pieces = shows('work')
     ? sources.pieces.filter((row) => row.title && reaches({ piece: row.audience || 'anyone' }, 'piece', ctx.view)) : [];
   return { pieceIds: pieces.map((row) => row.id), skills: !saved || shows('work'), reviews: !saved || shows('reviews') };
+}
+
+/**
+ * Whether a person's reviews go to this viewer (GET /api/reviews/user/:userId), as professionalParts' `reviews` says
+ * it. One small read answers for the person themself, a business, and anyone who never saved who sees what: theirs
+ * show, as they always have. A failed read throws.
+ */
+async function reviewsShownTo(viewerId, userId) {
+  if (viewerId && String(viewerId) === String(userId)) return true;
+  const { data, error } = await supabaseAdmin.from('User').select('account_type, profile_share').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  if (!data || ['business', 'curator'].includes(data.account_type) || !readShare(data.profile_share).saved) return true;
+  return (await professionalParts(viewerId, userId)).reviews;
 }
 
 /**
@@ -714,6 +732,6 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
 }
 
 module.exports = {
-  getPage, getMonth, getPiece, professionalParts, reviewsShownToEveryone, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
+  getPage, getMonth, getPiece, professionalParts, reviewsShownTo, reviewsShownToEveryone, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
   makeLink, changeLink, removeLink, openByKey, LinkRefusal: links.LinkRefusal,
 };

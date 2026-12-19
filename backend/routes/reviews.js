@@ -17,6 +17,7 @@ const blockService = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
+const { reviewsShownTo } = require('../services/profilePage');
 const {
   hydrateListingCreatorIdentities,
   serializeTaskPerson,
@@ -207,6 +208,15 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
+
+    // A person's Reviews go to the people they chose (their profile's "who sees what"). Anyone else gets an empty
+    // list with no numbers, as for someone with no reviews.
+    if (!(await reviewsShownTo(req.user?.id || null, userId))) {
+      return res.json({
+        reviews: [], total: 0, average_rating: 0, paid_customer_count: 0, has_more: false,
+        counts: { worker: 0, poster: 0, unknown: 0 }, page, limit,
+      });
+    }
 
     const resolveReceivedAs = (review, targetUserId) => {
       if (!review) return 'unknown';

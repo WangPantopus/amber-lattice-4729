@@ -8,7 +8,8 @@
  *   catalog_item    a service in the catalog that is booked online and paid for when it is booked.
  *   event_type      a booking type that isn't tied to a catalog service, paid for when it is booked.
  *   storefront_order  the business's storefront (Wave D): it opens with the coupon already in the bag. Listed only while
- *                   the business takes orders. A `catalog_item` that can be ordered for pickup is the same, opened
+ *                   the business takes card orders (ordering on, card payment on, payouts ready): a coupon never comes
+ *                   off an order paid at pickup. A `catalog_item` that can be ordered for pickup is the same, opened
  *                   at that item. Both carry `storefront: { business_id, username, item_id }`; no other target does.
  *
  * A booking takes a coupon only when it is a business's, priced, paid when booked and confirmed at once
@@ -120,9 +121,17 @@ async function usernameOf(business) {
   return data?.username || null;
 }
 
-/** True while the business takes storefront orders (its own setting). Throws when it can't be read. */
+/**
+ * True while a coupon can be spent in the business's storefront: it takes orders, takes them by card (a coupon comes off
+ * a card order only; an order paid at pickup shows the coupon at the counter instead), and its payout account is
+ * ready. Throws when it can't be read.
+ */
 async function takesOrders(businessUserId) {
-  return (await require('../storefrontItems').orderingOn([String(businessUserId)])).has(String(businessUserId));
+  const { data, error } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings').eq('business_user_id', businessUserId).maybeSingle();
+  if (error) throw new Error(error.message);
+  const settings = data?.commerce_settings || {};
+  if (settings.ordering_enabled !== true || settings.prepaid_enabled === false) return false;
+  return Boolean(await require('../businessMoney/shared').payoutAccountReady(businessUserId));
 }
 
 async function orderableItems(businessUserId, itemId = null) {

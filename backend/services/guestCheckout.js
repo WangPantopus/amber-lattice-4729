@@ -117,10 +117,16 @@ async function paymentOf(row) {
   return data;
 }
 
+/**
+ * Whether a guest's purchase was saved to an account. Most kinds keep who in `claimed_by_user_id`; a storefront order
+ * keeps no such column: the account it was saved to is its owner (`customer_user_id`).
+ */
+const isClaimed = (kind, row) => Boolean(row?.claimed_by_user_id || row?.[KINDS[kind].owner]);
+
 /** A token that saves this purchase to whoever signs in with it: { claim_token, claim_expires_at }; {} once it is claimed. */
 function claimTokenFor({ kind, row, days = CLAIM_DAYS }) {
   const hash = row?.[KINDS[kind].hash];
-  if (!hash || row[KINDS[kind].owner] || row.claimed_by_user_id) return {};
+  if (!hash || isClaimed(kind, row)) return {};
   const exp = Math.floor((Date.now() + days * DAY_MS) / 1000);
   const body = Buffer.from(JSON.stringify([1, kind, row.id, hash.slice(0, 32), exp])).toString('base64url');
   return { claim_token: `${body}.${sign(keys()[0], `pantopus:guest-claim:v1:${body}`)}`, claim_expires_at: new Date(exp * 1000).toISOString() };
@@ -472,13 +478,13 @@ async function openReceipt(token) {
   if (!found || !kindOf[found.kind]) throw fail(404, 'RECEIPT_NOT_FOUND', "We couldn't find this receipt.");
   const { kind, row, payment } = found;
   if (!isPaid(payment)) throw fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
-  return { kind, id: row.id, claimed: Boolean(row.claimed_by_user_id), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row }) };
+  return { kind, id: row.id, claimed: isClaimed(kind, row), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row }) };
 }
 
 /** The paid screen by its token alone: never what an account adds to it (a review, a filed receipt). */
 async function guestScreen(kind, row, payment) {
   const { review: _review, invoice_id: _invoiceId, ...screen } = await kindOf[kind].paidScreen(row, payment);
-  return row.claimed_by_user_id ? { ...screen, receipt: null } : screen;
+  return isClaimed(kind, row) ? { ...screen, receipt: null } : screen;
 }
 
 /** What the page shows of a purchase before someone signs in to save it. */
@@ -486,7 +492,7 @@ async function claimPreview(token) {
   const { kind, row, payment } = await claimed(token);
   if (!isPaid(payment)) throw claimRefusal('PAYMENT_NOT_COMPLETE');
   const [business, screen] = await Promise.all([businessOf(kindOf[kind].businessId(row, payment)), kindOf[kind].paidScreen(row, payment)]);
-  return { status: row.claimed_by_user_id ? 'claimed' : 'open', kind, title: kind === 'invoice' ? kindOf.invoice.title(row) : screen.lines[0]?.label || kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
+  return { status: isClaimed(kind, row) ? 'claimed' : 'open', kind, title: kind === 'invoice' ? kindOf.invoice.title(row) : screen.lines[0]?.label || kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
     business: business ? { name: business.name, username: business.username, logo_url: business.logo_url } : null };
 }
 
@@ -534,7 +540,7 @@ async function purchaseOf(payment) {
 }
 
 module.exports = {
-  escapeText, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
+  escapeText, isClaimed, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
   KINDS, available, receiptToken, receiptTokenFor, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
   guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
 };

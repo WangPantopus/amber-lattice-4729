@@ -22,16 +22,29 @@ const waiting = [];
 const failure = (code) => Object.assign(new Error(code), { code });
 const isPdf = (bytes) => Buffer.isBuffer(bytes) && bytes.length > 5 && bytes.subarray(0, 1024).includes('%PDF-');
 
-async function turn(fn) {
-  if (running >= MAX_READERS) await new Promise((resolve) => { waiting.push(resolve); });
-  running += 1;
+/** Waits for a reader, or throws the signal's reason when the import ends first (it never takes a reader then). */
+async function turn(signal, fn) {
+  signal?.throwIfAborted();
+  if (running >= MAX_READERS) {
+    await new Promise((resolve, reject) => {
+      const place = { start() { signal?.removeEventListener('abort', leave); resolve(); } };
+      function leave() {
+        waiting.splice(waiting.indexOf(place), 1);
+        reject(signal.reason);
+      }
+      signal?.addEventListener('abort', leave, { once: true });
+      waiting.push(place);
+    });
+  } else running += 1;
+  // A reader given back goes straight to the next in line, so `running` never counts past the most there may be.
   try { return await fn(); } finally {
-    running -= 1;
-    waiting.shift()?.();
+    const next = waiting.shift();
+    if (next) next.start(); else running -= 1;
   }
 }
 
-function runWorker(bytes) {
+function runWorker(bytes, signal) {
+  signal?.throwIfAborted();
   const copy = new Uint8Array(bytes);
   return new Promise((resolve, reject) => {
     const worker = new Worker(path.join(__dirname, 'pdfTextWorker.mjs'), {
@@ -48,11 +61,14 @@ function runWorker(bytes) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
       worker.terminate().catch(() => {});
       if (error) reject(error);
       else resolve(result);
     };
+    const stop = () => finish(signal.reason);
     const timer = setTimeout(() => finish(failure('PDF_UNREADABLE')), TIME_LIMIT_MS);
+    signal?.addEventListener('abort', stop, { once: true });
     worker.once('message', (result) => (result?.error ? finish(failure(result.error)) : finish(null, result.pages)));
     worker.once('error', () => finish(failure('PDF_UNREADABLE')));
     worker.once('exit', () => finish(failure('PDF_UNREADABLE')));
@@ -61,12 +77,13 @@ function runWorker(bytes) {
 
 /**
  * @param {Buffer} bytes
+ * @param {{ signal?: AbortSignal }} [options]  the import's deadline: past it, no reader is started and a running one stops
  * @returns {Promise<{ pages: string[][], scanned: boolean }>}  `scanned`: pictures of pages, with no text to read.
- * @throws {Error} code NOT_PDF, PDF_LOCKED, PDF_UNREADABLE or PDF_TOO_LONG
+ * @throws {Error} code NOT_PDF, PDF_LOCKED, PDF_UNREADABLE or PDF_TOO_LONG; the signal's reason when it ended first
  */
-async function readPdf(bytes) {
+async function readPdf(bytes, { signal = null } = {}) {
   if (!isPdf(bytes)) throw failure('NOT_PDF');
-  const pages = await turn(() => runWorker(bytes));
+  const pages = await turn(signal, () => runWorker(bytes, signal));
   const letters = pages.flat().reduce((sum, line) => sum + (line.match(/\p{L}/gu) || []).length, 0);
   return { pages, scanned: letters < LETTERS_PER_PAGE * pages.length };
 }

@@ -83,7 +83,7 @@ function toBuyerSockets(order, businessName) {
     if (!io || !connectedUsers || !order.customer_user_id) return;
     const entry = connectedUsers.get(order.customer_user_id);
     const sockets = !entry ? [] : entry instanceof Set ? [...entry] : [entry];
-    const payload = { order_id: order.id, order_number: order.order_number, status: order.status, ready_by_at: order.ready_by_at || null, business_name: businessName };
+    const payload = { order_id: order.id, order_number: order.order_number, status: order.status, ready_by_at: views.iso(order.ready_by_at), business_name: businessName };
     for (const socketId of sockets) io.to(socketId).emit('order:status', payload);
   } catch (err) {
     logger.warn('businessCommerce.buyer_event_skipped', { orderId: order.id, error: err.message });
@@ -138,12 +138,16 @@ async function toBuyer(order, { type, title, body }) {
 
 // ── The steps ────────────────────────────────────────────────
 
-/** The order reached the business (a card was authorized, or a pay-at-pickup order was sent). */
-async function placed(order) {
+/**
+ * The order reached the business (a card was authorized, or a pay-at-pickup order was sent). `autoAccepted`: the
+ * business accepts card orders without a tap, so the notice says it is accepted, not "tap to accept".
+ */
+async function placed(order, { autoAccepted = false } = {}) {
   const first = await customerFirstName(order);
   await Promise.all([
     toQueue(order, 'business:order:new'),
-    toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`, body: 'Tap to accept' })
+    toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`,
+      body: autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept' })
       .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message })),
   ]);
   const business = await businessOf(order);

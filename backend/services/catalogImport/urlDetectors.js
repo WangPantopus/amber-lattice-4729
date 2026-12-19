@@ -106,12 +106,14 @@ function pdfLinks(pages) {
   const out = new Map();
   for (const page of pages) {
     for (const link of page?.links || []) {
-      if (!link.url || !/\.pdf(\?|$)/i.test(link.url)) continue;
-      const file = decodeURIComponentSafe(new URL(link.url).pathname.split('/').pop());
-      if (PDF_WORD.test(link.text) || PDF_WORD.test(file)) out.set(link.url, /menu|price/i.test(`${link.text} ${file}`) ? 2 : 1);
+      let url;
+      try { url = new URL(link.url); } catch { continue; }
+      if (!/\.pdf$/i.test(url.pathname)) continue;
+      const file = decodeURIComponentSafe(url.pathname.split('/').pop());
+      if (PDF_WORD.test(link.text) || PDF_WORD.test(file)) out.set(url.href, { url, score: /menu|price/i.test(`${link.text} ${file}`) ? 2 : 1 });
     }
   }
-  return [...out.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_PDFS).map(([url]) => new URL(url));
+  return [...out.values()].sort((a, b) => b.score - a.score).slice(0, MAX_PDFS).map((link) => link.url);
 }
 
 /** The first address of the few a person may have meant that opens. A site that says no, or that answers, is settled. */
@@ -181,7 +183,8 @@ async function readWebsite({ site, url, typed, signal, progress, today }) {
   }
   for (const bytes of pdfs) {
     let read;
-    try { read = await readPdf(bytes); } catch (err) {
+    try { read = await readPdf(bytes, { signal }); } catch (err) {
+      if (signal.aborted) throw err;
       // The one file the person pointed at says what is wrong with it; one found on the site is passed over.
       if (opened.pdf) throw err;
       continue;

@@ -104,6 +104,7 @@ async function catalogObjects(accessToken, since) {
   const objects = [];
   let cursor = null;
   let latest = null;
+  let truncated = true;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     let answer;
     if (since) {
@@ -118,9 +119,12 @@ async function catalogObjects(accessToken, since) {
     objects.push(...(answer.objects || []));
     latest = answer.latest_time || latest;
     cursor = answer.cursor || null;
-    if (!cursor) break;
+    if (!cursor) {
+      truncated = false;
+      break;
+    }
   }
-  return { objects, latest };
+  return { objects, latest, truncated };
 }
 
 /** Units in stock by variation id, at one location. */
@@ -174,7 +178,7 @@ async function snapshot(accessToken, row, { since = null } = {}) {
   const locationId = row.external_location_id;
   if (!locationId) throw new PosError('POS_LOCATION_REQUIRED', 'Choose which Square location to sync.');
   const startedAt = new Date().toISOString();
-  const { objects, latest } = await catalogObjects(accessToken, since);
+  const { objects, latest, truncated } = await catalogObjects(accessToken, since);
   const images = new Map();
   const lists = new Map();
   const categories = [];
@@ -226,7 +230,9 @@ async function snapshot(accessToken, row, { since = null } = {}) {
     const counts = await stockCounts(accessToken, tracked.map((item) => item.external_variation_id), locationId);
     for (const item of tracked) item.stock_quantity = counts.get(item.external_variation_id) ?? 0;
   }
-  return { snapshot: { full: !since, categories, items, removed }, cursor: latest || startedAt };
+  // A catalog with more objects than one sync reads is never taken to be "everything": nothing past the cut is
+  // archived, and the next sync starts from the same place instead of skipping what wasn't read.
+  return { snapshot: { full: !since && !truncated, categories, items, removed }, cursor: truncated ? since || null : latest || startedAt };
 }
 
 /** True when the body is Square's: HMAC-SHA256 of the webhook's address followed by the exact bytes, base64. */

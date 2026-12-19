@@ -128,7 +128,7 @@ const MAX_BLOCKS_PER_PAGE = 50;
 
 const CATALOG_ITEM_KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
-const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags';
+const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 
@@ -1587,6 +1587,14 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       logger.warn('Business dashboard: ordering keys unread', { businessId, error: err.message });
       return {};
     });
+    // POS live sync (Wave D): the providers this business has connected, for those who may edit its catalog. Left
+    // out when it can't be read.
+    const posSummary = can('catalog.edit')
+      ? await require('../services/posSync').summaryFor(businessId).catch((err) => {
+        logger.warn('Business dashboard: POS connections unread', { businessId, error: err.message });
+        return null;
+      })
+      : null;
 
     res.json({
       business: bizUser,
@@ -1598,6 +1606,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       verification_status: profile?.verification_status || 'unverified',
       features: { insights_v2: insightsV2 === true },
       ...commerce,
+      ...(posSummary ? { pos_connections_summary: posSummary } : {}),
       access: {
         hasAccess: access.hasAccess,
         isOwner: access.isOwner,

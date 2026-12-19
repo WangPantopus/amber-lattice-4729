@@ -503,11 +503,12 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // or one kept to connections or to people signed in. Their skills go with Work and their review numbers with Reviews,
     // once they have chosen who sees those.
     const open = await professionalParts(viewerId, user.id);
-    const { data: portfolio } = open.pieceIds.length === 0 ? { data: [] } : await supabaseAdmin
-      .from('UserPortfolio')
-      .select(PORTFOLIO_COLUMNS)
-      .eq('user_id', user.id)
-      .in('id', open.pieceIds)
+    // No list of ids (a business or a curator account, which has no personal page): every shown, finished piece.
+    const pieces = () => {
+      const read = supabaseAdmin.from('UserPortfolio').select(PORTFOLIO_COLUMNS).eq('user_id', user.id);
+      return open.pieceIds ? read.in('id', open.pieceIds) : read.eq('is_visible', true).not('is_draft', 'is', true);
+    };
+    const { data: portfolio } = open.pieceIds?.length === 0 ? { data: [] } : await pieces()
       .order('display_order', { ascending: true })
       .limit(12);
 

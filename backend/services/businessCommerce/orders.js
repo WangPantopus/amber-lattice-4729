@@ -517,13 +517,21 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
   const payment = await payments.readPayment(order.payment_id).catch(() => null);
   // The coupon is held until the business answers.
   if (payment) await payments.holdCoupon(payment, Math.min(60, ctx.settings.accept_timeout_minutes + 10)).catch(() => null);
-  await events.placed(moved.order).catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
+  const tellPlaced = (placedOrder) => events.placed(placedOrder)
+    .catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
   if (ctx.settings.auto_accept_prepaid) {
-    return accept(moved.order, { actorId: null, source: 'auto' }).catch((err) => {
+    // Accepted for the business at once: its team hears of a new order that is already accepted (afterAccepted),
+    // never "tap to accept". Only when that fails is it an order waiting for someone.
+    try {
+      return await accept(moved.order, { actorId: null, source: 'auto' });
+    } catch (err) {
       logger.warn('businessOrders.auto_accept_failed', { orderId: order.id, error: err.message });
-      return readOrder(order.id);
-    });
+      const now = (await readOrder(order.id)) || moved.order;
+      if (now.status === 'placed') await tellPlaced(now);
+      return now;
+    }
   }
+  await tellPlaced(moved.order);
   return moved.order;
 }
 
@@ -595,13 +603,13 @@ async function finishAccept(order, { actorId = null, prepMinutes = null, source 
   }
   if (moved.changed) {
     logger.info('businessOrders.accepted', { orderId: order.id, source, paymentMode: order.payment_mode });
-    await afterAccepted(moved.order, actorId);
+    await afterAccepted(moved.order, actorId, { auto: source === 'auto' });
   }
   return moved.order;
 }
 
 /** What follows an accept; none of it fails the order. */
-async function afterAccepted(order, actorId) {
+async function afterAccepted(order, actorId, { auto = false } = {}) {
   try {
     if (order.payment_mode === 'prepaid') {
       await payments.afterCaptured(order);
@@ -618,9 +626,14 @@ async function afterAccepted(order, actorId) {
     await require('../businessActing').audit({ businessUserId: order.business_user_id, actorUserId: actorId, action: 'orders.accept',
       targetType: 'BusinessOrder', targetId: order.id, metadata: { order_number: order.order_number } }).catch(() => null);
   }
+  // An order accepted for the business without a tap is news to its team all the same: a new order, already accepted.
+  if (auto) await events.placed(order, { autoAccepted: true }).catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
   await events.accepted(order).catch((err) => logger.warn('businessOrders.accept_events_skipped', { orderId: order.id, error: err.message }));
-  // D-PR4 (wd-search-pos): the optional push of an accepted order to the business's POS goes here, after everything
-  // above. It must be caught and never awaited for long: an order is accepted whether or not a POS hears of it.
+  // The business's own POS hears of it when it turned that on (services/posSync/orderPush). Started here and not
+  // waited for: an order is accepted whether or not a POS hears of it, and a failure is only noted on the order.
+  try { require('../posSync/orderPush').afterAccepted(order); } catch (err) {
+    logger.warn('businessOrders.pos_push_not_started', { orderId: order.id, error: err.message });
+  }
 }
 
 /** preparing, ready, completed or no_show (wire contract 5.4). */
@@ -670,20 +683,8 @@ async function decline(order, { reason, note = null, soldOutItemIds = null, acto
     if (order.payment_mode === 'prepaid' && !canRefund) {
       throw fail(403, 'not_allowed', "Cancelling a paid order refunds it, which your role on this business's team doesn't allow.");
     }
-    // A paid order is cancelled only while all of its money can still go back: once it has been paid out (or is
-    // disputed, or a refund is going through) the money engine would refuse the refund, and the order would read
-    // cancelled with the buyer still charged. It is refused here, in the engine's own words, and the order stays.
-    if (order.payment_mode === 'prepaid') {
-      const payment = await payments.readPayment(order.payment_id);
-      if (!payment) throw unavailable();
-      if (payments.wasTaken(payment.payment_status) || payment.payment_status === 'transferred') {
-        const refundable = require('../businessMoney/refunds').refundableOf(payment);
-        if (!refundable.can_refund && refundable.closed_reason !== 'refunded') {
-          throw fail(409, refundable.closed_reason, refundable.closed_text);
-        }
-      }
-    }
-    ended = await close(order, 'cancelled', { from: ['accepted', 'preparing', 'ready'], patch: { decline_reason: words }, by: 'business' });
+    ended = order.payment_mode === 'prepaid' ? await cancelPaid(order, words, actorId)
+      : await close(order, 'cancelled', { from: ['accepted', 'preparing', 'ready'], patch: { decline_reason: words }, by: 'business' });
   } else if (['declined', 'cancelled'].includes(order.status)) {
     return order;
   } else {
@@ -706,6 +707,44 @@ async function decline(order, { reason, note = null, soldOutItemIds = null, acto
     await require('../businessActing').audit({ businessUserId: order.business_user_id, actorUserId: actorId, action: `orders.${ended.status === 'declined' ? 'decline' : 'cancel'}`,
       targetType: 'BusinessOrder', targetId: order.id, metadata: { order_number: order.order_number, reason } }).catch(() => null);
   }
+  return ended;
+}
+
+/**
+ * The business calls off a card order it had accepted. The money goes back first, through the business's own refund
+ * (businessMoney/refunds): that reserves the refund under the payment's row lock and only while the payment has not
+ * been paid out (W3), so a payout, a dispute or another refund that got there first refuses it, in the money engine's
+ * own words, and the order stays as it is. Only once the refund is made is the order cancelled, its stock returned and
+ * the buyer told. Trying again repeats the same refund, never a second one.
+ */
+async function cancelPaid(order, words, actorId) {
+  const payment = await payments.readPayment(order.payment_id);
+  if (!payment) throw unavailable();
+  if (!payments.wasTaken(payment.payment_status)) {
+    // Never charged (a capture that did not finish): there is a hold to let go, not a refund to make.
+    return close(order, 'cancelled', { from: ['accepted', 'preparing', 'ready'], patch: { decline_reason: words }, by: 'business' });
+  }
+  if (payment.payment_status !== 'refunded_full') {
+    // One request per try that could still succeed: a refund Stripe refused for good is followed by a new one.
+    const { count: failed, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id', { count: 'exact', head: true })
+      .eq('payment_id', payment.id).in('status', ['failed', 'canceled']);
+    if (error) throw unavailable();
+    await require('../businessMoney/refunds').refundBusinessPayment({
+      businessId: order.business_user_id, paymentId: payment.id, amountCents: null, reason: 'other',
+      note: `Order ${order.order_number} cancelled`, clientRequestId: `order-cancel:${order.id}:${failed || 0}`, actorId,
+    });
+  }
+  // The refund's own follow-up may have cancelled the order already (orderPayments.onRefundRecorded); either way it
+  // is cancelled now, with the reason the business gave.
+  const moved = await transition(order.id, ['accepted', 'preparing', 'ready'], 'cancelled', { decline_reason: words });
+  if (!moved.ok && moved.current_status !== 'cancelled') throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
+  let ended = moved.order;
+  if (!moved.ok || !moved.changed) {
+    // Already cancelled by the refund's follow-up: a repeat move writes nothing, so the reason is noted on its own.
+    const noted = await transition(order.id, ['cancelled'], null, { decline_reason: words });
+    ended = (noted.ok && noted.order) || moved.order;
+  }
+  await events.closed(ended, { by: 'business' }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
 }
 
@@ -793,7 +832,7 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);
-  return { ...saved, low_stock: lowStock(saved) };
+  return { ...saved, updated_at: views.iso(saved.updated_at), low_stock: lowStock(saved) };
 }
 
 // ── Lists ────────────────────────────────────────────────────
@@ -802,11 +841,16 @@ const QUEUE_FILTERS = {
   active: views.OPEN, placed: ['placed'], in_progress: ['accepted', 'preparing'], ready: ['ready'], completed: views.CLOSED,
 };
 
+// A cursor's time goes into a filter as text, so it is taken only in the one form the database writes: digits, and
+// nothing a filter could read as its own (no quotes, commas or brackets, which Date.parse alone lets through).
+const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+
 function cursorFrom(value) {
   if (!value) return null;
   try {
     const [at, id] = JSON.parse(Buffer.from(String(value).slice(0, 300), 'base64url').toString('utf8'));
-    return typeof at === 'string' && !Number.isNaN(Date.parse(at)) && UUID.test(String(id)) ? { at, id } : null;
+    return typeof at === 'string' && CURSOR_TIME.test(at) && !Number.isNaN(Date.parse(at)) && typeof id === 'string' && UUID.test(id)
+      ? { at, id } : null;
   } catch (_) {
     return null;
   }

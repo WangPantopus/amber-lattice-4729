@@ -233,7 +233,7 @@ async function refundAll(order, payment) {
   const { data: earlier, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', ids);
   if (error) return 'pending';
   const statusOf = new Map((earlier || []).map((r) => [r.id, r.status]));
-  if (ids.some((id) => statusOf.get(id) === 'succeeded')) return 'refunded';
+  if (ids.some((id) => statusOf.get(id) === 'succeeded') && payment.payment_status === PAYMENT_STATES.REFUNDED_FULL) return 'refunded';
   const requestId = ids.find((id) => !['failed', 'canceled'].includes(statusOf.get(id)));
   const alert = async (detail) => {
     const { sendAlert, SEVERITY } = require('../alertingService');
@@ -249,19 +249,21 @@ async function refundAll(order, payment) {
   }
   const result = await require('../paymentRefundService').create({
     paymentId: payment.id, amount: null, reason: 'other', description: `Order ${order.order_number} was not fulfilled`,
-    actorId: null, actorMode: 'policy', requestId,
+    // Reserved under the payment's row lock, and only while it has not been paid out (W3): money that already went
+    // to the business is never returned from here; a person is told instead (below).
+    actorId: null, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true,
   }).catch((err) => ({ success: false, error: err, refundRequest: err.refundRequest }));
   if (result?.success) return 'refunded';
   let status = result?.refundRequest?.status;
   if (!status) {
     // Refused with no request in the answer: another caller (the accept that lost, the close that won, the webhook)
-    // may hold this very refund. Its own row says so; a refund that is going through is nobody's to refund by hand.
-    const { data: mine } = await supabaseAdmin.from('PaymentRefundRequest').select('status').eq('payment_id', payment.id)
-      .in('status', ['pending', 'requires_action', 'succeeded']).limit(1);
-    if (mine?.[0]?.status === 'succeeded') return 'refunded';
-    if (mine?.[0]) status = mine[0].status;
+    // may hold this very refund. Only all of the money back counts as refunded: an earlier refund of a part is no
+    // sign of it. And only this refund's own requests say it is going through.
     const now = await readPayment(payment.id).catch(() => null);
     if (now?.payment_status === PAYMENT_STATES.REFUNDED_FULL) return 'refunded';
+    const { data: mine } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', ids)
+      .in('status', ['pending', 'requires_action']).limit(1);
+    if (mine?.[0]) status = mine[0].status;
   }
   // Still going through (here, or in another caller's hands) is no failure: the same request finishes it.
   (['pending', 'requires_action'].includes(status) ? logger.info : logger.error).call(logger, 'orderPayments.auto_refund_unfinished',

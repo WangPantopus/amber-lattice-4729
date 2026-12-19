@@ -3,6 +3,9 @@
 /**
  * What the owner sends back from the review, checked and put together with what the import read (addendum I4): a key
  * left out keeps the import's value, null means none. Prices, choices and kinds go through the importer's own rules.
+ *
+ * A value the import read and the owner took out is remembered as `cleared`, so publishing over an item already in the
+ * catalog takes it out there too. A value the import never had is not: that item keeps its own.
  */
 
 const Joi = require('joi');
@@ -62,11 +65,17 @@ const WORDS = {
 /** ['items', 3, 'name'] → "items[3].name" */
 const fieldOf = (path) => path.reduce((text, part) => (typeof part === 'number' ? `${text}[${part}]` : text ? `${text}.${part}` : part), '');
 
+const CLEARABLE = ['description', 'price_cents', 'duration_minutes', 'modifiers', 'category_temp_id', 'source_image_url'];
+const isEmpty = (value) => value === null || value === undefined || value === '' || value === 0 || (Array.isArray(value) && !value.length);
+/** The keys the owner emptied: sent as none, where the import had read something. A price of 0 is a price (free). */
+const clearedIn = (sent, before) => new Set(CLEARABLE.filter((key) => sent[key] !== undefined
+  && (key === 'price_cents' ? sent[key] === null && Number.isInteger(before?.[key]) : isEmpty(sent[key]) && !isEmpty(before?.[key]))));
+
 /**
  * @param {object} job   the stored job
  * @param {object} body  the request
  * @returns {{ categories: object[], items: object[], options: object }}  each item complete, with `image` { url, hosted }
- *   or null, `imageRefused`, and the import's `ref` and `duplicate_of_item_id`
+ *   or null, `imageRefused`, `cleared` (see above), and the import's `ref`, `image_read` and `duplicate_of_item_id`
  */
 function readReview(job, body) {
   const { error, value } = schema.validate(body ?? {}, { abortEarly: true, stripUnknown: true });
@@ -108,7 +117,7 @@ function readReview(job, body) {
       kind,
       price_cents: price,
       price_max_cents: most > price ? most : null,
-      price_unit: htmlText(pick('price_unit'), 30),
+      price_unit: price === null ? null : htmlText(pick('price_unit'), 30),
       duration_minutes: pick('duration_minutes') || null,
       modifiers: cleanModifiers(pick('modifiers')),
       in_stock: sent.in_stock ?? before?.in_stock ?? true,
@@ -116,6 +125,8 @@ function readReview(job, body) {
       enable_booking: sent.enable_booking ?? true,
       image: asked && (hosted || asked === stagedImage) ? { url: asked, hosted } : null,
       imageRefused: Boolean(asked) && !hosted && asked !== stagedImage,
+      image_read: stagedImage,
+      cleared: clearedIn(sent, before),
       ref: before?.ref || null,
       duplicate_of_item_id: before?.duplicate_of_item_id || null,
     };

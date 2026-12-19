@@ -138,6 +138,11 @@ function kindOf(host) {
   return found ? found[0] : 'site';
 }
 
+/** A card already on the piece, as it is kept: a sign-in that ran out leaves nothing behind (linkSignIn.js). */
+function keptCard({ sign_in: attempt, ...card }) {
+  return Date.parse(attempt?.until) > Date.now() ? { ...card, sign_in: attempt } : card;
+}
+
 /**
  * A piece's links as cards. A link already on the piece keeps its card (and its proof); a new one is read once now,
  * on paste, through linkPreview's guarded fetch (words only). A page that can't be read keeps a plain card.
@@ -158,11 +163,7 @@ async function linkCards(userId, links, existing) {
   const words = await Promise.all(urls.map((url) => (byUrl.has(url) ? null
     : Promise.race([previewFor(url, userId).catch(() => null), deadline]))));
   return urls.map((url, i) => {
-    if (byUrl.has(url)) {
-      // A sign-in that ran out leaves nothing behind (linkSignIn.js).
-      const { sign_in: attempt, ...card } = byUrl.get(url);
-      return Date.parse(attempt?.until) > Date.now() ? { ...card, sign_in: attempt } : card;
-    }
+    if (byUrl.has(url)) return keptCard(byUrl.get(url));
     const host = new URL(url).hostname.replace(/^www\./, '');
     return { id: crypto.randomUUID(), url, site: host, kind: kindOf(host), title: words[i]?.title || null,
       description: words[i]?.description || null, proof_token: null, proven_at: null };
@@ -461,7 +462,13 @@ async function updatePiece(userId, id, body) {
   const before = await ownPiece(userId, id);
   const { links, ...rest } = body || {};
   const { _count: attached, ...columns } = await columnsFrom(userId, rest, { create: false, before });
-  if (links !== undefined) columns.links = await linkCards(userId, links, before.links || []);
+  if (links !== undefined) {
+    const cards = await linkCards(userId, links, before.links || []);
+    // Reading a new link's page can take seconds. A card that changed meanwhile (proven by signing in, in another
+    // tab) is kept as it is now, not as it was when this save began.
+    const now = new Map(((await ownPiece(userId, id)).links || []).map((card) => [card.id, card]));
+    columns.links = cards.map((card) => (now.has(card.id) ? keptCard(now.get(card.id)) : card));
+  }
   checkTwelve(attached ?? await attachmentCount(before), columns.links ?? before.links);
   if (columns.is_featured === true) await pinRoom(userId, id);
   if (Object.keys(columns).length) {
