@@ -372,6 +372,7 @@ struct ClaimCodeBoxes: View {
         .accessibilityValue(code.isEmpty ? "Empty" : code.map(String.init).joined(separator: " "))
         .accessibilityHint(isDisabled ? "" : "Double-tap to type the code")
         .accessibilityAction { if !isDisabled { focused = true } }
+        .onChange(of: isError, initial: true) { if isError { refused = code.count == 6 ? code : nil } }
         .task(id: isDisabled) {
             guard !isDisabled, code.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -379,17 +380,23 @@ struct ClaimCodeBoxes: View {
         }
     }
 
-    /// What is typed, pasted or offered by the keyboard, one digit or all six at once; six that weren't there complete it.
+    /// Typed, pasted or offered by the keyboard, one digit or all six at once. iOS can hand over the same text twice, so
+    /// the same text always gives the same code; six digits that weren't there complete it.
     private func apply(_ raw: String) {
-        var digits = raw.filter(\.isNumber)
-        // After a wrong code what comes next starts a new one, instead of six backspaces first. The refused code is kept
-        // to take off the front: the field can still hold it while the next digits arrive.
-        if isError, code.count == 6 { refused = code }
-        if let refused, digits.count > 6, digits.hasPrefix(refused) { digits.removeFirst(refused.count) }
-        let typed = String(digits.prefix(6))
+        let typed = String(added(in: raw.filter(\.isNumber)).prefix(6))
         let isNew = typed != code
         code = typed
         if typed.count == 6, isNew { onComplete?(typed) }
+    }
+
+    /// What was put after, before or inside the refused code: it starts a new one, instead of six backspaces first.
+    private func added(in digits: String) -> String {
+        guard let refused, digits.count > refused.count else { return digits }
+        if digits.hasPrefix(refused) { return String(digits.dropFirst(refused.count)) }
+        if digits.hasSuffix(refused) { return String(digits.dropLast(refused.count)) }
+        let front = digits.commonPrefix(with: refused).count
+        guard digits.hasSuffix(refused.dropFirst(front)) else { return digits }
+        return String(digits.dropFirst(front).dropLast(refused.count - front))
     }
 
     private func box(_ index: Int) -> some View {
