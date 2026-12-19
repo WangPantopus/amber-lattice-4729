@@ -63,6 +63,9 @@ class BookerLandingViewModel
         /** The service the page was opened for, by its slug: its times come up at once (Wave C). */
         val service: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SERVICE)?.takeIf { it.isNotBlank() }
 
+        /** The start of the time a link asked for, for [service]. */
+        private val wantedStart: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() }
+
         private var publicPage: PublicBookingPageResponse? = null
         private var oneOffEventType: PublicEventTypeView? = null
 
@@ -235,6 +238,7 @@ class BookerLandingViewModel
                 pageTimezone = landing.pageTimezone,
                 detectedTimezone = detectedTimezone,
                 pillar = landing.pillar,
+                wantedStart = wantedStart.takeIf { row.slug == service },
             )
 
         /** Build the picker args for a one-off link (single event type, no landing list). */

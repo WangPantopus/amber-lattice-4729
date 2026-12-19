@@ -82,6 +82,13 @@ data class PickupTimeUi(
     }
 }
 
+/** With the window that starts at [startAt] chosen, when it can be had; as it was otherwise. */
+internal fun PickupTimeUi.asking(startAt: String?): PickupTimeUi {
+    val wanted = PickupSlotDto(startAt = startAt ?: return this)
+    val day = days.firstOrNull { day -> day.slots.orEmpty().any { it.sameStart(wanted) && it.available != false } } ?: return this
+    return copy(later = true, day = day.date, slot = day.slots.orEmpty().first { it.sameStart(wanted) })
+}
+
 private fun PickupSlotDto.sameStart(other: PickupSlotDto?): Boolean =
     other != null && commerceInstant(startAt) == commerceInstant(other.startAt)
 

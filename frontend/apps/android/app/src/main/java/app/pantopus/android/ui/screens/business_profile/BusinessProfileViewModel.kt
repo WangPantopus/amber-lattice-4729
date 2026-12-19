@@ -68,6 +68,10 @@ const val BUSINESS_PROFILE_ITEM_KEY = "item"
 const val BUSINESS_PROFILE_BAG_KEY = "bag"
 const val BUSINESS_PROFILE_OFFER_KEY = "offer"
 
+/** Wave 1: an assistant's bag and the pickup window it asked for, from its link. */
+const val BUSINESS_PROFILE_PREFILL_KEY = "prefill"
+const val BUSINESS_PROFILE_PICKUP_KEY = "pickupAt"
+
 /** A page opened from anywhere else (a link, a notification, a list) counts as a direct open (§4.1 allowlist). */
 private const val DIRECT_LINK_SOURCE = "direct_link"
 
