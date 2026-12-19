@@ -27,7 +27,7 @@ const engine = require('./syncEngine');
 const square = require('./squareProvider');
 const shopify = require('./shopifyProvider');
 const stripeProducts = require('./stripeProductsProvider');
-const { PROVIDERS, LABELS, PosError, notConfigured, notConnected, needsReauth, safeSyncError, env } = require('./shared');
+const { PROVIDERS, LABELS, PosError, notConfigured, notConnected, needsReauth, safeSyncError } = require('./shared');
 
 const OAUTH = { square, shopify };
 const STATE_MS = 10 * 60 * 1000;
@@ -482,5 +482,5 @@ async function handleWebhook(providerKey, event, headers) {
 
 module.exports = {
   OAUTH, providerOf, listFor, viewOf, summaryFor, runSync, syncNow, startConnect, handleCallback, finishConnect, updateSettings, disconnect,
-  handleWebhook, readState, env,
+  handleWebhook, readState, tokenFor,
 };

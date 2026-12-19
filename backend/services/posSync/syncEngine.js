@@ -262,11 +262,16 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (row.in_stock !== inStock) change.in_stock = inStock;
     }
     if (detailsChanged) change.details = details;
-    const changed = Object.keys(change).length > 0;
-    const { error } = await supabaseAdmin.from('BusinessCatalogItem')
-      .update({ ...change, last_synced_at: now, ...(changed ? { updated_at: now } : {}) }).eq('id', row.id);
+    if (!Object.keys(change).length) continue;
+    const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
     if (error) throw new Error(error.message);
-    if (changed) updated += 1;
+    updated += 1;
+  }
+  // Every live item of this provider was looked at just now (one write for all of them, changed or not).
+  if (snapshot.full === true && existing.length) {
+    const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
+      .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
+    if (error) throw new Error(error.message);
   }
 
   // Removed at the provider: archived here.
