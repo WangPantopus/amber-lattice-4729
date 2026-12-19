@@ -338,8 +338,9 @@ function Proof({ value }: { value: dispatch.DispatchDTO }) {
 /** The person who asked: Confirm complete, Something's wrong, Cancel; each only when the server offers it. */
 function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
-  const [busy, setBusy] = useState<'confirm' | 'attention' | 'cancel' | null>(null);
-  const [chatRoom, setChatRoom] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'confirm' | 'attention' | 'cancel' | 'revoke' | null>(null);
+  // A paid deposit: the business calls the job off and refunds it. The server's own words, and its two doors.
+  const [depositPaid, setDepositPaid] = useState<{ message: string; roomId: string | null } | null>(null);
   const actions = value.actions ?? {};
   const name = value.fulfiller?.name || 'the business';
 
@@ -351,8 +352,10 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     } catch (error) {
       putRefusalDispatch(queryClient, error);
       const e = apiError(error);
-      const room = (error as { data?: { room_id?: string | null } } | null)?.data?.room_id ?? null;
-      if (e.code === 'DEPOSIT_PAID' && room) setChatRoom(room);
+      if (e.code === 'DEPOSIT_PAID') {
+        setDepositPaid({ message: e.message, roomId: (error as { data?: { room_id?: string | null } } | null)?.data?.room_id ?? null });
+        return;
+      }
       toast.error(dispatchErrorText(e.code, e.message));
       void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
     } finally {
@@ -384,6 +387,18 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     }))) return;
     await run('cancel', () => api.dispatch.cancel(value.id), 'Request cancelled.');
   };
+
+  const revoke = async () => {
+    if (!(await confirmStore.open({
+      title: 'Lock your address now?',
+      description: `${name} can’t see your address or note from now on. The job isn’t cancelled; you can give access again.`,
+      confirmLabel: 'Lock it', cancelLabel: 'Back',
+    }))) return;
+    await run('revoke', () => api.dispatch.setAccess(value.id, { revoke: true }), 'Locked.');
+  };
+  const access = value.access ?? null;
+  const accessOpen = ['scheduled', 'changed', 'in_motion'].includes(value.status ?? '') && !!access
+    && (access.has_instructions || !!access.kind) && (!access.expires_at || Date.parse(access.expires_at) > Date.now());
 
   const done = value.status === 'recorded' || value.status === 'confirmed';
   const supportUrl = value.status === 'needs_attention' ? value.attention?.support_url ?? null : null;
@@ -417,10 +432,24 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
           ) : null}
         </div>
       ) : null}
-      {chatRoom ? (
-        <Link href={`/app/chat/${encodeURIComponent(chatRoom)}`} className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">
-          <MessageCircle aria-hidden className="h-4 w-4" /> {`Message ${name}`}
-        </Link>
+      {accessOpen ? (
+        <button type="button" data-testid="dispatch.access.revoke" disabled={!!busy} onClick={() => void revoke()}
+          className="min-h-[40px] w-full text-center text-sm font-semibold text-app-text-secondary hover:text-app-text disabled:opacity-50">
+          {busy === 'revoke' ? 'Locking…' : 'Lock my address now'}
+        </button>
+      ) : null}
+      {depositPaid ? (
+        <div role="alert" data-testid="dispatch.depositPaid" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          <p>{depositPaid.message}</p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            {depositPaid.roomId ? (
+              <Link href={`/app/chat/${encodeURIComponent(depositPaid.roomId)}`} className="inline-flex items-center gap-1.5 font-semibold underline">
+                <MessageCircle aria-hidden className="h-4 w-4" /> {`Message ${name}`}
+              </Link>
+            ) : null}
+            {actions.attention ? <button type="button" onClick={() => { setDepositPaid(null); void somethingWrong(); }} className="font-semibold underline">Something’s wrong</button> : null}
+          </div>
+        </div>
       ) : null}
     </div>
   );

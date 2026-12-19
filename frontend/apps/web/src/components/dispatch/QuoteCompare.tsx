@@ -45,27 +45,42 @@ export default function QuoteCompare({ value }: { value: dispatch.DispatchDTO })
   const dialogs = useQuoteDialogs();
   const [approving, setApproving] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
-  const pending = value.pending_approval?.pay ? value.pending_approval : null;
+  const pending = value.pending_approval?.invite_id ? value.pending_approval : null;
   const quotes = (value.quotes ?? []).filter((q) => q?.invite_id && (q.state ?? 'quoted') === 'quoted');
 
-  if (pending?.pay) {
+  if (pending) {
     const chosen = (value.quotes ?? []).find((q) => q.invite_id === pending.invite_id) ?? null;
     const name = chosen?.business?.name || value.fulfiller?.name || 'the business';
-    const pay = pending.pay;
+    const pay = pending.pay ?? null;
+    // Approved, not booked yet: pay the deposit, or (no payment to hand) send the same approval again to finish.
+    const finish = async () => {
+      setOpening(true);
+      try {
+        if (pay) {
+          await openDeposit(queryClient, dialogs, chosen?.quote_card, chosen?.quote_id || value.linked_quote_id, pay);
+        } else if (chosen?.terms_digest) {
+          const answer = await api.dispatch.approve(value.id, { invite_id: pending.invite_id, terms_digest: chosen.terms_digest, client_request_id: requestId() });
+          putDispatch(queryClient, answer.dispatch);
+          if (answer.pay?.invoice_id) await openDeposit(queryClient, dialogs, chosen.quote_card, chosen.quote_id || answer.dispatch?.linked_quote_id, answer.pay);
+        }
+      } catch (error) {
+        putRefusalDispatch(queryClient, error);
+        const e = apiError(error);
+        toast.error(dispatchErrorText(e.code, e.message));
+      } finally {
+        setOpening(false);
+      }
+    };
     return (
       <section data-testid="dispatch.deposit" className="rounded-2xl border border-primary-300 bg-primary-50 p-5 dark:border-primary-700 dark:bg-primary-900/20">
-        <h2 className="text-[15px] font-bold text-app-text">{`Pay the ${pay.amount_text} deposit to book ${name}`}</h2>
+        <h2 className="text-[15px] font-bold text-app-text">{pay ? `Pay the ${pay.amount_text} deposit to book ${name}` : `Finish booking ${name}`}</h2>
         <p className="mt-1 text-[13px] leading-[18px] text-app-text-secondary">Your address and note unlock for them once it goes through.</p>
-        <button type="button" data-testid="dispatch.deposit.pay" disabled={opening}
-          onClick={async () => {
-            setOpening(true);
-            try { await openDeposit(queryClient, dialogs, chosen?.quote_card, chosen?.quote_id || value.linked_quote_id, pay); }
-            catch (error) { toast.error(apiError(error).message); }
-            finally { setOpening(false); }
-          }}
-          className="mt-3 min-h-[44px] w-full rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700 disabled:opacity-60 sm:w-auto">
-          {opening ? 'Opening…' : `Pay ${pay.amount_text}`}
-        </button>
+        {pay || chosen?.terms_digest ? (
+          <button type="button" data-testid="dispatch.deposit.pay" disabled={opening} onClick={() => void finish()}
+            className="mt-3 min-h-[44px] w-full rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700 disabled:opacity-60 sm:w-auto">
+            {opening ? 'Opening…' : pay ? `Pay ${pay.amount_text}` : 'Finish booking'}
+          </button>
+        ) : null}
       </section>
     );
   }

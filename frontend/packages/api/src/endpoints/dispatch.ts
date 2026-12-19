@@ -245,11 +245,12 @@ export interface DispatchDraftAnswer {
 }
 
 /**
- * One photo for a draft or a job's proof: the existing upload (POST /api/files/upload), which strips location and
- * camera data from every image. Its `file.id` goes in `photo_file_ids` / `media_file_ids`.
+ * One photo for a draft or a job's proof: the existing upload (POST /api/files/upload) as a `dispatch_photo`, stored
+ * under a name that says nobody, its location and camera data stripped. Its `file.id` goes in `photo_file_ids` /
+ * `media_file_ids` (any other upload is refused: 422 FILE_NOT_USABLE).
  */
 export const uploadPhoto = (file: File) =>
-  uploadFile<{ file: { id: string; url: string } }>('/api/files/upload', file, { file_type: 'general' });
+  uploadFile<{ file: { id: string; url: string } }>('/api/files/upload', file, { file_type: 'dispatch_photo' });
 
 // ---- The requester ----
 
@@ -300,8 +301,11 @@ export const approve = (dispatchId: string, data: {
   client_request_id: string;
 }) => post<{ dispatch: DispatchDTO; pay?: { invoice_id: string; amount_cents: number; amount_text: string } | null }>(`${one(dispatchId)}/approve`, data);
 
-/** Sets or replaces the access note while the job is scheduled. 503 ACCESS_KEY_MISSING. */
-export const setAccess = (dispatchId: string, data: { access_kind: DispatchAccessKind; access_instructions?: string | null }) =>
+/**
+ * Sets or replaces the access note once a quote is approved (503 ACCESS_KEY_MISSING), or `{ revoke: true }`: the note
+ * is wiped and the access window ends now, so the address locks for the business too, without cancelling anything.
+ */
+export const setAccess = (dispatchId: string, data: { access_kind: DispatchAccessKind; access_instructions?: string | null } | { revoke: true }) =>
   post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/access`, data);
 
 /** "Confirm complete": recorded on the home. The final bill is the business's (Wave C), not this. */
