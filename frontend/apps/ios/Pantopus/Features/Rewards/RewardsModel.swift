@@ -83,10 +83,29 @@ final class RewardsModel {
     }
 
     func load() async {
-        async let gifts = readGiftCards()
-        await loadCards()
-        let found = await gifts
+        async let cardsRead = readCards()
+        async let giftsRead = readGiftCards()
+        let (foundCards, foundGifts) = await (cardsRead, giftsRead)
         guard !Task.isCancelled else { return }
+        apply(foundGifts)
+        apply(foundCards)
+    }
+
+    private enum CardsRead {
+        case found([LoyaltyCardDTO])
+        /// Not found: punch cards are off for this person.
+        case off
+        case failed(String)
+    }
+
+    private enum GiftCardsRead {
+        case found([GiftCardDTO])
+        /// Not found: gift cards are off for this person.
+        case off
+        case failed
+    }
+
+    private func apply(_ found: GiftCardsRead) {
         switch found {
         case let .found(cards):
             giftCards = cards
@@ -100,11 +119,35 @@ final class RewardsModel {
         }
     }
 
-    private enum GiftCardsRead {
-        case found([GiftCardDTO])
-        /// Not found: gift cards are off for this person.
-        case off
-        case failed
+    private func apply(_ found: CardsRead) {
+        switch found {
+        case let .found(list):
+            cards = list
+            cardsOff = false
+            state = .loaded
+        case .off:
+            cards = []
+            cardsOff = true
+            if giftCardsFailed, state != .loaded {
+                state = .failed(message: "Couldn't load your rewards.")
+            } else {
+                state = .loaded
+            }
+        case let .failed(message):
+            if state != .loaded { state = .failed(message: message) }
+        }
+    }
+
+    private func readCards() async -> CardsRead {
+        do {
+            let answer: MyLoyaltyCardsResponse = try await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: api)
+            return .found(answer.cards)
+        } catch let failure as StorefrontFailure {
+            if failure.refusal?.status == 404 { return .off }
+            return .failed(failure.message(or: "Couldn't load your rewards."))
+        } catch {
+            return .failed("Couldn't load your rewards.")
+        }
     }
 
     private func readGiftCards() async -> GiftCardsRead {
@@ -134,24 +177,5 @@ final class RewardsModel {
             codeProblem = words
             return false
         }
-    }
-
-    private func loadCards() async {
-        do {
-            let answer: MyLoyaltyCardsResponse = try await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: api)
-            guard !Task.isCancelled else { return }
-            cards = answer.cards
-            cardsOff = false
-            state = .loaded
-        } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
-            if failure.refusal?.status == 404 {
-                cards = []
-                cardsOff = true
-                state = .loaded
-            } else if state != .loaded {
-                state = .failed(message: failure.message(or: "Couldn't load your rewards."))
-            }
-        } catch {}
     }
 }

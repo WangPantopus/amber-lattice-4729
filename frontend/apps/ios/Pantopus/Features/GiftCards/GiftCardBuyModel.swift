@@ -94,9 +94,9 @@ final class GiftCardBuyModel {
                 if await isPaid(answer.giftCard.id) { outcome = .sent(amount: words, to: body.recipientEmail) } else { problem = text }
             }
         } catch let failure as StorefrontFailure {
-            // The server said no to this request: the next tap is a new one. No answer at all keeps the id, so asking
-            // again can't make a second card.
-            if failure.refusal != nil { attempt = nil }
+            // The server refused this request (4xx): the next tap is a new one. No answer at all, or a 5xx fault,
+            // keeps the id so asking again can't make a second card.
+            if let status = failure.refusal?.status, status < 500 { attempt = nil }
             problem = failure.message(or: "Couldn't start the payment. Please try again.")
         } catch {}
     }

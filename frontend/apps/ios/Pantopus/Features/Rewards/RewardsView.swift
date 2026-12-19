@@ -63,18 +63,18 @@ struct RewardsView: View {
                 if let gifts = model.giftCards {
                     giftCards(gifts)
                 } else if model.giftCardsFailed {
-                    header("Gift cards")
+                    // Gift cards may be off for this person, so a failed read doesn't name them.
                     EmptyBlock(
                         icon: .alertCircle,
-                        title: "Couldn't load your gift cards",
+                        title: "Couldn't load all of your rewards",
                         message: "Pull down to try again."
                     )
-                    .accessibilityIdentifier("rewards.giftCards.failed")
+                    .accessibilityIdentifier("rewards.part.failed")
                 } else if model.cardsOff {
                     EmptyBlock(
                         icon: .ribbon,
                         title: "No rewards yet",
-                        message: "Punch cards and gift cards from businesses show up here."
+                        message: "Your rewards from businesses show up here."
                     )
                     .accessibilityIdentifier("rewards.empty")
                 }
