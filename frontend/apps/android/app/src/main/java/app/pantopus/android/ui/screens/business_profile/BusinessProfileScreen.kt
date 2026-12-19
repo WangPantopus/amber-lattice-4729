@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,6 +103,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBag
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontCheckoutHost
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontItemSheet
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenu
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
@@ -216,7 +216,7 @@ fun BusinessProfileScreen(
     LaunchedEffect(loadedId) { loadedId?.let(review::check) }
     val storefront = (state as? BusinessProfileUiState.Loaded)?.content?.storefront
     LaunchedEffect(loadedId) { loadedId?.let(bagViewModel::bind) }
-    val menu = remember { BringIntoViewRequester() }
+    val menu = remember { StorefrontMenuPlace() }
     // The menu's heading and most of a screen under it.
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val menuView = with(density) { Rect(0f, -Spacing.s12.toPx(), 1f, (screenHeight * MENU_VIEW).toPx()) }
@@ -235,7 +235,7 @@ fun BusinessProfileScreen(
         // Behind them, or with nothing to open yet: the menu itself, not the top of the page.
         if (opening.bag || opening.itemId != null) {
             withFrameNanos { }
-            menu.bringIntoView(menuView)
+            menu.show(menuView)
         }
     }
     LaunchedEffect(reviewCheck) {

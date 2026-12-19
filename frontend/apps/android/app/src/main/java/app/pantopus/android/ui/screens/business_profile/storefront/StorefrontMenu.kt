@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.business_profile.storefront
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -65,9 +67,19 @@ data class StorefrontActions(
     val onOpen: (StorefrontItem) -> Unit,
     val onBook: (BusinessServiceBooking) -> Unit,
     val onAskForQuote: (itemId: String) -> Unit,
-    /** Lets the page bring the menu into view, for a link that came here to order. */
-    val menu: BringIntoViewRequester? = null,
+    val menu: StorefrontMenuPlace? = null,
 )
+
+/** Where the menu is on its page, so a link that came here to order opens at it and not at the top. */
+@OptIn(ExperimentalFoundationApi::class)
+class StorefrontMenuPlace {
+    private val place = BringIntoViewRequester()
+
+    internal val marker: Modifier = Modifier.bringIntoViewRequester(place)
+
+    /** Scrolls the page until [view], measured from the menu's top, is on screen. */
+    suspend fun show(view: Rect) = place.bringIntoView(view)
+}
 
 /** Everything the business sells, by category, each with the one thing a customer does with it. */
 @Composable
@@ -91,7 +103,7 @@ internal fun StorefrontMenu(
         modifier =
             modifier
                 .fillMaxWidth()
-                .then(actions?.menu?.let { Modifier.bringIntoViewRequester(it) } ?: Modifier)
+                .then(actions?.menu?.marker ?: Modifier)
                 .testTag("storefront.menu"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
