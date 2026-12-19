@@ -1,4 +1,9 @@
--- Phase C1 review fixes (PRs #6170, #6179, #6185): additive, and safe to run before or after the server that uses it.
+-- Backwards compatible: yes. Additive only: one CHECK on "BusinessOrder" that no row the deployed server writes can
+-- break (it never names a gift card that pays nothing), two columns on "BusinessGiftCard" the deployed server never
+-- reads (one nullable, one defaulted), a trigger that refuses only a change the deployed server already refuses, and
+-- credit_loyalty_card with the same arguments and answers. No new table.
+--
+-- Phase C1 review fixes (PRs #6170, #6179, #6185).
 --
 --  1. BusinessOrder: an order that names a gift card has the card pay something. (A paid amount with no card named
 --     stays legal: the card's link empties when the card is deleted.)
