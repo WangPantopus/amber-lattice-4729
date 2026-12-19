@@ -138,12 +138,16 @@ async function toBuyer(order, { type, title, body }) {
 
 // ── The steps ────────────────────────────────────────────────
 
-/** The order reached the business (a card was authorized, or a pay-at-pickup order was sent). */
-async function placed(order) {
+/**
+ * The order reached the business (a card was authorized, or a pay-at-pickup order was sent). `autoAccepted`: the
+ * business accepts card orders without a tap, so the notice says it is accepted, not "tap to accept".
+ */
+async function placed(order, { autoAccepted = false } = {}) {
   const first = await customerFirstName(order);
   await Promise.all([
     toQueue(order, 'business:order:new'),
-    toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`, body: 'Tap to accept' })
+    toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`,
+      body: autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept' })
       .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message })),
   ]);
   const business = await businessOf(order);
