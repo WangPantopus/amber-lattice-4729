@@ -310,6 +310,10 @@ async function afterScheduled(dispatch) {
 async function follow(dispatch, invite, fresh) {
   const moved = await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', {
     actor: 'candidate', actor_id: invite.candidate_id, invite: inviteTerms(dispatch.id, invite, fresh),
+  }).catch(async (err) => {
+    // The database won't undo an approval whose quote Wave C holds as accepted: the job is booked instead.
+    if (err.refusal?.error === 'QUOTE_ACCEPTED') await finishApproval(dispatch.id);
+    throw err;
   });
   if (moved.unapproved) {
     await notices.toRequester(moved.dispatch, {
@@ -334,6 +338,44 @@ async function backToRouting(dispatchId) {
   await store.transition(dispatchId, ['offers_ready'], 'routing', { actor: 'system' }).catch((err) => {
     if (err.code !== 'INVALID_STATE') throw err;
   });
+}
+
+/**
+ * The quote a requester chose is closed in Wave C and the job was never booked: the approval is undone in the
+ * database (the chosen invite closes, the dispatch's business, terms, price and quote link are emptied, and the
+ * invites released at the approval are open again). The dispatch is then `offers_ready` when a quote is left to
+ * choose, or `routing` when none is (the routing window ends it as unfilled in its own time). Asked only once Wave C
+ * has really closed the quote. The requester hears once.
+ * @returns {Promise<boolean>} whether the dispatch moved
+ */
+async function undoApproval(dispatch, quote, expired) {
+  let moved;
+  try {
+    moved = await store.transition(dispatch.id, ['offers_ready'], 'offers_ready', {
+      actor: 'system', unapprove: quote.status === 'withdrawn' ? 'declined' : 'expired',
+    });
+  } catch (err) {
+    const code = err.refusal?.error;
+    // Wave C holds the quote as accepted after all (a deposit went through): the job is booked, never undone.
+    if (code === 'QUOTE_ACCEPTED') {
+      await finishApproval(dispatch.id);
+      return true;
+    }
+    // Somebody undid it first, or the dispatch has moved on: it is read again as it stands.
+    if (code === 'NOT_APPROVED' || err.code === 'INVALID_STATE') return true;
+    throw err;
+  }
+  const left = moved.dispatch.status === 'offers_ready';
+  const why = quote.status === 'declined' ? 'You passed on the quote you chose.'
+    : expired ? 'The quote you chose ran out before it was booked.'
+      : 'The business took its quote back before it was booked.';
+  await notices.toRequester(moved.dispatch, {
+    type: 'dispatch_status', title: 'The quote you chose is no longer open',
+    body: `${why} You weren't charged. ${left ? 'Your other quotes are open again.' : 'Your request is open for quotes again.'}`,
+    metadata: { dispatch_id: dispatch.id, status: moved.dispatch.status },
+    idempotencyKey: `dispatch-quote-gone:${dispatch.id}:${quote.id}`,
+  });
+  return true;
 }
 
 /**
@@ -397,25 +439,15 @@ async function settleInvite(dispatch, invite, quote, newer) {
     return false;
   }
   if (approved) {
-    // Chosen, not yet scheduled, and the quote is gone with no new one: the others were already let go, so this
-    // request can't go on. Never decided from the clock alone: a quote that ran out can still take its deposit for a
-    // while in Wave C, so it is closed there first (a payment in flight is settled, the invoice voided). When Wave C
-    // says it is accepted or a payment is going through, the dispatch is scheduled or left to wait.
+    // Chosen, not yet scheduled, and the quote is gone with no new one: the approval is undone, and the businesses
+    // let go at the approval are asked again. Never decided from the clock alone: a quote that ran out can still take
+    // its deposit for a while in Wave C, so it is closed there first (a payment in flight is settled, the invoice
+    // voided). When Wave C says it is accepted or a payment is going through, the dispatch is scheduled or left to wait.
     if (expired && !(await closeChosenQuote(dispatch, quote, { customerId: dispatch.origin_user_id }))) {
       await finishApproval(dispatch.id);
       return true;
     }
-    const moved = await store.transition(dispatch.id, ['routing', 'offers_ready'], 'cancelled', { actor: 'system' });
-    if (!moved.replayed) {
-      await notices.toRequester(moved.dispatch, {
-        type: 'dispatch_cancelled', title: 'The quote you chose is no longer open',
-        body: quote.status === 'declined' ? 'This request was closed. You can ask again any time.'
-          : expired ? "The quote you chose ran out before it was booked. You weren't charged. You can ask again any time."
-            : "The business took its quote back before it was booked. You weren't charged. You can ask again any time.",
-        idempotencyKey: `dispatch-quote-gone:${dispatch.id}`,
-      });
-    }
-    return true;
+    return undoApproval(dispatch, quote, expired);
   }
   // A quote taken back, passed on, or run out before anyone was chosen simply leaves the list.
   await closeInvite(invite, quote.status === 'withdrawn' ? 'declined' : 'expired');
