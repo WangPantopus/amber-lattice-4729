@@ -419,6 +419,30 @@ async function professionalParts(viewerId, userId) {
   return { pieceIds: pieces.map((row) => row.id), skills: !saved || shows('work'), reviews: !saved || shows('reviews') };
 }
 
+/**
+ * Of these accounts, the ones whose review numbers a list open to everyone may send (the professionals list,
+ * routes/professional.js): professionalParts' `reviews` as someone signed out gets it, for many people in two reads.
+ * Anyone who never saved who sees what, a business, and a person whose Reviews part is set to anyone and whose profile
+ * opens signed out (routes/users.js canAccessPublicUserProfile). A failed read throws.
+ */
+async function reviewsShownToEveryone(userIds) {
+  const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Set();
+  const [people, privacy] = await Promise.all([
+    supabaseAdmin.from('User').select('id, account_type, profile_visibility, profile_share').in('id', ids),
+    supabaseAdmin.from('UserPrivacySettings').select('user_id, search_visibility').in('user_id', ids),
+  ]);
+  if (people.error || privacy.error) throw people.error || privacy.error;
+  const findable = new Map((privacy.data || []).map((row) => [String(row.user_id), row.search_visibility]));
+  return new Set((people.data || []).filter((person) => {
+    const share = readShare(person.profile_share);
+    if (!share.saved || ['business', 'curator'].includes(person.account_type)) return true;
+    return (person.profile_visibility || 'public') === 'public'
+      && !['nobody', 'mutuals'].includes(findable.get(String(person.id)))
+      && reaches(share.parts, 'reviews', 'link');
+  }).map((person) => String(person.id)));
+}
+
 // ---------- Ask the record (CONTRACT P5.3) ----------
 
 /** The page this viewer gets, composed as GET …/:username composes it, for Ask the record (ask.js). */
@@ -690,6 +714,6 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
 }
 
 module.exports = {
-  getPage, getMonth, getPiece, professionalParts, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
+  getPage, getMonth, getPiece, professionalParts, reviewsShownToEveryone, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
   makeLink, changeLink, removeLink, openByKey, LinkRefusal: links.LinkRefusal,
 };
