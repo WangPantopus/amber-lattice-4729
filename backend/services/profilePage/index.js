@@ -386,30 +386,37 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
 }
 
 /**
- * The ids of a person's own pieces that open for this viewer on their page, for the older professional page
- * (routes/professional.js): the rules getPiece opens one by (the profile opens for them, then the Work part and the
- * piece's own "who sees it"), for every piece at once. Never a draft or a hidden one, the owner's own view included.
- * None where the page itself is refused; a failed read throws.
+ * What the older professional page (routes/professional.js) may show this viewer of a person's Work and Reviews:
+ * { pieceIds, skills, reviews }.
+ * `pieceIds`: their own pieces that open for this viewer on their page, by the rules getPiece opens one by (the profile
+ * opens for them, then the Work part and the piece's own "who sees it"), for every piece at once. Never a draft or a
+ * hidden one, the owner's own view included; none where the page itself is refused.
+ * `skills` and `reviews`: whether the Work and Reviews parts reach this viewer, once the person has saved who sees what.
+ * Until then both show, as that page always has (the older profile reads wait for a save too: oldReads.js). A business
+ * has no parts, so both show. A failed read throws.
  */
-async function openPieceIds(viewerId, userId) {
+async function professionalParts(viewerId, userId) {
   const viewer = viewerId && String(viewerId) !== String(userId) ? String(viewerId) : null;
-  try {
-    const found = await findPerson({ id: userId });
-    const rowsRead = personRows(userId, viewer);
-    const [opened, rows] = await Promise.all([
-      openFor({ user: viewerId ? { id: viewerId } : null, query: {} }, found, { rows: rowsRead }), rowsRead,
-    ]);
-    const ctx = contextFrom(opened, rows.share || null, found);
-    ctx.viewerId = viewer;
-    const sources = await sourcesFrom(String(userId), rows, { pinned: false, viewerId: viewer });
-    Object.assign(ctx, await distanceFor(ctx, rows, sources));
-    if (!reaches(ctx.parts, 'work', ctx.view, ctx.distance)) return [];
-    return sources.pieces.filter((row) => row.title && reaches({ piece: row.audience || 'anyone' }, 'piece', ctx.view))
-      .map((row) => row.id);
-  } catch (err) {
-    if (err instanceof PageRefusal) return [];
+  const unlessRefused = (err) => {
+    if (err instanceof PageRefusal) return null;
     throw err;
-  }
+  };
+  const found = await findPerson({ id: userId }).catch(unlessRefused);
+  if (!found) return { pieceIds: [], skills: true, reviews: true };
+  const rowsRead = personRows(userId, viewer);
+  const [opened, rows] = await Promise.all([
+    openFor({ user: viewerId ? { id: viewerId } : null, query: {} }, found, { rows: rowsRead }).catch(unlessRefused), rowsRead,
+  ]);
+  const { saved } = readShare(rows.share || null);
+  if (!opened) return { pieceIds: [], skills: !saved, reviews: !saved };
+  const ctx = contextFrom(opened, rows.share || null, found);
+  ctx.viewerId = viewer;
+  const sources = await sourcesFrom(String(userId), rows, { pinned: false, viewerId: viewer });
+  Object.assign(ctx, await distanceFor(ctx, rows, sources));
+  const shows = (part) => reaches(ctx.parts, part, ctx.view, ctx.distance);
+  const pieces = shows('work')
+    ? sources.pieces.filter((row) => row.title && reaches({ piece: row.audience || 'anyone' }, 'piece', ctx.view)) : [];
+  return { pieceIds: pieces.map((row) => row.id), skills: !saved || shows('work'), reviews: !saved || shows('reviews') };
 }
 
 // ---------- Ask the record (CONTRACT P5.3) ----------
@@ -683,6 +690,6 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
 }
 
 module.exports = {
-  getPage, getMonth, getPiece, openPieceIds, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
+  getPage, getMonth, getPiece, professionalParts, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
   makeLink, changeLink, removeLink, openByKey, LinkRefusal: links.LinkRefusal,
 };
