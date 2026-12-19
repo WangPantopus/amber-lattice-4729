@@ -29,6 +29,17 @@ async function firstNameOf(order) {
   }
 }
 
+/**
+ * The pickup time of an order placed for a later time, in words where its pickup location is ("Tue, Dec 29 · 11:00 AM
+ * – 11:30 AM"); null for an order for now. A ticket made days ahead must say when it is for.
+ */
+async function pickupTextOf(order) {
+  if (!order.scheduled_for_at) return null;
+  // eslint-disable-next-line global-require
+  const views = require('../businessCommerce/orderViews');
+  return views.scheduleKeys(order, (await views.pickupZones([order])).get(order.location_id) || null).scheduled_pickup_text;
+}
+
 /** What the POS is told: built from the order's own rows, with nothing about the buyer beyond a first name. */
 async function ticketOf(order) {
   const { data: lines, error } = await supabaseAdmin.from('BusinessOrderItem')
@@ -40,6 +51,7 @@ async function ticketOf(order) {
     first_name: await firstNameOf(order),
     customer_note: clip(order.customer_note, 300),
     ready_by_at: order.ready_by_at || null,
+    pickup_text: await pickupTextOf(order),
     prep_minutes: order.prep_minutes || null,
     paid: order.payment_mode === 'prepaid',
     discount_cents: order.discount_cents || 0,

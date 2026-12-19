@@ -9,6 +9,7 @@
  *  - A change is checked key by key (patch): what decides a charge (tax, prepaid, auto-accept) also needs
  *    finance.manage; pausing the queue needs only orders.manage.
  *  - The alert phone is never logged.
+ *  - Pickup at a chosen later time (Phase C1) is the business's own choice: five keys, off until it turns it on.
  */
 
 const { DateTime } = require('luxon');
@@ -29,12 +30,19 @@ const DEFAULTS = Object.freeze({
   auto_accept_prepaid: false,
   sms_alert_enabled: false,
   sms_alert_phone_e164: null,
+  scheduled_pickup_enabled: false,
+  max_schedule_days: 7,
+  min_schedule_lead_minutes: 60,
+  slot_interval_minutes: 15,
+  max_orders_per_slot: null,
 });
 
 const CAP_MIN = 1000;
 const CAP_MAX = 20000;
 const MONEY_KEYS = ['tax_rate_bps', 'prepaid_enabled', 'auto_accept_prepaid'];
 const PHONE = /^\+[1-9]\d{7,14}$/;
+const SCHEDULE_DAYS_MAX = 14;
+const SLOT_INTERVALS = [15, 30, 60];
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
 const invalid = (field, error) => fail(400, 'VALIDATION', error, { field });
@@ -63,6 +71,21 @@ function resolve(raw) {
     sms_alert_enabled: bool('sms_alert_enabled'),
     sms_alert_phone_e164: typeof stored.sms_alert_phone_e164 === 'string' && PHONE.test(stored.sms_alert_phone_e164)
       ? stored.sms_alert_phone_e164 : null,
+    scheduled_pickup_enabled: bool('scheduled_pickup_enabled'),
+    max_schedule_days: whole('max_schedule_days', 1, SCHEDULE_DAYS_MAX),
+    min_schedule_lead_minutes: whole('min_schedule_lead_minutes', 15, 1440),
+    slot_interval_minutes: SLOT_INTERVALS.includes(stored.slot_interval_minutes) ? stored.slot_interval_minutes : DEFAULTS.slot_interval_minutes,
+    max_orders_per_slot: wholeIn(stored.max_orders_per_slot, 1, 100) ? stored.max_orders_per_slot : null,
+  };
+}
+
+/** The four keys of pickup at a later time that a buyer's side reads. On only while the business takes orders at all. */
+function scheduleView(settings) {
+  return {
+    scheduled_pickup_enabled: settings.scheduled_pickup_enabled && settings.ordering_enabled,
+    max_schedule_days: settings.max_schedule_days,
+    min_schedule_lead_minutes: settings.min_schedule_lead_minutes,
+    slot_interval_minutes: settings.slot_interval_minutes,
   };
 }
 
@@ -107,6 +130,11 @@ function teamView(settings, { payoutReady, perms = {} }) {
     auto_accept_prepaid: settings.auto_accept_prepaid,
     sms_alert_enabled: settings.sms_alert_enabled,
     sms_alert_available: smsAvailable(),
+    scheduled_pickup_enabled: settings.scheduled_pickup_enabled,
+    max_schedule_days: settings.max_schedule_days,
+    min_schedule_lead_minutes: settings.min_schedule_lead_minutes,
+    slot_interval_minutes: settings.slot_interval_minutes,
+    max_orders_per_slot: settings.max_orders_per_slot,
     payout_ready: Boolean(payoutReady),
     prepaid_available: settings.prepaid_enabled && Boolean(payoutReady),
     pay_at_pickup_available: settings.pay_at_pickup_enabled,
@@ -134,6 +162,7 @@ function publicView(settings, { payoutReady, openNow = true }) {
     default_prep_minutes: settings.default_prep_minutes,
     tax_rate_bps: settings.tax_rate_bps,
     pickup_instructions: settings.pickup_instructions,
+    ...scheduleView(settings),
   };
 }
 
@@ -149,6 +178,11 @@ const CHECKS = {
   tax_rate_bps: (v) => wholeIn(v, 0, 2000) || 'Sales tax can be 0% to 20%.',
   pickup_instructions: (v) => v === null || (typeof v === 'string' && v.length <= 300) || 'Pickup instructions can be up to 300 characters.',
   sms_alert_phone_e164: (v) => v === null || (typeof v === 'string' && PHONE.test(v)) || 'Enter the phone number with its country code, like +13605550123.',
+  scheduled_pickup_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
+  max_schedule_days: (v) => wholeIn(v, 1, SCHEDULE_DAYS_MAX) || `People can order 1 to ${SCHEDULE_DAYS_MAX} days ahead.`,
+  min_schedule_lead_minutes: (v) => wholeIn(v, 15, 1440) || 'The notice you need can be 15 minutes to 24 hours.',
+  slot_interval_minutes: (v) => SLOT_INTERVALS.includes(v) || 'Pickup times can be 15, 30 or 60 minutes apart.',
+  max_orders_per_slot: (v) => v === null || wholeIn(v, 1, 100) || 'Orders for one pickup time can be 1 to 100, or no limit.',
   pause_minutes: (v) => [0, 30, 60, 'rest_of_day'].includes(v) || 'Pause for 30 minutes, an hour or the rest of the day.',
 };
 
@@ -216,4 +250,7 @@ async function patch(businessUserId, body, perms) {
   return { settings: next, payoutReady, changed };
 }
 
-module.exports = { DEFAULTS, CAP_MIN, CAP_MAX, resolve, read, teamView, publicView, patch, pausedUntil, pauseEnd, smsAvailable, fail };
+module.exports = {
+  DEFAULTS, CAP_MIN, CAP_MAX, SCHEDULE_DAYS_MAX, SLOT_INTERVALS, resolve, read, teamView, publicView, scheduleView, patch, pausedUntil, pauseEnd,
+  smsAvailable, fail,
+};

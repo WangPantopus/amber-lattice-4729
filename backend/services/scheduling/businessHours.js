@@ -25,6 +25,14 @@ function interval(row) {
   return { open, close: close < open ? close + 24 * 60 : close };
 }
 
+/** Where a location's clock is: the time zone it keeps, else its map point's; null when neither says. */
+function locationZone(location) {
+  const kept = validTimezone(location?.timezone);
+  if (kept) return kept;
+  const point = parsePostGISPoint(location?.location);
+  return point ? timezoneFromCoordinates(point.latitude, point.longitude, null) : null;
+}
+
 const hasOpenTimes = (location) => (location.hours || []).some(interval) || (location.special || []).some(interval);
 
 /**
@@ -51,10 +59,9 @@ async function loadBusinessHours(businessId, locationId = null) {
   const locations = data || [];
   const location = locations.find((l) => l.id === locationId) || locations.find(hasOpenTimes);
   if (!location || !hasOpenTimes(location)) return null;
-  const point = parsePostGISPoint(location.location);
   return {
     location_id: location.id,
-    timezone: validTimezone(location.timezone) || (point ? timezoneFromCoordinates(point.latitude, point.longitude, null) : null),
+    timezone: locationZone(location),
     weekly: location.hours || [],
     special: new Map((location.special || []).map((s) => [s.date, s])),
   };
@@ -194,6 +201,6 @@ async function publicHours(locations) {
 }
 
 module.exports = {
-  loadBusinessHours, openWindows, hasOpenTimes, weeklyHoursProblem, specialDayProblem, datesBetween, isOpenNow, publicHours,
+  loadBusinessHours, locationZone, openWindows, hasOpenTimes, weeklyHoursProblem, specialDayProblem, datesBetween, isOpenNow, publicHours,
   MAX_TIMES_A_DAY, MAX_SPECIAL_DAYS,
 };

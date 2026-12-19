@@ -10,6 +10,8 @@
  *    this server can send it) one text to the number it gave. That number is never logged.
  *  - A guest has no account to notify: an email when the order is sent, accepted, ready, or couldn't be taken, each
  *    with the link back to their order.
+ *  - An order for a later pickup time (Phase C1) says that time in each notice, and the team is reminded once, 30
+ *    minutes before preparing must start.
  * Nothing here fails an order: every send is caught.
  */
 
@@ -112,15 +114,18 @@ async function customerFirstName(order) {
 const notify = (notice) => require('../notificationService').createNotification({ context: 'personal', ...notice })
   .catch((err) => logger.warn('businessCommerce.notice_skipped', { type: notice.type, error: err.message }));
 
+/** The pickup time an order was placed for, in words ("Sun, Dec 20 · 9:00 AM – 9:15 AM"), or null for an order for now. */
+const pickupText = (order, timeZone) => views.scheduleKeys(order, timeZone).scheduled_pickup_text;
+
 /** A notice to everyone on the team who runs the queue. */
-async function toTeam(order, { type, title, body, key }) {
+async function toTeam(order, { type, title, body, key, extra = {} }) {
   const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
   const staff = await getTeamMembersWithPermissions(order.business_user_id, ['orders.manage']);
   await Promise.all(staff.map((userId) => notify({
     userId, type, title, body, icon: '🧾',
     link: `/app/businesses/${order.business_user_id}/orders/${order.id}`,
     metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, total_cents: order.total_cents,
-      payment_mode: order.payment_mode, deep_link: `pantopus://business/${order.business_user_id}/orders/${order.id}` },
+      payment_mode: order.payment_mode, deep_link: `pantopus://business/${order.business_user_id}/orders/${order.id}`, ...extra },
     idempotencyKey: `${key}:${order.id}:${userId}`,
   })));
 }
@@ -144,19 +149,21 @@ async function toBuyer(order, { type, title, body }) {
  * business accepts card orders without a tap, so the notice says it is accepted, not "tap to accept".
  */
 async function placed(order, { autoAccepted = false } = {}) {
-  const first = await customerFirstName(order);
+  const [first, business] = await Promise.all([customerFirstName(order), businessOf(order)]);
+  const pickup = pickupText(order, business.timezone);
+  const body = pickup ? (autoAccepted ? `Accepted automatically. Pickup ${pickup}.` : `Pickup ${pickup}. Tap to accept`)
+    : autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept';
   await Promise.all([
     toQueue(order, 'business:order:new'),
     toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`,
-      body: autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept' })
+      body, extra: pickup ? { scheduled_for_at: views.iso(order.scheduled_for_at) } : {} })
       .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message })),
   ]);
-  const business = await businessOf(order);
   toBuyerSockets(order, business.name);
   // A guest gets the link back to their order as soon as it is sent (an order accepted at once says so in one email).
   if (!autoAccepted) {
     await emailGuest(order, { subject: `Your order ${order.order_number} was sent to ${business.name}`,
-      words: `Your order ${order.order_number} (${shared.money(order.total_cents)}) was sent to ${business.name}. Your card is authorized now and charged only when ${business.name} accepts. We'll email you when they answer.` });
+      words: `Your order ${order.order_number} (${shared.money(order.total_cents)}) was sent to ${business.name}${pickup ? `, for pickup ${pickup}` : ''}. Your card is authorized now and charged only when ${business.name} accepts. We'll email you when they answer.` });
   }
 }
 
@@ -166,6 +173,21 @@ async function reminder(order, { smsPhone = null } = {}) {
   await toTeam(order, { type: 'business_order_reminder', key: 'order-reminder', title: `Reminder: order ${order.order_number} is waiting`, body: `Accept within ${left} min` })
     .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
   if (smsPhone) await sendSms(smsPhone, `Pantopus order ${order.order_number} (${shared.money(order.total_cents)}) is waiting. Open Pantopus to accept within ${left} min.`, order.id);
+}
+
+/**
+ * Preparing an accepted order for a later pickup time starts within 30 minutes: the team is told, and its open order
+ * screens hear of it (the order leaves "scheduled" for what to make now). Sent once: the sweeper marks the order first.
+ */
+async function scheduledPrep(order) {
+  const [first, business] = await Promise.all([customerFirstName(order), businessOf(order)]);
+  const start = require('./pickupSlots').prepStartMs(order);
+  await toTeam(order, { type: 'business_order_scheduled_prep', key: 'order-scheduled-prep',
+    title: `Order ${order.order_number} for ${first}: pickup at ${clock(order.scheduled_for_at, business.timezone)}`,
+    body: start > Date.now() ? `Start preparing by ${clock(start, business.timezone)}` : 'Time to start preparing it',
+    extra: { scheduled_for_at: views.iso(order.scheduled_for_at) } })
+    .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
+  await toQueue(order);
 }
 
 /** One text through Twilio. Answers whether it was sent. Never throws, and never logs the number. */
@@ -192,9 +214,11 @@ async function accepted(order) {
   const business = await businessOf(order);
   await toQueue(order);
   toBuyerSockets(order, business.name);
+  const pickup = pickupText(order, business.timezone);
   await toBuyer(order, { type: 'order_accepted', title: `${business.name} accepted ${order.order_number}`,
-    body: order.ready_by_at ? `Ready around ${clock(order.ready_by_at, business.timezone)}` : null });
-  const ready = order.ready_by_at ? ` It should be ready around ${clock(order.ready_by_at, business.timezone)}.` : '';
+    body: pickup ? `Pickup ${pickup}` : order.ready_by_at ? `Ready around ${clock(order.ready_by_at, business.timezone)}` : null });
+  const ready = pickup ? ` Pick it up ${pickup}.`
+    : order.ready_by_at ? ` It should be ready around ${clock(order.ready_by_at, business.timezone)}.` : '';
   await emailGuest(order, { subject: `${business.name} accepted your order ${order.order_number}`, save: true,
     words: `${business.name} accepted your order ${order.order_number} (${shared.money(order.total_cents)}).${ready} Your card was charged ${shared.money(order.total_cents)}.` });
 }
@@ -288,4 +312,4 @@ async function closed(order, { by }) {
   }
 }
 
-module.exports = { init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, accepted, moved, closed, sendSms };
+module.exports = { init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

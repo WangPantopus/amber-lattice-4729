@@ -20,6 +20,10 @@
  *  - An order paid at pickup moves no money through Pantopus and makes no Payment row. It is for signed-in people
  *    Pantopus can vouch for, up to the business's limit, two open at a time, and not after two no-shows in 60 days.
  *  - The business sees a first name and nothing else of the buyer.
+ *  - An order may name a later pickup time (Phase C1, pickupSlots.js), where the business takes those. It is then
+ *    judged by that time, not by whether the shop is open now; the business gets until its next opening (and never
+ *    past the time preparing must start, nor 5 days) to accept; and a card order's money is not paid out until 48
+ *    hours after the pickup window, so it can be cancelled and refunded in full until then (orderPayments.js).
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -32,6 +36,7 @@ const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const views = require('./orderViews');
 const events = require('./orderEvents');
+const slots = require('./pickupSlots');
 
 const UNPAID_CHECKOUT_MS = 15 * 60 * 1000;
 const NO_SHOW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
@@ -91,8 +96,11 @@ async function openNow(location) {
 
 // ── What stands in the way of an order ───────────────────────
 
-/** The refusals of the business's own state, most telling first: [{ status, code, message, details? }]. */
-async function storeRefusals(ctx, location) {
+/**
+ * The refusals of the business's own state, most telling first: [{ status, code, message, details? }]. `scheduled`: the
+ * order names a later pickup time, so whether the shop is open right now is not asked (its slot is checked instead).
+ */
+async function storeRefusals(ctx, location, { scheduled = false } = {}) {
   const out = [];
   if (!ctx.profile.is_published) out.push({ status: 403, code: 'UNPUBLISHED_BUSINESS', message: "This business isn't taking orders on Pantopus yet." });
   else if (!ctx.settings.ordering_enabled) out.push({ status: 409, code: 'STORE_CLOSED', message: "This business isn't taking orders here right now." });
@@ -100,7 +108,7 @@ async function storeRefusals(ctx, location) {
   if (paused) {
     out.push({ status: 409, code: 'STORE_PAUSED', message: `Not taking orders right now. Back at ${clock(paused, location?.timezone)}.`, details: { resume_at: paused } });
   }
-  if (!out.length && (await openNow(location)) === false) {
+  if (!scheduled && !out.length && (await openNow(location)) === false) {
     out.push({ status: 409, code: 'STORE_CLOSED', message: 'This business is closed right now.' });
   }
   return out;
@@ -212,10 +220,21 @@ async function preview(businessUserId, body, viewer) {
   const mode = modeOf(body);
   const ctx = await context(businessUserId);
   const location = await pickupLocation(ctx, body.location_id || null);
+  const want = slots.asked(body);
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode });
-  const warnings = [...await storeRefusals(ctx, location), ...await buyerRefusals(ctx, viewer)];
+  const warnings = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
   if (priced.outOfStock.length) {
     warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: 'Some of your bag just sold out.', details: { items: priced.outOfStock } });
+  }
+  // A later pickup time: whether it can still be had (and is not full). The shop being closed now is no refusal then.
+  let slot = null;
+  let closedNow = false;
+  if (want) {
+    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes });
+    slot = found.slot || null;
+    if (found.refusal) warnings.push(found.refusal);
+    else if (await slots.isFull({ businessUserId, settings: ctx.settings, location, slot })) warnings.push(slots.SLOT_FULL);
+    closedNow = (await openNow(location)) === false;
   }
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
   // What paying at pickup would come to: the bag with no tip (and no coupon, which is the card's).
@@ -227,7 +246,10 @@ async function preview(businessUserId, body, viewer) {
   const coupon = priced.coupon;
   return {
     valid: warnings.length === 0,
-    store_open_now: !warnings.some((w) => ['STORE_CLOSED', 'STORE_PAUSED', 'UNPUBLISHED_BUSINESS'].includes(w.code)),
+    store_open_now: !closedNow && !warnings.some((w) => ['STORE_CLOSED', 'STORE_PAUSED', 'UNPUBLISHED_BUSINESS'].includes(w.code)),
+    scheduled_for_at: slot ? slot.scheduled_for_at : null,
+    pickup_window_end_at: slot ? slot.pickup_window_end_at : null,
+    scheduled_pickup_text: slot ? slot.text : null,
     estimated_prep_minutes: priced.prepMinutes,
     pickup_instructions: ctx.settings.pickup_instructions,
     payment_mode: mode,
@@ -314,7 +336,7 @@ function viewerFrom(user, guest, receipt) {
  * The order this buyer's same request already made at this business, or null. A request id used before by someone
  * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would.
  */
-async function earlierRequest(businessUserId, body, viewer, mode) {
+async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
   const { data: order, error } = await supabaseAdmin.from('BusinessOrder').select('*')
     .eq('business_user_id', businessUserId).eq('client_request_id', String(body.client_request_id).toLowerCase()).maybeSingle();
   if (error) throw unavailable();
@@ -329,7 +351,8 @@ async function earlierRequest(businessUserId, body, viewer, mode) {
   const kept = lines.map((l) => key(l.catalog_item_id, l.quantity, (l.selected_modifiers || []).map((m) => m.option_id), l.item_note)).sort();
   const sameTotal = body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === order.total_cents;
   const sameTip = mode !== 'prepaid' || Number(body.tip_cents || 0) === (order.tip_cents || 0);
-  if (order.payment_mode !== mode || !sameTotal || !sameTip || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
+  const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null);
+  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
   return order;
 }
 
@@ -342,6 +365,7 @@ async function create(businessUserId, body, user) {
   if (!UUID.test(String(body.client_request_id || ''))) throw invalid('client_request_id', 'This order could not be started. Reload and try again.');
   const note = body.customer_note === undefined || body.customer_note === null ? null : String(body.customer_note).trim();
   if (note && note.length > 300) throw invalid('customer_note', 'A note can be up to 300 characters.');
+  const want = slots.asked(body);
   const ctx = await context(businessUserId);
 
   let guest = null;
@@ -367,7 +391,7 @@ async function create(businessUserId, body, user) {
 
   // The same request again (a lost answer, a second tap) answers the order it already made, before anything is
   // checked anew: its own stock, coupon and open-order count would otherwise be read as someone else's.
-  const earlier = await earlierRequest(businessUserId, body, viewer, mode);
+  const earlier = await earlierRequest(businessUserId, body, viewer, mode, want);
   if (earlier) {
     if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) {
       const again = await payments.resume(earlier);
@@ -387,13 +411,21 @@ async function create(businessUserId, body, user) {
   }
 
   const location = await pickupLocation(ctx, body.location_id || null);
-  const refusals = [...await storeRefusals(ctx, location), ...await buyerRefusals(ctx, viewer)];
+  const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
 
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode });
   if (priced.outOfStock.length) throw fail(409, 'OUT_OF_STOCK', 'Some of your bag just sold out.', { details: { items: priced.outOfStock } });
   if (priced.coupon && !priced.coupon.applied) {
     throw fail(409, 'COUPON_INVALID', priced.coupon.error, { details: { reason: priced.coupon.reason } });
+  }
+  // A later pickup time must be one of the business's slots as they stand now (SLOT_UNAVAILABLE). Whether it is full
+  // is the database's to say, as the order is placed (SLOT_FULL below).
+  let slot = null;
+  if (want) {
+    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes });
+    if (found.refusal) throw refusalError(found.refusal);
+    slot = found.slot;
   }
   if (mode === 'prepaid' && !(ctx.settings.prepaid_enabled && ctx.payoutReady)) throw refusalError(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup') {
@@ -406,7 +438,9 @@ async function create(businessUserId, body, user) {
   }
   const basis = mode === 'prepaid' ? await pricing.feeBasis({ businessUserId, viewer, priced }) : null;
 
-  const { data: placed, error } = await orderRpc('place_business_order', {
+  // An order for a later pickup time goes through the function that also holds its slot's limit; it places the
+  // order with place_business_order itself, in the same transaction. An order for now is placed as it always was.
+  const { data: placed, error } = await orderRpc(slot ? 'place_scheduled_business_order' : 'place_business_order', {
     p_order: {
       business_user_id: businessUserId,
       client_request_id: String(body.client_request_id).toLowerCase(),
@@ -422,6 +456,9 @@ async function create(businessUserId, body, user) {
       prep_minutes: priced.prepMinutes,
       ...(note ? { customer_note: note } : {}),
       accept_timeout_minutes: ctx.settings.accept_timeout_minutes,
+      // A card order's deadline is set when its card is authorized (markAuthorized); one paid at pickup is sent now.
+      ...(slot ? { scheduled_for_at: slot.scheduled_for_at, pickup_window_end_at: slot.pickup_window_end_at,
+        ...(mode === 'pay_at_pickup' ? { accept_deadline_at: slot.accept_deadline_at } : {}) } : {}),
     },
     p_items: priced.lines.map((line) => ({
       catalog_item_id: line.catalog_item_id, quantity: line.quantity, unit_price_cents: line.unit_price_cents, modifiers_cents: line.modifiers_cents,
@@ -438,12 +475,23 @@ async function create(businessUserId, body, user) {
         { details: { items: (placed.items || []).map((i) => ({ catalog_item_id: i.catalog_item_id, name: i.name, available: i.available })) } });
     }
     if (placed.error === 'PRICE_CHANGED') throw fail(409, 'PRICE_CHANGED', 'A price just changed. Check your bag and order again.', { details: {} });
+    if (placed.error === 'SLOT_FULL') throw refusalError(slots.SLOT_FULL);
     if (placed.error === 'ORDER_REQUEST_REUSED') {
       throw fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: placed.order_id || null } });
     }
     throw unavailable("We couldn't place this order. Please try again.");
   }
   let order = placed.order;
+  // The database answered an order this request id made before (two sends that crossed): it must be for the same
+  // pickup time. An order for now is placed by a function that does not compare pickup times, so it is compared here.
+  if (placed.replayed && (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) !== (want ? want.startMs : null)) {
+    throw fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: order.id } });
+  }
+  if (slot && !order.scheduled_for_at) {
+    // The pickup time was not kept: never an order for now by mistake.
+    await transition(order.id, ['pending_payment', 'placed'], 'cancelled', {}).catch(() => null);
+    throw unavailable("We couldn't place this order. Please try again.");
+  }
 
   if (mode === 'pay_at_pickup') {
     if (placed.replayed) return answer(order, 200);
@@ -513,7 +561,9 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
   if (!(status === 'authorized' || status === 'capture_pending' || payments.wasTaken(status))) return order;
   const ctx = await settingsOf.read(order.business_user_id);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
-    accept_deadline_at: new Date(Date.now() + ctx.settings.accept_timeout_minutes * 60 * 1000).toISOString(),
+    // An order for a later time is answered by the business's next opening, not within minutes of a closed shop.
+    accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings)
+      : new Date(Date.now() + ctx.settings.accept_timeout_minutes * 60 * 1000).toISOString(),
   });
   if (!moved.ok) {
     if (views.RELEASED.includes(moved.current_status) && moved.order) await payments.settleClosed(moved.order);
@@ -602,6 +652,11 @@ async function finishAccept(order, { actorId = null, prepMinutes = null, source 
     await transition(order.id, ['pending_payment'], 'placed', {});
   }
   const patch = { ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(actorId ? { accepted_by_user_id: actorId } : {}) };
+  if (order.scheduled_for_at) {
+    // Ready at the time the buyer chose (or as soon as it can be made, when that is later), not a prep time from now.
+    const soonest = Date.now() + (prepMinutes || order.prep_minutes || 0) * 60 * 1000;
+    patch.ready_by_at = new Date(Math.max(Date.parse(order.scheduled_for_at), soonest)).toISOString();
+  }
   const moved = await transition(order.id, ['placed'], 'accepted', patch);
   if (!moved.ok) {
     if (moved.order && views.RELEASED.includes(moved.current_status)) await payments.settleClosed(moved.order);
@@ -649,9 +704,9 @@ async function updateStatus(order, to, { actorId = null } = {}) {
   if (order.status === to) return order;
   if (to === 'no_show') {
     if (order.payment_mode !== 'pay_at_pickup' || order.status !== 'ready') throw closedError(order.status);
-    const from = order.ready_by_at ? Date.parse(order.ready_by_at) + views.NO_SHOW_GRACE_MS : null;
+    const from = views.noShowFromMs(order);
     if (!from || Date.now() < from) {
-      throw fail(409, 'NO_SHOW_TOO_EARLY', 'Give them 30 minutes past the ready time first.', { details: { available_at: from ? new Date(from).toISOString() : null } });
+      throw fail(409, 'NO_SHOW_TOO_EARLY', order.scheduled_for_at ? 'Give them 30 minutes past their pickup time first.' : 'Give them 30 minutes past the ready time first.', { details: { available_at: from ? new Date(from).toISOString() : null } });
     }
   }
   let current = order;
@@ -846,6 +901,8 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
 
 const QUEUE_FILTERS = {
   active: views.OPEN, placed: ['placed'], in_progress: ['accepted', 'preparing'], ready: ['ready'], completed: views.CLOSED,
+  // Orders for a pickup time still to come, soonest first (they are also under placed and in_progress, as before).
+  scheduled: ['placed', 'accepted'],
 };
 
 // A cursor's time goes into a filter as text, so it is taken only in the one form the database writes: digits, and
@@ -887,9 +944,11 @@ const limitOf = (value, fallback, max) => {
 async function queueCounts(businessUserId) {
   const count = (statuses) => supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
     .eq('business_user_id', businessUserId).in('status', statuses);
-  const [placed, progress, ready] = await Promise.all([count(['placed']), count(['accepted', 'preparing']), count(['ready'])]);
+  const [placed, progress, ready, scheduled] = await Promise.all([count(['placed']), count(['accepted', 'preparing']), count(['ready']),
+    count(QUEUE_FILTERS.scheduled).not('placed_at', 'is', null).gt('scheduled_for_at', new Date().toISOString())]);
   if (placed.error || progress.error || ready.error) throw unavailable();
-  return { placed: placed.count || 0, in_progress: progress.count || 0, ready: ready.count || 0 };
+  // The scheduled count never fails the queue: unread is none.
+  return { placed: placed.count || 0, in_progress: progress.count || 0, ready: ready.count || 0, scheduled: scheduled.error ? 0 : scheduled.count || 0 };
 }
 
 /** The business's queue (addendum O7). `perms`: { manage, refund, finance, settings: { manage, money, pause } }. */
@@ -897,10 +956,12 @@ async function listForBusiness(businessUserId, { status = 'active', cursor = nul
   const statuses = QUEUE_FILTERS[status];
   if (!statuses) throw invalid('status', 'Choose which orders to show.');
   const history = status === 'completed';
+  const scheduled = status === 'scheduled';
+  // Only orders that reached the business: an unpaid checkout that ran out of time was never one.
+  let query = supabaseAdmin.from('BusinessOrder').select('*').eq('business_user_id', businessUserId).in('status', statuses).not('placed_at', 'is', null);
+  if (scheduled) query = query.gt('scheduled_for_at', new Date().toISOString());
   const [found, counts, read] = await Promise.all([
-    // Only orders that reached the business: an unpaid checkout that ran out of time was never one.
-    page(supabaseAdmin.from('BusinessOrder').select('*').eq('business_user_id', businessUserId).in('status', statuses).not('placed_at', 'is', null),
-      { column: history ? 'closed_at' : 'placed_at', ascending: !history, cursor, limit: limitOf(limit, 50, 100) }),
+    page(query, { column: scheduled ? 'scheduled_for_at' : history ? 'closed_at' : 'placed_at', ascending: !history, cursor, limit: limitOf(limit, 50, 100) }),
     queueCounts(businessUserId),
     settingsOf.read(businessUserId),
   ]);
@@ -961,6 +1022,20 @@ async function viewForBuyer(order) {
   return view;
 }
 
+// ── Pickup times ─────────────────────────────────────────────
+
+/**
+ * The later pickup times a published business offers (wire contract 4.2), for anyone. A business that offers none
+ * (its choice, ordering off, paused, or no opening hours) answers the same object with no days.
+ */
+async function pickupSlots(businessUserId, { locationId = null, days = null } = {}) {
+  if (locationId !== null && !UUID.test(String(locationId))) throw invalid('location_id', "That pickup location isn't available.");
+  const ctx = await context(businessUserId);
+  if (!ctx.profile.is_published) throw notFound();
+  const location = await pickupLocation(ctx, locationId);
+  return slots.list({ businessUserId, settings: ctx.settings, location, days });
+}
+
 // ── The dashboard and Insights ───────────────────────────────
 
 /** The dashboard's Wave D keys (wire contract 3.2). `perms`: { orders, settings: { manage, money, pause } }. */
@@ -1007,15 +1082,30 @@ async function sweepUnpaid({ limit = 50 } = {}) {
   return ended;
 }
 
-/** Orders two minutes old that nobody answered: the team is told once more (and texted, where the business asked). */
+const REMIND_AFTER_MS = 2 * 60 * 1000;
+
+/**
+ * Orders two minutes old that nobody answered: the team is told once more (and texted, where the business asked).
+ * An order for a later pickup time may have been placed while the shop was closed, with until its next opening to be
+ * answered: its reminder waits until the shop has been able to answer for two minutes, never the middle of the night.
+ */
 async function sweepReminders({ limit = 50 } = {}) {
+  const now = Date.now();
+  // A scheduled order is read only once its deadline is within the longest time it was given to answer (so those
+  // waiting for a shop to open never crowd out the orders for now); the loop then asks its hours for the exact time.
+  const scheduledDue = new Date(now + slots.LATER_DAY_ACCEPT_MINUTES * 60 * 1000 - REMIND_AFTER_MS).toISOString();
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
-    .lte('placed_at', new Date(Date.now() - 2 * 60 * 1000).toISOString()).gt('accept_deadline_at', new Date().toISOString())
+    .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString())
+    .or(`scheduled_for_at.is.null,accept_deadline_at.lte."${scheduledDue}"`)
     .order('placed_at').limit(limit);
   if (error) throw new Error(error.message);
   let sent = 0;
   for (const order of data || []) {
     try {
+      if (order.scheduled_for_at) {
+        const from = await slots.answerableFrom(order).catch(() => null);
+        if (from !== null && now < from + REMIND_AFTER_MS) continue;
+      }
       // Marked first, by one conditional write, so two runs never remind twice.
       const { data: mine, error: markError } = await supabaseAdmin.from('BusinessOrder').update({ sms_reminder_sent_at: new Date().toISOString() })
         .eq('id', order.id).eq('status', 'placed').is('sms_reminder_sent_at', null).select('id');
@@ -1025,6 +1115,37 @@ async function sweepReminders({ limit = 50 } = {}) {
       sent += 1;
     } catch (err) {
       logger.warn('businessOrders.reminder_item_failed', { orderId: order.id, error: err.message });
+    }
+  }
+  return sent;
+}
+
+/**
+ * Accepted orders for a later pickup time whose preparing starts within 30 minutes: the team is reminded, once
+ * (schedule_prep_alerted_at). Answers how many reminders went out.
+ */
+async function sweepScheduledPrep({ limit = 500 } = {}) {
+  const now = Date.now();
+  // Prep is 240 minutes at most, so nothing further out than that plus the reminder's lead can be due.
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'accepted')
+    .not('scheduled_for_at', 'is', null).is('schedule_prep_alerted_at', null)
+    .lte('scheduled_for_at', new Date(now + (240 + slots.PREP_ALERT_MINUTES) * 60 * 1000).toISOString())
+    .order('scheduled_for_at').limit(limit);
+  if (error) throw new Error(error.message);
+  let sent = 0;
+  for (const order of data || []) {
+    if (now < slots.prepStartMs(order) - slots.PREP_ALERT_MINUTES * 60 * 1000) continue;
+    try {
+      // Marked first, by one conditional write, so two runs never remind twice.
+      const { data: mine, error: markError } = await supabaseAdmin.from('BusinessOrder').update({ schedule_prep_alerted_at: new Date().toISOString() })
+        .eq('id', order.id).eq('status', 'accepted').is('schedule_prep_alerted_at', null).select('id');
+      if (markError || !mine?.length) continue;
+      // Its pickup window is already over (this server was away): there is nothing left to remind of.
+      if (now >= Date.parse(order.pickup_window_end_at)) continue;
+      await events.scheduledPrep(order);
+      sent += 1;
+    } catch (err) {
+      logger.warn('businessOrders.scheduled_prep_item_failed', { orderId: order.id, error: err.message });
     }
   }
   return sent;
@@ -1063,5 +1184,6 @@ async function sweepUnsettled({ limit = 50 } = {}) {
 module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, readOrder,
-  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, context, lowStock, pickupReason, DECLINE_WORDS,
+  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, pickupSlots, context, lowStock,
+  pickupReason, DECLINE_WORDS,
 };
