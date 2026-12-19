@@ -365,7 +365,7 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
   // The same reward and the same gift card, too: either would make it another order.
   const giftCardsOn = tender.sentGiftCard(body) && await require('./giftCards').enabledFor(viewer.id ? viewer : null);
-  if (!tender.sameAsk(order, body, giftCardsOn)) throw reused(order.id);
+  if (!tender.sameAsk(order, body, giftCardsOn) || (giftCardsOn && !(await tender.sameCard(order, body)))) throw reused(order.id);
   return order;
 }
 

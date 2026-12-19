@@ -154,6 +154,22 @@ function sameAsk(order, body, giftCardsOn) {
   return true;
 }
 
+/**
+ * Whether the gift card a repeated request names is the one its order already carries. A request id sent again with
+ * another card is another order, and is refused as one (never held on a second card).
+ */
+async function sameCard(order, body) {
+  if (!order.gift_card_id) return true;
+  if (body.gift_card_id) return String(body.gift_card_id).toLowerCase() === String(order.gift_card_id).toLowerCase();
+  try {
+    const code = giftCards.normalizeCode(body.gift_card_code);
+    const card = code ? await giftCards.cardByCode(code) : null;
+    return Boolean(card) && card.id === order.gift_card_id;
+  } catch (err) {
+    return false;
+  }
+}
+
 async function writeColumns(order, patch) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', order.id).eq('status', 'pending_payment').is('payment_id', null).select('*').maybeSingle();
@@ -325,6 +341,6 @@ async function sweepClosed({ limit = 100 } = {}) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, sameAsk, attach, capture, refundedOf, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, sameAsk, sameCard, attach, capture, refundedOf, creditBack,
   settleClosed, afterAccepted, afterFullRefund, sweepClosed,
 };
