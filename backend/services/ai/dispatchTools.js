@@ -57,7 +57,7 @@ const REQUEST = { type: 'string', description: 'What they need done, in their wo
 const dispatchToolDefinitions = [
   {
     name: 'draft_dispatch',
-    description: 'Draft a request for a job they need done at their home (a repair, a service, a custom job: "my gutters are overflowing, need someone this week"), for them to send with one tap to 2–3 local businesses Pantopus suggests. Pass their own words. Pantopus decides the kind of work, whether it needs a licensed pro and which businesses; you never choose. Nothing is sent until they tap, and businesses see the area and the job, never the address. Leave out street addresses, gate codes and how to get in: those go on the booking screen, never in chat.',
+    description: 'Draft a request for something they need done or a hand they need (a repair, a service, a custom job at their home: "my gutters are overflowing, need someone this week"; or a small favor or help from people nearby: borrowing a tool, a package picked up, plants watered, a pet checked on, a car jump, a dog walked, moving help), for them to send with one tap. Pass their own words. Pantopus decides the kind of work, whether it needs a licensed pro, and whether it goes to 2–3 local businesses or to verified people nearby who offered to help; you never choose. Nothing is sent until they tap, and nobody sees the address before the job is booked. Leave out street addresses, gate codes and how to get in: those go on the booking screen, never in chat.',
     input_schema: {
       type: 'object',
       properties: { request: REQUEST, home_id: HOME, when: WHEN, note: { type: ['string', 'null'], description: NOTE } },
