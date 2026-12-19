@@ -296,6 +296,29 @@ function viewerFrom(user, guest, receipt) {
 }
 
 /**
+ * The order this buyer's same request already made at this business, or null. A request id used before by someone
+ * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would.
+ */
+async function earlierRequest(businessUserId, body, viewer, mode) {
+  const { data: order, error } = await supabaseAdmin.from('BusinessOrder').select('*')
+    .eq('business_user_id', businessUserId).eq('client_request_id', String(body.client_request_id).toLowerCase()).maybeSingle();
+  if (error) throw unavailable();
+  if (!order) return null;
+  const reused = (orderId) => fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: orderId } });
+  const theirs = viewer.id ? order.customer_user_id === viewer.id : !order.customer_user_id && order.guest_token_hash === viewer.guest.hash;
+  if (!theirs) throw reused(null);
+  const bag = pricing.bagFrom(body.items);
+  const lines = (await views.itemsOf([order.id])).get(order.id) || [];
+  const key = (id, quantity, options, note) => JSON.stringify([String(id).toLowerCase(), quantity, [...options].map((o) => String(o).split(':').pop()).sort(), note || null]);
+  const sent = bag.map((l) => key(l.catalog_item_id, l.quantity, l.modifier_option_ids, l.item_note)).sort();
+  const kept = lines.map((l) => key(l.catalog_item_id, l.quantity, (l.selected_modifiers || []).map((m) => m.option_id), l.item_note)).sort();
+  const sameTotal = body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === order.total_cents;
+  const sameTip = mode !== 'prepaid' || Number(body.tip_cents || 0) === (order.tip_cents || 0);
+  if (order.payment_mode !== mode || !sameTotal || !sameTip || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
+  return order;
+}
+
+/**
  * Places an order (wire contract 5.2). `user`: the signed-in buyer or null (then `body` carries the guest).
  * Answers { status: 201|200, body: { order, payment, guest_receipt_token } }.
  */
@@ -320,6 +343,25 @@ async function create(businessUserId, body, user) {
     throw invalid('guest_email', "You're signed in, so this order goes on your account.");
   }
   const viewer = viewerFrom(user, guest, receipt);
+  const token = receipt ? receipt.token : null;
+  const answer = async (order, status, sheet = null) => {
+    const fresh = (await readOrder(order.id)) || order;
+    const [view] = await views.buyerViews([fresh]);
+    return { status, body: { order: view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
+  };
+
+  // The same request again (a lost answer, a second tap) answers the order it already made, before anything is
+  // checked anew: its own stock, coupon and open-order count would otherwise be read as someone else's.
+  const earlier = await earlierRequest(businessUserId, body, viewer, mode);
+  if (earlier) {
+    if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) {
+      const again = await payments.resume(earlier);
+      if (again) return answer(earlier, 200, again);
+      return answer(await markAuthorized(earlier, { source: 'replay' }), 200);
+    }
+    // One whose payment was never started (the first try stopped in between) goes on below, to be finished.
+    if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
+  }
 
   const location = await pickupLocation(ctx, body.location_id || null);
   const refusals = [...await storeRefusals(ctx, location), ...await buyerRefusals(ctx, viewer)];
@@ -379,15 +421,9 @@ async function create(businessUserId, body, user) {
     throw unavailable("We couldn't place this order. Please try again.");
   }
   let order = placed.order;
-  const token = receipt ? receipt.token : null;
-  const answer = async (status, sheet = null) => {
-    const fresh = (await readOrder(order.id)) || order;
-    const [view] = await views.buyerViews([fresh]);
-    return { status, body: { order: view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
-  };
 
   if (mode === 'pay_at_pickup') {
-    if (placed.replayed) return answer(200);
+    if (placed.replayed) return answer(order, 200);
     // Two orders sent at the same moment could both have passed the two-open limit: the later one is taken back.
     const { data: open } = await supabaseAdmin.from('BusinessOrder').select('id, created_at').eq('customer_user_id', viewer.id)
       .eq('payment_mode', 'pay_at_pickup').in('status', views.OPEN).order('created_at').order('id').limit(10);
@@ -396,17 +432,16 @@ async function create(businessUserId, body, user) {
       throw refusalError(pickupRefusal(ctx, 'open_order_limit'));
     }
     await events.placed(order).catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
-    return answer(201);
+    return answer(order, 201);
   }
 
   // A card order. A replay of one already on its way answers it as it stands; one still waiting for its card gets
   // the same payment sheet again.
-  if (placed.replayed && order.status !== 'pending_payment') return answer(200);
+  if (placed.replayed && order.status !== 'pending_payment') return answer(order, 200);
   if (placed.replayed && order.payment_id) {
     const again = await payments.resume(order);
-    if (again) return answer(200, again);
-    order = await markAuthorized(order, { source: 'replay' });
-    return answer(200);
+    if (again) return answer(order, 200, again);
+    return answer(await markAuthorized(order, { source: 'replay' }), 200);
   }
   let started;
   try {
@@ -428,7 +463,7 @@ async function create(businessUserId, body, user) {
     if (kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again.");
     throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
   }
-  return answer(placed.replayed ? 200 : 201, started);
+  return answer(order, placed.replayed ? 200 : 201, started);
 }
 
 // ── The card is authorized ───────────────────────────────────
