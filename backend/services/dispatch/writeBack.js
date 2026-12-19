@@ -33,19 +33,14 @@ const WRITE_BACK_VERSION = 1;
 const MAX_TASK = 200;
 const MAX_NOTES = 4000;
 
-// The log's own categories (home_maintenance_log_category_check), matched from the server's category key.
-const CATEGORY_WORDS = [
-  ['gutter', /gutter/], ['roof', /roof/], ['chimney', /chimney/], ['plumbing', /plumb|drain|sewer|water.?heater|pipe/],
-  ['electrical', /electric|wiring|outlet|panel/], ['hvac', /hvac|heat|furnace|air.?cond|cooling|duct/],
-  ['pest', /pest|termite|rodent/], ['appliance', /applian|washer|dryer|dishwasher|fridge|refrigerat/],
-  ['safety', /gas|fire|smoke|alarm|carbon/], ['painting', /paint/],
-  ['landscape', /yard|lawn|landscap|tree|snow|garden|hedge/], ['cleaning', /clean|window.?wash|pressure.?wash/],
-];
+// The log's own category (home_maintenance_log_category_check) is the trade table's (`trades.js`, each trade's `log`),
+// the same one the ranker reads past jobs by, so a rebook finds this entry.
+const LOG_CATEGORIES = new Set(['hvac', 'plumbing', 'electrical', 'roof', 'gutter', 'appliance', 'pest', 'landscape',
+  'cleaning', 'painting', 'safety', 'chimney', 'generic']);
 
 function logCategory(dispatch) {
-  const key = String(dispatch.scope_packet?.category || dispatch.category || '').toLowerCase();
-  const found = CATEGORY_WORDS.find(([, pattern]) => pattern.test(key));
-  return found ? found[0] : 'generic';
+  const log = require('./trades').tradeOf(dispatch.scope_packet?.category)?.log;
+  return LOG_CATEGORIES.has(log) ? log : 'generic';
 }
 
 /** The log row's id for a dispatch: the home record's own retry-id form, so a repeat lands on the same row. */
