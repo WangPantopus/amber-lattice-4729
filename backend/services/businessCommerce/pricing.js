@@ -25,7 +25,9 @@ const MAX_QUANTITY = 99;
 const MIN_CARD_CENTS = 50;
 const TIP_FLOOR_MAX = 2000;
 // Ways in where Pantopus showed the buyer this business (as Wave F counts them).
-const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon']);
+// 'mcp_agent': an outside AI assistant found the business through Pantopus's MCP server (backend/mcp) and handed the
+// buyer a checkout link.
+const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon', 'mcp_agent']);
 const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'direct']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
   + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids';

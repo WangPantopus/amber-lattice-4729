@@ -6,9 +6,10 @@ import * as api from '@pantopus/api';
 import type { BusinessLocation, BusinessPageSource, PublicCatalogItem } from '@pantopus/api';
 import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, setCoupon, useBag, useShownLines, type Bag, type ShownLine } from './bag';
+import { addToBag, emptyBag, setCoupon, useBag, useShownLines, type Bag, type ShownLine } from './bag';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
+import { linesFromPrefill } from './prefill';
 
 const BagSheet = dynamic(() => import('./BagSheet'), { ssr: false });
 
@@ -48,12 +49,14 @@ function takeStorefrontLink() {
   const bag = url.searchParams.get('bag') === '1';
   const offer = url.searchParams.get('offer_delivery_id');
   const itemId = url.searchParams.get('item');
-  if (!order && !bag && !offer) return null;
-  for (const key of ['order', 'bag', 'offer_delivery_id']) url.searchParams.delete(key);
+  // A bag an outside AI assistant put together (./prefill.ts).
+  const prefill = url.searchParams.get('prefill');
+  if (!order && !bag && !offer && !prefill) return null;
+  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill']) url.searchParams.delete(key);
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch { /* The address keeps it; asking twice does no harm. */ }
-  return { order, bag, offer, itemId };
+  return { order, bag, offer, itemId, prefill };
 }
 
 export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, location, signedIn, isTeam, getSource, onOrderLink, children }: {
@@ -129,12 +132,20 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       if (link.order || link.offer) toast.info(`${business.name} isn’t taking orders on Pantopus right now.`);
       return;
     }
+    // A handed-over bag becomes the bag, as "Order again" does, when at least one of its things can be ordered now;
+    // otherwise the bag stays as it was.
+    const handed = linesFromPrefill(link.prefill, catalog);
+    if (handed.length) {
+      emptyBag(businessId);
+      const wayIn = wayInOf(getSource());
+      for (const line of handed) addToBag(businessId, line, wayIn);
+    }
     if (link.offer) setCoupon(businessId, link.offer);
     if (link.bag) { setBagOpen(true); return; }
     onOrderLink();
     const item = link.itemId ? catalog.find((candidate) => candidate.id === link.itemId) : null;
     if (item && item.is_orderable && item.in_stock !== false) setChoosing(item);
-  }, [business.name, businessId, catalog, commerce, onOrderLink, open]);
+  }, [business.name, businessId, catalog, commerce, getSource, onOrderLink, open]);
 
   const value = useMemo<StorefrontValue | null>(() => (open && commerce && !isTeam ? {
     businessId, businessName: business.name, username, signedIn, commerce, catalog, bag, lines, add,
