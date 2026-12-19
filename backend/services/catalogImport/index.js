@@ -18,7 +18,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { audit } = require('../businessActing');
 const { siteOf } = require('../businessEnrichment/links');
-const { buildJob, businessKindOf, htmlText } = require('./normalize');
+const { buildJob, businessKindOf, htmlText, mergeLines } = require('./normalize');
 const { SiteReader, websiteUrl } = require('./site');
 const { readWebsite } = require('./urlDetectors');
 const { readPagesWithAi } = require('./websiteAiExtractor');
@@ -254,10 +254,11 @@ async function startUrlImport({ businessId, actorUserId, url: typed, hint }) {
     progress('Reading your pages…');
     try {
       const read = await withAi(job, () => readPagesWithAi({ ...found, userId: actorUserId, signal }));
-      // What the site declares itself is exact; the reading adds what it doesn't.
+      // What the site declares itself is exact; the reading adds what it doesn't, and never the same thing again.
+      const declared = found.lines.map((line) => ({ ...line, confidence: 'exact' }));
       return {
-        lines: [...found.lines.map((line) => ({ ...line, confidence: 'exact' })), ...read.lines], confidence: 'ai_extracted', platform: 'claude_web', businessKind, tokens: read.tokens,
-        notes: [...notes, ...read.notes],
+        lines: mergeLines([...declared, ...read.lines]), confidence: 'ai_extracted', platform: 'claude_web', businessKind,
+        tokens: read.tokens, notes: [...notes, ...read.notes],
       };
     } catch (err) {
       if (!(err instanceof ImportError) || !found.lines.length) throw err;
