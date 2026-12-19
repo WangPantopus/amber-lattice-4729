@@ -83,6 +83,8 @@ internal fun StorefrontCheckoutSheet(
     onDismiss: () -> Unit,
     /** Opens where the person verifies their home, for pay at pickup. */
     onVerify: () -> Unit,
+    /** Opens the two-step phone check over the bag. */
+    onVerifyPhone: () -> Unit = {},
 ) {
     val palette = commercePalette
     // While the order is on its way the sheet stays: swiped out of sight, it would still be over the page.
@@ -124,7 +126,7 @@ internal fun StorefrontCheckoutSheet(
             BagLines(ui, viewModel)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
-            PaymentChoice(ui, viewModel, onVerify)
+            PaymentChoice(ui, viewModel, onVerify, onVerifyPhone)
             if (ui.isPrepaid && ui.takesCards) TipRow(ui, viewModel)
             PantopusTextField(
                 label = "Note for ${ui.businessName} (optional)",
@@ -395,6 +397,7 @@ private fun PaymentChoice(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
     onVerify: () -> Unit,
+    onVerifyPhone: () -> Unit,
 ) {
     val modes = ui.modes ?: return
     val cap = capWords(modes.payAtPickupCapText)
@@ -420,6 +423,9 @@ private fun PaymentChoice(
                     modifier = Modifier.testTag("checkout.pickupRefused"),
                     action =
                         when {
+                            ui.needsVerifying && VERIFY_PHONE in ui.verifyWith -> {
+                                { WaysToVerify(ui.verifyWith, onVerifyPhone = onVerifyPhone, onVerifyHome = onVerify) }
+                            }
                             ui.needsVerifying -> {
                                 {
                                     CommerceButton("Verify my home", onVerify, style = CommerceButtonStyle.Outline, minHeight = 44.dp)
@@ -446,6 +452,28 @@ private fun PaymentChoice(
                     tone = CommerceTone.Wait,
                     modifier = Modifier.testTag("checkout.payAtPickup"),
                 )
+        }
+    }
+}
+
+/** The ways into paying at pickup, in the server's order; the first is filled. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WaysToVerify(
+    ways: List<String>,
+    onVerifyPhone: () -> Unit,
+    onVerifyHome: () -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        ways.forEachIndexed { index, way ->
+            val phone = way == VERIFY_PHONE
+            CommerceButton(
+                title = if (phone) "Verify your phone (30 sec)" else "Verify your home",
+                onClick = if (phone) onVerifyPhone else onVerifyHome,
+                style = if (index == 0) CommerceButtonStyle.Filled else CommerceButtonStyle.Outline,
+                minHeight = 44.dp,
+                modifier = Modifier.testTag(if (phone) "checkout.verifyPhone" else "checkout.verifyHome"),
+            )
         }
     }
 }

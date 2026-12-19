@@ -5,11 +5,15 @@ package app.pantopus.android.ui.screens.business_profile.storefront
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
+import app.pantopus.android.ui.screens.phone_verify.PhoneVerifySheet
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 
@@ -34,6 +38,7 @@ internal fun StorefrontCheckoutHost(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var verifiesPhone by rememberSaveable { mutableStateOf(false) }
     val paymentSheet = rememberPaymentSheet { viewModel.onOutcome(StripePaymentSheets.checkoutOutcome(it)) }
     val placed by rememberUpdatedState(onPlaced)
     val close by rememberUpdatedState(onClose)
@@ -70,6 +75,19 @@ internal fun StorefrontCheckoutHost(
             place = place,
             onDismiss = { if (!ui.placing) onClose() },
             onVerify = onVerify,
+            onVerifyPhone = { verifiesPhone = true },
         )
+        if (verifiesPhone) {
+            PhoneVerifySheet(
+                why =
+                    "Then you can pay ${businessName.ifBlank { "the store" }} at the counter. We send you a code; it takes about " +
+                        "30 seconds.",
+                onDismiss = { verifiesPhone = false },
+                onVerified = {
+                    verifiesPhone = false
+                    viewModel.phoneVerified()
+                },
+            )
+        }
     }
 }
