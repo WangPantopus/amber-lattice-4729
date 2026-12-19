@@ -428,7 +428,7 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
@@ -532,7 +532,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
       // What the coupon took off: the prices above are already less it, so what is left to bill after a deposit is too.
       ...(coupon ? { coupon: { redemption_id: coupon.redemption.id, discount_cents: coupon.discountCents, label: coupon.label, list_price_cents: coupon.netSaleCents + coupon.discountCents } } : {}),
       // The use of a single-use link this was booked with (linkIsFree).
-      ...(linkToken ? { one_off: { token_id: linkToken.id, used_at: linkToken.consumed_at } } : {}) },
+      ...(linkToken ? { one_off: { token_id: linkToken.id, used_at: linkToken.consumed_at } } : {}),
+      // A business's customer who came by a link Pantopus's MCP server gave an AI assistant (payments.bookingWayIn).
+      ...(wayIn === 'mcp_agent' && eventType.owner_type === 'business' ? { way_in: wayIn } : {}) },
     buffer_before_min: eventType.buffer_before_min || 0,
     buffer_after_min: eventType.buffer_after_min || 0,
     enforce_exclusive: enforceExclusive,
@@ -1137,7 +1139,7 @@ async function recordBookingContact(booking) {
     const businessId = booking.owner_user_id || booking.owner_id;
     const wayIn = payments.bookingWayIn(booking);
     const basis = await require('../businessMoney/shared').feeBasisFor({
-      businessUserId: businessId, customerUserId: booking.invitee_user_id, discovered: wayIn === 'directory',
+      businessUserId: businessId, customerUserId: booking.invitee_user_id, discovered: payments.bookingDiscovered(booking),
     });
     await require('../businessCustomers').recordBusinessContact({
       businessUserId: businessId, userId: booking.invitee_user_id, feature: 'booking', wayIn, basis, at: booking.created_at || null,
