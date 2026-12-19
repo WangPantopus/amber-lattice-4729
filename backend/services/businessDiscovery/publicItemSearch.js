@@ -1,0 +1,154 @@
+'use strict';
+
+/**
+ * Item search's own read, shared by GET /api/businesses/items/search (routes/businessItemSearch.js), the items in
+ * global search and the public MCP server (backend/mcp): the things published businesses near a point sell that match
+ * what a person typed.
+ *
+ * Who is searched: published businesses within the radius, found by the same read business search uses
+ * (find_businesses_nearby), so a business that keeps its address private is measured to the point it shows, to the
+ * nearest 100 m, and nothing here carries an address or coordinates. Order: best text match, then what can be bought
+ * now, then nearest. Nothing paid. How many are left of an item never leaves the server: `in_stock` alone.
+ *
+ * The read itself knows nobody. A caller acting for a signed-in person hands in the businesses to leave out
+ * (`viewerExclusions`: the ones they blocked or are blocked by, and their own); a public caller hands in none.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
+const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
+const { money } = require('../businessMoney/shared');
+const { ASKABLE_KINDS } = require('../quotes/askForQuote');
+const storefrontItems = require('../storefrontItems');
+
+const DEFAULT_RADIUS_MILES = 10;
+const MAX_RADIUS_MILES = 30;
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 50;
+const MAX_RESULTS = 200;
+const MAX_BUSINESSES = 1000;
+
+/** The businesses this person is on the team of: they don't shop their own counter. */
+async function ownBusinessIds(userId) {
+  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('business_user_id').eq('user_id', userId).eq('is_active', true);
+  if (error) throw new Error(error.message);
+  return new Set((data || []).map((row) => String(row.business_user_id)));
+}
+
+/**
+ * The businesses a signed-in person's search leaves out: those they blocked or are blocked by, and their own.
+ * Throws when either cannot be read (the block check throws `BLOCK_CHECK_UNAVAILABLE`), so a search never shows a
+ * blocked business because a read failed.
+ *
+ * @param {string} userId
+ * @returns {Promise<Set<string>>} business ids, as strings
+ */
+async function viewerExclusions(userId) {
+  const [blocked, own] = await Promise.all([
+    // eslint-disable-next-line global-require
+    require('../blockService').blockedUserIds(userId),
+    ownBusinessIds(userId),
+  ]);
+  return new Set([...blocked, ...own].map(String));
+}
+
+/**
+ * Search what the published businesses near a point sell.
+ *
+ * @param {object} args
+ * @param {number} args.lat           centre latitude
+ * @param {number} args.lon           centre longitude
+ * @param {string} args.text          what was typed, already through storefrontItems.searchText (2–80 characters)
+ * @param {number} [args.radiusMiles=10]  clamped by the caller (the route allows 0.5–30)
+ * @param {string[]|null} [args.kinds]    from storefrontItems.parseKinds; null for every kind
+ * @param {boolean} [args.orderableOnly=false]  only what can be ordered now from a business that takes orders
+ * @param {boolean} [args.inStockOnly=false]    leave out what is sold out
+ * @param {number} [args.page=1]
+ * @param {number} [args.pageSize=20]
+ * @param {Set<string>|Promise<Set<string>>|null} [args.exclude]  business ids to leave out (viewerExclusions), or a
+ *   promise of them so they are read beside the businesses; null for a public read
+ * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean }>} the
+ *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
+ *   image_url, is_orderable, in_stock, bookable, can_ask_quote, business { id, name, username, logo_url, verified,
+ *   average_rating, review_count, distance_miles, open_now, ordering_enabled }.
+ * @throws when the businesses, the catalog or `exclude` cannot be read
+ */
+async function searchItems({
+  lat, lon, text, radiusMiles = DEFAULT_RADIUS_MILES, kinds = null, orderableOnly = false, inStockOnly = false,
+  page = 1, pageSize = DEFAULT_PAGE_SIZE, exclude = null,
+}) {
+  const [{ data: nearby, error: nearbyError }, left] = await Promise.all([
+    supabaseAdmin.rpc('find_businesses_nearby', {
+      p_center_lat: lat, p_center_lon: lon, p_radius_meters: Math.round(radiusMiles * MILES_TO_METERS),
+      p_viewer_home_id: null, p_categories: null, p_rating_min: null, p_limit: MAX_BUSINESSES, p_entity_types: null,
+    }),
+    exclude,
+  ]);
+  if (nearbyError) throw new Error(nearbyError.message);
+  const leftOut = left || new Set();
+
+  const now = Date.now();
+  const businesses = new Map();
+  for (const row of nearby || []) {
+    const id = String(row.business_user_id);
+    if (leftOut.has(id)) continue;
+    if (row.business_type === 'pop_up_temporary'
+      && ((row.active_from && Date.parse(row.active_from) > now) || (row.active_until && Date.parse(row.active_until) < now))) continue;
+    businesses.set(id, row);
+  }
+
+  const ids = [...businesses.keys()];
+  const ordering = await storefrontItems.orderingOn(ids);
+  // Only what can be ordered: only the businesses that take orders are asked, and only for their orderable items.
+  const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly });
+  const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id));
+  const distance = (item) => parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0;
+  const ranked = matches
+    .filter((item) => businesses.has(String(item.business_user_id)) && (!orderableOnly || canOrder(item))
+      && (!inStockOnly || item.in_stock !== false))
+    .sort((a, b) => storefrontItems.textRank(b, text) - storefrontItems.textRank(a, text)
+      || Number(canOrder(b) && b.in_stock !== false) - Number(canOrder(a) && a.in_stock !== false)
+      || distance(a) - distance(b)
+      || String(a.id).localeCompare(String(b.id)))
+    .slice(0, MAX_RESULTS);
+
+  const shown = ranked.slice((page - 1) * pageSize, page * pageSize);
+  const bookable = await storefrontItems.bookableIds(shown.map((item) => item.id));
+  const items = shown.map((item) => {
+    const business = businesses.get(String(item.business_user_id));
+    const orderable = canOrder(item);
+    const isBookable = bookable.has(String(item.id));
+    return {
+      id: item.id,
+      name: item.name,
+      description: item.description || null,
+      kind: item.kind,
+      price_cents: item.price_cents ?? null,
+      price_text: item.price_cents != null ? money(item.price_cents) : null,
+      image_url: item.image_url || null,
+      is_orderable: orderable,
+      in_stock: item.in_stock !== false,
+      bookable: isBookable,
+      can_ask_quote: ASKABLE_KINDS.includes(item.kind),
+      business: {
+        id: business.business_user_id,
+        name: business.name,
+        username: business.username,
+        logo_url: business.profile_picture_url || null,
+        verified: PANTOPUS_VERIFIED_STATUSES.has(business.verification_status),
+        average_rating: parseFloat(business.average_rating) || null,
+        review_count: parseInt(business.review_count, 10) || 0,
+        distance_miles: Math.round((distance(item) / MILES_TO_METERS) * 10) / 10,
+        open_now: business.is_open_now ?? null,
+        ordering_enabled: ordering.has(String(item.business_user_id)),
+      },
+    };
+  });
+
+  return { items, total: ranked.length, page, page_size: pageSize, has_more: page * pageSize < ranked.length };
+}
+
+module.exports = {
+  DEFAULT_RADIUS_MILES, MAX_RADIUS_MILES, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE,
+  viewerExclusions, searchItems,
+};
