@@ -28,6 +28,12 @@ final class HandshakeNearby {
     nonisolated static let touching: Float = 0.2
     /// This many readings in a row, so one stray reading from across the room never counts.
     nonisolated static let readingsNeeded = 3
+    /// Within a step or two: the phone someone is about to hold to this one. A phone that hasn't measured this close
+    /// for `patience` seconds gives its place to another.
+    nonisolated static let close: Float = 0.5
+    nonisolated static let patience: TimeInterval = 3
+    /// Each phone takes the chip's time, so only this many are measured at once.
+    private static let most = 4
 
     /// The phone has the chip (iPhone 11 and later, but not every model).
     static var isPossible: Bool {
@@ -54,6 +60,9 @@ final class HandshakeNearby {
     private var browser: NWBrowser?
     private var found: [String: NWEndpoint] = [:]
     private var peers: [ObjectIdentifier: HandshakeNearbyPeer] = [:]
+    /// When this phone last called each one in sight, so every phone in a full room gets its turn.
+    private var called: [String: Date] = [:]
+    private var lookingAgain = false
     private var running = false
 
     init(
@@ -85,6 +94,8 @@ final class HandshakeNearby {
         let all = peers.values
         peers = [:]
         all.forEach { $0.end() }
+        called = [:]
+        lookingAgain = false
     }
 
     private var parameters: NWParameters {
@@ -150,18 +161,41 @@ final class HandshakeNearby {
     private func saw(_ now: [String: NWEndpoint]) {
         guard running else { return }
         found = now
-        for (other, endpoint) in now where name < other && !peers.values.contains(where: { $0.name == other }) {
+        let waiting = now.filter { other, _ in name < other && !peers.values.contains { $0.name == other } }
+            .sorted { called[$0.key, default: .distantPast] < called[$1.key, default: .distantPast] }
+        for (other, endpoint) in waiting {
             add(NWConnection(to: endpoint, using: parameters), to: other)
         }
+        // No place for some of them yet: one comes free within a few seconds.
+        if waiting.contains(where: { other, _ in !peers.values.contains { $0.name == other } }) { lookAgain() }
+    }
+
+    /// Looks at the phones in sight again in a second, once, however many asked.
+    private func lookAgain() {
+        guard !lookingAgain else { return }
+        lookingAgain = true
+        again {
+            self.lookingAgain = false
+            self.saw(self.found)
+        }
+    }
+
+    /// A place for one more phone. In a room full of people shaking hands, a phone that hasn't been close for a few
+    /// seconds gives its up, so the one held to this phone is never kept out by phones across the room.
+    private func makeRoom() -> Bool {
+        if peers.count < Self.most { return true }
+        guard let far = peers.values.filter({ $0.isFar }).min(by: { $0.lastClose < $1.lastClose }) else { return false }
+        far.end()
+        return peers.count < Self.most
     }
 
     /// `other`: the phone this one called, which makes this the one that shows; nil when the other one called.
     private func add(_ connection: NWConnection, to other: String?) {
-        // A room full of people shaking hands: the nearest few are enough, and each takes the chip's time.
-        guard running, peers.count < 4 else {
+        guard running, makeRoom() else {
             connection.cancel()
             return
         }
+        if let other { called[other] = .now }
         let peer = HandshakeNearbyPeer(connection: connection, name: other)
         peer.code = code
         peer.onCode = onCode
@@ -171,8 +205,8 @@ final class HandshakeNearby {
         peer.onEnd = { [weak self] in
             guard let self else { return }
             peers[id] = nil
-            // Still in sight: it is called again (the connection dropped, or the chip gave up on it).
-            again { self.saw(self.found) }
+            // Still in sight: it is called again (the connection dropped, the chip gave up on it, or it gave its place up).
+            lookAgain()
         }
         peers[id] = peer
         peer.start()
@@ -199,6 +233,8 @@ final class HandshakeNearbyPeer: NSObject, NISessionDelegate {
     private var seal: SymmetricKey?
     private var configuration: NINearbyPeerConfiguration?
     private var distance = HandshakeTouchingDistance()
+    /// When it last measured within a step or two of this phone; from the start, so it has time to be measured at all.
+    private(set) var lastClose = Date.now
     private var sent: String?
     private var received: String?
     private var ended = false
@@ -310,7 +346,13 @@ final class HandshakeNearbyPeer: NSObject, NISessionDelegate {
         }
     }
 
+    /// Not beside this phone: nothing close for a few seconds, or no reading at all.
+    var isFar: Bool {
+        Date.now.timeIntervalSince(lastClose) > HandshakeNearby.patience
+    }
+
     private func measured(_ reading: Float?) {
+        if let reading, reading <= HandshakeNearby.close { lastClose = .now }
         distance.add(reading)
         handOver()
     }

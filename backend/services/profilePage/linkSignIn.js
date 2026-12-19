@@ -57,18 +57,27 @@ function webOrigin(req) {
   return own.includes(asked) ? asked : (own[0] || 'http://localhost:3000');
 }
 
-/** Puts `change` on one link, only while its attempt is still `attempt` (a hash only one caller can match). */
+/**
+ * Puts `change` on one link, only while its attempt is still `attempt` (a hash only one caller can match; null:
+ * whatever it is). The piece's whole list is written, so it is written only if the piece wasn't saved since it was
+ * read: after a save in between it is read again, and neither loses what the other wrote.
+ */
 async function swap(pieceId, linkId, attempt, change) {
-  const { data, error } = await supabaseAdmin.from('UserPortfolio').select('links').eq('id', pieceId).maybeSingle();
-  if (error) throw error;
-  const links = data?.links || [];
-  const card = links.find((c) => c.id === linkId);
-  if (!card) return null;
-  change(card);
-  const { data: rows, error: failed } = await supabaseAdmin.from('UserPortfolio').update({ links }).eq('id', pieceId)
-    .contains('links', JSON.stringify([{ id: linkId, sign_in: attempt }])).select('id');
-  if (failed) throw failed;
-  return rows?.length ? card : null;
+  const guard = JSON.stringify([{ id: linkId, ...(attempt ? { sign_in: attempt } : {}) }]);
+  for (let turn = 0; turn < 3; turn += 1) {
+    const { data, error } = await supabaseAdmin.from('UserPortfolio').select('links, updated_at').eq('id', pieceId)
+      .contains('links', guard).maybeSingle();
+    if (error) throw error;
+    const card = (data?.links || []).find((c) => c.id === linkId);
+    if (!card) return null;
+    change(card);
+    const write = supabaseAdmin.from('UserPortfolio').update({ links: data.links }).eq('id', pieceId).contains('links', guard);
+    const { data: rows, error: failed } = await (data.updated_at ? write.eq('updated_at', data.updated_at) : write.is('updated_at', null))
+      .select('id');
+    if (failed) throw failed;
+    if (rows?.length) return card;
+  }
+  return null;
 }
 
 /** POST /me/pieces/:id/links/:linkId/sign-in: the site's address to open. */
@@ -86,9 +95,8 @@ async function start(req) {
   const state = Buffer.concat([Buffer.from(to === 'app' ? 'a' : 'w'), uuidBytes(id), uuidBytes(linkId), crypto.randomBytes(24)]).toString('base64url');
   const until = later();
   // A new attempt ends the one before it.
-  card.sign_in = { site: site.key, state: hash(state), until, ...(to === 'web' ? { origin: webOrigin(req) } : {}) };
-  const { error } = await supabaseAdmin.from('UserPortfolio').update({ links }).eq('id', id).eq('user_id', userId);
-  if (error) throw error;
+  const attempt = { site: site.key, state: hash(state), until, ...(to === 'web' ? { origin: webOrigin(req) } : {}) };
+  if (!(await swap(id, linkId, null, (c) => { c.sign_in = attempt; }))) throw refusal(404, 'PIECE_NOT_FOUND', 'That link isn\'t on this piece.');
   const challenge = crypto.createHash('sha256').update(verifierFor(site, state)).digest('base64url');
   return { url: authorizeUrl(site, state, challenge), site: site.key, name: site.name, expires_at: until };
 }
