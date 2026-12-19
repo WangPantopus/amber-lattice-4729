@@ -41,7 +41,45 @@ const v1 = {
   listInvites: views.listInvites,
   listJobs: views.listJobs,
 
+  /**
+   * POST /invites/:inviteId/respond. `decline` → { ok: true }; `quote` → { made, dispatch (the business's view),
+   * invite, quote_card (Wave C's card, for the business) }; `accept` is for the person pools of Sub-Wave 2B.
+   */
+  async respond({ user, inviteId, businessId = null, body }) {
+    const action = body?.action;
+    if (action === 'decline') return lifecycle().decline({ user, inviteId, businessId });
+    if (action === 'accept') throw Object.assign(new Error("That isn't available yet."), { statusCode: 422, code: 'NOT_AVAILABLE' });
+    if (action !== 'quote') throw Object.assign(new Error('Choose quote or decline.'), { statusCode: 400, code: 'VALIDATION', field: 'action' });
+    const { made, quoteId, dispatchId, inviteId: id } = await lifecycle().quote({ user, inviteId, businessId, body });
+    const [view, card] = await Promise.all([
+      views.readForRole({ user, dispatchId, businessId: businessId || (await require('./store').readInvite(id)).candidate_id }),
+      require('../quotes/quotes').cardFor(quoteId, user.id, 'business').catch(() => null),
+    ]);
+    return { made, dispatch: view.dispatch, invite: view.dispatch.invite, quote_card: card };
+  },
+  /** POST /:id/approve: { dispatch, pay }. */
+  async approve(input) {
+    const { dispatchId, pay } = await lifecycle().approve(input);
+    return { dispatch: (await views.readForRole({ user: input.user, dispatchId })).dispatch, pay };
+  },
+  /** POST /:id/access: { dispatch }. */
+  setAccess: (input) => after(lifecycle().setAccess(input), input),
+  /** POST /:id/status: { dispatch } (the business's view). */
+  status: (input) => after(lifecycle().status(input), input),
+  /** POST /:id/confirm: { dispatch }. */
+  complete: (input) => after(lifecycle().complete(input), input),
+  /** POST /:id/attention: { dispatch } (the caller's view). */
+  attention: (input) => after(lifecycle().attention(input), input),
+  /** POST /:id/cancel: { dispatch } (the caller's view). */
+  cancel: (input) => after(lifecycle().cancel(input), input),
 };
+
+const lifecycle = () => require('./lifecycle');
+/** The dispatch as the caller reads it, once what they asked for is done. */
+async function after(done, { user, businessId = null }) {
+  const { dispatchId } = await done;
+  return { dispatch: (await views.readForRole({ user, dispatchId, businessId })).dispatch };
+}
 
 module.exports = {
   v1,
