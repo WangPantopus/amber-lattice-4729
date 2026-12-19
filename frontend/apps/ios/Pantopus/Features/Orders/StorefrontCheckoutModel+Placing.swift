@@ -154,8 +154,10 @@ extension StorefrontCheckoutModel {
             await price(saying: read.text)
         case .giftCardInvalid:
             bags.setGiftCard(nil, businessId: businessId)
+            await readGiftCards()
             await price(saying: read.text)
         case .giftCardBalanceChanged:
+            await readGiftCards()
             await price(saying: read.text)
         case .slotUnavailable, .slotFull:
             loseTime(saying: read.text)

@@ -59,8 +59,25 @@ struct RewardsView: View {
     private var loaded: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-                punchCards
-                if let gifts = model.giftCards { giftCards(gifts) }
+                if !model.cardsOff { punchCards }
+                if let gifts = model.giftCards {
+                    giftCards(gifts)
+                } else if model.giftCardsFailed {
+                    header("Gift cards")
+                    EmptyBlock(
+                        icon: .alertCircle,
+                        title: "Couldn't load your gift cards",
+                        message: "Pull down to try again."
+                    )
+                    .accessibilityIdentifier("rewards.giftCards.failed")
+                } else if model.cardsOff {
+                    EmptyBlock(
+                        icon: .ribbon,
+                        title: "No rewards yet",
+                        message: "Punch cards and gift cards from businesses show up here."
+                    )
+                    .accessibilityIdentifier("rewards.empty")
+                }
             }
             .padding(Spacing.s4)
             .frame(maxWidth: 640)
