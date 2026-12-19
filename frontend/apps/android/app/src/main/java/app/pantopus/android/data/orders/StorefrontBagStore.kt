@@ -1,0 +1,174 @@
+package app.pantopus.android.data.orders
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.pantopus.android.data.api.models.orders.OrderPreviewItemDto
+import app.pantopus.android.data.auth.AuthRepository
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.storefrontBags by preferencesDataStore(name = "storefront_bags")
+
+/** One thing in a bag: the item, what was chosen on it, and how many. Its price is only what the page last said. */
+@JsonClass(generateAdapter = true)
+data class BagLine(
+    val itemId: String,
+    val name: String,
+    val unitCents: Int,
+    val modifiersCents: Int = 0,
+    val optionIds: List<String> = emptyList(),
+    /** "16 oz, Oat milk". */
+    val modifiersSummary: String? = null,
+    val note: String? = null,
+    val quantity: Int = 1,
+    val imageUrl: String? = null,
+) {
+    /** The same item with the same choices and note is the same line. */
+    val key: String get() = listOf(itemId, optionIds.sorted().joinToString("+"), note.orEmpty()).joinToString("|")
+
+    val totalCents: Int get() = (unitCents + modifiersCents) * quantity
+}
+
+/** What a person is about to order from one business, kept on this phone until it is ordered or emptied. */
+@JsonClass(generateAdapter = true)
+data class StorefrontBag(
+    val lines: List<BagLine> = emptyList(),
+    /** A clipped mail coupon brought here ("Order on Pantopus"); the server says what it takes off. */
+    val offerDeliveryId: String? = null,
+    /** A coupon's printed code, typed in the bag. */
+    val couponCode: String? = null,
+    val note: String = "",
+    /** Where the person found the business (wire contract `way_in`). */
+    val wayIn: String? = null,
+    val at: Long = 0,
+) {
+    val count: Int get() = lines.sumOf { it.quantity }
+    val subtotalCents: Int get() = lines.sumOf { it.totalCents }
+    val isEmpty: Boolean get() = lines.isEmpty()
+
+    fun adding(line: BagLine): StorefrontBag {
+        val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line)
+        val merged = line.copy(quantity = (same.quantity + line.quantity).coerceAtMost(MAX_QUANTITY))
+        return copy(lines = lines.map { if (it.key == line.key) merged else it })
+    }
+
+    /** [delta] more or fewer of one line; none left takes it out. */
+    fun stepping(
+        key: String,
+        delta: Int,
+    ): StorefrontBag =
+        copy(
+            lines =
+                lines.mapNotNull { line ->
+                    if (line.key != key) return@mapNotNull line
+                    val next = (line.quantity + delta).coerceAtMost(MAX_QUANTITY)
+                    if (next <= 0) null else line.copy(quantity = next)
+                },
+        )
+
+    /** Each line at what the server just priced it, so the bag says what the total says. [items] come back in the bag's order. */
+    fun pricedAs(items: List<OrderPreviewItemDto>): StorefrontBag {
+        if (items.size != lines.size) return this
+        return copy(
+            lines =
+                lines.zip(items) { line, now ->
+                    if (now.catalogItemId != line.itemId) return@zip line
+                    line.copy(unitCents = now.unitPriceCents, modifiersCents = now.modifiersCents)
+                },
+        )
+    }
+
+    /** The same things, as many of each: nothing to price again. */
+    fun asksTheSame(other: StorefrontBag): Boolean =
+        offerDeliveryId == other.offerDeliveryId && couponCode == other.couponCode &&
+            lines.map { it.key to it.quantity } == other.lines.map { it.key to it.quantity }
+
+    companion object {
+        /** The server takes 1 to 99 of an item. */
+        const val MAX_QUANTITY = 99
+    }
+}
+
+/**
+ * The bags, one per business and account, in DataStore: closing the app, or the phone, keeps them. Nothing here is a
+ * price anybody pays: the bag is priced by `orders/preview` each time it is opened.
+ */
+@Singleton
+class StorefrontBagStore
+    @Inject
+    constructor(
+        @ApplicationContext private val context: Context,
+        private val auth: AuthRepository,
+        moshi: Moshi,
+    ) {
+        private val adapter = moshi.adapter(StorefrontBag::class.java)
+
+        private fun accountId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+
+        private fun keyOf(
+            accountId: String,
+            businessId: String,
+        ) = stringPreferencesKey("$accountId.$businessId")
+
+        /** The signed-in person's bag at [businessId]; an empty one while there is none. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        fun bag(businessId: String): Flow<StorefrontBag> =
+            auth.state
+                .map { (it as? AuthRepository.State.SignedIn)?.user?.id }
+                .distinctUntilChanged()
+                .flatMapLatest { account ->
+                    if (account == null) return@flatMapLatest flowOf(StorefrontBag())
+                    context.storefrontBags.data
+                        .catch { emit(emptyPreferences()) }
+                        .map { read(it[keyOf(account, businessId)]) }
+                        .distinctUntilChanged()
+                }
+
+        suspend fun update(
+            businessId: String,
+            change: (StorefrontBag) -> StorefrontBag,
+        ) {
+            val account = accountId() ?: return
+            val key = keyOf(account, businessId)
+            runCatching {
+                context.storefrontBags.edit { prefs ->
+                    val next = change(read(prefs[key]))
+                    if (next.isEmpty && next.offerDeliveryId == null) {
+                        prefs.remove(key)
+                    } else {
+                        prefs[key] = adapter.toJson(next.copy(at = System.currentTimeMillis()))
+                    }
+                }
+            }
+        }
+
+        suspend fun clear(businessId: String) = update(businessId) { StorefrontBag() }
+
+        private fun read(raw: String?): StorefrontBag {
+            val bag = raw?.let { runCatching { adapter.fromJson(it) }.getOrNull() } ?: return StorefrontBag()
+            return if (System.currentTimeMillis() - bag.at > KEPT_MS) StorefrontBag() else bag
+        }
+
+        companion object {
+            /** A bag left this long is forgotten: its prices and items are another season's. */
+            private const val KEPT_MS = 30L * 24 * 60 * 60 * 1000
+
+            /** Sign-out: no bag of the last account stays on the phone. */
+            suspend fun forgetAccounts(context: Context) {
+                context.storefrontBags.edit { it.clear() }
+            }
+        }
+    }

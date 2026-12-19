@@ -13,6 +13,7 @@ import app.pantopus.android.data.mailbox.MailEnclosureFiles
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
+import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.posts.PostCameraPhotos
 import app.pantopus.android.data.saved_places.TodayAreaStore
@@ -104,6 +105,9 @@ class AccountDeviceData
                 // And the Moments it was still posting, with their photos and videos.
                 runCatching { momentsPosting.clearAccount() }
                     .onFailure { Timber.w(it, "Sign-out could not remove the Moments being posted") }
+                // And what it was about to order.
+                runCatching { StorefrontBagStore.forgetAccounts(context) }
+                    .onFailure { Timber.w(it, "Sign-out could not remove the bags") }
                 // And the mail enclosures it opened.
                 runCatching { MailEnclosureFiles.remove(context.cacheDir) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the opened mail enclosures") }

@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "LongParameterList")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
@@ -151,6 +151,29 @@ internal fun BusinessCatalogItemEditor(
                         keyboardType = KeyboardType.Number,
                         fieldTestTag = "businessCatalog.editor.duration",
                     )
+                }
+            }
+
+            if (draft.orderable != null && draft.canBeOrdered) {
+                FormFieldGroup(title = "Pickup orders") {
+                    ToggleRow(
+                        title = "Order for pickup",
+                        subtitle = "Customers can put this in their bag and pick it up.",
+                        checked = draft.orderable == true,
+                        onToggle = { draft = draft.copy(orderable = it) },
+                        testTag = "businessCatalog.editor.orderable",
+                    )
+                    if (draft.orderable == true) {
+                        PantopusTextField(
+                            label = "How many you have (optional)",
+                            value = draft.stockLeft,
+                            state = draft.stockError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
+                            onValueChange = { draft = draft.copy(stockLeft = it) },
+                            placeholder = "Leave blank if you don't count",
+                            keyboardType = KeyboardType.Number,
+                            fieldTestTag = "businessCatalog.editor.stock",
+                        )
+                    }
                 }
             }
 

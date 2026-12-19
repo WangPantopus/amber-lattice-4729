@@ -1,0 +1,139 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.business_profile.storefront
+
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
+import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
+import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
+import app.pantopus.android.data.orders.BagLine
+import app.pantopus.android.data.orders.clockWords
+import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
+
+/** One thing on a business's page, and what a customer can do with it: put it in the bag, book it, or ask about it. */
+data class StorefrontItem(
+    val id: String,
+    val name: String,
+    val description: String?,
+    val kind: String?,
+    val priceLabel: String,
+    val priceCents: Int?,
+    val imageUrl: String?,
+    val category: String?,
+    val orderable: Boolean,
+    val inStock: Boolean,
+    val fewLeft: Boolean,
+    val choices: List<CatalogModifierGroupDto>,
+    val booking: BusinessServiceBooking?,
+    val quotable: Boolean,
+) {
+    val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
+
+    /** It can go in a bag now. */
+    val canAdd: Boolean get() = orderable && inStock && priceCents != null
+
+    fun line(
+        optionIds: Set<String>,
+        note: String = "",
+        quantity: Int = 1,
+    ): BagLine {
+        val picked = choices.flatMap { group -> group.options.orEmpty().filter { it.id in optionIds } }
+        return BagLine(
+            itemId = id,
+            name = name,
+            unitCents = priceCents ?: 0,
+            modifiersCents = picked.sumOf { it.priceDeltaCents ?: 0 },
+            optionIds = picked.map(CatalogModifierOptionDto::id),
+            modifiersSummary = picked.joinToString(", ") { it.name }.ifEmpty { null },
+            note = note.trim().ifEmpty { null },
+            quantity = quantity,
+            imageUrl = imageUrl,
+        )
+    }
+
+    /** What is picked when its sheet opens: the first choice of each group that has to have one. */
+    val startingChoices: Set<String>
+        get() = choices.filter { it.required == true }.mapNotNull { it.options?.firstOrNull()?.id }.toSet()
+
+    /** The first group still owed a choice, or null when the item can go in the bag. */
+    fun missing(optionIds: Set<String>): CatalogModifierGroupDto? =
+        choices.firstOrNull { group -> group.required == true && group.options.orEmpty().none { it.id in optionIds } }
+
+    /** [option] tapped: one of a single-choice group takes the other's place; a group never holds more than it allows. */
+    fun choosing(
+        optionIds: Set<String>,
+        group: CatalogModifierGroupDto,
+        option: CatalogModifierOptionDto,
+    ): Set<String> {
+        val inGroup = group.options.orEmpty().map { it.id }.toSet()
+        val picked = optionIds intersect inGroup
+        val most = (group.maxSelect ?: 1).coerceAtLeast(1)
+        return when {
+            option.id in picked -> if (group.required == true && picked.size == 1) optionIds else optionIds - option.id
+            most == 1 -> optionIds - inGroup + option.id
+            picked.size >= most -> optionIds
+            else -> optionIds + option.id
+        }
+    }
+
+    companion object {
+        fun from(
+            dto: BusinessCatalogItemDto,
+            priceLabel: String,
+            booking: BusinessServiceBooking?,
+            quotable: Boolean,
+        ) = StorefrontItem(
+            id = dto.id,
+            name = dto.name,
+            description = dto.description?.takeIf { it.isNotBlank() },
+            kind = dto.kind,
+            // To the cent while it can be ordered, as the bag and the total say it.
+            priceLabel =
+                dto.priceCents?.takeIf { dto.isOrderable == true && dto.priceUnit.isNullOrBlank() }?.let(MoneyText::money) ?: priceLabel,
+            priceCents = dto.priceCents,
+            imageUrl = dto.imageUrl,
+            category = dto.categoryName?.takeIf { it.isNotBlank() },
+            orderable = dto.isOrderable == true,
+            inStock = dto.inStock != false,
+            fewLeft = dto.lowStock == true,
+            choices = dto.modifiers.orEmpty(),
+            booking = booking,
+            quotable = quotable,
+        )
+    }
+}
+
+/** What a link, a coupon, a Moment or "Order again" opened a business's page for. */
+data class StorefrontOpening(
+    val itemId: String? = null,
+    /** Straight to the bag; to the menu while there is nothing in it. */
+    val bag: Boolean = false,
+    /** A clipped mail coupon to put on the bag. */
+    val offerDeliveryId: String? = null,
+)
+
+/** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */
+data class StorefrontContent(
+    val commerce: StorefrontCommerceDto,
+    val items: List<StorefrontItem>,
+) {
+    /** Its categories in the order its items name them. */
+    val categories: List<String> get() = items.mapNotNull { it.category }.distinct()
+
+    fun item(id: String?): StorefrontItem? = id?.let { wanted -> items.firstOrNull { it.id == wanted } }
+
+    /** Why nothing can be ordered at this moment, in plain words; null while it can. */
+    val closedText: String?
+        get() =
+            when {
+                commerce.pausedUntil != null ->
+                    clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
+                        ?: "Not taking orders right now."
+                !commerce.openForOrdersNow -> "Closed for pickup orders right now. You can still fill your bag."
+                else -> null
+            }
+
+    val readyText: String?
+        get() = commerce.defaultPrepMinutes?.takeIf { closedText == null }?.let { "Open now · ready in about $it min" }
+}

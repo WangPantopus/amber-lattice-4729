@@ -425,6 +425,8 @@ class BusinessOwnerViewModel
                 access = access,
                 // The dashboard says whether Wave F is on, so its entries draw with the page, not after Insights loads.
                 insightsV2 = dashboard.features?.insightsV2 == true,
+                takesOrders = dashboard.commerceSettings != null,
+                pendingOrders = dashboard.pendingOrdersCount ?: 0,
             ).let { content -> insights?.let { content.withInsights(it) } ?: content }
         }
 

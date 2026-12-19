@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingRep
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFeatureFlagResponse
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -50,6 +51,13 @@ interface BusinessDiscoveryApi {
     suspend fun map(
         @QueryMap query: Map<String, String>,
     ): BusinessMapResponse
+
+    /** Wave D: things to buy or book nearby, nearest good match first (`backend/routes/businessItemSearch.js`). */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/items/search")
+    suspend fun searchItems(
+        @QueryMap query: Map<String, String>,
+    ): ItemSearchResponse
 
     /** One listing's card (CONTRACT 6): `GET /api/businesses/listings/:id`; 404 while the switch is off. */
     @GET("api/businesses/listings/{id}")

@@ -41,6 +41,7 @@ object DeepLinkRouter {
         setOf(
             "payments", "invoices", "legal", "file", "insights", "customers", "mail-offers", "money", "statement", "quotes",
             "catalog", "team", "reviews", "locations", "bookings", "inbox", "pages", "activity",
+            "orders",
         )
 
     /** Other names a link uses for those: the web's tab keys and paths. */
@@ -76,6 +77,12 @@ object DeepLinkRouter {
 
     /** A payment link's token, as the server makes them. */
     private val PAY_LINK_TOKEN = Regex("^[A-Za-z0-9_-]{32,128}$")
+
+    /** Where `business/:id/orders/:orderId` carries the order's id. */
+    private const val BUSINESS_ORDER_ID_AT = 3
+
+    /** A POS sign-in's one-time ticket, as the server makes them. */
+    private val POS_TICKET = Regex("^[A-Za-z0-9._~-]{8,128}$")
 
     /** A mailed postcard code as the card's link carries it (`#c=`): 6 to 8 letters and digits. */
     private val POSTCARD_CODE = Regex("^[A-Za-z0-9]{6,8}$")
@@ -377,7 +384,37 @@ object DeepLinkRouter {
             val businessId: String,
             /** `?review=1`, from "How was your visit?" (Wave C): the review sheet comes up over the page. */
             val review: Boolean = false,
+            /** `?item=`: one thing it sells, opened on its page (Wave D). */
+            val itemId: String? = null,
+            /** `?order=1`: its page with the bag open. */
+            val openBag: Boolean = false,
+            /** `?offer_delivery_id=`: a mail coupon to put on the bag. */
+            val offerDeliveryId: String? = null,
         ) : Destination
+
+        /** `pantopus://order/:orderId`, `/order/:orderId` — a pickup order's pass, for its buyer (Wave D). */
+        data class Order(val orderId: String) : Destination
+
+        /** `pantopus://orders` — the person's pickup orders (Wave D). */
+        data object MyOrders : Destination
+
+        /** `pantopus://business/:id/orders/:orderId` — an order in the business's queue, for its team (Wave D). */
+        data class BusinessOrder(val businessId: String, val orderId: String) : Destination
+
+        /**
+         * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&code=` — Square's or Shopify's page came back
+         * (Wave D). The ticket works once, only for the person who began it, and never goes to a log. Any page can open
+         * such a link, so its `message` is not read: the app has its own words for each `code`.
+         */
+        data class PosConnected(
+            val businessId: String,
+            val provider: String,
+            val connected: Boolean,
+            val ticket: String?,
+            val code: String?,
+        ) : Destination {
+            override fun toString(): String = "PosConnected(provider=$provider, connected=$connected)"
+        }
 
         /**
          * C4 — `pantopus://b/:username/:slug` (and
@@ -977,6 +1014,8 @@ object DeepLinkRouter {
             // Sign-up with the code, while a signed-in viewer still gets the
             // token-accept surface from `RootTabScreen`.
             is Destination.JoinInvite -> RoutingKind.AuthOwned
+            // Its ticket is for the person signed in now, and is never kept on the phone.
+            is Destination.PosConnected -> if (signedInUserIdProvider() == null) RoutingKind.Discard else RoutingKind.Content
             else -> RoutingKind.Content
         }
 
@@ -1028,6 +1067,30 @@ object DeepLinkRouter {
         val section = named?.let { BUSINESS_SECTION_ALIASES[it] ?: it }
         if (section == "profile") return Destination.EditBusinessPage(id)
         return Destination.BusinessOwner(id, section?.takeIf { it in BUSINESS_OWNER_SECTIONS })
+    }
+
+    /** `business(es)/:id/orders/:orderId`; null for any other page of a business. */
+    private fun businessOrder(segments: List<String>): Destination? {
+        val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
+        val orderId = segments.getOrNull(BUSINESS_ORDER_ID_AT)?.takeIf(MAIL_UUID::matches)
+        val isOrder = segments.size == BUSINESS_ORDER_ID_AT + 1 && segments[2] == "orders"
+        return if (isOrder && businessId != null && orderId != null) {
+            Destination.BusinessOrder(businessId.lowercase(), orderId.lowercase())
+        } else {
+            null
+        }
+    }
+
+    private fun posConnected(query: String): Destination? {
+        val businessId = Paths.queryParam(query, "business_id")?.takeIf(MAIL_UUID::matches) ?: return null
+        val provider = Paths.queryParam(query, "provider")?.takeIf { it == "square" || it == "shopify" } ?: return null
+        return Destination.PosConnected(
+            businessId = businessId.lowercase(),
+            provider = provider,
+            connected = Paths.queryParam(query, "result") == "connected",
+            ticket = Paths.queryParam(query, "ticket")?.takeIf(POS_TICKET::matches),
+            code = Paths.queryParam(query, "code")?.takeIf(Paths::isSafeSegment),
+        )
     }
 
     private fun retainsArrival(destination: Destination): Boolean =
@@ -1167,6 +1230,13 @@ object DeepLinkRouter {
                 Paths.queryParam(queryPart, "t")?.takeIf { segments.size == 1 && it.isNotBlank() }?.let(Destination::ClaimReceipt)
                     ?: Destination.Unknown(raw)
             "book", "booking" -> bookingPage(segments, queryPart) ?: Destination.Unknown(raw)
+            // Wave D: a pickup order by its id. `/order/<receipt token>` is a guest's, and the web's.
+            "order" ->
+                segments.getOrNull(1)
+                    ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
+                    ?.let { Destination.Order(it.lowercase()) } ?: Destination.Unknown(raw)
+            "orders" -> if (segments.size == 1) Destination.MyOrders else Destination.Unknown(raw)
+            "pos-connected" -> posConnected(queryPart) ?: Destination.Unknown(raw)
             "connections" -> Destination.Connections(Paths.queryParam(queryPart, "tab"))
             "beacons", "beacon-updates", "beacon_updates" -> Destination.Beacons
             "discover-hub", "discover_hub", "discoverhub" -> Destination.DiscoverHub
@@ -1347,7 +1417,7 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
-                    else -> businessSection(id, trailing, queryPart)
+                    else -> businessOrder(segments) ?: businessSection(id, trailing, queryPart)
                 }
             }
             "business" -> {
@@ -1359,7 +1429,8 @@ object DeepLinkRouter {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
                     // The web's owner pages are `/app/business/<id>/insights` and the like, by the business's id.
-                    segments.size > 2 && MAIL_UUID.matches(id) -> businessSection(id, segments[2], queryPart)
+                    segments.size > 2 && MAIL_UUID.matches(id) ->
+                        businessOrder(segments) ?: businessSection(id, segments[2], queryPart)
                     else -> Destination.BusinessProfile(id)
                 }
             }
@@ -1389,7 +1460,15 @@ object DeepLinkRouter {
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
-                    else -> Destination.BusinessProfile(id, review = Paths.queryParam(queryPart, "review") == "1")
+                    else ->
+                        Destination.BusinessProfile(
+                            id,
+                            review = Paths.queryParam(queryPart, "review") == "1",
+                            itemId = Paths.queryParam(queryPart, "item")?.takeIf(MAIL_UUID::matches)?.lowercase(),
+                            openBag = Paths.queryParam(queryPart, "order") == "1",
+                            offerDeliveryId =
+                                Paths.queryParam(queryPart, "offer_delivery_id")?.takeIf(MAIL_UUID::matches)?.lowercase(),
+                        )
                 }
             }
             "persona" -> {

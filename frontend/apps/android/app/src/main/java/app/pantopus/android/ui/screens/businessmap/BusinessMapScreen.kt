@@ -166,6 +166,8 @@ data class BusinessMapCustomerRoutes(
 fun BusinessMapScreen(
     onOpenMenu: () -> Unit,
     onOpenBusiness: (String) -> Unit,
+    /** Wave D: a business's page on one thing it sells; a null item opens it to order from. */
+    onOpenItem: (businessId: String, itemId: String?) -> Unit = { id, _ -> onOpenBusiness(id) },
     onOpenChat: (BusinessChat) -> Unit,
     onClaim: (candidateId: String, name: String) -> Unit,
     /** Where a card's Ask for a quote and Book go (Wave C). */
@@ -247,6 +249,7 @@ fun BusinessMapScreen(
                 },
                 follow = viewModel::follow,
                 openPage = onOpenBusiness,
+                openItem = onOpenItem,
                 close = viewModel::closeCard,
                 retry = viewModel::retryCard,
                 askQuote = viewModel::askForQuote,
@@ -608,7 +611,7 @@ private fun TopLine(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (state.typed.isEmpty()) {
                         Text(
-                            "Coffee, plumber, a name…",
+                            if (state.showsItems) "Sourdough, haircut, dog food…" else "Coffee, plumber, a name…",
                             fontSize = 15.sp,
                             color = PantopusColors.appTextMuted,
                             maxLines = 1,
@@ -657,7 +660,7 @@ private fun TopLine(
                 }
             }
         }
-        BusinessChips(state.filters, viewModel)
+        BusinessChips(state.filters, viewModel, showsItems = state.showsItems)
     }
 }
 

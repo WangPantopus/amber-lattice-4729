@@ -1,0 +1,138 @@
+package app.pantopus.android.data.api.services
+
+import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
+import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
+import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
+import app.pantopus.android.data.api.models.orders.BuyerOrderResponse
+import app.pantopus.android.data.api.models.orders.CommerceSettingsResponse
+import app.pantopus.android.data.api.models.orders.CreateOrderRequest
+import app.pantopus.android.data.api.models.orders.CreateOrderResponse
+import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
+import app.pantopus.android.data.api.models.orders.ItemStockRequest
+import app.pantopus.android.data.api.models.orders.ItemStockResponse
+import app.pantopus.android.data.api.models.orders.MyOrdersResponse
+import app.pantopus.android.data.api.models.orders.OrderPreviewDto
+import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
+import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.RefundOrderRequest
+import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
+import okhttp3.RequestBody
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+/** Wave D storefront orders (`backend/routes/businessOrders.js`): the buyer's bag and order, and the business's queue. */
+@Suppress("TooManyFunctions")
+interface StorefrontOrdersApi {
+    // ---- the buyer ----
+
+    @POST("api/businesses/{businessId}/orders/preview")
+    suspend fun preview(
+        @Path("businessId") businessId: String,
+        @Body body: OrderPreviewRequest,
+    ): OrderPreviewDto
+
+    @POST("api/businesses/{businessId}/orders")
+    suspend fun create(
+        @Path("businessId") businessId: String,
+        @Body body: CreateOrderRequest,
+    ): CreateOrderResponse
+
+    @POST("api/orders/{orderId}/confirm-auth")
+    suspend fun confirmAuth(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
+    @POST("api/orders/{orderId}/cancel")
+    suspend fun cancel(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
+    @GET("api/orders/mine")
+    suspend fun mine(
+        @Query("status") status: String,
+        @Query("cursor") cursor: String?,
+        @Query("limit") limit: Int?,
+    ): MyOrdersResponse
+
+    @GET("api/orders/{orderId}")
+    suspend fun order(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
+    /** The coupons this person saved from a business and can still use (`backend/routes/savedCoupons.js`). */
+    @GET("api/me/coupons")
+    suspend fun savedCoupons(
+        @Query("business_id") businessId: String,
+        @Query("usable") usable: Int = 1,
+    ): SavedCouponsResponse
+
+    // ---- the business (`orders.manage`) ----
+
+    @GET("api/businesses/{businessId}/orders")
+    suspend fun queue(
+        @Path("businessId") businessId: String,
+        @Query("status") status: String,
+        @Query("cursor") cursor: String?,
+        @Query("limit") limit: Int?,
+    ): BusinessOrdersResponse
+
+    @GET("api/businesses/{businessId}/orders/{orderId}")
+    suspend fun businessOrder(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+    ): BusinessOrderResponse
+
+    @POST("api/businesses/{businessId}/orders/{orderId}/accept")
+    suspend fun accept(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: AcceptOrderRequest,
+    ): BusinessOrderResponse
+
+    @POST("api/businesses/{businessId}/orders/{orderId}/status")
+    suspend fun setStatus(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: OrderStatusRequest,
+    ): BusinessOrderResponse
+
+    @POST("api/businesses/{businessId}/orders/{orderId}/decline")
+    suspend fun decline(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: DeclineOrderRequest,
+    ): BusinessOrderResponse
+
+    /** `finance.manage`. */
+    @POST("api/businesses/{businessId}/orders/{orderId}/refund")
+    suspend fun refund(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: RefundOrderRequest,
+    ): BusinessOrderResponse
+
+    /** `orders.manage` or `catalog.edit`: sold out, or back in stock. */
+    @PATCH("api/businesses/{businessId}/catalog/items/{itemId}/stock")
+    suspend fun setStock(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Body body: ItemStockRequest,
+    ): ItemStockResponse
+
+    /** `orders.manage` or `catalog.edit`. */
+    @GET("api/businesses/{businessId}/commerce-settings")
+    suspend fun settings(
+        @Path("businessId") businessId: String,
+    ): CommerceSettingsResponse
+
+    /** Only the keys sent change; `pause_minutes` (30, 60, `rest_of_day` or 0) pauses or resumes orders. */
+    @PATCH("api/businesses/{businessId}/commerce-settings")
+    suspend fun updateSettings(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): CommerceSettingsResponse
+}

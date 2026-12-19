@@ -430,7 +430,19 @@ class DiscoverBusinessesViewModel
             /** Build the row's subtitle from the available DTO fields. */
             internal fun subtitleFor(item: BusinessDiscoveryItem): String? {
                 val parts = mutableListOf<String>()
-                item.description?.trim()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+                // Wave D: what it sells that fits the search says more than its description: "Country Loaf · $9.00 · Order".
+                val match = item.matchedItems?.firstOrNull()
+                if (match != null) {
+                    val action =
+                        when {
+                            match.isOrderable == true && match.inStock == false -> "Sold out"
+                            match.isOrderable == true -> "Order"
+                            match.bookable == true -> "Book"
+                            else -> null
+                        }
+                    listOfNotNull(match.name, match.priceText, action).forEach { parts.add(it) }
+                }
+                item.description.takeIf { match == null }?.trim()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
                 if (item.isOpenNow == true) parts.add("Open now")
                 val distance = item.distanceMiles
                 if (distance > 0.0) parts.add(formatDistance(distance))

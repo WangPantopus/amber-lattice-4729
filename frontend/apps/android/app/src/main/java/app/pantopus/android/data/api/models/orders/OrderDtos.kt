@@ -1,0 +1,309 @@
+package app.pantopus.android.data.api.models.orders
+
+import app.pantopus.android.data.api.models.reviews.ReviewableDto
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+
+// Wave D: a placed order, as its buyer and as the business's team read it (wire contract §5.3).
+
+/** The order's states, as the server writes them. */
+object OrderStatus {
+    const val PENDING_PAYMENT = "pending_payment"
+    const val PLACED = "placed"
+    const val ACCEPTED = "accepted"
+    const val PREPARING = "preparing"
+    const val READY = "ready"
+    const val COMPLETED = "completed"
+    const val DECLINED = "declined"
+    const val CANCELLED = "cancelled"
+    const val EXPIRED = "expired"
+    const val NO_SHOW = "no_show"
+
+    /** Nothing more happens to the order. */
+    val CLOSED = setOf(COMPLETED, DECLINED, CANCELLED, EXPIRED, NO_SHOW)
+}
+
+/** How an order is paid, as the server writes it. */
+object OrderPaymentMode {
+    const val PREPAID = "prepaid"
+    const val PAY_AT_PICKUP = "pay_at_pickup"
+}
+
+/** One line of an order, priced when it was placed. */
+@JsonClass(generateAdapter = true)
+data class OrderItemDto(
+    val id: String? = null,
+    @Json(name = "catalog_item_id") val catalogItemId: String? = null,
+    val name: String = "",
+    val quantity: Int = 1,
+    @Json(name = "unit_price_cents") val unitPriceCents: Int = 0,
+    @Json(name = "modifiers_cents") val modifiersCents: Int? = null,
+    /** "16 oz, Oat milk". */
+    @Json(name = "modifiers_summary") val modifiersSummary: String? = null,
+    /** What was chosen, so "Order again" can put the same thing back in the bag. */
+    @Json(name = "modifier_option_ids") val modifierOptionIds: List<String>? = null,
+    @Json(name = "line_total_cents") val lineTotalCents: Int = 0,
+    @Json(name = "line_total_text") val lineTotalText: String? = null,
+    @Json(name = "item_note") val itemNote: String? = null,
+)
+
+/** The business an order was placed at, as its buyer reads it. */
+@JsonClass(generateAdapter = true)
+data class OrderBusinessDto(
+    val id: String,
+    val name: String? = null,
+    val username: String? = null,
+    @Json(name = "logo_url") val logoUrl: String? = null,
+    @Json(name = "location_address") val locationAddress: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    @Json(name = "pickup_instructions") val pickupInstructions: String? = null,
+)
+
+/** An order as its buyer reads it (`GET /api/orders/:orderId`, `GET /api/orders/mine`). */
+@JsonClass(generateAdapter = true)
+data class BuyerOrderDto(
+    val id: String,
+    @Json(name = "order_number") val orderNumber: String = "",
+    val status: String = "",
+    /** The state in the server's words ("Waiting for Sunrise Bakery to accept"). */
+    @Json(name = "status_text") val statusText: String? = null,
+    @Json(name = "payment_mode") val paymentMode: String? = null,
+    /** `unpaid`, `authorized`, `paid`, `released`, `refunded`, `due_at_pickup`, … and the server's words for it. */
+    @Json(name = "payment_state") val paymentState: String? = null,
+    @Json(name = "payment_state_text") val paymentStateText: String? = null,
+    @Json(name = "fulfillment_mode") val fulfillmentMode: String? = null,
+    val business: OrderBusinessDto? = null,
+    val items: List<OrderItemDto>? = null,
+    @Json(name = "subtotal_cents") val subtotalCents: Int = 0,
+    @Json(name = "subtotal_text") val subtotalText: String? = null,
+    @Json(name = "discount_cents") val discountCents: Int = 0,
+    @Json(name = "discount_text") val discountText: String? = null,
+    @Json(name = "tax_cents") val taxCents: Int = 0,
+    @Json(name = "tax_text") val taxText: String? = null,
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "tip_text") val tipText: String? = null,
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "total_text") val totalText: String? = null,
+    @Json(name = "customer_note") val customerNote: String? = null,
+    @Json(name = "prep_minutes") val prepMinutes: Int? = null,
+    @Json(name = "ready_by_at") val readyByAt: String? = null,
+    @Json(name = "accept_deadline_at") val acceptDeadlineAt: String? = null,
+    @Json(name = "placed_at") val placedAt: String? = null,
+    @Json(name = "accepted_at") val acceptedAt: String? = null,
+    @Json(name = "ready_at") val readyAt: String? = null,
+    @Json(name = "completed_at") val completedAt: String? = null,
+    @Json(name = "closed_at") val closedAt: String? = null,
+    @Json(name = "decline_reason") val declineReason: String? = null,
+    @Json(name = "refunded_cents") val refundedCents: Int? = null,
+    @Json(name = "refunded_text") val refundedText: String? = null,
+    @Json(name = "can_cancel") val canCancel: Boolean? = null,
+    @Json(name = "can_review") val canReview: Boolean? = null,
+    /** What the review sheet sends back, only while [canReview]. */
+    val review: ReviewableDto? = null,
+    /** A review of it carries the "Verified paying customer" mark. */
+    @Json(name = "review_paid_badge") val reviewPaidBadge: Boolean? = null,
+) {
+    val isOpen: Boolean get() = status !in OrderStatus.CLOSED
+    val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
+}
+
+/** `GET /api/orders/:orderId`, `POST …/confirm-auth` and `POST …/cancel`. */
+@JsonClass(generateAdapter = true)
+data class BuyerOrderResponse(
+    val order: BuyerOrderDto,
+)
+
+/** `GET /api/orders/mine`, newest first; `status` picks what is on its way or what is done. */
+@JsonClass(generateAdapter = true)
+data class MyOrdersResponse(
+    val orders: List<BuyerOrderDto>? = null,
+    @Json(name = "next_cursor") val nextCursor: String? = null,
+    @Json(name = "active_count") val activeCount: Int? = null,
+)
+
+/** Who placed an order, as the business reads it: a first name and nothing that finds the person. */
+@JsonClass(generateAdapter = true)
+data class OrderCustomerDto(
+    @Json(name = "first_name") val firstName: String? = null,
+    @Json(name = "is_guest") val isGuest: Boolean? = null,
+    /** The buyer's home is verified ("Verified home"). */
+    @Json(name = "verified_home") val verifiedHome: Boolean? = null,
+    @Json(name = "past_orders_count") val pastOrdersCount: Int? = null,
+)
+
+/** Where an accepted order was also sent (Square or Shopify). */
+@JsonClass(generateAdapter = true)
+data class OrderExternalSyncDto(
+    val provider: String? = null,
+    @Json(name = "external_order_id") val externalOrderId: String? = null,
+    val error: String? = null,
+)
+
+/** An order in the business's queue (`GET /api/businesses/:businessId/orders`). */
+@JsonClass(generateAdapter = true)
+data class BusinessOrderDto(
+    val id: String,
+    @Json(name = "order_number") val orderNumber: String = "",
+    val status: String = "",
+    /** The state in the server's words ("Waiting for Sunrise Bakery to accept"). */
+    @Json(name = "status_text") val statusText: String? = null,
+    @Json(name = "payment_mode") val paymentMode: String? = null,
+    /** `unpaid`, `authorized`, `paid`, `released`, `refunded`, `due_at_pickup`, … and the server's words for it. */
+    @Json(name = "payment_state") val paymentState: String? = null,
+    @Json(name = "payment_state_text") val paymentStateText: String? = null,
+    @Json(name = "fulfillment_mode") val fulfillmentMode: String? = null,
+    val customer: OrderCustomerDto? = null,
+    val items: List<OrderItemDto>? = null,
+    @Json(name = "subtotal_cents") val subtotalCents: Int = 0,
+    @Json(name = "subtotal_text") val subtotalText: String? = null,
+    @Json(name = "discount_cents") val discountCents: Int = 0,
+    @Json(name = "discount_text") val discountText: String? = null,
+    @Json(name = "tax_cents") val taxCents: Int = 0,
+    @Json(name = "tax_text") val taxText: String? = null,
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "tip_text") val tipText: String? = null,
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "total_text") val totalText: String? = null,
+    @Json(name = "customer_note") val customerNote: String? = null,
+    @Json(name = "prep_minutes") val prepMinutes: Int? = null,
+    @Json(name = "ready_by_at") val readyByAt: String? = null,
+    @Json(name = "accept_deadline_at") val acceptDeadlineAt: String? = null,
+    @Json(name = "placed_at") val placedAt: String? = null,
+    @Json(name = "accepted_at") val acceptedAt: String? = null,
+    @Json(name = "ready_at") val readyAt: String? = null,
+    @Json(name = "completed_at") val completedAt: String? = null,
+    @Json(name = "closed_at") val closedAt: String? = null,
+    @Json(name = "decline_reason") val declineReason: String? = null,
+    @Json(name = "refunded_cents") val refundedCents: Int? = null,
+    @Json(name = "refunded_text") val refundedText: String? = null,
+    @Json(name = "can_refund") val canRefund: Boolean? = null,
+    /** What this person may do now: `accept`, `decline`, `preparing`, `ready`, `completed`, `no_show`, `cancel`, `refund`. */
+    @Json(name = "allowed_actions") val allowedActions: List<String>? = null,
+    /** When a pay-at-pickup order nobody collected may be marked so. */
+    @Json(name = "no_show_available_at") val noShowAvailableAt: String? = null,
+    @Json(name = "external_sync") val externalSync: OrderExternalSyncDto? = null,
+    @Json(name = "show_stripe_unlock_prompt") val showStripeUnlockPrompt: Boolean? = null,
+) {
+    val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
+}
+
+/** How many orders stand where, for the queue's tabs. */
+@JsonClass(generateAdapter = true)
+data class BusinessOrderCountsDto(
+    val placed: Int = 0,
+    @Json(name = "in_progress") val inProgress: Int = 0,
+    val ready: Int = 0,
+)
+
+/** One page of the business's queue, with the whole queue's counts and the store's settings. */
+@JsonClass(generateAdapter = true)
+data class BusinessOrdersResponse(
+    val orders: List<BusinessOrderDto>? = null,
+    val counts: BusinessOrderCountsDto? = null,
+    @Json(name = "pending_orders_count") val pendingOrdersCount: Int? = null,
+    @Json(name = "commerce_settings") val commerceSettings: CommerceSettingsDto? = null,
+    @Json(name = "server_time") val serverTime: String? = null,
+    @Json(name = "next_cursor") val nextCursor: String? = null,
+)
+
+/** What every change to an order in the queue answers. */
+@JsonClass(generateAdapter = true)
+data class BusinessOrderResponse(
+    val order: BusinessOrderDto,
+    @Json(name = "show_stripe_unlock_prompt") val showStripeUnlockPrompt: Boolean? = null,
+)
+
+/** `business:order:new` and `business:order:updated` on the business's orders room. */
+@JsonClass(generateAdapter = true)
+data class BusinessOrderEventDto(
+    val order: BusinessOrderDto? = null,
+    @Json(name = "pending_orders_count") val pendingOrdersCount: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AcceptOrderRequest(
+    @Json(name = "prep_minutes") val prepMinutes: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OrderStatusRequest(
+    val status: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class DeclineOrderRequest(
+    /** `sold_out`, `too_busy`, `closing_soon` or `other`. */
+    val reason: String,
+    val note: String? = null,
+    /** Items to show as sold out too. */
+    @Json(name = "sold_out_item_ids") val soldOutItemIds: List<String>? = null,
+)
+
+/** A refund of a paid order (`finance.manage`); a null amount is all of what is left. */
+@JsonClass(generateAdapter = true)
+data class RefundOrderRequest(
+    @Json(name = "amount_cents") val amountCents: Int? = null,
+    val reason: String? = null,
+    val note: String? = null,
+    @Json(name = "client_request_id") val clientRequestId: String,
+)
+
+/** Sold out, or back in stock; a null count is left out, which keeps what the item tracks. */
+@JsonClass(generateAdapter = true)
+data class ItemStockRequest(
+    @Json(name = "in_stock") val inStock: Boolean,
+    @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+)
+
+/** The item as the stock switch answers it (the count is the team's only). */
+@JsonClass(generateAdapter = true)
+data class ItemStockDto(
+    val id: String,
+    val name: String? = null,
+    @Json(name = "is_orderable") val isOrderable: Boolean? = null,
+    @Json(name = "in_stock") val inStock: Boolean? = null,
+    @Json(name = "track_inventory") val trackInventory: Boolean? = null,
+    @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class ItemStockResponse(
+    val item: ItemStockDto,
+)
+
+/** `BusinessProfile.commerce_settings` as the business's team reads it. */
+@JsonClass(generateAdapter = true)
+data class CommerceSettingsDto(
+    @Json(name = "ordering_enabled") val orderingEnabled: Boolean = false,
+    @Json(name = "prepaid_enabled") val prepaidEnabled: Boolean? = null,
+    @Json(name = "pay_at_pickup_enabled") val payAtPickupEnabled: Boolean? = null,
+    @Json(name = "pay_at_pickup_cap_cents") val payAtPickupCapCents: Int? = null,
+    @Json(name = "pay_at_pickup_cap_text") val payAtPickupCapText: String? = null,
+    @Json(name = "default_prep_minutes") val defaultPrepMinutes: Int? = null,
+    @Json(name = "accept_timeout_minutes") val acceptTimeoutMinutes: Int? = null,
+    @Json(name = "tax_rate_bps") val taxRateBps: Int? = null,
+    @Json(name = "pickup_instructions") val pickupInstructions: String? = null,
+    @Json(name = "pause_orders_until") val pauseOrdersUntil: String? = null,
+    @Json(name = "auto_accept_prepaid") val autoAcceptPrepaid: Boolean? = null,
+    @Json(name = "sms_alert_enabled") val smsAlertEnabled: Boolean? = null,
+    /** This server can send the text at all. */
+    @Json(name = "sms_alert_available") val smsAlertAvailable: Boolean? = null,
+    /** Only for a person who may change the settings. */
+    @Json(name = "sms_alert_phone_e164") val smsAlertPhone: String? = null,
+    /** The business's payouts are ready, so cards can be taken. */
+    @Json(name = "payout_ready") val payoutReady: Boolean? = null,
+    val paused: Boolean? = null,
+    /** `catalog.manage`; the tax, the card and the automatic accept also need [canEditMoney]. */
+    @Json(name = "can_edit") val canEdit: Boolean? = null,
+    @Json(name = "can_edit_money") val canEditMoney: Boolean? = null,
+    @Json(name = "can_pause") val canPause: Boolean? = null,
+) {
+    override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
+}
+
+/** `PATCH …/commerce-settings`. */
+@JsonClass(generateAdapter = true)
+data class CommerceSettingsResponse(
+    @Json(name = "commerce_settings") val commerceSettings: CommerceSettingsDto,
+)

@@ -46,4 +46,6 @@ data class BusinessDiscoveryItem(
     @Json(name = "verification_status") val verificationStatus: String? = null,
     @Json(name = "verification_badge") val verificationBadge: String? = null,
     @Json(name = "founding_badge") val foundingBadge: Boolean? = null,
+    /** Wave D: what it sells that fits the search, at most three; null without one, or from an older server. */
+    @Json(name = "matched_items") val matchedItems: List<MatchedItemDto>? = null,
 )

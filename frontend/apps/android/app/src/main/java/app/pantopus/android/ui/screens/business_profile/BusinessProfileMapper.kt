@@ -16,6 +16,8 @@ import app.pantopus.android.data.api.models.profile.GigReviewDto
 import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.models.profile.PublicProfileReview
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontContent
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontItem
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
@@ -121,6 +123,23 @@ object BusinessProfileMapper {
             viewerOnTeam = !isCustomer(detail),
             liveMoments = publicResponse?.activeMoments.orEmpty(),
             bookingPage = publicResponse?.booking?.takeIf { it.enabled && isCustomer(detail) },
+            storefront = storefront(publicResponse, services),
+        )
+    }
+
+    /** Wave D: the page as a place to order from, once the business takes orders and has something to order. */
+    private fun storefront(
+        response: BusinessPublicResponse?,
+        services: List<BusinessServiceRow>,
+    ): StorefrontContent? {
+        val commerce = response?.commerce?.takeIf { it.orderingEnabled } ?: return null
+        if (response.catalog.none { it.isOrderable == true }) return null
+        return StorefrontContent(
+            commerce = commerce,
+            items =
+                response.catalog.zip(services) { item, row ->
+                    StorefrontItem.from(item, priceLabel = row.priceLabel, booking = row.booking, quotable = row.quotable)
+                },
         )
     }
 

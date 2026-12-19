@@ -43,6 +43,8 @@ data class BusinessMapMarker(
     @Json(name = "active_moment_count") val activeMomentCount: Int = 0,
     /** The newest of them, or null. */
     @Json(name = "latest_moment") val latestMoment: BusinessLiveMomentDto? = null,
+    /** Wave D: what it sells that fits the search (`q`), at most three; null without one, or from an older server. */
+    @Json(name = "matched_items") val matchedItems: List<MatchedItemDto>? = null,
 )
 
 /**

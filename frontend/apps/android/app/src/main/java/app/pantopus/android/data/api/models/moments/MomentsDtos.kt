@@ -490,10 +490,26 @@ data class MomentBusinessActionDto(
     val cta: String? = null,
     val status: String? = null,
     val href: String? = null,
+    /** Wave D: what an `order_item` chip sells; null on every other chip, and once it has ended. */
+    val item: MomentOrderItemDto? = null,
 ) {
     val isInactive: Boolean get() = status == "ended" || status == "sold_out"
     val endedWord: String get() = if (status == "sold_out") "Sold out" else "Ended"
 }
+
+/** Wave D: the catalog item an `order_item` chip sells. */
+@JsonClass(generateAdapter = true)
+data class MomentOrderItemDto(
+    val id: String,
+    val name: String = "",
+    @Json(name = "price_cents") val priceCents: Int? = null,
+    @Json(name = "price_text") val priceText: String? = null,
+    @Json(name = "image_url") val imageUrl: String? = null,
+    @Json(name = "has_modifiers") val hasModifiers: Boolean? = null,
+    @Json(name = "in_stock") val inStock: Boolean? = null,
+    @Json(name = "business_id") val businessId: String? = null,
+    @Json(name = "business_username") val businessUsername: String? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class BusinessMomentDailyCapDto(
@@ -536,6 +552,8 @@ data class BusinessMomentsOptionsResponse(
 data class BusinessMomentActionChoiceItemDto(
     val id: String,
     val label: String,
+    /** An item to order (Wave D): whether there is any now. */
+    @Json(name = "in_stock") val inStock: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -546,6 +564,8 @@ data class BusinessMomentActionChoicesDto(
     val bookings: List<BusinessMomentActionChoiceItemDto> = emptyList(),
     /** Its running mail coupons anyone may be shown; none from an older server. */
     val coupons: List<BusinessMomentActionChoiceItemDto> = emptyList(),
+    /** Wave D: what it sells for pickup; none from an older server. */
+    @Json(name = "order_items") val orderItems: List<BusinessMomentActionChoiceItemDto> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)

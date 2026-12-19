@@ -66,10 +66,12 @@ import app.pantopus.android.data.api.services.BusinessInboxApi
 import app.pantopus.android.data.api.services.BusinessInvoicesApi
 import app.pantopus.android.data.api.services.BusinessMoneyApi
 import app.pantopus.android.data.api.services.BusinessPagesApi
+import app.pantopus.android.data.api.services.BusinessPosApi
 import app.pantopus.android.data.api.services.BusinessPostsApi
 import app.pantopus.android.data.api.services.BusinessQuotesApi
 import app.pantopus.android.data.api.services.BusinessTeamApi
 import app.pantopus.android.data.api.services.BusinessesApi
+import app.pantopus.android.data.api.services.CatalogImportApi
 import app.pantopus.android.data.api.services.ChatApi
 import app.pantopus.android.data.api.services.ConnectApi
 import app.pantopus.android.data.api.services.ConnectionsApi
@@ -164,6 +166,7 @@ import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
 import app.pantopus.android.data.api.services.ServiceBookingApi
 import app.pantopus.android.data.api.services.SportsApi
+import app.pantopus.android.data.api.services.StorefrontOrdersApi
 import app.pantopus.android.data.api.services.StudioApi
 import app.pantopus.android.data.api.services.SupportFeedbackApi
 import app.pantopus.android.data.api.services.SupportTrainActionsApi
@@ -602,6 +605,19 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideBusinessTeamApi(retrofit: Retrofit): BusinessTeamApi = retrofit.create(BusinessTeamApi::class.java)
+
+    /** Wave D — storefront orders, the catalog importer and POS sync. */
+    @Provides
+    @Singleton
+    fun provideStorefrontOrdersApi(retrofit: Retrofit): StorefrontOrdersApi = retrofit.create(StorefrontOrdersApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideCatalogImportApi(retrofit: Retrofit): CatalogImportApi = retrofit.create(CatalogImportApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideBusinessPosApi(retrofit: Retrofit): BusinessPosApi = retrofit.create(BusinessPosApi::class.java)
 
     /** C2 — owner catalog CRUD (categories + items + reorder). */
     @Provides @Singleton

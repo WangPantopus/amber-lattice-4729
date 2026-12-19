@@ -83,6 +83,13 @@ data class BusinessCatalogItemRow(
     val categoryName: String? = null,
     /** Customers can book it online (Wave C). */
     val booksOnline: Boolean = false,
+    /** Customers can order it for pickup (Wave D); null when the server doesn't say. */
+    val orderable: Boolean? = null,
+    val inStock: Boolean = true,
+    /** How many are left, while the business counts them. */
+    val stockLeft: Int? = null,
+    /** The POS that keeps it in step (`square`, `shopify`, `stripe_products`). */
+    val syncedBy: String? = null,
 ) {
     /** Online booking is for services, classes and rentals that are on the page. */
     val canBeBooked: Boolean
@@ -132,7 +139,22 @@ data class BusinessCatalogItemDraft(
     val isFeatured: Boolean = false,
     val isDraft: Boolean = false,
     val categoryId: String? = null,
+    /** "Order for pickup" (Wave D); null leaves it out of the form and of what is sent. */
+    val orderable: Boolean? = null,
+    /** How many are left; blank doesn't count them. */
+    val stockLeft: String = "",
+    /** What the form opened with: a count nobody touched isn't sent, so it never undoes what sold meanwhile. */
+    val stockWas: String = "",
 ) {
+    /** Only a product or a menu item with one price can go in a bag. */
+    val canBeOrdered: Boolean
+        get() =
+            (kind == BusinessCatalogKind.Product || kind == BusinessCatalogKind.MenuItem) &&
+                (centsOf(price) ?: 0) >= LEAST_ORDER_CENTS && priceMax.isBlank()
+
+    val stockError: String?
+        get() = if (orderable == true && canBeOrdered) wholeNumberError(stockLeft) else null
+
     val priceError: String?
         get() = if (kind == BusinessCatalogKind.Donation) null else dollarsError(price)
 
@@ -149,7 +171,7 @@ data class BusinessCatalogItemDraft(
         get() = if (kind == BusinessCatalogKind.Donation) null else wholeNumberError(durationMinutes)
 
     val validationError: String?
-        get() = if (name.isBlank()) "Name is required" else priceError ?: maxPriceError ?: durationError
+        get() = if (name.isBlank()) "Name is required" else priceError ?: maxPriceError ?: durationError ?: stockError
 
     val isValid: Boolean get() = validationError == null
 
@@ -187,6 +209,9 @@ data class BusinessCatalogItemDraft(
             durationMinutes = durationMinutes.trim().toIntOrNull(),
             isFeatured = isFeatured,
             categoryId = categoryId,
+            isOrderable = orderable?.let { it && canBeOrdered },
+            stockQuantity = stockLeft.trim().toIntOrNull()?.takeIf { orderable == true && canBeOrdered },
+            sendsStock = orderable != null && stockLeft.trim() != stockWas.trim(),
         )
     }
 
@@ -204,7 +229,13 @@ data class BusinessCatalogItemDraft(
                 isFeatured = row.isFeatured,
                 isDraft = row.status == BusinessCatalogStatus.Draft,
                 categoryId = row.categoryId,
+                orderable = row.orderable,
+                stockLeft = row.stockLeft?.toString().orEmpty(),
+                stockWas = row.stockLeft?.toString().orEmpty(),
             )
+
+        /** The least a card can be charged; the server refuses to sell for less. */
+        private const val LEAST_ORDER_CENTS = 50
 
         /** The amount a price box holds in its own pattern, under `$` / `,` / spaces. */
         private val DOLLARS = Regex("^\\d{1,8}(\\.\\d{1,2})?$")

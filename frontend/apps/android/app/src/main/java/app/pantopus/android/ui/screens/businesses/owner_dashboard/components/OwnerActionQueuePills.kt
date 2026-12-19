@@ -35,7 +35,8 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /**
- * Wave F §5.1 — what waits on the business, as compact pills above the "Last 7 days" strip: unread messages and
+ * Wave F §5.1 — what waits on the business, as compact pills above the "Last 7 days" strip: new pickup orders (Wave D)
+ * first, since a customer is waiting on each; unread messages and
  * pending quotes open the inbox's Messages, nearby Pulse asks its Mentions, and unreplied reviews scroll to Reviews.
  * Only counts above zero are drawn; a pill whose place this person can't open is left out. The caller draws nothing
  * at all when the queue is empty, so the dashboard is unchanged then.
@@ -46,9 +47,14 @@ fun OwnerActionQueuePills(
     onOpenInbox: ((BusinessInboxSection) -> Unit)?,
     onOpenReviews: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** The live order queue; null for a person who doesn't work it. */
+    onOpenOrders: (() -> Unit)? = null,
 ) {
     val pills =
         buildList {
+            if (onOpenOrders != null) {
+                pill(queue.pendingOrders ?: 0, "new order", "new orders", PantopusIcon.ShoppingBag, "orders", urgent = true, onOpenOrders)
+            }
             if (onOpenInbox != null) {
                 pill(queue.unreadMessages, "unread message", "unread messages", PantopusIcon.MessageCircle, "messages") {
                     onOpenInbox(BusinessInboxSection.Messages)
@@ -61,7 +67,7 @@ fun OwnerActionQueuePills(
                 }
             }
             if (onOpenReviews != null) {
-                pill(queue.unrepliedReviews, "unreplied review", "unreplied reviews", PantopusIcon.Star, "reviews", onOpenReviews)
+                pill(queue.unrepliedReviews, "unreplied review", "unreplied reviews", PantopusIcon.Star, "reviews", onClick = onOpenReviews)
             }
         }
     if (pills.isEmpty()) return
@@ -79,6 +85,8 @@ private class QueuePillModel(
     val icon: PantopusIcon,
     val key: String,
     val onClick: () -> Unit,
+    /** Someone is waiting on it now: drawn filled. */
+    val urgent: Boolean = false,
 )
 
 private fun MutableList<QueuePillModel>.pill(
@@ -87,21 +95,23 @@ private fun MutableList<QueuePillModel>.pill(
     many: String,
     icon: PantopusIcon,
     key: String,
+    urgent: Boolean = false,
     onClick: () -> Unit,
 ) {
     if (count <= 0) return
-    add(QueuePillModel("$count ${if (count == 1) one else many}", icon, key, onClick))
+    add(QueuePillModel("$count ${if (count == 1) one else many}", icon, key, onClick, urgent))
 }
 
 @Composable
 private fun QueuePill(model: QueuePillModel) {
     val palette = insightsPalette
+    val ink = if (model.urgent) palette.onAccent else palette.accent
     Row(
         modifier =
             Modifier
                 .heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(Radii.pill))
-                .background(palette.accentBg)
+                .background(if (model.urgent) palette.accent else palette.accentBg)
                 .border(1.dp, palette.accent.copy(alpha = 0.25f), RoundedCornerShape(Radii.pill))
                 .clickable(role = Role.Button, onClick = model.onClick)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -110,7 +120,7 @@ private fun QueuePill(model: QueuePillModel) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
-        PantopusIconImage(icon = model.icon, contentDescription = null, size = 13.dp, strokeWidth = 2.2f, tint = palette.accent)
-        Text(text = model.text, color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        PantopusIconImage(icon = model.icon, contentDescription = null, size = 13.dp, strokeWidth = 2.2f, tint = ink)
+        Text(text = model.text, color = ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }

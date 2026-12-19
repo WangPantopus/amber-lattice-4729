@@ -89,13 +89,23 @@ sealed interface LocalOfferEvent {
         val businessId: String,
     ) : LocalOfferEvent
 
+    /** The business's page with the coupon on the bag, on one item when the business chose one (Wave D). */
+    data class OpenStorefront(
+        val businessId: String,
+        val itemId: String?,
+        val deliveryId: String,
+    ) : LocalOfferEvent
+
     /** The app's booking flow for a service, the coupon already held for it. */
     data class OpenBooking(
         val pageSlug: String,
         val eventTypeSlug: String,
     ) : LocalOfferEvent
 
-    /** The business's checkout by its address: its counter, which the app opens itself, or a booking page while booking is not in this build. */
+    /**
+     * The business's checkout by its address: its counter, which the app opens itself, or a booking page while booking is
+     * not in this build.
+     */
     data class OpenWeb(
         val url: String,
     ) : LocalOfferEvent
@@ -364,6 +374,10 @@ class LocalOfferViewModel
             redemptionId: String,
         ) {
             val target = offer.creative.orderTarget
+            val storefront = target?.storefront?.takeIf { target.available }
+            if (storefront != null) {
+                return _events.emit(LocalOfferEvent.OpenStorefront(storefront.businessId, storefront.itemId, deliveryId))
+            }
             val booking = target?.booking?.takeIf { it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
             if (booking != null && LaunchFeatures.publicScheduling && schedulingFlags.paidSchedulingEnabled) {
                 offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, deliveryId)

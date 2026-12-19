@@ -85,6 +85,13 @@ class NotificationDispatcher
                 nameRes = R.string.notif_channel_plans,
                 importance = NotificationManager.IMPORTANCE_HIGH,
             ),
+
+            /** Pickup orders (Wave D): a new one for the counter, and where the buyer's own stands. */
+            ORDERS(
+                id = "pantopus.orders",
+                nameRes = R.string.notif_channel_orders,
+                importance = NotificationManager.IMPORTANCE_HIGH,
+            ),
         }
 
         /**
@@ -234,15 +241,18 @@ class NotificationDispatcher
             setOf("daily_briefing", "morning_briefing", "evening_briefing")
 
         /**
-         * Map a backend notification `type` to one of the four channels.
+         * Map a backend notification `type` to one of the app's channels.
          * The substring/prefix shapes catch the families enumerated in
          * `backend/services/pushService.js` (e.g. `bid_received`,
          * `gig_started`, `mail_delivered`, `chat_message`).
          */
+        @Suppress("CyclomaticComplexMethod")
         internal fun channelFor(type: String?): Channel {
             val key = type?.lowercase() ?: return Channel.SYSTEM
             return when {
                 key.startsWith("plan_") -> Channel.PLANS
+
+                key.startsWith("business_order_") || key.startsWith("order_") -> Channel.ORDERS
 
                 key == "chat" ||
                     key.startsWith("chat_") ||

@@ -1,0 +1,464 @@
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions")
+
+package app.pantopus.android.ui.screens.orders
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.OrderBusinessDto
+import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.businesses.BusinessActionLink
+import app.pantopus.android.ui.screens.businesses.BusinessActionViewModel
+import app.pantopus.android.ui.screens.businesses.BusinessChat
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
+import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
+import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+
+/** The pickup pass: the code to show at the counter, where the order stands, and what can be done about it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrderTrackerScreen(
+    onBack: () -> Unit,
+    onOpenChat: (BusinessChat) -> Unit,
+    onOpenBusiness: (businessId: String) -> Unit,
+    /** "Order again": the business's page, on its bag. */
+    onOpenBag: (businessId: String) -> Unit,
+    viewModel: OrderTrackerViewModel = hiltViewModel(),
+    review: BusinessReviewViewModel = hiltViewModel(),
+    messages: BusinessActionViewModel = hiltViewModel(),
+) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val toast = remember { ToastController() }
+    LifecycleResumeEffect(Unit) {
+        viewModel.resume()
+        onPauseOrDispose { viewModel.pause() }
+    }
+    LaunchedEffect(Unit) { viewModel.notices.collect { toast.show(it) } }
+    LaunchedEffect(Unit) { viewModel.again.collect(onOpenBag) }
+    LaunchedEffect(Unit) { messages.chats.collect(onOpenChat) }
+    LaunchedEffect(Unit) { messages.problems.collect { toast.error(it) } }
+    LaunchedEffect(Unit) { review.notices.collect { toast.success(it) } }
+    LaunchedEffect(Unit) { review.posted.collect { viewModel.refresh() } }
+    Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("orderTracker")) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ContentDetailTopBar(title = "Your pickup pass", onBack = onBack)
+            val order = ui.order
+            val failed = ui.failed
+            when {
+                order != null ->
+                    PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
+                        Tracker(
+                            order = order,
+                            cancelling = ui.cancelling,
+                            actions =
+                                OrderTrackerActions(
+                                    message = {
+                                        order.business?.let { business ->
+                                            messages.message(
+                                                BusinessActionLink(
+                                                    type = "message",
+                                                    id = null,
+                                                    businessId = business.id,
+                                                    businessName = order.businessName,
+                                                    source = "business_page",
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    cancel = viewModel::cancel,
+                                    review = {
+                                        val about = order.review
+                                        order.business?.let { if (about != null) review.open(it.id, about) else onOpenBusiness(it.id) }
+                                    },
+                                    again = viewModel::orderAgain,
+                                    openBusiness = { order.business?.let { onOpenBusiness(it.id) } },
+                                ),
+                        )
+                    }
+                failed != null ->
+                    EmptyState(
+                        icon = PantopusIcon.ShoppingBag,
+                        headline = "Couldn't open this order",
+                        subcopy = failed,
+                        ctaTitle = "Try again",
+                        onCta = viewModel::retry,
+                        tint = PantopusColors.businessBg,
+                        accent = PantopusColors.business,
+                        modifier = Modifier.testTag("orderTracker.failed"),
+                    )
+                else ->
+                    Column(modifier = Modifier.padding(Spacing.s4), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                        Shimmer(width = 328.dp, height = 128.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
+                        repeat(3) { Shimmer(width = 328.dp, height = 60.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
+                    }
+            }
+        }
+        ToastHost(controller = toast)
+    }
+    BusinessReviewSheetHost(review)
+}
+
+internal data class OrderTrackerActions(
+    val message: () -> Unit,
+    val cancel: () -> Unit,
+    val review: () -> Unit,
+    val again: () -> Unit,
+    val openBusiness: () -> Unit,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Tracker(
+    order: BuyerOrderDto,
+    cancelling: Boolean,
+    actions: OrderTrackerActions,
+) {
+    val context = LocalContext.current
+    var asksCancel by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4).padding(bottom = 72.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        CommercePill(order.statusLine, order.statusTone, modifier = Modifier.testTag("orderTracker.status"))
+        Pass(order)
+        order.step?.let { StepBar(it) }
+        if (order.step == null) {
+            CommerceBanner(
+                title = order.statusText ?: order.statusLine,
+                text =
+                    listOf(order.declineReason, order.endedMoneyLine)
+                        .filterNot { it.isNullOrBlank() }
+                        .joinToString(" · ")
+                        .ifEmpty { "This order is closed." },
+                tone = CommerceTone.Bad,
+                modifier = Modifier.testTag("orderTracker.ended"),
+            )
+        }
+        if (order.status == OrderStatus.COMPLETED) PickedUp(order, actions)
+        order.business?.let { business ->
+            if (order.isOpen) PickupNote(business)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                if (order.isOpen && business.routable) {
+                    CommerceButton(
+                        title = "Directions",
+                        icon = PantopusIcon.Navigation,
+                        onClick = { context.openDirections(business) },
+                        style = CommerceButtonStyle.Outline,
+                        modifier = Modifier.testTag("orderTracker.directions"),
+                    )
+                }
+                CommerceButton(
+                    title = "Message",
+                    icon = PantopusIcon.MessageCircle,
+                    onClick = actions.message,
+                    style = CommerceButtonStyle.Outline,
+                    modifier = Modifier.testTag("orderTracker.message"),
+                )
+                if (order.canCancel == true) {
+                    CommerceButton(
+                        title = "Cancel order",
+                        onClick = { asksCancel = true },
+                        style = CommerceButtonStyle.Danger,
+                        loading = cancelling,
+                        modifier = Modifier.testTag("orderTracker.cancel"),
+                    )
+                }
+            }
+        }
+        ReceiptCard(order)
+        if (!order.isOpen && order.status != OrderStatus.COMPLETED) {
+            CommerceButton(
+                title = "Order again",
+                onClick = actions.again,
+                style = CommerceButtonStyle.Outline,
+                modifier = Modifier.fillMaxWidth().testTag("orderTracker.again"),
+            )
+        }
+    }
+    if (asksCancel) {
+        AlertDialog(
+            onDismissRequest = { asksCancel = false },
+            title = { Text("Cancel ${order.orderNumber}?") },
+            text = {
+                Text(
+                    if (order.isPrepaid) {
+                        "${order.businessName} hasn't accepted it yet. Your card hold is let go and nothing is charged."
+                    } else {
+                        "${order.businessName} hasn't accepted it yet. Nothing is owed."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        asksCancel = false
+                        actions.cancel()
+                    },
+                    modifier = Modifier.testTag("orderTracker.cancel.confirm"),
+                ) { Text("Cancel order", color = PantopusColors.error) }
+            },
+            dismissButton = { TextButton(onClick = { asksCancel = false }) { Text("Keep it") } },
+        )
+    }
+}
+
+/** What the counter looks for: the code, whose it is, and whether it is paid. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Pass(order: BuyerOrderDto) {
+    val palette = commercePalette
+    val shape = RoundedCornerShape(Radii.xl)
+    FlowRow(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(palette.accentBg)
+                .border(1.dp, palette.accent.copy(alpha = 0.35f), shape)
+                .padding(Spacing.s4)
+                .testTag("orderTracker.pass"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Column {
+            // Only an order still to be picked up is shown to anybody.
+            val toShow = order.step != null && order.status != OrderStatus.COMPLETED
+            Text(
+                if (toShow) "Show at the counter" else "Pickup order",
+                color = palette.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Order ${order.orderNumber}",
+                color = palette.accent,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.testTag("orderTracker.code"),
+            )
+            Text(order.businessName, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(order.moneyWords, color = palette.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(order.total, color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        }
+    }
+}
+
+private val BuyerOrderDto.moneyWords: String
+    get() =
+        paymentStateText
+            ?: when {
+                !isPrepaid -> "Pay at the counter"
+                status == OrderStatus.PLACED -> "Card authorized"
+                else -> "Paid by card"
+            }
+
+private val STEPS = listOf("Sent", "Accepted", "Ready", "Picked up")
+
+@Composable
+private fun StepBar(step: Int) {
+    val palette = commercePalette
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) { contentDescription = "Step ${step + 1} of ${STEPS.size}: ${STEPS[step]}" }
+                .testTag("orderTracker.steps"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        STEPS.forEachIndexed { index, label ->
+            val done = index < step || step == STEPS.lastIndex
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(Radii.pill))
+                        .background(
+                            when {
+                                done -> palette.up
+                                index == step -> palette.accent
+                                else -> palette.border
+                            },
+                        ),
+                )
+                Text(
+                    label,
+                    color = if (index <= step) palette.text else palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = if (index == step) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickupNote(business: OrderBusinessDto) {
+    val palette = commercePalette
+    val note = business.pickupInstructions?.takeIf { it.isNotBlank() }
+    val address = business.locationAddress?.takeIf { it.isNotBlank() }
+    if (note == null && address == null) return
+    CommerceCard {
+        address?.let { Text(it, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        note?.let {
+            Text(
+                it,
+                color = palette.textStrong,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.testTag("orderTracker.note"),
+            )
+        }
+    }
+}
+
+/** After pickup: a review that counts as a paying customer's when a card paid for it, and the same again. */
+@Composable
+private fun PickedUp(
+    order: BuyerOrderDto,
+    actions: OrderTrackerActions,
+) {
+    CommerceBanner(
+        title = "Picked up! How was ${order.businessName}?",
+        text =
+            when {
+                order.canReview != true -> "Thanks for ordering."
+                order.reviewPaidBadge == true -> "Your review carries the Verified paying customer mark."
+                else -> "Your review helps others choose."
+            },
+        tone = CommerceTone.Good,
+        modifier = Modifier.testTag("orderTracker.pickedUp"),
+        action = {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                if (order.canReview == true) {
+                    CommerceButton(
+                        title = "Leave a review",
+                        icon = PantopusIcon.Star,
+                        onClick = actions.review,
+                        style = CommerceButtonStyle.Good,
+                        minHeight = 44.dp,
+                        modifier = Modifier.weight(1f, fill = false).testTag("orderTracker.review"),
+                    )
+                }
+                CommerceButton(
+                    title = "Order again",
+                    onClick = actions.again,
+                    style = CommerceButtonStyle.Outline,
+                    minHeight = 44.dp,
+                    modifier = Modifier.weight(1f, fill = false).testTag("orderTracker.again"),
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun ReceiptCard(order: BuyerOrderDto) {
+    val palette = commercePalette
+    CommerceCard(modifier = Modifier.testTag("orderTracker.receipt")) {
+        CommerceLabel("Your order")
+        order.items.orEmpty().forEach { item ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("${item.quantity}× ${item.name}", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    val detail = listOf(item.modifiersSummary, item.itemNote).filterNot { it.isNullOrBlank() }.joinToString(" · ")
+                    if (detail.isNotEmpty()) Text(detail, color = palette.textSecondary, fontSize = 12.5.sp)
+                }
+                Text(item.lineTotalText ?: MoneyText.money(item.lineTotalCents), color = palette.text, fontSize = 14.5.sp)
+            }
+        }
+        order.customerNote?.takeIf { it.isNotBlank() }?.let { Text("Note: $it", color = palette.textSecondary, fontSize = 13.sp) }
+        HorizontalDivider(color = palette.borderSubtle)
+        Column {
+            CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
+            if (order.discountCents > 0) {
+                CommerceAmountRow(
+                    "Coupon",
+                    order.discountText ?: MoneyText.money(-order.discountCents),
+                    good = true,
+                )
+            }
+            if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
+            if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
+            CommerceAmountRow("Total", order.total, total = true)
+            if ((order.refundedCents ?: 0) > 0) {
+                CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
+            }
+        }
+    }
+}
+
+/** Only to a place with an address or a point: a business run from a home gives neither. */
+private val OrderBusinessDto.routable: Boolean
+    get() = !locationAddress.isNullOrBlank() || (latitude != null && longitude != null)
+
+private fun Context.openDirections(business: OrderBusinessDto) {
+    val to =
+        business.locationAddress?.takeIf { it.isNotBlank() }
+            ?: "${business.latitude},${business.longitude}"
+    val uri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(to)}")
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: ActivityNotFoundException) {
+        // A phone with neither Maps nor a browser: the address is on the page.
+    }
+}
