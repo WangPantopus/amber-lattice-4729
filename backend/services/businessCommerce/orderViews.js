@@ -229,7 +229,7 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
 function canRefund(order, payment, perms, gift = null) {
   if (!perms.refund || order.payment_mode !== 'prepaid') return false;
   // What a gift card paid of an accepted order can go back onto it, whatever became of the card's part.
-  if (gift && order.accepted_at && !RELEASED.includes(order.status) && gift.paidCents - gift.backCents > 0) return true;
+  if (gift && !gift.voided && order.accepted_at && !RELEASED.includes(order.status) && gift.paidCents - gift.backCents > 0) return true;
   if (!payment) return false;
   return ['captured_hold', 'refunded_partial'].includes(payment.payment_status) && !payment.transfer_completed_at && !payment.dispute_id
     && payment.amount_total - (payment.refunded_amount || 0) > 0;
@@ -310,7 +310,8 @@ async function paymentsOf(orders) {
 }
 
 /**
- * What a gift card paid of these orders and got back since: order id → { last4, paidCents, backCents }. Orders with no
+ * What a gift card paid of these orders and got back since: order id → { last4, paidCents, backCents, voided } (voided:
+ * its own purchase was refunded since, so nothing more can go back to it). Orders with no
  * gift card are left out, and nothing is read when none has one. Never throws: unread is left out (the order then
  * reads as if its gift card's part had not come back yet).
  */
@@ -320,11 +321,14 @@ async function giftOf(orders) {
   if (!mine.length) return out;
   try {
     const [cards, back] = await Promise.all([
-      shared.readByIds(mine.map((o) => o.gift_card_id), (some) => supabaseAdmin.from('BusinessGiftCard').select('id, code_last4').in('id', some)),
+      shared.readByIds(mine.map((o) => o.gift_card_id), (some) => supabaseAdmin.from('BusinessGiftCard').select('id, code_last4, status').in('id', some)),
       require('./orderTender').refundedOf(mine),
     ]);
-    const last4 = new Map(cards.map((c) => [c.id, c.code_last4]));
-    for (const o of mine) out.set(o.id, { last4: last4.get(o.gift_card_id) || null, paidCents: o.gift_card_applied_cents, backCents: back.get(o.id) || 0 });
+    const cardById = new Map(cards.map((c) => [c.id, c]));
+    for (const o of mine) {
+      const card = cardById.get(o.gift_card_id);
+      out.set(o.id, { last4: card?.code_last4 || null, paidCents: o.gift_card_applied_cents, backCents: back.get(o.id) || 0, voided: card?.status === 'voided' });
+    }
   } catch (err) {
     logger.warn('businessOrders.gift_cards_unread', { error: err.message });
   }

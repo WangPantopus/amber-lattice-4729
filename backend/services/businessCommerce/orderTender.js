@@ -297,6 +297,19 @@ async function refundedOf(orders) {
 }
 
 /**
+ * Whether the gift card that paid part of this order was voided since (its own purchase went back to its buyer): nothing
+ * can be put back on it, and nothing is owed to it. Never throws: unread is no.
+ */
+async function cardVoided(order) {
+  if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return false;
+  try {
+    return (await giftCards.readCard(order.gift_card_id))?.status === 'voided';
+  } catch (err) {
+    return false;
+  }
+}
+
+/**
  * Puts `amountCents` of a captured order's tender back on its gift card (null: all that is left to give back), under
  * `key` (a repeat of the key is the same credit). Answers { ok: true, creditedCents } or { ok: false, reason }.
  */
@@ -481,6 +494,6 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardVoided, creditBack,
   settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, balanceChanged, partsOf, statementPart,
 };

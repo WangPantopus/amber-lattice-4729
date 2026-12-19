@@ -297,7 +297,9 @@ async function closed(order, { by }) {
   await toQueue(order);
   toBuyerSockets(order, business.name);
   // What goes back where: the card, the gift card that paid part of it, the reward it used.
-  const { card, gift, cardText, giftText, reward } = partsOf(order);
+  // A gift card voided since it paid (its own purchase was refunded) gets nothing back, so nothing is said of it.
+  const { card, gift: giftPart, cardText, giftText, reward } = partsOf(order);
+  const gift = giftPart > 0 && order.accepted_at && await require('./orderTender').cardVoided(order) ? 0 : giftPart;
   const rewardBack = reward ? ' Your reward is back on your punch card.' : '';
   if (by === 'buyer') {
     if (order.placed_at) {
@@ -314,9 +316,9 @@ async function closed(order, { by }) {
   if (order.status === 'cancelled') {
     await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`,
       body: `${card > 0 ? (gift > 0 ? `Your payment is being refunded; ${giftText} of it is back on your gift card.` : 'Your payment is being refunded.')
-        : gift > 0 ? `${giftText} is back on your gift card.` : 'Nothing was charged.'}${rewardBack}` });
+        : gift > 0 ? `${giftText} is back on your gift card.` : giftPart > 0 ? 'The gift card that paid for it is no longer active.' : 'Nothing was charged.'}${rewardBack}` });
     const refunded = [card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
-      gift > 0 ? `${giftText} is back on your gift card.` : null].filter(Boolean).join(' ');
+      gift > 0 ? `${giftText} is back on your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
     await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
       words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}. ${refunded}` });
   } else {

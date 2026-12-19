@@ -988,7 +988,9 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const cardTaken = Boolean(payment) && payments.wasTaken(payment.payment_status);
   const cardLeft = cardTaken ? payment.amount_total - (payment.refunded_amount || 0) : 0;
   const giftKey = `refund:${String(clientRequestId).toLowerCase()}`;
-  const [back, earlier, prior] = await Promise.all([
+  const [voided, back, earlier, prior] = await Promise.all([
+    // A gift card voided since takes nothing back and is owed nothing: what is left is the buyer's own card's part.
+    tender.cardVoided(order),
     tender.refundedOf([order]).catch(() => { throw unavailable(); }),
     // The same request again gives the gift card the same part as the first time, whatever has gone back since.
     supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents').eq('gift_card_id', order.gift_card_id)
@@ -997,7 +999,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   ]);
   if (earlier.error || prior.error) throw unavailable();
   const giftBack = back.get(order.id) || 0;
-  const giftLeft = order.gift_card_applied_cents - giftBack;
+  const giftLeft = voided ? 0 : order.gift_card_applied_cents - giftBack;
   const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : Math.min(amountCents, giftLeft);
   const cardPart = all ? cardLeft : amountCents - giftPart;
   if (!all && cardPart > cardLeft && !prior.data) {
@@ -1005,7 +1007,10 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
       : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
   }
   const refundCard = Boolean(prior.data) || cardPart > 0;
-  if (!refundCard && giftPart <= 0) throw fail(409, 'NOT_REFUNDABLE', 'There is nothing left to refund on this order.');
+  if (!refundCard && giftPart <= 0) {
+    throw fail(409, 'NOT_REFUNDABLE', voided ? "The gift card this order was paid with is no longer active, so nothing can go back to it."
+      : 'There is nothing left to refund on this order.');
+  }
   // All of what the card paid is asked for as all of it: that takes the tip back too, and any amount left.
   const cardAmount = cardPart >= cardLeft ? null : cardPart;
   if (refundCard && !prior.data) {
@@ -1045,11 +1050,11 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const after = result?.payment || payment;
   const cardRefunded = after?.refunded_amount || 0;
   const giftRefunded = giftBack + (earlier.data ? 0 : giftPart);
-  const full = giftRefunded >= order.gift_card_applied_cents && (!cardTaken || after.payment_status === 'refunded_full');
+  const full = (voided || giftRefunded >= order.gift_card_applied_cents) && (!cardTaken || after.payment_status === 'refunded_full');
   let now = (await readOrder(order.id)) || order;
-  if (full && !refundCard) {
-    // All of it went back with no card refund to follow up on it (orderPayments.onRefundRecorded does this for one):
-    // an order not yet picked up is cancelled, and the stamp it earned is taken back.
+  if (full) {
+    // All of it went back: an order not yet picked up is cancelled, and the stamp it earned is taken back (a card
+    // refund's own follow-up, orderPayments.onRefundRecorded, may have done both already; each is once).
     if (['accepted', 'preparing', 'ready'].includes(now.status)) now = await cancelRefunded(now);
     await tender.afterFullRefund(now);
   }
