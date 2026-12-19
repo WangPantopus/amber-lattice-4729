@@ -44,7 +44,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
 
   const deadline = order.accept_deadline_at ? Date.parse(order.accept_deadline_at) : null;
   const minutesLeft = order.status === 'placed' && deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 60_000)) : null;
-  const noShowAt = order.no_show_available_at && Date.parse(order.no_show_available_at) > now ? clockTime(order.no_show_available_at) : null;
+  const noShowAt = order.no_show_available_at && Date.parse(order.no_show_available_at) > now ? clockTime(order.no_show_available_at, new Date(now)) : null;
 
   const run = async (work: () => Promise<TicketChange>, done: string) => {
     if (busy) return;
@@ -81,7 +81,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{WORDS[order.status] ?? order.status}</span>
             {minutesLeft !== null && (
               <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${minutesLeft <= 5 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`} data-testid="accept-countdown">
-                <Clock className="h-3 w-3" aria-hidden /> {minutesLeft > 120 ? `Accept by ${clockTime(order.accept_deadline_at, undefined, order.pickup_timezone)}` : minutesLeft > 0 ? `Accept within ${minutesLeft} min` : 'Accept now'}
+                <Clock className="h-3 w-3" aria-hidden /> {minutesLeft > 120 ? `Accept by ${clockTime(order.accept_deadline_at, new Date(now), order.pickup_timezone)}` : minutesLeft > 0 ? `Accept within ${minutesLeft} min` : 'Accept now'}
               </span>
             )}
           </div>
@@ -90,7 +90,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             {order.customer.verified_home && <span className="inline-flex items-center gap-0.5 text-violet-700"><BadgeCheck className="h-3.5 w-3.5" aria-hidden /> Verified home</span>}
             {order.customer.is_guest && <span>· No account</span>}
             {order.customer.past_orders_count > 0 && <span>· {plural(order.customer.past_orders_count, 'earlier order', 'earlier orders')}</span>}
-            {order.placed_at && <span>· {clockTime(order.placed_at)}</span>}
+            {order.placed_at && <span>· {clockTime(order.placed_at, new Date(now))}</span>}
           </p>
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? 'bg-blue-100 text-blue-700' : settled ? 'bg-green-100 text-green-700' : order.payment_state === 'due_at_pickup' || !prepaid ? 'bg-amber-100 text-amber-700' : 'bg-app-surface-sunken text-app-text-secondary'}`}>{paymentText}</span>
@@ -101,7 +101,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
           <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden />
           <span>
             <span className="block font-bold">Pickup {order.scheduled_pickup_text}</span>
-            {(order.status === 'accepted' || order.status === 'placed') && order.start_prep_at && <span className="text-xs text-app-text-secondary">Start making it at {clockTime(order.start_prep_at, undefined, order.pickup_timezone)}</span>}
+            {(order.status === 'accepted' || order.status === 'placed') && order.start_prep_at && <span className="text-xs text-app-text-secondary">Start making it at {clockTime(order.start_prep_at, new Date(now), order.pickup_timezone)}</span>}
           </span>
         </p>
       )}

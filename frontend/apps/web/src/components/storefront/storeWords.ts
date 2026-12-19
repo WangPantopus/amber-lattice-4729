@@ -9,14 +9,22 @@ export function clockTime(iso: string | null | undefined, now = new Date(), time
   if (!iso) return null;
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
-  const zone = timeZone ? { timeZone } : {};
-  const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...zone });
-  // "12/20/2026", the date there, read as a day.
-  const day = (date: Date) => Date.parse(date.toLocaleDateString('en-US', zone));
-  const days = Math.round((day(at) - day(now)) / 86_400_000);
-  if (days === 0) return time;
-  if (days === 1) return `${time} tomorrow`;
-  return `${time} on ${at.toLocaleDateString('en-US', days > 1 && days < 7 ? { weekday: 'long', ...zone } : { month: 'short', day: 'numeric', ...zone })}`;
+  const read = (zone: { timeZone?: string }) => {
+    const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...zone });
+    // "12/20/2026", the date there, read as a day.
+    const day = (date: Date) => Date.parse(date.toLocaleDateString('en-US', zone));
+    const days = Math.round((day(at) - day(now)) / 86_400_000);
+    if (days === 0) return time;
+    if (days === 1) return `${time} tomorrow`;
+    return `${time} on ${at.toLocaleDateString('en-US', days > 1 && days < 7 ? { weekday: 'long', ...zone } : { month: 'short', day: 'numeric', ...zone })}`;
+  };
+  if (!timeZone) return read({});
+  try {
+    return read({ timeZone });
+  } catch {
+    // A zone this browser doesn't know: its own time, instead of no page.
+    return read({});
+  }
 }
 
 /** "Pacific Time", when this browser's clock reads another time there than here. */
