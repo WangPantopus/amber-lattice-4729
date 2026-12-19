@@ -17,6 +17,9 @@ function paymentSubject(payment, { gigTitle = null, listingTitle = null } = {}) 
   if (meta.type === 'catalog_order' && meta.order_id) {
     return { words: meta.order_number ? `order ${meta.order_number}` : 'an order', link: `/order/${meta.order_id}`, ids: { order_id: meta.order_id } };
   }
+  if (meta.type === 'gift_card' && meta.gift_card_id) {
+    return { words: 'a gift card', link: '/app/wallet', ids: { gift_card_id: meta.gift_card_id } };
+  }
   if (payment.payment_type === 'booking_payment') {
     return { words: 'a booking', link: '/app/scheduling/my-bookings', ids: { booking_id: payment.booking_id || meta.booking_id || null } };
   }

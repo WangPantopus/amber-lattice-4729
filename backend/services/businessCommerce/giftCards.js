@@ -26,6 +26,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('../businessMoney/shared');
 const guestCheckout = require('../guestCheckout');
+const { patientRpc } = require('./patientRpc');
 
 const stripeService = () => require('../../stripe/stripeService');
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -144,22 +145,25 @@ function unseal(sealed) {
 
 // ── Guessing ─────────────────────────────────────────────────
 
-// Wrong codes by who sent them (an account, else a network), in this process: ten in an hour and no code is read for
-// the rest of it. A right code never counts.
+// Wrong codes by who sent them (an account, else a network), in this process: ten different ones in an hour and no code
+// is read for the rest of it. The same mistyped code again (a bag is priced at every change) is one wrong code, not
+// two, and a right code never counts. Only a short keyed hash of each is held, for the hour.
 const wrong = new Map();
 
 function wrongCodes(who, nowMs = Date.now()) {
-  const kept = (wrong.get(who) || []).filter((at) => at > nowMs - HOUR_MS);
+  const kept = (wrong.get(who) || []).filter((one) => one.at > nowMs - HOUR_MS);
   if (kept.length) wrong.set(who, kept); else wrong.delete(who);
   return kept;
 }
 
 const tooManyWrong = (who) => Boolean(who) && wrongCodes(who).length >= WRONG_CODES_AN_HOUR;
 
-function noteWrong(who) {
+function noteWrong(who, code) {
   if (!who) return;
   if (wrong.size > 50000) wrong.clear();
-  wrong.set(who, [...wrongCodes(who), Date.now()]);
+  const mark = hashCode(code).slice(0, 12);
+  const kept = wrongCodes(who);
+  if (!kept.some((one) => one.mark === mark)) wrong.set(who, [...kept, { at: Date.now(), mark }]);
 }
 
 // ── Reading ──────────────────────────────────────────────────
@@ -220,7 +224,7 @@ async function viewsOf(cards) {
  * can't be asked. A repeat of the same key is the same line.
  */
 async function ledger({ card, kind, amountCents, orderId = null, paymentId = null, actorId = null, key }) {
-  const { data, error } = await supabaseAdmin.rpc('apply_gift_card_txn', {
+  const { data, error } = await patientRpc('apply_gift_card_txn', {
     p_gift_card_id: card.id, p_business_user_id: card.business_user_id, p_entry_kind: kind, p_amount_cents: amountCents,
     p_order_id: orderId, p_payment_id: paymentId, p_actor_user_id: actorId, p_idempotency_key: key,
   });
@@ -515,7 +519,8 @@ async function sweepAbandoned({ olderThanMs = 24 * 60 * 60 * 1000, limit = 50 } 
         // Throws while the payment is anywhere a charge could still come of it: the code is kept then.
         await stripeService().cancelAuthorization(card.purchase_payment_id, { askStripe: true });
       }
-      const { error: eraseError } = await supabaseAdmin.from('BusinessGiftCard').update({ code_sealed: null, updated_at: new Date().toISOString() })
+      // The person it was meant for never heard of it: their address goes with the code.
+      const { error: eraseError } = await supabaseAdmin.from('BusinessGiftCard').update({ code_sealed: null, recipient_email: null, recipient_name: null, personal_note: null, updated_at: new Date().toISOString() })
         .eq('id', card.id).eq('status', 'pending_payment');
       if (eraseError) throw new Error(eraseError.message);
       closed += 1;
@@ -596,7 +601,7 @@ async function claim(userId, body = {}) {
   const code = normalizeCode(body.code);
   if (!code) throw invalid('code', 'Enter the code as it is written: PNT-XXXX-XXXX-XXXX.');
   const missing = () => {
-    noteWrong(who);
+    noteWrong(who, code);
     return fail(404, 'GIFT_CARD_NOT_FOUND', "We couldn't find a gift card with that code.");
   };
   let card = await cardByCode(code);
@@ -608,7 +613,7 @@ async function claim(userId, body = {}) {
   if (!already) {
     const now = new Date().toISOString();
     const { data, error } = await supabaseAdmin.from('BusinessGiftCard').update({ recipient_user_id: userId, claimed_at: now, updated_at: now })
-      .eq('id', card.id).is('recipient_user_id', null).is('claimed_at', null).in('status', ['active', 'depleted']).select(CARD_COLUMNS).maybeSingle();
+      .eq('id', card.id).is('recipient_user_id', null).in('status', ['active', 'depleted']).select(CARD_COLUMNS).maybeSingle();
     if (error) throw unavailable();
     // Someone else's claim landed in between.
     if (!data) throw missing();

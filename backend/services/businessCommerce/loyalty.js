@@ -12,7 +12,8 @@
  *    reverse_loyalty_credit, consume_loyalty_reward and restore_loyalty_reward. Each is keyed by what it is for
  *    (`order:<id>` for a storefront order, `payment:<id>` for a counter or pay-link payment; an order's id for its
  *    reward), so a replayed webhook, a retry or two taps never stamp, reverse, take or give back twice.
- *  - What is credited is the sale alone (subtotal less its discount): never tax, a tip or what a gift card paid.
+ *  - What is credited is the sale alone (subtotal less its discount): never tax or a tip. A sale a gift card paid
+ *    counts whole: buying the gift card earned nothing.
  *  - A reward is a discount on one card order of a signed-in buyer. It is taken when the order is placed and given
  *    back when the order ends without being accepted.
  *  - Crediting follows a payment and never fails or delays it: credit() and reverse() never throw.
@@ -21,6 +22,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('../businessMoney/shared');
+const { patientRpc } = require('./patientRpc');
 
 const PROGRAM_COLUMNS = 'id, business_user_id, is_active, program_kind, title, target_value, min_order_cents, reward_kind, reward_value, '
   + 'reward_max_cents, reward_expires_days, created_at, updated_at';
@@ -304,7 +306,7 @@ function previewKey(read, { viewer, paymentMode, saleCents }) {
 // ── The card's own moves (database functions) ────────────────
 
 async function rpc(name, args) {
-  const { data, error } = await supabaseAdmin.rpc(name, args);
+  const { data, error } = await patientRpc(name, args);
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return data;
 }

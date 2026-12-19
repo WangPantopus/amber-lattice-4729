@@ -5,7 +5,8 @@
  *
  * businessRouter, mounted at /api/businesses before the business routes:
  *   GET   /:businessId/pickup-slots                   the later pickup times the business offers (anyone; public, cached 30 s)
- *   POST  /:businessId/orders/preview                 the server's price of a bag (anyone)
+ *   POST  /:businessId/orders/preview                 the server's price of a bag (anyone); with `apply_loyalty_reward`,
+ *                                                     `gift_card_id` or `gift_card_code` (Phase C1) also on create
  *   POST  /:businessId/orders                         place an order (signed in, or a guest paying by card)
  *   GET   /:businessId/orders                         the business's queue (orders.manage)
  *   GET   /:businessId/orders/:orderId                one order (orders.manage)
@@ -42,6 +43,8 @@ const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
+const giftCards = require('../services/businessCommerce/giftCards');
+const { dueOf } = require('../services/businessCommerce/orderTender');
 
 const businessRouter = express.Router();
 const buyerRouter = express.Router();
@@ -89,6 +92,20 @@ const previewLimiter = rateLimit({
   message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
 });
 
+/** Whether this reader may see what a gift card paid of an order (Phase C1; the key is absent otherwise). Never throws. */
+const giftView = async (req) => ({ giftCards: await giftCards.enabledFor(req.user || null) });
+// A gift-card code is typed by hand: thirty a minute for one person (or network), over preview and create, as for a
+// coupon code; a person's wrong codes are counted on top of that (giftCards.tooManyWrong).
+const giftCodeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: (req) => !req.body?.gift_card_code,
+  keyGenerator: (req) => `gift-card-code:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please wait a minute and try again.', code: 'RATE_LIMITED' },
+});
+
 const guestTokenOf = (req) => {
   const sent = req.body?.guest_receipt_token || req.get('X-Guest-Receipt-Token');
   return typeof sent === 'string' ? sent : null;
@@ -130,17 +147,17 @@ businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) =
   }
 });
 
-businessRouter.post('/:businessId/orders/preview', privateAnswer, knownViewer, previewLimiter, async (req, res) => {
+businessRouter.post('/:businessId/orders/preview', privateAnswer, knownViewer, previewLimiter, giftCodeLimiter, async (req, res) => {
   try {
-    res.json(await orders.preview(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null));
+    res.json(await orders.preview(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null, { network: clientIpKey(req) }));
   } catch (err) {
     sendError(res, err, 'Order preview error');
   }
 });
 
-businessRouter.post('/:businessId/orders', privateAnswer, knownViewer, createLimiter, async (req, res) => {
+businessRouter.post('/:businessId/orders', privateAnswer, knownViewer, createLimiter, giftCodeLimiter, async (req, res) => {
   try {
-    const made = await orders.create(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null);
+    const made = await orders.create(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null, { network: clientIpKey(req) });
     res.status(made.status).json(made.body);
   } catch (err) {
     sendError(res, err, 'Order create error');
@@ -182,7 +199,7 @@ businessRouter.get('/:businessId/orders', privateAnswer, verifyToken, async (req
   try {
     if (!(await actingFor(req, res, 'orders.manage'))) return;
     res.json(await orders.listForBusiness(req.params.businessId, { status: req.query.status || 'active', cursor: req.query.cursor, limit: req.query.limit },
-      await permsOf(req)));
+      await permsOf(req), await giftView(req)));
   } catch (err) {
     sendError(res, err, 'Order queue error');
   }
@@ -193,7 +210,7 @@ businessRouter.get('/:businessId/orders/:orderId', privateAnswer, verifyToken, a
     if (!(await actingFor(req, res, 'orders.manage'))) return;
     const order = await teamOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBusiness(order, await permsOf(req)) });
+    res.json({ order: await orders.viewForBusiness(order, await permsOf(req), await giftView(req)) });
   } catch (err) {
     sendError(res, err, 'Order read error');
   }
@@ -206,7 +223,7 @@ businessRouter.post('/:businessId/orders/:orderId/accept', privateAnswer, verify
     if (!order) return;
     const prep = req.body?.prep_minutes;
     const now = await orders.accept(order, { actorId: req.user.id, prepMinutes: prep === undefined || prep === null ? null : Number(prep) });
-    res.json({ order: await orders.viewForBusiness(now, await permsOf(req)) });
+    res.json({ order: await orders.viewForBusiness(now, await permsOf(req), await giftView(req)) });
   } catch (err) {
     sendError(res, err, 'Order accept error');
   }
@@ -218,7 +235,7 @@ businessRouter.post('/:businessId/orders/:orderId/status', privateAnswer, verify
     const order = await teamOrder(req, res);
     if (!order) return;
     const now = await orders.updateStatus(order, req.body?.status, { actorId: req.user.id });
-    const view = await orders.viewForBusiness(now, await permsOf(req));
+    const view = await orders.viewForBusiness(now, await permsOf(req), await giftView(req));
     res.json({ order: view, show_stripe_unlock_prompt: view.show_stripe_unlock_prompt });
   } catch (err) {
     sendError(res, err, 'Order status error');
@@ -233,7 +250,7 @@ businessRouter.post('/:businessId/orders/:orderId/decline', privateAnswer, verif
     const perms = await permsOf(req);
     const now = await orders.decline(order, { reason: req.body?.reason, note: req.body?.note || null, soldOutItemIds: req.body?.sold_out_item_ids || null,
       actorId: req.user.id, canRefund: perms.refund });
-    res.json({ order: await orders.viewForBusiness(now, perms) });
+    res.json({ order: await orders.viewForBusiness(now, perms, await giftView(req)) });
   } catch (err) {
     sendError(res, err, 'Order decline error');
   }
@@ -246,8 +263,8 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
     if (!order) return;
     const amount = req.body?.amount_cents;
     const done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
-      note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id });
-    res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req)), refund: done.refund });
+      note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, ...(await giftView(req)) });
+    res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req), await giftView(req)), refund: done.refund });
   } catch (err) {
     sendError(res, err, 'Order refund error');
   }
@@ -295,7 +312,7 @@ businessRouter.patch('/:businessId/catalog/items/:itemId/stock', privateAnswer, 
 
 buyerRouter.get('/mine', verifyToken, async (req, res) => {
   try {
-    res.json(await orders.listMine(req.user.id, { status: req.query.status || 'all', cursor: req.query.cursor, limit: req.query.limit }));
+    res.json(await orders.listMine(req.user.id, { status: req.query.status || 'all', cursor: req.query.cursor, limit: req.query.limit }, await giftView(req)));
   } catch (err) {
     sendError(res, err, 'My orders error');
   }
@@ -305,7 +322,9 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
   try {
     const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
     if (!order) return res.status(404).json(NOT_FOUND);
-    res.json({ order: await orders.viewForBuyer(order), claimed: guestCheckout.isClaimed('order', order), ...guestCheckout.claimTokenFor({ kind: 'order', row: order }) });
+    res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: guestCheckout.isClaimed('order', order),
+      // Saving an order to an account asks for a charged card: one a gift card paid in full is not offered it.
+      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order }) : {}) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
   }
@@ -322,7 +341,7 @@ buyerRouter.get('/:orderId', knownViewer, tokenLimiter, async (req, res) => {
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(order) });
+    res.json({ order: await orders.viewForBuyer(order, await giftView(req)) });
   } catch (err) {
     sendError(res, err, 'Order read error');
   }
@@ -332,7 +351,7 @@ buyerRouter.post('/:orderId/confirm-auth', knownViewer, tokenLimiter, async (req
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order)) });
+    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order), await giftView(req)) });
   } catch (err) {
     sendError(res, err, 'Order confirm error');
   }
@@ -342,7 +361,7 @@ buyerRouter.post('/:orderId/cancel', knownViewer, tokenLimiter, async (req, res)
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order)) });
+    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order), await giftView(req)) });
   } catch (err) {
     sendError(res, err, 'Order cancel error');
   }

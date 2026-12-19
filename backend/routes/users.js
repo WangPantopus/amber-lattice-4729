@@ -6609,6 +6609,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.error('Account deletion: order notes not cleared', { userId, error: orderNotesError.message });
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
+    // So are the words, the name and the address on gift cards they bought or hold (Phase C1). The card and its balance
+    // stay good for whoever has its code; one whose email has not gone yet keeps its address until it has.
+    const { error: giftWordsError } = await supabaseAdmin.from('BusinessGiftCard').update({ personal_note: null, recipient_name: null, recipient_email: null })
+      .or(`purchaser_user_id.eq.${userId},recipient_user_id.eq.${userId}`).is('code_sealed', null);
+    if (giftWordsError) {
+      logger.error('Account deletion: gift card notes not cleared', { userId, error: giftWordsError.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
 
     // ── 2. Nullify bare FK columns (NO ON DELETE clause) ─────────
     // These columns reference User(id) without an ON DELETE rule,

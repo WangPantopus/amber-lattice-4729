@@ -805,6 +805,16 @@ async function afterPaid(invoice, payment, source) {
       basis: payment.fee_basis || 'own', at: invoice.paid_at,
     });
     if (!customer) done = false;
+    // A counter or pay-link payment by someone signed in earns a stamp on the business's punch card (Phase C1), for
+    // the sale alone and once a payment, whoever finishes it. Never fails the payment; one that can't be credited
+    // now is tried again with the rest of what follows (sweepAfterPaid).
+    if (soldTypeOf(invoice) === 'pay_link' && !isDeposit(invoice) && payment.payer_id) {
+      const credited = await require('../businessCommerce/loyalty').credit({
+        businessUserId: invoice.business_user_id, userId: payment.payer_id, sourceRef: `payment:${payment.id}`,
+        saleCents: payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata?.tax_cents) || 0),
+      });
+      if (!credited) done = false;
+    }
     // The quote it belongs to is accepted (its deposit) or done (its final bill). A deposit's notice says both.
     if (invoice.quote_id && !(await quotes().onInvoicePaid(invoice))) done = false;
     if (!isDeposit(invoice)) await notifyPaid(invoice, payment).catch((err) => {

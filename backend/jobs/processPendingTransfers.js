@@ -710,8 +710,9 @@ async function processPendingTransfers() {
         // A guest who paid for a plan spot already had "You're in · Paid"; the payout is the business's news alone.
         // A package buyer's receipt is the package itself (My packages); there is no task page to send them to.
         // A guest who paid without an account has nobody to notify; their receipt went to their email.
-        // A storefront order's buyer heard of it when it was accepted and when it was ready.
-        if (planPayment || orderPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
+        // A storefront order's buyer heard of it when it was accepted and when it was ready; a gift card's, when its code
+        // was emailed.
+        if (planPayment || orderPayment || giftCardPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
         // Notify requester: payment complete
         createNotification({
           userId: payment.payer_id,

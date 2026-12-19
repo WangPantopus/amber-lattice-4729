@@ -18,6 +18,9 @@
  *    it is picked up. Its money is paid out no sooner than 48 hours after its pickup window ends ("Payment".payout_after,
  *    set when the payment is made and again when it is charged; the payout job reads it, and releasable() below holds
  *    it by the order's own times as well), so the business can cancel and refund it in full until then.
+ *  - A gift card (Phase C1, orderTender.js) pays its part before the card is asked: the card is charged what is
+ *    left, and Pantopus's percent is taken on the part of the sale the card pays. An order with nothing left to
+ *    pay has no PaymentIntent and no Payment row, and never comes here except to be settled when it ends.
  * An order paid at pickup never comes here: it has no Payment row and Pantopus never touches its money (W4).
  */
 
@@ -32,6 +35,7 @@ const stripeService = () => require('../../stripe/stripeService');
 const coupons = () => require('../coupons/offerRedemptions');
 const orders = () => require('./orders');
 const slots = () => require('./pickupSlots');
+const tender = () => require('./orderTender');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);
 const TAKEN = new Set([...invoicePayments.PAID_STATES, PAYMENT_STATES.REFUNDED_FULL, PAYMENT_STATES.DISPUTED]);
@@ -76,6 +80,9 @@ async function start({ order, businessName, viewer, priced, basis }) {
   const guest = viewer.guest || null;
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: order.business_user_id });
   const coupon = priced.coupon?.applied ? priced.coupon : null;
+  // What the card pays, and how it divides: all of it without a gift card; with one, the gift card paid the sale
+  // first, then the tax, then the tip (orderTender.cardShare).
+  const share = tender().cardShare(order);
   const made = await stripeService().createPaymentIntentForGig({
     payerId: viewer.id,
     guest: guestCheckout.paymentGuest(viewer),
@@ -83,7 +90,7 @@ async function start({ order, businessName, viewer, priced, basis }) {
     payeeId: order.business_user_id,
     gigId: null,
     feeRateSubjectId: order.business_user_id,
-    amount: order.total_cents,
+    amount: tender().dueOf(order),
     metadata: {
       type: 'catalog_order', order_id: order.id, business_user_id: order.business_user_id, order_number: order.order_number, way_in: priced.wayIn,
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
@@ -91,7 +98,7 @@ async function start({ order, businessName, viewer, priced, basis }) {
     description: `${businessName} order ${order.order_number} via Pantopus`.slice(0, 200),
     statementDescriptorSuffix: invoicePayments.statementSuffix(businessName),
     idempotencyKey: `order-pay:${order.id}`,
-    sale: { soldType: 'catalog_order', soldId: order.id, basis, tipCents: order.tip_cents || 0, taxCents: order.tax_cents || 0,
+    sale: { soldType: 'catalog_order', soldId: order.id, basis: basis || 'own', tipCents: share.tipCents, taxCents: share.taxCents,
       // An order for a later pickup time: not paid out before 48 hours after its window (null for an order for now).
       payoutAfter: slots().payoutAfter(order) },
   });
@@ -168,7 +175,8 @@ async function afterCaptured(order) {
   await holdPayout(order, payment);
   await stripeService().settleCardFeeShare(payment.id).catch((err) => logger.warn('orderPayments.card_fee_later', { paymentId: payment.id, error: err.message }));
   if (couponOf(payment)) {
-    const netSale = payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata.tax_cents) || 0);
+    // The sale the coupon was used on: the order's own, whatever part of it a gift card paid.
+    const netSale = order.subtotal_cents - (order.discount_cents || 0);
     await coupons().burnCaptured({ redemptionId: couponOf(payment), paymentId: payment.id, payerId: payment.payer_id,
       orderTotalCents: netSale, discountCents: Number(payment.metadata.coupon_discount_cents) || 0, at: payment.captured_at })
       .catch((err) => logger.warn('orderPayments.coupon_burn_later', { paymentId: payment.id, error: err.message }));
@@ -215,6 +223,9 @@ function uuidFrom(key) {
  * Answers 'released', 'refunded', 'pending' or 'none'. Never throws.
  */
 async function settleClosed(order) {
+  // Its reward, its gift card's hold (or the tender itself, once taken) and the stamp it earned go back first,
+  // whether or not a card was ever asked for anything (Phase C1; never throws, and safe to repeat).
+  await tender().settleClosed(order);
   try {
     if (!order.payment_id || !RELEASED_ORDER.includes(order.status)) return 'none';
     let payment = await readPayment(order.payment_id);
@@ -346,6 +357,8 @@ async function onCaptured(payment) {
     await orders().finishAccept(order, { source: 'webhook' });
   } else {
     await afterCaptured(order);
+    // A second try at what followed the accept (the gift card's part, the stamp), each once whatever comes twice.
+    await tender().afterAccepted(order);
   }
   return 'captured';
 }
@@ -371,7 +384,13 @@ async function onRefundRecorded(payment) {
   try {
     if (!isOrderPayment(payment) || payment.payment_status !== PAYMENT_STATES.REFUNDED_FULL) return;
     const order = await orderOf(payment);
-    if (order && ['accepted', 'preparing', 'ready'].includes(order.status)) await orders().cancelRefunded(order);
+    if (!order) return;
+    // Cancelling it also puts back what a gift card paid of it (orders.cancelRefunded).
+    if (['accepted', 'preparing', 'ready'].includes(order.status)) await orders().cancelRefunded(order);
+    // All of the order's money is back once its gift card's part is too: the stamp it earned is taken back.
+    const giftPaid = order.gift_card_id ? order.gift_card_applied_cents || 0 : 0;
+    const giftBack = giftPaid > 0 ? (await tender().refundedOf([order])).get(order.id) || 0 : 0;
+    if (giftBack >= giftPaid) await tender().afterFullRefund(order);
   } catch (err) {
     logger.warn('orderPayments.refunded_order_not_closed', { paymentId: payment?.id, error: err.message });
   }
