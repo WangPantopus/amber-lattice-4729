@@ -8,7 +8,8 @@
  *  - The buyer: `order:status` on each of their own sockets, and a notice (with its push) at each step.
  *  - The team: a notice when an order arrives, a reminder two minutes later, and (where the business asked for it and
  *    this server can send it) one text to the number it gave. That number is never logged.
- *  - A guest has no account to notify: one email when the order is accepted.
+ *  - A guest has no account to notify: an email when the order is sent, accepted, ready, or couldn't be taken, each
+ *    with the link back to their order.
  * Nothing here fails an order: every send is caught.
  */
 
@@ -152,6 +153,11 @@ async function placed(order, { autoAccepted = false } = {}) {
   ]);
   const business = await businessOf(order);
   toBuyerSockets(order, business.name);
+  // A guest gets the link back to their order as soon as it is sent (an order accepted at once says so in one email).
+  if (!autoAccepted) {
+    await emailGuest(order, { subject: `Your order ${order.order_number} was sent to ${business.name}`,
+      words: `Your order ${order.order_number} (${shared.money(order.total_cents)}) was sent to ${business.name}. Your card is authorized now and charged only when ${business.name} accepts. We'll email you when they answer.` });
+  }
 }
 
 /** Two minutes on and nobody has answered: the team is told again, and the business's phone gets one text if it asked. */
@@ -188,19 +194,44 @@ async function accepted(order) {
   toBuyerSockets(order, business.name);
   await toBuyer(order, { type: 'order_accepted', title: `${business.name} accepted ${order.order_number}`,
     body: order.ready_by_at ? `Ready around ${clock(order.ready_by_at, business.timezone)}` : null });
-  if (!order.customer_user_id && order.guest_email) await emailGuestAccepted(order, business);
+  const ready = order.ready_by_at ? ` It should be ready around ${clock(order.ready_by_at, business.timezone)}.` : '';
+  await emailGuest(order, { subject: `${business.name} accepted your order ${order.order_number}`, save: true,
+    words: `${business.name} accepted your order ${order.order_number} (${shared.money(order.total_cents)}).${ready} Your card was charged ${shared.money(order.total_cents)}.` });
 }
 
-async function emailGuestAccepted(order, business) {
+/**
+ * The link a guest opens their order with: /order/<their receipt token>. The token is worked out again from the order
+ * (it is never stored, only its hash), and used only when it is the one this order was placed with. It goes in the
+ * guest's own email and nowhere else: never a log line.
+ */
+async function guestOrderLink(order) {
+  if (!order.guest_token_hash || !order.client_request_id) return null;
+  const made = await require('../guestCheckout').receiptTokenFor('order', order.business_user_id, order.client_request_id);
+  if (made.hash !== order.guest_token_hash) return null;
+  const base = String(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
+  return `${base}/order/${made.token}`;
+}
+
+/**
+ * One email to a guest about their order: what happened, and the link back to it. A guest has no account to notify and
+ * no socket to hear on, so each step that matters to them is an email: sent, accepted, ready, and when the business
+ * couldn't take it. `save`: also the link that saves the order to a Pantopus account (once it is charged). Never throws.
+ */
+async function emailGuest(order, { subject, words, save = false }) {
+  if (order.customer_user_id || !order.guest_email) return;
   try {
     const guestCheckout = require('../guestCheckout');
-    const save = guestCheckout.saveLink({ kind: 'order', row: order });
-    const ready = order.ready_by_at ? ` It should be ready around ${clock(order.ready_by_at, business.timezone)}.` : '';
-    const words = `${business.name} accepted your order ${order.order_number} (${shared.money(order.total_cents)}).${ready} Your card was charged ${shared.money(order.total_cents)}.`;
-    const html = `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;color:#374151;">${guestCheckout.escapeText(words)}</p>${
-      save ? `<p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;"><a href="${guestCheckout.escapeText(save)}">Save this order to Pantopus</a></p>` : ''}`;
-    await require('../emailService').sendEmail({ to: order.guest_email, subject: `${business.name} accepted your order ${order.order_number}`,
-      text: save ? `${words}\n\nSave this order to Pantopus: ${save}` : words, html });
+    const link = await guestOrderLink(order).catch(() => null);
+    const saveLink = save ? guestCheckout.saveLink({ kind: 'order', row: order }) : null;
+    const style = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;";
+    const html = [
+      `<p style="${style}color:#374151;">${guestCheckout.escapeText(words)}</p>`,
+      link ? `<p style="${style}"><a href="${guestCheckout.escapeText(link)}">See your order ${guestCheckout.escapeText(order.order_number)}</a></p>` : '',
+      saveLink ? `<p style="${style}"><a href="${guestCheckout.escapeText(saveLink)}">Save this order to Pantopus</a></p>` : '',
+    ].join('');
+    const text = [words, link ? `See your order: ${link}` : null, saveLink ? `Save this order to Pantopus: ${saveLink}` : null].filter(Boolean).join('\n\n');
+    const sent = await require('../emailService').sendEmail({ to: order.guest_email, subject, text, html });
+    if (sent?.success === false) throw new Error(sent.error || 'not sent');
   } catch (err) {
     logger.warn('businessCommerce.guest_email_skipped', { orderId: order.id, error: err.message });
   }
@@ -214,6 +245,8 @@ async function moved(order, { quiet = false } = {}) {
   if (quiet) return;
   if (order.status === 'ready') {
     await toBuyer(order, { type: 'order_ready', title: `Order ${order.order_number} is ready for pickup`, body: `At ${business.name}` });
+    await emailGuest(order, { subject: `Your order ${order.order_number} is ready for pickup`,
+      words: `Your order ${order.order_number} is ready for pickup at ${business.name}.${business.pickup_instructions ? ` ${business.pickup_instructions}` : ''}` });
   } else if (order.status === 'completed') {
     await toBuyer(order, { type: 'order_completed', title: `Thanks for picking up from ${business.name}!`, body: 'How was it?' });
   }
@@ -244,9 +277,14 @@ async function closed(order, { by }) {
   if (order.status === 'cancelled') {
     await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`,
       body: prepaid ? 'Your payment is being refunded.' : 'Nothing was charged.' });
+    await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
+      words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}. Your payment of ${shared.money(order.total_cents)} is being refunded to your card; your bank can take a few days to show it.` });
   } else {
     await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined',
       title: `${business.name} couldn't take order ${order.order_number}`, body: prepaid ? 'Your card hold was released.' : 'Nothing was charged.' });
+    const why = order.status === 'expired' ? "didn't answer in time, so your order was cancelled" : `couldn't take your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}`;
+    await emailGuest(order, { subject: `${business.name} couldn't take your order ${order.order_number}`,
+      words: `${business.name} ${why}. Your card was not charged, and the hold on it has been released.` });
   }
 }
 
