@@ -36,7 +36,7 @@ import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import { useRewardsRow } from '@/components/loyalty/useRewards';
-import { useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
+import { loyaltyThere, useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
@@ -1250,7 +1250,7 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
   const loyaltySetup = useLoyaltySetup(businessId, access?.hasAccess === true && (can('catalog.view') || can('orders.manage')));
   const tabs = businessTabsFor(access, {
     business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
-    loyalty: loyaltySetup.isSuccess,
+    loyalty: loyaltyThere(businessId, loyaltySetup),
   });
 
   const goTab = (tab: BusinessTabKey) => {

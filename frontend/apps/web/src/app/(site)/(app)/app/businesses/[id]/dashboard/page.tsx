@@ -35,7 +35,7 @@ import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { safeRedirectPath } from '@/lib/auth-utils';
-import { useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
+import { loyaltyThere, useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import { useBusinessOrdersLive } from '@/components/business/orders/useOrderQueue';
 import { toast } from '@/components/ui/toast-store';
 import type { Lane } from '@/components/business/catalog/importWords';
@@ -99,7 +99,7 @@ export default function BusinessDashboardPage() {
   const loyaltySetup = useLoyaltySetup(businessId, access.hasAccess && (can('catalog.view') || can('orders.manage')));
   const tabs = businessTabsFor(access, {
     business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
-    loyalty: loyaltySetup.isSuccess,
+    loyalty: loyaltyThere(businessId, loyaltySetup),
   });
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, CreditCard, MapPin, Store } from 'lucide-react';
 import type { Appearance } from '@stripe/stripe-js';
 import { getAuthToken, storefrontOrders, type BusinessLocation } from '@pantopus/api';
@@ -12,6 +12,7 @@ import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money
 import PayWithStripe from '@/components/money/PayWithStripe';
 import GiftCardRow, { type BagGiftCard } from '@/components/giftCards/GiftCardRow';
 import RewardRow, { EarnsLine } from '@/components/loyalty/RewardRow';
+import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards';
 import PhoneSteps from '@/components/phone/PhoneSteps';
 import { usePhoneProof } from '@/components/phone/usePhoneProof';
 import { formatCents, requestId } from '@/components/money/money';
@@ -175,12 +176,20 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   useEffect(() => { if (slotRefused && slot) loseSlot(slotRefused.message, slotRefused.code); }, [slotRefused, slot, loseSlot]);
 
   const bagScope = `bag:${businessId}`;
+  // An order can use a reward or a gift card's money, and calling it off gives them back: what the menu and the other
+  // pages remember of them is read again.
+  const queryClient = useQueryClient();
+  const rereadRewards = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
+    void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
+  }, [queryClient]);
   const openOrder = useCallback((orderId: string) => {
     emptyBag(businessId);
     forgetCheckout(businessId);
     dropPurchase(bagScope);
+    rereadRewards();
     router.push(orderPage(orderId, signedIn === false));
-  }, [bagScope, businessId, router, signedIn]);
+  }, [bagScope, businessId, rereadRewards, router, signedIn]);
 
   // A card form left open the last time (the tab was closed): its order went through, or is let go, before this bag is priced.
   const settledOnce = useRef(false);
@@ -310,6 +319,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     dropPurchase(bagScope);
     // If it can't be called off now, the bag tries again the next time it is opened.
     await asMyself(() => storefrontOrders.cancelOrder(orderId, guestToken)).then(() => { forgetCheckout(businessId); dropPurchase(`order:${orderId}`); }, () => undefined);
+    rereadRewards();
     void preview.refetch();
   };
   const leave = () => {
@@ -399,7 +409,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
             {busy ? 'One moment…' : button}
           </button>
           {ready.length > 0 && <p className="mt-2 text-center text-xs text-app-text-secondary">
-            {mode === 'prepaid' ? `Your ${priced?.payment_required === false && priced.gift_card?.applied ? 'gift card' : 'card'} is charged only when ${businessName} accepts.` : `Nothing is charged online. ${businessName} confirms your order before making it.`}
+            {mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
+              // A reward that covers the whole order leaves no card to charge.
+              : priced?.payment_required === false && !priced.gift_card?.applied ? `There’s nothing to pay. ${businessName} confirms your order before making it.`
+                : `Your ${priced?.payment_required === false ? 'gift card' : 'card'} is charged only when ${businessName} accepts.`}
           </p>}
         </>
       ))}>

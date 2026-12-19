@@ -1,16 +1,17 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2 } from 'lucide-react';
 import type { Appearance } from '@stripe/stripe-js';
-import { getAuthToken, giftCards } from '@pantopus/api';
+import { getAuthToken, giftCards, type BusinessPageSource } from '@pantopus/api';
 import type { GiftCard, GiftCardOffer, GiftCardPurchase } from '@pantopus/api/endpoints/giftCards';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import PayWithStripe from '@/components/money/PayWithStripe';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
 import Drawer from '@/components/storefront/Drawer';
 import { asMyself } from '@/components/storefront/asMyself';
+import { wayInOf } from '@/components/storefront/Storefront';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 
@@ -18,17 +19,31 @@ import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6', borderRadius: '8px', spacingUnit: '4px', fontFamily: 'system-ui, -apple-system, sans-serif' } };
 const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text disabled:opacity-60 sm:text-sm';
 const dollars = (cents: number) => formatCents(cents).replace(/\.00$/, '');
+// The server's last word on a card being bought: there is nothing to check again.
+const OVER = ['GIFT_CARD_NOT_FOUND', 'NOT_FOUND'];
+
+/** Where a purchase this tab kept said its code goes: an email, null for the buyer's own, undefined when it can't be read. */
+function keptRecipient(what: string | undefined): string | null | undefined {
+  try {
+    const about = (JSON.parse(what ?? '') as [{ recipient_email?: unknown }])[0];
+    return typeof about.recipient_email === 'string' && about.recipient_email ? about.recipient_email : null;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Buying a gift card for one business: how much, who it is for, and the card. The code goes by email, to them or to the
  * buyer; it is never shown here. `returned`: the card being bought when a bank's page came back.
  */
-export default function BuyGiftCard({ businessId, businessName, username, offer, returned = null, onClose }: {
+export default function BuyGiftCard({ businessId, businessName, username, offer, returned = null, getSource, onClose }: {
   businessId: string;
   businessName: string;
   username: string;
   offer: GiftCardOffer;
   returned?: string | null;
+  /** What opened the business's page, for the purchase to say (as an order does). */
+  getSource?: () => BusinessPageSource | null;
   onClose: () => void;
 }) {
   const id = useId();
@@ -50,12 +65,26 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
   // Back from a bank's page: the server asks Stripe whether the card was charged.
   const asked = useRef(false);
   const [checking, setChecking] = useState(returned !== null);
+  // It couldn't be told yet (the bank is still settling, the connection dropped): asked again from here, never from an
+  // empty form. The address no longer says which card it was.
+  const [unsure, setUnsure] = useState<string | null>(null);
+  // Where the code went, as this tab kept it before the bank's page: the form's fields are empty after it.
+  const [returnedTo, setReturnedTo] = useState<string | null | undefined>(undefined);
+  const check = useCallback((cardId: string) => {
+    setChecking(true);
+    setUnsure(null);
+    const kept = keptPurchase(scope);
+    if (kept) setReturnedTo(keptRecipient(kept.what));
+    giftCards.confirmGiftCard(cardId).then(({ gift_card: card }) => { dropPurchase(scope); setBought(card); }, (error) => {
+      const refused = apiError(error);
+      if (refused.code && OVER.includes(refused.code)) { dropPurchase(scope); setProblem({ text: refused.message }); } else setUnsure(refused.message);
+    }).finally(() => setChecking(false));
+  }, [scope]);
   useEffect(() => {
     if (!returned || asked.current) return;
     asked.current = true;
-    giftCards.confirmGiftCard(returned).then(({ gift_card: card }) => { dropPurchase(scope); setBought(card); },
-      (error) => setProblem({ text: apiError(error).message })).finally(() => setChecking(false));
-  }, [returned, scope]);
+    check(returned);
+  }, [returned, check]);
 
   const amount = other ? parseDollars(otherText) : cents;
   const amountOk = amount !== null && amount >= offer.min_cents && amount <= offer.max_cents;
@@ -80,7 +109,10 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
       const answer = await asMyself(() => giftCards.buyGiftCard(businessId, {
         ...about, client_request_id: purchase.requestId,
         ...(guest ? { guest_email: person.email.trim(), guest_name: person.name.trim(), guest_request_id: purchase.requestId } : {}),
+        way_in: wayInOf(getSource?.()),
       }));
+      // What opens a guest's purchase stays in this tab, for a bank's page that comes back to it.
+      if (answer.guest_receipt_token) keepPurchase(scope, { ...purchase, receiptToken: answer.guest_receipt_token });
       // Paid already (the tab closed before it heard): that one is done.
       if (answer.gift_card.status !== 'pending_payment') { dropPurchase(scope); setBought(answer.gift_card); } else setBuying(answer);
     } catch (error) {
@@ -95,14 +127,32 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
   if (checking) {
     return <Drawer title="Gift card" onClose={onClose} locked><p role="status" className="py-16 text-center text-sm text-app-text-secondary">Checking your payment…</p></Drawer>;
   }
+  if (returned && unsure) {
+    return (
+      <Drawer title="Gift card" onClose={onClose} footer={(
+        <div className="space-y-2">
+          <button type="button" onClick={() => check(returned)} data-testid="gift-card-check-again" className="h-12 w-full rounded-xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-700">Check payment again</button>
+          {/* A card the bank turned down never will be confirmed: the form is one tap away. */}
+          <button type="button" onClick={() => setUnsure(null)} className="h-11 w-full rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Start again</button>
+        </div>
+      )}>
+        <div className="py-10 text-center" role="alert" data-testid="gift-card-unsure">
+          <p className="text-base font-semibold text-app-text">We couldn’t confirm your payment yet</p>
+          <p className="mx-auto mt-2 max-w-xs text-sm text-app-text-secondary">{unsure}</p>
+          <p className="mx-auto mt-2 max-w-xs text-sm text-app-text-secondary">If your card was charged, the code goes out by email once the payment is confirmed. Check again before you buy another.</p>
+        </div>
+      </Drawer>
+    );
+  }
   if (bought) {
-    const sentTo = to.email.trim() && !forMe ? to.email.trim() : null;
+    const sentTo = to.email.trim() && !forMe ? to.email.trim() : returnedTo || null;
+    // After a bank's page, with nothing kept to say who it was for: it went by email, without saying whose.
     return (
       <Drawer title="Gift card" onClose={onClose} footer={<button type="button" onClick={onClose} className="h-12 w-full rounded-xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-700">Done</button>}>
         <div className="py-10 text-center" role="status" data-testid="gift-card-bought">
           <CheckCircle2 className="mx-auto h-12 w-12 text-green-600" aria-hidden />
           <p className="mt-3 text-lg font-bold text-app-text">{bought.initial_text} for {businessName}</p>
-          <p className="mt-1 text-sm text-app-text">{sentTo ? `The code is on its way to ${sentTo}.` : bought.recipient_name ? `The code is on its way to ${bought.recipient_name}.` : 'The code is on its way to your email.'}</p>
+          <p className="mt-1 text-sm text-app-text">{sentTo ? `The code is on its way to ${sentTo}.` : bought.recipient_name ? `The code is on its way to ${bought.recipient_name}.` : returned && returnedTo === undefined ? 'The code is on its way by email.' : 'The code is on its way to your email.'}</p>
           <p className="mx-auto mt-3 max-w-xs text-sm text-app-text-secondary">
             It’s added with its code under Rewards, or used straight from the bag.
             {!guest && <> <Link href="/app/rewards" className="font-semibold text-app-text underline">Open Rewards</Link></>}
@@ -124,7 +174,8 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
             sheet={{ client_secret: buying.payment.payment_intent_client_secret, publishable_key: buying.payment.publishable_key, quote: { total_text: buying.amount_text } }}
             appearance={dark ? NIGHT : undefined}
             returnUrl={`${window.location.origin}/b/${encodeURIComponent(username)}?gift_card=${buying.gift_card.id}`}
-            overCodes={['GIFT_CARD_NOT_FOUND', 'NOT_FOUND']}
+            purchaseScope={scope}
+            overCodes={OVER}
             confirm={() => giftCards.confirmGiftCard(buying.gift_card.id)}
             onPaid={({ gift_card: card }) => { dropPurchase(scope); setBought(card); }}
             onBusy={setCardBusy}

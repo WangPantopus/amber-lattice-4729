@@ -11,7 +11,7 @@
 // ============================================================
 
 import { get, post } from '../client';
-import type { OrderPaymentSheet } from './storefrontOrders';
+import type { OrderPaymentSheet, OrderWayIn } from './storefrontOrders';
 
 /** `gift_cards` on a business's public page. */
 export interface GiftCardOffer {
@@ -65,6 +65,8 @@ export const buyGiftCard = (businessId: string, data: {
   guest_email?: string | null;
   guest_name?: string | null;
   guest_request_id?: string | null;
+  /** What brought the buyer to the business's page, as an order says it. */
+  way_in?: OrderWayIn | null;
 }) => post<GiftCardPurchase>(`/api/businesses/${encodeURIComponent(businessId)}/gift-cards`, data, PUBLIC_PAGE);
 
 /** The server asks Stripe whether the card was charged; the code is then emailed. 409 PAYMENT_NOT_AUTHORIZED: not yet. */
