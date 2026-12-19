@@ -54,6 +54,7 @@ function masked(phone) {
 /** What the signed-in person's own profile says of their number (GET and PATCH /api/users/profile). */
 function ownFields(user) {
   return {
+    phone_verify_available: ready(),
     phone_verified_at: (user?.phone_number && user.phone_verified_at) || null,
     masked_phone: masked(user?.phone_number),
   };
@@ -131,4 +132,4 @@ async function hasVerifiedPhone(userId) {
   return Boolean(data?.phone_number && data.phone_verified_at && data.phone_e164_hash);
 }
 
-module.exports = { startRequest, start, verifyRequest, verify, hasVerifiedPhone, ownFields };
+module.exports = { ready, startRequest, start, verifyRequest, verify, hasVerifiedPhone, ownFields };

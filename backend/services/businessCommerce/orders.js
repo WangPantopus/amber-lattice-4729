@@ -144,7 +144,6 @@ async function vouchedFor(userId) {
 const PICKUP_REFUSALS = {
   guest_sign_in_required: [403, 'PAY_AT_PICKUP_GUEST_REFUSED', 'Sign in to pay at pickup, or pay by card.'],
   disabled_by_store: [400, 'VALIDATION', "This business doesn't take payment at pickup. Pay by card.", { field: 'payment_mode' }],
-  verification_required: [403, 'PAY_AT_PICKUP_VERIFICATION_REQUIRED', 'To pay at pickup, verify your phone number or your home first. You can also pay by card.'],
   prepaid_required: [403, 'PAY_AT_PICKUP_RESTRICTED', 'Online card payment is required for this order.'],
   open_order_limit: [422, 'PAY_AT_PICKUP_LIMIT_REACHED', 'You already have two orders to pay for at pickup. Pay this one by card, or pick those up first.'],
 };
@@ -170,11 +169,19 @@ async function pickupReason(ctx, viewer, totalCents) {
   return null;
 }
 
+/** How a buyer can become someone Pantopus vouches for, best first: a phone number only where codes can be sent. */
+const verifyWith = () => (accountPhone.ready() ? ['phone', 'home'] : ['home']);
+
 function pickupRefusal(ctx, reason) {
   if (reason === 'over_cap') {
     const cap = ctx.settings.pay_at_pickup_cap_cents;
     return { status: 422, code: 'PAY_AT_PICKUP_CAP_EXCEEDED', message: `Pay at pickup is up to ${shared.money(cap)}. Pay by card or trim your bag.`,
       details: { cap_cents: cap, cap_text: shared.money(cap) } };
+  }
+  if (reason === 'verification_required') {
+    const ways = verifyWith();
+    return { status: 403, code: 'PAY_AT_PICKUP_VERIFICATION_REQUIRED', details: { verify_with: ways },
+      message: `To pay at pickup, verify ${ways.includes('phone') ? 'your phone number or your home' : 'your home in Pantopus'} first. You can also pay by card.` };
   }
   const [status, code, message, extra] = PICKUP_REFUSALS[reason];
   return { status, code, message, ...(extra || {}) };
@@ -231,6 +238,7 @@ async function preview(businessUserId, body, viewer) {
       pay_at_pickup_cap_text: shared.money(ctx.settings.pay_at_pickup_cap_cents),
       pay_at_pickup_eligible: reason === null,
       pay_at_pickup_ineligible_reason: reason,
+      ...(reason === 'verification_required' ? { pay_at_pickup_verify_with: verifyWith() } : {}),
     },
     items: priced.lines.map((line) => ({
       catalog_item_id: line.catalog_item_id, name: line.name, unit_price_cents: line.unit_price_cents, modifiers_cents: line.modifiers_cents,
