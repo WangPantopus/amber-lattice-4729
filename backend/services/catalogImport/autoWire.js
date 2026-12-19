@@ -177,7 +177,10 @@ async function settleOrdering({ businessId, actorUserId, turnOn, orderable, payo
     .eq('business_user_id', businessId).eq('is_active', true);
   if (placesError) throw placesError;
   if (!places.some((place) => !hidesAddress(place.location_type))) {
-    return answer(current, { code: 'LOCATION_NEEDED', text: 'Add an address customers can pick up from first.', fix: 'location' });
+    // A home-based business has an address, kept private: nobody is sent there.
+    const text = places.length ? "Your address is private, so customers can't pick up there. Add a place they can come to first."
+      : 'Add an address customers can pick up from first.';
+    return answer(current, { code: 'LOCATION_NEEDED', text, fix: 'location' });
   }
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const before = profile.commerce_settings || {};
