@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
 import okhttp3.RequestBody
@@ -34,6 +35,12 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Body body: OrderPreviewRequest,
     ): OrderPreviewDto
+
+    /** The pickup windows a customer can order for, at the store's pickup location. */
+    @GET("api/businesses/{businessId}/pickup-slots")
+    suspend fun pickupSlots(
+        @Path("businessId") businessId: String,
+    ): PickupSlotsResponse
 
     @POST("api/businesses/{businessId}/orders")
     suspend fun create(

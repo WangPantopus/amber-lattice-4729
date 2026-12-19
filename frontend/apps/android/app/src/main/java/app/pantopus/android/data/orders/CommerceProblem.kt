@@ -38,6 +38,11 @@ object CommerceCode {
     const val CAPTURE_FAILED = "PAYMENT_CAPTURE_FAILED"
     const val NO_SHOW_EARLY = "NO_SHOW_TOO_EARLY"
     const val NOT_REFUNDABLE = "NOT_REFUNDABLE"
+    const val SLOT_UNAVAILABLE = "SLOT_UNAVAILABLE"
+    const val SLOT_FULL = "SLOT_FULL"
+
+    /** The pickup time chosen can't be had any more: another one can. */
+    val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL)
 
     /** Refusals of pay at pickup alone: a card still works. */
     val PICKUP_ONLY = setOf(GUEST_REFUSED, VERIFICATION_REQUIRED, PICKUP_RESTRICTED, CAP_EXCEEDED, LIMIT_REACHED)

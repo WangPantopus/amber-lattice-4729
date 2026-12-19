@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.OrderWarningDto
+import app.pantopus.android.data.api.models.orders.PickupSlotDto
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -79,6 +80,8 @@ data class StorefrontCheckoutUi(
     val unheard: Boolean = false,
     /** The card sheet to bring up; it waits here until the screen has shown it. */
     val sheet: OrderPaymentSheetDto? = null,
+    /** Now or for later, where the store offers both. */
+    val pickup: PickupTimeUi = PickupTimeUi(),
 ) {
     val modes get() = preview?.paymentModesAvailable
     val takesCards: Boolean get() = modes?.prepaid == true
@@ -122,6 +125,7 @@ data class StorefrontCheckoutUi(
     val canPlace: Boolean
         get() =
             preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
+                !pickup.owesTime &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
 
@@ -171,6 +175,7 @@ class StorefrontCheckoutViewModel
         private var businessId = ""
         private var watch: Job? = null
         private var priceJob: Job? = null
+        private var timesJob: Job? = null
 
         private val accountId: String get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id.orEmpty()
         private val subject: String get() = "order:$businessId"
@@ -186,8 +191,15 @@ class StorefrontCheckoutViewModel
             val mode = if (commerce?.prepaidAvailable == false) OrderPaymentMode.PAY_AT_PICKUP else OrderPaymentMode.PREPAID
             _ui.update {
                 val kept = it.takeIf { ui -> ui.businessName == businessName }
-                StorefrontCheckoutUi(businessName = businessName, payMode = kept?.payMode ?: mode, tip = kept?.tip ?: TipChoice.None)
+                StorefrontCheckoutUi(
+                    businessName = businessName,
+                    payMode = kept?.payMode ?: mode,
+                    tip = kept?.tip ?: TipChoice.None,
+                    pickup = kept?.pickup?.takeIf { time -> time.offered } ?: pickupTimeOf(commerce),
+                )
             }
+            // The windows are read when they are wanted, or to learn whether there are any where the page didn't say.
+            if (_ui.value.pickup.later || commerce == null) readPickupTimes()
             watch =
                 viewModelScope.launch {
                     if (finishStarted()) return@launch
@@ -215,6 +227,61 @@ class StorefrontCheckoutViewModel
         fun close() {
             watch?.cancel()
             priceJob?.cancel()
+        }
+
+        // ---- when it is picked up ----
+
+        /** A closed store that takes orders for later starts on those; a paused one takes none at all. */
+        private fun pickupTimeOf(commerce: StorefrontCommerceDto?): PickupTimeUi {
+            val offered = commerce?.scheduledPickupEnabled == true && commerce.pausedUntil == null
+            return PickupTimeUi(offered = offered, later = offered && commerce?.openForOrdersNow == false)
+        }
+
+        fun pickUpLater(later: Boolean) {
+            val ui = _ui.value
+            if (ui.placing || ui.pickup.later == later) return
+            _ui.update { it.copy(pickup = it.pickup.copy(later = later), notice = null) }
+            if (later && ui.pickup.days.isEmpty()) readPickupTimes()
+            price()
+        }
+
+        fun showPickupDay(date: String) = _ui.update { it.copy(pickup = it.pickup.copy(day = date)) }
+
+        /** A window to pick it up in; null to choose again. */
+        fun pickSlot(slot: PickupSlotDto?) {
+            if (_ui.value.placing) return
+            _ui.update { it.copy(pickup = it.pickup.copy(slot = slot), notice = null) }
+            if (slot == null) readPickupTimes()
+            price()
+        }
+
+        fun readPickupTimes() {
+            timesJob?.cancel()
+            _ui.update { it.copy(pickup = it.pickup.copy(loading = true, failed = false)) }
+            timesJob =
+                viewModelScope.launch {
+                    val before = _ui.value.pickup
+                    when (val result = orders.pickupSlots(businessId)) {
+                        is NetworkResult.Success -> {
+                            val off = result.data.enabled != true
+                            _ui.update {
+                                val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
+                                it.copy(pickup = if (off) PickupTimeUi() else read.copy(offered = true))
+                            }
+                            // The window chosen earlier went meanwhile, or the store stopped taking orders for later.
+                            if (before.chosen != null && _ui.value.pickup.chosen == null) price()
+                        }
+                        is NetworkResult.Failure ->
+                            _ui.update { it.copy(pickup = it.pickup.copy(loading = false, failed = it.pickup.offered)) }
+                    }
+                }
+        }
+
+        /** The chosen window filled up, or went: the others come up to choose from, and the sentence says why. */
+        private fun windowGone(message: String) {
+            _ui.update { it.copy(placing = false, sheet = null, notice = message, pickup = it.pickup.copy(slot = null)) }
+            readPickupTimes()
+            price()
         }
 
         // ---- the bag ----
@@ -294,6 +361,8 @@ class StorefrontCheckoutViewModel
             couponCode = ui.bag.couponCode,
             offerDeliveryId = ui.bag.offerDeliveryId,
             wayIn = ui.bag.wayIn,
+            scheduledForAt = ui.pickup.chosen?.startAt,
+            pickupWindowEndAt = ui.pickup.chosen?.endAt,
         )
 
         private fun linesOf(bag: StorefrontBag): List<OrderLineRequest> =
@@ -315,6 +384,8 @@ class StorefrontCheckoutViewModel
         private fun show(preview: OrderPreviewDto) {
             val modes = preview.paymentModesAvailable
             val current = _ui.value
+            val gone = preview.warnings.orEmpty().firstOrNull { it.code in CommerceCode.WINDOW_GONE }
+            if (gone != null && current.pickup.chosen != null) return windowGone(gone.message ?: WINDOW_GONE)
             // The store takes only the other way: the bag moves over to it, and is priced that way.
             val other =
                 when {
@@ -367,6 +438,8 @@ class StorefrontCheckoutViewModel
             when (warning.code) {
                 in CommerceCode.PICKUP_ONLY -> false
                 CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
+                // Closed now is no matter to an order for later; its window is still to be chosen.
+                CommerceCode.STORE_CLOSED -> !_ui.value.pickup.owesTime
                 else -> true
             }
 
@@ -402,6 +475,8 @@ class StorefrontCheckoutViewModel
                         couponCode = ui.bag.couponCode?.takeIf { preview.coupon?.applied == true },
                         offerDeliveryId = ui.bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
                         wayIn = ui.bag.wayIn,
+                        scheduledForAt = ui.pickup.chosen?.startAt,
+                        pickupWindowEndAt = ui.pickup.chosen?.endAt,
                     )
                 when (val result = orders.create(businessId, body)) {
                     is NetworkResult.Failure -> refused(result.error)
@@ -443,6 +518,7 @@ class StorefrontCheckoutViewModel
                     _soldOut.emit(Unit)
                     refusedWith(problem.message, repriced = true)
                 }
+                in CommerceCode.WINDOW_GONE -> windowGone(problem.message)
                 CommerceCode.COUPON_INVALID -> {
                     bags.update(businessId) { it.copy(offerDeliveryId = null, couponCode = null) }
                     refusedWith(problem.message, repriced = true)
@@ -544,7 +620,16 @@ class StorefrontCheckoutViewModel
                 withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
                 watch?.cancel()
                 bags.clear(businessId)
-                _ui.update { it.copy(placing = false, sheet = null, unheard = false, bag = StorefrontBag(), preview = null) }
+                _ui.update {
+                    it.copy(
+                        placing = false,
+                        sheet = null,
+                        unheard = false,
+                        bag = StorefrontBag(),
+                        preview = null,
+                        pickup = PickupTimeUi(),
+                    )
+                }
                 _placed.emit(order.id)
             }
 
@@ -555,6 +640,7 @@ class StorefrontCheckoutViewModel
             const val MAX_NOTE = 300
             const val CONFIRM_TRIES = 4
             const val CONFIRM_WAIT_MS = 900L
+            const val WINDOW_GONE = "That pickup time is no longer available. Choose another time."
             const val CANT_ORDER = "This can't be ordered right now."
         }
     }

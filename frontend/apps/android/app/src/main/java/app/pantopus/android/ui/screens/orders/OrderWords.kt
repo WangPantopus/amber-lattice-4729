@@ -23,7 +23,8 @@ internal val BuyerOrderDto.step: Int?
 /** The order's state in one short line, with the time it should be ready. */
 internal val BuyerOrderDto.statusLine: String
     get() {
-        val ready = clockWords(readyByAt)
+        // An order for later is ready for its own pickup time, which stands beside this line.
+        val ready = clockWords(readyByAt).takeIf { scheduledForAt == null }
         return when (status) {
             OrderStatus.PENDING_PAYMENT -> "Payment not finished"
             OrderStatus.PLACED -> "Sent · waiting for an answer"
