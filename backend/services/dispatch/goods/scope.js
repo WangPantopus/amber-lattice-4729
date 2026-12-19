@@ -115,8 +115,9 @@ function cleanTerms(input, { mode, defaults = {}, previous = null } = {}) {
       return refuse('VALIDATION', 'terms.rent_day_cents', 'Set a daily price between $5 and $5,000.');
     }
     const deposit = pick('deposit_cents') == null ? 0 : cents(pick('deposit_cents'));
-    if (!(deposit >= 0 && deposit <= LIMITS.max_deposit_cents)) {
-      return refuse('VALIDATION', 'terms.deposit_cents', 'A deposit can be up to $500.');
+    // None, or at least what a card hold can be made for.
+    if (!(deposit === 0 || (deposit >= LIMITS.min_price_cents && deposit <= LIMITS.max_deposit_cents))) {
+      return refuse('VALIDATION', 'terms.deposit_cents', 'A deposit can be $5 to $500, or none.');
     }
     terms.rent_day_cents = day;
     terms.deposit_cents = deposit;

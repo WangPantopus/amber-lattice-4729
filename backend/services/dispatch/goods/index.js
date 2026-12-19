@@ -28,6 +28,7 @@ const offers = require('./offers');
 const handoff = require('./handoff');
 const wants = require('./wants');
 const people = require('./people');
+const money = require('./money');
 
 /** The caller's view of an item or a want, once what they asked for is done. */
 const viewOf = async (user, dispatchId) => (await views.readById({ user, dispatchId })).dispatch;
@@ -216,6 +217,22 @@ const v1 = {
   askWindow: (input) => after(handoff.askWindow(input), input.user),
   answerWindow: (input) => after(handoff.answerWindow(input), input.user),
   attention: (input) => after(handoff.attention(input), input.user),
+  resolve: (input) => after(handoff.resolve(input), input.user),
+  proposeDeposit: (input) => after(handoff.proposeDeposit(input), input.user),
+  answerDeposit: (input) => after(handoff.answerDeposit(input), input.user),
+
+  /**
+   * POST /goods/:id/pay: `{ dispatch, pay, pays, pay_by }`. `pay` is the payment sheet of the next hold that still
+   * wants its card (null when nothing is owed: the item is booked); `pays` lists every one left, in order. The app
+   * shows `pay`, then asks again, until it is null.
+   */
+  async pay(input) {
+    const { row, pays, pay_by: payBy } = await money.pay(input);
+    const sheets = pays.map((entry) => ({ role: entry.role, amount_cents: entry.amount_cents, amount_text: entry.amount_text, ...entry.sheet }));
+    return { dispatch: await viewOf(input.user, row.id), pay: sheets[0] || null, pays: sheets, pay_by: payBy };
+  },
+  payConfirm: (input) => after(money.payConfirm(input), input.user),
+  refund: (input) => after(money.refundByOwner(input), input.user),
 };
 
 /**
@@ -283,6 +300,6 @@ module.exports = {
   previewAsk: wants.previewAsk,
   readAsk: wants.readAsk,
   // For the engine's payment rail: a dispatch payment changed at Stripe.
-  onPaymentEvent: (input) => require('./money').onPaymentEvent?.(input),
+  onPaymentEvent: (input) => money.onPaymentEvent(input),
   unavailable,
 };

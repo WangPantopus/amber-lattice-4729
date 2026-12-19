@@ -23,7 +23,7 @@ const sealing = require('../sealing');
 const store = require('../store');
 const flag = require('../flag');
 const { fail, notFound, unavailable, invalidState, isUuid, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, feeOf } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const floor = require('./floor');
@@ -86,7 +86,7 @@ async function settle(row) {
 /** What a person would give and when, by the item's mode. → { amountCents, depositCents, window } or throws. */
 function termsOf(row, { amountCents, window, days }, zone) {
   const terms = row.scope_packet.terms || {};
-  const offered = slots.slotsFor(terms.pickup_windows || [], zone);
+  const offered = slots.slotsFor(terms.pickup_windows || [], zone, { days: pickupDays(row.route_mode) });
   const slot = slots.findSlot(offered, window);
   if (!slot) throw fail(400, 'WINDOW_NOT_OFFERED', 'Choose one of the pickup times shown.', { field: 'window', dispatchId: row.id });
   if (comesBack(row.route_mode)) {
@@ -95,6 +95,10 @@ function termsOf(row, { amountCents, window, days }, zone) {
       throw fail(400, 'RENTAL_TOO_LONG', `This can be out for up to ${Number(terms.max_days) || 1} ${Number(terms.max_days) > 1 ? 'days' : 'day'}.`, { field: 'days' });
     }
     const out = slots.outAndBack(slot, wanted, zone);
+    // A card hold lasts seven days: a paid rental is back, with a day to confirm it, inside that.
+    if (row.route_mode === 'item_rent' && Date.parse(out.end_at) > Date.now() + LIMITS.paid_back_within_days * 24 * HOUR) {
+      throw fail(400, 'RENTAL_TOO_LONG', 'Choose an earlier pickup or fewer days: it must be back within 6 days of today.', { field: 'days' });
+    }
     return {
       amountCents: row.route_mode === 'item_rent' ? wanted * Number(terms.rent_day_cents) : 0,
       depositCents: row.route_mode === 'item_rent' ? Number(terms.deposit_cents) || 0 : 0,

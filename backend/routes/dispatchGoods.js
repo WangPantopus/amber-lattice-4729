@@ -33,6 +33,10 @@
  *     POST /:id/window                      ask for / answer another pickup time
  *     POST /:id/cancel
  *     POST /:id/attention
+ *     POST /:id/resolve                     end a problem between the two: sorted | give_back
+ *     POST /:id/pay   POST /:id/pay/confirm  the approved person's card hold(s): the price; or the rent and the deposit
+ *     POST /:id/refund                      the owner gives it all back, before it is paid out
+ *     POST /:id/deposit                     a rental under attention: the owner proposes to keep part, the renter answers
  *   Anyone it is for
  *     GET  /mine?side=offer|want|offers&status=
  *     GET  /:id                             the caller's own view
@@ -42,7 +46,7 @@
  */
 
 const express = require('express');
-const { contentCreationLimiter } = require('../middleware/rateLimiter');
+const { contentCreationLimiter, financialWriteLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const goods = require('../services/dispatch/goods');
@@ -307,6 +311,34 @@ router.post('/:id/attention', member, contentCreationLimiter, route("Couldn't re
     notes: text(body.notes, 'notes', { max: 500 }),
     mediaFileIds: uuidList(body.media_file_ids, 'media_file_ids', { max: 6 }),
   }));
+}));
+
+router.post('/:id/pay', member, financialWriteLimiter, route("Couldn't start this payment", async (req, res) => {
+  res.json(await v1.pay({ user: req.user, dispatchId: req.params.id, termsDigest: text(bodyOf(req).terms_digest, 'terms_digest', { max: 64, required: true }) }));
+}));
+
+router.post('/:id/pay/confirm', member, financialWriteLimiter, route("Couldn't check this payment", async (req, res) => {
+  res.json(await v1.payConfirm({ user: req.user, dispatchId: req.params.id }));
+}));
+
+router.post('/:id/refund', member, financialWriteLimiter, route("Couldn't refund this", async (req, res) => {
+  res.json(await v1.refund({ user: req.user, dispatchId: req.params.id }));
+}));
+
+router.post('/:id/deposit', member, financialWriteLimiter, route("Couldn't save that", async (req, res) => {
+  const body = bodyOf(req);
+  if (body.accept !== undefined) {
+    if (typeof body.accept !== 'boolean') throw refuse('accept', 'Say yes or no.');
+    return res.json(await v1.answerDeposit({ user: req.user, dispatchId: req.params.id, accept: body.accept, termsDigest: text(body.terms_digest, 'terms_digest', { max: 64 }) }));
+  }
+  return res.json(await v1.proposeDeposit({
+    user: req.user, dispatchId: req.params.id, keptCents: whole(body.kept_cents, 'kept_cents'),
+    mediaFileIds: uuidList(body.media_file_ids, 'media_file_ids', { max: 6 }), notes: text(body.notes, 'notes', { max: 500 }),
+  }));
+}));
+
+router.post('/:id/resolve', member, contentCreationLimiter, route("Couldn't save that", async (req, res) => {
+  res.json(await v1.resolve({ user: req.user, dispatchId: req.params.id, outcome: text(bodyOf(req).outcome, 'outcome', { max: 20, required: true }) }));
 }));
 
 router.get('/:id', member, route("Couldn't load this", async (req, res) => {

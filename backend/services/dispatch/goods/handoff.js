@@ -16,6 +16,8 @@
  *   askWindow / answerWindow   the other person asks for another of the owner's pickup times (`changed`); the owner
  *               agrees or keeps the old one. The address is locked meanwhile; holds do not change.
  *   attention   either of the two reports a problem: capture and payout are frozen at once, the Pantopus team is told
+ *   resolve     the two end a problem themselves: "it's fine after all" (by the one whose money it is) or "call it
+ *               off, give everything back" (by the one who would have been paid)
  *
  * Money moves only through money.js (the engine's one `dispatch` rail); every status move is the database's.
  */
@@ -25,7 +27,7 @@ const logger = require('../../../utils/logger');
 const coreScope = require('../scope');
 const store = require('../store');
 const { fail, notFound, unavailable, invalidState, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, feeOf } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const floor = require('./floor');
@@ -265,7 +267,7 @@ async function askWindow({ user, dispatchId, window }) {
   if (party.side !== 'other') throw notFound();
   if (row.status !== 'scheduled' || row.completion_proof?.handoff) throw invalidState(row.id);
   const place = (await people.placesOf([row.home_id])).get(people.key(row.home_id));
-  const offered = place ? slots.slotsFor(row.scope_packet.terms?.pickup_windows || [], place.zone) : [];
+  const offered = place ? slots.slotsFor(row.scope_packet.terms?.pickup_windows || [], place.zone, { days: pickupDays(row.route_mode) }) : [];
   const slot = slots.findSlot(offered, window);
   if (!slot) throw fail(400, 'WINDOW_NOT_OFFERED', 'Choose one of the pickup times shown.', { field: 'window', dispatchId: row.id });
   let next = { start_at: slot.start_at, end_at: slot.end_at, label: slot.label };
@@ -376,4 +378,119 @@ async function attention({ user, dispatchId, kind = 'other', notes = null, media
   return moved.dispatch;
 }
 
-module.exports = { ATTENTION_KINDS, partyOf, handoff, cancel, reopen, askWindow, answerWindow, attention, record, saveProof, proofWith };
+/**
+ * POST /goods/:id/resolve. The two people end a problem themselves, without the team, in the two ways that cannot
+ * take anything from the one who did not ask:
+ *
+ *   `sorted`     "it's fine after all": the item is confirmed (or, reported after it was confirmed, recorded) and what
+ *                was frozen goes on as it would have. Only the person whose money it is may say so: the one who pays
+ *                for a paid item, the owner for a free or lent one.
+ *   `give_back`  "call it off": every card hold is released and anything captured is refunded in full, then the item
+ *                is closed. Only the person who would have been paid may say so (the owner); for a free or lent item,
+ *                either of the two.
+ *
+ * Anything in between (part of a deposit kept) is the deposit proposal, or the Pantopus team's.
+ * @returns {Promise<object>} the Dispatch row
+ */
+async function resolve({ user, dispatchId, outcome }) {
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  const paid = isPaid(row.route_mode);
+  if (!['sorted', 'give_back'].includes(outcome)) throw fail(400, 'VALIDATION', 'Choose how it ended.', { field: 'outcome' });
+  if (row.status !== 'needs_attention') {
+    if (['confirmed', 'recorded', 'cancelled', 'refunded'].includes(row.status)) return row;
+    throw invalidState(row.id);
+  }
+  const confirmedBefore = Boolean(row.confirmed_at);
+  const note = { by: party.side, outcome, at: new Date().toISOString() };
+  const proof = { ...(row.completion_proof || {}), resolved: note };
+
+  if (outcome === 'sorted') {
+    if (paid ? party.side !== 'other' : party.side !== 'owner') throw notFound();
+    if (paid) await money().unfreeze(row, null);
+    if (confirmedBefore) return (await store.transition(row.id, ['needs_attention'], 'recorded', { actor: 'system', completion_proof: proof })).dispatch;
+    const moved = await store.transition(row.id, ['needs_attention'], 'confirmed',
+      party.side === 'owner' ? { actor: 'origin', actor_id: user.id, completion_proof: proof } : { actor: 'system', completion_proof: proof });
+    const done = await record(moved.dispatch);
+    if (!moved.replayed) await notices.update(done, party.side === 'owner' ? 'other' : 'owner', { key: 'sorted', title: 'Sorted', body: `The problem with the ${notices.titleOf(row)} was settled between you. It is marked done.` });
+    return done;
+  }
+
+  if (paid && party.side !== 'owner') throw notFound();
+  // The money first: nothing is closed with a card still held or a payment still kept.
+  const gaveBack = paid ? await money().giveBackAll(row, 'payee_gave_back') : { refunded: false };
+  const moved = await store.transition(row.id, ['needs_attention'], gaveBack.refunded ? 'refunded' : 'cancelled', { actor: 'system', completion_proof: proof });
+  await floor.endFloor(row.id);
+  if (!moved.replayed) {
+    await notices.update({ ...moved.dispatch, accepted_fulfiller_id: row.accepted_fulfiller_id }, party.side === 'owner' ? 'other' : 'owner', {
+      key: 'gave-back', title: 'Called off',
+      body: `The ${notices.titleOf(row)} was called off.${paid ? ' Everything paid or held on the card is being given back in full.' : ''}`,
+    });
+  }
+  return moved.dispatch;
+}
+
+// ── A rental's deposit, when something is wrong ─────────────
+
+const depositDigest = (row, keptCents) => require('crypto').createHash('sha256').update(`dispatch-deposit:v1:${row.id}:${row.deposit_cents}:${keptCents}`).digest('hex');
+
+/**
+ * POST /goods/:id/deposit { kept_cents, media_file_ids?, notes? }. The owner of a rental that needs attention proposes
+ * to keep part (or all) of the deposit, with photos. Nothing moves: the renter accepts it, or the Pantopus team decides.
+ * @returns {Promise<object>} the Dispatch row
+ */
+async function proposeDeposit({ user, dispatchId, keptCents, mediaFileIds = [], notes = null }) {
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  if (party.side !== 'owner' || row.route_mode !== 'item_rent' || !(row.deposit_cents > 0)) throw notFound();
+  if (row.status !== 'needs_attention' || row.confirmed_at) throw invalidState(row.id);
+  const kept = Number(keptCents);
+  if (!Number.isSafeInteger(kept) || kept < 100 || kept > row.deposit_cents) {
+    throw fail(400, 'VALIDATION', 'Choose an amount up to the deposit.', { field: 'kept_cents' });
+  }
+  const media = await photoIds(user, mediaFileIds);
+  if (!media.length && !(row.completion_proof?.after?.media_file_ids || []).length) throw photosRequired(row.id);
+  const proof = { ...(row.completion_proof || {}), deposit_proposal: { by: 'owner', kept_cents: kept, at: new Date().toISOString(), media_file_ids: media, notes: noteOf(notes), terms_digest: depositDigest(row, kept) } };
+  const saved = await saveProof(row, proof);
+  await notices.update(saved, 'other', { key: `deposit-proposed:${kept}`, title: 'About your deposit',
+    body: `The owner of the ${notices.titleOf(row)} asks to keep part of the deposit. Have a look and agree, or leave it to the Pantopus team.` });
+  return saved;
+}
+
+/**
+ * POST /goods/:id/deposit { accept, terms_digest }. The renter answers the owner's proposal. Agreeing binds to the
+ * exact amount shown: the item is confirmed, the rent captured, that part of the deposit kept and the rest given back.
+ * @returns {Promise<object>} the Dispatch row
+ */
+async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
+  const party = await partyOf(user, dispatchId);
+  const { row } = party;
+  if (party.side !== 'other' || row.route_mode !== 'item_rent') throw notFound();
+  const proposal = row.completion_proof?.deposit_proposal;
+  if (row.status !== 'needs_attention' || !proposal || proposal.declined_at) {
+    if (['confirmed', 'recorded'].includes(row.status)) return row;
+    throw invalidState(row.id);
+  }
+  if (accept !== true) {
+    const saved = await saveProof(row, { ...row.completion_proof, deposit_proposal: { ...proposal, declined_at: new Date().toISOString() } });
+    await notices.update(saved, 'owner', { key: `deposit-declined:${proposal.kept_cents}`, title: 'They did not agree',
+      body: 'The Pantopus team will look at the deposit. Nothing is taken or given back until then.' });
+    return saved;
+  }
+  if (!sameDigest(termsDigest, proposal.terms_digest) || !sameDigest(proposal.terms_digest, depositDigest(row, proposal.kept_cents))) {
+    throw fail(409, 'TERMS_CHANGED', 'The amount changed since you looked. Check it and agree again.', { dispatchId: row.id });
+  }
+  const { deposit_proposal: _proposal, ...rest } = row.completion_proof;
+  const proof = { ...rest, deposit: { outcome: proposal.kept_cents >= row.deposit_cents ? 'kept_all' : 'kept_part', kept_cents: proposal.kept_cents, decided_by: 'agreed', at: new Date().toISOString() } };
+  const moved = await store.transition(row.id, ['needs_attention'], 'confirmed', { actor: 'system', completion_proof: proof });
+  const done = await record(moved.dispatch);
+  if (!moved.replayed) {
+    await notices.update(done, 'owner', { key: 'deposit-agreed', title: 'Agreed', body: `They agreed. That part of the deposit for the ${notices.titleOf(row)} is yours and the rest goes back to them.` });
+  }
+  return done;
+}
+
+module.exports = {
+  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
+  record, saveProof, proofWith,
+};

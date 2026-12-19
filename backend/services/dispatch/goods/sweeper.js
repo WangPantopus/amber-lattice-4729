@@ -156,10 +156,30 @@ async function sweepHandoffs() {
   return done;
 }
 
-/** A booked pickup nobody touched for a day after its access window closed: called off, every hold released. */
+/** Whether a card hold of a booked paid item lapses at Stripe within half a day. Unread is no. */
+async function holdEnding(row) {
+  if (!isPaid(row.route_mode) || !money().rail()) return false;
+  try {
+    const states = await Promise.all([row.payment_id, row.deposit_payment_id].filter(Boolean).map((id) => money().rail().stateOf(id, row)));
+    return states.some((state) => state.hold_expires_at && Date.parse(state.hold_expires_at) < Date.now() + 12 * HOUR);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A booked pickup nobody touched for a day after its access window closed, or whose card hold is about to lapse with
+ * nothing handed over: called off, every hold released in full. A hold never lapses silently at Stripe.
+ */
 async function sweepNoShows() {
-  const rows = (await itemsIn(['scheduled', 'changed'], (query) => query.lt('access_expires_at', ago(24 * HOUR))))
+  const late = (await itemsIn(['scheduled', 'changed'], (query) => query.lt('access_expires_at', ago(24 * HOUR))))
     .filter((row) => scope.isOffer(row) && !row.completion_proof?.handoff);
+  const seen = new Set(late.map((row) => row.id));
+  const paid = (await itemsIn(['scheduled', 'changed'], (query) => query.in('route_mode', ['item_sale', 'item_rent']).not('payment_id', 'is', null)))
+    .filter((row) => scope.isOffer(row) && !row.completion_proof?.handoff && !seen.has(row.id));
+  const ending = [];
+  for (const row of paid) if (await holdEnding(row)) ending.push(row);
+  const rows = [...late, ...ending];
   return each(rows, 'no_show', async (row) => {
     if (isPaid(row.route_mode)) await money().releaseAll(row, 'nobody_confirmed');
     const moved = await store.transition(row.id, ['scheduled', 'changed'], 'cancelled', { actor: 'system' });

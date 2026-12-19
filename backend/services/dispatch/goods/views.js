@@ -27,7 +27,7 @@ const sealing = require('../sealing');
 const store = require('../store');
 const flag = require('../flag');
 const { notFound, unavailable, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, feeOf } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const matching = require('./matching');
@@ -112,7 +112,7 @@ function offerForOfferer(row, invite, { rule = null } = {}) {
 }
 
 /** An offer as the owner reads it: an amount, a time, about how far; no name until it is scheduled. */
-function offerForOwner(row, invite, { distance = null, name = null } = {}) {
+function offerForOwner(row, invite, { distance = null, name = null, gets = null } = {}) {
   const approved = same(row.scope_packet?.deal?.invite_id, invite.id);
   const state = invite.status === 'accepted' ? 'accepted' : approved ? 'approved_waiting_payment' : 'waiting';
   return {
@@ -126,6 +126,8 @@ function offerForOwner(row, invite, { distance = null, name = null } = {}) {
     terms_digest: invite.terms_digest || null,
     made_at: iso(invite.responded_at || invite.sent_at),
     pay_by: approved ? iso(row.scope_packet.deal.pay_by) : null,
+    // What the owner would get of it once Pantopus's fee is taken (a paid item, where the rail can say).
+    ...(gets ? { fee_cents: gets.fee_cents, you_get_cents: gets.payee_gets_cents, you_get_text: gets.payee_gets_text } : {}),
     from: { verified_resident: true, distance_miles: distance?.distance_miles ?? null, distance_text: distance?.distance_text ?? null, name },
     can: { approve: OPEN.includes(row.status) && state === 'waiting' && !row.scope_packet?.deal, decline: OPEN.includes(row.status) && state !== 'accepted' },
   };
@@ -184,7 +186,7 @@ async function readAddress(homeId) {
 
 // ── Proof ────────────────────────────────────────────────────
 
-const proofPhotoIds = (proof) => ['handoff', 'before', 'after'].flatMap((part) => proof?.[part]?.media_file_ids || []);
+const proofPhotoIds = (proof) => ['handoff', 'before', 'after', 'deposit_proposal'].flatMap((part) => proof?.[part]?.media_file_ids || []);
 
 function proofOf(row, files) {
   const proof = row.completion_proof;
@@ -201,7 +203,25 @@ function proofOf(row, files) {
   };
 }
 
-function rentalOf(row, acceptedInvite) {
+/** A rental's deposit as its two people read it: what is held, what the owner asks to keep, what was kept. */
+function depositOf(row, files) {
+  if (!(row.deposit_cents > 0)) return null;
+  const proof = row.completion_proof || {};
+  const asked = proof.deposit_proposal && !proof.deposit_proposal.declined_at ? proof.deposit_proposal : null;
+  return {
+    cents: row.deposit_cents,
+    text: money(row.deposit_cents),
+    proposal: asked ? {
+      kept_cents: asked.kept_cents, kept_text: money(asked.kept_cents), back_text: money(Math.max(0, row.deposit_cents - asked.kept_cents)),
+      notes: asked.notes || null, at: iso(asked.at), terms_digest: asked.terms_digest,
+      media: (asked.media_file_ids || []).map((id) => files.get(key(id))).filter(Boolean),
+    } : null,
+    declined: Boolean(proof.deposit_proposal?.declined_at),
+    kept_cents: proof.deposit ? Number(proof.deposit.kept_cents) || 0 : null,
+  };
+}
+
+function rentalOf(row, acceptedInvite, files = new Map()) {
   if (!comesBack(row.route_mode) || !row.scheduled_start_at) return null;
   const proof = row.completion_proof || {};
   const state = {
@@ -217,6 +237,7 @@ function rentalOf(row, acceptedInvite) {
     return_due_at: iso(row.scheduled_end_at),
     before_photos: Boolean(proof.before?.media_file_ids?.length),
     after_photos: Boolean(proof.after?.media_file_ids?.length),
+    deposit: depositOf(row, files),
   };
 }
 
@@ -265,7 +286,7 @@ const NO_ACTIONS = Object.freeze({
   route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, decline: false,
   publish: false, edit: false, unpublish: false, offer: false, withdraw: false, approve_offer: false, pay: false,
   handed_off: false, picked_up: false, returned: false, confirm_return: false, refund: false, ask_window: false, answer_window: false,
-  pickup_run: false, watch: false, unwatch: false,
+  pickup_run: false, watch: false, unwatch: false, resolve_sorted: false, resolve_give_back: false, propose_deposit: false, answer_deposit: false,
 });
 
 function base(row, role, scopeView) {
@@ -334,11 +355,13 @@ function forOwner(row, ctx) {
     ...(row.route_mode === 'item_sale' ? { floor_cents: floor.floorCents(ctx.rule, Number(packet.terms?.ask_cents) || 0) } : {}),
     offers: closed || agreed ? [] : offers.map((invite) => offerForOwner(row, invite, {
       distance: matching.distanceShown(matching.coarseMiles(itemPlace?.point, ctx.places.get(key(ctx.offerHomes.get(key(invite.candidate_id))))?.point)),
+      gets: ctx.gets?.get(key(invite.id)) || null,
     })),
     pending_approval: !agreed && packet.deal ? { invite_id: packet.deal.invite_id, pay_by: iso(packet.deal.pay_by) } : null,
     other_party: agreed && !['offers_ready'].includes(status) ? { name: ctx.names.get(key(row.accepted_fulfiller_id)) || 'Someone' } : null,
     pickup: agreed ? { window: pickupWindow(row, ctx.invites.find((invite) => invite.status === 'accepted')), handoff_recorded: Boolean(row.completion_proof?.handoff) } : null,
-    rental: rentalOf(row, ctx.invites.find((invite) => invite.status === 'accepted')),
+    rental: rentalOf(row, ctx.invites.find((invite) => invite.status === 'accepted'), ctx.files),
+    ...(paid && (ctx.payments || []).length ? { payments: ctx.payments } : {}),
     completion_proof: proofOf(row, ctx.files),
     attention: status === 'needs_attention' ? { opened_at: iso(row.updated_at), support_url: supportUrlFor(row) } : null,
     ...(ctx.address ? { address: ctx.address } : {}),
@@ -354,6 +377,13 @@ function forOwner(row, ctx) {
       confirm_return: comesBack(row.route_mode) && ['in_motion', 'reported_done'].includes(status),
       answer_window: status === 'changed',
       attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (paid && ['confirmed', 'recorded'].includes(status)),
+      // A problem the two may end themselves: the owner calls it off (everything given back); for a free or lent item
+      // the owner may also say it is sorted.
+      resolve_give_back: status === 'needs_attention',
+      resolve_sorted: status === 'needs_attention' && !paid,
+      // After the capture and before the payout the owner may give it all back.
+      refund: paid && ['confirmed', 'recorded'].includes(status) && (ctx.payments || []).some((payment) => payment.captured_cents > payment.refunded_cents && !payment.paid_out),
+      propose_deposit: status === 'needs_attention' && row.route_mode === 'item_rent' && row.deposit_cents > 0 && !row.confirmed_at,
     },
   };
   return view;
@@ -393,7 +423,8 @@ function forOther(row, ctx) {
         unlocks_at: UNLOCKED.includes(status) && row.access_valid_from && Date.now() < Date.parse(row.access_valid_from) ? iso(row.access_valid_from) : null,
         handoff_recorded: Boolean(row.completion_proof?.handoff),
       },
-      rental: rentalOf(row, invite),
+      rental: rentalOf(row, invite, ctx.files),
+      ...(isPaid(row.route_mode) && (ctx.payments || []).length ? { payments: ctx.payments } : {}),
       completion_proof: proofOf(row, ctx.files),
       attention: status === 'needs_attention' ? { opened_at: iso(row.updated_at), support_url: supportUrlFor(row) } : null,
       ...(unlocked && ctx.address ? { address: ctx.address } : {}),
@@ -405,6 +436,10 @@ function forOther(row, ctx) {
         cancel: ['scheduled', 'changed'].includes(status),
         ask_window: status === 'scheduled' && !row.completion_proof?.handoff,
         attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (isPaid(row.route_mode) && ['confirmed', 'recorded'].includes(status)),
+        // The one whose money it is may say it is sorted; for a free or lent item they may call it off.
+        resolve_sorted: status === 'needs_attention' && isPaid(row.route_mode),
+        resolve_give_back: status === 'needs_attention' && !isPaid(row.route_mode),
+        answer_deposit: status === 'needs_attention' && Boolean(row.completion_proof?.deposit_proposal) && !row.completion_proof.deposit_proposal.declined_at,
       },
     };
   }
@@ -434,6 +469,8 @@ function forOther(row, ctx) {
     ...(ctx.distance ? { distance_miles: ctx.distance.distance_miles, distance_text: ctx.distance.distance_text } : {}),
     slots: ctx.slots || [],
     my_offer: mine,
+    // What an approved person is asked to hold on their card, before they have.
+    ...(state === 'approved_pay_now' ? { to_pay: ctx.owed || [] } : {}),
     actions: {
       ...NO_ACTIONS,
       offer: allowed && !standing,
@@ -518,8 +555,19 @@ async function ownerView(row, { withNote = true } = {}) {
     readAddress(row.home_id),
   ]);
   const places = await people.placesOf([row.home_id, ...offerHomes.values()]);
+  const paid = isPaid(row.route_mode);
+  // eslint-disable-next-line global-require
+  const moneyOf = require('./money');
+  const gets = new Map();
+  if (paid && !row.accepted_fulfiller_id) {
+    await Promise.all(shown.map(async (invite) => {
+      const got = await moneyOf.payeeGets(row.route_mode, feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents), row.origin_user_id);
+      if (got) gets.set(key(invite.id), got);
+    }));
+  }
   return forOwner(row, {
-    invites, files, rule, offerHomes, places, names, address, withNote,
+    invites, files, rule, offerHomes, places, names, address, withNote, gets,
+    payments: paid ? await moneyOf.viewFor(row, row.origin_user_id) : [],
     photos: (packet.item_specs?.photo_file_ids || []).map((id) => files.get(key(id))).filter(Boolean),
   });
 }
@@ -557,11 +605,15 @@ async function otherView(row, user) {
   ]);
   // The address is read only for the one person it is open to, only while it is open.
   const address = accepted && unlockedFor(row, { holdsOk }) ? await readAddress(row.home_id) : null;
+  // eslint-disable-next-line global-require
+  const moneyOf = require('./money');
   return forOther(row, {
     invite, files, rule, viewerId: user.id, paidOn, holdsOk, address,
+    payments: accepted && isPaid(row.route_mode) ? await moneyOf.viewFor(row, user.id) : [],
+    owed: invite && isPaid(row.route_mode) && same(packet.deal?.invite_id, invite.id) ? moneyOf.owed(row.route_mode, invite) : [],
     photos: (packet.item_specs?.photo_file_ids || []).map((id) => files.get(key(id))).filter(Boolean),
     distance: viewerHome && itemPlace ? matching.distanceShown(matching.coarseMiles(viewerHome.point, itemPlace.point)) : null,
-    slots: open && itemPlace ? slots.slotsFor(packet.terms?.pickup_windows || [], itemPlace.zone) : [],
+    slots: open && itemPlace ? slots.slotsFor(packet.terms?.pickup_windows || [], itemPlace.zone, { days: pickupDays(row.route_mode) }) : [],
     ownerName: ownerNames.get(key(row.origin_user_id)) || null,
   });
 }

@@ -38,6 +38,10 @@ const LIMITS = Object.freeze({
   rental_days: 5,
   // A card hold lasts seven days at Stripe: pickup starts within five days of the offer, so there is room to finish.
   pickup_within_days: 5,
+  // A paid item: a day less, so the hold (seven days at Stripe) outlives the pickup and the day after it.
+  paid_pickup_within_days: 4,
+  // A paid rental is back within this many days of the offer, for the same reason.
+  paid_back_within_days: 6,
   hold_release_after_days: 6,
   offer_hours: 48,
   pay_hours: 24,
@@ -98,8 +102,10 @@ const isMode = (value) => MODES.includes(value);
 const feeOf = (mode, totalCents, depositCents) => (mode === 'item_rent' ? Math.max(0, (Number(totalCents) || 0) - (Number(depositCents) || 0)) : Number(totalCents) || 0);
 const isPaid = (mode) => PAID_MODES.has(mode);
 const comesBack = (mode) => RETURN_MODES.has(mode);
+/** How many days ahead a pickup of this mode may start. */
+const pickupDays = (mode) => (PAID_MODES.has(mode) ? LIMITS.paid_pickup_within_days : LIMITS.pickup_within_days);
 
 module.exports = {
   MODES, PAID_MODES, RETURN_MODES, CATEGORIES, CONDITIONS, LIMITS, CATEGORY_LABELS, CONDITION_LABELS, MODE_LABELS,
-  notAllowed, hasContactDetails, isMode, isPaid, comesBack, feeOf,
+  notAllowed, hasContactDetails, isMode, isPaid, comesBack, pickupDays, feeOf,
 };
