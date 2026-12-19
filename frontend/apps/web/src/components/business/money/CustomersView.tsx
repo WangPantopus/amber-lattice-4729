@@ -15,6 +15,7 @@ const WAY_WORDS: Record<string, string> = {
   package_link: 'your package link',
   // Wave F (§4.2.1): the server's words for these too; kept here for a row an older server sends without way_text.
   business_map: 'the Business Map', pulse_reply: 'a Pulse reply', business_moment: 'a Business Moment', mail_coupon: 'a Digital Mail offer',
+  search: 'a search', global_search: 'a search',
 };
 const FILTERS: { key: businessMoney.CustomerFilter; label: string }[] = [
   { key: 'all', label: 'All' }, { key: 'repeat', label: 'Repeat' }, { key: 'new', label: 'New this month' },

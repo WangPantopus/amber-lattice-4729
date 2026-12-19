@@ -3,7 +3,7 @@
 import { launchFeatures } from '@/lib/featureFlags';
 
 export type ViewMode = 'list' | 'map';
-export type SearchScope = 'all' | 'local_profiles' | 'public_profiles' | 'businesses' | 'tasks' | 'listings';
+export type SearchScope = 'all' | 'local_profiles' | 'public_profiles' | 'businesses' | 'items' | 'tasks' | 'listings';
 
 export const PAGE_SIZE = 20;
 
@@ -12,6 +12,7 @@ export const SCOPE_TABS: { key: SearchScope; label: string }[] = [
   { key: 'local_profiles', label: 'Profiles' },
   { key: 'public_profiles', label: 'Beacons' },
   { key: 'businesses', label: 'Businesses' },
+  { key: 'items', label: 'Items' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'listings', label: 'Listings' },
 ];

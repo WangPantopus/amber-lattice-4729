@@ -19,7 +19,7 @@ import { PAGE_SIZE, isSearchScopeAvailable } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
 import { useUniversalSearch } from './useUniversalSearch';
 
-const URL_SEARCH_SCOPES: SearchScope[] = ['all', 'local_profiles', 'public_profiles', 'businesses', 'tasks', 'listings'];
+const URL_SEARCH_SCOPES: SearchScope[] = ['all', 'local_profiles', 'public_profiles', 'businesses', 'items', 'tasks', 'listings'];
 // Launch cuts: a link to a hidden scope opens the search across the rest.
 const isUrlSearchScope = (scope: string) =>
   URL_SEARCH_SCOPES.includes(scope as SearchScope) && isSearchScopeAvailable(scope as SearchScope);
@@ -134,7 +134,8 @@ export function useDiscoverData() {
   );
 
   // ── Universal search (extracted hook) ──────────────────────
-  const { uniResults, uniLoading } = useUniversalSearch(debouncedQuery, scope, showUniversalUI);
+  const searchCenter = useMemo(() => (homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null), [homeCenter]);
+  const { uniResults, uniLoading, uniItems, uniItemsTotal } = useUniversalSearch(debouncedQuery, scope, showUniversalUI, searchCenter);
 
   // Resolve no-location state
   const noLocation = !homeLoading && area.areaStatus !== 'resolving' && (centerLat == null || centerLng == null);
@@ -350,6 +351,8 @@ export function useDiscoverData() {
     // Universal results
     uniResults,
     uniLoading,
+    uniItems,
+    uniItemsTotal,
     showUniResults,
     groupedUniResults,
 

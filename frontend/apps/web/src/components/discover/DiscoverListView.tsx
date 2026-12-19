@@ -1,8 +1,8 @@
 'use client';
 
-import { RefObject, useState } from 'react';
+import { RefObject, useEffect, useState } from 'react';
 import { Search, Map, List, AlertTriangle } from 'lucide-react';
-import type { DiscoverySearchResult } from '@pantopus/api';
+import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
 import PageHeader from '@/components/PageHeader';
 import TrustLensChips from './TrustLensChips';
@@ -18,7 +18,7 @@ import { UnifiedResultCard, UnifiedResultSkeleton } from './UnifiedResultCard';
 import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
-import ItemResults, { ResultKinds } from '@/components/storefront/ItemResults';
+import ItemResults, { ItemResult, ResultKinds } from '@/components/storefront/ItemResults';
 
 interface DiscoverListViewProps {
   // Search
@@ -56,6 +56,9 @@ interface DiscoverListViewProps {
   // Universal results
   uniResults: UnifiedResult[];
   uniLoading: boolean;
+  /** Things to buy or book nearby that the words found (Phase C1), and how many in all. */
+  uniItems?: ItemSearchResult[];
+  uniItemsTotal?: number;
   showUniResults: boolean;
   groupedUniResults: { type: UnifiedResult['type']; label: string; items: UnifiedResult[] }[] | null;
 
@@ -101,6 +104,8 @@ export default function DiscoverListView({
   handleContact,
   uniResults,
   uniLoading,
+  uniItems = [],
+  uniItemsTotal = 0,
   showUniResults,
   groupedUniResults,
   chatTarget,
@@ -118,13 +123,20 @@ export default function DiscoverListView({
   const [asItems, setAsItems] = useState(false);
   const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
   const showItems = asItems && itemsKnown;
+  // The words that found things nearby keep their Items tab while another tab is open.
+  const words = query.trim();
+  const [itemsFor, setItemsFor] = useState('');
+  const foundItems = scope === 'all' && uniItems.length > 0;
+  useEffect(() => { if (foundItems) setItemsFor(words); }, [foundItems, words]);
   const universalPlaceholder =
     scope === 'local_profiles'
       ? 'Search Profiles...'
       : scope === 'public_profiles'
         ? 'Search Beacons...'
-        // Launch cuts #3/#4: only the kinds still searchable.
-        : `Search ${['profiles', launchFeatures.openGigs && 'tasks', launchFeatures.marketplace && 'listings'].filter(Boolean).join(', ')}...`;
+        : scope === 'items'
+          ? 'Search items nearby...'
+          // Launch cuts #3/#4: only the kinds still searchable.
+          : `Search ${['profiles', launchFeatures.openGigs && 'tasks', launchFeatures.marketplace && 'listings'].filter(Boolean).join(', ')}...`;
   const scopeForGroup = (type: UnifiedResult['type']): SearchScope => {
     if (type === 'local_profile') return 'local_profiles';
     if (type === 'public_profile') return 'public_profiles';
@@ -132,6 +144,40 @@ export default function DiscoverListView({
     if (type === 'listing') return 'listings';
     return 'businesses';
   };
+  const itemsNearby = scope === 'all' && showUniResults && uniItems.length > 0 && (
+    <section key="items" data-testid="items-section">
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-sm font-semibold text-app-strong">Items nearby</h3>
+        {uniItemsTotal > uniItems.length && (
+          <button onClick={() => setScope('items')} className="text-xs font-semibold text-primary-600 hover:text-primary-700">See all →</button>
+        )}
+      </div>
+      <ul className="overflow-hidden rounded-lg border border-app bg-surface [&>li:last-child>a]:border-b-0">
+        {uniItems.map((item) => <ItemResult key={item.id} item={item} source="global_search" />)}
+      </ul>
+    </section>
+  );
+  // People and businesses first, then things, then the rest.
+  const beforeItems = (groupedUniResults ?? []).filter((group) => ['local_profile', 'public_profile', 'business'].includes(group.type));
+  const afterItems = (groupedUniResults ?? []).filter((group) => !beforeItems.includes(group));
+  const resultGroup = (group: NonNullable<typeof groupedUniResults>[number]) => (
+    <div key={group.type}>
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-sm font-semibold text-app-strong">{group.label}</h3>
+        <button
+          onClick={() => setScope(scopeForGroup(group.type))}
+          className="text-xs font-semibold text-primary-600 hover:text-primary-700"
+        >
+          See all →
+        </button>
+      </div>
+      <div className="space-y-2">
+        {group.items.map((item) => (
+          <UnifiedResultCard key={`${item.type}-${item.id}`} item={item} />
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-6">
@@ -173,7 +219,7 @@ export default function DiscoverListView({
 
         {/* Scope pills */}
         <div className="mt-3">
-          <ScopePills value={scope} onChange={setScope} />
+          <ScopePills value={scope} onChange={setScope} items={foundItems || (itemsFor !== '' && itemsFor === words)} />
         </div>
 
         {/* Trust Lens row (businesses only) */}
@@ -306,6 +352,11 @@ export default function DiscoverListView({
             </div>
           )}
 
+          {/* Things to buy or book, all of them */}
+          {scope === 'items' && showUniResults && (
+            <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={query} point={center} source="global_search" /></div>
+          )}
+
           {/* No query prompt */}
           {!uniLoading && !showUniResults && (
             <div className="text-center py-16 px-6">
@@ -318,31 +369,16 @@ export default function DiscoverListView({
           )}
 
           {/* No results */}
-          {!uniLoading && showUniResults && uniResults.length === 0 && (
+          {!uniLoading && showUniResults && scope !== 'items' && uniResults.length === 0 && !itemsNearby && (
             <EmptyState scope={scope} />
           )}
 
           {/* "All" scope: grouped sections */}
-          {!uniLoading && scope === 'all' && groupedUniResults && groupedUniResults.length > 0 && (
+          {!uniLoading && scope === 'all' && (itemsNearby || (groupedUniResults && groupedUniResults.length > 0)) && (
             <div className="space-y-6">
-              {groupedUniResults.map((group) => (
-                <div key={group.type}>
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-sm font-semibold text-app-strong">{group.label}</h3>
-                    <button
-                      onClick={() => setScope(scopeForGroup(group.type))}
-                      className="text-xs font-semibold text-primary-600 hover:text-primary-700"
-                    >
-                      See all →
-                    </button>
-                  </div>
-                  <div className="space-y-2">
-                    {group.items.map((item) => (
-                      <UnifiedResultCard key={`${item.type}-${item.id}`} item={item} />
-                    ))}
-                  </div>
-                </div>
-              ))}
+              {beforeItems.map(resultGroup)}
+              {itemsNearby}
+              {afterItems.map(resultGroup)}
             </div>
           )}
 

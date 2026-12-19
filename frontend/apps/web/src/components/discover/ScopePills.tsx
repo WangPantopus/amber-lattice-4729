@@ -3,10 +3,15 @@
 import { SCOPE_TABS, isSearchScopeAvailable } from './discoverTypes';
 import type { SearchScope } from './discoverTypes';
 
-export function ScopePills({ value, onChange }: { value: SearchScope; onChange: (s: SearchScope) => void }) {
+export function ScopePills({ value, onChange, items = false }: {
+  value: SearchScope;
+  onChange: (s: SearchScope) => void;
+  /** The search found things to buy or book nearby: they have a tab of their own. */
+  items?: boolean;
+}) {
   // Launch cuts: scopes of hidden features are left out; with a single scope
   // left besides "All", the two would match the same results, so no row.
-  const tabs = SCOPE_TABS.filter((tab) => isSearchScopeAvailable(tab.key));
+  const tabs = SCOPE_TABS.filter((tab) => (tab.key === 'items' ? items || value === 'items' : isSearchScopeAvailable(tab.key)));
   if (tabs.filter((tab) => tab.key !== 'all').length <= 1) return null;
   return (
     <div className="flex gap-1.5 flex-wrap" role="tablist" aria-label="Search scope">
