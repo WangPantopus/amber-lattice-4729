@@ -29,7 +29,8 @@ export default function RefundSheet({ businessId, order, onClose, onDone }: { bu
     setProblem('');
     try {
       const answer = await storefrontOrders.refundOrder(businessId, order.id, { ...body, client_request_id: pending.current.id });
-      toast.success(`Refunded ${answer.refund.amount_text}. Their bank can take a few days.`);
+      const back = answer.refund.gift_card;
+      toast.success(`Refunded ${answer.refund.amount_text}.${back?.credited_cents ? ` ${back.credited_text} of it is back on the gift card.` : ''}${back && back.credited_cents >= answer.refund.amount_cents ? '' : ' Their bank can take a few days.'}`);
       onDone(answer.order);
     } catch (error) {
       const refused = orderProblem(error);
@@ -55,6 +56,7 @@ export default function RefundSheet({ businessId, order, onClose, onDone }: { bu
               className={`h-11 rounded-xl border text-sm font-semibold ${part === isPart ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{isPart ? 'A part' : before ? 'All that is left' : 'All of it'}</button>
           ))}
         </div>
+        {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
         {part && (
           <div>
             <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>

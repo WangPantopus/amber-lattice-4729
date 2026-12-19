@@ -117,6 +117,12 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
       </ul>
       {order.customer_note && <p className="mt-2 text-sm text-app-text">“{order.customer_note}”</p>}
       {(order.status === 'accepted' || order.status === 'preparing') && !order.scheduled_pickup_text && clockTime(order.ready_by_at) && <p className="mt-2 text-sm text-app-text-secondary">Due at {clockTime(order.ready_by_at)}</p>}
+      {order.loyalty_reward_applied && <p className="mt-2 text-sm text-app-text-secondary" data-testid="ticket-reward">Loyalty reward used: {order.discount_text.replace(/^-/, '−')}</p>}
+      {order.gift_card && (
+        <p className="mt-2 text-sm text-app-text-secondary" data-testid="ticket-gift-card">
+          Your gift card ending {order.gift_card.last4} pays {order.gift_card.applied_text}{order.amount_due_cents ? `, their card ${order.amount_due_text}` : ''}
+        </p>
+      )}
       {(order.refunded_cents ?? 0) > 0 && <p className="mt-2 text-sm text-app-text-secondary">Refunded {order.refunded_text}</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
       {order.external_sync && (
@@ -137,8 +143,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} data-testid="accept-order" className={`${main} bg-violet-600 hover:bg-violet-700`}
-                onClick={() => void run(async () => ({ order: (await storefrontOrders.acceptOrder(businessId, order.id, prep)).order }), prepaid ? `Accepted ${order.order_number}. The card was charged.` : `Accepted ${order.order_number}.`)}>
-                {busy ? 'One moment…' : prepaid ? `Accept and charge ${order.total_text}` : 'Accept order'}
+                onClick={() => void run(async () => ({ order: (await storefrontOrders.acceptOrder(businessId, order.id, prep)).order }), prepaid && order.amount_due_cents !== 0 ? `Accepted ${order.order_number}. The card was charged.` : `Accepted ${order.order_number}.`)}>
+                {busy ? 'One moment…' : prepaid && order.amount_due_cents !== 0 ? `Accept and charge ${order.amount_due_text ?? order.total_text}` : 'Accept order'}
               </button>
               {may('decline') && <button type="button" disabled={busy} onClick={() => onDecline(order)} data-testid="decline-order" className={danger}>Can’t take it</button>}
             </div>

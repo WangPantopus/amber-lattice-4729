@@ -11,6 +11,7 @@ import { buildBookingManagePath } from '@pantopus/utils';
 import { apiError } from '@/components/money/money';
 import PdfButton from '@/components/money/PdfButton';
 import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
+import { useMyGiftCards } from '@/components/loyalty/useRewards';
 import StarPicker from '@/components/reviews/StarPicker';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { toast } from '@/components/ui/toast-store';
@@ -149,6 +150,8 @@ function OrdersContent() {
   const shown = VIEWS.find((v) => v.key === view)!;
   const waiting = useTransactions('action_needed', { filter: 'action_needed' }, signedIn);
   const list = useTransactions(view, shown.query, signedIn);
+  // Gift cards have their own place under Rewards; the way there shows only while they are on for this person.
+  const giftCards = useMyGiftCards({ enabled: signedIn, staleTime: 5 * 60_000 });
   const queryClient = useQueryClient();
   useSocketEvent('notification:new', useCallback(() => { void queryClient.invalidateQueries({ queryKey: TRANSACTIONS_KEY }); }, [queryClient]));
 
@@ -239,6 +242,7 @@ function OrdersContent() {
             {v.label}
           </button>
         ))}
+        {giftCards.data && <Link href="/app/rewards#gift-cards" data-testid="orders-gift-cards" className="inline-flex h-9 shrink-0 items-center rounded-full border border-app-border bg-app-surface px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover">Gift cards</Link>}
       </div>
       {body}
       {reviewing?.item.review && (

@@ -38,6 +38,13 @@ export function paidLine(order: Pick<BuyerOrder, 'payment_mode' | 'payment_state
   return order.payment_state_text || (order.payment_mode === 'prepaid' ? 'By card' : 'Pay at pickup');
 }
 
+/** What an order paid by card, a gift card, or both lets go of when it ends before it is accepted. */
+export function holdText(order: Pick<BuyerOrder, 'gift_card' | 'amount_due_cents'>, when = ''): string {
+  const then = when ? ` ${when}` : '';
+  if (!order.gift_card) return `Your card hold is released${then}.`;
+  return order.amount_due_cents === 0 ? `Your gift card gets its money back${then}.` : `Your card hold is released and your gift card gets its money back${then}.`;
+}
+
 /** What became of the money when an order is over without being picked up. */
 export function closedNote(order: BuyerOrder): string | null {
   if (!['declined', 'expired', 'cancelled', 'no_show'].includes(order.status)) return null;
@@ -46,7 +53,7 @@ export function closedNote(order: BuyerOrder): string | null {
       : order.status === 'no_show' ? 'This order wasn’t picked up.'
         : `This order was cancelled${order.decline_reason ? `: ${order.decline_reason}` : ''}.`;
   const money = order.payment_mode !== 'prepaid' ? (order.status === 'no_show' ? '' : ' Nothing was charged.')
-    : order.payment_state === 'released' ? ' Your card hold was released.'
-      : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded; your bank can take a few days.` : '';
+    : order.payment_state === 'released' ? (!order.gift_card ? ' Your card hold was released.' : order.amount_due_cents === 0 ? ' Your gift card has its money back.' : ' Your card hold was released, and your gift card has its money back.')
+      : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded${order.gift_card ? ', to your gift card first' : ''}${order.gift_card && order.amount_due_cents === 0 ? '.' : '; your bank can take a few days.'}` : '';
   return `${why}${money}`;
 }

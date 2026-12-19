@@ -3,10 +3,16 @@ import type { BuyerOrder, OrderPreview } from '@pantopus/api/endpoints/storefron
 type Priced = Pick<OrderPreview | BuyerOrder,
   'subtotal_text' | 'discount_cents' | 'discount_text' | 'tax_cents' | 'tax_text' | 'tip_cents' | 'tip_text' | 'total_text'>;
 
+/** A gift card's part of the total, and what is left for the buyer's card. */
+export interface GiftCardPart { last4: string | null; appliedText: string; dueLabel: string; dueText: string }
+
 /** The order's money, line by line, in the server's words. Nothing is added up here. */
-export default function PriceLines({ priced, couponLabel, feeLine = false, refundedText, className = '' }: {
+export default function PriceLines({ priced, couponLabel, reward = false, giftCard, feeLine = false, refundedText, className = '' }: {
   priced: Priced;
   couponLabel?: string | null;
+  /** The discount is a loyalty reward, not a coupon. */
+  reward?: boolean;
+  giftCard?: GiftCardPart | null;
   /** "Pantopus fee $0.00", while the order is being made. */
   feeLine?: boolean;
   refundedText?: string | null;
@@ -21,7 +27,7 @@ export default function PriceLines({ priced, couponLabel, feeLine = false, refun
   return (
     <dl className={className} data-testid="price-lines">
       {row('Subtotal', priced.subtotal_text)}
-      {priced.discount_cents > 0 && row(couponLabel ? `Coupon (${couponLabel})` : 'Coupon', priced.discount_text.replace(/^-/, '−'), 'text-green-700')}
+      {priced.discount_cents > 0 && row(reward ? 'Loyalty reward' : couponLabel ? `Coupon (${couponLabel})` : 'Coupon', priced.discount_text.replace(/^-/, '−'), 'text-green-700')}
       {priced.tax_cents > 0 && row('Tax', priced.tax_text)}
       {priced.tip_cents > 0 && row('Tip', priced.tip_text)}
       {feeLine && row('Pantopus fee', '$0.00', 'text-green-700')}
@@ -29,6 +35,8 @@ export default function PriceLines({ priced, couponLabel, feeLine = false, refun
         <dt>Total</dt>
         <dd className="tabular-nums">{priced.total_text}</dd>
       </div>
+      {giftCard && row(`Gift card${giftCard.last4 ? ` ending ${giftCard.last4}` : ''}`, `−${giftCard.appliedText}`, 'text-green-700')}
+      {giftCard && row(giftCard.dueLabel, giftCard.dueText, 'font-semibold text-app-text')}
       {refundedText && row('Refunded', refundedText, 'text-app-text')}
     </dl>
   );

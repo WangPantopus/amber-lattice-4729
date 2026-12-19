@@ -42,6 +42,10 @@ import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
 import OrderButton from '@/components/storefront/OrderButton';
 import { storeLine } from '@/components/storefront/storeWords';
 import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
+import StoreLoyalty from '@/components/loyalty/StoreLoyalty';
+import StoreGiftCards from '@/components/giftCards/StoreGiftCards';
+import type { LoyaltySummary } from '@pantopus/api/endpoints/loyalty';
+import type { GiftCardOffer } from '@pantopus/api/endpoints/giftCards';
 
 interface BusinessPublicProfileProps {
   username: string;
@@ -75,6 +79,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
   // Ordering here (Wave D): nothing from an older server, and then the page is as it always was.
   const [commerce, setCommerce] = useState<StorefrontCommerce | null>(() => (seeded ? initialData.commerce || null : null));
+  // Its loyalty card and its gift cards (Phase C1), where the server says it has them.
+  const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary | null>(() => (seeded ? initialData.loyalty_summary || null : null));
+  const [giftCardOffer, setGiftCardOffer] = useState<GiftCardOffer | null>(() => (seeded ? initialData.gift_cards || null : null));
   // P1: licence, bond and insurance from records a proof linked (absent unless business_claim is on for the viewer).
   const [trustLines, setTrustLines] = useState<TrustLine[]>(() => (
     seeded && Array.isArray(initialData.trust_lines) ? (initialData.trust_lines as TrustLine[]) : []
@@ -185,6 +192,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
       setCommerce(res.commerce || null);
+      setLoyaltySummary(res.loyalty_summary || null);
+      setGiftCardOffer(res.gift_cards || null);
       const official = (res as { trust_lines?: unknown }).trust_lines;
       setTrustLines(Array.isArray(official) ? (official as TrustLine[]) : []);
       setTrustKeysSent(Array.isArray(official));
@@ -598,6 +607,15 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
       {/* ===== Tab Content ===== */}
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+        {activeTab === 'catalog' && loyaltySummary && (
+          <div className="mb-4"><StoreLoyalty summary={loyaltySummary} username={username} signedIn={!!currentUser} brief /></div>
+        )}
+        {activeTab === 'overview' && (loyaltySummary || (giftCardOffer?.available && !isTeam)) && (
+          <div className="mb-4 space-y-4">
+            {loyaltySummary && <StoreLoyalty summary={loyaltySummary} username={username} signedIn={!!currentUser} />}
+            {giftCardOffer?.available && !isTeam && <StoreGiftCards businessId={String(business.id)} businessName={business.name} username={username} offer={giftCardOffer} />}
+          </div>
+        )}
         {/* Overview (published blocks) */}
         {activeTab === 'overview' && (
           <div className="space-y-4">

@@ -295,6 +295,8 @@ export interface Statement {
   payouts: { sent_on: string; cents: number; to: 'payout_account' | 'owner_wallet'; legacy?: boolean }[];
   /** In none of the totals; nothing to show when `campaigns` is empty. Absent from older servers. */
   marketing_spend?: StatementMailSpend & { campaigns: (StatementMailSpend & { campaign_id: string; name: string })[] };
+  /** Orders gift cards helped pay: what the cards paid, in none of the totals (it was paid when the card was bought). Absent with none. */
+  gift_card_orders?: { orders: number; paid_cents: number; tax_cents: number; tips_cents: number };
   /** "Yours" less the month's mail campaigns; may be negative. */
   net_after_marketing_cents?: number;
 }
