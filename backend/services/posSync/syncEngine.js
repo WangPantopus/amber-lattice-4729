@@ -188,6 +188,8 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   const syncInventory = settings.sync_inventory !== false;
   const now = new Date().toISOString();
   const incoming = new Map();
+  // More items than one run writes: what was cut off is not "removed at the provider".
+  const everything = snapshot.full === true && (snapshot.items || []).length <= MAX_ITEMS;
   for (const raw of (snapshot.items || []).slice(0, MAX_ITEMS)) {
     const item = cleanItem(raw);
     if (item) incoming.set(keyOf(item.external_id, item.external_variation_id), item);
@@ -311,7 +313,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     if (!adopted.has(row.id)) updated += 1;
   }
   // Every live item of this provider was looked at just now (one write for all of them, changed or not).
-  if (snapshot.full === true && have.size) {
+  if (everything && have.size) {
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
       .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
     if (error) throw new Error(error.message);
@@ -320,7 +322,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   // Removed at the provider: archived here.
   if (syncCatalog) {
     const gone = [];
-    if (snapshot.full === true) {
+    if (everything) {
       for (const [key, row] of have) if (!incoming.has(key) && row.status !== 'archived') gone.push(row);
     }
     for (const removed of snapshot.removed || []) {

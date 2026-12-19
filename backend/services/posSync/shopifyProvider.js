@@ -20,7 +20,7 @@ const SCOPES = ['read_products', 'read_inventory', 'write_orders'];
 const API_VERSION = '2026-10';
 const SHOP = /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/;
 const MAX_PAGES = 40;
-const WEBHOOK_TOPICS = ['PRODUCTS_UPDATE', 'PRODUCTS_DELETE', 'INVENTORY_LEVELS_UPDATE', 'APP_UNINSTALLED'];
+const WEBHOOK_TOPICS = ['PRODUCTS_CREATE', 'PRODUCTS_UPDATE', 'PRODUCTS_DELETE', 'INVENTORY_LEVELS_UPDATE', 'APP_UNINSTALLED'];
 
 const configured = () => Boolean(env('SHOPIFY_CLIENT_ID') && env('SHOPIFY_CLIENT_SECRET') && tokenCrypto.isConfigured());
 const webhooksConfigured = configured;
@@ -48,8 +48,13 @@ function authorizeUrl({ state, shop }) {
 function verifyCallback(query) {
   const given = String(query?.hmac || '');
   if (!/^[0-9a-f]{64}$/i.test(given) || !env('SHOPIFY_CLIENT_SECRET')) return false;
+  // As Shopify builds it: "&" and "%" are escaped in keys and values, and "=" in keys too.
+  const escape = (text, key) => {
+    const out = String(text).replace(/%/g, '%25').replace(/&/g, '%26');
+    return key ? out.replace(/=/g, '%3D') : out;
+  };
   const message = Object.keys(query).filter((k) => k !== 'hmac' && k !== 'signature').sort()
-    .map((k) => `${k}=${Array.isArray(query[k]) ? query[k].join(',') : query[k]}`).join('&');
+    .map((k) => `${escape(k, true)}=${escape(Array.isArray(query[k]) ? query[k].join(',') : query[k], false)}`).join('&');
   const expected = crypto.createHmac('sha256', env('SHOPIFY_CLIENT_SECRET')).update(message).digest();
   return crypto.timingSafeEqual(Buffer.from(given, 'hex'), expected);
 }
@@ -172,6 +177,7 @@ async function snapshot(accessToken, row, { since = null } = {}) {
   const removed = [];
   const categories = new Map();
   let after = null;
+  let truncated = true;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const data = await graphql(accessToken, row.shop_domain, PRODUCTS, { after, query: since ? `updated_at:>'${since}'` : 'status:active' });
     for (const product of data.products?.nodes || []) {
@@ -184,12 +190,17 @@ async function snapshot(accessToken, row, { since = null } = {}) {
       if (type) categories.set(`type:${type.toLowerCase()}`, type);
       items.push(...made);
     }
-    if (!data.products?.pageInfo?.hasNextPage) break;
+    if (!data.products?.pageInfo?.hasNextPage) {
+      truncated = false;
+      break;
+    }
     after = data.products.pageInfo.endCursor;
   }
   return {
-    snapshot: { full: !since, categories: [...categories].map(([externalId, name]) => ({ external_id: externalId, name })), items, removed },
-    cursor: startedAt,
+    // A shop with more products than one sync reads is never taken to be "everything": nothing past the cut is
+    // archived, and the next sync starts from the same place instead of skipping what wasn't read.
+    snapshot: { full: !since && !truncated, categories: [...categories].map(([externalId, name]) => ({ external_id: externalId, name })), items, removed },
+    cursor: truncated ? since || null : startedAt,
   };
 }
 

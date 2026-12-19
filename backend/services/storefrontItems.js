@@ -48,13 +48,15 @@ function textRank(item, text) {
 }
 
 /** The active items of these businesses that match the text. Throws when the catalog can't be read. */
-async function matchItems(businessIds, text, { kinds = null } = {}) {
+async function matchItems(businessIds, text, { kinds = null, orderableOnly = false } = {}) {
   if (!businessIds.length) return [];
   return readByIds(businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
       .in('business_user_id', ids).eq('status', 'active')
       .textSearch('search_tsv', text, { type: 'websearch', config: 'english' });
     if (kinds) query = query.in('kind', kinds);
+    // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.
+    if (orderableOnly) query = query.eq('is_orderable', true);
     return query.order('sort_order').limit(MAX_MATCHES_A_CHUNK);
   });
 }

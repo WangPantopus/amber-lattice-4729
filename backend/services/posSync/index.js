@@ -387,11 +387,8 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
   const accessToken = tokenCrypto.decrypt(pending.access, pendingBound(businessUserId, provider, 'access'));
   const refreshToken = pending.refresh ? tokenCrypto.decrypt(pending.refresh, pendingBound(businessUserId, provider, 'refresh')) : null;
 
-  // Another account than the one that was connected before: its items stay, as the business's own, and don't mix.
-  if (connections.isLive(row) && String(row.merchant_external_id) !== String(pending.merchant_id)) {
-    await engine.detachItems({ businessUserId, provider, keepItems: true });
-  }
   const locations = Array.isArray(pending.locations) ? pending.locations : [];
+  const wasLive = connections.isLive(row);
   const sameMerchant = String(row.merchant_external_id) === String(pending.merchant_id);
   const location = locations.length === 1 ? locations[0].id
     : (sameMerchant && locations.some((l) => l.id === row.external_location_id) ? row.external_location_id : null);
@@ -400,20 +397,31 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
     status: 'active', merchant_external_id: String(pending.merchant_id), shop_domain: pending.shop || null,
     scopes: pending.scopes || [], external_location_id: location, connected_by_user_id: actorUserId,
     ...connections.sealed(row, { accessToken, refreshToken, expiresAt: pending.expires_at }),
-    ...(connections.isLive(row) ? {} : { sync_catalog: true, sync_inventory: true, push_orders: false, last_synced_at: null }),
+    ...(wasLive ? {} : { sync_catalog: true, sync_inventory: true, push_orders: false, last_synced_at: null }),
     last_sync_status: provider === 'square' && !location ? null : 'syncing', last_sync_error: null,
     state: { merchant_label: pending.label, locations, cursor: null },
   });
   if (!live) throw expired();
-  // What comes next is not waited for: the shop's webhooks, then the first full sync.
+  // Another account than the one that was connected before: its items stay, as the business's own, and don't mix with
+  // the new account's. Only now that this connect has gone through: one that lost the write above changes nothing.
+  if (wasLive && !sameMerchant) await engine.detachItems({ businessUserId, provider, keepItems: true });
+  // What comes next is not waited for: the shop's webhooks, then the first full sync. Each step reads the row again
+  // and stops unless it is still this live connection: the owner may have disconnected meanwhile.
+  const liveId = live.id;
+  const stillThis = async () => {
+    const now = await connections.read(businessUserId, provider).catch(() => null);
+    return now && now.id === liveId && now.status === 'active' && String(now.merchant_external_id) === String(pending.merchant_id) ? now : null;
+  };
   (async () => {
     try {
       const webhookId = await api.registerWebhooks(accessToken, live);
-      if (webhookId) live = await connections.patch(live, { webhook_id: webhookId });
+      const now = webhookId ? await stillThis() : null;
+      if (now) await connections.patch(now, { webhook_id: webhookId });
     } catch (err) {
-      logger.warn('posSync.webhooks_not_registered', { connectionId: live.id, provider, code: err.code || null });
+      logger.warn('posSync.webhooks_not_registered', { connectionId: liveId, provider, code: err.code || null });
     }
-    if (provider !== 'square' || location) syncInBackground(live, { mode: 'full' });
+    const now = provider !== 'square' || location ? await stillThis() : null;
+    if (now) syncInBackground(now, { mode: 'full' });
   })();
   return viewOf(businessUserId, provider);
 }
