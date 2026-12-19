@@ -72,7 +72,10 @@ struct PunchCardSetupView: View {
             } header: {
                 Text("How customers see it")
             } footer: {
-                if let stats = model.stats, stats.enrolled > 0 { Text(words(stats)) }
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    if let stats = model.stats, stats.enrolled > 0 { Text(words(stats)) }
+                    if !model.canEdit { Text("Only people who can edit the catalog can change it.") }
+                }
             }
             Group {
                 Section {
@@ -89,11 +92,6 @@ struct PunchCardSetupView: View {
                 reward
             }
             .disabled(!model.canEdit)
-            if let error = model.error {
-                Section { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
-                    .listRowInsets(EdgeInsets())
-                    .accessibilityIdentifier("punchCardSetup.error")
-            }
         }
         .tint(Theme.Color.business)
         .scrollDismissesKeyboard(.interactively)
@@ -154,9 +152,9 @@ struct PunchCardSetupView: View {
 
     private func dollars(_ label: String, text: Binding<String>, identifier: String) -> some View {
         HStack {
-            Text(label)
+            Text(label).allowsHitTesting(false)
             Spacer()
-            Text("$")
+            Text("$").allowsHitTesting(false)
             TextField("0", text: text)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
@@ -164,14 +162,22 @@ struct PunchCardSetupView: View {
                 .accessibilityLabel("\(label), in dollars")
                 .accessibilityIdentifier(identifier)
         }
+        .typesInFieldOnTap(reach: Spacing.s2)
     }
 
+    /// What was wrong is said over the button, where the eye is: the end of the form is behind it.
     private var saveBar: some View {
-        PantopusButton(title: model.exists ? "Save" : "Start the punch card", kind: .business, isLoading: model.isSaving) {
-            Keyboard.close()
-            await model.save()
+        VStack(spacing: Spacing.s3) {
+            if let error = model.error {
+                StorefrontNotice(icon: .alertCircle, text: error, tone: .error)
+                    .accessibilityIdentifier("punchCardSetup.error")
+            }
+            PantopusButton(title: model.exists ? "Save" : "Start the punch card", kind: .business, isLoading: model.isSaving) {
+                Keyboard.close()
+                await model.save()
+            }
+            .accessibilityIdentifier("punchCardSetup.save")
         }
-        .accessibilityIdentifier("punchCardSetup.save")
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: 640)
