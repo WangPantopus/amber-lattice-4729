@@ -191,6 +191,10 @@ class StorefrontCheckoutViewModel
         private var priceJob: Job? = null
         private var timesJob: Job? = null
 
+        /** The window a link asked for, until the store's windows have been read once. */
+        private var askedPickupAt: String? = null
+        private var heardPickupAt: String? = null
+
         private val accountId: String get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id.orEmpty()
         private val subject: String get() = "order:$businessId"
 
@@ -199,8 +203,12 @@ class StorefrontCheckoutViewModel
             businessId: String,
             businessName: String,
             commerce: StorefrontCommerceDto?,
+            pickupAt: String? = null,
         ) {
             this.businessId = businessId
+            // A link asks once: the phone turned later doesn't bring its window back over the person's own choice.
+            askedPickupAt = pickupAt.takeIf { it != heardPickupAt }
+            heardPickupAt = pickupAt
             watch?.cancel()
             val mode = if (commerce?.prepaidAvailable == false) OrderPaymentMode.PAY_AT_PICKUP else OrderPaymentMode.PREPAID
             _ui.update {
@@ -214,7 +222,7 @@ class StorefrontCheckoutViewModel
                 )
             }
             // The windows are read when they are wanted, or to learn whether there are any where the page didn't say.
-            if (_ui.value.pickup.later || commerce == null) readPickupTimes()
+            if (_ui.value.pickup.later || commerce == null || askedPickupAt != null) readPickupTimes()
             watch =
                 viewModelScope.launch {
                     if (finishStarted()) return@launch
@@ -282,11 +290,13 @@ class StorefrontCheckoutViewModel
                             val off = result.data.enabled != true
                             _ui.update {
                                 val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
-                                it.copy(pickup = if (off) PickupTimeUi() else read.copy(offered = true))
+                                it.copy(pickup = if (off) PickupTimeUi() else read.copy(offered = true).asking(askedPickupAt))
                             }
+                            askedPickupAt = null
                             // The window chosen earlier went meanwhile, or the store stopped taking orders for later.
                             val went = before.chosen != null && _ui.value.pickup.chosen == null
-                            if (went || (before.later && off)) price()
+                            val came = before.chosen == null && _ui.value.pickup.chosen != null
+                            if (went || came || (before.later && off)) price()
                         }
                         is NetworkResult.Failure ->
                             _ui.update { it.copy(pickup = it.pickup.copy(loading = false, failed = it.pickup.offered)) }

@@ -74,8 +74,33 @@ class SlotPickerViewModel
             selectedSlotStart = null
             hosts = emptyList()
             selectedHostId = null
-            fetchMonth()
+            val wanted = pickerArgs.wantedStart?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            if (wanted != null && wanted.isAfter(Instant.now())) fetchWanted(wanted) else fetchMonth()
         }
+
+        /** The month a link's time is in, with that time picked; this month as usual when it can't be had any more. */
+        private fun fetchWanted(wanted: Instant) {
+            val thisMonth = visibleMonth
+            visibleMonth = YearMonth.from(wanted.atZone(zone()))
+            fetchJob?.cancel()
+            fetchJob =
+                viewModelScope.launch {
+                    emitContent(slotsLoading = true)
+                    val slots = loadSlots(visibleMonth) ?: return@launch
+                    val slot = slots.firstOrNull { startOf(it) == wanted }
+                    if (slot == null && visibleMonth != thisMonth) {
+                        visibleMonth = thisMonth
+                        fetchMonth()
+                        return@launch
+                    }
+                    monthSlots = slots
+                    selectedDay = slot?.let(::localDateOf)?.dayOfMonth ?: availableDaysIn(visibleMonth, slots).minOrNull()
+                    selectedSlotStart = slot?.start
+                    emitContent(slotsLoading = false)
+                }
+        }
+
+        private fun startOf(slot: SlotDto): Instant? = runCatching { OffsetDateTime.parse(slot.start).toInstant() }.getOrNull()
 
         /** Only the times this person is free; null for anyone. The day and time picked stay when they still can. */
         fun selectHost(hostId: String?) {

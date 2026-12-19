@@ -116,6 +116,8 @@ import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINES
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_ITEM_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_OFFER_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PICKUP_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PREFILL_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_REVIEW_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_SOURCE_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
@@ -1162,7 +1164,8 @@ private object ChildRoutes {
     const val BUSINESS_PROFILE =
         "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}" +
             "&$BUSINESS_PROFILE_SOURCE_KEY={$BUSINESS_PROFILE_SOURCE_KEY}&$BUSINESS_PROFILE_ITEM_KEY={$BUSINESS_PROFILE_ITEM_KEY}" +
-            "&$BUSINESS_PROFILE_BAG_KEY={$BUSINESS_PROFILE_BAG_KEY}&$BUSINESS_PROFILE_OFFER_KEY={$BUSINESS_PROFILE_OFFER_KEY}"
+            "&$BUSINESS_PROFILE_BAG_KEY={$BUSINESS_PROFILE_BAG_KEY}&$BUSINESS_PROFILE_OFFER_KEY={$BUSINESS_PROFILE_OFFER_KEY}" +
+            "&$BUSINESS_PROFILE_PREFILL_KEY={$BUSINESS_PROFILE_PREFILL_KEY}&$BUSINESS_PROFILE_PICKUP_KEY={$BUSINESS_PROFILE_PICKUP_KEY}"
 
     /**
      * Build the concrete path for a Business Profile. [source] (Wave F §4.1) says where it was opened from, so its
@@ -1182,6 +1185,8 @@ private object ChildRoutes {
                 opening.itemId?.let { "$BUSINESS_PROFILE_ITEM_KEY=${Uri.encode(it)}" },
                 "$BUSINESS_PROFILE_BAG_KEY=true".takeIf { opening.bag },
                 opening.offerDeliveryId?.let { "$BUSINESS_PROFILE_OFFER_KEY=${Uri.encode(it)}" },
+                opening.prefill?.let { "$BUSINESS_PROFILE_PREFILL_KEY=${Uri.encode(it)}" },
+                opening.pickupAt?.let { "$BUSINESS_PROFILE_PICKUP_KEY=${Uri.encode(it)}" },
             )
         return "business/$businessId" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
     }
@@ -3682,7 +3687,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service))
+                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service, pending.slot))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -3715,7 +3720,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     ChildRoutes.businessProfile(
                         pending.businessId,
                         review = pending.review,
-                        opening = StorefrontOpening(pending.itemId, pending.openBag, pending.offerDeliveryId),
+                        source = pending.source,
+                        opening =
+                            StorefrontOpening(
+                                itemId = pending.itemId,
+                                bag = pending.openBag,
+                                offerDeliveryId = pending.offerDeliveryId,
+                                prefill = pending.prefill,
+                                pickupAt = pending.pickupAt,
+                            ),
                     ),
                 )
                 DeepLinkRouter.consume()
@@ -5329,6 +5342,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
@@ -6706,6 +6720,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = false
                             },
                             optionalStringNavArg(BUSINESS_PROFILE_OFFER_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_PREFILL_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_PICKUP_KEY),
                         ),
                 ) { backStackEntry ->
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
@@ -6725,6 +6741,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 itemId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_ITEM_KEY),
                                 bag = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_BAG_KEY) == true,
                                 offerDeliveryId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_OFFER_KEY),
+                                prefill = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PREFILL_KEY),
+                                pickupAt = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PICKUP_KEY),
                             ),
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },

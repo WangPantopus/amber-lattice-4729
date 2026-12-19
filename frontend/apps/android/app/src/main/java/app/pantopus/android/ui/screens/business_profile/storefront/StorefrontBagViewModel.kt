@@ -40,6 +40,13 @@ class StorefrontBagViewModel
 
         suspend fun hasItems(businessId: String): Boolean = !store.bag(businessId).first().isEmpty
 
+        /** The bag becomes exactly [lines], as "Order again" makes it: what was in it goes, a coupon too. */
+        suspend fun fill(
+            businessId: String,
+            lines: List<BagLine>,
+            wayIn: String?,
+        ) = store.update(businessId) { lines.fold(StorefrontBag(wayIn = wayIn), StorefrontBag::adding) }
+
         /** [wayIn]: where the person found the business, kept with the bag's first item. */
         fun add(
             line: BagLine,

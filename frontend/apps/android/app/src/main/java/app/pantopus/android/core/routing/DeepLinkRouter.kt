@@ -75,6 +75,10 @@ object DeepLinkRouter {
     /** A mail or message id in a notification link (a UUID). */
     private val MAIL_UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
+    /** An assistant's bag (base64url, at most 1,200 characters), and the name of where a link was found. */
+    private val PREFILL = Regex("^[A-Za-z0-9_-]{1,1200}$")
+    private val SOURCE = Regex("^[a-z_]{1,40}$")
+
     /** A payment link's token, as the server makes them. */
     private val PAY_LINK_TOKEN = Regex("^[A-Za-z0-9_-]{32,128}$")
 
@@ -390,6 +394,12 @@ object DeepLinkRouter {
             val openBag: Boolean = false,
             /** `?offer_delivery_id=`: a mail coupon to put on the bag. */
             val offerDeliveryId: String? = null,
+            /** `?prefill=`: things an assistant put in a bag, read against the page's own items (Wave 1). */
+            val prefill: String? = null,
+            /** `?pickup_at=`: the pickup window that came with them. */
+            val pickupAt: String? = null,
+            /** `?source=`: where the link was found, for the business's own counts and the order's way in. */
+            val source: String? = null,
         ) : Destination
 
         /** `pantopus://order/:orderId`, `/order/:orderId` — a pickup order's pass, for its buyer (Wave D). */
@@ -446,7 +456,12 @@ object DeepLinkRouter {
         }
 
         /** `/book/:slug` and `/book/:slug/:service` — a booking page, or straight to one service's times. */
-        data class BookPage(val slug: String, val service: String? = null) : Destination
+        data class BookPage(
+            val slug: String,
+            val service: String? = null,
+            /** `?slot=`: the start of a time to have picked already (Wave 1). */
+            val slot: String? = null,
+        ) : Destination
 
         /** `/book/o/:token` — a booking link made for one person. */
         data class BookOneOff(val token: String) : Destination {
@@ -1053,9 +1068,17 @@ object DeepLinkRouter {
             segments[0] == "booking" -> segments.getOrNull(1)?.takeIf { segments.size == 2 }?.let(Destination::ManageBooking)
             segments.size == 3 && segments[1] == "o" -> Destination.BookOneOff(segments[2])
             segments.size == 2 -> Destination.BookPage(segments[1])
-            segments.size == 3 -> Destination.BookPage(segments[1], service = segments[2])
+            segments.size == 3 ->
+                Destination.BookPage(segments[1], service = segments[2], slot = Paths.queryParam(query, "slot")?.let(::instantText))
             else -> null
         }
+
+    /** A time in a link ("2026-12-20T18:00:00Z", its colons escaped or not), as one spelling; null when it isn't one. */
+    private fun instantText(raw: String): String? =
+        runCatching {
+            val time = java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+            java.time.OffsetDateTime.parse(time).toInstant().toString()
+        }.getOrNull()
 
     /** The owner view, on the section the path ([trailing]) or `?tab=` names. */
     private fun businessSection(
@@ -1465,9 +1488,12 @@ object DeepLinkRouter {
                             id,
                             review = Paths.queryParam(queryPart, "review") == "1",
                             itemId = Paths.queryParam(queryPart, "item")?.takeIf(MAIL_UUID::matches)?.lowercase(),
-                            openBag = Paths.queryParam(queryPart, "order") == "1",
+                            openBag = Paths.queryParam(queryPart, "order") == "1" || Paths.queryParam(queryPart, "bag") == "1",
                             offerDeliveryId =
                                 Paths.queryParam(queryPart, "offer_delivery_id")?.takeIf(MAIL_UUID::matches)?.lowercase(),
+                            prefill = Paths.queryParam(queryPart, "prefill")?.takeIf(PREFILL::matches),
+                            pickupAt = Paths.queryParam(queryPart, "pickup_at")?.let(::instantText),
+                            source = Paths.queryParam(queryPart, "source")?.takeIf(SOURCE::matches),
                         )
                 }
             }
