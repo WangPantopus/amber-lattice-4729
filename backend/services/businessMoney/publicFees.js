@@ -15,6 +15,7 @@ const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
 const FOUNDING_PLACES = 50;
 const SALES = [
   { key: 'invoices', label: 'Invoices', sold_types: ['invoice'] },
+  { key: 'orders', label: 'Orders for pickup paid by card', sold_types: ['catalog_order'] },
   { key: 'pay_links', label: 'Payment links and the counter QR', sold_types: ['pay_link'], own_only: true },
   { key: 'bookings', label: 'Paid bookings and session packages', sold_types: ['booking', 'package'] },
   { key: 'plan_spots', label: 'Paid plan spots', sold_types: ['plan_spot'] },
@@ -41,23 +42,25 @@ function publicFees() {
     };
   });
   const by = Object.fromEntries(sales.map((sale) => [sale.key, sale]));
-  const { invoices, pay_links: links, bookings } = by;
+  const { invoices, orders, pay_links: links, bookings } = by;
   return {
     currency: 'USD',
     card_fee: CARD_FEE,
     sales,
     tips: { pct: 0, card_fee_by: 'business', text: 'Pantopus takes 0% of tips; a tip bears its share of card processing.' },
     free_bookings: { cents: 0, text: 'Bookings without a price cost $0.' },
+    pickup_paid_there: { cents: 0, text: 'Orders paid at pickup cost $0.' },
     customer_added_fee_cents: 0,
     founding: { places: FOUNDING_PLACES, months: 12, own_customer_pct: 0, pantopus_customer_pct: FOUNDING_FEE_CAP_PCT },
     payout: { hours_after: 48, text: 'Paid out 48 hours after the payment; a booking or a plan, 48 hours after it ends.' },
     summary: {
-      own_customers: `Your own customers: ${invoices.own_customer.standard_pct}% on invoices, ${links.own_customer.standard_pct}% on payment links and the counter QR, `
+      own_customers: `Your own customers: ${invoices.own_customer.standard_pct}% on invoices, ${orders.own_customer.standard_pct}% on pickup orders, ${links.own_customer.standard_pct}% on payment links and the counter QR, `
         + `${bookings.own_customer.standard_pct}% on paid bookings, packages and plan spots, plus card processing (${CARD_FEE.text}).`,
       founding: `The first ${FOUNDING_PLACES} founding businesses pay 0% on their own customers for their first year, plus card processing.`,
       pantopus_customers: `A new customer Pantopus brings you: up to ${invoices.pantopus_customer.standard_pct}%, or ${invoices.pantopus_customer.founding_pct}% for founding businesses, card processing included.`,
       tips: 'Tips: 0% to Pantopus.',
       free_bookings: 'Bookings without a price: $0.',
+      pickup_paid_there: 'Orders paid at pickup: $0.',
       customers: 'Your customers pay the amount on the bill. No fee is added.',
     },
   };

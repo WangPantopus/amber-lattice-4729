@@ -8,16 +8,10 @@
 // are BusinessesSandbox, on the client.
 
 import Link from 'next/link';
-import { FEES_UNREAD, type BusinessFees } from '@/lib/site/businessFees';
+import { FEES_UNREAD, saleLine, type BusinessFees } from '@/lib/site/businessFees';
 import type { HomePageData } from '@/lib/site/homePageData';
 import BusinessesSandbox, { type BusinessFeeCopy } from './BusinessesSandbox';
 import styles from './businesses.module.css';
-
-/** One sale kind's line, as /pricing says it: "Invoices, from your own customers: …". */
-function saleLine(fees: BusinessFees, key: string): string[] {
-  const sale = fees.sales.find((s) => s.key === key);
-  return sale ? [`${sale.label}, from your own customers: ${sale.own_text}.`] : [];
-}
 
 /** The server's fee sentences each part of the sandbox shows; every one is FEES_UNREAD while the fees are unread. */
 export function businessFeeCopy(fees: BusinessFees | null): BusinessFeeCopy {
@@ -56,7 +50,7 @@ export default function BusinessesSection({ data }: { data: HomePageData }) {
           </h2>
           <p className={styles.lede}>
             {businessesDisplay} U.S. businesses, each tied back to {registriesCount} public state and federal
-            registries. Nobody pays to rank — and customers can ask, book and pay a business without creating an
+            registries. Nobody pays to rank — and customers can ask, order, book and pay a business without creating an
             account.
           </p>
         </header>

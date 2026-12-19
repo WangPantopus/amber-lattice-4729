@@ -500,6 +500,10 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 16px;
 }
+/* Four cards sit two by two, not three and one left over. */
+.groups:has(> .group:nth-child(4):last-child) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+}
 .group {
   border: 1px solid var(--line);
   background: var(--panel);
