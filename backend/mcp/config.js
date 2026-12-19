@@ -6,6 +6,7 @@
  */
 
 const { timingSafeEqual } = require('node:crypto');
+const { publicApiBaseUrl } = require('../config/authPolicy');
 
 const SERVER_NAME = 'pantopus-local';
 const SERVER_TITLE = 'Pantopus Local Commerce & Services';
@@ -31,6 +32,15 @@ function publicEnabled() {
 /** An address on the web app, as services/scheduling/serviceBooking.js builds them. */
 function webUrl(path) {
   return `${String(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '')}${path}`;
+}
+
+/**
+ * This server's own address as the world reaches it, from PUBLIC_API_BASE_URL (scheme://host of the API, the setting
+ * sign-in already needs in production; config/authPolicy.js reads it), or null where that is not set.
+ */
+function publicEndpoint() {
+  const base = publicApiBaseUrl();
+  return base ? `${base}/mcp` : null;
 }
 
 /** A query value as an address carries it; ':' stays readable, as the frozen examples show a slot's time. */
@@ -90,5 +100,5 @@ function clientLabel(req) {
 
 module.exports = {
   SERVER_NAME, SERVER_TITLE, SERVER_VERSION, SERVER_DESCRIPTION, PROTOCOL_VERSION, SOURCE, DATA_BOUNDARY,
-  publicEnabled, webUrl, businessUrl, bookingUrl, partnerOf, clientLabel,
+  publicEnabled, publicEndpoint, webUrl, businessUrl, bookingUrl, partnerOf, clientLabel,
 };

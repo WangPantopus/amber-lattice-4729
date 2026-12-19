@@ -71,12 +71,14 @@ function killSwitch(req, res, next) {
 
 function tooMany(res, refused) {
   res.set('Retry-After', String(refused.retryAfter));
+  // The whole server is at its ceiling: 503, like the stop switch, so a client backs off rather than blaming itself.
+  if (refused.scope === 'server') return res.status(503).json(rpcError(-32000, 'The Pantopus MCP server is busy. Please try again shortly.'));
   return res.status(429).json(rpcError(-32000, refused.scope === 'day'
     ? 'Daily request limit reached. Please try again tomorrow.'
     : 'Too many requests. Please slow down and try again shortly.'));
 }
 
-/** M-INV-6: one request spent before the body is read. */
+/** M-INV-6: one request spent before the body is read (the server's own ceiling is checked first, and answers 503). */
 function rateLimit(req, res, next) {
   req.mcpCaller = limits.callerOf(req);
   const spent = limits.spend(req.mcpCaller, 1);
@@ -147,18 +149,23 @@ function methodNotAllowed(req, res) {
   res.status(405).json(rpcError(-32000, 'Method not allowed. This server answers POST only.'));
 }
 
-/** GET /.well-known/mcp.json: where the server is and what it offers. The address is the one the caller used. */
+/**
+ * GET /.well-known/mcp.json: where the server is and what it offers. The address is the API's own configured one
+ * (PUBLIC_API_BASE_URL, as sign-in uses), never what a caller sent. Only where none is configured (a local run) is it
+ * read from the request, and that answer is never kept by a cache.
+ */
 function discovery(req, res) {
+  const configured = config.publicEndpoint();
   const host = req.get('host');
   res.removeHeader('X-Powered-By');
-  res.set({ 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
+  res.set({ 'Cache-Control': configured ? 'public, max-age=3600' : 'no-store', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
   res.json({
     name: config.SERVER_NAME,
     title: config.SERVER_TITLE,
     description: config.SERVER_DESCRIPTION,
     version: config.SERVER_VERSION,
     protocol_version: config.PROTOCOL_VERSION,
-    endpoint: host && /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? `${req.protocol}://${host}/mcp` : 'https://api.pantopus.com/mcp',
+    endpoint: configured || (host && /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? `${req.protocol}://${host}/mcp` : 'https://api.pantopus.com/mcp'),
     transport: 'streamable-http',
     authentication: { type: 'none', optional_partner_header: 'X-Pantopus-Agent-Key' },
     terms_url: config.webUrl('/terms'),

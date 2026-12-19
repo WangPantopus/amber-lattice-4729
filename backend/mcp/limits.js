@@ -8,6 +8,14 @@
  *   a partner key     120 a minute, per partner (MCP_PARTNER_KEYS)
  *
  * One JSON-RPC message is one request, so a batch of five spends five.
+ *
+ * And a ceiling for everyone together, because the tools do real database work in the API's own process and many
+ * addresses at 30 a minute each must not crowd out the app's own people:
+ *
+ *   everyone          600 requests a minute, and 8 tool calls at work at once
+ *
+ * Over either, the answer is 503 with Retry-After at once, and nothing is spent. A tool call counts as at work until
+ * its reads have really finished, also after its caller was answered with a timeout.
  */
 
 const { clientIpKey } = require('../utils/clientIpKey');
@@ -18,6 +26,9 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 const ANON_PER_MINUTE = 30;
 const ANON_PER_DAY = 500;
 const PARTNER_PER_MINUTE = 120;
+const EVERYONE_PER_MINUTE = 600;
+const MAX_TOOLS_AT_WORK = 8;
+const EVERYONE = 'everyone';
 const MAX_KEYS = 50_000;
 
 /** A fixed-window counter: key → how many in the window that started at `since`. */
@@ -54,6 +65,8 @@ function windowCounter(windowMs) {
 
 const perMinute = windowCounter(MINUTE_MS);
 const perDay = windowCounter(DAY_MS);
+const everyonePerMinute = windowCounter(MINUTE_MS);
+let atWork = 0;
 
 /** Who a request counts as: a partner by its key, anyone else by where it comes from. */
 function callerOf(req) {
@@ -66,6 +79,10 @@ function callerOf(req) {
  * A refused request spends nothing, in either window.
  */
 function spend(caller, cost = 1, now = Date.now()) {
+  // The whole server first: a caller refused because everyone together is over the ceiling spends none of their own.
+  if (atWork >= MAX_TOOLS_AT_WORK) return { ok: false, retryAfter: 2, scope: 'server' };
+  const everyoneWait = everyonePerMinute.wait(EVERYONE, EVERYONE_PER_MINUTE, cost, now);
+  if (everyoneWait) return { ok: false, retryAfter: everyoneWait, scope: 'server' };
   const minuteLimit = caller.partner ? PARTNER_PER_MINUTE : ANON_PER_MINUTE;
   const dayWait = caller.partner ? 0 : perDay.wait(caller.key, ANON_PER_DAY, cost, now);
   if (dayWait) return { ok: false, retryAfter: dayWait, scope: 'day' };
@@ -73,7 +90,27 @@ function spend(caller, cost = 1, now = Date.now()) {
   if (minuteWait) return { ok: false, retryAfter: minuteWait, scope: 'minute' };
   perMinute.add(caller.key, cost, now);
   if (!caller.partner) perDay.add(caller.key, cost, now);
+  everyonePerMinute.add(EVERYONE, cost, now);
   return { ok: true };
 }
 
-module.exports = { ANON_PER_MINUTE, ANON_PER_DAY, PARTNER_PER_MINUTE, callerOf, spend, _reset: () => { perMinute.clear(); perDay.clear(); } };
+/**
+ * A tool call starts work: false when as many as the server allows are at work already. Every true is followed by
+ * exactly one `finishWork`, when the tool's own promise settles (not when its caller was answered).
+ */
+function startWork() {
+  if (atWork >= MAX_TOOLS_AT_WORK) return false;
+  atWork += 1;
+  return true;
+}
+
+function finishWork() {
+  atWork = Math.max(0, atWork - 1);
+}
+
+module.exports = {
+  ANON_PER_MINUTE, ANON_PER_DAY, PARTNER_PER_MINUTE, EVERYONE_PER_MINUTE, MAX_TOOLS_AT_WORK,
+  callerOf, spend, startWork, finishWork,
+  _reset: () => { perMinute.clear(); perDay.clear(); everyonePerMinute.clear(); atWork = 0; },
+  _atWork: () => atWork,
+};

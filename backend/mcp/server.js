@@ -14,6 +14,7 @@ const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
 const { ListToolsRequestSchema, CallToolRequestSchema, McpError, ErrorCode } = require('@modelcontextprotocol/sdk/types.js');
 const logger = require('../utils/logger');
 const tools = require('./tools');
+const limits = require('./limits');
 const { SERVER_NAME, SERVER_TITLE, SERVER_VERSION } = require('./config');
 const { META, errorResult } = require('./results');
 const { text } = require('./sanitize');
@@ -71,8 +72,15 @@ async function callTool(tool, rawArguments, { timeoutMs = TOOL_TIMEOUT_MS } = {}
   if (!tool.validate(args)) {
     return { result: errorResult({ code: 'VALIDATION', message: argumentProblem(tool.validate.errors) }), outcome: 'VALIDATION', cache: 'no-store' };
   }
+  // A batch can start several at once: each takes a place of its own, and one too many is refused, not queued.
+  if (!limits.startWork()) {
+    return { result: errorResult({ code: 'BUSY', message: 'The server is busy. Please try again in a few seconds.' }), outcome: 'BUSY', cache: 'no-store' };
+  }
+  // The place is given back when the tool's own work ends, which can be after its caller was told it took too long.
+  const work = Promise.resolve().then(() => tool.run(args));
+  work.then(limits.finishWork, limits.finishWork);
   try {
-    const result = await withTimeout(Promise.resolve().then(() => tool.run(args)), timeoutMs);
+    const result = await withTimeout(work, timeoutMs);
     return { result, outcome: 'ok', cache: tool.cache };
   } catch (err) {
     if (err?.toolError) return { result: errorResult(err.toolError), outcome: err.toolError.code, cache: 'no-store' };
