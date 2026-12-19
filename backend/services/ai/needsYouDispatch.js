@@ -61,7 +61,8 @@ async function requesterItems(read) {
   const mine = listOf(await v1().listMine({ user: userFor(read), status: 'active', limit: 50 }), 'dispatches');
   const items = [];
   for (const dto of mine) {
-    if (!dto || !isUuid(dto.id) || dto.viewer_role !== 'requester') continue;
+    // Items between people are the goods rows' (below), never listed twice.
+    if (!dto || !isUuid(dto.id) || dto.viewer_role !== 'requester' || dto.dispatch_kind === 'item') continue;
     const subject = { type: 'dispatch', id: dto.id };
     const link = links.dispatch(dto.id);
     const label = what(dto.scope);
@@ -172,7 +173,7 @@ async function jobItems(read) {
   });
   return rows
     .filter(({ row }) => {
-      if (!row || !isUuid(row.id)) return false;
+      if (!row || !isUuid(row.id) || row.dispatch_kind === 'item') return false;
       if (row.status === 'in_motion') return true;
       const start = Date.parse(row.scheduled_window?.start_at);
       return row.status === 'scheduled' && (!Number.isFinite(start) || start <= soon);
@@ -187,11 +188,40 @@ async function jobItems(read) {
     }));
 }
 
+// ─── Items between people (2C) ─────────────────────────────────────────────
+
+/** The goods service's rows (ta-goods 2C.13: offers to answer, a hold to pay, a handoff or a return to confirm, a new
+ *  pickup time asked), titled here. Item titles are the owner's own words. */
+const ITEM_TITLES = {
+  dispatch_item_offer: (row) => `${row.offer_count > 1 ? `${row.offer_count} offers` : 'An offer'} on ${clip(row.title, 50) || 'your item'}`,
+  dispatch_item_pay: (row) => `Pay to hold ${clip(row.title, 50) || 'the item'}`,
+  dispatch_item_confirm: (row) => `Confirm the handoff: ${clip(row.title, 50) || 'the item'}`,
+  dispatch_item_window: (row) => `New pickup time asked: ${clip(row.title, 50) || 'your item'}`,
+};
+
+async function goodsItems(read) {
+  let goods;
+  try {
+    goods = require('../dispatch/goods');
+  } catch {
+    return [];
+  }
+  const rows = await goods.needsYouFor(userFor(read));
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => ITEM_TITLES[row?.kind] && isUuid(row.dispatch_id))
+    .map((row) => ({
+      id: `${row.kind}:${row.dispatch_id}`, type: row.kind, title: ITEM_TITLES[row.kind](row),
+      subtitle: row.kind === 'dispatch_item_offer' ? 'Approve one or pass' : null,
+      due_at: row.due_at || null, link: links.dispatch(row.dispatch_id), subject: { type: 'dispatch', id: row.dispatch_id },
+    }));
+}
+
 /** needsYou.js's sources for dispatch, each run with its own time limit. */
 const dispatchSources = [
   ['dispatch_requester', requesterItems],
   ['dispatch_invite', inviteItems],
   ['dispatch_job', jobItems],
+  ['dispatch_goods', goodsItems],
 ];
 
 module.exports = { dispatchSources };

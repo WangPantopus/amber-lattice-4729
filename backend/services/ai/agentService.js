@@ -190,7 +190,7 @@ function launchScopedChatInstructions({
     cards: cardsOn(),
     dispatch,
     ...draftsFor,
-    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules }) : '',
+    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch }) : '',
     guide: appGuide({
       identity, chats: chatReading(), moments, ...draftsFor,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
@@ -233,6 +233,10 @@ const TOOL_STATUS = {
   draft_dispatch: 'Finding businesses that can help…',
   rebook_dispatch: 'Looking up who you paid last time…',
   route_dispatch: 'Getting your request ready…',
+  find_items: 'Looking for one nearby…',
+  draft_item_watch: 'Setting up your heads-up…',
+  show_item_offers: 'Looking at the offers…',
+  get_item: 'Looking at the item…',
   get_place_alerts: 'Checking alerts near your place…',
   get_user_context: 'Looking at your places…',
   list_user_support_trains: 'Looking up your Support Trains…',
@@ -1840,7 +1844,7 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
   // Moments), which a history read doesn't know: a line the chat dropped then was taken out of the stored reply.
-  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules') };
+  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch') };
   let turnStart = 0;
   let turnLinks = [];
   // "Verify it's me" (a turn whose Mail or Wallet lookup was refused before the phone's identity check): the button

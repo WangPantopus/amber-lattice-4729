@@ -372,6 +372,11 @@ const TOOL_TIMEOUTS_MS = {
   draft_dispatch: 12000,
   rebook_dispatch: 12000,
   route_dispatch: 8000,
+  // 2C: the goods service's matching (nearby open items) and an owner's offers.
+  find_items: 10000,
+  draft_item_watch: 10000,
+  show_item_offers: 8000,
+  get_item: 8000,
   draft_follow_up: 8000,
   draft_follow_up_cancel: 5000,
   list_follow_ups: 5000,
