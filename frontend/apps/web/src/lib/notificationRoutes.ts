@@ -81,6 +81,14 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     return `/app/mailbox/home/${letterMatch[1].toLowerCase()}`;
   }
 
+  // An order's own page for whoever placed it, and the business's queue at that order for its team (Wave D).
+  const orderMatch = path.match(/^\/order\/([^/?#]+)/i);
+  if (orderMatch && uuid.test(orderMatch[1])) return `/app/orders/${orderMatch[1].toLowerCase()}`;
+  const queueMatch = path.match(/^\/app\/businesses\/([^/?#]+)\/orders\/([^/?#]+)/i);
+  if (queueMatch && uuid.test(queueMatch[1]) && uuid.test(queueMatch[2])) {
+    return `/app/businesses/${queueMatch[1].toLowerCase()}/dashboard?tab=orders&order=${queueMatch[2].toLowerCase()}`;
+  }
+
   // The apps' Pulse is /app/pulse; the web's is the Nearby tab's feed.
   const pulse = path.match(/^\/app\/pulse(?=$|[?#])/i);
   if (pulse) return `/app/feed${path.slice(pulse[0].length)}`;

@@ -111,7 +111,7 @@ export default function ClaimReceipt() {
           <h2 className="mt-2 text-lg font-semibold text-app-text" role="status">{saved.text}</h2>
           {preview?.amount_text && <p className="text-sm text-app-text-secondary">{[preview.title, preview.amount_text].filter(Boolean).join(' · ')}</p>}
         </div>
-        <Link href={saved.link} className={PRIMARY}>{saved.kind === 'booking' ? 'See your booking' : 'See your receipt'}</Link>
+        <Link href={saved.link} className={PRIMARY}>{saved.kind === 'booking' ? 'See your booking' : saved.kind === 'order' ? 'See your order' : 'See your receipt'}</Link>
         <Link href="/app/invoices" className={SECONDARY}>All your receipts</Link>
         {saved.business && saved.review?.eligible && !reviewed && (
           <div className="flex flex-col items-center border-t border-app-border pt-4">

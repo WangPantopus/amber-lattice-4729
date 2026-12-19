@@ -1,0 +1,277 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
+import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
+import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
+import GuestReceiptActions from '@/components/money/GuestReceiptActions';
+import StarPicker from '@/components/reviews/StarPicker';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { toast } from '@/components/ui/toast-store';
+import { useSocketConnected } from '@/hooks/useSocket';
+import { authPageHref } from '@/lib/auth-utils';
+import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import { emptyBag, reorder } from './bag';
+import { forgetCheckout } from './lastCheckout';
+import { closedNote, headline, paidLine, STATUS_TONE } from './orderWords';
+import PriceLines from './PriceLines';
+import { clockTime, orderProblem } from './storeWords';
+import { CLOSED, ORDERS_KEY, useOrderStatusEvents } from './useOrders';
+
+const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
+
+/** A guest's receipt link carries 43 characters; an order's own id is a 36-character UUID. */
+const isToken = (value: string) => /^[A-Za-z0-9_-]{43}$/.test(value);
+
+const STEPS = ['Sent', 'Accepted', 'Ready', 'Picked up'];
+const STEP_OF: Record<string, number> = { placed: 0, accepted: 1, preparing: 1, ready: 2, completed: 4 };
+
+/**
+ * An order, for the person who placed it: the number to show at the counter, where it is now (live), what is in it, and
+ * what they can do. `id` is the order's, or a guest's receipt link, which opens it without an account.
+ */
+export default function OrderTracker({ id }: { id: string }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const connected = useSocketConnected();
+  useOrderStatusEvents();
+
+  // A guest's key to this order: from the link in their email, or kept in this tab since they placed it.
+  const [guest, setGuest] = useState<{ token: string; email: string } | null>(null);
+  const [looked, setLooked] = useState(false);
+  useEffect(() => {
+    if (isToken(id)) setGuest({ token: id, email: '' });
+    else {
+      const kept = keptPurchase(`order:${id}`);
+      if (kept?.receiptToken) setGuest({ token: kept.receiptToken, email: kept.email });
+    }
+    setLooked(true);
+  }, [id]);
+
+  const key = [...ORDERS_KEY, 'one', id, guest ? 'guest' : 'mine'];
+  const read = useQuery({
+    queryKey: key,
+    queryFn: async (): Promise<{ order: BuyerOrder; claim_token?: string }> =>
+      guest ? storefrontOrders.openGuestOrder(guest.token) : storefrontOrders.getOrder(id),
+    enabled: looked && (Boolean(guest) || getAuthToken() !== null),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    // Signed in, changes arrive over the socket; this is the safety net, and all a guest has.
+    refetchInterval: (query) => {
+      const status = query.state.data?.order.status;
+      if (!status || CLOSED.has(status)) return false;
+      return guest || !connected ? 10_000 : 60_000;
+    },
+  });
+  const order = read.data?.order;
+
+  // The link's token leaves the address bar (and this tab keeps it), so a copied address opens nothing.
+  useEffect(() => {
+    if (!order || !guest || !isToken(id)) return;
+    keepPurchase(`order:${order.id}`, { requestId: order.id, what: order.id, email: '', name: '', receiptToken: guest.token });
+    window.history.replaceState(window.history.state, '', `/order/${order.id}`);
+  }, [order, guest, id]);
+
+  // A bank's page came back here, or the tab closed between the card and the answer: the server asks Stripe once more.
+  const asked = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const businessId = order?.business.id;
+  const pending = order?.status === 'pending_payment';
+  const orderId = order?.id;
+  useEffect(() => {
+    if (!pending || !orderId || !businessId || asked.current) return;
+    asked.current = true;
+    setChecking(true);
+    storefrontOrders.confirmOrderAuth(orderId, guest?.token).then(() => {
+      emptyBag(businessId);
+      forgetCheckout(businessId);
+      dropPurchase(`bag:${businessId}`);
+    }, () => undefined).finally(() => {
+      setChecking(false);
+      // Stripe's own words in the address are for this moment only.
+      if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname);
+      void queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+    });
+  }, [pending, orderId, businessId, guest, queryClient]);
+
+  const [busy, setBusy] = useState<'cancel' | 'message' | null>(null);
+  const [stars, setStars] = useState(0);
+
+  if (!looked || (read.isPending && read.fetchStatus !== 'idle')) {
+    return <div className="flex min-h-[50vh] items-center justify-center" aria-label="Loading"><div className="h-8 w-8 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" /></div>;
+  }
+  if (!order) {
+    const problem = read.error ? orderProblem(read.error) : null;
+    const missing = !problem || problem.status === 404 || problem.status === 401;
+    return (
+      <div className="py-16 text-center" role="alert" data-testid="order-missing">
+        <p className="text-base font-semibold text-app-text">{missing ? 'We couldn’t open this order' : 'This order didn’t load'}</p>
+        <p className="mx-auto mt-1 max-w-sm text-sm text-app-text-secondary">
+          {!missing ? problem?.text : getAuthToken() === null ? 'Sign in to the account you ordered with, or open the link in your receipt email.' : 'It may belong to another account. If you ordered without one, open the link in your receipt email.'}
+        </p>
+        {!missing ? <button type="button" onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Try again</button>
+          : getAuthToken() === null ? <Link href={authPageHref('/login', isToken(id) ? '/app/orders' : `/order/${id}`)} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Sign in</Link>
+            : <Link href="/app/orders" className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">My orders</Link>}
+      </div>
+    );
+  }
+
+  const shop = order.business;
+  const shopPage = shop.username ? `/b/${encodeURIComponent(shop.username)}` : null;
+  const step = STEP_OF[order.status];
+  const over = closedNote(order);
+  const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;
+  const directions = shop.latitude != null && shop.longitude != null ? `https://maps.google.com/?q=${shop.latitude},${shop.longitude}` : null;
+
+  const cancel = async () => {
+    if (!(await confirmStore.open({
+      title: `Cancel order ${order.order_number}?`,
+      description: order.payment_mode === 'prepaid' ? 'Your card hold is released right away.' : undefined,
+      confirmLabel: 'Cancel order', cancelLabel: 'Keep it', variant: 'destructive',
+    }))) return;
+    setBusy('cancel');
+    try {
+      await storefrontOrders.cancelOrder(order.id, guest?.token);
+    } catch (error) {
+      const problem = orderProblem(error);
+      // The business answered first: the page shows what it is now.
+      toast.error(problem.code === 'ORDER_ALREADY_CLOSED' ? `${shop.name} already answered this order.` : problem.text);
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+      setBusy(null);
+    }
+  };
+  const message = async () => {
+    setBusy('message');
+    try {
+      const room = await businesses.startBusinessInquiry(shop.id, `Order ${order.order_number}`, null);
+      router.push(`/app/chat/${room.roomId}`);
+    } catch (error) {
+      toast.error(orderProblem(error).text);
+      setBusy(null);
+    }
+  };
+  const again = () => {
+    reorder(order);
+    if (shopPage) router.push(`${shopPage}?bag=1`);
+  };
+  const action = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+
+  return (
+    <div className="space-y-4" data-testid="order-tracker" data-status={order.status}>
+      <div className="flex items-center gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
+          {shop.logo_url
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img src={shop.logo_url} alt="" className="h-full w-full object-cover" />
+            : <Store className="h-5 w-5" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          {shopPage ? <Link href={shopPage} className="block truncate font-semibold text-app-text hover:underline">{shop.name}</Link> : <p className="truncate font-semibold text-app-text">{shop.name}</p>}
+          {shop.location_address && <p className="truncate text-sm text-app-text-secondary">{shop.location_address}</p>}
+        </div>
+      </div>
+
+      {pending ? (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5" role="status" data-testid="order-unpaid">
+          <h1 className="text-base font-semibold text-app-text">{checking ? 'Checking your card…' : 'This order hasn’t been sent yet'}</h1>
+          {!checking && (
+            <>
+              <p className="mt-1 text-sm text-app-text">Your card wasn’t authorized, so {shop.name} hasn’t seen it and nothing was charged.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {shopPage && <Link href={`${shopPage}?bag=1`} className="inline-flex h-11 items-center rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">Back to your bag</Link>}
+                {order.can_cancel && <button type="button" onClick={() => void cancel()} disabled={busy !== null} className={action}>Cancel</button>}
+              </div>
+            </>
+          )}
+        </section>
+      ) : (
+        <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="pickup-pass">
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+            <div className="min-w-0">
+              {!over && order.status !== 'completed' && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
+              <h1 className="text-3xl font-extrabold tracking-tight text-app-business">Order {order.order_number}</h1>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-medium text-app-text-secondary">{paidLine(order)}</p>
+              <p className="text-xl font-bold tabular-nums text-app-text">{order.total_text}</p>
+            </div>
+          </div>
+          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
+          {over ? <p className="mt-3 text-sm text-app-text">{over}</p> : (
+            <ol className="mt-4 grid grid-cols-4 gap-1.5" aria-label="Where your order is">
+              {STEPS.map((label, index) => {
+                const done = step > index;
+                const now = step === index;
+                return (
+                  <li key={label} aria-current={now ? 'step' : undefined} className={`text-center text-xs font-semibold ${done || now ? 'text-app-text' : 'text-app-text-muted'}`}>
+                    <span className={`mb-1.5 block h-1.5 rounded-full ${done ? 'bg-green-600' : now ? 'bg-violet-600' : 'bg-app-border'}`} aria-hidden />
+                    <span className="inline-flex items-center gap-1">{done && <Check className="h-3 w-3 text-green-600" strokeWidth={3} aria-hidden />}{label}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {deadline && (
+            <p className="mt-3 text-sm text-app-text-secondary">
+              {shop.name} has until {deadline} to accept. {order.payment_mode === 'prepaid' ? 'If it can’t, your card hold is released.' : 'You’ll hear as soon as it does.'}{guest ? ' Keep this page open, or watch your email.' : ''}
+            </p>
+          )}
+        </section>
+      )}
+
+      {order.status === 'completed' && order.can_review && order.review && (
+        <section className="rounded-2xl border border-app-border bg-app-surface p-5 text-center" data-testid="order-review">
+          <p className="font-semibold text-app-text">{order.review.prompt}</p>
+          <div className="mt-2 flex justify-center"><StarPicker value={stars} size={30} label={order.review.prompt} onChange={setStars} /></div>
+          {order.review.paid_customer && <p className="mt-2 text-xs text-app-text-secondary">Your review is marked “Paid customer”.</p>}
+        </section>
+      )}
+
+      {(directions || getAuthToken() !== null || order.can_cancel || CLOSED.has(order.status)) && !pending && (
+        <div className="flex flex-wrap gap-2">
+          {CLOSED.has(order.status) && shopPage && (
+            <button type="button" onClick={again} data-testid="order-again" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700"><RotateCcw className="h-4 w-4" aria-hidden /> Order again</button>
+          )}
+          {directions && !CLOSED.has(order.status) && <a href={directions} target="_blank" rel="noopener noreferrer" className={action}><MapPin className="h-4 w-4" aria-hidden /> Directions</a>}
+          {getAuthToken() !== null && <button type="button" onClick={() => void message()} disabled={busy !== null} className={action}><MessageCircle className="h-4 w-4" aria-hidden /> {busy === 'message' ? 'Opening…' : 'Message'}</button>}
+          {order.can_cancel && <button type="button" onClick={() => void cancel()} disabled={busy !== null} data-testid="order-cancel" className={`${action} text-red-600`}>{busy === 'cancel' ? 'Cancelling…' : 'Cancel order'}</button>}
+        </div>
+      )}
+
+      <section className="rounded-2xl border border-app-border bg-app-surface p-5">
+        {shop.pickup_instructions && !CLOSED.has(order.status) && (
+          <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
+        )}
+        <h2 className="mb-2 text-sm font-semibold text-app-text">What you ordered</h2>
+        <ul className="divide-y divide-app-border-subtle">
+          {order.items.map((line) => (
+            <li key={line.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+              <span className="min-w-0 text-app-text">
+                <span className="font-semibold">{line.quantity}×</span> {line.name}
+                {line.modifiers_summary && <span className="block text-xs text-app-text-secondary">{line.modifiers_summary}</span>}
+                {line.item_note && <span className="block text-xs italic text-app-text-secondary">“{line.item_note}”</span>}
+              </span>
+              <span className="shrink-0 tabular-nums text-app-text">{line.line_total_text}</span>
+            </li>
+          ))}
+        </ul>
+        {order.customer_note && <p className="mt-2 text-sm text-app-text-secondary">Your note: “{order.customer_note}”</p>}
+        <PriceLines priced={order} refundedText={order.refunded_cents ? order.refunded_text : null} className="mt-3 border-t border-app-border-subtle pt-2" />
+      </section>
+
+      {/* A receipt, and an order to save, once the card was charged. */}
+      {guest && ['paid', 'partially_refunded', 'refunded'].includes(order.payment_state ?? '') && <GuestReceiptActions receiptToken={guest.token} claimToken={read.data?.claim_token} email={guest.email || undefined} saveText="Keep this order with your others, and review the business as a paying customer." />}
+
+      {stars > 0 && order.review && (
+        <ReviewSheet businessId={shop.id} stars={stars} onClose={() => setStars(0)} onPosted={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
+          opening={{ source: 'order', post: order.review.post, prompt: order.review.prompt, detail_text: `Order ${order.order_number}`, happened_at: order.completed_at ?? '', closes_at: '', paid_customer: order.review.paid_customer }} />
+      )}
+    </div>
+  );
+}

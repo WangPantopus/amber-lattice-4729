@@ -1,0 +1,192 @@
+'use client';
+
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import type { PublicCatalogItem } from '@pantopus/api';
+import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
+
+// The bag (Wave D): one for each business, kept in this browser so a reload, or coming back tomorrow, finds it as it was.
+// It holds what was chosen, never what it costs: prices come from the business's page, and the total from the server.
+
+export interface BagLine {
+  /** One line per item, its options and its note. */
+  key: string;
+  itemId: string;
+  name: string;
+  quantity: number;
+  optionIds: string[];
+  note: string;
+}
+
+export interface Bag {
+  lines: BagLine[];
+  /** A mail coupon brought here, or picked in the bag: its delivery. */
+  offerDeliveryId: string | null;
+  /** What opened the storefront when the bag was started. */
+  wayIn: OrderWayIn | null;
+}
+
+const MAX_LINES = 40;
+export const MAX_QUANTITY = 99;
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null };
+const PREFIX = 'pantopus.bag.';
+const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000;
+const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
+
+const listeners = new Set<() => void>();
+// The last text read for each business with what it says, so an unchanged bag is the same object to React.
+const read = new Map<string, { text: string | null; bag: Bag }>();
+// A browser that keeps nothing (storage off or full) still has a bag for as long as the page is open.
+const inMemory = new Map<string, string>();
+
+const lineKey = (itemId: string, optionIds: string[], note: string) => [itemId, [...optionIds].sort().join('+'), note.trim()].join('|');
+
+function parse(text: string | null): Bag {
+  try {
+    const kept = JSON.parse(text || 'null') as (Partial<Bag> & { at?: number }) | null;
+    if (!kept || !Array.isArray(kept.lines) || !(Date.now() - Number(kept.at) < KEPT_FOR_MS)) return EMPTY;
+    const lines = kept.lines.filter((line) => line && typeof line.itemId === 'string' && Number.isInteger(line.quantity) && line.quantity > 0).map((line) => ({
+      key: String(line.key), itemId: line.itemId, name: String(line.name ?? ''), quantity: Math.min(line.quantity, MAX_QUANTITY),
+      optionIds: Array.isArray(line.optionIds) ? line.optionIds.map(String) : [], note: String(line.note ?? ''),
+    }));
+    return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null };
+  } catch {
+    return EMPTY;
+  }
+}
+
+function textOf(businessId: string): string | null {
+  const kept = inMemory.get(businessId);
+  if (kept !== undefined) return kept;
+  try {
+    return window.localStorage.getItem(storageKey(businessId));
+  } catch {
+    return null;
+  }
+}
+
+export function bagOf(businessId: string): Bag {
+  const text = textOf(businessId);
+  const last = read.get(businessId);
+  if (last && last.text === text) return last.bag;
+  const bag = parse(text);
+  read.set(businessId, { text, bag });
+  return bag;
+}
+
+function save(businessId: string, bag: Bag): void {
+  const text = JSON.stringify({ ...bag, at: Date.now() });
+  try {
+    if (bag.lines.length === 0 && !bag.offerDeliveryId) window.localStorage.removeItem(storageKey(businessId));
+    else window.localStorage.setItem(storageKey(businessId), text);
+    inMemory.delete(businessId);
+  } catch {
+    inMemory.set(businessId, text);
+  }
+  listeners.forEach((tell) => tell());
+}
+
+const change = (businessId: string, next: (bag: Bag) => Bag) => save(businessId, next(bagOf(businessId)));
+
+function subscribe(tell: () => void): () => void {
+  // Another tab on the same page shares the bag.
+  const onStorage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(PREFIX)) tell(); };
+  listeners.add(tell);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(tell);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export interface NewLine { itemId: string; name: string; quantity: number; optionIds?: string[]; note?: string }
+
+/** Puts it in the bag, with a line that is already the same. False when the bag holds as many different things as it can. */
+export function addToBag(businessId: string, line: NewLine, wayIn: OrderWayIn | null = null): boolean {
+  const optionIds = line.optionIds ?? [];
+  const note = (line.note ?? '').trim();
+  const key = lineKey(line.itemId, optionIds, note);
+  const now = bagOf(businessId);
+  const same = now.lines.find((l) => l.key === key);
+  if (!same && now.lines.length >= MAX_LINES) return false;
+  const lines = same
+    ? now.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, l.quantity + line.quantity) } : l))
+    : [...now.lines, { key, itemId: line.itemId, name: line.name, quantity: Math.min(MAX_QUANTITY, line.quantity), optionIds, note }];
+  save(businessId, { ...now, lines, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
+  return true;
+}
+
+export function setQuantity(businessId: string, key: string, quantity: number): void {
+  change(businessId, (bag) => ({
+    ...bag,
+    lines: quantity <= 0 ? bag.lines.filter((l) => l.key !== key) : bag.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, quantity) } : l)),
+  }));
+}
+
+export function setCoupon(businessId: string, offerDeliveryId: string | null): void {
+  change(businessId, (bag) => ({ ...bag, offerDeliveryId }));
+}
+
+export const emptyBag = (businessId: string) => save(businessId, EMPTY);
+
+/** "Order again": the same things back in the bag. What isn't sold any more is said there. */
+export function reorder(order: BuyerOrder): void {
+  save(order.business.id, EMPTY);
+  for (const line of order.items) {
+    if (!line.catalog_item_id) continue;
+    addToBag(order.business.id, {
+      itemId: line.catalog_item_id, name: line.name, quantity: line.quantity,
+      optionIds: (line.selected_modifiers ?? []).map((option) => option.option_id), note: line.item_note ?? '',
+    }, 'reorder');
+  }
+}
+
+export const linesFor = (lines: BagLine[]): OrderLineInput[] => lines.map((line) => ({
+  catalog_item_id: line.itemId,
+  quantity: line.quantity,
+  modifier_option_ids: line.optionIds,
+  ...(line.note ? { item_note: line.note } : {}),
+}));
+
+export function useBag(businessId: string): Bag {
+  const get = useCallback(() => bagOf(businessId), [businessId]);
+  return useSyncExternalStore(subscribe, get, () => EMPTY);
+}
+
+// ---- A line against what the business sells now ----
+
+export interface ShownLine extends BagLine {
+  item: PublicCatalogItem | null;
+  /** The options in words ("16 oz, Oat milk"). */
+  optionsText: string;
+  /** For the bag's own running figure, from the page; the server prices the order. Null when it has no price. */
+  cents: number | null;
+  /** Why it can't be ordered as it is. */
+  problem: 'gone' | 'sold_out' | 'options_changed' | null;
+}
+
+export function optionsOk(groups: ModifierGroup[] | null | undefined, optionIds: string[]): boolean {
+  const all = groups ?? [];
+  const known = new Set(all.flatMap((group) => group.options.map((option) => option.id)));
+  return optionIds.every((id) => known.has(id)) && all.every((group) => {
+    const chosen = group.options.filter((option) => optionIds.includes(option.id)).length;
+    return chosen <= Math.max(1, group.max_select) && (!group.required || chosen >= 1);
+  });
+}
+
+export function shownLine(line: BagLine, catalog: PublicCatalogItem[]): ShownLine {
+  const item = catalog.find((candidate) => candidate.id === line.itemId) ?? null;
+  const chosen = (item?.modifiers ?? []).flatMap((group) => group.options).filter((option) => line.optionIds.includes(option.id));
+  const each = item?.price_cents == null ? null : item.price_cents + chosen.reduce((sum, option) => sum + option.price_delta_cents, 0);
+  return {
+    ...line,
+    item,
+    name: item?.name || line.name,
+    optionsText: chosen.map((option) => option.name).join(', '),
+    cents: each == null ? null : each * line.quantity,
+    problem: !item || item.is_orderable !== true ? 'gone' : item.in_stock === false ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
+  };
+}
+
+export function useShownLines(bag: Bag, catalog: PublicCatalogItem[]): ShownLine[] {
+  return useMemo(() => bag.lines.map((line) => shownLine(line, catalog)), [bag, catalog]);
+}

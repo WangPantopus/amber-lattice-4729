@@ -8,7 +8,7 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next';
 const KEYED_PAGES = [
   '/invite/', '/guest/', '/shared/', '/status/', '/booking/', '/book/o/', '/join/', '/no-mail/', '/fridge-card/',
   '/verify-claim/', '/verify-residency/', '/identity-check/', '/open/', '/cards/journey/', '/plan-link/',
-  '/plan-invitation/', '/unlisted/', '/session/', '/support-trains/', '/pay/',
+  '/plan-invitation/', '/unlisted/', '/session/', '/support-trains/', '/pay/', '/order/',
 ];
 // Nothing at all is counted here: the page is opened with a claim token.
 const UNCOUNTED_PAGES = new Set(['/claim-receipt']);

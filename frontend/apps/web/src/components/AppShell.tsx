@@ -34,6 +34,7 @@ import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
+import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
@@ -425,6 +426,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // businesses, at the top of the menu, with the number owed.
   const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/');
   const toPayCount = useToPayCount(Boolean(user?.id));
+  // "My orders" (Wave D): what they ordered from businesses' pages, with how many are on their way.
+  const isMyOrdersRoute = pathname === '/app/orders' || pathname.startsWith('/app/orders/');
+  const myOrders = useMyOrdersRow(Boolean(user?.id));
 
   // ── Memoized inline style objects (avoid new identity per render) ──
   const topBarStyle = useMemo(() => ({ left: sidebarWidth }), [sidebarWidth]);
@@ -673,6 +677,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
             <SidebarItem icon={NavIcons.toPay} label="Orders & payments" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
+            {myOrders.known && <SidebarItem icon={NavIcons.myOrders} label="My orders" active={isMyOrdersRoute} onClick={() => router.push('/app/orders')} showLabel={showLabels} count={myOrders.active} countLabel="on the way" testId="sidebar-my-orders" />}
             {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
 
             {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
@@ -742,6 +747,21 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                 countLabel="to pay"
                 testId="mobile-menu-to-pay"
               />
+              {myOrders.known && (
+                <SidebarItem
+                  icon={NavIcons.myOrders}
+                  label="My orders"
+                  active={isMyOrdersRoute}
+                  onClick={() => {
+                    router.push('/app/orders');
+                    sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
+                  }}
+                  showLabel
+                  count={myOrders.active}
+                  countLabel="on the way"
+                  testId="mobile-menu-my-orders"
+                />
+              )}
               {showIdentityNavigation && (
                 <SidebarItem
                   icon={NavIcons.identity}

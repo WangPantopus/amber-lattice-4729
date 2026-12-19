@@ -1,0 +1,135 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { BadgeCheck, ShoppingBag } from 'lucide-react';
+import { businesses, type ItemSearchResult, type MatchedItem } from '@pantopus/api';
+import type { BusinessPageSource } from '@pantopus/api';
+import { businessPagePath } from '@/components/business/public/publicEvents';
+
+// Finding the thing, not only the shop (Wave D): what a search matched on a business, and a list of things to buy or book
+// nearby. Every order of results is the server's (the words, what can be ordered, how near); nothing in it is paid for.
+
+type Offered = Pick<MatchedItem, 'id' | 'is_orderable' | 'in_stock' | 'bookable'> & { can_ask_quote?: boolean };
+
+/** What can be done with it: "Order", "Sold out", "Book", "Ask for a quote", or nothing more than look. */
+export function offerWord(item: Offered): string | null {
+  if (item.is_orderable) return item.in_stock ? 'Order' : 'Sold out';
+  if (item.bookable) return 'Book';
+  return item.can_ask_quote ? 'Ask for a quote' : null;
+}
+
+/** The business's page at this item; where it can be ordered, with the item open to put in the bag. */
+export const itemHref = (username: string, item: Offered, source: BusinessPageSource) =>
+  businessPagePath(username, source, { item: item.id, ...(item.is_orderable && item.in_stock ? { order: '1' } : {}) });
+
+/** "Country Sourdough Loaf · $9.00 · Order" under a business the search found by what it sells. */
+export function MatchedItems({ username, items, className = '' }: { username: string; items: MatchedItem[] | undefined; className?: string }) {
+  if (!items?.length) return null;
+  return (
+    <ul className={`space-y-1.5 ${className}`} data-testid="matched-items">
+      {items.slice(0, 3).map((item) => {
+        const word = offerWord(item);
+        return (
+          <li key={item.id}>
+            <Link href={itemHref(username, item, 'search')} className="flex min-h-[36px] items-center justify-between gap-3 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs hover:border-violet-600">
+              <span className="min-w-0 truncate font-semibold text-app-text">{item.name}{item.price_text && <span className="font-normal text-app-text-secondary"> · {item.price_text}</span>}</span>
+              {word && <span className={`shrink-0 font-semibold ${word === 'Sold out' ? 'text-app-text-secondary' : 'text-violet-700'}`}>{word}</span>}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Result({ item }: { item: ItemSearchResult }) {
+  const shop = item.business;
+  const word = offerWord(item);
+  const facts = [
+    shop.review_count > 0 && shop.average_rating != null ? `${shop.average_rating.toFixed(1)}★` : null,
+    shop.distance_miles != null ? `${shop.distance_miles} mi` : null,
+    shop.open_now === true ? 'Open now' : shop.open_now === false ? 'Closed now' : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <li>
+      <Link href={itemHref(shop.username, item, 'search')} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
+          {item.image_url || shop.logo_url
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img src={item.image_url || shop.logo_url || ''} alt="" loading="lazy" className="h-full w-full object-cover" />
+            : <ShoppingBag className="h-5 w-5" />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold text-app-text">{item.name}{item.price_text && <span className="text-app-business"> · {item.price_text}</span>}</span>
+          <span className="flex items-center gap-1 text-xs text-app-text-secondary"><span className="truncate">{shop.name}</span>{shop.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-label="Verified business" />}</span>
+          {facts && <span className="block truncate text-xs text-app-text-secondary">{facts}</span>}
+        </span>
+        {word && <span className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${word === 'Sold out' ? 'bg-app-surface-sunken text-app-text-secondary' : item.is_orderable ? 'bg-violet-600 text-white' : 'border border-violet-200 text-violet-700'}`}>{word}</span>}
+      </Link>
+    </li>
+  );
+}
+
+/** "Items nearby": things to buy or book, the nearest good match first. */
+export default function ItemResults({ words, point, radiusMiles }: {
+  words: string;
+  /** The middle of where to look; the person's home when there is none. */
+  point: { lat: number; lng: number } | null;
+  radiusMiles?: number;
+}) {
+  const [orderable, setOrderable] = useState(false);
+  const q = words.trim();
+  const list = useInfiniteQuery({
+    queryKey: ['storefront', 'items-nearby', q, point?.lat ?? null, point?.lng ?? null, radiusMiles ?? null, orderable],
+    queryFn: ({ pageParam, signal }) => businesses.searchItemsNearby({
+      q: q.slice(0, 80), ...(point ? { lat: point.lat, lon: point.lng } : {}),
+      ...(radiusMiles ? { radius_miles: Math.min(30, Math.max(1, Math.round(radiusMiles))) } : {}),
+      ...(orderable ? { orderable_only: true } : {}), page: pageParam, page_size: 20,
+    }, { signal }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.has_more ?? last.page * last.page_size < last.total ? last.page + 1 : undefined),
+    enabled: q.length >= 2,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  if (q.length < 2) return <p className="p-6 text-center text-sm text-app-text-secondary">Search for what you want to buy or book nearby, like sourdough, a haircut or an AC tune-up.</p>;
+  const items = [...new Map((list.data?.pages ?? []).flatMap((page) => page.items).map((item) => [item.id, item])).values()];
+  const code = (list.error as { code?: string } | null)?.code;
+  return (
+    <div data-testid="items-nearby">
+      <div className="flex items-center justify-between gap-3 px-3 py-2">
+        <p className="text-xs text-app-text-secondary" role="status">{list.data ? `${list.data.pages[0].total} nearby` : 'Looking nearby…'}</p>
+        <button type="button" aria-pressed={orderable} onClick={() => setOrderable(!orderable)}
+          className={`h-8 rounded-full border px-3 text-xs font-semibold ${orderable ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>Order now</button>
+      </div>
+      {list.isError ? (
+        <p role="alert" className="p-6 text-center text-sm text-app-text-secondary">
+          {code === 'LOCATION_REQUIRED' ? 'Add your home, or share where you are, to look nearby.' : <>This search didn’t load. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></>}
+        </p>
+      ) : list.isPending ? (
+        <div className="space-y-2 p-3" aria-busy="true">{[0, 1, 2].map((n) => <div key={n} className="h-16 animate-pulse rounded-xl bg-app-surface-sunken" />)}</div>
+      ) : items.length === 0 ? (
+        <p className="p-6 text-center text-sm text-app-text-secondary">Nothing nearby matches “{q}”{orderable ? ' that you can order now' : ''} yet. Try another word.</p>
+      ) : (
+        <>
+          <ul>{items.map((item) => <Result key={item.id} item={item} />)}</ul>
+          {list.hasNextPage && <button type="button" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} className="m-3 h-10 w-[calc(100%-1.5rem)] rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">{list.isFetchingNextPage ? 'Loading…' : 'Show more'}</button>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** "Businesses | Items nearby", over a search's results. */
+export function ResultKinds({ items, onChange }: { items: boolean; onChange: (items: boolean) => void }) {
+  return (
+    <div role="tablist" aria-label="What to look for" className="m-3 grid grid-cols-2 gap-1 rounded-xl bg-app-surface-sunken p-1" data-testid="result-kinds">
+      {([[false, 'Businesses'], [true, 'Items nearby']] as const).map(([key, label]) => (
+        <button key={label} type="button" role="tab" aria-selected={items === key} onClick={() => onChange(key)}
+          className={`h-9 rounded-lg text-sm font-semibold ${items === key ? 'bg-app-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}>{label}</button>
+      ))}
+    </div>
+  );
+}

@@ -18,6 +18,8 @@ const PRIVATE_PATHS = [
   '/support-trains/',
   // A business's payment link or counter QR (Wave A) is a private request.
   '/pay/',
+  // An order's page (Wave D): private to whoever placed it, and a guest's link is its key.
+  '/order/',
 ];
 
 export default function robots(): MetadataRoute.Robots {

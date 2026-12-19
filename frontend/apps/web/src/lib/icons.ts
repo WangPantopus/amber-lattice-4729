@@ -131,6 +131,8 @@ export const NavIcons = {
   payments: CreditCard,
   /** "To pay": invoices and requests a person owes (money loop, December 2026). */
   toPay: Receipt,
+  /** "My orders": what a person ordered from businesses' pages (Wave D). */
+  myOrders: ShoppingBag,
   settings: Settings,
   myHomes: Home,
   myBusinesses: Building2,
