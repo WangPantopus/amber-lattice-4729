@@ -371,11 +371,16 @@ async function afterFullRefund(order) {
   await loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` });
 }
 
-// Ended orders this process has seen with nothing left to give back: never asked about again. And those a person was
-// told about.
+// What this process knows of ended orders: those with nothing left to give back (never asked about again), how often
+// each other one has failed in a row, and those a person was told about.
 const settled = new Set();
+const failures = new Map();
 const told = new Set();
 const UNSETTLED_ALERT_MS = 60 * 60 * 1000;
+const UNSETTLED_ALERT_TRIES = 3;
+// The most one run takes: a gift card whose row can't be had costs each of its orders a long wait, and the sweeper has
+// other orders to see to.
+const SWEEP_MS = 20 * 1000;
 
 /** An order that ended an hour ago still keeps its buyer's reward or gift-card money: a person is told, once an order. */
 async function alertUnsettled(order) {
@@ -392,8 +397,9 @@ async function alertUnsettled(order) {
 
 /**
  * Orders that ended in the last day with a reward or a gift card: settled again, once each while this process runs (a
- * step that failed the first time is finished; one that went through changes nothing). One that still can't be settled
- * an hour after it ended is told to a person. Answers how many were looked at.
+ * step that failed the first time is finished; one that went through changes nothing), those that have failed least
+ * first. One that still can't be settled an hour after it ended, three runs in a row, is told to a person. Answers how
+ * many were looked at.
  */
 async function sweepClosed({ limit = 500 } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('payment_mode', 'prepaid').in('status', RELEASED)
@@ -401,12 +407,23 @@ async function sweepClosed({ limit = 500 } = {}) {
     .gte('closed_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('closed_at', { ascending: false }).limit(limit);
   if (error) throw new Error(error.message);
   if (settled.size > 20000) settled.clear();
-  const left = (data || []).filter((order) => !settled.has(order.id));
+  if (failures.size > 20000) failures.clear();
+  const tries = (order) => failures.get(order.id) || 0;
+  const left = (data || []).filter((order) => !settled.has(order.id)).sort((a, b) => tries(a) - tries(b));
+  const until = Date.now() + SWEEP_MS;
+  let looked = 0;
   for (const order of left) {
-    if (await settleClosed(order)) settled.add(order.id);
-    else if (order.closed_at && Date.parse(order.closed_at) < Date.now() - UNSETTLED_ALERT_MS) await alertUnsettled(order);
+    if (Date.now() > until) break;
+    looked += 1;
+    if (await settleClosed(order)) {
+      settled.add(order.id);
+      failures.delete(order.id);
+      continue;
+    }
+    failures.set(order.id, tries(order) + 1);
+    if (tries(order) >= UNSETTLED_ALERT_TRIES && order.closed_at && Date.parse(order.closed_at) < Date.now() - UNSETTLED_ALERT_MS) await alertUnsettled(order);
   }
-  return left.length;
+  return looked;
 }
 
 /**
