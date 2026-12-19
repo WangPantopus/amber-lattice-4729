@@ -68,13 +68,29 @@ async function enabledFor(user) {
 
 // ── The code ─────────────────────────────────────────────────
 
-/** The server's key for codes, or null when none is set (then nothing here can be bought, claimed or spent). */
-function codeKey() {
+/**
+ * The server's secret for codes (GIFT_CARD_HASH_KEY), or null when none is set: then nothing here can be bought,
+ * claimed or spent. Two keys are drawn from it, one for each job, so neither is ever used for the other: one hashes
+ * codes (how a typed code finds its card), one seals a code until its email is handed off.
+ */
+function secret() {
   const key = String(process.env.GIFT_CARD_HASH_KEY || '').trim();
   return key.length >= 32 ? key : null;
 }
 
-const configured = () => codeKey() !== null;
+const derived = new Map();
+function keyFor(label) {
+  const key = secret();
+  if (!key) throw notConfigured();
+  const name = `${label}:${crypto.createHash('sha256').update(key).digest('hex')}`;
+  if (!derived.has(name)) {
+    if (derived.size > 8) derived.clear();
+    derived.set(name, Buffer.from(crypto.hkdfSync('sha256', key, 'pantopus:gift-card:v1', label, 32)));
+  }
+  return derived.get(name);
+}
+
+const configured = () => secret() !== null;
 
 function newCode() {
   let out = '';
@@ -94,30 +110,29 @@ function normalizeCode(input) {
 const shown = (code) => `${PREFIX}-${code.slice(4, 8)}-${code.slice(8, 12)}-${code.slice(12, 16)}`;
 const masked = (last4) => `${PREFIX}-••••-••••-${last4}`;
 
+/** The keyed hash a card is found by. Throws (503) with no secret set. */
 function hashCode(code) {
-  const key = codeKey();
-  if (!key) throw notConfigured();
-  return crypto.createHmac('sha256', key).update(`pantopus:gift-card-code:v1:${code}`).digest('hex');
+  return crypto.createHmac('sha256', keyFor('code-hash')).update(code).digest('hex');
 }
 
-const sealKey = (key) => crypto.createHash('sha256').update(`pantopus:gift-card-seal:v1:${key}`).digest();
-
+/** A code, encrypted for the time between its purchase and its email (AES-256-GCM, a fresh nonce each time). */
 function seal(code) {
-  const key = codeKey();
-  if (!key) throw notConfigured();
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', sealKey(key), iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', keyFor('code-seal'), iv);
   const body = Buffer.concat([cipher.update(code, 'utf8'), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
 }
 
-/** The code a sealed value holds, or null when it can't be opened (another key, a damaged value). */
+/**
+ * The code a sealed value holds, or null when it can't be opened: no secret, another secret than it was sealed with,
+ * or a value that was changed (the cipher's own check refuses it). Nothing of the value is ever logged.
+ */
 function unseal(sealed) {
-  const key = codeKey();
-  if (!key || !sealed) return null;
+  if (!secret() || !sealed) return null;
   try {
     const raw = Buffer.from(String(sealed), 'base64url');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', sealKey(key), raw.subarray(0, 12));
+    if (raw.length < 29) return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', keyFor('code-seal'), raw.subarray(0, 12));
     decipher.setAuthTag(raw.subarray(12, 28));
     return normalizeCode(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8'));
   } catch (err) {
