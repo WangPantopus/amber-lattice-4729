@@ -228,9 +228,11 @@ async function firstName(userId) {
 
 // ─── Reading rules ─────────────────────────────────────────────────────────
 
+// Only the kinds this file owns: another feature's rows in the table (2C's item price floor, `item_floor`) never show in
+// "What Pantopus does for you", never count against its limit and are never changed from here.
 async function readRules(userId) {
   const { data, error } = await supabaseAdmin.from('AgentRule').select(RULE_FIELDS)
-    .eq('user_id', userId).order('created_at', { ascending: false }).limit(LIMIT + 10);
+    .eq('user_id', userId).in('kind', KINDS).order('created_at', { ascending: false }).limit(LIMIT + 10);
   if (error) throw new Error(`Rules read failed: ${error.message}`);
   return data || [];
 }
@@ -238,7 +240,7 @@ async function readRules(userId) {
 async function ownRule(userId, id) {
   const missing = new RuleError(404, 'RULE_NOT_FOUND', "That rule isn't one of yours.");
   if (!isUuid(id)) throw missing;
-  const { data, error } = await supabaseAdmin.from('AgentRule').select(RULE_FIELDS).eq('id', id).eq('user_id', userId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('AgentRule').select(RULE_FIELDS).eq('id', id).eq('user_id', userId).in('kind', KINDS).maybeSingle();
   if (error) throw new Error(`Rule read failed: ${error.message}`);
   if (!data) throw missing;
   return data;
