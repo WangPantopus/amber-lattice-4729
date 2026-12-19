@@ -577,11 +577,22 @@ async function sendTaken(card, row) {
       await email.sendEmail({ to: buyerEmail, subject: `Your ${amount} gift card for ${businessName} is on its way`, text: words, html: `<p>${esc(words)}</p>` })
         .catch(() => null);
     }
-    // Its buyer or holder deleted their account while the email waited: their words and the address go with the code.
-    const { error: clearError } = await supabaseAdmin.from('BusinessGiftCard')
-      .update({ code_sealed: null, code_send_started_at: null, ...(row.erase_words_after_send ? { recipient_email: null, recipient_name: null, personal_note: null, erase_words_after_send: false } : {}) })
-      .eq('id', card.id).eq('code_sealed', row.code_sealed);
-    if (clearError) logger.warn('giftCards.sealed_code_not_erased', { giftCardId: card.id, error: clearError.message });
+    // Its buyer or holder deleted their account before or while the email went: their words and the address go with the code.
+    const clearPatch = {
+      code_sealed: null, code_send_started_at: null,
+      ...(row.erase_words_after_send ? { recipient_email: null, recipient_name: null, personal_note: null, erase_words_after_send: false } : {}),
+    };
+    const { data: cleared, error: clearError } = await supabaseAdmin.from('BusinessGiftCard')
+      .update(clearPatch).eq('id', card.id).eq('code_sealed', row.code_sealed).select('erase_words_after_send').maybeSingle();
+    if (clearError) {
+      logger.warn('giftCards.sealed_code_not_erased', { giftCardId: card.id, error: clearError.message });
+    } else if (cleared?.erase_words_after_send) {
+      // Account deletion marked the card while the email was in flight: erase its words now.
+      const { error: eraseError } = await supabaseAdmin.from('BusinessGiftCard')
+        .update({ recipient_email: null, recipient_name: null, personal_note: null, erase_words_after_send: false })
+        .eq('id', card.id).eq('erase_words_after_send', true);
+      if (eraseError) logger.warn('giftCards.words_not_erased', { giftCardId: card.id, error: eraseError.message });
+    }
   } catch (err) {
     logger.warn('giftCards.sealed_code_not_erased', { giftCardId: card.id, error: err.message });
   }
@@ -712,14 +723,21 @@ async function sweepRefunded({ limit = 1000 } = {}) {
 }
 
 /**
- * Whether a card can't be spent for now: the payment that bought it is in a dispute at the buyer's bank. Nothing more
- * is held on it until the bank decides (won: it is good again; lost: it is voided). Throws when it can't be read.
+ * Whether a card can't be spent for now: the payment that bought it is in a dispute at the buyer's bank, or went back
+ * to its buyer in full (waiting to be voided once an earlier order's hold finishes). Nothing more is held on it until
+ * the bank decides (won: it is good again; lost or refunded in full: it is voided). Throws when it can't be read.
  */
 async function onHold(card) {
   if (!card?.purchase_payment_id) return false;
-  const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', card.purchase_payment_id).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('Payment')
+    .select('payment_status, dispute_id, dispute_status, amount_total, refunded_amount')
+    .eq('id', card.purchase_payment_id).maybeSingle();
   if (error) throw unavailable();
-  return data?.payment_status === 'disputed';
+  return Boolean(data) && (
+    ['disputed', 'refunded_full', 'refunded'].includes(data.payment_status)
+    || (data.amount_total > 0 && (data.refunded_amount || 0) >= data.amount_total)
+    || (Boolean(data.dispute_id) && data.dispute_status !== 'won')
+  );
 }
 
 /** True for the payout job: a card's payment is paid out only for a card that was issued and not voided. */
