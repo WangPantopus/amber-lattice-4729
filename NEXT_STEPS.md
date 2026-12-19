@@ -2019,7 +2019,7 @@ Not built: delivery. Orders for a later day and items in the main Search came wi
 
 ## Phone checks, pickup on a later day, punch cards, gift cards and AI assistants: Wave 1 (added December 19)
 
-You asked on December 18 for Wave 1 to be built from your three documents: the public server for AI assistants (Track C) and Phase C1 of business and commerce (Track B). All of it is in `dev`, on the web, iPhone and Android, and goes live on staging with it. **Promoting `dev` to `master` turns all of it on in production at once, except gift cards,** which wait behind the server switch `business_gift_cards` until counsel approves their terms. Track A (Dispatch) is not started.
+You asked on December 18 for Wave 1 to be built from your three documents: the public server for AI assistants (Track C) and Phase C1 of business and commerce (Track B). All of it is in `dev`, on the web, iPhone and Android, and goes live on staging with it. **Promoting `dev` to `master` turns all of it on in production at once, except gift cards,** which wait behind a server switch until counsel approves their terms (the order of steps is below). Track A (Dispatch) is not started.
 
 What works now:
 
@@ -2048,21 +2048,37 @@ Today's apps against a server without Wave 1 (production's, and `dev` as it was 
 
 These are yours:
 
-- [ ] **Phone checks need four Twilio Verify settings and `PHONE_HASH_KEY`** on staging, then production ([release checklist](docs/release/prod-config-checklist.md), Appendix A). Until then no app offers the phone check and paying at pickup needs a verified home, as today. Then verify your own number on a real phone, by text and by call.
-- [ ] **Walk it on staging**, then **promote `dev` to `master`**. Nothing but gift cards waits behind a switch. Each business still decides: pickup on a later day and punch cards are off for it until it turns them on.
-- [ ] **AI assistants, after promoting:** open `https://api.pantopus.com/.well-known/mcp.json`. The server is on by default. `MCP_PUBLIC_ENABLED=off` in the API's settings stops it at once. Once about 20 businesses take orders, you can list it in Claude's and ChatGPT's directories.
-- [ ] **Gift cards: counsel first.** Send the closed-loop terms, with two questions: what happens to an unspent balance when a business closes or stops taking orders (today the card is kept, with nothing to spend it on), and which states' rules on expiry and unclaimed money apply. Then set `GIFT_CARD_HASH_KEY` (never change it once a card is sold) and ask for the switch.
+- [ ] **Know what promoting does.** `dev` → `master` turns on everything above in production at once, except gift cards. Each business still decides: pickup on a later day and punch cards are off for it until it turns them on. Walk it on staging first (all of it is there since December 19).
+- [ ] **Phone checks need four Twilio Verify settings and `PHONE_HASH_KEY`**, on staging, then production ([release checklist](docs/release/prod-config-checklist.md), Appendix A). Until both are set, no app offers the phone check, and paying at pickup needs a verified home, as today. Then verify your own number on a real phone, by text and by call.
+- [ ] **Your pull request [6168](https://github.com/WangPantopus/amber-lattice-4729/pull/6168) (Wave D review fixes) must be rebased by hand over Wave 1 before it merges.** It changes the same order files, and its database change is stamped earlier than Wave 1's: it needs a new stamp, or the staging release stops. It also closes any order a day after it was accepted, which would end an order for a later day too early. The Wave 1 session that built scheduled pickup (`tb-schedule`) has that small fix ready to write once 6168 is in.
+- [ ] **AI assistants, after promoting:** open `https://api.pantopus.com/.well-known/mcp.json`. The server is on by default; `MCP_PUBLIC_ENABLED=off` in the API's settings stops it at once. Connect one real assistant (nobody has yet). Once about 20 businesses take orders, you can list it in Claude's and ChatGPT's directories.
 - [ ] **New store builds** carry the iPhone and Android screens. Older apps keep working and show none of it. On the iPhone, an assistant's booking link opens in the app once `IOS_CHECKOUT_LINKS=1` is set on Vercel (the step under Business and commerce, Phase A); until then it opens the web page, which works too.
 - [ ] **Start now, for Phase C2:** Apple's Tap to Pay entitlement, Google's review for calendar access, Twilio's A2P 10DLC brand and campaign, and the Apple and Google Wallet issuers.
 
-Decisions made where your documents were silent; say so if you want one changed:
+**Switching gift cards on**, in this order:
 
-- **Fees.** An order that comes from an AI assistant or from items in Search takes the same fee as one from Pantopus search. A gift card's sale takes the fee of an ordinary order, once, at the sale; on an order paid partly by gift card, Pantopus's percent is taken only on what the customer's own card pays. A new customer whose first order is paid entirely by gift card counts as the business's own, so later orders take the lower fee.
-- **Rewards and gift cards are for card orders only,** never pay at pickup. One discount an order: a reward or a mail coupon, not both. A reward with an end date runs out that many days after the customer's last counted order.
-- **Gift cards have no switch of their own for a business:** once they are on, every published business that takes card orders sells them. Someone who has only paid by gift card isn't counted as a paying customer in Insights.
-- **A customer can cancel an order for a later day only until the business accepts it.** After that the business cancels or refunds. Stock is taken when the order is placed.
-- **Phone checks are for US numbers,** and the account that loses a number isn't told.
+1. [ ] Counsel approves the terms. Ask two things beside them: what happens to an unspent balance when a business closes or stops taking orders, and which states' rules on expiry and unclaimed money apply.
+2. [ ] Set `GIFT_CARD_HASH_KEY` on staging, then production. **Never change it once a card has been sold:** no card sold before would work again.
+3. [ ] Decide the lines marked "gift cards" below.
+4. [ ] Ask for the switch `business_gift_cards`: staging first, then production.
 
-Known limits: a guest's order paid entirely by gift card can't be saved to an account later. An order with a mail coupon for a later day can't be accepted if the customer used that coupon elsewhere first. The assistants' request limits are counted inside one server and start again when it restarts.
+**Decide.** Each works as written today; say which you want changed.
+
+- [ ] **The fee on orders from AI assistants and from items in Search** is the one for customers Pantopus brought, as for Pantopus search. The other choice: the business's own lower rate.
+- [ ] **A phone number proven on one account leaves any other account** that had it, and that account isn't told. The other choice: send it a notice.
+- [ ] **Phone checks take US numbers only.** Opening other countries means allowing them at Twilio too.
+- [ ] **Rewards come off card orders only**, never pay at pickup, and not with a mail coupon.
+- [ ] **A reward with an end date runs out that many days after the customer's last counted order**, all of their rewards together. One given back after that date comes back already expired. The other choice: each reward keeps its own date.
+- [ ] **A customer can cancel an order for a later day only until the business accepts it**; then the business cancels or refunds. The other choice: a cutoff, such as the day before. Stock is taken when the order is placed, not on the day.
+- [ ] **An order for a later day with a mail coupon can't be accepted if the customer used that coupon elsewhere first.** The other choice: accept it at the full price, after asking them.
+- [ ] **An assistant can work out roughly how many of an item are left** by asking for bigger bags, as anyone can in the bag today. The other choice: say only "fewer" above a small number.
+- [ ] **The assistants' request limits are counted inside one server** and start again when it restarts. Fine with one server; a second needs a shared counter.
+- [ ] *Gift cards:* **selling one costs the business the fee of an ordinary order, once, at the sale.** The other choice: the full rate on every card.
+- [ ] *Gift cards:* **on an order paid partly by gift card, the gift card pays the goods first, then tax, then tip,** and Pantopus's percent is taken only on what the customer's own card pays.
+- [ ] *Gift cards:* **every published business that takes card orders sells them** once they are on. The other choice: each business turns them on for itself.
+- [ ] *Gift cards:* **for card orders only,** never pay at pickup. With a mail coupon on the order, 50 cents are left for the customer's own card.
+- [ ] *Gift cards:* **an order paid in full by gift card doesn't count as a payment** in the customer list, the repeat filter and Insights. So a customer Pantopus brought stays at the higher fee until they pay by card; and a new customer whose very first order is paid that way goes on record as the business's own, at the lower fee. The other choice: count it like a card payment.
+- [ ] *Gift cards:* **a guest's order paid in full by gift card can't be saved to an account later.** Changing that needs a small database change.
+- [ ] *Gift cards:* **refunds fill the gift card first,** then the customer's card. The monthly statement lists gift-card sales and their tax apart from its totals. A stamp counts the part a gift card paid; buying a gift card earns none.
 
 Not built, as you set: Track A (Dispatch), and Phase C2 (Tap to Pay, calendar sync, Wallet passes, text alerts).
