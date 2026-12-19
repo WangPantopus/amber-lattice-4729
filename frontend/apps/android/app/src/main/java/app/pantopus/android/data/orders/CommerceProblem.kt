@@ -61,6 +61,8 @@ data class CommerceProblem(
     val orderId: String? = null,
     /** `details.current_status` of an order that moved on meanwhile. */
     val currentStatus: String? = null,
+    /** `details.retry_after_seconds`: asking before then can't pass. */
+    val retryAfterSeconds: Int? = null,
     /** Asking again later may answer otherwise (no connection, the server's own trouble). */
     val mayPassLater: Boolean = false,
 )
@@ -92,6 +94,7 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         soldOut = soldOutLines(details),
         orderId = details?.text("order_id"),
         currentStatus = details?.text("current_status"),
+        retryAfterSeconds = details?.optInt("retry_after_seconds")?.takeIf { it > 0 },
         mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
     )
 }

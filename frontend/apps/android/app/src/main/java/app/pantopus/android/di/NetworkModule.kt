@@ -142,6 +142,7 @@ import app.pantopus.android.data.api.services.PaymentsApi
 import app.pantopus.android.data.api.services.PenNamesApi
 import app.pantopus.android.data.api.services.PersonaDmApi
 import app.pantopus.android.data.api.services.PersonaEditApi
+import app.pantopus.android.data.api.services.PhoneVerificationApi
 import app.pantopus.android.data.api.services.PlaceApi
 import app.pantopus.android.data.api.services.PlanExtrasApi
 import app.pantopus.android.data.api.services.PlansApi
@@ -610,6 +611,11 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideStorefrontOrdersApi(retrofit: Retrofit): StorefrontOrdersApi = retrofit.create(StorefrontOrdersApi::class.java)
+
+    /** Wave 1 — proving the account's own mobile number. */
+    @Provides
+    @Singleton
+    fun providePhoneVerificationApi(retrofit: Retrofit): PhoneVerificationApi = retrofit.create(PhoneVerificationApi::class.java)
 
     @Provides
     @Singleton

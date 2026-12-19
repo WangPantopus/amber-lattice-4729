@@ -69,6 +69,8 @@ data class OrderPaymentModesDto(
     @Json(name = "pay_at_pickup_cap_text") val payAtPickupCapText: String? = null,
     @Json(name = "pay_at_pickup_eligible") val payAtPickupEligible: Boolean? = null,
     @Json(name = "pay_at_pickup_ineligible_reason") val payAtPickupIneligibleReason: String? = null,
+    /** What opens it when the person has to verify: `phone`, `home`, best first; null from an older server (a home). */
+    @Json(name = "pay_at_pickup_verify_with") val verifyWith: List<String>? = null,
 )
 
 @JsonClass(generateAdapter = true)
