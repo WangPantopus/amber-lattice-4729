@@ -11,6 +11,8 @@ import type {
   FoundingOfferStatus,
   BusinessDashboardResponse,
 } from '@pantopus/api';
+import type { CommerceSettings } from '@pantopus/api/endpoints/storefrontOrders';
+import type { PosConnectionSummary } from '@pantopus/api/endpoints/posSync';
 
 interface BusinessAccess {
   hasAccess: boolean;
@@ -41,6 +43,11 @@ export interface UseBusinessDataReturn {
   foundingOffer: FoundingOfferStatus | null;
   /** Switches the server decided for this business (Wave F); null until read or from an older server. */
   features: BusinessDashboardResponse['features'] | null;
+  /** How it takes orders (Wave D), and how many wait for an answer; null from an older server. */
+  commerceSettings: CommerceSettings | null;
+  pendingOrders: number | null;
+  /** The registers it is kept in step with (catalog.edit); null from a server that connects none. */
+  posConnections: PosConnectionSummary[] | null;
   loading: boolean;
   error: string;
   refresh: () => Promise<void>;
@@ -62,6 +69,9 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
   const [foundingOffer, setFoundingOffer] = useState<FoundingOfferStatus | null>(null);
   const [features, setFeatures] = useState<BusinessDashboardResponse['features'] | null>(null);
+  const [commerceSettings, setCommerceSettings] = useState<CommerceSettings | null>(null);
+  const [pendingOrders, setPendingOrders] = useState<number | null>(null);
+  const [posConnections, setPosConnections] = useState<PosConnectionSummary[] | null>(null);
   const reads = useRef({ generation: 0 }).current;
 
   const refresh = useCallback(async () => {
@@ -89,6 +99,9 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       setAccess(currentAccess);
       setOnboarding(res.onboarding || null);
       setFeatures(res.features || null);
+      setCommerceSettings(res.commerce_settings || null);
+      setPendingOrders(res.pending_orders_count ?? null);
+      setPosConnections(res.pos_connections_summary || null);
       // This owner-only banner must not hold up the dashboard or any of its tabs.
       // A reply from before another refresh, business or account cannot restore it.
       if (currentAccess.isOwner) {
@@ -121,6 +134,9 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     onboarding,
     foundingOffer,
     features,
+    commerceSettings,
+    pendingOrders,
+    posConnections,
     loading,
     error,
     refresh,

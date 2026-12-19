@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Inbox, Mailbox, Receipt, Scale } from 'lucide-react';
+import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Inbox, Mailbox, Receipt, Scale, ShoppingBag } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 
@@ -14,6 +14,7 @@ export type BusinessTabKey =
   | 'catalog'
   | 'pages'
   | 'inbox'
+  | 'orders'
   | 'quotes'
   | 'bookings'
   | 'team'
@@ -71,6 +72,9 @@ export const BUSINESS_TABS: BusinessTab[] = [
   // The inbox's rooms answer only people who may answer for the business. The server lists inbox.reply for exactly
   // those (backend/utils/businessPermissions.js getUserAccess), so the tab never opens on a refusal.
   { key: 'inbox', label: 'Inbox', icon: Inbox, group: 'work', allowed: can('inbox.reply') },
+  // Wave D: the counter's queue of pickup orders from the business's page (orders.manage). The server lists every
+  // permission it knows, an owner's too, so a server without orders shows no tab.
+  { key: 'orders', label: 'Orders', icon: ShoppingBag, group: 'work', allowed: (a) => a.hasAccess && a.permissions.includes('orders.manage') },
   // Every quote the business sent, by where it stands. GET …/quotes reads with quotes.manage or finance.view.
   { key: 'quotes', label: 'Quotes', icon: ClipboardList, group: 'work', allowed: (a) => can('quotes.manage')(a) || can('finance.view')(a) },
   // The bookings inbox, on this business. The server lets every active member read it.

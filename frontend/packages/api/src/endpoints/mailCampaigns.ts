@@ -22,11 +22,12 @@ export type CampaignStatus =
 
 /**
  * What "Order on Pantopus" opens, as a draft stores it: the counter page ('business_page', no id), a catalog service
- * booked and paid online ('catalog_item', its id) or a booking type that is not a catalog service ('event_type').
+ * booked and paid online ('catalog_item', its id), a booking type that is not a catalog service ('event_type') or an
+ * order from the business's page with the coupon in the bag ('storefront_order', Wave D, no id).
  * Choose from GET …/mail-campaigns/order-targets: anything else is refused (400 CAMPAIGN_INVALID, field
  * 'offer.order_target').
  */
-export type CampaignOrderTargetType = 'business_page' | 'catalog_item' | 'event_type';
+export type CampaignOrderTargetType = 'business_page' | 'catalog_item' | 'event_type' | 'storefront_order';
 export interface CampaignOrderTarget {
   type: CampaignOrderTargetType;
   id?: string | null;
@@ -42,6 +43,8 @@ export interface OrderTargetBooking {
   pay_now_cents: number | null;
   duration_min: number | null;
 }
+
+export interface OrderTargetStorefront { business_id: string; username: string; item_id: string | null }
 
 /** One checkout the composer can choose (GET …/mail-campaigns/order-targets), the counter first. */
 export interface CampaignOrderTargetOption {
@@ -59,6 +62,8 @@ export interface CampaignOrderTargetOption {
   /** The business's username, for the counter. */
   username: string | null;
   booking: OrderTargetBooking | null;
+  /** Ordered from the business's page (Wave D): the whole storefront, or one item. */
+  storefront?: OrderTargetStorefront | null;
 }
 
 /** GET /api/businesses/:businessId/mail-campaigns/order-targets (ads.view) */
@@ -80,6 +85,7 @@ export interface OfferOrderTarget {
   available?: boolean;
   price_cents?: number | null;
   booking?: OrderTargetBooking | null;
+  storefront?: OrderTargetStorefront | null;
 }
 
 /** A coupon's offer as the composer sends it. */

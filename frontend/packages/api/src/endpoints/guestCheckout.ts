@@ -89,7 +89,7 @@ export const leaveSpots = (planId: string, guestReceiptToken: string) =>
 
 // ---- The receipt, and saving it to an account ----
 
-export type GuestPurchaseKind = 'invoice' | 'booking' | 'package' | 'plan';
+export type GuestPurchaseKind = 'invoice' | 'booking' | 'package' | 'plan' | 'order';
 
 export interface GuestReceipt extends Partial<GuestClaim> {
   kind: GuestPurchaseKind;

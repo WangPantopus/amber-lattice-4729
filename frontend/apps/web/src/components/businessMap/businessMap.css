@@ -350,6 +350,25 @@
   background: var(--bm-brand-wash);
   color: var(--bm-brand-ink);
 }
+/* What the words searched for matched here (Wave D). */
+.bm-row-item {
+  display: flex;
+  gap: 6px;
+  color: var(--bm-brand-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* A long name gives way; the price never does. */
+.bm-row-item span:first-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.bm-row-item span + span {
+  flex: none;
+  font-weight: 500;
+}
 /* A live Moment (CONTRACT §11), under the business's name in a row. */
 .bm-row-live {
   align-self: flex-start;

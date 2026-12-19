@@ -13,6 +13,8 @@ import HolidayHours, { type SpecialDay } from './public/HolidayHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ServiceAction, businessBookPath } from './public/AskForQuote';
+import OrderButton from '@/components/storefront/OrderButton';
+import { useStorefront } from '@/components/storefront/Storefront';
 import type { InquirySource } from '@pantopus/api';
 
 interface BlockData {
@@ -235,7 +237,9 @@ function PublicText({ data }: { data: Record<string, any> }) {
 }
 
 function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; catalog: Record<string, any>[]; ctx: BusinessContext }) {
-  let items = catalog || [];
+  // Where people order, what is sold out is read again while the page is open (nothing in the page editor's preview).
+  const store = useStorefront();
+  let items: Record<string, any>[] = store?.catalog ?? catalog ?? [];
   if (data.filter_kind) {
     items = items.filter((i) => i.kind === data.filter_kind);
   }
@@ -286,6 +290,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
                   ))}
                 </div>
               )}
+              {ctx.signedIn !== undefined && <OrderButton item={item} />}
               {ctx.signedIn !== undefined && ctx.business?.id && (
                 <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource} />
               )}

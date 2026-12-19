@@ -1,0 +1,78 @@
+import type { OrderErrorDetails, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
+import { apiError } from '@/components/money/money';
+
+/** "2:30 PM", with the day when it isn't today's ("2:30 PM tomorrow", "9:00 AM on Monday"). Null when there is no time. */
+export function clockTime(iso: string | null | undefined, now = new Date()): string | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days === 0) return time;
+  if (days === 1) return `${time} tomorrow`;
+  return `${time} on ${at.toLocaleDateString('en-US', days > 1 && days < 7 ? { weekday: 'long' } : { month: 'short', day: 'numeric' })}`;
+}
+
+export const pausedText = (resumeAt: string | null | undefined) => {
+  const back = clockTime(resumeAt);
+  return back ? `Not taking orders right now — back at ${back}.` : 'Not taking orders right now.';
+};
+
+/** "Open for orders · Ready in about 15 min", or why not. */
+export function storeLine(commerce: StorefrontCommerce): { open: boolean; text: string } {
+  if (commerce.paused_until && Date.parse(commerce.paused_until) > Date.now()) return { open: false, text: pausedText(commerce.paused_until) };
+  if (!commerce.open_for_orders_now) return { open: false, text: 'Closed for orders right now. You can still fill your bag.' };
+  return { open: true, text: `Open for orders · Ready in about ${commerce.default_prep_minutes} min` };
+}
+
+export interface OrderProblem {
+  code: string;
+  text: string;
+  details?: OrderErrorDetails | null;
+}
+
+/**
+ * Why this buyer can't pay this order at pickup, from the refusal's code or the preview's reason, and what they can do:
+ * paying by card is offered only where the business takes cards.
+ */
+export function pickupText(why: string | null | undefined, capText: string, cardOk: boolean): string {
+  switch (why) {
+    case 'PAY_AT_PICKUP_GUEST_REFUSED': case 'guest_sign_in_required':
+      return cardOk ? 'Sign in to pay at pickup, or pay by card now.' : 'Sign in to order: this business takes payment at pickup, from people with an account.';
+    case 'PAY_AT_PICKUP_VERIFICATION_REQUIRED': case 'verification_required':
+      // Accounts have no phone check of their own today, so a verified home is what opens this.
+      return `To pay at pickup, verify your home first.${cardOk ? ' Or pay by card now.' : ''}`;
+    case 'PAY_AT_PICKUP_CAP_EXCEEDED': case 'over_cap':
+      return `Pay at pickup is up to ${capText}. ${cardOk ? 'Pay by card or trim your bag.' : 'Trim your bag to go on.'}`;
+    case 'PAY_AT_PICKUP_LIMIT_REACHED': case 'open_order_limit':
+      return `You already have 2 orders to pay for at pickup. Pick one up first${cardOk ? ', or pay by card now' : ''}.`;
+    case 'PAY_AT_PICKUP_RESTRICTED': case 'prepaid_required':
+      return cardOk ? 'Online card payment is required for this order.' : 'Pay at pickup isn’t available for this order.';
+    case 'disabled_by_store': return 'This business takes card payment only.';
+    default: return `Pay at pickup isn’t available for this order.${cardOk ? ' Pay by card now.' : ''}`;
+  }
+}
+export const needsVerifying = (why: string | null | undefined) => why === 'PAY_AT_PICKUP_VERIFICATION_REQUIRED' || why === 'verification_required';
+
+/** What to say for each refusal (contract §2). A code this list doesn't have keeps the server's own sentence. */
+export function problemText(code: string | undefined, serverText: string, details?: OrderErrorDetails | null): string {
+  switch (code) {
+    case 'OWN_BUSINESS': return 'You can’t place an order with your own business.';
+    case 'BLOCKED': return 'You can’t order from this business right now.';
+    case 'UNPUBLISHED_BUSINESS': return 'This business isn’t open on Pantopus right now.';
+    case 'STORE_PAUSED': return pausedText(details?.resume_at);
+    case 'PAY_AT_PICKUP_CAP_EXCEEDED': return details?.cap_text ? `Pay at pickup is up to ${details.cap_text.replace(/\.00$/, '')}. Pay by card or trim your bag.` : serverText;
+    case 'PAY_AT_PICKUP_GUEST_REFUSED': return 'Sign in to pay at pickup, or pay by card now.';
+    case 'PAY_AT_PICKUP_RESTRICTED': return 'Online card payment is required for this order.';
+    case 'PRICE_CHANGED': return 'A price changed since you opened your bag. Here is the new total.';
+    default: return serverText;
+  }
+}
+
+/** The same for a call that failed. */
+export function orderProblem(error: unknown): OrderProblem & { status?: number } {
+  const { code, message, status } = apiError(error);
+  const details = (error as { data?: { details?: OrderErrorDetails } } | null)?.data?.details ?? null;
+  return { code: code ?? '', text: problemText(code, message, details), details, status };
+}

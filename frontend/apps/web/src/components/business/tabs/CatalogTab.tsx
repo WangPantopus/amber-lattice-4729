@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
-import type { CatalogItem } from '@pantopus/api';
+import type { CommerceSettings } from '@pantopus/api/endpoints/storefrontOrders';
+import type { PosConnectionSummary } from '@pantopus/api/endpoints/posSync';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { priceLine } from '@/components/businessMap/format';
@@ -12,8 +13,16 @@ import CatalogItemFields from '../shared/CatalogItemFields';
 import CatalogCategories from '../shared/CatalogCategories';
 import { catalogItemFields, catalogItemForm, kindLabel } from '../shared/catalogItemForm';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
+import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
+import { useBusinessCatalog, useStockSwitch } from '../shared/useBusinessCatalog';
+import { keptImport, LanePicker } from '../catalog/ImportCatalog';
+import type { Lane } from '../catalog/importWords';
+import type { PosReturn } from '../catalog/PosPanel';
+import { useRegisters } from '../catalog/posCache';
 
 const ServiceBookingSheet = dynamic(() => import('../booking/ServiceBookingSheet'), { ssr: false });
+const ImportCatalog = dynamic(() => import('../catalog/ImportCatalog'), { ssr: false });
+const POS_NAME: Record<string, string> = { square: 'Square', shopify: 'Shopify', stripe_products: 'Stripe Products' };
 
 // Launch cut #5 (Public scheduling): while it is off, no service offers online booking.
 const bookingAvailable = launchFeatures.publicScheduling && webFeatureFlags.scheduling;
@@ -21,17 +30,8 @@ const bookingAvailable = launchFeatures.publicScheduling && webFeatureFlags.sche
 const BOOKABLE = new Set(['service', 'class', 'rental']);
 
 const QUIET = 'px-3 py-1.5 rounded-lg border border-app-strong text-sm font-medium text-app-strong hover:bg-surface-raised transition disabled:opacity-50';
-const PAGE = 100;
-/** The whole catalog but what was archived: the dashboard's own answer stops at 50 items and leaves out most fields. */
-async function readCatalog(businessId: string) {
-  const all: CatalogItem[] = [];
-  for (let offset = 0; ; offset += PAGE) {
-    const { items } = await api.businesses.getCatalogItems(businessId, { limit: PAGE, offset });
-    all.push(...(items || []));
-    if ((items || []).length < PAGE) break;
-  }
-  return [...new Map(all.map((item) => [item.id, item])).values()].filter((item) => item.status !== 'archived');
-}
+
+type CatalogStockRow = Parameters<typeof StockSwitch>[0]['item'];
 
 interface CatalogTabProps {
   catalog: Record<string, any>[];
@@ -39,9 +39,24 @@ interface CatalogTabProps {
   onUpdate: () => void;
   canEdit: boolean;
   canManage: boolean;
+  /** How the business takes orders (Wave D); null from an older server, and then nothing of ordering or importing shows. */
+  commerce?: CommerceSettings | null;
+  /** May mark an item sold out: the counter's staff may, without changing the catalog. */
+  canStock?: boolean;
+  /** Null from a server that connects no registers: that way of importing isn't offered. */
+  posConnections?: PosConnectionSummary[] | null;
+  website?: string | null;
+  pageHref?: string | null;
+  payoutsHref?: string | null;
+  /** What a link asks for: an import to start, or the way back from a register's own page. */
+  startImport?: Lane | null;
+  /** Read the website at once: the tap that asked for it has been made. */
+  readNow?: boolean;
+  posReturn?: PosReturn | null;
+  onLinkRead?: () => void;
 }
 
-export default function CatalogTab({ catalog: initialCatalog, businessId, onUpdate, canEdit, canManage }: CatalogTabProps) {
+export default function CatalogTab({ catalog: initialCatalog, businessId, onUpdate, canEdit, canManage, commerce = null, canStock = false, posConnections = null, website, pageHref = null, payoutsHref = null, startImport = null, readNow = false, posReturn = null, onLinkRead }: CatalogTabProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [showCategories, setShowCategories] = useState(false);
   const [addForm, setAddForm] = useState(() => catalogItemForm());
@@ -51,7 +66,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
 
   // Which services are booked online comes with the same list, while scheduling is on.
   const [bookingFor, setBookingFor] = useState<{ id: string; name: string } | null>(null);
-  const list = useQuery({ queryKey: ['business-catalog', businessId], queryFn: () => readCatalog(businessId), staleTime: 0, retry: false });
+  const list = useBusinessCatalog(businessId);
   const categoriesQuery = useQuery({
     queryKey: ['business-catalog-categories', businessId],
     queryFn: async () => (await api.businesses.getCatalogCategories(businessId)).categories || [],
@@ -66,6 +81,20 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   const categoryName = (id: string | null | undefined) => categories.find((category) => category.id === id)?.name;
 
   const readAgain = () => { void list.refetch(); onUpdate(); };
+
+  // Wave D: bringing a catalog in, and what is sold out.
+  const importOn = canEdit && commerce !== null;
+  const stock = useStockSwitch(businessId);
+  const registers = useRegisters(businessId, posConnections);
+  const [importing, setImporting] = useState<{ lane: Lane | null; resume: string | null } | null>(null);
+  useEffect(() => {
+    if (importOn && (startImport || posReturn)) setImporting({ lane: posReturn ? 'pos' : startImport, resume: null });
+  }, [importOn, startImport, posReturn]);
+  const [unfinished, setUnfinished] = useState<string | null>(() => (importOn ? keptImport(businessId) : null));
+  const { refetch: readItems } = list;
+  const { refetch: readCategories } = categoriesQuery;
+  const importedSome = useCallback(() => { void readItems(); void readCategories(); }, [readItems, readCategories]);
+  const closeImport = () => { setImporting(null); setUnfinished(keptImport(businessId)); onLinkRead?.(); };
 
   // Putting the items in order: moved here first, saved together with Done.
   const [order, setOrder] = useState<string[] | null>(null);
@@ -94,8 +123,8 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   };
 
   const addItem = async () => {
-    const checked = catalogItemFields(addForm);
-    if (checked.error) { toast.error(checked.error); return; }
+    const checked = catalogItemFields(addForm, commerce !== null);
+    if (!checked.fields) { toast.error(checked.error); return; }
     setSaving(true);
     try {
       const last = Math.max(0, ...items.map((item) => item.sort_order || 0));
@@ -146,6 +175,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
               {/* Until the whole list is read its order isn't known. */}
               {canEdit && list.data && items.length > 1 && <button onClick={() => { setShowAdd(false); setOrder(items.map((item) => item.id)); }} className={QUIET}>Reorder</button>}
               {canManage && <button onClick={() => setShowCategories(!showCategories)} aria-expanded={showCategories} className={QUIET}>Categories</button>}
+              {importOn && items.length > 0 && <button onClick={() => setImporting({ lane: null, resume: null })} className={QUIET} data-testid="open-import">Import</button>}
               {canEdit && <button
                 onClick={() => setShowAdd(!showAdd)}
                 className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition"
@@ -157,6 +187,28 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
         </div>
       </div>
 
+      {importOn && !order && unfinished && !importing && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-200 bg-violet-50 p-4" data-testid="import-unfinished">
+          <p className="text-sm font-semibold text-app">You have an import to check and publish.</p>
+          <button onClick={() => setImporting({ lane: null, resume: unfinished })} className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Go on with it</button>
+        </div>
+      )}
+      {importOn && !order && list.data && items.length === 0 && !showAdd && (
+        <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" aria-labelledby="import-card" data-testid="import-card">
+          <h3 id="import-card" className="flex items-center gap-2 text-base font-bold text-app"><Sparkles className="h-5 w-5 text-app-business" aria-hidden /> Import your catalog in 60 seconds</h3>
+          <p className="mb-4 mt-1 max-w-2xl text-sm text-app-secondary">Pick anything you already have. Pantopus reads the items, prices, options and photos, and you check them once before they go on your page.</p>
+          <LanePicker registers={posConnections !== null} onPick={(lane) => setImporting({ lane, resume: null })} />
+        </section>
+      )}
+      {importOn && !order && registers.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
+          <span className="text-app">
+            {registers.map((row) => `${POS_NAME[row.provider] ?? row.provider}${row.status === 'needs_reauth' ? ' needs you to sign in again' : ` is connected · ${row.synced_items_count ?? 0} items`}`).join(' · ')}
+          </span>
+          <button onClick={() => setImporting({ lane: 'pos', resume: null })} className="font-semibold text-violet-600 hover:underline">Manage</button>
+        </div>
+      )}
+
       {canManage && showCategories && !order && (
         <CatalogCategories businessId={businessId} categories={categories} countOf={(id) => items.filter((item) => item.category_id === id).length}
           onChanged={() => { void categoriesQuery.refetch(); void list.refetch(); }} />
@@ -164,7 +216,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
 
       {canEdit && showAdd && !order && (
         <div className="rounded-xl border border-violet-200 bg-violet-50 p-5 space-y-3">
-          <CatalogItemFields form={addForm} onChange={(change) => setAddForm((now) => ({ ...now, ...change }))} categories={categories} />
+          <CatalogItemFields form={addForm} onChange={(change) => setAddForm((now) => ({ ...now, ...change }))} categories={categories} ordering={commerce !== null} />
           <button onClick={addItem} disabled={saving} className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50">
             {saving ? 'Adding…' : 'Add Item'}
           </button>
@@ -187,6 +239,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
                       Featured
                     </span>
                   )}
+                  <SyncedPill item={item} />
                   {item.status === 'draft' && (
                     <span className="text-[10px] font-semibold text-app-secondary bg-surface-muted border border-app rounded-full px-2 py-0.5">
                       Draft
@@ -212,6 +265,9 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
                 {item.price_cents != null && (
                   <span className="text-sm font-semibold text-app-strong">{priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}</span>
                 )}
+                {commerce && item.is_orderable && (canStock || canEdit) && (
+                  <StockSwitch item={item as CatalogStockRow} busy={stock.saving === item.id} onToggle={(inStock) => void stock.toggle(item as CatalogStockRow, inStock)} />
+                )}
                 {bookable && BOOKABLE.has(item.kind) && (
                   <button type="button" onClick={() => setBookingFor({ id: item.id, name: item.name })} data-testid={`service-booking-${item.id}`}
                     className="text-xs text-violet-600 hover:text-violet-700" aria-label={`Online booking for ${item.name}`}>
@@ -236,6 +292,10 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
       )}
       {bookingFor && (
         <ServiceBookingSheet businessId={businessId} item={bookingFor} onClose={() => setBookingFor(null)} onChanged={() => { void list.refetch(); }} />
+      )}
+      {importing && (
+        <ImportCatalog businessId={businessId} website={website} startLane={importing.lane} readNow={readNow} resumeJobId={importing.resume} settings={commerce} pageHref={pageHref} payoutsHref={payoutsHref}
+          registers={posConnections !== null} canManage={canManage} posReturn={posReturn} onClose={closeImport} onPublished={importedSome} />
       )}
     </div>
   );

@@ -167,6 +167,7 @@ function DiscoverBusinessesPage() {
           showBusinessUI={showBusinessUI}
           showUniversalUI={showUniversalUI}
           noLocation={noLocation}
+          center={homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null}
           homeLoading={homeLoading}
           hasHome={hasHome}
           sentinelRef={sentinelRef}

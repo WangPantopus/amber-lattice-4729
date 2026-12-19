@@ -1,0 +1,425 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Clock, CreditCard, MapPin, Store } from 'lucide-react';
+import type { Appearance } from '@stripe/stripe-js';
+import { getAuthToken, storefrontOrders, type BusinessLocation } from '@pantopus/api';
+import type { BuyerOrder, OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
+import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
+import PayWithStripe from '@/components/money/PayWithStripe';
+import { formatCents, requestId } from '@/components/money/money';
+import { streetLine } from '@/components/business/shared/streetLine';
+import { authPageHref } from '@/lib/auth-utils';
+import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import { asMyself, stillSignedIn } from './asMyself';
+import { emptyBag, linesFor, setCoupon, setQuantity } from './bag';
+import CouponCard, { type BagCoupon } from './CouponCard';
+import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
+import Drawer from './Drawer';
+import PriceLines from './PriceLines';
+import Stepper from './Stepper';
+import { needsVerifying, orderProblem, pickupText, problemText, storeLine } from './storeWords';
+import { useStorefront } from './Storefront';
+import TipChips, { tipCentsOf, type Tip } from './TipChips';
+
+// Stripe's own form on a dark page (its usual dress is white).
+const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6', borderRadius: '8px', spacingUnit: '4px', fontFamily: 'system-ui, -apple-system, sans-serif' } };
+
+/** An order's page: in the app for someone signed in, on its own for someone without an account. */
+const orderPage = (orderId: string, guest: boolean) => (guest ? `/order/${orderId}` : `/app/orders/${orderId}`);
+
+/**
+ * An order this bag made before that came to nothing: its card never started, its time ran out, or it was taken back.
+ * (One paid at pickup that the business declined, or never answered, did reach it: that one is shown.)
+ */
+const cameToNothing = ({ status, payment_mode }: BuyerOrder) =>
+  status === 'cancelled' || (payment_mode === 'prepaid' && (status === 'expired' || status === 'declined'));
+
+/** Where a card is being authorized, for an order the server holds. */
+interface Paying { orderId: string; guestToken: string | null; secret: string; publishableKey: string | null; totalText: string }
+
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+/**
+ * The bag and its checkout. Everything shown as money is the server's preview of this very bag; paying now puts a hold on
+ * the card that the business takes when it accepts the order, and paying at pickup sends the order straight away.
+ */
+export default function BagSheet({ location, onClose }: { location: BusinessLocation | null; onClose: () => void }) {
+  const store = useStorefront();
+  const router = useRouter();
+  const businessId = store?.businessId ?? '';
+  const businessName = store?.businessName ?? '';
+  const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
+  const { offerDeliveryId, wayIn } = store?.bag ?? { offerDeliveryId: null, wayIn: null };
+  const commerce = store?.commerce;
+  const refreshStore = store?.refresh;
+
+  // A sign-in that ran out while the page was open is renewed first, so its owner isn't taken for a guest.
+  const [signedIn, setSignedIn] = useState<boolean | null>(() => (getAuthToken() === null ? false : null));
+  useEffect(() => {
+    if (signedIn !== null) return;
+    void stillSignedIn().then(setSignedIn);
+  }, [signedIn]);
+
+  const [settling, setSettling] = useState(() => unfinishedCheckout(businessId) !== null);
+  const [picked, setPicked] = useState<OrderPaymentMode | null>(null);
+  const mode: OrderPaymentMode = picked ?? (commerce?.prepaid_available || !commerce?.pay_at_pickup_available ? 'prepaid' : 'pay_at_pickup');
+  const [tip, setTip] = useState<Tip>({ kind: 'none' });
+  const [base, setBase] = useState(() => lines.reduce((sum, line) => sum + (line.problem ? 0 : line.cents ?? 0), 0));
+  const [typedCode, setTypedCode] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'error' | 'note'; text: string } | null>(null);
+  const [paying, setPaying] = useState<Paying | null>(null);
+  const [cardBusy, setCardBusy] = useState(false);
+
+  const coupon: BagCoupon | null = useMemo(() => (offerDeliveryId ? { deliveryId: offerDeliveryId } : typedCode ? { code: typedCode } : null), [offerDeliveryId, typedCode]);
+  const ready = useMemo(() => lines.filter((line) => !line.problem), [lines]);
+  const wrong = lines.filter((line) => line.problem);
+  const tipCents = mode === 'prepaid' ? tipCentsOf(tip, base) : 0;
+  const input = useMemo<OrderInput>(() => ({
+    location_id: null,
+    fulfillment_mode: 'pickup',
+    payment_mode: mode,
+    items: linesFor(ready),
+    tip_cents: tipCents,
+    ...(coupon?.deliveryId ? { offer_delivery_id: coupon.deliveryId } : coupon?.code ? { coupon_code: coupon.code } : {}),
+    way_in: wayIn ?? 'business_page',
+  }), [mode, ready, tipCents, coupon, wayIn]);
+  const wanted = JSON.stringify(input);
+  const asked = useSettled(wanted, 250);
+  const preview = useQuery({
+    queryKey: ['storefront', 'preview', businessId, signedIn, asked],
+    queryFn: ({ signal }) => asMyself(
+      () => storefrontOrders.previewOrder(businessId, JSON.parse(asked) as OrderInput, { signal }),
+      (answer) => answer.payment_modes_available.pay_at_pickup_ineligible_reason === 'guest_sign_in_required',
+    ),
+    enabled: Boolean(businessId) && signedIn !== null && !settling && ready.length > 0 && !paying,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    gcTime: 60_000,
+    retry: false,
+  });
+  const priced: OrderPreview | undefined = ready.length ? preview.data : undefined;
+  const settled = asked === wanted && !preview.isFetching && !preview.isPlaceholderData;
+  useEffect(() => {
+    if (priced && !preview.isPlaceholderData) setBase(priced.subtotal_cents - priced.discount_cents);
+  }, [priced, preview.isPlaceholderData]);
+
+  // The server knows something the page doesn't yet (an item that just sold out): the page is read again, once for each.
+  const soldOut = (priced?.warnings ?? []).some((warning) => warning.code === 'OUT_OF_STOCK');
+  const previewFailed = preview.isError && !preview.isFetching;
+  const readAgainFor = useRef('');
+  useEffect(() => {
+    if ((!soldOut && !previewFailed) || readAgainFor.current === asked) return;
+    readAgainFor.current = asked;
+    void refreshStore?.().catch(() => undefined);
+  }, [soldOut, previewFailed, asked, refreshStore]);
+
+  const bagScope = `bag:${businessId}`;
+  const openOrder = useCallback((orderId: string) => {
+    emptyBag(businessId);
+    forgetCheckout(businessId);
+    dropPurchase(bagScope);
+    router.push(orderPage(orderId, signedIn === false));
+  }, [bagScope, businessId, router, signedIn]);
+
+  // A card form left open the last time (the tab was closed): its order went through, or is let go, before this bag is priced.
+  const settledOnce = useRef(false);
+  useEffect(() => {
+    if (!settling || signedIn === null || settledOnce.current) return;
+    settledOnce.current = true;
+    void settleCheckout(businessId).then((placed) => { if (placed) openOrder(placed); else setSettling(false); });
+  }, [settling, signedIn, businessId, openOrder]);
+
+  if (!store || !commerce) return null;
+
+  const warnings: OrderWarning[] = priced?.warnings ?? [];
+  const pickupWarning = warnings.find((warning) => warning.code.startsWith('PAY_AT_PICKUP_'));
+  const stockWarning = warnings.find((warning) => warning.code === 'OUT_OF_STOCK');
+  const blocking = warnings.filter((warning) => warning !== pickupWarning && warning !== stockWarning);
+  const available = priced?.payment_modes_available;
+  const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
+  const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
+  const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
+  const reason = mode === 'pay_at_pickup' && available && !available.pay_at_pickup_eligible ? available.pay_at_pickup_ineligible_reason : null;
+  const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk) : null;
+  const guest = signedIn === false;
+  const needsSignIn = guest && mode === 'pay_at_pickup';
+  const guestReady = !guest || (guestEmailOk(person.email) && person.name.trim() !== '');
+  const signInHref = authPageHref('/login', `/b/${encodeURIComponent(store.username)}?bag=1`);
+  const open = storeLine(commerce);
+  const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item.available]));
+  for (const item of priced?.items ?? []) if (!item.in_stock && !shortOf.has(item.catalog_item_id)) shortOf.set(item.catalog_item_id, 0);
+  const canPlace = Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && guestReady && signedIn !== null;
+
+  const place = async () => {
+    if (!priced || !canPlace) return;
+    setBusy(true);
+    setMessage(null);
+    const email = guest ? person.email.trim() : '';
+    const name = guest ? person.name.trim() : '';
+    const order: OrderInput = { ...input };
+    // A coupon the server turned down isn't sent: the bag says so, and the order goes at the price shown.
+    if (!priced.coupon?.applied) { delete order.offer_delivery_id; delete order.coupon_code; }
+    // One id for this very order, kept through a reload: a retry is the same order, never a second one.
+    const what = JSON.stringify([order, priced.total_cents, note.trim()]);
+    const kept = keptPurchase(bagScope);
+    let purchase = kept?.what === what && kept.email.toLowerCase() === email.toLowerCase() ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
+    const send = () => {
+      keepPurchase(bagScope, purchase);
+      return asMyself(() => storefrontOrders.createOrder(businessId, {
+        ...order,
+        client_request_id: purchase.requestId,
+        expected_total_cents: priced.total_cents,
+        customer_note: note.trim() || null,
+        ...(guest ? { guest_email: email, guest_name: name } : {}),
+      }));
+    };
+    try {
+      let made = await send();
+      // The same id answers the order it made, even one that came to nothing since: this tap is then an order of its own.
+      if (cameToNothing(made.order)) {
+        purchase = { ...purchase, requestId: requestId(), receiptToken: undefined };
+        made = await send();
+      }
+      if (cameToNothing(made.order)) {
+        dropPurchase(bagScope);
+        setMessage({ tone: 'error', text: 'We couldn’t start your order. Please try again.' });
+        return;
+      }
+      const token = made.guest_receipt_token;
+      // What opens a guest's order stays in this tab, for its page and for a bank's page that comes back to it.
+      if (token) keepPurchase(`order:${made.order.id}`, { requestId: purchase.requestId, what: made.order.id, email, name, receiptToken: token });
+      if (made.payment) {
+        rememberCheckout(businessId, made.order.id);
+        setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.total_text });
+      } else {
+        openOrder(made.order.id);
+      }
+    } catch (error) {
+      if (!guest && !(await stillSignedIn())) {
+        // It has ended for good: the bag goes on as a guest's, with the fields that needs.
+        setSignedIn(false);
+        setMessage({ tone: 'note', text: 'You’re signed out now. Sign in again, or add your name and email to go on.' });
+        return;
+      }
+      const problem = orderProblem(error);
+      if (problem.code === 'COUPON_INVALID') dropCoupon();
+      // That id belongs to another order: the next tap makes one of its own.
+      if (problem.code === 'ORDER_REQUEST_REUSED') dropPurchase(bagScope);
+      setMessage({ tone: problem.code === 'PRICE_CHANGED' ? 'note' : 'error', text: problem.text });
+      // Whatever changed (a price, the stock, the shop's hours), the bag and the page show it as it now is.
+      if (problem.status && problem.status < 500) await Promise.allSettled([store.refresh(), preview.refetch()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeCoupon = (next: BagCoupon | null) => {
+    setMessage(null);
+    setTypedCode(next?.code ?? null);
+    setCoupon(businessId, next?.deliveryId ?? null);
+  };
+  const dropCoupon = () => { setTypedCode(null); setCoupon(businessId, null); };
+
+  // Back from the card form: the hold on the items (and the coupon) is let go at once, instead of when it runs out.
+  const backToBag = async () => {
+    if (!paying || cardBusy) return;
+    const { orderId, guestToken } = paying;
+    setPaying(null);
+    dropPurchase(bagScope);
+    // If it can't be called off now, the bag tries again the next time it is opened.
+    await asMyself(() => storefrontOrders.cancelOrder(orderId, guestToken)).then(() => { forgetCheckout(businessId); dropPurchase(`order:${orderId}`); }, () => undefined);
+    void preview.refetch();
+  };
+  const leave = () => {
+    if (cardBusy) return;
+    if (paying) void backToBag();
+    onClose();
+  };
+
+  if (paying) {
+    const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    return (
+      <Drawer title="Pay by card" onBack={() => void backToBag()} onClose={leave} locked={cardBusy}>
+        <div className="space-y-4" data-testid="bag-card-step">
+          <div className="flex items-baseline justify-between">
+            <span className="text-sm text-app-text-secondary">{businessName} · Pickup</span>
+            <span className="text-lg font-bold tabular-nums text-app-text">{paying.totalText}</span>
+          </div>
+          <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
+            Your card is authorized now and charged only when {businessName} accepts. If it can’t take the order, the hold is released.
+          </p>
+          <PayWithStripe
+            sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
+            payLabel={`Authorize ${paying.totalText} and place order`}
+            appearance={dark ? NIGHT : undefined}
+            returnUrl={`${window.location.origin}${orderPage(paying.orderId, guest)}`}
+            purchaseScope={`order:${paying.orderId}`}
+            overCodes={['ORDER_ALREADY_CLOSED', 'NOT_FOUND']}
+            confirm={() => asMyself(() => storefrontOrders.confirmOrderAuth(paying.orderId, paying.guestToken))}
+            onPaid={({ order }) => openOrder(order.id)}
+            onBusy={setCardBusy}
+            onOver={() => dropPurchase(bagScope)}
+            onCancel={() => void backToBag()}
+          />
+        </div>
+      </Drawer>
+    );
+  }
+
+  const button = wrong.length > 0 || stockWarning ? 'Fix what’s marked above to go on'
+    : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
+    : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
+      : mode === 'prepaid' ? `Continue to payment · ${priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
+
+  // Beside the button that was tapped: at the end of a long bag it would be out of sight.
+  const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}</p>;
+
+  return (
+    <Drawer title="Your bag · Pickup" onClose={onClose} locked={busy} footer={lines.length > 0 && (
+      needsSignIn ? (
+        <div className="space-y-2">
+          <Link href={signInHref} className="flex h-12 w-full items-center justify-center rounded-xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-700" data-testid="bag-sign-in">Sign in to pay at pickup</Link>
+          <Link href={authPageHref('/register', `/b/${encodeURIComponent(store.username)}?bag=1`)} className="flex h-11 w-full items-center justify-center rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Create an account</Link>
+        </div>
+      ) : (
+        <>
+          {said}
+          <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
+            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
+            {busy ? 'One moment…' : button}
+          </button>
+          {ready.length > 0 && <p className="mt-2 text-center text-xs text-app-text-secondary">
+            {mode === 'prepaid' ? `Your card is charged only when ${businessName} accepts.` : `Nothing is charged online. ${businessName} confirms your order before making it.`}
+          </p>}
+        </>
+      ))}>
+      {lines.length === 0 ? (
+        <div className="py-16 text-center">
+          <p className="text-sm font-semibold text-app-text">Your bag is empty</p>
+          <p className="mt-1 text-sm text-app-text-secondary">Tap + Add on anything you’d like.</p>
+          <button type="button" onClick={onClose} className="mt-4 rounded-lg border border-app-border px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover">Back to the menu</button>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="space-y-1.5 text-sm">
+            {/* Said once: below, as why the order can't go, when it is closed or paused. */}
+            {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && (
+              <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
+            )}
+            {location && (
+              <p className="flex items-start gap-2 text-app-text-secondary">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <span>{[location.is_home_based ? null : streetLine(location), [location.city, location.state].filter(Boolean).join(', ')].filter(Boolean).join(', ') || location.label}</span>
+              </p>
+            )}
+            {(priced?.pickup_instructions ?? commerce.pickup_instructions) && (
+              <p className="flex items-start gap-2 text-app-text-secondary"><Store className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{priced?.pickup_instructions ?? commerce.pickup_instructions}</span></p>
+            )}
+          </div>
+
+          {blocking.map((warning) => (
+            <p key={warning.code} role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid={`bag-warning-${warning.code}`}>
+              {problemText(warning.code, warning.message, warning.details)}
+              {warning.code === 'BUSINESS_CANNOT_RECEIVE' && pickupOk && mode === 'prepaid' && (
+                <button type="button" onClick={() => setPicked('pay_at_pickup')} className="ml-1 font-semibold underline">Pay at pickup instead</button>
+              )}
+            </p>
+          ))}
+
+          <ul className="divide-y divide-app-border-subtle" data-testid="bag-lines">
+            {lines.map((line) => {
+              const left = line.problem ? undefined : shortOf.get(line.itemId);
+              const problem = line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'
+                : line.problem === 'gone' ? 'No longer on the menu'
+                  : line.problem === 'options_changed' ? 'Its options changed: take it out and add it again'
+                    : left !== undefined ? `Only ${left} left` : null;
+              return (
+                <li key={line.key} className={`flex items-start justify-between gap-3 py-3 ${problem ? '-mx-2 rounded-lg bg-amber-50 px-2' : ''}`}>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold text-app-text">{line.name}</p>
+                    {line.optionsText && <p className="text-xs text-app-text-secondary">{line.optionsText}</p>}
+                    {line.note && <p className="text-xs italic text-app-text-secondary">“{line.note}”</p>}
+                    {problem ? <p role="alert" className="mt-0.5 text-xs font-semibold text-amber-700">{problem}</p>
+                      : line.cents != null && <p className="mt-0.5 text-sm tabular-nums text-app-text">{formatCents(line.cents)}</p>}
+                  </div>
+                  {line.problem
+                    ? <button type="button" onClick={() => setQuantity(businessId, line.key, 0)} className="shrink-0 rounded-lg border border-app-border px-3 py-1.5 text-sm font-semibold text-app-text hover:bg-app-hover">Take out</button>
+                    : <Stepper value={line.quantity} min={0} label={line.name} disabled={busy} onChange={(quantity) => { setMessage(null); setQuantity(businessId, line.key, quantity); }} />}
+                </li>
+              );
+            })}
+          </ul>
+
+          {ready.length > 0 && (
+            <>
+              {prepaidOk && pickupOk && (
+                <div>
+                  <p className="mb-2 text-sm font-semibold text-app-text" id="bag-pay-how">How to pay</p>
+                  <div role="radiogroup" aria-labelledby="bag-pay-how" className="grid grid-cols-2 gap-1 rounded-xl bg-app-surface-sunken p-1">
+                    {([['prepaid', 'Card or wallet', CreditCard], ['pay_at_pickup', `At pickup (up to ${capText})`, Store]] as const).map(([key, label, Icon]) => (
+                      <button key={key} type="button" role="radio" aria-checked={mode === key} disabled={busy} onClick={() => { setPicked(key); setMessage(null); }}
+                        className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 text-center text-xs font-semibold sm:text-sm ${mode === key ? 'bg-app-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}>
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden /> {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {pickupProblem && (
+                <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="pickup-problem">
+                  <p>{pickupProblem}</p>
+                  <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-semibold">
+                    {prepaidOk && <button type="button" onClick={() => setPicked('prepaid')} className="underline">Pay by card</button>}
+                    {needsVerifying(pickupWarning?.code ?? reason) && <Link href="/app/homes" className="underline">Verify your home</Link>}
+                  </p>
+                </div>
+              )}
+              {mode === 'pay_at_pickup' && !pickupProblem && priced && (
+                <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">No card needed now. Pay {priced.total_text} at the counter when you pick it up.</p>
+              )}
+
+              {mode === 'prepaid' && prepaidOk && (
+                <CouponCard businessId={businessId} coupon={coupon} answer={priced?.coupon} checking={!settled} onChange={changeCoupon} />
+              )}
+              {mode === 'pay_at_pickup' && coupon && prepaidOk && (
+                <p className="text-sm text-app-text-secondary">Your coupon comes off when you pay by card. <button type="button" onClick={() => setPicked('prepaid')} className="font-semibold text-violet-700 hover:underline">Pay by card</button></p>
+              )}
+              {mode === 'prepaid' && prepaidOk && <TipChips tip={tip} baseCents={base} onChange={setTip} disabled={busy} />}
+
+              <div>
+                <label htmlFor="bag-note" className="mb-1 block text-sm font-semibold text-app-text">Note for {businessName} <span className="font-normal text-app-text-secondary">(optional)</span></label>
+                <textarea id="bag-note" rows={2} maxLength={300} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} placeholder="I’ll be there in 15 minutes"
+                  className="w-full resize-none rounded-xl border border-app-border bg-app-surface px-3 py-2 text-base text-app-text sm:text-sm" />
+              </div>
+
+              {guest && mode === 'prepaid' && <GuestDetails value={person} onChange={setPerson} disabled={busy} signInHref={signInHref} nameRequired />}
+
+              {priced ? (
+                <PriceLines priced={priced} couponLabel={priced.coupon?.applied ? priced.coupon.label : null} feeLine className={settled ? '' : 'opacity-60'} />
+              ) : previewFailed ? (
+                <div role="alert" className="rounded-xl border border-app-border p-3 text-sm text-app-text">
+                  <p>{orderProblem(preview.error).text}</p>
+                  <button type="button" onClick={() => void preview.refetch()} className="mt-1 font-semibold underline">Try again</button>
+                </div>
+              ) : <div className="h-24 animate-pulse rounded-xl bg-app-surface-sunken" aria-label="Getting your total" />}
+            </>
+          )}
+        </div>
+      )}
+    </Drawer>
+  );
+}

@@ -36,6 +36,12 @@ import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/Ask
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
 import { ctaEventOf, takePageSource, trackBusinessTap } from './public/publicEvents';
+import StorefrontProvider, { useStorefront } from '@/components/storefront/Storefront';
+import { queryKeys } from '@/lib/query-keys';
+import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
+import OrderButton from '@/components/storefront/OrderButton';
+import { storeLine } from '@/components/storefront/storeWords';
+import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 
 interface BusinessPublicProfileProps {
   username: string;
@@ -67,6 +73,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [pages, setPages] = useState<BusinessPage[]>(() => (seeded ? initialData.pages || [] : []));
   const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(() => (seeded ? initialData.defaultPage || null : null));
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
+  // Ordering here (Wave D): nothing from an older server, and then the page is as it always was.
+  const [commerce, setCommerce] = useState<StorefrontCommerce | null>(() => (seeded ? initialData.commerce || null : null));
   // P1: licence, bond and insurance from records a proof linked (absent unless business_claim is on for the viewer).
   const [trustLines, setTrustLines] = useState<TrustLine[]>(() => (
     seeded && Array.isArray(initialData.trust_lines) ? (initialData.trust_lines as TrustLine[]) : []
@@ -100,6 +108,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   }, [catalog]);
   // "How was your visit?" notices link here with ?review=1: the Reviews tab opens, with the sheet when there's something to review.
   const [reviewAsked, setReviewAsked] = useState(false);
+  // A link that asks to order (a Moment's chip, a mail coupon, a search) opens on the menu.
+  const showMenu = useCallback(() => setActiveTab('catalog'), []);
   // Asked once: after the sheet has shown, coming back to the Reviews tab doesn't open it again.
   const reviewShown = useCallback(() => setReviewAsked(false), []);
   // "The business replied to your review" links here with ?reviews=1: the same tab, with nothing to write.
@@ -126,6 +136,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     staleTime: 60_000,
   });
   const canPayHere = counter.data?.open === true && !counter.data.checkout && currentUser?.id !== business?.id;
+
+  // The business's own team can't order from it, so its page doesn't offer to. Asked only where there is ordering, and kept
+  // with the side menu's copy of the same list.
+  const myTeams = useQuery({
+    queryKey: queryKeys.myBusinesses(),
+    queryFn: () => api.businesses.getMyBusinesses(),
+    enabled: !!currentUser?.id && commerce?.ordering_enabled === true,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const isTeam = !!business?.id && (currentUser?.id === business.id || !!myTeams.data?.businesses?.some((team) => team.business_user_id === business.id));
 
   // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
   // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
@@ -163,6 +184,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setPages(res.pages || []);
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
+      setCommerce(res.commerce || null);
       const official = (res as { trust_lines?: unknown }).trust_lines;
       setTrustLines(Array.isArray(official) ? (official as TrustLine[]) : []);
       setTrustKeysSent(Array.isArray(official));
@@ -298,6 +320,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
   const primaryLocation = locations.find((l) => l.is_primary) || locations[0];
   const bookPage = businessBookPath(catalog);
+  const ordering = commerce?.ordering_enabled === true && catalog.some((item) => item.is_orderable);
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
@@ -383,6 +406,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const socials = socialLinksOf(profile.social_links);
 
   return (
+    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={catalog}
+      location={primaryLocation || null} signedIn={!!currentUser} isTeam={isTeam} getSource={pageOrigin} onOrderLink={showMenu}>
     <div
       className="bg-app-surface-raised min-h-screen"
       // Wave F: a tap on Call, Directions, Website, Message, Ask for a quote or Book is counted for the business
@@ -465,6 +490,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 </div>
               )}
 
+              {ordering && <OrderingLine commerce={commerce} />}
+              {ordering && isTeam && <p className="mt-1 text-xs text-app-text-secondary" data-testid="ordering-team-note">Customers see an Order button here. You can’t order from your own business.</p>}
+
               {/* Tagline */}
               {business.tagline && (
                 <p className="mt-2 text-sm text-app-text-secondary italic">{business.tagline}</p>
@@ -473,15 +501,21 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
             {/* CTAs */}
             <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
-              {/* The main button: Book where a service books online, otherwise Ask for a quote (as on Android). */}
+              {/* The main button: the menu where people order, Book where a service books online, otherwise Ask for a quote (as on Android). */}
+              {ordering && !isTeam && (
+                <button type="button" onClick={showMenu} data-testid="business-order"
+                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
+                  Order for pickup
+                </button>
+              )}
               {bookPage ? (
                 <Link href={bookPage} data-testid="business-book"
-                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
+                  className={`w-full px-4 py-2 rounded-lg text-sm font-semibold transition text-center ${ordering ? SECOND_BUTTON : 'bg-violet-600 text-white hover:bg-violet-700'}`}>
                   Book
                 </Link>
               ) : canAskQuote && (
                 <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk} getSource={inquirySource}
-                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
+                  className={`w-full px-4 py-2 rounded-lg text-sm font-semibold transition disabled:opacity-60 ${ordering ? SECOND_BUTTON : 'bg-violet-600 text-white hover:bg-violet-700'}`} />
               )}
               {canPayHere && (
                 <Link href={`/pay/b/${encodeURIComponent(username)}`} data-testid="business-pay"
@@ -514,8 +548,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 onClick={handleOpenInquiry}
                 disabled={openingChat}
                 data-cta="cta_message"
-                // One filled button: Book or Ask for a quote where there is one, otherwise Message.
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
+                // One filled button: Order, Book or Ask for a quote where there is one, otherwise Message.
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${ordering || bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
               >
                 {openingChat ? 'Opening…' : 'Message'}
               </button>
@@ -693,7 +727,19 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         )}
       </div>
     </div>
+    </StorefrontProvider>
   );
+}
+
+
+// The header keeps one filled button: where people order, Book and Ask for a quote are drawn like the others.
+const SECOND_BUTTON = 'border border-app-border text-app-text-strong hover:bg-app-hover';
+
+/** "Open for orders · Ready in about 15 min", or why not. */
+function OrderingLine({ commerce }: { commerce: StorefrontCommerce }) {
+  const now = useStorefront()?.commerce ?? commerce;
+  const line = storeLine(now);
+  return <p className={`mt-2 text-sm font-medium ${line.open ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="ordering-line">{line.text}</p>;
 }
 
 
@@ -806,10 +852,14 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
   }, [linkedItemId]);
-  // Group by kind
+  // What is sold out is read again while the page is open; until then, and where nobody orders, it is the page's own.
+  const store = useStorefront();
+  const menu = useMenu(store?.catalog ?? catalog);
+  // Grouped by kind; where people order, by the business's own groups (Breads, Coffee…) when it has them.
+  const byCategory = Boolean(store) && menu.categories.length > 0;
   const grouped: Record<string, CatalogItem[]> = {};
-  for (const item of catalog) {
-    const k = item.kind || 'other';
+  for (const item of menu.shown) {
+    const k = byCategory ? item.category_name?.trim() || 'other' : item.kind || 'other';
     if (!grouped[k]) grouped[k] = [];
     grouped[k].push(item);
   }
@@ -826,9 +876,12 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
 
   return (
     <div className="space-y-6">
-      {Object.entries(grouped).map(([kind, items]) => (
-        <div key={kind}>
-          <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[kind] || kind}</h3>
+      <MenuFilters menu={menu} />
+      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
+      {/* What has no group of its own comes after those that have one. */}
+      {Object.entries(grouped).sort(([a], [b]) => (byCategory ? Number(a === 'other') - Number(b === 'other') : 0)).map(([group, items]) => (
+        <div key={group}>
+          <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[group] || group}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {items.map((item: CatalogItem) => (
               <div
@@ -841,7 +894,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                 ) : (
                   <div className="w-full h-20 bg-app-surface-sunken flex items-center justify-center">
                     <span className="text-2xl">
-                      {kind === 'menu_item' ? '🍽️' : kind === 'product' ? '📦' : kind === 'service' ? '⚡' : '📋'}
+                      {item.kind === 'menu_item' ? '🍽️' : item.kind === 'product' ? '📦' : item.kind === 'service' ? '⚡' : '📋'}
                     </span>
                   </div>
                 )}
@@ -860,6 +913,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
+                  <OrderButton item={item} />
                   <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
                 </div>
               </div>

@@ -16,6 +16,7 @@ import {
   type BusinessListing,
   type ListingReportKind,
   type MapBusinessMarker,
+  type MatchedItem,
   type PublicCatalogItem,
 } from '@pantopus/api';
 import type { Background } from '@pantopus/api/endpoints/moments';
@@ -26,6 +27,7 @@ import { toast } from '@/components/ui/toast-store';
 import { bookPath, businessBookPath, useAskForQuote } from '@/components/business/public/AskForQuote';
 import { colors as momentColors } from '@/components/moments/momentState';
 import { businessPagePath, trackBusinessTap } from '@/components/business/public/publicEvents';
+import { itemHref, offerWord } from '@/components/storefront/ItemResults';
 import { groupOf } from './groups';
 import { clock, distanceLine, monthYear, phoneDisplay, priceLine, routeHref, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
 
@@ -307,7 +309,14 @@ function LiveMoment({ moment, name, onOpen }: { moment: LiveMomentLine; name: st
   );
 }
 
-export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapBusinessMarker; here: Here | null; onBack(): void; onMessage(): void }) {
+export function PantopusCard({ marker, here, matched, onBack, onMessage }: {
+  marker: MapBusinessMarker;
+  here: Here | null;
+  /** What the words searched for matched here (Wave D): drawn first. */
+  matched?: MatchedItem[];
+  onBack(): void;
+  onMessage(): void;
+}) {
   const router = useRouter();
   const page = useQuery({
     queryKey: ['businessMap', 'business', marker.username],
@@ -381,12 +390,15 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const rating = (b?.review_count ?? marker.review_count) > 0 ? (b?.average_rating ?? marker.average_rating) : null;
   const reviews = b?.review_count ?? marker.review_count;
   const photos = [b?.cover_photo_url, ...(page.data?.catalog || []).map((i) => i.image_url)].filter((u): u is string => !!u).slice(0, 3);
+  const found = new Set((matched ?? []).map((i) => i.id));
   const priced = (page.data?.catalog || [])
-    // The public page reads only active items and doesn't send their status.
-    .filter((i) => (i.status ?? 'active') === 'active' && priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency))
+    // The public page reads only active items and doesn't send their status. What the search matched is drawn above.
+    .filter((i) => !found.has(i.id) && (i.status ?? 'active') === 'active' && priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency))
     .slice(0, 3);
   // Wave C (CONTRACT §11): Book while its booking page takes bookings here, else Ask for a quote, else Message.
   const canAsk = !team && page.data?.can_ask_quote === true;
+  // Wave D: where people order from the page, that comes first.
+  const ordering = !team && page.data?.commerce?.ordering_enabled === true && (page.data.catalog || []).some((i) => i.is_orderable);
   const booking = page.data?.booking;
   // The first service booked here (the business page's own rule), else the booking page the server says takes bookings.
   const bookPage =
@@ -396,6 +408,7 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
       : null;
   const serviceTap = (i: PublicCatalogItem): (() => void) | null => {
     if (team) return null;
+    if (ordering && i.is_orderable) return i.in_stock === false ? null : () => router.push(itemHref(marker.username, { ...i, is_orderable: true, in_stock: true, bookable: false }, 'business_map'));
     const book = bookPath(i);
     if (book) return () => { tap('cta_book')(); router.push(book); };
     if (canAsk && i.can_ask_quote) return () => { tap('cta_quote')(); void quote.ask(i.id); };
@@ -423,7 +436,9 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const watch = () =>
     router.push(`/app/moments?person=${encodeURIComponent(marker.business_user_id)}&returnTo=${encodeURIComponent(window.location.pathname)}`);
   // At most four buttons, the first filled; with five, Follow goes beside the name (one tap away, CONTRACT §11).
-  const primary = bookPage
+  const primary = ordering
+    ? { label: 'Order', onClick: () => router.push(businessPagePath(marker.username, 'business_map', { order: '1' })), track: undefined }
+    : bookPage
     ? { label: 'Book', onClick: () => router.push(bookPage), track: tap('cta_book') }
     : canAsk
       ? { label: quote.busy ? 'Opening…' : 'Ask for a quote', onClick: () => void quote.ask(), track: tap('cta_quote') }
@@ -495,6 +510,19 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
           ))}
         </div>
       )}
+      {(matched?.length ?? 0) > 0 && (
+        <ul className="bm-facts" data-testid="map-card-matched">
+          {matched!.map((i) => (
+            <li key={i.id} className="bm-price">
+              <Link href={itemHref(marker.username, i, 'business_map')} className="bm-price-tap">
+                <span>{i.name}</span>
+                <span>{[i.price_text, offerWord(i)].filter(Boolean).join(' · ')}</span>
+                <span className="bm-price-go" aria-hidden="true">›</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       {(priced.length > 0 || site || phone) && (
         <ul className="bm-facts">
           {priced.map((i) => {
@@ -502,7 +530,7 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
             const words = (
               <>
                 <span>{i.name}</span>
-                <span>{priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency)}</span>
+                <span>{ordering && i.is_orderable && i.in_stock === false ? 'Sold out' : priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency)}</span>
               </>
             );
             return (
@@ -512,7 +540,7 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
                     type="button"
                     className="bm-price-tap"
                     onClick={tap}
-                    aria-label={`${bookPath(i) ? 'Book' : 'Ask for a quote for'} ${i.name}`}
+                    aria-label={`${ordering && i.is_orderable ? 'Order' : bookPath(i) ? 'Book' : 'Ask for a quote for'} ${i.name}`}
                     data-testid={`business-map-service-${i.id}`}
                   >
                     {words}

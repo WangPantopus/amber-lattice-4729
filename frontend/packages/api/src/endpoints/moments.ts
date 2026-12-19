@@ -59,7 +59,7 @@ interface Weather {
   kind: string;
   label: string;
 }
-export type BusinessMomentActionType = 'plan' | 'pay_link' | 'catalog_item' | 'booking' | 'coupon' | 'message';
+export type BusinessMomentActionType = 'plan' | 'pay_link' | 'catalog_item' | 'booking' | 'coupon' | 'message' | 'order_item';
 export interface BusinessMomentAction {
   type: BusinessMomentActionType;
   id: string | null;
@@ -67,6 +67,18 @@ export interface BusinessMomentAction {
   cta: string;
   status: 'active' | 'ended' | 'sold_out';
   href: string | null;
+  /** With `order_item` (Wave D): what goes in the bag. Null once it can't be ordered. */
+  item?: {
+    id: string;
+    name: string;
+    price_cents: number | null;
+    price_text: string | null;
+    image_url: string | null;
+    has_modifiers: boolean;
+    in_stock: boolean;
+    business_id: string;
+    business_username: string;
+  } | null;
 }
 export interface BusinessMomentDailyCap {
   used: number;
@@ -100,6 +112,8 @@ export interface BusinessMomentActionChoices {
   bookings: { id: string; name: string; default_duration: number; label: string }[];
   /** The business's mail coupons still running ("20% OFF · Winter tune-up"). Absent from older servers. */
   coupons?: { id: string; label: string; ends_at: string | null }[];
+  /** Items people can order for pickup (Wave D). Absent until the business turns ordering on, and from older servers. */
+  order_items?: { id: string; name: string; price_cents: number | null; label: string; in_stock?: boolean }[];
 }
 export interface BusinessPlacePreview {
   post_as: 'business';

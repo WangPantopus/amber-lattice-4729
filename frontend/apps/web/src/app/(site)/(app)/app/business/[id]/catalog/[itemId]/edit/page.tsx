@@ -22,6 +22,8 @@ export default function BusinessCatalogEditPage() {
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   // Without the item read there is nothing to change: saving this empty form would wipe it.
   const [found, setFound] = useState(false);
+  // The server says of each item whether it can be ordered (Wave D); one that doesn't takes no orders.
+  const [ordering, setOrdering] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -30,6 +32,7 @@ export default function BusinessCatalogEditPage() {
       const [item, groups] = await Promise.all([readItem(businessId, itemId), api.businesses.getCatalogCategories(businessId)]);
       if (!item) throw new Error('Catalog item not found');
       setForm(catalogItemForm(item));
+      setOrdering(typeof item.is_orderable === 'boolean');
       setCategories(groups.categories || []);
       setFound(true);
     } catch (e: unknown) {
@@ -44,8 +47,8 @@ export default function BusinessCatalogEditPage() {
   }, [load]);
 
   const save = async () => {
-    const checked = catalogItemFields(form);
-    if (checked.error) {
+    const checked = catalogItemFields(form, ordering);
+    if (!checked.fields) {
       setError(checked.error);
       return;
     }
@@ -72,7 +75,7 @@ export default function BusinessCatalogEditPage() {
         </Link>
       </div>
       <div className="bg-app-surface border border-app-border rounded-xl p-5 space-y-4">
-        {found && <CatalogItemFields form={form} onChange={(change) => setForm((now) => ({ ...now, ...change }))} categories={categories} />}
+        {found && <CatalogItemFields form={form} onChange={(change) => setForm((now) => ({ ...now, ...change }))} categories={categories} ordering={ordering} />}
         {error && <div className="text-sm text-red-600">{error}</div>}
         {found && <button onClick={save} disabled={saving} className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50">
           {saving ? 'Saving...' : 'Save Changes'}

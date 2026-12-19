@@ -1,6 +1,6 @@
 'use client';
 
-import { RefObject } from 'react';
+import { RefObject, useState } from 'react';
 import { Search, Map, List, AlertTriangle } from 'lucide-react';
 import type { DiscoverySearchResult } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
@@ -18,6 +18,7 @@ import { UnifiedResultCard, UnifiedResultSkeleton } from './UnifiedResultCard';
 import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
+import ItemResults, { ResultKinds } from '@/components/storefront/ItemResults';
 
 interface DiscoverListViewProps {
   // Search
@@ -66,6 +67,8 @@ interface DiscoverListViewProps {
   showBusinessUI: boolean;
   showUniversalUI: boolean;
   noLocation: boolean;
+  /** Where the businesses are looked for. */
+  center?: { lat: number; lng: number } | null;
   homeLoading: boolean;
   hasHome: boolean;
 
@@ -105,10 +108,16 @@ export default function DiscoverListView({
   showBusinessUI,
   showUniversalUI,
   noLocation,
+  center = null,
   homeLoading,
   hasHome,
   sentinelRef,
 }: DiscoverListViewProps) {
+  // Wave D: with words searched, things to buy or book nearby. A server that searches items says on every business it
+  // found which of its items matched; one that doesn't is older.
+  const [asItems, setAsItems] = useState(false);
+  const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
+  const showItems = asItems && itemsKnown;
   const universalPlaceholder =
     scope === 'local_profiles'
       ? 'Search Profiles...'
@@ -201,6 +210,9 @@ export default function DiscoverListView({
 
               {/* Results column */}
               <div className="flex-1 min-w-0">
+                {itemsKnown && <ResultKinds items={showItems} onChange={setAsItems} />}
+                {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={query} point={center} radiusMiles={filters.radiusMiles} /></div>}
+                <div className={showItems ? 'hidden' : undefined}>
                 {/* Result count */}
                 {!showLoading && !error && results.length > 0 && (
                   <p className="text-xs text-app-muted mb-3">
@@ -275,6 +287,7 @@ export default function DiscoverListView({
                     You&apos;ve seen all {totalCount} results
                   </p>
                 )}
+                </div>
               </div>
             </div>
           </DiscoveryErrorBoundary>

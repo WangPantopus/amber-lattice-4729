@@ -26,6 +26,8 @@ const PUBLIC_ALIASES: Array<[RegExp, (id: string) => string]> = [
   // A Moment's link (founder, 2026-11-29: public unless kept to connections): the post page shows a live Moment for
   // everyone nearby to anyone signed out; signed in, it plays in Moments.
   [/^\/app\/moments\/([0-9a-fA-F-]{36})$/, (id) => `/posts/${id}`],
+  // An order placed without an account opens on its public page, in the tab that placed it.
+  [/^\/app\/orders\/([0-9a-fA-F-]{36})$/, (id) => `/order/${id}`],
 ];
 
 // Launch cuts #3/#4: the public listing and task pages are hidden. The task
@@ -50,6 +52,8 @@ function publicAliasFor(pathname: string): string | null {
 const APP_ALIASES: Array<[RegExp, (id: string) => string]> = [
   [/^\/gigs\/([^/]+)$/, (id) => `/app/gigs/${id}`],
   [/^\/posts\/([^/]+)$/, (id) => `/app/feed/post/${id}`],
+  // An order's id (a guest's receipt link is longer, and is the same page for everyone).
+  [/^\/order\/([0-9a-fA-F-]{36})$/, (id) => `/app/orders/${id}`],
   // The guest's cancel page (support-trains/cancel-signup) is the same for everyone.
   [/^\/support-trains\/(?!cancel-signup$)([^/]+)$/, (id) => `/app/support-trains/${id}`],
 ];
@@ -155,6 +159,9 @@ function appRoute(req: NextRequest, pathname: string): NextResponse {
   if (isLaunchCutPath(pathname)) {
     return NextResponse.redirect(new URL('/app/place', req.url));
   }
+  // A business's order by its own address (the team's notice links it): the queue, open at that order.
+  const queued = pathname.match(/^\/app\/business(?:es)?\/([0-9a-fA-F-]{36})\/orders\/([0-9a-fA-F-]{36})\/?$/);
+  if (queued) return NextResponse.redirect(new URL(`/app/businesses/${queued[1]}/dashboard?tab=orders&order=${queued[2]}`, req.url));
   const mailboxPage = mailboxRedirect(pathname, req.nextUrl.searchParams);
   if (mailboxPage) return NextResponse.redirect(new URL(mailboxPage, req.url));
   return renderAppPage(req, pathname);

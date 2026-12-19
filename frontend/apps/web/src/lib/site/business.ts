@@ -7,6 +7,7 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import { API_BASE_URL, IOS_APP_STORE_APP_ID } from '@pantopus/utils';
+import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
@@ -53,6 +54,10 @@ export interface PublicBusinessCatalogItem {
   image_url?: string | null;
   is_featured?: boolean;
   tags?: string[] | null;
+  // Ordering (Wave D); absent from an older server.
+  category_name?: string | null;
+  is_orderable?: boolean;
+  in_stock?: boolean;
 }
 
 export interface PublicBusinessPageSummary {
@@ -124,6 +129,8 @@ export interface PublicBusinessPayload {
   trust_lines?: PublicBusinessTrustLine[];
   trust_source?: string | null;
   trust_checked_on?: string | null;
+  /** Ordering here (Wave D); absent from an older server. */
+  commerce?: StorefrontCommerce | null;
 }
 
 export interface PublicBusinessSitemapEntry {
@@ -246,6 +253,7 @@ function schemaTypeFor(data: PublicBusinessPayload): string {
   if (/\brestaurant|dining|bistro/.test(hay)) return 'Restaurant';
   if (/\bcafe|coffee/.test(hay)) return 'CafeOrCoffeeShop';
   if (/\bbakery/.test(hay)) return 'Bakery';
+  if (/\bfood\b/.test(hay)) return 'FoodEstablishment';
   if (/\bauto|mechanic|car.?repair/.test(hay)) return 'AutoRepair';
   if (/\bhair|barber/.test(hay)) return 'HairSalon';
   if (/\bbeauty|salon|spa|nail/.test(hay)) return 'BeautySalon';
@@ -270,6 +278,39 @@ function openingHoursSpec(hours: PublicBusinessHours[], primaryLocId?: string) {
       opens: String(h.open_time).slice(0, 5),
       closes: String(h.close_time).slice(0, 5),
     }));
+}
+
+// A page's structured data stays readable: the first of a long catalog, in its owner's order.
+const SCHEMA_ITEMS = 100;
+// The kinds of place whose menu a search engine reads as one (schema.org's FoodEstablishment).
+const FOOD_PLACES = new Set(['FoodEstablishment', 'Restaurant', 'CafeOrCoffeeShop', 'Bakery']);
+
+/** One catalog item's offer: its price (or its range), and whether it can be had where people order it here. */
+function offerOf(item: PublicBusinessCatalogItem, ordering: boolean) {
+  const price = (cents: number) => (cents / 100).toFixed(2);
+  const known = typeof item.price_cents === 'number' && Number.isFinite(item.price_cents) && item.price_cents >= 0;
+  const currency = item.currency || 'USD';
+  const ranged = known && typeof item.price_max_cents === 'number' && item.price_max_cents > item.price_cents!;
+  return {
+    '@type': 'Offer',
+    ...(ranged
+      ? { priceSpecification: { '@type': 'PriceSpecification', minPrice: price(item.price_cents!), maxPrice: price(item.price_max_cents!), priceCurrency: currency } }
+      : known ? { price: price(item.price_cents!), priceCurrency: currency } : {}),
+    ...(ordering && item.is_orderable ? {
+      availability: `https://schema.org/${item.in_stock === false ? 'OutOfStock' : 'InStock'}`,
+      availableDeliveryMethod: 'https://schema.org/OnSitePickup',
+    } : {}),
+  };
+}
+
+/** The items under their owner's own groups, in the order they come; one group with no name where there are none. */
+function inGroups(items: PublicBusinessCatalogItem[]): { name: string | null; items: PublicBusinessCatalogItem[] }[] {
+  const groups = new Map<string, PublicBusinessCatalogItem[]>();
+  for (const item of items) {
+    const name = item.category_name?.trim() || '';
+    groups.set(name, [...(groups.get(name) ?? []), item]);
+  }
+  return [...groups].map(([name, list]) => ({ name: name || null, items: list }));
 }
 
 /** Build SEO metadata for /b/<username> (and optional custom /b/<username>/<slug>). */
@@ -340,7 +381,7 @@ export function businessMetadata(data: PublicBusinessPayload, slug?: string): Me
 
 /**
  * Connected Schema.org @graph for a public business page: LocalBusiness (or specific subtype), WebPage,
- * BreadcrumbList, openingHoursSpecification, OfferCatalog, verified credentials, and real AggregateRating (only when
+ * BreadcrumbList, openingHoursSpecification, OfferCatalog and Menu, verified credentials, and real AggregateRating (only when
  * actual reviews exist). Strictly omits streetAddress and exact geo for home-based private businesses.
  */
 export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
@@ -389,18 +430,38 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
     `${SITE_URL}${businessOgPath(business.username)}`,
   ].filter((url): url is string => Boolean(url));
 
-  const offers = (data.catalog || []).slice(0, 20).map((item) => {
-    const hasPrice = typeof item.price_cents === 'number' && Number.isFinite(item.price_cents) && item.price_cents >= 0;
-    return {
-      '@type': 'Offer',
-      itemOffered: {
-        '@type': item.kind === 'product' ? 'Product' : 'Service',
-        name: item.name,
-        ...(item.description ? { description: summarizeText(item.description, 200) } : {}),
-      },
-      ...(hasPrice ? { price: (item.price_cents! / 100).toFixed(2), priceCurrency: item.currency || 'USD' } : {}),
-    };
+  // What it sells (Wave D): a menu's dishes as a Menu with its sections, everything else as offers of a product or a
+  // service, and how to order for pickup while the business takes orders.
+  const businessType = schemaTypeFor(data);
+  const ordering = data.commerce?.ordering_enabled === true;
+  const sold = (data.catalog || []).slice(0, SCHEMA_ITEMS);
+  const aboutItem = (item: PublicBusinessCatalogItem) => ({
+    name: item.name,
+    ...(item.description ? { description: summarizeText(item.description, 200) } : {}),
+    ...(safeHttpUrl(item.image_url) ? { image: safeHttpUrl(item.image_url) } : {}),
   });
+  const dishes = FOOD_PLACES.has(businessType) ? sold.filter((item) => item.kind === 'menu_item') : [];
+  const offerFor = (item: PublicBusinessCatalogItem) => ({
+    ...offerOf(item, ordering),
+    itemOffered: { '@type': item.kind === 'product' || item.kind === 'menu_item' ? 'Product' : 'Service', ...aboutItem(item) },
+  });
+  const offerGroups = inGroups(sold.filter((item) => !dishes.includes(item)));
+  // One list where the owner made no groups, as it always was; else a list in each group.
+  const offers = offerGroups.length > 1
+    ? offerGroups.map((group) => ({ '@type': 'OfferCatalog', name: group.name ?? 'More', itemListElement: group.items.map(offerFor) }))
+    : (offerGroups[0]?.items ?? []).map(offerFor);
+  const menuId = `${mainUrl}#menu`;
+  const dish = (item: PublicBusinessCatalogItem) => ({ '@type': 'MenuItem', ...aboutItem(item), offers: offerOf(item, ordering) });
+  const menuSections = inGroups(dishes);
+  const menu = dishes.length ? {
+    '@type': 'Menu',
+    '@id': menuId,
+    name: `${business.name} menu`,
+    url: mainUrl,
+    ...(menuSections.length > 1 || menuSections[0].name
+      ? { hasMenuSection: menuSections.map((section) => ({ '@type': 'MenuSection', name: section.name ?? 'More', hasMenuItem: section.items.map(dish) })) }
+      : { hasMenuItem: dishes.map(dish) }),
+  } : null;
 
   const ratingCount = Number(data.review_summary?.review_count ?? business.review_count ?? 0);
   const ratingValue = Number(data.review_summary?.average_rating ?? business.average_rating ?? 0);
@@ -443,7 +504,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
         breadcrumb: { '@id': `${canonicalUrl}#breadcrumb` },
       },
       {
-        '@type': schemaTypeFor(data),
+        '@type': businessType,
         '@id': `${mainUrl}#business`,
         name: business.name,
         url: mainUrl,
@@ -466,6 +527,16 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
               },
             }
           : {}),
+        ...(menu ? { hasMenu: { '@id': menuId } } : {}),
+        ...(ordering && sold.some((item) => item.is_orderable)
+          ? {
+              potentialAction: {
+                '@type': 'OrderAction',
+                target: { '@type': 'EntryPoint', urlTemplate: `${mainUrl}?order=1` },
+                deliveryMethod: 'https://schema.org/OnSitePickup',
+              },
+            }
+          : {}),
         ...(ratingCount > 0 && ratingValue > 0
           ? {
               aggregateRating: {
@@ -480,6 +551,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
         ...(credentials.length ? { hasCredential: credentials } : {}),
         ...(profile.categories?.length ? { knowsAbout: profile.categories.map(formatCategoryLabel) } : {}),
       },
+      ...(menu ? [menu] : []),
       {
         '@type': 'BreadcrumbList',
         '@id': `${canonicalUrl}#breadcrumb`,

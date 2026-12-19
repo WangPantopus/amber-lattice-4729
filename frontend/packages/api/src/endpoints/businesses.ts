@@ -5,6 +5,8 @@
 
 import { get, post, put, del, patch, getApiBaseUrl, fetchAuthHeaders } from '../client';
 import type { BusinessMomentAction } from './moments';
+import type { PosConnectionSummary } from './posSync';
+import type { CommerceSettings, FulfillmentMode, ModifierGroup, StorefrontCommerce } from './storefrontOrders';
 import type {
   ValidateBusinessAddressRequest,
   BusinessAddressVerdict,
@@ -134,6 +136,18 @@ export interface CatalogItem {
   details?: Record<string, any>;
   sort_order: number;
   category?: { id: string; name: string; slug?: string };
+  // ── Ordering (Wave D): absent from an older server. ──
+  is_orderable?: boolean;
+  fulfillment_modes?: FulfillmentMode[];
+  modifiers?: ModifierGroup[] | null;
+  track_inventory?: boolean;
+  /** The business's own reads only: a public page says `in_stock` and `low_stock`. */
+  stock_quantity?: number | null;
+  in_stock?: boolean;
+  prep_minutes?: number | null;
+  /** The register it is kept in step with. */
+  external_provider?: 'square' | 'shopify' | 'stripe_products' | (string & {}) | null;
+  last_synced_at?: string | null;
 }
 
 export interface BusinessPage {
@@ -260,6 +274,11 @@ export interface BusinessDashboardResponse {
   onboarding: OnboardingStatus;
   /** Switches decided for this business (Wave F: insights_v2); absent from older servers. */
   features?: { insights_v2?: boolean } | null;
+  // ── Ordering (Wave D): absent from an older server. ──
+  commerce_settings?: CommerceSettings | null;
+  /** New orders waiting for an answer (orders.manage). */
+  pending_orders_count?: number;
+  pos_connections_summary?: PosConnectionSummary[];
 }
 
 // ---- Username Check ----
@@ -590,6 +609,13 @@ export async function createCatalogItem(businessId: string, data: {
   tags?: string[];
   details?: Record<string, any>;
   sort_order?: number;
+  // Ordering (Wave D): `is_orderable` needs one price of at least $0.50, and a product or a menu item.
+  is_orderable?: boolean;
+  in_stock?: boolean;
+  track_inventory?: boolean;
+  stock_quantity?: number | null;
+  prep_minutes?: number | null;
+  modifiers?: ModifierGroup[];
   /** One id per intended item, reused on a retry, so a lost reply can't add it twice. */
   client_request_id?: string;
 }): Promise<{ item: CatalogItem }> {
@@ -628,6 +654,13 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   tags: string[];
   details: Record<string, any>;
   sort_order: number;
+  // Ordering (Wave D): `is_orderable` needs one price of at least $0.50, and a product or a menu item.
+  is_orderable: boolean;
+  in_stock: boolean;
+  track_inventory: boolean;
+  stock_quantity: number | null;
+  prep_minutes: number | null;
+  modifiers: ModifierGroup[];
 }>): Promise<{ item: CatalogItem }> {
   return patch(`/api/businesses/${businessId}/catalog/items/${itemId}`, data);
 }
@@ -730,6 +763,9 @@ export interface PublicCatalogItem extends CatalogItem {
   can_ask_quote?: boolean;
   book_url?: string | null;
   booking?: { page_slug: string; event_type_slug: string; duration_min?: number | null; pay_now_cents?: number | null; pay_text?: string | null } | null;
+  category_name?: string | null;
+  /** Three or fewer are left. */
+  low_stock?: boolean;
 }
 
 /** The business's booking page, while customers can book it (business-discovery-map CONTRACT §11). */
@@ -785,6 +821,8 @@ export async function getPublicBusinessProfile(username: string, options?: Publi
   booking?: PublicBusinessBooking | null;
   /** Its newest live Business Moments this viewer may see, at most two (CONTRACT §11). */
   active_moments?: BusinessLiveMoment[];
+  /** Ordering here (Wave D); absent from an older server. */
+  commerce?: StorefrontCommerce | null;
 }> {
   return get(`/api/businesses/public/${username}`, publicReadParams(options));
 }
@@ -810,6 +848,19 @@ export interface CatalogPreviewItem {
   price_unit?: string;
   currency: string;
   kind: string;
+}
+
+/** A catalog item the words searched for matched (Wave D; at most three, and only with words). */
+export interface MatchedItem {
+  id: string;
+  name: string;
+  kind: string;
+  price_cents: number | null;
+  price_text: string | null;
+  image_url?: string | null;
+  is_orderable: boolean;
+  in_stock: boolean;
+  bookable: boolean;
 }
 
 export interface DiscoverySearchResult {
@@ -839,6 +890,7 @@ export interface DiscoverySearchResult {
   founding_badge: boolean;
   address_verified: boolean;
   catalog_preview: CatalogPreviewItem[];
+  matched_items?: MatchedItem[];
 }
 
 export interface DiscoverySearchResponse {
@@ -922,6 +974,7 @@ export interface MapBusinessMarker {
   active_moment_count?: number;
   /** The business map: the newest of them, or null. */
   latest_moment?: MapLatestMoment | null;
+  matched_items?: MatchedItem[];
 }
 
 /** The newest live Business Moment on a map marker (CONTRACT §11). */
@@ -1050,6 +1103,8 @@ export async function getBusinessesForMap(params: {
   groups?: string;
   on_pantopus?: boolean;
   verified?: boolean;
+  /** Words searched for: markers then say which of their items match (Wave D). */
+  q?: string;
 }, options?: { signal?: AbortSignal }): Promise<MapBusinessesResponse> {
   return get('/api/businesses/map', params, options);
 }
@@ -1094,6 +1149,50 @@ export async function searchBusinessMap(params: {
   page_size?: number;
 }, options?: { signal?: AbortSignal }): Promise<BusinessMapSearchResponse> {
   return get('/api/businesses/search', params, options);
+}
+
+// ---- Things to buy or book nearby (Wave D: GET /api/businesses/items/search) ----
+
+export interface ItemSearchResult {
+  id: string;
+  name: string;
+  description: string | null;
+  kind: string;
+  price_cents: number | null;
+  price_text: string | null;
+  image_url: string | null;
+  is_orderable: boolean;
+  in_stock: boolean;
+  bookable: boolean;
+  can_ask_quote: boolean;
+  business: {
+    id: string;
+    name: string;
+    username: string;
+    logo_url: string | null;
+    verified: boolean;
+    average_rating: number | null;
+    review_count: number;
+    distance_miles: number | null;
+    open_now: boolean | null;
+    ordering_enabled: boolean;
+  };
+}
+
+export async function searchItemsNearby(params: {
+  /** 2 to 80 characters. */
+  q: string;
+  lat?: number;
+  lon?: number;
+  /** 10 when left out, 30 at most. */
+  radius_miles?: number;
+  orderable_only?: boolean;
+  /** Comma-separated kinds. */
+  kind?: string;
+  page?: number;
+  page_size?: number;
+}, options?: { signal?: AbortSignal }): Promise<{ items: ItemSearchResult[]; total: number; page: number; page_size: number; has_more?: boolean }> {
+  return get('/api/businesses/items/search', params, options);
 }
 
 /**
@@ -1182,7 +1281,7 @@ export async function getPublicBusinessPage(username: string, options?: PublicRe
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
   hours: BusinessHours[];
-  catalog: CatalogItem[];
+  catalog: PublicCatalogItem[];
   review_summary: {
     average_rating: number | null;
     review_count: number;
@@ -1196,6 +1295,8 @@ export async function getPublicBusinessPage(username: string, options?: PublicRe
   };
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
+  /** Ordering here (Wave D); absent from an older server. */
+  commerce?: StorefrontCommerce | null;
 }> {
   return get(`/api/b/${encodeURIComponent(username)}`, publicReadParams(options));
 }
@@ -1208,7 +1309,7 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
   hours: BusinessHours[];
-  catalog: CatalogItem[];
+  catalog: PublicCatalogItem[];
   review_summary: {
     average_rating: number | null;
     review_count: number;
@@ -1223,6 +1324,7 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   pages: BusinessPage[];
   defaultPage: BusinessPage | null;
   currentPage: (BusinessPage & { blocks: PageBlock[] }) | null;
+  commerce?: StorefrontCommerce | null;
 }> {
   return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`, publicReadParams(options));
 }
@@ -1396,6 +1498,9 @@ export interface InsightsServices {
   median_response_minutes: number | null;
   bookings_completed: number;
   bookings_cancelled: number;
+  /** Storefront orders (Wave D); the rate is a whole percent, null when none were answered. */
+  orders_completed?: number;
+  order_acceptance_rate?: number | null;
 }
 
 export interface InsightsCustomers {
@@ -1450,6 +1555,8 @@ export interface InsightsActionQueue {
   matched_pulse_asks?: number;
   unreplied_reviews?: number;
   live_moments?: number;
+  /** New orders waiting for an answer (Wave D). */
+  pending_orders?: number;
 }
 
 export interface BusinessInsights {
