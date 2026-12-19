@@ -131,6 +131,15 @@ final class StorefrontBags {
             .filter { (!$0.value.lines.isEmpty || $0.value.coupon != nil) && Date().timeIntervalSince($0.value.changedAt) < Self.keptFor }
     }
 
+    /// Signing out takes every bag off this phone, as it does everything else kept here.
+    func signedOut() {
+        account = nil
+        bags = [:]
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     func add(_ line: StorefrontBagLine, businessId: String, businessName: String, wayIn: String) {
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.businessName = businessName
@@ -209,8 +218,10 @@ final class StorefrontBags {
         save()
     }
 
+    private static let keyPrefix = "pantopus.storefront.bags."
+
     private var key: String? {
-        account.map { "pantopus.storefront.bags.\($0)" }
+        account.map { Self.keyPrefix + $0 }
     }
 
     private func save() {

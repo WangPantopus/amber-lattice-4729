@@ -20,6 +20,7 @@ struct StorefrontSettingsSheet: View {
     @State private var takesPickupPay: Bool
     @State private var cap: String
     @State private var prep: Int
+    @State private var wait: Int
     @State private var tax: String
     @State private var instructions: String
     @State private var acceptsByItself: Bool
@@ -42,6 +43,7 @@ struct StorefrontSettingsSheet: View {
         _takesPickupPay = State(initialValue: settings.payAtPickupEnabled)
         _cap = State(initialValue: CatalogPrice.dollarsText(settings.payAtPickupCapCents))
         _prep = State(initialValue: settings.defaultPrepMinutes)
+        _wait = State(initialValue: settings.acceptTimeoutMinutes)
         _tax = State(initialValue: Self.percentText(settings.taxRateBps))
         _instructions = State(initialValue: settings.pickupInstructions ?? "")
         _acceptsByItself = State(initialValue: settings.autoAcceptPrepaid)
@@ -60,6 +62,13 @@ struct StorefrontSettingsSheet: View {
                     Text("While this is off, your page shows your items without a way to order them.")
                 }
                 paying
+                Section {
+                    Stepper("Answer within \(wait) min", value: $wait, in: 5...60, step: 5)
+                        .accessibilityIdentifier("storefrontSettings.wait")
+                } footer: {
+                    Text("An order nobody accepts by then is called off, and nothing is charged.")
+                }
+                .disabled(!settings.canEdit)
                 Section("Getting it ready") {
                     Stepper("Usually ready in \(prep) min", value: $prep, in: 5...240, step: 5)
                         .accessibilityIdentifier("storefrontSettings.prep")
@@ -133,7 +142,7 @@ struct StorefrontSettingsSheet: View {
                 }
             }
             if takesCards, settings.payoutReady {
-                Toggle("Accept card orders by itself", isOn: $acceptsByItself)
+                Toggle("Accept card orders automatically", isOn: $acceptsByItself)
                     .disabled(!settings.canEditMoney || !settings.canEdit)
                     .accessibilityIdentifier("storefrontSettings.autoAccept")
             }
@@ -142,13 +151,13 @@ struct StorefrontSettingsSheet: View {
                 .accessibilityIdentifier("storefrontSettings.payAtPickup")
             if takesPickupPay {
                 HStack {
-                    Text("Up to")
+                    Text("Pay at pickup up to")
                     Spacer()
                     Text("$")
                     TextField("50", text: $cap)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 90)
+                        .fixedSize()
                         .accessibilityLabel("Most an order paid at pickup can be, in dollars")
                         .accessibilityIdentifier("storefrontSettings.cap")
                 }
@@ -157,7 +166,7 @@ struct StorefrontSettingsSheet: View {
         } header: {
             Text("How people pay")
         } footer: {
-            Text("A card is held when someone orders and charged when you accept. Pay at pickup can be up to $10 to $200 an order.")
+            Text("A card is held when someone orders and charged when you accept. The most for an order paid at pickup is $10 to $200.")
         }
     }
 
@@ -201,6 +210,7 @@ struct StorefrontSettingsSheet: View {
         patch.payAtPickupEnabled = changed(takesPickupPay, from: settings.payAtPickupEnabled)
         patch.autoAcceptPrepaid = changed(acceptsByItself, from: settings.autoAcceptPrepaid)
         patch.defaultPrepMinutes = changed(prep, from: settings.defaultPrepMinutes)
+        patch.acceptTimeoutMinutes = changed(wait, from: settings.acceptTimeoutMinutes)
         let words = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         patch.pickupInstructions = changed(words, from: settings.pickupInstructions ?? "")
         if takesPickupPay {

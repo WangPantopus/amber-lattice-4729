@@ -32,6 +32,9 @@ struct OrderTrackerView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: model.order.map { "Order \($0.orderNumber)" } ?? "Order", onBack: onBack, action: nil)
+                // In the checkout's sheet the grabber sits above it.
+                .padding(.top, justPlaced ? Spacing.s3 : Spacing.s0)
+                .background(Theme.Color.appSurface)
             content
         }
         .background(Theme.Color.appBg)
