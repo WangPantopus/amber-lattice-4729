@@ -125,7 +125,7 @@ struct OrderTrackerView: View {
                         Button("Cancel order", role: .destructive) { Task { await model.cancel() } }
                         Button("Keep it", role: .cancel) {}
                     } message: {
-                        Text(model.order?.paymentMode == .prepaid ? "The hold on your card is let go." : "Nothing has been charged.")
+                        Text(order.paymentMode == .prepaid ? OrderMoneyWords.ifCancelled(order) : "Nothing has been charged.")
                     }
                     .disabled(model.isCancelling)
                     .accessibilityIdentifier("orderTracker.cancel")
@@ -317,7 +317,7 @@ private extension OrderTrackerView {
         case .pendingPayment:
             return "This usually takes a few seconds."
         case .placed:
-            return card ? "Your card is held, and charged only when they accept." : "You pay at the counter when you pick up."
+            return card ? OrderMoneyWords.held(order) : "You pay at the counter when you pick up."
         case .accepted, .preparing, .ready:
             return [order.business.pickupInstructions, card ? nil : "Pay \(order.totalText) at the counter."]
                 .compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }
@@ -325,20 +325,12 @@ private extension OrderTrackerView {
                 .nilIfBlank
         case .declined, .expired:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + (card ? "The hold on your card was let go: nothing was charged." : "Nothing was charged.")
+            return why + (card ? OrderMoneyWords.letGo(order) : "Nothing was charged.")
         case .cancelled:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + money(whenCancelled: order.paymentState)
+            return why + OrderMoneyWords.cancelled(order)
         case .completed, .noShow, .other:
             return nil
-        }
-    }
-
-    func money(whenCancelled state: StorefrontPaymentState) -> String {
-        switch state {
-        case .refunded, .partiallyRefunded: "Your payment was sent back. Your bank can take a few days."
-        case .paid: "Your payment is being sent back."
-        default: "Nothing was charged."
         }
     }
 }

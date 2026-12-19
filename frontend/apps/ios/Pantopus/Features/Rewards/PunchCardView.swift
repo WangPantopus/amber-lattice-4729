@@ -40,13 +40,7 @@ struct PunchCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s0)
             }
-            if card.kind == .stamps, card.target <= Self.mostDots { dots } else { bar }
-            if let text = progress?.text {
-                Text(text)
-                    .scaledFont(13, weight: .semibold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Color.appText)
-            }
+            // What can be used now comes before what is still to earn.
             if let ready {
                 HStack(spacing: Spacing.s2) {
                     Icon(.gift, size: 15, color: Theme.Color.success)
@@ -56,6 +50,13 @@ struct PunchCardView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityIdentifier("punchCard.ready")
+            }
+            if card.kind == .stamps, card.target <= Self.mostDots { dots } else { bar }
+            if let text = progress?.text {
+                Text(text)
+                    .scaledFont(13, weight: .semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
             }
         }
         .padding(14)

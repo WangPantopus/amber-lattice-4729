@@ -141,7 +141,7 @@ struct OrderReceiptCard: View {
             amount("Total", order.totalText, strong: true)
             if let gift = order.giftCard, let paid = gift.appliedText {
                 amount("Gift card \(StorefrontCheckoutSheet.ending(gift.last4))", paid)
-                if let due = order.amountDueText { amount("Your card", due) }
+                if !order.needsNoCard, let due = order.amountDueText { amount("Your card", due) }
                 if gift.refundedCents > 0, let back = gift.refundedText { amount("Back on the gift card", back) }
             }
             if order.refundedCents > 0, let text = order.refundedText { amount("Refunded", text) }

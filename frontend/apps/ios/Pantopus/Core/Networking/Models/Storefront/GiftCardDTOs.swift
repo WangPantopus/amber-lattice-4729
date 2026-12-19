@@ -146,8 +146,9 @@ public struct GiftCardPurchaseResponse: Decodable, Sendable, Hashable {
 public struct GiftCardPreviewDTO: Decodable, Sendable, Hashable {
     public let applied: Bool
     public let last4: String?
-    /// "$12.00".
+    /// "-$12.00": it comes off what is paid.
     public let appliedText: String?
+    public let remainingCents: Int?
     public let remainingText: String?
     /// Why it isn't on the price.
     public let error: String?
@@ -155,6 +156,7 @@ public struct GiftCardPreviewDTO: Decodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case applied, last4, error
         case appliedText = "applied_text"
+        case remainingCents = "remaining_balance_cents"
         case remainingText = "remaining_balance_text"
     }
 
@@ -163,6 +165,7 @@ public struct GiftCardPreviewDTO: Decodable, Sendable, Hashable {
         applied = c.lenient(Bool.self, forKey: .applied) ?? false
         last4 = c.lenient(String.self, forKey: .last4)
         appliedText = c.lenient(String.self, forKey: .appliedText)
+        remainingCents = c.lenient(Int.self, forKey: .remainingCents)
         remainingText = c.lenient(String.self, forKey: .remainingText)
         error = c.lenient(String.self, forKey: .error)
     }

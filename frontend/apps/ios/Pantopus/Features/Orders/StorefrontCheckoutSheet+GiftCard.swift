@@ -68,7 +68,9 @@ extension StorefrontCheckoutSheet {
                 couponRow(
                     icon: .gift,
                     title: "Gift card \(Self.ending(used.last4))",
-                    sub: used.remainingText.map { "\($0) left on it after this order" },
+                    sub: used.remainingCents == 0
+                        ? "This order uses up what's on it"
+                        : used.remainingText.map { "\($0) left on it after this order" },
                     button: "Remove"
                 ) { model.useGiftCard(nil) }
                     .accessibilityIdentifier("checkout.giftCard.on")

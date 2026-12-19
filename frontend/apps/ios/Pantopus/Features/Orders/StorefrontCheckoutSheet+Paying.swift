@@ -300,7 +300,7 @@ extension StorefrontCheckoutSheet {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("checkout.total")
                 if let gift = preview.giftCard, gift.applied, let paid = gift.appliedText {
-                    amount("Gift card \(Self.ending(gift.last4))", "\u{2212}\(paid)", ink: Theme.Color.success)
+                    amount("Gift card \(Self.ending(gift.last4))", paid, ink: Theme.Color.success)
                     if let due = preview.amountDueText { amount("Left to pay", due) }
                 }
             }
