@@ -10,7 +10,9 @@
  *    handed off. It is never logged and never in an API answer.
  *  - A card is paid for by card: one PaymentIntent a purchase (Stripe key `gift-card-pay:<card id>`), one "Payment"
  *    row (payment_type 'gig_payment' with no task, metadata.type 'gift_card', sold_type 'gift_card'). The buyer pays
- *    the card's amount and nothing on top; the business pays its standard rate on it, once, here.
+ *    the card's amount and nothing on top. The business pays on it what it pays on a storefront order (the same
+ *    rates, by who brought the buyer), once, here: an order the card later pays for is charged nothing more on the
+ *    card's part.
  *  - Only Stripe says a card is paid. settlePurchase reads the PaymentIntent, charges a placed hold, and only then
  *    writes the card's first ledger line ('issue'), which is what makes it active. The buyer's confirm, the webhook
  *    and a retry all go through it, any number of times: one charge, one ledger line.
@@ -334,18 +336,20 @@ async function purchase(businessUserId, body, user) {
   }
 
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: businessUserId });
+  // Who brought this buyer, as for a storefront order (`way_in`, the same values an order takes).
+  const pricing = require('./pricing');
+  const wayIn = pricing.wayInOf(body.way_in);
+  const basis = await shared.feeBasisFor({ businessUserId, customerUserId: viewer.id || null, discovered: pricing.DISCOVERED.has(wayIn) });
   let made;
   try {
     made = await stripeService().createPaymentIntentForGig({
       payerId: viewer.id, guest: guestCheckout.paymentGuest(viewer), payeeId: businessUserId, gigId: null, feeRateSubjectId: businessUserId,
       amount: card.initial_cents,
-      metadata: { type: 'gift_card', gift_card_id: card.id, business_user_id: businessUserId },
+      metadata: { type: 'gift_card', gift_card_id: card.id, business_user_id: businessUserId, way_in: wayIn },
       description: `${ctx.business.name} gift card via Pantopus`.slice(0, 200),
       statementDescriptorSuffix: invoicePayments().statementSuffix(ctx.business.name),
       idempotencyKey: `gift-card-pay:${card.id}`,
-      // The buyer pays the card's amount; the business pays its standard rate on it (no "own customer" rate: the
-      // sale is not a visit yet).
-      sale: { soldType: 'gift_card', soldId: card.id, basis: 'pantopus', tipCents: 0, taxCents: 0 },
+      sale: { soldType: 'gift_card', soldId: card.id, basis, tipCents: 0, taxCents: 0 },
     });
   } catch (err) {
     if (err?.statusCode && err.statusCode < 500 && !shared.isStripeFault(err)) throw err;
@@ -508,6 +512,19 @@ async function onPurchaseRefunded(payment) {
   }
 }
 
+/**
+ * Cards whose purchase went back to its buyer in full in the last week and that are not voided yet (the refund's own
+ * follow-up never ran, or the card still had an order's hold on it then): voided now. Run with the hourly payout job.
+ * Answers how many were looked at.
+ */
+async function sweepRefunded({ limit = 50 } = {}) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('sold_type', 'gift_card').eq('payment_status', 'refunded_full')
+    .gte('updated_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()).order('updated_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  for (const payment of data || []) await onPurchaseRefunded(payment);
+  return (data || []).length;
+}
+
 /** True for the payout job: a card's payment is paid out only for a card that was issued and not voided. */
 async function releasable(payment) {
   try {
@@ -587,6 +604,6 @@ async function pageKeys({ viewer = null, commerce = null }) {
 
 module.exports = {
   FLAG, MIN_CENTS, MAX_CENTS, NOT_FOUND_HERE, enabledFor, configured, normalizeCode, hashCode, masked, isGiftCardPayment, readCard, cardByCode, cardView, viewsOf,
-  ledger, purchase, settlePurchase, sendCode, sweepCodes, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, releasable, claim, mine, confirm, pageKeys,
+  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, releasable, claim, mine, confirm, pageKeys,
   tooManyWrong, noteWrong,
 };

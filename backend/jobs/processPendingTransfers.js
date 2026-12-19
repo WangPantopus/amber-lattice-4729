@@ -314,12 +314,15 @@ async function captureMissedHolds() {
   } catch (err) {
     logger.warn('processPendingTransfers: paid-invoice follow-up sweep failed', { error: err.message });
   }
-  // A paid gift card whose code email never went (Phase C1) has it sent now.
+  // A paid gift card whose code email never went (Phase C1) has it sent now, and one whose purchase went back to
+  // its buyer in full is voided if the refund's own follow-up did not get to it.
   try {
-    const sent = await require('../services/businessCommerce/giftCards').sweepCodes();
+    const giftCards = require('../services/businessCommerce/giftCards');
+    const sent = await giftCards.sweepCodes();
     if (sent > 0) logger.info('processPendingTransfers: sent gift card codes left unsent', { count: sent });
+    await giftCards.sweepRefunded();
   } catch (err) {
-    logger.warn('processPendingTransfers: gift card code sweep failed', { error: err.message });
+    logger.warn('processPendingTransfers: gift card sweep failed', { error: err.message });
   }
   // Counter payments a customer started and left a day ago are closed, and their unfinished payment let go.
   try {
