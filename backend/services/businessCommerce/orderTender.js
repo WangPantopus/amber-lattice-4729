@@ -89,6 +89,12 @@ async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents
   } catch (err) {
     return refusedTender('unavailable', "We couldn't check your gift card. Please try again.");
   }
+  // The payment that bought it is disputed at the buyer's bank: it pays for nothing until the bank decides.
+  try {
+    if (await giftCards.onHold(card)) return refusedTender('unavailable', "This gift card can't be used right now.");
+  } catch (err) {
+    return refusedTender('unavailable', "We couldn't check your gift card. Please try again.");
+  }
   if (card.balance_cents <= 0) return refusedTender('no_balance', 'This gift card has no balance left.', card);
   let applied = Math.min(card.balance_cents, totalCents);
   // A card can't be charged less than fifty cents: the gift card pays a little less, so the rest can be.
@@ -248,6 +254,10 @@ async function attach(order, priced, { viewer }) {
     }
   }
   if (now.gift_card_id && now.gift_card_applied_cents > 0) {
+    // Read again right before the hold: a dispute that came in since the bag was priced stops it here.
+    const card = await giftCards.readCard(now.gift_card_id).catch(() => null);
+    if (!card) throw fail(503, 'UNAVAILABLE', "We couldn't check your gift card. Please try again.");
+    if (await giftCards.onHold(card)) throw fail(409, 'GIFT_CARD_INVALID', "This gift card can't be used right now.", { details: { reason: 'unavailable' } });
     const held = await giftCards.ledger({
       card: { id: now.gift_card_id, business_user_id: now.business_user_id }, kind: 'hold', amountCents: now.gift_card_applied_cents,
       orderId: now.id, actorId: now.customer_user_id || null, key: `hold:${now.id}`,

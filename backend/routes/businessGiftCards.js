@@ -9,7 +9,8 @@
  * buyerRouter, mounted at /api/gift-cards:
  *   POST /claim                         { code }: put a card on the signed-in person's account
  *   GET  /mine                          the signed-in person's cards and balances
- *   POST /:giftCardId/confirm           the payment sheet closed: the card once Stripe says it is paid for
+ *   POST /:giftCardId/confirm           the payment sheet closed: the card once Stripe says it is paid for, for
+ *                                       whoever paid (signed in, or a guest's `guest_receipt_token`); 404 for anyone else
  *
  * All of it is behind the switch `business_gift_cards`: while it is off for the caller, every route here answers one
  * plain 404 ({ error: "Not found", code: "NOT_FOUND" }) before anything of the request is read: the same for a real
@@ -120,10 +121,12 @@ buyerRouter.get('/mine', member, async (req, res) => {
   }
 });
 
-// By the card's own id, which only its buyer's checkout was given; the answer never carries the code.
+// Only for whoever paid for the card: their sign-in, or a guest's receipt token (body `guest_receipt_token` or header
+// X-Guest-Receipt-Token, from their purchase's answer; never logged). The answer never carries the code.
 buyerRouter.post('/:giftCardId/confirm', optionalAuth, switchedOn, confirmLimiter, async (req, res) => {
   try {
-    res.json(await giftCards.confirm(req.params.giftCardId));
+    const sent = req.body?.guest_receipt_token || req.get('X-Guest-Receipt-Token');
+    res.json(await giftCards.confirm(req.params.giftCardId, { userId: req.user?.id || null, receiptToken: typeof sent === 'string' ? sent : null }));
   } catch (err) {
     sendError(res, err, 'Gift card confirm error');
   }

@@ -67,9 +67,14 @@ export const buyGiftCard = (businessId: string, data: {
   guest_request_id?: string | null;
 }) => post<GiftCardPurchase>(`/api/businesses/${encodeURIComponent(businessId)}/gift-cards`, data, PUBLIC_PAGE);
 
-/** The server asks Stripe whether the card was charged; the code is then emailed. 409 PAYMENT_NOT_AUTHORIZED: not yet. */
-export const confirmGiftCard = (giftCardId: string) =>
-  post<{ gift_card: GiftCard }>(`/api/gift-cards/${encodeURIComponent(giftCardId)}/confirm`, {}, PUBLIC_PAGE);
+/**
+ * The server asks Stripe whether the card was charged; the code is then emailed. Only for whoever paid: their sign-in,
+ * or a guest's `guestReceiptToken` (their purchase's `guest_receipt_token`). The card comes back as it was bought (its
+ * whole amount), whatever its holder has spent since. 404 for anyone else, 409 PAYMENT_NOT_AUTHORIZED: not yet.
+ */
+export const confirmGiftCard = (giftCardId: string, guestReceiptToken?: string | null) =>
+  post<{ gift_card: GiftCard }>(`/api/gift-cards/${encodeURIComponent(giftCardId)}/confirm`,
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
 
 /** 400 VALIDATION (not a code's shape), 404 GIFT_CARD_NOT_FOUND, 429 RATE_LIMITED. */
 export const claimGiftCard = (code: string) =>

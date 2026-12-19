@@ -96,7 +96,8 @@ async function readCard(businessUserId, userId) {
 function usableRewards(program, card, nowMs = Date.now()) {
   const held = card?.rewards_available || 0;
   if (!held || !program?.reward_expires_days || !card.last_earned_at) return held;
-  return Date.parse(card.last_earned_at) + program.reward_expires_days * 24 * 60 * 60 * 1000 < nowMs ? 0 : held;
+  // At the very moment it lapses it is gone, as the database counts it (credit_loyalty_card).
+  return Date.parse(card.last_earned_at) + program.reward_expires_days * 24 * 60 * 60 * 1000 <= nowMs ? 0 : held;
 }
 
 // ── The owner's setup ────────────────────────────────────────
@@ -164,6 +165,8 @@ async function save(businessUserId, body) {
     logger.warn('loyalty.program_not_saved', { businessUserId, error: error.message });
     // A limit the table itself keeps (its CHECKs) reads as a bad value, never as a fault.
     if (error.code === '23514') throw invalid('target_value', "That punch card can't be saved. Check its numbers.");
+    // A first stamp landed between the count above and this write: the database keeps the kind (its own guard).
+    if (error.code === 'PT409') throw fail(409, 'LOYALTY_KIND_LOCKED', "Customers already have progress on this card, so its kind can't change.");
     throw unavailable("We couldn't save the punch card. Please try again.");
   }
   return forOwner(businessUserId);
@@ -223,7 +226,9 @@ async function mine(userId) {
       program: { title: program.title, program_kind: program.program_kind, target_value: program.target_value, min_order_cents: program.min_order_cents,
         reward_text: rewardText(program), target_text: targetText(program), is_active: program.is_active === true },
       progress_value: card.progress_value || 0,
-      rewards_available: program.is_active === true ? usableRewards(program, card) : 0,
+      // Also while the business has the card turned off (`program.is_active` false): what was earned is kept and
+      // shown as waiting; it can't be used until the card is on again (forCheckout).
+      rewards_available: usableRewards(program, card),
       progress_text: progressText(program, card.progress_value || 0),
       last_earned_at: iso(card.last_earned_at),
     });
