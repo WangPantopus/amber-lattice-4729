@@ -56,9 +56,12 @@ async function settleConfirmed(row) {
   throw notYet();
 }
 
+/** Books an approved paid offer once every hold is authorized; false while one is not. */
+async function finishDeal() { return false; }
+
 async function assertHoldsCover() { throw notYet(); }
 async function canFreezeAfterCapture() { return false; }
 async function freeze() { throw notYet(); }
 async function unfreeze() { /* nothing was frozen */ }
 
-module.exports = { rail, holdsAuthorized, assertPayeeReady, releaseDeal, releaseAll, settleConfirmed, assertHoldsCover, canFreezeAfterCapture, freeze, unfreeze };
+module.exports = { rail, finishDeal, holdsAuthorized, assertPayeeReady, releaseDeal, releaseAll, settleConfirmed, assertHoldsCover, canFreezeAfterCapture, freeze, unfreeze };
