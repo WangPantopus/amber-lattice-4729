@@ -86,7 +86,8 @@ async function run(args) {
         is_open_now: item.business.open_now ?? null,
         open_for_orders_now: store ? store.open_for_orders_now === true : false,
       },
-      item_url: businessUrl(username, { item: item.id, order: 1 }),
+      // The page opens on the item either way; only one that can be ordered asks the page to start an order.
+      item_url: businessUrl(username, { item: item.id, ...(item.is_orderable === true ? { order: 1 } : {}) }),
     };
   }).filter((item) => item.business.username && item.name && (!args.in_stock_only || item.in_stock));
 
