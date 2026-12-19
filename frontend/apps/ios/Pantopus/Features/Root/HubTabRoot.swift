@@ -552,6 +552,10 @@ public enum HubRoute: Hashable {
     case order(id: String)
     /// "My orders" (Wave D), from the side menu.
     case myOrders
+    /// "Rewards": the person's punch cards (Phase C1).
+    case rewards
+    /// A business's punch card, set up by its team (Phase C1).
+    case businessPunchCard(businessId: String)
     /// The business's inbox, from the side menu's Inbox row (the owner screen
     /// draws the same view in place).
     case businessInbox(businessId: String)
@@ -1245,7 +1249,7 @@ public struct HubTabRoot: View {
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .viewAs,
-             .businessOrders, .order, .myOrders,
+             .businessOrders, .order, .myOrders, .rewards, .businessPunchCard,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
@@ -1387,6 +1391,7 @@ public struct HubTabRoot: View {
         case .toPay: return .receivedInvoices
         case .ordersAndReceipts: return .customerHub
         case .myOrders: return .myOrders
+        case .rewards: return .rewards
         case .myBookings: return .scheduling(.customerMyBookings)
         case .myHomes: return .myHomes
         case .myBusinesses: return .myBusinesses
@@ -1473,6 +1478,7 @@ public struct HubTabRoot: View {
         case .businessLocations: .businessLocations(businessId: businessId)
         case .businessCatalog: .businessCatalog(businessId: businessId)
         case .businessOrders: .businessOrders(businessId: businessId, orderId: nil)
+        case .businessPunchCard: .businessPunchCard(businessId: businessId)
         // C4 — the drawer's "Pages" row opens the custom-pages CMS, not the
         // profile-field editor it used to alias.
         case .businessPages: .businessPages(businessId: businessId)
@@ -4284,6 +4290,10 @@ public struct HubTabRoot: View {
             OrderTrackerView(orderId: id) { pop() }
         case .myOrders:
             MyOrdersView(onBack: { pop() }, onOpen: { id in push(.order(id: id)) })
+        case .rewards:
+            RewardsView(onBack: { pop() }, onOpenBusiness: { id in push(.businessProfile(businessId: id)) })
+        case let .businessPunchCard(businessId):
+            PunchCardSetupView(businessId: businessId) { pop() }
         case let .businessInbox(businessId):
             BusinessInboxView(
                 businessId: businessId,

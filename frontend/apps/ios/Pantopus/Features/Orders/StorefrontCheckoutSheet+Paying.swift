@@ -18,7 +18,7 @@ extension StorefrontCheckoutSheet {
                 .accessibilityIdentifier("checkout.coupon.on")
         } else if bag.coupon != nil {
             StorefrontNotice(icon: .ticket, text: "Your coupon comes off when you pay by card.")
-        } else if model.mode == .prepaid {
+        } else if model.mode == .prepaid, bag.usesReward != true {
             ForEach(model.offeredCoupons.prefix(2)) { saved in
                 couponRow(icon: .ticket, title: saved.label, sub: saved.headline ?? saved.minPurchaseText, button: "Apply") {
                     model.apply(saved)
@@ -125,6 +125,11 @@ extension StorefrontCheckoutSheet {
 
     func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String {
         guard model.mode == .payAtPickup else {
+            if let preview = model.preview, !preview.needsCard {
+                return preview.giftCard?.applied == true
+                    ? "Your gift card pays for this order, only when \(model.businessName) accepts. No other card is needed."
+                    : "There's nothing left to pay. No card is needed."
+            }
             return "Your card is held now and charged only when \(model.businessName) accepts. If they can't, the hold is let go."
         }
         let cap = modes.capText.map { " Up to \($0)." } ?? ""
@@ -278,7 +283,11 @@ extension StorefrontCheckoutSheet {
             card {
                 amount("Subtotal", preview.subtotalText)
                 if preview.discountCents > 0, let text = preview.discountText {
-                    amount(preview.coupon?.label ?? "Coupon", text, ink: Theme.Color.success)
+                    amount(
+                        preview.loyalty?.applied == true ? "Punch card reward" : preview.coupon?.label ?? "Coupon",
+                        text,
+                        ink: Theme.Color.success
+                    )
                 }
                 if preview.taxCents > 0, let text = preview.taxText { amount("Tax", text) }
                 if preview.tipCents > 0, let text = preview.tipText { amount("Tip", text) }
@@ -292,6 +301,10 @@ extension StorefrontCheckoutSheet {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("checkout.total")
+                if let gift = preview.giftCard, gift.applied, let paid = gift.appliedText {
+                    amount("Gift card \(Self.ending(gift.last4))", paid, ink: Theme.Color.success)
+                    if let due = preview.amountDueText { amount("Left to pay", due) }
+                }
             }
             .opacity(model.isPricing ? 0.55 : 1)
         } else if model.isPricing {
@@ -344,7 +357,9 @@ extension StorefrontCheckoutSheet {
 
     var placeTitle: String {
         if model.needsTime { return "Choose a pickup time" }
-        guard let total = model.preview?.totalText else { return "Place order" }
+        guard let preview = model.preview else { return "Place order" }
+        if model.mode == .prepaid, !preview.needsCard { return "Place order" }
+        let total = model.mode == .prepaid ? preview.amountDueText ?? preview.totalText : preview.totalText
         return model.mode == .prepaid ? "Place order \u{00B7} \(total)" : "Place order \u{00B7} pay \(total) at pickup"
     }
 }

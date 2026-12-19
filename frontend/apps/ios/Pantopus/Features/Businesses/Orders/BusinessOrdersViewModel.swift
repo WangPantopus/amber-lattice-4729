@@ -330,7 +330,8 @@ final class BusinessOrdersViewModel {
                 StorefrontEndpoints.refund(businessId: businessId, orderId: order.id, body: body), api: api
             )
             put(answer.order)
-            toast = ToastMessage(text: "Refund sent. The customer's bank can take a few days.", kind: .success)
+            let toBank = !answer.order.needsNoCard
+            toast = ToastMessage(text: toBank ? "Refund sent. The customer's bank can take a few days." : "Refund sent.", kind: .success)
             return nil
         } catch let failure as StorefrontFailure {
             if let now = await read(order.id) { put(now) }

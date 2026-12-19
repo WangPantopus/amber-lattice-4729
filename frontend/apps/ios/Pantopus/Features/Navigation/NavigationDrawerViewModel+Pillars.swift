@@ -66,6 +66,7 @@ extension NavigationDrawerViewModel {
             NavigationDrawerSection(id: "customers", overline: "Customers", items: [
                 item(.usersRound, "People you know", .businessCustomers),
                 item(.star, "Reviews", .businessReviews),
+                item(.ribbon, "Punch card", .businessPunchCard),
                 item(.mail, "Mail & Offers", .businessMailOffers),
                 item(.scanLine, "Scan coupon", .businessScanCoupon)
             ]),

@@ -17,6 +17,7 @@ extension StorefrontCheckoutModel {
         let note = bag.note.trimmingCharacters(in: .whitespacesAndNewlines)
         request.customerNote = note.isEmpty ? nil : note
         request.expectedTotalCents = preview.totalCents
+        if preview.giftCard?.applied == true { request.expectedDueCents = preview.amountDueCents }
         let attempt = attempt(for: request, in: bag)
         request.clientRequestId = attempt.requestId
         bags.setAttempt(attempt, businessId: businessId)
@@ -124,6 +125,14 @@ extension StorefrontCheckoutModel {
             await price(saying: read.text)
         case .couponInvalid:
             bags.setCoupon(nil, businessId: businessId)
+            await price(saying: read.text)
+        case .rewardUnavailable:
+            bags.setReward(false, businessId: businessId)
+            await price(saying: read.text)
+        case .giftCardInvalid:
+            bags.setGiftCard(nil, businessId: businessId)
+            await price(saying: read.text)
+        case .giftCardBalanceChanged:
             await price(saying: read.text)
         case .slotUnavailable, .slotFull:
             loseTime(saying: read.text)

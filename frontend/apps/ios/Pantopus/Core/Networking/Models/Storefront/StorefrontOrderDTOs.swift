@@ -136,11 +136,27 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let scheduledForAt: String?
     /// "Sun, Dec 20 · 9:00 AM – 9:15 AM", where the business is.
     public let scheduledPickupText: String?
+    /// What came off is a punch card's reward, not a coupon.
+    public let usedReward: Bool
+    /// What a gift card paid of it; nil on an order without one.
+    public let giftCard: OrderGiftCardDTO?
+    /// What the buyer's own card pays, beside the gift card; nil from an older server, where that is the total.
+    public let amountDueCents: Int?
+    public let amountDueText: String?
+
+    /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
+    public var needsNoCard: Bool {
+        paymentMode == .prepaid && amountDueCents == 0
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, status, items
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
+        case usedReward = "loyalty_reward_applied"
+        case giftCard = "gift_card"
+        case amountDueCents = "amount_due_cents"
+        case amountDueText = "amount_due_text"
         case paymentState = "payment_state"
         case paymentStateText = "payment_state_text"
         case statusText = "status_text"
@@ -202,6 +218,10 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         refundedText = c.lenient(String.self, forKey: .refundedText)
         scheduledForAt = c.lenient(String.self, forKey: .scheduledForAt)
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
+        usedReward = c.lenient(Bool.self, forKey: .usedReward) ?? false
+        giftCard = c.lenient(OrderGiftCardDTO.self, forKey: .giftCard)
+        amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)
+        amountDueText = c.lenient(String.self, forKey: .amountDueText)
     }
 }
 

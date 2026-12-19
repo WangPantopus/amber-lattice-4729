@@ -51,6 +51,7 @@ struct StorefrontCheckoutSheet: View {
     @State var verifying: PhoneVerificationModel?
     /// The pickup times, over the bag.
     @State var picksTime = false
+    @State var typesGiftCode = false
     @Environment(\.dismiss) private var dismiss
     private let onClose: (@MainActor () -> Void)?
 
@@ -94,11 +95,14 @@ struct StorefrontCheckoutSheet: View {
                             pickup(bag)
                             if model.takesSchedule { pickupTime(bag) }
                             lines(bag)
+                            reward(bag)
                             coupon(bag)
                             payment
+                            giftCard(bag)
                             if model.mode == .prepaid { tips }
                             messages
                             summary
+                            punchCardLine
                         }
                         .padding(Spacing.s4)
                         .frame(maxWidth: 640)
