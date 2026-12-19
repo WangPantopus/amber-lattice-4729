@@ -34,7 +34,7 @@ export function MatchedItems({ username, items, className = '' }: { username: st
         return (
           <li key={item.id}>
             <Link href={itemHref(username, item, 'search')} className="flex min-h-[36px] items-center justify-between gap-3 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs hover:border-violet-600">
-              <span className="min-w-0 truncate font-semibold text-app-text">{item.name}{item.price_text && <span className="font-normal text-app-text-secondary"> · {item.price_text}</span>}</span>
+              <span className="flex min-w-0 items-baseline gap-1.5 font-semibold text-app-text"><span className="min-w-0 truncate">{item.name}</span>{item.price_text && <span className="shrink-0 font-normal text-app-text-secondary">{item.price_text}</span>}</span>
               {word && <span className={`shrink-0 font-semibold ${word === 'Sold out' ? 'text-app-text-secondary' : 'text-violet-700'}`}>{word}</span>}
             </Link>
           </li>
@@ -49,7 +49,7 @@ function Result({ item }: { item: ItemSearchResult }) {
   const word = offerWord(item);
   const facts = [
     shop.review_count > 0 && shop.average_rating != null ? `${shop.average_rating.toFixed(1)}★` : null,
-    shop.distance_miles != null ? `${shop.distance_miles} mi` : null,
+    shop.distance_miles != null ? `${shop.distance_miles < 0.1 ? 'Under 0.1' : shop.distance_miles} mi` : null,
     shop.open_now === true ? 'Open now' : shop.open_now === false ? 'Closed now' : null,
   ].filter(Boolean).join(' · ');
   return (
@@ -62,7 +62,8 @@ function Result({ item }: { item: ItemSearchResult }) {
             : <ShoppingBag className="h-5 w-5" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-app-text">{item.name}{item.price_text && <span className="text-app-business"> · {item.price_text}</span>}</span>
+          {/* A long name gives way; the price never does. */}
+          <span className="flex items-baseline gap-1.5 text-sm font-semibold text-app-text"><span className="min-w-0 truncate">{item.name}</span>{item.price_text && <span className="shrink-0 text-app-business">{item.price_text}</span>}</span>
           <span className="flex items-center gap-1 text-xs text-app-text-secondary"><span className="truncate">{shop.name}</span>{shop.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-label="Verified business" />}</span>
           {facts && <span className="block truncate text-xs text-app-text-secondary">{facts}</span>}
         </span>

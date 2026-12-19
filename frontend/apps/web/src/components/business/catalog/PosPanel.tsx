@@ -9,8 +9,8 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { apiError } from '@/components/money/money';
+import { posKey } from './posCache';
 
-const posKey = (businessId: string) => ['business-pos', businessId] as const;
 const DETAIL: Record<string, string> = {
   square: 'Items, prices and stock from Square, kept in step.',
   shopify: 'Products, prices and stock from your Shopify store, kept in step.',
@@ -71,18 +71,20 @@ export default function PosPanel({ businessId, canManage, payoutsHref, returned,
   // The last step of connecting: whoever started it hands in the ticket the provider's page came back with, once.
   const finished = useRef(false);
   const [finishing, setFinishing] = useState(Boolean(returned?.ok && returned.ticket));
+  // Why it didn't connect stays on the panel: somebody just back from another site would miss it in passing.
+  const [problem, setProblem] = useState('');
   useEffect(() => {
     if (!returned || finished.current) return;
     finished.current = true;
     if (!returned.ok || !returned.ticket) {
       setFinishing(false);
-      toast.error(RETURN_TEXT[returned.code ?? ''] ?? 'That didn’t connect. Please try again.');
+      setProblem(RETURN_TEXT[returned.code ?? ''] ?? 'That didn’t connect. Please try again.');
       return;
     }
     posSync.finishConnect(businessId, returned.provider, returned.ticket).then(({ connection }) => {
       put(connection);
       toast.success(`${connection.label} is connected. Bringing your items in…`);
-    }, (error) => toast.error(apiError(error).message)).finally(() => { setFinishing(false); void readAgain(); });
+    }, (error) => setProblem(apiError(error).message)).finally(() => { setFinishing(false); void readAgain(); });
   }, [returned, businessId, put, readAgain]);
 
   if (finishing) return <p role="status" className="py-12 text-center text-sm text-app-text-secondary">Finishing the connection…</p>;
@@ -90,6 +92,7 @@ export default function PosPanel({ businessId, canManage, payoutsHref, returned,
   if (list.isError) return <p role="alert" className="text-sm text-app-text-secondary">{apiError(list.error).message} <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></p>;
   return (
     <div className="space-y-3" data-testid="pos-panel">
+      {problem && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="pos-return-problem">{problem}</p>}
       {!canManage && <p className="text-sm text-app-text-secondary">Your role can sync. Ask the owner or an admin to connect a register.</p>}
       {list.data.map((row) => <Provider key={row.provider} businessId={businessId} row={row} canManage={canManage} payoutsHref={payoutsHref} onChanged={put} onStale={() => void readAgain()} onSynced={onSynced} />)}
     </div>
@@ -143,6 +146,7 @@ function Provider({ businessId, row, canManage, payoutsHref, onChanged, onStale,
   const expired = row.connected && row.status === 'needs_reauth';
   const soon = !row.configured && row.unavailable_reason !== 'payouts_not_ready';
   const syncing = row.last_sync_status === 'syncing';
+  const placeless = (row.available_locations?.length ?? 0) > 1 && !row.external_location_id;
   const toggles = [
     { key: 'sync_catalog' as const, label: 'Items and prices', on: row.sync_catalog },
     { key: 'sync_inventory' as const, label: 'Stock', on: row.sync_inventory },
@@ -165,7 +169,7 @@ function Provider({ businessId, row, canManage, payoutsHref, onChanged, onStale,
         {!row.connected && row.configured && canManage && !row.needs_shop_domain && <button type="button" disabled={busy} onClick={() => void connect()} className="h-10 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'One moment…' : row.provider === 'stripe_products' ? 'Bring them in' : 'Connect'}</button>}
         {!row.connected && row.unavailable_reason === 'payouts_not_ready' && payoutsHref && <Link href={payoutsHref} className="inline-flex h-10 items-center rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover">Set up card payments</Link>}
         {expired && canManage && <button type="button" disabled={busy} onClick={() => void connect()} className="h-10 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">Reconnect</button>}
-        {row.connected && !expired && <button type="button" disabled={busy || syncing} onClick={() => void sync()} className="h-10 rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">{busy || syncing ? 'Syncing…' : 'Sync now'}</button>}
+        {row.connected && !expired && <button type="button" disabled={busy || syncing || placeless} onClick={() => void sync()} className="h-10 rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">{busy || syncing ? 'Syncing…' : 'Sync now'}</button>}
       </div>
 
       {!row.connected && row.configured && canManage && row.needs_shop_domain && (

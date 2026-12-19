@@ -248,6 +248,10 @@ export default function OrderTracker({ id }: { id: string }) {
         {shop.pickup_instructions && !CLOSED.has(order.status) && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
         )}
+        {/* A business that works from a home keeps its address to itself. */}
+        {!shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
+          <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">{shop.name} hasn’t said where to pick this up. {getAuthToken() !== null ? 'Send a message to ask.' : 'Its page says how to reach it.'}</p>
+        )}
         <h2 className="mb-2 text-sm font-semibold text-app-text">What you ordered</h2>
         <ul className="divide-y divide-app-border-subtle">
           {order.items.map((line) => (

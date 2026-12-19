@@ -253,6 +253,7 @@ function schemaTypeFor(data: PublicBusinessPayload): string {
   if (/\brestaurant|dining|bistro/.test(hay)) return 'Restaurant';
   if (/\bcafe|coffee/.test(hay)) return 'CafeOrCoffeeShop';
   if (/\bbakery/.test(hay)) return 'Bakery';
+  if (/\bfood\b/.test(hay)) return 'FoodEstablishment';
   if (/\bauto|mechanic|car.?repair/.test(hay)) return 'AutoRepair';
   if (/\bhair|barber/.test(hay)) return 'HairSalon';
   if (/\bbeauty|salon|spa|nail/.test(hay)) return 'BeautySalon';
@@ -282,7 +283,7 @@ function openingHoursSpec(hours: PublicBusinessHours[], primaryLocId?: string) {
 // A page's structured data stays readable: the first of a long catalog, in its owner's order.
 const SCHEMA_ITEMS = 100;
 // The kinds of place whose menu a search engine reads as one (schema.org's FoodEstablishment).
-const FOOD_PLACES = new Set(['Restaurant', 'CafeOrCoffeeShop', 'Bakery']);
+const FOOD_PLACES = new Set(['FoodEstablishment', 'Restaurant', 'CafeOrCoffeeShop', 'Bakery']);
 
 /** One catalog item's offer: its price (or its range), and whether it can be had where people order it here. */
 function offerOf(item: PublicBusinessCatalogItem, ordering: boolean) {

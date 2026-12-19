@@ -734,7 +734,10 @@ function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySea
         {(kind || dist) && <span className="bm-row-sub">{[kind, dist].filter(Boolean).join(' · ')}</span>}
         <OpenWord open={r.is_open_now} />
         {(r.matched_items ?? []).slice(0, 2).map((item) => (
-          <span key={item.id} className="bm-row-item" data-testid="map-matched-item">{[item.name, item.price_text, offerWord(item)].filter(Boolean).join(' · ')}</span>
+          <span key={item.id} className="bm-row-item" data-testid="map-matched-item">
+            <span>{item.name}</span>
+            {(item.price_text || offerWord(item)) && <span>{[item.price_text, offerWord(item)].filter(Boolean).join(' · ')}</span>}
+          </span>
         ))}
         {(marker?.active_moment_count ?? 0) > 0 && <span className="bm-tag bm-tag-pantopus bm-row-live">Live Moment</span>}
       </span>

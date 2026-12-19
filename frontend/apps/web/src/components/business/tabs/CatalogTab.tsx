@@ -18,6 +18,7 @@ import { useBusinessCatalog, useStockSwitch } from '../shared/useBusinessCatalog
 import { keptImport, LanePicker } from '../catalog/ImportCatalog';
 import type { Lane } from '../catalog/importWords';
 import type { PosReturn } from '../catalog/PosPanel';
+import { useRegisters } from '../catalog/posCache';
 
 const ServiceBookingSheet = dynamic(() => import('../booking/ServiceBookingSheet'), { ssr: false });
 const ImportCatalog = dynamic(() => import('../catalog/ImportCatalog'), { ssr: false });
@@ -84,6 +85,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   // Wave D: bringing a catalog in, and what is sold out.
   const importOn = canEdit && commerce !== null;
   const stock = useStockSwitch(businessId);
+  const registers = useRegisters(businessId, posConnections);
   const [importing, setImporting] = useState<{ lane: Lane | null; resume: string | null } | null>(null);
   useEffect(() => {
     if (importOn && (startImport || posReturn)) setImporting({ lane: posReturn ? 'pos' : startImport, resume: null });
@@ -198,10 +200,10 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
           <LanePicker registers={posConnections !== null} onPick={(lane) => setImporting({ lane, resume: null })} />
         </section>
       )}
-      {importOn && !order && posConnections && posConnections.length > 0 && (
+      {importOn && !order && registers.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
           <span className="text-app">
-            {posConnections.map((row) => `${POS_NAME[row.provider] ?? row.provider}${row.status === 'needs_reauth' ? ' needs you to sign in again' : ` is connected · ${row.synced_items_count ?? 0} items`}`).join(' · ')}
+            {registers.map((row) => `${POS_NAME[row.provider] ?? row.provider}${row.status === 'needs_reauth' ? ' needs you to sign in again' : ` is connected · ${row.synced_items_count ?? 0} items`}`).join(' · ')}
           </span>
           <button onClick={() => setImporting({ lane: 'pos', resume: null })} className="font-semibold text-violet-600 hover:underline">Manage</button>
         </div>
