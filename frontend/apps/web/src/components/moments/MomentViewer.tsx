@@ -37,10 +37,11 @@ import MomentDialog from './MomentDialog';
 import { MomentFace } from './MomentFace';
 import { momentAuthorPath, opensProfile } from './momentAuthor';
 import { withPageSource } from '@/components/business/public/publicEvents';
+import MomentOrder from '@/components/storefront/MomentOrder';
 import { colors, messageOf, timeAgo } from './momentState';
 import type { StudioViewerSlots } from '@/components/reinvented/viewer/slots';
 
-type Sheet = 'menu' | 'report' | 'mute' | 'block' | 'delete' | 'seen' | 'react' | null;
+type Sheet = 'menu' | 'report' | 'mute' | 'block' | 'delete' | 'seen' | 'react' | 'order' | null;
 interface Props {
   id: string;
   account: string;
@@ -533,6 +534,20 @@ export default function MomentViewer(props: Props) {
                     <span>{moment.action.label}</span>
                     <ArrowUpRight size={14} />
                   </button>
+                ) : moment.action.type === 'order_item' && moment.action.item ? (
+                  // Wave D: into the bag here, while the Moment waits.
+                  <button
+                    type="button"
+                    data-testid="moment-order"
+                    onClick={() => {
+                      void moments.recordActionTap(moment.id).catch(() => {});
+                      setSheet('order');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition"
+                  >
+                    <span>{moment.action.label}</span>
+                    <span className="opacity-90">· {moment.action.cta}</span>
+                  </button>
                 ) : moment.action.href ? (
                   <Link
                     // The app's own plan page: the server's link is the one shared with people outside the app.
@@ -627,6 +642,7 @@ export default function MomentViewer(props: Props) {
                         block: 'Block this person?',
                         delete: 'Delete this Moment?',
                         react: 'Quick reactions',
+                        order: moment.action?.item?.name ?? 'Order',
                       }[sheet]
                     }
                   </h3>
@@ -704,6 +720,7 @@ export default function MomentViewer(props: Props) {
                     )}
                   </>
                 )}
+                {sheet === 'order' && moment.action?.item && <MomentOrder key={moment.id} item={moment.action.item} onClose={() => setSheet(null)} />}
                 {sheet === 'react' && props.studio?.reactions(moment, () => setSheet(null))}
                 {sheet === 'react' && !props.studio && (
                   <div className="mo-reactions">

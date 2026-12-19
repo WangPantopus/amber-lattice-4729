@@ -6,6 +6,7 @@ import { CATEGORY_MAP } from './constants';
 import type { DiscoverySearchResult, CatalogPreviewItem } from '@pantopus/api';
 import { EndorsementBadge } from '@/components/endorsement';
 import { businessPagePath } from '@/components/business/public/publicEvents';
+import { MatchedItems } from '@/components/storefront/ItemResults';
 
 function formatDistance(miles: number): string {
   if (miles < 0.1) return '< 0.1 mi';
@@ -137,8 +138,9 @@ export default function BusinessResultCard({
         )}
       </div>
 
-      {/* Row 3: Catalog previews */}
-      {result.catalog_preview && result.catalog_preview.length > 0 && (
+      {/* Row 3: what the search matched here, else catalog previews */}
+      <MatchedItems username={result.username} items={result.matched_items} className="mb-2.5" />
+      {!result.matched_items?.length && result.catalog_preview && result.catalog_preview.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2.5">
           {result.catalog_preview.slice(0, 2).map((item, i) => (
             <span

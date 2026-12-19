@@ -10,6 +10,7 @@ import { mailCampaigns, mailCoupons } from '@pantopus/api';
 import QRCode from '@/components/ui/QRCode';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents } from '@/components/money/money';
+import { businessPagePath } from '@/components/business/public/publicEvents';
 import { mailboxKeys } from '@/lib/mailbox-queries';
 import useMailAddressee from '@/components/mailbox/useMailAddressee';
 import CouponTicket, { BusinessMark, RatingText } from './CouponTicket';
@@ -248,8 +249,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   // What "Order" opens: a service booked and paid online, or the business's counter checkout.
   const target = c.order_target;
   const booking = target && target.kind !== 'business_page' ? target.booking ?? null : null;
+  // Wave D: the business's storefront, whole or at one item, with the coupon already in the bag.
+  const storefront = target?.storefront && target.available !== false ? target.storefront : null;
   const counterUsername = target?.username || offer.business.username;
-  const orderClosed = canOrder && (target?.available === false || (!booking && !counterUsername));
+  const orderClosed = canOrder && (target?.available === false || (!booking && !storefront && !counterUsername));
 
   const clip = async (saveToVault: boolean) => {
     const answer = await mailCoupons.clipOffer(deliveryId, saveToVault ? { save_to_vault: true } : {});
@@ -263,8 +266,10 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     try {
       const held = redemption ?? (await clip(false)).redemption;
       const query = `coupon=${encodeURIComponent(held.id)}&offer=${encodeURIComponent(deliveryId)}`;
-      // The service the business chose (booked and paid with the coupon taken off); otherwise its counter checkout.
-      if (booking) router.push(`/book/${encodeURIComponent(booking.page_slug)}/${encodeURIComponent(booking.event_type_slug)}?${query}`);
+      // The storefront, or the service, the business chose (paid with the coupon taken off); otherwise its counter checkout.
+      if (storefront) {
+        router.push(businessPagePath(storefront.username, 'mail_coupon', { order: '1', offer_delivery_id: deliveryId, ...(storefront.item_id ? { item: storefront.item_id } : {}) }));
+      } else if (booking) router.push(`/book/${encodeURIComponent(booking.page_slug)}/${encodeURIComponent(booking.event_type_slug)}?${query}`);
       else if (counterUsername) router.push(`/pay/b/${encodeURIComponent(counterUsername)}?${query}`);
       else toast.error("This business isn't taking orders on Pantopus right now.");
     } catch (error) {
@@ -440,10 +445,11 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           ) : null}
         </div>
       ) : null}
-      {live && canOrder && (booking || orderClosed) ? (
+      {live && canOrder && (booking || storefront || orderClosed) ? (
         <p className="-mt-1.5 text-xs text-app-text-secondary" data-testid="offer-order-target">
           {orderClosed
             ? `${businessName} isn't taking orders on Pantopus right now.${canQr ? ' You can still show the QR in store.' : ''}`
+            : storefront ? `Opens ${storefront.item_id && target?.label ? target.label : `${businessName}'s menu`} with your coupon in the bag.`
             : `Opens ${target?.label || 'the booking'}${booking?.price_cents ? ` · ${formatCents(booking.price_cents)} before your coupon` : ''}. You pick a time, then pay.`}
         </p>
       ) : null}

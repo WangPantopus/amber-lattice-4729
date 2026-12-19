@@ -28,8 +28,9 @@ import type { Box, Point } from '@/components/reinvented/pulse/listApi';
 import type { MapEngine } from '@/components/reinvented/pulse/pulseMapEngine';
 import { ListingCard, PantopusCard } from './BusinessCard';
 import { businessPagePath } from '@/components/business/public/publicEvents';
+import ItemResults, { offerWord, ResultKinds } from '@/components/storefront/ItemResults';
 import { FILTER_CHIPS, GROUP_CHIPS, groupOf, type FilterChip } from './groups';
-import { distanceLine, type Here } from './format';
+import { distanceLine, metresBetween, type Here } from './format';
 import type { FlyTarget, MapState } from './BusinessMapView';
 
 const BusinessMapView = dynamic(() => import('./BusinessMapView'), { ssr: false, loading: () => <div className="rp-map" /> });
@@ -158,6 +159,8 @@ function BusinessMap({ account }: { account: string }) {
   /** The words searched, and the part of the map they were searched in. */
   const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(kept?.find ? { q: kept.find, box: null } : null);
   const [chosen, setChosen] = useState<Chosen | null>(kept?.chosen ?? null);
+  /** Wave D: with words searched, things to buy or book nearby instead of the businesses. */
+  const [asItems, setAsItems] = useState(false);
   /** A listing chosen from the list, kept so its pin is drawn even where the map's last read didn't hold it. */
   const [chosenPin, setChosenPin] = useState<MapListing | null>(null);
   const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
@@ -279,6 +282,11 @@ function BusinessMap({ account }: { account: string }) {
     return out;
   }, [list.data, markerById, filters]);
   const firstPage = list.data?.pages?.[0];
+  // A server that searches items says on every business it found which of its items matched; one that doesn't is older.
+  // Where it found none on Pantopus, there are no items of theirs either.
+  const itemsKnown = words.length >= 2 && (firstPage?.results ?? []).some((r) => Array.isArray(r.matched_items));
+  const showItems = asItems && itemsKnown;
+  const matchedBy = useMemo(() => new Map(rows.flatMap((r) => (r.kind === 'business' ? [[r.result.business_user_id, r.result.matched_items ?? []] as const] : []))), [rows]);
   const pantopusTotal = firstPage?.pagination?.total_count ?? 0;
   const listingsTotal = filters.on_pantopus || filters.verified ? 0 : firstPage?.listings_total ?? 0;
 
@@ -530,11 +538,18 @@ function BusinessMap({ account }: { account: string }) {
         marker={markers.find((m) => m.business_user_id === chosen.marker.business_user_id) ?? chosen.marker}
         here={here}
         onBack={() => setChosen(null)}
+        matched={words ? matchedBy.get(chosen.marker.business_user_id) : undefined}
         onMessage={() => setChatWith({ id: chosen.marker.business_user_id, name: chosen.marker.name })}
       />
     )
   ) : (
-    rowsFor()
+    <>
+      {itemsKnown && <ResultKinds items={showItems} onChange={setAsItems} />}
+      {showItems ? (
+        <ItemResults words={words} point={listBox ? { lat: (listBox.north + listBox.south) / 2, lng: (listBox.east + listBox.west) / 2 } : null}
+          radiusMiles={listBox ? metresBetween(listBox.south, listBox.west, listBox.north, listBox.east) / 2 / 1609.344 : undefined} />
+      ) : rowsFor()}
+    </>
   );
 
   const chips = (
@@ -718,6 +733,9 @@ function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySea
         <span className="bm-row-name">{r.name}</span>
         {(kind || dist) && <span className="bm-row-sub">{[kind, dist].filter(Boolean).join(' · ')}</span>}
         <OpenWord open={r.is_open_now} />
+        {(r.matched_items ?? []).slice(0, 2).map((item) => (
+          <span key={item.id} className="bm-row-item" data-testid="map-matched-item">{[item.name, item.price_text, offerWord(item)].filter(Boolean).join(' · ')}</span>
+        ))}
         {(marker?.active_moment_count ?? 0) > 0 && <span className="bm-tag bm-tag-pantopus bm-row-live">Live Moment</span>}
       </span>
       <span className="bm-tag bm-tag-pantopus">{r.verification_badge ? 'Verified' : 'On Pantopus'}</span>

@@ -350,6 +350,15 @@
   background: var(--bm-brand-wash);
   color: var(--bm-brand-ink);
 }
+/* What the words searched for matched here (Wave D). */
+.bm-row-item {
+  overflow: hidden;
+  color: var(--bm-brand-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* A live Moment (CONTRACT §11), under the business's name in a row. */
 .bm-row-live {
   align-self: flex-start;

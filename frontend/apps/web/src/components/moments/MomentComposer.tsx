@@ -815,6 +815,9 @@ export default function MomentComposer({
                           {(bp?.action_choices.catalog_items || []).map((item) => (
                             <option key={item.id} value={`catalog_item:${item.id}`}>Item: {item.label}</option>
                           ))}
+                          {(bp?.action_choices.order_items || []).map((item) => (
+                            <option key={`order-${item.id}`} value={`order_item:${item.id}`}>Order: {item.label}{item.in_stock === false ? ' (sold out)' : ''}</option>
+                          ))}
                           {(bp?.action_choices.bookings || []).map((et) => (
                             <option key={et.id} value={`booking:${et.id}`}>Book: {et.label}</option>
                           ))}
