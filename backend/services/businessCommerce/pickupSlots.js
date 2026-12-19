@@ -12,7 +12,8 @@
  *  - A slot is offered only when the business still has time to answer and to prepare: the order's accept deadline
  *    (PC-INV-2) starts when the shop is next open, never passes 5 days from now (a card hold lasts 7) and never
  *    passes the time preparing must start.
- *  - Whether a slot is full is the database's to say when the order is placed (place_business_order, under a lock);
+ *  - Whether a slot is full is the database's to say when the order is placed (place_scheduled_business_order, under
+ *    a lock);
  *    the count read here only greys a full slot out.
  */
 

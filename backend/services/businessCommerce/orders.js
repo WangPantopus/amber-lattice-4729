@@ -438,7 +438,9 @@ async function create(businessUserId, body, user) {
   }
   const basis = mode === 'prepaid' ? await pricing.feeBasis({ businessUserId, viewer, priced }) : null;
 
-  const { data: placed, error } = await orderRpc('place_business_order', {
+  // An order for a later pickup time goes through the function that also holds its slot's limit; it places the
+  // order with place_business_order itself, in the same transaction. An order for now is placed as it always was.
+  const { data: placed, error } = await orderRpc(slot ? 'place_scheduled_business_order' : 'place_business_order', {
     p_order: {
       business_user_id: businessUserId,
       client_request_id: String(body.client_request_id).toLowerCase(),
@@ -481,7 +483,7 @@ async function create(businessUserId, body, user) {
   }
   let order = placed.order;
   if (slot && !order.scheduled_for_at) {
-    // The database did not keep the pickup time (it is older than this server): never an order for now by mistake.
+    // The pickup time was not kept: never an order for now by mistake.
     await transition(order.id, ['pending_payment', 'placed'], 'cancelled', {}).catch(() => null);
     throw unavailable("We couldn't place this order. Please try again.");
   }
