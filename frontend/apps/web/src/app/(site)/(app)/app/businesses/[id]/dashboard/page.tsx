@@ -35,6 +35,7 @@ import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { safeRedirectPath } from '@/lib/auth-utils';
+import { useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import { useBusinessOrdersLive } from '@/components/business/orders/useOrderQueue';
 import { toast } from '@/components/ui/toast-store';
 import type { Lane } from '@/components/business/catalog/importWords';
@@ -42,6 +43,8 @@ import type { PosReturn } from '@/components/business/catalog/PosPanel';
 
 // Wave D: the counter's queue, read by whoever opens it.
 const OrdersTab = dynamic(() => import('@/components/business/tabs/OrdersTab'), { ssr: false });
+// Phase C1: the business's punch card.
+const LoyaltyTab = dynamic(() => import('@/components/business/tabs/LoyaltyTab'), { ssr: false });
 
 /** What a link to the catalog asks for. */
 interface CatalogLink { importLane: Lane | null; readNow: boolean; pos: PosReturn | null }
@@ -93,8 +96,10 @@ export default function BusinessDashboardPage() {
   const mailCampaigns = mailCampaignsFlag.enabled;
   const canScanCoupons = mailCampaigns && (can('ads.view') || can('finance.view') || can('inbox.reply'));
   const [scanOpen, setScanOpen] = useState(false);
+  const loyaltySetup = useLoyaltySetup(businessId, access.hasAccess && (can('catalog.view') || can('orders.manage')));
   const tabs = businessTabsFor(access, {
     business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
+    loyalty: loyaltySetup.isSuccess,
   });
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
@@ -148,6 +153,12 @@ export default function BusinessDashboardPage() {
     if (mailOff) router.replace(businessTabHref(businessId, 'overview'));
   }, [mailOff, businessId, router]);
 
+  // Nor is it the role that keeps the punch card shut on a server that has none.
+  const loyaltyOff = tab === 'loyalty' && (loyaltySetup.error as { statusCode?: number } | null)?.statusCode === 404;
+  useEffect(() => {
+    if (loyaltyOff) router.replace(businessTabHref(businessId, 'overview'));
+  }, [loyaltyOff, businessId, router]);
+
   // Bookings is a page of its own: a link to it as a tab goes there (or to the overview while scheduling is hidden).
   const bookingsLink = tab === 'bookings' && !loading && access.hasAccess ? businessTabHref(businessId, tabAllowed ? 'bookings' : 'overview') : null;
   useEffect(() => {
@@ -163,7 +174,7 @@ export default function BusinessDashboardPage() {
     if (active.offsetLeft < bar.scrollLeft || active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth) {
       bar.scrollLeft = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2;
     }
-  }, [tab, loading]);
+  }, [tab, loading, tabs.length]);
 
   if (loading) {
     return (
@@ -278,7 +289,7 @@ export default function BusinessDashboardPage() {
 
       {/* Tab content */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (
+        {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (tab !== 'loyalty' || !loyaltySetup.isLoading) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
         {tabAllowed && tab === 'overview' && orders.pending > 0 && (
@@ -350,6 +361,7 @@ export default function BusinessDashboardPage() {
           <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')} />
         )}
         {tabAllowed && tab === 'customers' && <CustomersTab businessId={businessId} access={customerAccess} />}
+        {tabAllowed && tab === 'loyalty' && <LoyaltyTab businessId={businessId} canEdit={can('catalog.manage')} />}
         {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('finance.manage')} chatInvoice={chatInvoice} />}
         {tabAllowed && tab === 'money' && moneyHub.data && (
           <MoneyTab businessId={businessId} businessName={business?.name || 'your business'} hub={moneyHub.data} isOwner={access.isOwner}

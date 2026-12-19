@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Inbox, Mailbox, Receipt, Scale, ShoppingBag } from 'lucide-react';
+import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Gift, Inbox, Mailbox, Receipt, Scale, ShoppingBag } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 
@@ -21,6 +21,7 @@ export type BusinessTabKey =
   | 'reviews'
   | 'insights'
   | 'customers'
+  | 'loyalty'
   | 'mail'
   | 'money'
   | 'invoices'
@@ -48,7 +49,7 @@ export interface BusinessTab {
   /** Who may open it: the same rule the tab's server route applies. */
   allowed: (access: BusinessTabAccess) => boolean;
   /** A server switch the tab waits for (shown only while it is on for the person). */
-  flag?: 'business_file' | 'business_money' | 'business_insights_v2' | 'business_mail_campaigns';
+  flag?: 'business_file' | 'business_money' | 'business_insights_v2' | 'business_mail_campaigns' | 'loyalty';
   /** A switch that replaces the tab: while it is on, the tab gives way to the one that took it over. */
   hiddenWhen?: 'business_money';
   /** A shortcut: the section is a page of its own, outside the dashboard. Hidden while that page is (launch cuts). */
@@ -86,6 +87,9 @@ export const BUSINESS_TABS: BusinessTab[] = [
   // Wave F: the people the business knows, by first name, straight from the workspace (the same list Money's Customers
   // section shows). insights.view reads it (GET …/customers); money figures need finance.view on the server.
   { key: 'customers', label: 'Customers', icon: Contact, group: 'people', allowed: can('insights.view'), flag: 'business_insights_v2' },
+  // Phase C1: the business's own punch card. `loyalty` is no switch: it is whether the server answered GET …/loyalty (an
+  // older one can't), and who may read it is that route's rule.
+  { key: 'loyalty', label: 'Punch card', icon: Gift, group: 'people', allowed: (a) => can('catalog.view')(a) || can('orders.manage')(a), flag: 'loyalty' },
   // Wave E: Mail & Offers, the business's mail campaigns to verified homes nearby and free notes to its own
   // customers (business_mail_campaigns; ads.view reads GET …/mail-campaigns, ads.manage writes).
   { key: 'mail', label: 'Mail & Offers', shortLabel: 'Mail & Offers', icon: Mailbox, group: 'people', allowed: can('ads.view'), flag: 'business_mail_campaigns' },

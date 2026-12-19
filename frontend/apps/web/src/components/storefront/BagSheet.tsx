@@ -10,6 +10,8 @@ import { getAuthToken, storefrontOrders, type BusinessLocation } from '@pantopus
 import type { BuyerOrder, OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import PayWithStripe from '@/components/money/PayWithStripe';
+import GiftCardRow, { type BagGiftCard } from '@/components/giftCards/GiftCardRow';
+import RewardRow, { EarnsLine } from '@/components/loyalty/RewardRow';
 import PhoneSteps from '@/components/phone/PhoneSteps';
 import { usePhoneProof } from '@/components/phone/usePhoneProof';
 import { formatCents, requestId } from '@/components/money/money';
@@ -82,6 +84,9 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const [tip, setTip] = useState<Tip>({ kind: 'none' });
   const [base, setBase] = useState(() => lines.reduce((sum, line) => sum + (line.problem ? 0 : line.cents ?? 0), 0));
   const [typedCode, setTypedCode] = useState<string | null>(null);
+  // The loyalty reward and the gift card, where the business has them (Phase C1).
+  const [wantsReward, setWantsReward] = useState(false);
+  const [giftCard, setGiftCard] = useState<BagGiftCard | null>(null);
   const [note, setNote] = useState('');
   const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
   const [busy, setBusy] = useState(false);
@@ -130,8 +135,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     tip_cents: tipCents,
     ...(coupon?.deliveryId ? { offer_delivery_id: coupon.deliveryId } : coupon?.code ? { coupon_code: coupon.code } : {}),
     way_in: wayIn ?? 'business_page',
+    // One discount an order: the reward goes without a coupon. Both it and a gift card are for orders paid by card.
+    ...(wantsReward && !coupon && mode === 'prepaid' ? { apply_loyalty_reward: true } : {}),
+    ...(giftCard && mode === 'prepaid' ? (giftCard.id ? { gift_card_id: giftCard.id } : { gift_card_code: giftCard.code }) : {}),
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
-  }), [mode, ready, tipCents, coupon, wayIn, slot]);
+  }), [mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   const wanted = JSON.stringify(input);
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
@@ -220,8 +228,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     const order: OrderInput = { ...input };
     // A coupon the server turned down isn't sent: the bag says so, and the order goes at the price shown.
     if (!priced.coupon?.applied) { delete order.offer_delivery_id; delete order.coupon_code; }
-    // One id for this very order, kept through a reload: a retry is the same order, never a second one.
-    const what = JSON.stringify([order, priced.total_cents, note.trim()]);
+    if (!priced.loyalty?.applied) delete order.apply_loyalty_reward;
+    if (!priced.gift_card?.applied) { delete order.gift_card_id; delete order.gift_card_code; }
+    // One id for this very order, kept through a reload: a retry is the same order, never a second one. (A gift card's code
+    // is worth money: what this tab keeps has its last four only.)
+    const what = JSON.stringify([{ ...order, ...(order.gift_card_code ? { gift_card_code: priced.gift_card?.last4 ?? '' } : {}) }, priced.total_cents, note.trim()]);
     const kept = keptPurchase(bagScope);
     let purchase = kept?.what === what && kept.email.toLowerCase() === email.toLowerCase() ? { ...kept, email, name } : { requestId: requestId(), what, email, name };
     const send = () => {
@@ -230,6 +241,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
         ...order,
         client_request_id: purchase.requestId,
         expected_total_cents: priced.total_cents,
+        ...((order.gift_card_id || order.gift_card_code) && priced.amount_due_cents !== undefined ? { expected_amount_due_cents: priced.amount_due_cents } : {}),
         customer_note: note.trim() || null,
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
@@ -251,7 +263,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
       if (token) keepPurchase(`order:${made.order.id}`, { requestId: purchase.requestId, what: made.order.id, email, name, receiptToken: token });
       if (made.payment) {
         rememberCheckout(businessId, made.order.id);
-        setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.total_text });
+        setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text });
       } else {
         openOrder(made.order.id);
       }
@@ -265,8 +277,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
       const problem = orderProblem(error);
       if (problem.code === 'COUPON_INVALID') dropCoupon();
       if (problem.code.startsWith('SLOT_')) loseSlot(problem.text, problem.code);
-      // That id belongs to another order: the next tap makes one of its own.
-      if (problem.code === 'ORDER_REQUEST_REUSED') dropPurchase(bagScope);
+      if (problem.code === 'LOYALTY_REWARD_UNAVAILABLE') setWantsReward(false);
+      if (problem.code === 'GIFT_CARD_INVALID') setGiftCard(null);
+      // Refused, the order is over: the next tap makes one of its own. (One that only went unanswered is asked about again.)
+      if (problem.status && problem.status >= 400 && problem.status < 500) dropPurchase(bagScope);
       setMessage({ tone: problem.code === 'PRICE_CHANGED' ? 'note' : 'error', text: problem.text });
       // Whatever changed (a price, the stock, the shop's hours), the bag and the page show it as it now is.
       if (problem.status && problem.status < 500) await Promise.allSettled([store.refresh(), preview.refetch()]);
@@ -277,10 +291,16 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
 
   const changeCoupon = (next: BagCoupon | null) => {
     setMessage(null);
+    if (next) setWantsReward(false);
     setTypedCode(next?.code ?? null);
     setCoupon(businessId, next?.deliveryId ?? null);
   };
   const dropCoupon = () => { setTypedCode(null); setCoupon(businessId, null); };
+  const changeReward = (next: boolean) => {
+    setMessage(null);
+    setWantsReward(next);
+    if (next) dropCoupon();
+  };
 
   // Back from the card form: the hold on the items (and the coupon) is let go at once, instead of when it runs out.
   const backToBag = async () => {
@@ -358,7 +378,8 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     : scheduling && !slot ? 'Choose a pickup time'
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
-      : mode === 'prepaid' ? `Continue to payment · ${priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
+      : mode === 'prepaid' && priced.payment_required === false ? 'Place order · Nothing left to pay'
+      : mode === 'prepaid' ? `Continue to payment · ${priced.amount_due_text ?? priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
 
   // Beside the button that was tapped: at the end of a long bag it would be out of sight.
   const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}</p>;
@@ -378,7 +399,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
             {busy ? 'One moment…' : button}
           </button>
           {ready.length > 0 && <p className="mt-2 text-center text-xs text-app-text-secondary">
-            {mode === 'prepaid' ? `Your card is charged only when ${businessName} accepts.` : `Nothing is charged online. ${businessName} confirms your order before making it.`}
+            {mode === 'prepaid' ? `Your ${priced?.payment_required === false && priced.gift_card?.applied ? 'gift card' : 'card'} is charged only when ${businessName} accepts.` : `Nothing is charged online. ${businessName} confirms your order before making it.`}
           </p>}
         </>
       ))}>
@@ -475,11 +496,21 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
                 <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">No card needed now. Pay {priced.total_text} at the counter when you pick it up.</p>
               )}
 
+              {mode === 'prepaid' && prepaidOk && !guest && priced?.loyalty && (
+                <RewardRow loyalty={priced.loyalty} using={wantsReward && coupon === null} checking={!settled} hasCoupon={coupon !== null} disabled={busy} onChange={changeReward} />
+              )}
+              {mode === 'pay_at_pickup' && prepaidOk && !guest && (priced?.loyalty?.rewards_available ?? 0) > 0 && (
+                <p className="text-sm text-app-text-secondary">You have a reward: {priced?.loyalty?.reward_text}. It comes off when you pay by card. <button type="button" onClick={() => setPicked('prepaid')} className="font-semibold text-violet-700 hover:underline">Pay by card</button></p>
+              )}
               {mode === 'prepaid' && prepaidOk && (
                 <CouponCard businessId={businessId} coupon={coupon} answer={priced?.coupon} checking={!settled} onChange={changeCoupon} />
               )}
               {mode === 'pay_at_pickup' && coupon && prepaidOk && (
                 <p className="text-sm text-app-text-secondary">Your coupon comes off when you pay by card. <button type="button" onClick={() => setPicked('prepaid')} className="font-semibold text-violet-700 hover:underline">Pay by card</button></p>
+              )}
+              {mode === 'prepaid' && prepaidOk && priced?.gift_card !== undefined && (
+                <GiftCardRow businessId={businessId} card={giftCard} answer={priced.gift_card} checking={!settled} signedIn={!guest} disabled={busy}
+                  onChange={(next) => { setGiftCard(next); setMessage(null); }} />
               )}
               {mode === 'prepaid' && prepaidOk && <TipChips tip={tip} baseCents={base} onChange={setTip} disabled={busy} />}
 
@@ -492,7 +523,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
               {guest && mode === 'prepaid' && <GuestDetails value={person} onChange={setPerson} disabled={busy} signInHref={signInHref} nameRequired />}
 
               {priced ? (
-                <PriceLines priced={priced} couponLabel={priced.coupon?.applied ? priced.coupon.label : null} feeLine className={settled ? '' : 'opacity-60'} />
+                <>
+                  <PriceLines priced={priced} couponLabel={priced.coupon?.applied ? priced.coupon.label : null} reward={priced.loyalty?.applied} feeLine className={settled ? '' : 'opacity-60'}
+                    giftCard={priced.gift_card?.applied ? { last4: priced.gift_card.last4, appliedText: priced.gift_card.applied_text, dueLabel: 'Left to pay', dueText: priced.amount_due_text ?? priced.total_text } : null} />
+                  {!guest && <EarnsLine loyalty={priced.loyalty} />}
+                </>
               ) : previewFailed ? (
                 <div role="alert" className="rounded-xl border border-app-border p-3 text-sm text-app-text">
                   <p>{orderProblem(preview.error).text}</p>

@@ -18,7 +18,7 @@ import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself } from './asMyself';
 import { emptyBag, reorder } from './bag';
 import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
-import { closedNote, headline, paidLine, STATUS_TONE } from './orderWords';
+import { closedNote, headline, holdText, paidLine, STATUS_TONE } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
 import { CLOSED, ORDERS_KEY, useOrderStatusEvents } from './useOrders';
@@ -141,7 +141,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const cancel = async () => {
     if (!(await confirmStore.open({
       title: `Cancel order ${order.order_number}?`,
-      description: order.payment_mode === 'prepaid' ? 'Your card hold is released right away.' : undefined,
+      description: order.payment_mode === 'prepaid' ? holdText(order, 'right away') : undefined,
       confirmLabel: 'Cancel order', cancelLabel: 'Keep it', variant: 'destructive',
     }))) return;
     setBusy('cancel');
@@ -235,7 +235,7 @@ export default function OrderTracker({ id }: { id: string }) {
           )}
           {deadline && (
             <p className="mt-3 text-sm text-app-text-secondary">
-              {shop.name} has until {deadline} to accept. {order.payment_mode === 'prepaid' ? 'If it can’t, your card hold is released.' : 'You’ll hear as soon as it does.'}{guest ? ' Keep this page open, or watch your email.' : ''}
+              {shop.name} has until {deadline} to accept. {order.payment_mode === 'prepaid' ? `If it can’t, ${holdText(order).replace(/^Your/, 'your')}` : 'You’ll hear as soon as it does.'}{guest ? ' Keep this page open, or watch your email.' : ''}
             </p>
           )}
         </section>
@@ -282,7 +282,8 @@ export default function OrderTracker({ id }: { id: string }) {
           ))}
         </ul>
         {order.customer_note && <p className="mt-2 text-sm text-app-text-secondary">Your note: “{order.customer_note}”</p>}
-        <PriceLines priced={order} refundedText={order.refunded_cents ? order.refunded_text : null} className="mt-3 border-t border-app-border-subtle pt-2" />
+        <PriceLines priced={order} reward={order.loyalty_reward_applied} giftCard={order.gift_card ? { last4: order.gift_card.last4, appliedText: order.gift_card.applied_text, dueLabel: 'On your card', dueText: order.amount_due_text ?? order.total_text } : null}
+          refundedText={order.refunded_cents ? order.refunded_text : null} className="mt-3 border-t border-app-border-subtle pt-2" />
       </section>
 
       {/* A receipt, and an order to save, once the card was charged. */}
