@@ -35,6 +35,10 @@ const WAIT_MS = 4000;
 const JOB_MS = 57_000;
 // Longer than any step goes without saying so: past it, the server that ran the import is gone.
 const STALE_MS = 90_000;
+// How often a publish says it is still going (a hundred services to switch on can outlast STALE_MS).
+const BEAT_MS = 15_000;
+const CLAIM_TRIES = 6;
+const CLAIM_WAIT_MS = 300;
 const DAILY_AI = 5;
 const MONTHLY_AI = 15;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -173,36 +177,60 @@ async function runJob(job, work) {
 
 // ── AI reads ─────────────────────────────────────────────────
 
+/** When the next AI read is free for a business whose other reads are `rows` (newest first), and which limit it is at. */
+function quotaLeft(rows, now) {
+  const times = rows.map((row) => new Date(row.created_at).getTime());
+  const today = times.filter((time) => time > now - DAY_MS);
+  const day = today.length >= DAILY_AI ? today[DAILY_AI - 1] + DAY_MS : 0;
+  const month = times.length >= MONTHLY_AI ? times[MONTHLY_AI - 1] + 30 * DAY_MS : 0;
+  return { resets: Math.max(day, month), monthly: month >= day };
+}
+const isEarlier = (a, b) => a.created_at < b.created_at || (a.created_at === b.created_at && a.id < b.id);
+
 /**
  * Counts this import as an AI read before it starts (so two at once can't both take the last one), or throws
  * AI_QUOTA_EXCEEDED with when the next one is free. `giveBack` undoes it when nothing was read.
+ *
+ * An import holds its place (ai_tokens_used 1) while it looks at the others'. Two that want the last place see each
+ * other: the one made first looks again until the other has stepped back, so one of them reads, and never both.
  */
 async function takeAiTurn(job) {
   if (!ai.available()) throw failure('AI_UNAVAILABLE', { lane: job.lane });
-  const mark = (tokens) => supabaseAdmin.from(TABLE).update({ ai_tokens_used: tokens }).eq('id', job.id);
-  const { error: markError } = await mark(1);
-  if (markError) throw markError;
-  const now = Date.now();
-  const { data, error } = await supabaseAdmin.from(TABLE).select('created_at').eq('business_user_id', job.business_user_id)
-    .neq('id', job.id).gt('ai_tokens_used', 0).gte('created_at', new Date(now - 30 * DAY_MS).toISOString())
-    .order('created_at', { ascending: false }).limit(MONTHLY_AI);
-  if (error) throw error;
-  const times = data.map((row) => new Date(row.created_at).getTime());
-  const today = times.filter((time) => time > now - DAY_MS);
-  const frees = [
-    today.length >= DAILY_AI ? today[DAILY_AI - 1] + DAY_MS : 0,
-    times.length >= MONTHLY_AI ? times[MONTHLY_AI - 1] + 30 * DAY_MS : 0,
-  ];
-  const resets = Math.max(...frees);
-  if (resets) {
+  const mark = async (tokens) => {
+    const { error } = await supabaseAdmin.from(TABLE).update({ ai_tokens_used: tokens }).eq('id', job.id);
+    if (error) throw error;
+  };
+  const others = async () => {
+    const { data, error } = await supabaseAdmin.from(TABLE).select('id, created_at, ai_tokens_used, status').eq('business_user_id', job.business_user_id)
+      .neq('id', job.id).gt('ai_tokens_used', 0).gte('created_at', new Date(Date.now() - 30 * DAY_MS).toISOString())
+      .order('created_at', { ascending: false }).limit(MONTHLY_AI);
+    if (error) throw error;
+    return data;
+  };
+  let left;
+  try {
+    await mark(1);
+    for (let attempt = 1; attempt <= CLAIM_TRIES; attempt += 1) {
+      const rows = await others();
+      left = quotaLeft(rows, Date.now());
+      const claims = rows.filter((row) => row.ai_tokens_used === 1 && row.status === 'running');
+      if (!left.resets || !claims.length || claims.some((row) => isEarlier(row, job))) break;
+      if (attempt < CLAIM_TRIES) await new Promise((resolve) => { setTimeout(resolve, CLAIM_WAIT_MS); });
+    }
+  } catch (err) {
+    // Nothing was read: the place isn't spent on a database that didn't answer.
+    await mark(0).catch((backError) => logger.error('AI read not given back', { jobId: job.id, error: backError.message }));
+    throw err;
+  }
+  if (left.resets) {
     await mark(0);
     throw failure('AI_QUOTA_EXCEEDED', {
       lane: job.lane,
-      message: frees[1] >= frees[0] ? "You've used this month's photo and website readings. A CSV or a starter list still works now." : null,
-      details: { resets_at: new Date(resets).toISOString(), daily_limit: DAILY_AI, monthly_limit: MONTHLY_AI },
+      message: left.monthly ? "You've used this month's photo and website readings. A CSV or a starter list still works now." : null,
+      details: { resets_at: new Date(left.resets).toISOString(), daily_limit: DAILY_AI, monthly_limit: MONTHLY_AI },
     });
   }
-  return { giveBack: () => mark(0), used: (tokens) => mark(Math.max(tokens, 1)) };
+  return { giveBack: () => mark(0), used: (tokens) => mark(Math.max(tokens, 2)) };
 }
 
 const UNREAD = "We couldn't read all of it. Check that nothing is missing.";
@@ -219,7 +247,7 @@ async function withAi(job, read) {
     if (result.failure === 'unreadable') throw failure('FILE_UNREADABLE', { lane: job.lane });
     throw failure('AI_UNAVAILABLE', { lane: job.lane });
   }
-  return { lines: result.lines, tokens: Math.max(result.tokens, 1), notes: result.partial ? [UNREAD] : [] };
+  return { lines: result.lines, tokens: Math.max(result.tokens, 2), notes: result.partial ? [UNREAD] : [] };
 }
 
 // ── The lanes ────────────────────────────────────────────────
@@ -279,13 +307,15 @@ async function startVisionImport({ businessId, actorUserId, files, hint }) {
     source_ref: kind === 'pdf' ? fileName(files[0], 'menu.pdf') : plural(files.length, 'photo'),
     progress_message: kind === 'pdf' ? 'Reading your PDF…' : files.length > 1 ? 'Reading your photos…' : 'Reading your photo…',
   });
-  const buffers = files.map((file) => file.buffer);
+  // The only hold on the uploads from here: each one goes as soon as it has been read (visionExtractor.js).
+  const uploads = files.map((file) => file.buffer);
+  for (const file of files) file.buffer = null;
   return runJob(job, async ({ signal }) => {
     const base = { confidence: 'ai_extracted', platform, businessKind };
-    if (kind === 'photos') return { ...base, ...await withAi(job, () => readPhotos(buffers, { userId: actorUserId, signal })) };
-    const opened = await openPdf(buffers[0]);
+    if (kind === 'photos') return { ...base, ...await withAi(job, () => readPhotos(uploads, { userId: actorUserId, signal })) };
+    const opened = await openPdf(uploads[0], { signal });
     try {
-      return { ...base, ...await withAi(job, () => readPdfWithAi(buffers[0], opened, { userId: actorUserId, signal })) };
+      return { ...base, ...await withAi(job, () => readPdfWithAi(uploads, opened, { userId: actorUserId, signal })) };
     } catch (err) {
       // A plain price list is read without AI when AI isn't there for it.
       if (!(err instanceof ImportError) || !opened.plain) throw err;
@@ -349,6 +379,27 @@ async function answerAgain(job) {
   return { ...none, ...data?.metadata?.result };
 }
 
+/**
+ * The items are live: the job says so, whatever was made of it meanwhile (a server that stalled past STALE_MS finds it
+ * back in review). Failing to write it is no failure of the publish: sending it again writes the same rows.
+ */
+async function markPublished(job, result) {
+  const count = result.created_count + result.updated_count;
+  const fields = {
+    status: 'published', published_at: new Date().toISOString(), published_count: count, progress_message: `Published ${plural(count, 'item')}`,
+  };
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      if (await changeJob(job.id, ['running', 'ready_for_review'], fields)) return;
+      logger.warn('Published import had already ended', { jobId: job.id });
+      return;
+    } catch (err) {
+      logger.error('Published import not marked', { jobId: job.id, attempt, error: err.message });
+      if (attempt < 3) await new Promise((resolve) => { setTimeout(resolve, 500 * attempt); });
+    }
+  }
+}
+
 async function publishJob({ businessId, actorUserId, jobId, body }) {
   const job = await findJob(businessId, jobId);
   if (job.status === 'published') return answerAgain(job);
@@ -362,34 +413,41 @@ async function publishJob({ businessId, actorUserId, jobId, body }) {
   const claimed = await changeJob(job.id, ['ready_for_review'], { status: 'running', progress_message: 'Publishing your catalog…' });
   if (!claimed) throw notReady('running');
   let result;
+  // Every step of a long publish counts as alive, so nobody reading the job takes it for an abandoned one.
+  const beat = setInterval(() => { changeJob(job.id, ['running'], {}).catch(() => {}); }, BEAT_MS);
   try {
     result = await publishCatalog({ job, businessId, actorUserId, ...review, onStep: progressOf(job) });
     await audit({
       businessUserId: businessId, actorUserId, action: AUDIT_ACTION, targetType: TABLE, targetId: job.id,
       metadata: { lane: job.lane, platform: job.detected_platform, source: job.source_ref, result },
     });
-    await changeJob(job.id, ['running'], {
-      status: 'published', published_at: new Date().toISOString(), published_count: result.created_count + result.updated_count,
-      progress_message: `Published ${plural(result.created_count + result.updated_count, 'item')}`,
-    });
   } catch (err) {
     logger.error('Catalog publish failed', { jobId: job.id, businessId, error: err.message, code: err.code });
     await changeJob(job.id, ['running'], { status: 'ready_for_review', progress_message: job.progress_message }).catch(() => {});
     throw new ImportError(503, 'PUBLISH_FAILED', "That didn't go through. Nothing is lost: try publishing again.");
-  }
+  } finally { clearInterval(beat); }
+  await markPublished(job, result);
   return result;
 }
 
-/** The daily cleanup (jobs/catalogImportCleanup.js): what was read goes a week after it was; the job's line stays. */
+/**
+ * The daily cleanup (jobs/catalogImportCleanup.js): what was read goes a week after it was; the job's line stays. Three
+ * narrow updates, each the shape of a partial index, so a table of old imports isn't read to find the few to clear.
+ */
 async function clearExpired(now = new Date()) {
-  const base = () => supabaseAdmin.from(TABLE);
-  const { data: expired, error } = await base().update({ status: 'expired', extracted_items: [], extracted_categories: [], progress_message: null, updated_at: now.toISOString() })
-    .lt('expires_at', now.toISOString()).in('status', ['running', 'ready_for_review', 'failed']).select('id');
-  if (error) throw error;
-  const { data: cleared, error: clearError } = await base().update({ extracted_items: [], extracted_categories: [], updated_at: now.toISOString() })
-    .lt('expires_at', now.toISOString()).eq('status', 'published').neq('extracted_items', '[]').select('id');
-  if (clearError) throw clearError;
-  return { expired: expired.length, cleared: cleared.length };
+  const at = now.toISOString();
+  const bare = { extracted_items: [], extracted_categories: [], updated_at: at };
+  const update = async (fields, narrow) => {
+    const { data, error } = await narrow(supabaseAdmin.from(TABLE).update(fields).lt('expires_at', at)).select('id');
+    if (error) throw error;
+    return data.length;
+  };
+  const ended = { ...bare, status: 'expired', progress_message: null };
+  const waiting = await update(ended, (query) => query.in('status', ['ready_for_review', 'failed']));
+  // Left running by a server that went away, and never asked about since.
+  const left = await update(ended, (query) => query.eq('status', 'running'));
+  const cleared = await update(bare, (query) => query.eq('status', 'published').neq('extracted_items', '[]'));
+  return { expired: waiting + left, cleared };
 }
 
 module.exports = {
