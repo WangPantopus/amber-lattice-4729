@@ -80,7 +80,6 @@ object DeepLinkRouter {
 
     /** Where `business/:id/orders/:orderId` carries the order's id. */
     private const val BUSINESS_ORDER_ID_AT = 3
-    private const val POS_MESSAGE_MAX = 200
 
     /** A POS sign-in's one-time ticket, as the server makes them. */
     private val POS_TICKET = Regex("^[A-Za-z0-9._~-]{8,128}$")
@@ -403,15 +402,16 @@ object DeepLinkRouter {
         data class BusinessOrder(val businessId: String, val orderId: String) : Destination
 
         /**
-         * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&message=` — Square's or Shopify's page came
-         * back (Wave D). The ticket works once, only for the person who began it, and never goes to a log.
+         * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&code=` — Square's or Shopify's page came back
+         * (Wave D). The ticket works once, only for the person who began it, and never goes to a log. Any page can open
+         * such a link, so its `message` is not read: the app has its own words for each `code`.
          */
         data class PosConnected(
             val businessId: String,
             val provider: String,
             val connected: Boolean,
             val ticket: String?,
-            val message: String?,
+            val code: String?,
         ) : Destination {
             override fun toString(): String = "PosConnected(provider=$provider, connected=$connected)"
         }
@@ -1083,17 +1083,13 @@ object DeepLinkRouter {
 
     private fun posConnected(query: String): Destination? {
         val businessId = Paths.queryParam(query, "business_id")?.takeIf(MAIL_UUID::matches) ?: return null
-        val provider = Paths.queryParam(query, "provider")?.takeIf(Paths::isSafeSegment) ?: return null
-        val message =
-            Paths.queryParam(query, "message")?.let { encoded ->
-                runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrNull()?.take(POS_MESSAGE_MAX)
-            }
+        val provider = Paths.queryParam(query, "provider")?.takeIf { it == "square" || it == "shopify" } ?: return null
         return Destination.PosConnected(
             businessId = businessId.lowercase(),
             provider = provider,
             connected = Paths.queryParam(query, "result") == "connected",
             ticket = Paths.queryParam(query, "ticket")?.takeIf(POS_TICKET::matches),
-            message = message?.takeIf { it.isNotBlank() },
+            code = Paths.queryParam(query, "code")?.takeIf(Paths::isSafeSegment),
         )
     }
 

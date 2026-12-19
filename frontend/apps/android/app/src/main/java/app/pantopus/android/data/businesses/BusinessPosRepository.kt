@@ -21,8 +21,8 @@ data class PosReturn(
     val provider: String,
     val connected: Boolean,
     val ticket: String?,
-    /** Why it didn't connect, in the server's words. */
-    val message: String?,
+    /** Why it didn't connect. */
+    val code: String?,
 ) {
     override fun toString(): String = "PosReturn(provider=$provider, connected=$connected)"
 }

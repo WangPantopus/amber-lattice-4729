@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessPosRepository
 import app.pantopus.android.data.businesses.PosReturn
+import app.pantopus.android.data.orders.CommerceCode
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.ui.screens.businesses.catalog.BUSINESS_CATALOG_BUSINESS_ID_KEY
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -112,7 +113,9 @@ class BusinessPosViewModel
                     if (page != null) {
                         _pages.emit(page)
                     } else {
-                        _ui.update { it.copy(note = "Brought in ${result.data.syncedItemsCount ?: 0} items from ${provider.label}.") }
+                        val count = result.data.syncedItemsCount ?: 0
+                        val items = if (count == 1) "1 item" else "$count items"
+                        _ui.update { it.copy(note = "Brought in $items from ${provider.label}.") }
                         _synced.emit(Unit)
                         refresh()
                     }
@@ -127,7 +130,7 @@ class BusinessPosViewModel
             _ui.update { it.copy(returned = true) }
             val ticket = answer.ticket
             if (!answer.connected || ticket == null) {
-                _ui.update { it.copy(error = answer.message ?: "That didn't connect. Try again.", note = null) }
+                _ui.update { it.copy(error = whyNot(answer), note = null) }
                 refresh()
                 return
             }
@@ -141,6 +144,19 @@ class BusinessPosViewModel
                     }
                     is NetworkResult.Failure -> result.error
                 }
+            }
+        }
+
+        /** The end of a sign-in that didn't connect, by its code (addendum S2). */
+        private fun whyNot(answer: PosReturn): String {
+            val name = if (answer.provider == "shopify") "Shopify" else "Square"
+            return when (answer.code) {
+                "POS_CONNECT_CANCELLED" -> "$name isn't connected. You can connect it any time."
+                "POS_STATE_EXPIRED" -> "That took too long. Start connecting $name again."
+                "POS_ACCOUNT_IN_USE" -> "That $name account is already connected to another business on Pantopus."
+                CommerceCode.POS_NOT_CONFIGURED -> "Connecting $name isn't available yet."
+                CommerceCode.POS_UNAVAILABLE -> "$name didn't answer. Try again in a few minutes."
+                else -> "That didn't connect. Try again."
             }
         }
 

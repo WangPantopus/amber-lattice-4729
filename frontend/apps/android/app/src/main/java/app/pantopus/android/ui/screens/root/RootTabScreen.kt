@@ -3726,7 +3726,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // Square's or Shopify's page came back over the catalog that began it, which finishes it. An app that was
                 // ended meanwhile opens that catalog again.
                 posReturns.cameBack(
-                    PosReturn(pending.businessId, pending.provider, pending.connected, pending.ticket, pending.message),
+                    PosReturn(pending.businessId, pending.provider, pending.connected, pending.ticket, pending.code),
                 )
                 val open = navController.currentBackStackEntry
                 val here =
