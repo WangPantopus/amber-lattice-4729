@@ -17,7 +17,7 @@ const { toClaudeSchema } = require('../ai/schemas');
 const { CATALOG_ITEM_KINDS, MAX_GROUPS, MAX_OPTIONS, parsePrice, parseDuration, nameKey, htmlText, mergeLines } = require('./normalize');
 
 const ENDPOINT = 'catalog_import';
-const PROMPT_VERSION = 'catalog-import-v1';
+const PROMPT_VERSION = 'catalog-import-v2';
 const CALL_TIMEOUT_MS = 42_000;
 const MAX_TOKENS = 16_000;
 const MAX_AI_ITEMS = 150;
@@ -36,10 +36,12 @@ For each item:
 - name: as written, without its price, number or dots. At most 120 characters.
 - kind: menu_item: food or drink made to order or eaten. product: goods to take home. service: work done for a customer (a haircut, a repair, a cleaning). class: a class, lesson or workshop. rental, membership, event (a dated event with tickets), or other.
 - description: the words the source gives for it (ingredients, what is included), shortened to at most 200 characters. null when there are none.
-- price_text: the price exactly as it is printed for this item, with its sign, range and unit: "$12.50", "12", "$45/hr", "From $80", "12-18". Write a small raised cents as ".50". null when no price is printed for it, or when it says "market price", "call" or "ask". Never work one out.
+- price_text: the price exactly as it is printed for this item, with its sign, range and unit: "$12.50", "12", "$45/hr", "From $80", "12-18". Write a small raised cents as ".50". null when no price is printed for it, or when it says "market price", "call" or "ask". Never work one out. In a picture, match each price to its own line by its height on the page, following a tilted page. A line whose place in the price column is empty has null: the price above or below it belongs to that other line, and the prices don't move up to fill the gap.
 - minutes: the length in minutes, only when the source states it ("60 min", "1.5 hours" is 90). Otherwise null.
 - image: the number of the [image N] that shows this item, only when it stands right beside it or its words name it. Otherwise null. Always null for photos and PDFs.
 - choices: sizes, options or add-ons the source lists for the item, otherwise an empty list. name: "Size", "Milk", "Add-ons". pricing: "full" when each option's price is the whole price with that option ("Small 4 / Large 5"), "extra" when it is added on top ("add bacon +2"), "none" when the options show no prices. required: true when a customer must pick one, as with sizes. several: true when more than one can be picked, as with add-ons. options: each option's name and its price as printed (price_text), or null. When the sizes carry the prices, the item's price is the lowest of them, as printed.
+
+A line that only adds something to another item, or swaps something in it, is a choice of that item even when it is printed as a line of its own with its own price: "Add grilled chicken $7" under a salad, "Substitute gluten free bun $1" under a burger. Put it in the choices of the item it belongs to (the one it names, otherwise the one just above it), named "Add-ons", pricing "extra", several true, with the option named as printed. Never return it as an item, and never leave it out.
 
 Don't return: opening hours, addresses, phone numbers, reviews, news, staff, blog posts, page menus, delivery fees, gift cards, or a heading as an item.`;
 

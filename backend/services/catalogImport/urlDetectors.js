@@ -22,12 +22,18 @@ const CRAWL_BUDGET_MS = 15_000;
 // All of the site's reading: what is left of the minute belongs to the AI reading.
 const SITE_BUDGET_MS = 22_000;
 const AT_ONCE = 3;
+// Another spelling of an address (www, http) is tried only while the ones before it failed quickly.
+const OPEN_BUDGET_MS = 10_000;
 
 const GOOD = 'menus?|food|drinks?|dinner|lunch|breakfast|brunch|desserts?|baker(?:y|ies)|bakes|breads?|pastr(?:y|ies)|coffee|cakes?|catering|services?|treatments?|pric(?:es|ing)|price-?list|rates?|fees|packages?|classes|workshops?|lessons|courses|memberships?|rentals?|shop|store|products?|collections?|flowers|arrangements|bouquets|haircuts?|colou?r|nails?|massages?|facials?|waxing|grooming|detailing|repairs?|cleaning|offerings?|what-we-(?:do|offer|bake)';
 const GOOD_WORD = new RegExp(`(?:^|[-_ /&])(?:our-|the-|full-|view-|see-)?(?:${GOOD})(?=$|[-_ /&.])`, 'i');
 const BEST_WORD = /(?:^|[-_ /])(?:menus?|pric(?:es|ing)|price-?list|rates?|service-menu|services|shop|products|classes)(?=$|[-_ /.])/i;
 const NOT_FOR_SALE = /(?:^|[-_ /])(?:cart|checkout|account|login|signin|register|blogs?|news|privacy|terms|polic(?:y|ies)|careers?|jobs|contact|gallery|reviews?|testimonials|faqs?|about|team|staff|press|gift-?cards?|search|tag|author|wp-admin|wp-content|feed|returns?|shipping|locations?|directions|events-calendar|covid.*)(?=$|[-_ /.])/i;
 const FILE = /\.(?:pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?|mp4|mov|xml|json|css|js|ics)$/i;
+// An article's address says what it is about ("popular-nail-care-products-for-women"), a page's what it is ("nail-care").
+const MAX_PAGE_WORDS = 5;
+const SURE_WORD = /menu|price|pricing|rates/i;
+const ARTICLE = /\/(?:19|20)\d\d\/\d{1,2}(?:\/|$)|^\/category\/|\/(?:what-(?:is|are)|how-(?:to|do|much)|why|when-to|tips|top-\d+|best)-[^/]+\/?$/i;
 const PDF_WORD = /menu|price|pricing|service|rate|catalog|cater|brochure|offering/i;
 
 /** How likely a same-site address lists what is sold: 0 not at all. */
@@ -35,8 +41,11 @@ function pageScore(url, words, home) {
   if (!/^https?:$/.test(url.protocol) || siteOf(url.hostname) !== siteOf(home.hostname) || FILE.test(url.pathname)) return 0;
   if (url.pathname === home.pathname) return 0;
   const path = decodeURIComponentSafe(url.pathname);
-  if (NOT_FOR_SALE.test(path)) return 0;
-  const depth = path.split('/').filter(Boolean).length;
+  const segments = path.split('/').filter(Boolean);
+  const name = segments[segments.length - 1] || '';
+  const article = ARTICLE.test(path) || (name.split(/[-_ ]+/).length > MAX_PAGE_WORDS && !SURE_WORD.test(name));
+  if (article || NOT_FOR_SALE.test(path)) return 0;
+  const depth = segments.length;
   let score = 0;
   if (BEST_WORD.test(path)) score += 5; else if (GOOD_WORD.test(path)) score += 3;
   if (words && words.length <= 40) { if (BEST_WORD.test(words)) score += 4; else if (GOOD_WORD.test(words)) score += 2; }
@@ -123,8 +132,10 @@ async function openSite(site, url, typed) {
     if (!/^www\./i.test(url.hostname) && url.hostname.split('.').length === 2) tries.push(new URL(url.href.replace('://', '://www.')));
     tries.push(new URL(url.href.replace(/^https:/, 'http:')));
   }
+  const started = Date.now();
   let failed;
   for (const attempt of tries) {
+    if (failed && Date.now() - started > OPEN_BUDGET_MS) break;
     try { return await site.start(attempt); } catch (err) {
       if (err instanceof RobotsRefusal && !err.unreachable) throw err;
       if (site.signal.aborted) throw err;
