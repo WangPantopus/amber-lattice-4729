@@ -32,8 +32,7 @@ const BUSY = new Set([20429, 60207, 60212, 60626]);
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
 const unavailable = () => fail(503, 'PHONE_VERIFY_UNAVAILABLE', "We can't check phone numbers right now. Please try again later.");
 const invalidPhone = () => fail(400, 'VALIDATION', 'Enter a US phone number with its area code.', { field: 'phone' });
-const wait = (seconds) => fail(429, 'RATE_LIMITED', 'Too many codes for this number. Wait ten minutes, then try again.',
-  { details: { retry_after_seconds: seconds } });
+const wait = (seconds, error) => fail(429, 'RATE_LIMITED', error, { details: { retry_after_seconds: seconds } });
 
 const env = (key) => String(process.env[key] || '').trim();
 const hashKey = () => env('PHONE_HASH_KEY') || env('FAST_CHECK_PHONE_HASH_KEY');
@@ -78,8 +77,8 @@ async function start({ e164, channel }) {
     if (code === SMS_NOT_SUPPORTED) {
       throw fail(400, 'SMS_UNSUPPORTED', "That number can't get texts. We can call it with the code instead.", { details: { suggested_channel: 'call' } });
     }
-    if (provider.usedUp(err)) throw wait(CODE_LASTS_S);
-    if (BUSY.has(code)) throw wait(60);
+    if (provider.usedUp(err)) throw wait(CODE_LASTS_S, 'Too many codes for this number. Wait ten minutes, then try again.');
+    if (BUSY.has(code)) throw wait(60, 'A lot of codes are going out right now. Wait a minute, then try again.');
     logger.warn('account_phone.send_failed', { status: err.status, twilio_code: code });
     if (NUMBER_REFUSED.has(code)) {
       throw fail(400, 'VALIDATION', "We can't send a code to that number. Check it, or use another one.", { field: 'phone' });
@@ -132,4 +131,4 @@ async function hasVerifiedPhone(userId) {
   return Boolean(data?.phone_number && data.phone_verified_at && data.phone_e164_hash);
 }
 
-module.exports = { startRequest, start, verifyRequest, verify, hasVerifiedPhone, ownFields, masked };
+module.exports = { startRequest, start, verifyRequest, verify, hasVerifiedPhone, ownFields };
