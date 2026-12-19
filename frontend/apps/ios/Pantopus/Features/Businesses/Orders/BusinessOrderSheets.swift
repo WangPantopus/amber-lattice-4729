@@ -201,7 +201,8 @@ struct BusinessOrderRefundSheet: View {
 
     private var whereItGoes: String {
         let who = order.customer.firstName
-        guard let gift = order.giftCard, let paid = gift.appliedText else {
+        // Once the gift card has all of its part back, the rest is the card's.
+        guard let gift = order.giftCard, let paid = gift.appliedText, order.needsNoCard || gift.refundedCents < gift.appliedCents else {
             return "It goes back to \(who)'s card. Their bank can take a few days."
         }
         if order.needsNoCard { return "It goes back on \(who)'s gift card, which paid for this." }

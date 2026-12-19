@@ -177,12 +177,14 @@ public struct GiftCardPreviewDTO: Decodable, Sendable, Hashable {
 /// What a gift card paid of an order, and what came back to it.
 public struct OrderGiftCardDTO: Decodable, Sendable, Hashable {
     public let last4: String?
+    public let appliedCents: Int
     public let appliedText: String?
     public let refundedCents: Int
     public let refundedText: String?
 
     private enum CodingKeys: String, CodingKey {
         case last4
+        case appliedCents = "applied_cents"
         case appliedText = "applied_text"
         case refundedCents = "refunded_cents"
         case refundedText = "refunded_text"
@@ -191,6 +193,7 @@ public struct OrderGiftCardDTO: Decodable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         last4 = c.lenient(String.self, forKey: .last4)
+        appliedCents = c.lenient(Int.self, forKey: .appliedCents) ?? 0
         appliedText = c.lenient(String.self, forKey: .appliedText)
         refundedCents = c.lenient(Int.self, forKey: .refundedCents) ?? 0
         refundedText = c.lenient(String.self, forKey: .refundedText)
