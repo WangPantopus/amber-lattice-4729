@@ -199,6 +199,10 @@ const io = socketIo(server, {
 });
 require('./utils/metrics').watchSocketServer(io);
 
+// The public MCP server (Track C): POST /mcp and GET /.well-known/mcp.json. Mounted here, before the app's own CORS
+// check, because any origin may call it; it carries its own headers, limits and body cap (backend/mcp/index.js).
+require('./mcp').mount(app);
+
 // ============ MIDDLEWARE ============
 
 // CORS configuration
