@@ -223,8 +223,10 @@ async function stockOfInventoryItem(accessToken, row, inventoryItemId) {
     { id: `gid://shopify/InventoryItem/${inventoryItemId}` });
   const variant = data.inventoryItem?.variant;
   if (!variant?.id) return null;
+  // Nothing said about its stock: no guess is made here (the caller syncs the shop's changes instead).
+  if (typeof variant.availableForSale !== 'boolean' && typeof variant.inventoryQuantity !== 'number') return null;
   const quantity = Number(variant.inventoryQuantity);
-  const tracked = data.inventoryItem.tracked === true && Number.isFinite(quantity);
+  const tracked = data.inventoryItem.tracked === true && typeof variant.inventoryQuantity === 'number' && Number.isFinite(quantity);
   return { external_variation_id: String(variant.id), in_stock: variant.availableForSale !== false, stock_quantity: tracked ? Math.max(0, quantity) : null };
 }
 

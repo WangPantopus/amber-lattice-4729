@@ -36,9 +36,12 @@ const limited = (req, res, _next, options) => {
   res.set('Retry-After', String(seconds));
   return res.status(429).json({ error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED', details: { retry_after_seconds: seconds } });
 };
-const limiter = (windowMs, limit, keyGenerator) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator, handler: limited });
+const limiter = (windowMs, limit, keyGenerator, extra = {}) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator, handler: limited, ...extra });
 
-const syncLimiter = limiter(60 * 1000, 1, (req) => `pos-sync:${req.params.businessId}:${req.params.provider}`);
+// One sync a minute. A refusal that never reached the provider (no location picked, not connected) doesn't use it up;
+// a provider that didn't answer does, so an outage isn't hammered.
+const syncLimiter = limiter(60 * 1000, 1, (req) => `pos-sync:${req.params.businessId}:${req.params.provider}`,
+  { skipFailedRequests: true, requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.statusCode === 503 });
 const connectLimiter = limiter(10 * 60 * 1000, 10, (req) => `pos-connect:${req.user?.id || clientIpKey(req)}`);
 const callbackLimiter = limiter(60 * 1000, 30, (req) => `pos-callback:${clientIpKey(req)}`);
 

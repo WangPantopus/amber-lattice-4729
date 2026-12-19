@@ -118,7 +118,7 @@ async function copyPhoto(url, businessUserId) {
     const copied = await rehostImage(url, { businessId: businessUserId });
     return typeof copied === 'string' ? copied : copied?.url || null;
   } catch (err) {
-    logger.warn('posSync.photo_not_copied', { businessUserId, error: err.code || err.message });
+    if (err.code !== 'MODULE_NOT_FOUND') logger.warn('posSync.photo_not_copied', { businessUserId, error: err.code || err.message });
     return null;
   }
 }
@@ -135,22 +135,20 @@ async function syncCategories(businessUserId, provider, categories, mayWrite) {
     if (name && category?.external_id) wanted.set(String(category.external_id).slice(0, 200), name);
   }
   const fresh = [...wanted].filter(([externalId]) => !byExternal.has(externalId));
-  if (fresh.length) {
+  for (const [index, [externalId, name]] of fresh.entries()) {
     const { data, error } = await supabaseAdmin.from('BusinessCatalogCategory')
-      .upsert(fresh.map(([externalId, name], index) => ({
-        business_user_id: businessUserId, name, external_provider: provider, external_id: externalId, sort_order: existing.length + index,
-      })), { onConflict: 'business_user_id,external_provider,external_id', ignoreDuplicates: true })
-      .select('id, name, external_id, is_active');
-    if (error) throw new Error(error.message);
-    for (const row of data || []) byExternal.set(row.external_id, row);
-    // A row another run made at the same moment is read, not made twice.
-    const missing = fresh.filter(([externalId]) => !byExternal.has(externalId)).map(([externalId]) => externalId);
-    if (missing.length) {
-      const { data: again, error: readError } = await supabaseAdmin.from('BusinessCatalogCategory').select('id, name, external_id, is_active')
-        .eq('business_user_id', businessUserId).eq('external_provider', provider).in('external_id', missing);
-      if (readError) throw new Error(readError.message);
-      for (const row of again || []) byExternal.set(row.external_id, row);
+      .insert({ business_user_id: businessUserId, name, external_provider: provider, external_id: externalId, sort_order: existing.length + index })
+      .select('id, name, external_id, is_active').maybeSingle();
+    if (error && error.code !== '23505') throw new Error(error.message);
+    if (data) {
+      byExternal.set(externalId, data);
+      continue;
     }
+    // Another run made it at the same moment: read it, don't make it twice.
+    const { data: again, error: readError } = await supabaseAdmin.from('BusinessCatalogCategory').select('id, name, external_id, is_active')
+      .eq('business_user_id', businessUserId).eq('external_provider', provider).eq('external_id', externalId).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    if (again) byExternal.set(externalId, again);
   }
   for (const [externalId, name] of wanted) {
     const row = byExternal.get(externalId);
@@ -186,9 +184,36 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   let updated = 0;
   let archived = 0;
   let photos = 0;
+  const adopted = new Set();
 
   // New items, in the provider's order after what the catalog already holds.
   const fresh = syncCatalog ? [...incoming.values()].filter((item) => !have.has(keyOf(item.external_id, item.external_variation_id))) : [];
+  // An item the business already has under the same name and with no provider behind it (typed in, imported, or kept
+  // from an earlier connection) is taken over instead of made twice. Only when exactly one such item has that name.
+  if (fresh.length) {
+    const own = await readAll(() => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS)
+      .eq('business_user_id', businessUserId).is('external_provider', null).neq('status', 'archived').order('id'));
+    const byName = new Map();
+    for (const row of own) {
+      const key = String(row.name || '').trim().toLowerCase();
+      byName.set(key, byName.has(key) ? null : row);
+    }
+    for (const item of [...fresh]) {
+      const key = item.name.trim().toLowerCase();
+      const row = byName.get(key);
+      if (!row) continue;
+      byName.set(key, null);
+      adopted.add(row.id);
+      updated += 1;
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({
+        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, updated_at: now,
+      }).eq('id', row.id).is('external_provider', null);
+      if (error) throw new Error(error.message);
+      // From here it is an item this provider owns: the pass below brings its price, stock and the rest in line.
+      have.set(keyOf(item.external_id, item.external_variation_id), { ...row, external_id: item.external_id, external_variation_id: item.external_variation_id });
+      fresh.splice(fresh.indexOf(item), 1);
+    }
+  }
   if (fresh.length) {
     const { data: last, error: lastError } = await supabaseAdmin.from('BusinessCatalogItem').select('sort_order')
       .eq('business_user_id', businessUserId).order('sort_order', { ascending: false }).limit(1);
@@ -265,10 +290,10 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     if (!Object.keys(change).length) continue;
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
     if (error) throw new Error(error.message);
-    updated += 1;
+    if (!adopted.has(row.id)) updated += 1;
   }
   // Every live item of this provider was looked at just now (one write for all of them, changed or not).
-  if (snapshot.full === true && existing.length) {
+  if (snapshot.full === true && have.size) {
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
       .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
     if (error) throw new Error(error.message);

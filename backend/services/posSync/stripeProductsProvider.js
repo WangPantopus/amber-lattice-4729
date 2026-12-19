@@ -56,7 +56,8 @@ async function snapshot(stripeAccountId) {
       items.push({
         external_id: String(product.id), external_variation_id: null,
         name: product.name, description: product.description || null,
-        kind: product.type === 'service' ? 'service' : 'product',
+        // Stripe calls every product a "service" unless told otherwise, so its type says nothing: the owner sets the kind.
+        kind: 'product',
         price_cents: usdCents(price.unit_amount, 'USD'),
         category_external_id: null,
         image_url: Array.isArray(product.images) ? product.images[0] || null : null,

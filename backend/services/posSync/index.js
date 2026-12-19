@@ -473,6 +473,7 @@ async function handleWebhook(providerKey, event, headers) {
       } else if (asked.kind === 'stock_item' && row.sync_inventory !== false) {
         const change = await shopify.stockOfInventoryItem(await tokenFor(row), row, asked.inventoryItemId);
         if (change) await engine.applyStock({ businessUserId: row.business_user_id, provider: providerKey, changes: [change] });
+        else debounceDelta(row);
       }
     }
   } catch (err) {
