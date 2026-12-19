@@ -1,0 +1,171 @@
+'use strict';
+
+/**
+ * A business's connections to Square, Shopify and Stripe Products ("BusinessCommerceConnection"), and their tokens.
+ *
+ * The row keeps the provider's tokens sealed (tokenCrypto) and nothing here ever returns or logs one: `view` is the
+ * only shape that leaves the server, and it has no token, scope, cursor or webhook id in it. What the provider calls
+ * the merchant, its locations, where the last sync stopped and a connect that is waiting to be finished are kept
+ * together as JSON in `sync_cursor` (`state`).
+ *
+ * Disconnecting wipes the tokens from the row first and whatever else happens after.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const tokenCrypto = require('./tokenCrypto');
+const { LABELS, PosError, needsReauth, notConnected, notConfigured } = require('./shared');
+
+const TABLE = 'BusinessCommerceConnection';
+const SYNC_STALE_MS = 5 * 60 * 1000;
+const REFRESH_EARLY_MS = 24 * 60 * 60 * 1000;
+
+const bound = (row, field) => `${row.business_user_id}:${row.provider}:${field}`;
+
+/** The JSON kept in sync_cursor: { merchant_label, locations, cursor, pending }. */
+function stateOf(row) {
+  try {
+    const parsed = row?.sync_cursor ? JSON.parse(row.sync_cursor) : null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (_) { return {}; }
+}
+
+async function read(businessUserId, provider) {
+  const { data, error } = await supabaseAdmin.from(TABLE).select('*').eq('business_user_id', businessUserId).eq('provider', provider).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data || null;
+}
+
+async function list(businessUserId) {
+  const { data, error } = await supabaseAdmin.from(TABLE).select('*').eq('business_user_id', businessUserId);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+/** The live connection of a provider's merchant (a webhook names only the merchant). */
+async function byMerchant(provider, merchantExternalId) {
+  const { data, error } = await supabaseAdmin.from(TABLE).select('*').eq('provider', provider)
+    .eq('merchant_external_id', String(merchantExternalId)).in('status', ['active', 'needs_reauth']).limit(5);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+const isLive = (row) => Boolean(row) && (row.status === 'active' || row.status === 'needs_reauth');
+
+async function patch(row, change) {
+  const next = { ...change, updated_at: new Date().toISOString() };
+  if (Object.hasOwn(change, 'state')) {
+    next.sync_cursor = JSON.stringify(change.state);
+    delete next.state;
+  }
+  const { data, error } = await supabaseAdmin.from(TABLE).update(next).eq('id', row.id).select('*').maybeSingle();
+  if (error) throw new Error(error.message);
+  return data || { ...row, ...next };
+}
+
+/** Seals a provider's tokens as the row's columns. */
+function sealed(row, { accessToken, refreshToken = null, expiresAt = null }) {
+  return {
+    access_token_enc: tokenCrypto.encrypt(accessToken, bound(row, 'access')),
+    refresh_token_enc: refreshToken ? tokenCrypto.encrypt(refreshToken, bound(row, 'refresh')) : null,
+    token_expires_at: expiresAt || null,
+  };
+}
+
+/**
+ * The access token for a call, in memory only. Refreshes one that is about to run out (`refresh(refreshToken)` is the
+ * provider's own), and seals again a token still held under the old key. Throws POS_NEEDS_REAUTH when the provider no
+ * longer accepts what we hold, and marks the row so.
+ */
+async function accessToken(row, refresh = null) {
+  if (!row || row.status !== 'active') throw row?.status === 'needs_reauth' ? needsReauth(row.provider) : notConnected();
+  if (!tokenCrypto.isConfigured()) throw notConfigured();
+  let access;
+  let refreshToken = null;
+  let rotate = false;
+  try {
+    const opened = tokenCrypto.open(row.access_token_enc, bound(row, 'access'));
+    access = opened.value;
+    rotate = opened.usedPreviousKey;
+    if (row.refresh_token_enc) {
+      const openedRefresh = tokenCrypto.open(row.refresh_token_enc, bound(row, 'refresh'));
+      refreshToken = openedRefresh.value;
+      rotate = rotate || openedRefresh.usedPreviousKey;
+    }
+  } catch (err) {
+    // A token nobody can open is as good as none: the owner reconnects.
+    logger.warn('posSync.token_unreadable', { connectionId: row.id, provider: row.provider, reason: err.code || 'unknown' });
+    await markNeedsReauth(row);
+    throw needsReauth(row.provider);
+  }
+  const expires = row.token_expires_at ? Date.parse(row.token_expires_at) : null;
+  if (refresh && refreshToken && expires && expires - Date.now() < REFRESH_EARLY_MS) {
+    let fresh;
+    try {
+      fresh = await refresh(refreshToken);
+    } catch (err) {
+      if (err instanceof PosError && err.code === 'POS_NEEDS_REAUTH') await markNeedsReauth(row);
+      // The provider is down but the token still has time: use it.
+      if (err instanceof PosError && err.code === 'POS_UPSTREAM_UNAVAILABLE' && expires > Date.now() + 60000) return access;
+      throw err;
+    }
+    await patch(row, sealed(row, { accessToken: fresh.accessToken, refreshToken: fresh.refreshToken || refreshToken, expiresAt: fresh.expiresAt }));
+    return fresh.accessToken;
+  }
+  if (rotate) {
+    await patch(row, sealed(row, { accessToken: access, refreshToken, expiresAt: row.token_expires_at })).catch((err) => {
+      logger.warn('posSync.reseal_failed', { connectionId: row.id, error: err.message });
+    });
+  }
+  return access;
+}
+
+async function markNeedsReauth(row) {
+  await patch(row, { status: 'needs_reauth', last_sync_status: 'error', last_sync_error: `Reconnect ${LABELS[row.provider]} to keep it in sync.` })
+    .catch((err) => logger.warn('posSync.mark_reauth_failed', { connectionId: row.id, error: err.message }));
+}
+
+/** Wipes every secret from the row and marks it disconnected. */
+async function wipe(row) {
+  return patch(row, {
+    status: 'disconnected', access_token_enc: null, refresh_token_enc: null, token_expires_at: null, scopes: [], webhook_id: null,
+    sync_cursor: null, external_location_id: null, last_sync_status: null, last_sync_error: null,
+  });
+}
+
+/** `'ok' | 'syncing' | 'error' | null`; a sync that has said "syncing" for too long is taken to have died. */
+function syncStatus(row) {
+  if (row.last_sync_status !== 'syncing') return ['ok', 'error'].includes(row.last_sync_status) ? row.last_sync_status : null;
+  return Date.now() - Date.parse(row.updated_at) > SYNC_STALE_MS ? 'error' : 'syncing';
+}
+
+/** What a client sees of a provider for this business (addendum S1). `row` may be null or disconnected. */
+function view(provider, row, { configured, unavailableReason = null, syncedItemsCount = 0 }) {
+  const base = {
+    provider, label: LABELS[provider], configured: Boolean(configured), connected: isLive(row),
+    status: isLive(row) ? row.status : null,
+    needs_shop_domain: provider === 'shopify',
+    unavailable_reason: configured ? null : unavailableReason,
+  };
+  if (!isLive(row)) return base;
+  const state = stateOf(row);
+  const status = syncStatus(row);
+  return {
+    ...base,
+    merchant_label: state.merchant_label || LABELS[provider],
+    shop_domain: row.shop_domain || null,
+    external_location_id: row.external_location_id || null,
+    available_locations: Array.isArray(state.locations) ? state.locations.map((l) => ({ id: String(l.id), name: String(l.name || l.id) })) : [],
+    sync_catalog: row.sync_catalog !== false,
+    sync_inventory: row.sync_inventory !== false,
+    push_orders: provider !== 'stripe_products' && row.push_orders === true,
+    push_orders_available: provider !== 'stripe_products',
+    synced_items_count: syncedItemsCount,
+    last_synced_at: row.last_synced_at || null,
+    last_sync_status: status,
+    last_sync_error: status === 'error' ? (row.last_sync_error || 'The last sync did not finish. Try "Sync now".') : null,
+    connected_at: row.created_at,
+  };
+}
+
+module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound };

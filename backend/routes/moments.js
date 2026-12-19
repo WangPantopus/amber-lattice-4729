@@ -367,7 +367,7 @@ const createSchema = Joi.object({
   business_user_id: Joi.string().uuid().allow(null),
   business_location_id: Joi.string().uuid().allow(null),
   action: Joi.object({
-    type: Joi.string().valid('plan', 'pay_link', 'catalog_item', 'booking', 'coupon', 'message').required(),
+    type: Joi.string().valid('plan', 'pay_link', 'catalog_item', 'booking', 'coupon', 'order_item', 'message').required(),
     id: Joi.string().uuid().allow(null).optional(),
     plan_id: Joi.string().uuid().allow(null).optional(),
     event_type_id: Joi.string().uuid().allow(null).optional(),
