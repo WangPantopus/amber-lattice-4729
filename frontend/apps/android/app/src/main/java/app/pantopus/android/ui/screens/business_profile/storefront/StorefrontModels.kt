@@ -111,6 +111,9 @@ data class StorefrontOpening(
     val bag: Boolean = false,
     /** A clipped mail coupon to put on the bag. */
     val offerDeliveryId: String? = null,
+    /** The bag an assistant's link carries ([StorefrontPrefill]), and the pickup window it asked for. */
+    val prefill: String? = null,
+    val pickupAt: String? = null,
 )
 
 /** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */

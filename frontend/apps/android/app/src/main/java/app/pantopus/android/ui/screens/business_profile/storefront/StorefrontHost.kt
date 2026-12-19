@@ -34,6 +34,8 @@ internal fun StorefrontCheckoutHost(
     onVerify: () -> Unit,
     /** Something in the bag sold out meanwhile: the page under it reads its items again. */
     onSoldOut: () -> Unit = {},
+    /** The start of a pickup window a link asked for; chosen while the store still offers it. */
+    pickupAt: String? = null,
     viewModel: StorefrontCheckoutViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -44,7 +46,7 @@ internal fun StorefrontCheckoutHost(
     val close by rememberUpdatedState(onClose)
     val gone by rememberUpdatedState(onSoldOut)
     LaunchedEffect(open, businessId) {
-        if (open) viewModel.open(businessId, businessName, commerce) else viewModel.close()
+        if (open) viewModel.open(businessId, businessName, commerce, pickupAt) else viewModel.close()
     }
     LaunchedEffect(viewModel) {
         viewModel.placed.collect { orderId ->

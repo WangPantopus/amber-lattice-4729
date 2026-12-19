@@ -105,6 +105,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontIte
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenu
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
@@ -174,6 +175,7 @@ fun BusinessProfileScreen(
     val bag by bagViewModel.bag.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var showsBag by rememberSaveable { mutableStateOf(false) }
+    var askedPickupAt by rememberSaveable { mutableStateOf<String?>(null) }
     var opened by rememberSaveable { mutableStateOf(false) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
@@ -235,7 +237,12 @@ fun BusinessProfileScreen(
         opened = true
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
         val item = loaded.storefront.item(opening.itemId)
-        if (item?.canAdd == true) {
+        val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
+        if (handed.isNotEmpty()) {
+            bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
+            askedPickupAt = opening.pickupAt
+            showsBag = true
+        } else if (item?.canAdd == true) {
             choosing = item.id
         } else if (opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(loaded.businessId))) {
             showsBag = true
@@ -462,7 +469,11 @@ fun BusinessProfileScreen(
                 businessName = loaded.header.displayName,
                 commerce = storefront.commerce,
                 place = PickupPlace(address = loaded.serviceArea?.takeIf { it.offersDirections }?.title),
-                onClose = { showsBag = false },
+                onClose = {
+                    showsBag = false
+                    askedPickupAt = null
+                },
+                pickupAt = askedPickupAt,
                 onPlaced = onOpenOrder,
                 onVerify = {
                     showsBag = false
