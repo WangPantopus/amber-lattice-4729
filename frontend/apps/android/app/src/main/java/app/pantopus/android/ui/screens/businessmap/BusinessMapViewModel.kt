@@ -9,6 +9,8 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapCell
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapMarker
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
+import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
+import app.pantopus.android.data.api.models.businessdiscovery.MatchedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.net.NetworkError
@@ -27,6 +29,13 @@ import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -39,13 +48,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import javax.inject.Inject
-import kotlin.math.abs
-import kotlin.math.asin
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** What the map draws, as the server said (CONTRACT 5): an app never decides it itself. */
 enum class BusinessMapMode {
@@ -77,6 +79,8 @@ data class PantopusBusiness(
     val liveMomentCount: Int = 0,
     /** The newest of them, drawn on the card until the business's page answers. */
     val liveMoment: BusinessLiveMomentDto? = null,
+    /** Wave D: what it sells that fits the search, at most three. */
+    val matchedItems: List<MatchedItemDto> = emptyList(),
 )
 
 /** One business on the map, in the list and in the peek deck. */
@@ -115,6 +119,17 @@ data class BusinessMapList(
     val loading: Boolean = false,
     val failed: Boolean = false,
     /** A read has answered for the box (or the query) on screen. */
+    val read: Boolean = false,
+)
+
+/** Wave D: the things that fit the search, in place of the businesses while "Items nearby" is on. */
+data class BusinessItemList(
+    val rows: List<ItemSearchHitDto> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val hasMore: Boolean = false,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
     val read: Boolean = false,
 )
 
@@ -162,6 +177,9 @@ data class BusinessMapState(
     val searchHere: Boolean = false,
     val filters: BusinessMapFilters = BusinessMapFilters(),
     val list: BusinessMapList = BusinessMapList(),
+    /** Wave D: "Items nearby" is on: the sheet lists things, not businesses. */
+    val showsItems: Boolean = false,
+    val items: BusinessItemList = BusinessItemList(),
     val card: BusinessCard? = null,
     /** The deck's card at the front: its pin is lit while no card is open. */
     val focused: String? = null,
@@ -185,6 +203,11 @@ data class BusinessMapState(
     val line: String
         get() =
             when {
+                showsItems && searched == null -> "Search for something to buy or book"
+                showsItems && items.failed && items.rows.isEmpty() -> "Couldn't search here"
+                showsItems && !items.read -> "Searching for “$searched”…"
+                showsItems && items.rows.isEmpty() -> "No “$searched” nearby"
+                showsItems -> "${count(items.total.coerceAtLeast(items.rows.size))} ${if (items.rows.size == 1) "item" else "items"} nearby"
                 searched != null && list.failed && list.rows.isEmpty() -> "Couldn't search here"
                 searched != null && list.read -> searchLine(searched, list)
                 searched != null -> "Searching for “$searched”…"
@@ -250,6 +273,7 @@ internal fun BusinessMapMarker.asPantopus(): PantopusBusiness =
         point = if (latitude != null && longitude != null) ReinventedPoint(latitude, longitude) else null,
         liveMomentCount = activeMomentCount,
         liveMoment = latestMoment,
+        matchedItems = matchedItems.orEmpty(),
     )
 
 private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.point != null }?.let { BusinessPin.OnPantopus(it) }
@@ -310,6 +334,7 @@ class BusinessMapViewModel
 
         private var mapJob: Job? = null
         private var listJob: Job? = null
+        private var itemsJob: Job? = null
         private var cardJob: Job? = null
 
         /** The next rest comes from a glide the app made to a business: the list stays as it is. */
@@ -394,15 +419,73 @@ class BusinessMapViewModel
                     searchHere = false,
                     card = null,
                     list = BusinessMapList(loading = true),
+                    items = BusinessItemList(),
                 )
             }
             readList(page = 1)
+            if (_state.value.showsItems) readItems(page = 1)
+        }
+
+        /** Wave D: "Items nearby": the same words, but the things themselves; a second tap goes back to the businesses. */
+        fun toggleItems() {
+            _state.update { it.copy(showsItems = !it.showsItems, card = null) }
+            val state = _state.value
+            if (state.showsItems && state.searched != null && !state.items.read) readItems(page = 1)
+        }
+
+        fun moreItems() {
+            val items = _state.value.items
+            if (!items.loading && items.hasMore) readItems(page = items.page + 1)
+        }
+
+        fun retryItems() = readItems(page = 1)
+
+        private fun readItems(page: Int) {
+            val state = _state.value
+            val q = state.searched?.takeIf { it.length >= MIN_ITEM_QUERY }
+            val box = state.searchedBox ?: state.box
+            itemsJob?.cancel()
+            if (q == null || box == null) {
+                // One letter names nothing to buy.
+                _state.update { it.copy(items = BusinessItemList(read = true)) }
+                return
+            }
+            _state.update { it.copy(items = it.items.copy(loading = true, failed = false)) }
+            itemsJob =
+                viewModelScope.launch {
+                    when (val answer = repository.searchItems(q, box, page)) {
+                        is NetworkResult.Success ->
+                            _state.update {
+                                val before = if (page == 1) emptyList() else it.items.rows
+                                val rows = (before + answer.data.items.orEmpty()).distinctBy(ItemSearchHitDto::id)
+                                it.copy(
+                                    items =
+                                        BusinessItemList(
+                                            rows = rows,
+                                            total = answer.data.total ?: rows.size,
+                                            page = page,
+                                            hasMore = answer.data.hasMore == true,
+                                            read = true,
+                                        ),
+                                )
+                            }
+                        is NetworkResult.Failure ->
+                            _state.update {
+                                // A server that doesn't search items has none to show.
+                                val none = answer.error is NetworkError.NotFound
+                                it.copy(items = it.items.copy(loading = false, failed = !none, read = true))
+                            }
+                    }
+                }
         }
 
         /** "Search this area": the same words in the box now on screen. */
         fun searchHere() {
-            _state.update { it.copy(searchedBox = it.box, searchHere = false, list = it.list.copy(loading = true)) }
+            _state.update {
+                it.copy(searchedBox = it.box, searchHere = false, list = it.list.copy(loading = true), items = BusinessItemList())
+            }
             readList(page = 1)
+            if (_state.value.showsItems) readItems(page = 1)
         }
 
         /** ✕ in the search box: the map's own answer and the box's list again. */
@@ -414,6 +497,7 @@ class BusinessMapViewModel
                     searched = null,
                     searchedBox = null,
                     searchHere = false,
+                    items = BusinessItemList(),
                     list = BusinessMapList(loading = lists, read = !lists),
                 )
             }
@@ -833,6 +917,7 @@ class BusinessMapViewModel
                         if (m.latitude != null && m.longitude != null) ReinventedPoint(m.latitude, m.longitude) else null
                     },
                 distanceMiles = distanceMiles.takeIf { it > 0.0 },
+                matchedItems = matchedItems.orEmpty(),
             )
         }
 
@@ -852,6 +937,9 @@ class BusinessMapViewModel
             private const val START_FIX_MS = 3_000L
             private const val HOME_WAIT_MS = 3_000L
             private const val MAX_QUERY = 100
+
+            /** The server searches items from two letters on. */
+            private const val MIN_ITEM_QUERY = 2
             private val VERIFIED = setOf("document_verified", "government_verified")
 
             /** The share of the searched box's size the map must move for "Search this area" to show. */

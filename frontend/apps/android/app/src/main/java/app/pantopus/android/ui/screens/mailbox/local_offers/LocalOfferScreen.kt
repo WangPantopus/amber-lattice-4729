@@ -91,6 +91,8 @@ data class LocalOfferRoutes(
     val onOpenBooking: (pageSlug: String, eventTypeSlug: String) -> Unit = { _, _ -> },
     /** Opens the counter's payment page in the app, the coupon on it; false when this isn't an address it can open. */
     val onOpenPayment: (url: String) -> Boolean = { false },
+    /** The business's storefront with the coupon on the bag, on [itemId] when there is one (Wave D). */
+    val onOpenStorefront: (businessId: String, itemId: String?, deliveryId: String) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -119,6 +121,7 @@ fun LocalOfferScreen(
             when (event) {
                 is LocalOfferEvent.OpenInvoice -> routes.onOpenInvoice(event.invoiceId, event.redemptionId, event.deliveryId)
                 is LocalOfferEvent.OpenBusiness -> routes.onOpenBusiness(event.businessId)
+                is LocalOfferEvent.OpenStorefront -> routes.onOpenStorefront(event.businessId, event.itemId, event.deliveryId)
                 is LocalOfferEvent.OpenBooking -> routes.onOpenBooking(event.pageSlug, event.eventTypeSlug)
                 // The counter is paid in the app; a checkout only the website has opens in the browser.
                 is LocalOfferEvent.OpenWeb ->

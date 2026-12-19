@@ -5,12 +5,14 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingRep
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessDiscoveryApi
 import app.pantopus.android.data.pulse.ReinventedBox
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 
 /** What the business map asks for besides the box (CONTRACT 3 and 5): the group chips and the three filter chips. */
 data class BusinessMapFilters(
@@ -100,6 +102,31 @@ class BusinessDiscoveryRepository
                 api.searchMap(query)
             }
 
+        /**
+         * Wave D: things to buy or book that fit [q], around the middle of [box] and about as far as it reaches. The
+         * server orders them by how well they fit, what can be had now, and how near; nobody pays to be first.
+         */
+        suspend fun searchItems(
+            q: String,
+            box: ReinventedBox,
+            page: Int,
+        ): NetworkResult<ItemSearchResponse> =
+            safeApiCall {
+                val lat = (box.north + box.south) / 2
+                val lon = (box.east + box.west) / 2
+                val reach = (box.north - box.south) / 2 * MILES_PER_DEGREE
+                api.searchItems(
+                    mapOf(
+                        "q" to q.trim(),
+                        "lat" to lat.toString(),
+                        "lon" to lon.toString(),
+                        "radius_miles" to reach.roundToInt().coerceIn(LEAST_ITEM_MILES, MOST_ITEM_MILES).toString(),
+                        "page" to page.toString(),
+                        "page_size" to PAGE_SIZE.toString(),
+                    ),
+                )
+            }
+
         /** One listing's card (CONTRACT 6). */
         suspend fun listing(id: String): NetworkResult<BusinessListingResponse> = safeApiCall { api.listing(id) }
 
@@ -132,5 +159,10 @@ class BusinessDiscoveryRepository
 
         private companion object {
             const val PAGE_SIZE = 30
+
+            /** A street-level view still looks this far for an item, and a wide one no farther than the server does. */
+            const val LEAST_ITEM_MILES = 10
+            const val MOST_ITEM_MILES = 30
+            const val MILES_PER_DEGREE = 69.0
         }
     }

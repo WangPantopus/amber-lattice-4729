@@ -10,6 +10,7 @@
     <string name="notif_channel_gig_bid">Gig bids</string>
     <string name="notif_channel_system">System</string>
     <string name="notif_channel_plans">Plans</string>
+    <string name="notif_channel_orders">Orders</string>
     <!-- What a locked phone that hides sensitive notification content shows in place of a notification's text. -->
     <string name="notif_public_chat">New message</string>
     <string name="notif_public_other">New notification</string>

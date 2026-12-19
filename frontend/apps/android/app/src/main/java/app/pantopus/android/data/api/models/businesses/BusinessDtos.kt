@@ -5,6 +5,9 @@ package app.pantopus.android.data.api.models.businesses
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessBookingPageDto
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.common.JsonValue
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
+import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -277,6 +280,9 @@ object BusinessPermission {
     const val PULSE_REPLY = "pulse.reply"
     const val MOMENTS_POST = "moments.post"
     const val INBOX_REPLY = "inbox.reply"
+
+    /** Wave D: the counter's queue (accept, ready, picked up, sold out, pause). */
+    const val ORDERS_MANAGE = "orders.manage"
 }
 
 /**
@@ -347,6 +353,16 @@ data class BusinessCatalogItemDto(
     /** Its times can be booked online; null: they can't (Wave C). */
     @Json(name = "book_url") val bookUrl: String? = null,
     val booking: BusinessCatalogBookingDto? = null,
+    @Json(name = "category_id") val categoryId: String? = null,
+    @Json(name = "category_name") val categoryName: String? = null,
+    @Json(name = "duration_minutes") val durationMinutes: Int? = null,
+    /** Wave D: it can go in a bag. Every field below is absent from an older server. */
+    @Json(name = "is_orderable") val isOrderable: Boolean? = null,
+    @Json(name = "in_stock") val inStock: Boolean? = null,
+    /** Three or fewer left; the count itself is the business's own. */
+    @Json(name = "low_stock") val lowStock: Boolean? = null,
+    @Json(name = "prep_minutes") val prepMinutes: Int? = null,
+    val modifiers: List<CatalogModifierGroupDto>? = null,
 )
 
 /** Where a service's times are, and what booking one costs then. */
@@ -395,6 +411,8 @@ data class BusinessPublicResponse(
     /** Its holiday hours over the next 30 days; none from an older server. */
     @Json(name = "special_hours") val specialHours: List<BusinessSpecialHoursDto> = emptyList(),
     val locations: List<BusinessLocationDto> = emptyList(),
+    /** Wave D: how it takes orders now; null from an older server. */
+    val commerce: StorefrontCommerceDto? = null,
 )
 
 // ---------------------------------------------------------------------------
@@ -446,6 +464,10 @@ data class BusinessDashboardResponse(
     val access: BusinessAccessDto? = null,
     /** Wave F: the business's switches the app's navigation needs before Insights loads; null from an older server. */
     val features: BusinessDashboardFeaturesDto? = null,
+    /** Wave D: how the business takes orders; null from an older server. */
+    @Json(name = "commerce_settings") val commerceSettings: CommerceSettingsDto? = null,
+    /** Orders waiting to be accepted; only for a person with `orders.manage`. */
+    @Json(name = "pending_orders_count") val pendingOrdersCount: Int? = null,
 )
 
 /** `GET /:businessId/dashboard` → `features` (Wave F). */

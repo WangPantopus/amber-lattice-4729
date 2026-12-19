@@ -91,6 +91,13 @@ data class BusinessCatalogManagedItemDto(
     val category: BusinessCatalogItemCategoryRefDto? = null,
     /** Whether customers can book it online; only while public scheduling is on (Wave C). */
     val booking: BusinessCatalogItemBookingDto? = null,
+    /** Wave D: it can be ordered for pickup, and whether there is any now; null from an older server. */
+    @Json(name = "is_orderable") val isOrderable: Boolean? = null,
+    @Json(name = "in_stock") val inStock: Boolean? = null,
+    @Json(name = "track_inventory") val trackInventory: Boolean? = null,
+    @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    /** `square`, `shopify` or `stripe_products` when a POS keeps this item in step. */
+    @Json(name = "external_provider") val externalProvider: String? = null,
 )
 
 /** An item's online booking, as the catalog list tells it. */
@@ -135,6 +142,11 @@ data class BusinessCatalogItemRequest(
     val categoryId: String?,
     /** A create's client key (written only when set): one per intended item, reused on a retry. Updates leave it null. */
     val clientRequestId: String? = null,
+    /** Wave D: it can be ordered for pickup. Null sends nothing, as to an older server. */
+    val isOrderable: Boolean? = null,
+    /** How many are left, sent only while [sendsStock]; null then stops counting them. */
+    val stockQuantity: Int? = null,
+    val sendsStock: Boolean = false,
 )
 
 /** One `{ id, sort_order }` pair in the reorder body. */

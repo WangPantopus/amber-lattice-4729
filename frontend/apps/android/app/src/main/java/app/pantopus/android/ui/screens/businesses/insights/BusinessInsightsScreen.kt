@@ -516,6 +516,13 @@ private fun ServicesCard(report: InsightsReport) {
                         if (services.bookingsCancelled > 0) " · ${services.bookingsCancelled} cancelled" else "",
                 )
             }
+            // Wave D: pickup orders, once the server counts them.
+            services.ordersCompleted?.let { done ->
+                StatLine(
+                    "Completed pickup orders",
+                    InsightsReport.count(done) + (services.orderAcceptanceRate?.let { " · $it% of orders accepted" } ?: ""),
+                )
+            }
         }
         HorizontalDivider(color = insightsPalette.borderSubtle)
         val reviews = response.reviews

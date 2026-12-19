@@ -37,6 +37,8 @@ data class NavigationDrawerAccess(
     val mailOffersOn: Boolean = false,
     /** Business: its Insights and the list of people it knows are on (the dashboard's own `insights_v2`). */
     val insightsOn: Boolean = false,
+    /** Business: the server runs pickup orders (Wave D); an older one's dashboard says nothing about them. */
+    val takesOrders: Boolean = false,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
     fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
@@ -90,17 +92,20 @@ class NavigationDrawerAccessReader
                 val money = async { businessMoney.hub(businessId) }
                 val file = async { businessClaim.isOn(BusinessSwitch.File) }
                 val offers = async { mailOffers.campaignsOn() == true }
-                val insights = async { (businesses.dashboard(businessId) as? NetworkResult.Success)?.data?.features?.insightsV2 == true }
+                val dashboard = async { (businesses.dashboard(businessId) as? NetworkResult.Success)?.data }
                 when (val result = businessTeam.access(businessId)) {
                     is NetworkResult.Failure -> {
                         money.cancel()
                         file.cancel()
                         offers.cancel()
-                        insights.cancel()
+                        dashboard.cancel()
                         refusal(result.error)
                     }
                     is NetworkResult.Success ->
-                        business(result.data, money.await(), file.await(), offers.await()).copy(insightsOn = insights.await())
+                        business(result.data, money.await(), file.await(), offers.await()).copy(
+                            insightsOn = dashboard.await()?.features?.insightsV2 == true,
+                            takesOrders = dashboard.await()?.commerceSettings != null,
+                        )
                 }
             }
 

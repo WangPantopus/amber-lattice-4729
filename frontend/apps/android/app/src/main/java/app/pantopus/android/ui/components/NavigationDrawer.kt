@@ -81,6 +81,9 @@ enum class NavigationDrawerDestination {
 
     /** Everything the person has with businesses: orders, bookings, quotes and their receipts. */
     MyOrders,
+
+    /** Wave D: the person's pickup orders, each with its code. */
+    PickupOrders,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -137,6 +140,9 @@ enum class NavigationDrawerDestination {
     BusinessFile,
     BusinessLocations,
     BusinessCatalog,
+
+    /** Wave D: the business's live order queue, for a person with `orders.manage`. */
+    BusinessOrders,
     BusinessPages,
 
     /** The business's inbox: its conversations and the posts that mention it. */
@@ -234,6 +240,7 @@ enum class NavigationDrawerDestination {
             BusinessInvoices, BusinessPayments -> !known.moneyHubOn
             BusinessInsights, BusinessCustomers -> known.insightsOn
             BusinessMailOffers, BusinessScanCoupon -> known.mailOffersOn
+            BusinessOrders -> known.takesOrders
             else -> true
         }
 }
@@ -265,6 +272,7 @@ private val businessPermissions: Map<NavigationDrawerDestination, List<String>> 
         // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
         // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
         NavigationDrawerDestination.BusinessInbox to listOf("inbox.reply"),
+        NavigationDrawerDestination.BusinessOrders to listOf("orders.manage"),
         NavigationDrawerDestination.BusinessPostTask to listOf("gigs.post"),
         NavigationDrawerDestination.BusinessTeam to listOf("team.view"),
         NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),
@@ -427,6 +435,7 @@ private val personalSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay),
+                    item(PantopusIcon.Package, "My Orders", NavigationDrawerDestination.PickupOrders),
                     item(PantopusIcon.ShoppingBag, "Orders & receipts", NavigationDrawerDestination.MyOrders),
                     item(PantopusIcon.CalendarCheck, "My bookings", NavigationDrawerDestination.MyBookings),
                 ),
@@ -533,6 +542,7 @@ private val businessSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.BarChart3, "Overview", NavigationDrawerDestination.BusinessOverview, active = true),
+                    item(PantopusIcon.ShoppingBag, "Orders", NavigationDrawerDestination.BusinessOrders),
                     item(PantopusIcon.TrendingUp, "Insights", NavigationDrawerDestination.BusinessInsights),
                     item(PantopusIcon.UserRound, "Profile", NavigationDrawerDestination.BusinessProfileRow),
                     item(PantopusIcon.FileSearch, "Business file", NavigationDrawerDestination.BusinessFile),

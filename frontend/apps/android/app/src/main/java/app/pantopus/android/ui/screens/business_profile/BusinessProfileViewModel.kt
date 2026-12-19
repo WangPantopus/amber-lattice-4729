@@ -63,6 +63,11 @@ const val BUSINESS_PROFILE_REVIEW_KEY = "review"
 /** Wave F §4.1: where the page was opened from (`business_map`, `business_moment`, `pulse_reply`, `search`). */
 const val BUSINESS_PROFILE_SOURCE_KEY = "source"
 
+/** Wave D: what the page opens on to order from: one item, the bag, and a mail coupon's delivery to put on it. */
+const val BUSINESS_PROFILE_ITEM_KEY = "item"
+const val BUSINESS_PROFILE_BAG_KEY = "bag"
+const val BUSINESS_PROFILE_OFFER_KEY = "offer"
+
 /** A page opened from anywhere else (a link, a notification, a list) counts as a direct open (§4.1 allowlist). */
 private const val DIRECT_LINK_SOURCE = "direct_link"
 
@@ -125,6 +130,9 @@ class BusinessProfileViewModel
 
         /** A chat's or quote's way in (Wave F): where the page was opened from, else the business's page itself. */
         private val inquirySource: String = openedFrom ?: BusinessBeaconSource.BusinessPage.key
+
+        /** An order's way in (Wave D, `way_in`): where the page was opened from, else the page itself. */
+        val wayIn: String get() = inquirySource
 
         /** The page view is counted once, on the first read; reads after it (Back, a refresh) aren't visits. */
         private var viewCounted = false

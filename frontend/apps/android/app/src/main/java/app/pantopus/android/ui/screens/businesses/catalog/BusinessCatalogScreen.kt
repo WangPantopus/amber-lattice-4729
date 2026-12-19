@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,12 +54,20 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.orders.capWords
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.businesses.BusinessAccessNotice
+import app.pantopus.android.ui.screens.businesses.catalog.importer.BusinessPosPanel
+import app.pantopus.android.ui.screens.businesses.catalog.importer.BusinessPosViewModel
+import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogImportReviewScreen
+import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogImportSheet
+import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogImportViewModel
+import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogPublishedDialog
+import app.pantopus.android.ui.screens.businesses.catalog.importer.ImportLane
 import app.pantopus.android.ui.screens.businesses.rememberSlowAccessCheck
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
@@ -94,7 +103,15 @@ fun BusinessCatalogScreen(
     onFixBooking: (fix: String) -> Unit = {},
     viewModel: BusinessCatalogViewModel = hiltViewModel(),
     serviceBooking: ServiceBookingViewModel = hiltViewModel(),
+    importer: CatalogImportViewModel = hiltViewModel(),
+    pos: BusinessPosViewModel = hiltViewModel(),
+    /** A website to read straight away, from the claim's last page. */
+    importUrl: String? = null,
 ) {
+    val importing by importer.ui.collectAsStateWithLifecycle()
+    val posUi by pos.ui.collectAsStateWithLifecycle()
+    val commerce by viewModel.commerce.collectAsStateWithLifecycle()
+    val stockWorking by viewModel.stockWorking.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -120,6 +137,7 @@ fun BusinessCatalogScreen(
     var showsCategories by remember { mutableStateOf(false) }
     var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
+    var droppingReview by remember { mutableStateOf(false) }
     // An editor's or panel's failed save stays visible while it is open, but not over the list after it closes.
     val closeSubview = {
         editorTarget = null
@@ -129,7 +147,8 @@ fun BusinessCatalogScreen(
 
     BackHandler {
         when {
-            isMutating -> Unit
+            isMutating || importing.review?.publishing == true -> Unit
+            importing.review != null -> droppingReview = true
             editorTarget != null || showsCategories -> closeSubview()
             else -> onBack()
         }
@@ -146,14 +165,41 @@ fun BusinessCatalogScreen(
         }
     }
 
+    LaunchedEffect(pos) { pos.synced.collect { viewModel.refresh() } }
+    LaunchedEffect(commerce != null) { if (commerce != null && canEditItems) pos.refresh() }
+    LaunchedEffect(posUi.returned) {
+        if (posUi.returned) {
+            importer.open(ImportLane.Pos)
+            pos.returnShown()
+        }
+    }
+    var importStarted by rememberSaveable { mutableStateOf(importUrl == null) }
+    LaunchedEffect(commerce != null) {
+        if (commerce != null && !importStarted) {
+            importStarted = true
+            importer.open(ImportLane.Website, importUrl)
+        }
+    }
+
     val target = editorTarget
+    val review = importing.review
     Box(Modifier.fillMaxSize()) {
         when {
+            review != null ->
+                CatalogImportReviewScreen(
+                    review = review,
+                    viewModel = importer,
+                    payoutReady = commerce?.payoutReady == true,
+                    capText = capWords(commerce?.payAtPickupCapText),
+                    onPublished = viewModel::refresh,
+                    onBack = { if (!review.publishing) droppingReview = true },
+                )
             target != null ->
                 BusinessCatalogItemEditor(
                     initialDraft =
                         when (target) {
-                            CatalogEditorTarget.Create -> BusinessCatalogItemDraft()
+                            CatalogEditorTarget.Create ->
+                                BusinessCatalogItemDraft(orderable = true.takeIf { commerce != null })
                             is CatalogEditorTarget.Edit -> BusinessCatalogItemDraft.from(target.row)
                         },
                     isEditing = target is CatalogEditorTarget.Edit,
@@ -203,6 +249,14 @@ fun BusinessCatalogScreen(
                     onEditItem = ({ row: BusinessCatalogItemRow -> editorTarget = CatalogEditorTarget.Edit(row) }).takeIf { canEditItems },
                     onMove = if (canEditItems) viewModel::move else null,
                     onRequestDelete = ({ row: BusinessCatalogItemRow -> pendingDelete = row }).takeIf { canManage },
+                    storefront =
+                        CatalogStorefrontActions(
+                            onImport = importer::open,
+                            onImportChoices = importer::openChoices,
+                            connected = posUi.connected,
+                            stockWorking = stockWorking,
+                            onSetInStock = viewModel::setInStock,
+                        ).takeIf { commerce != null && canEditItems },
                     onRetry = viewModel::refresh,
                     accessNotice = { accessNotice(null) },
                 )
@@ -233,6 +287,34 @@ fun BusinessCatalogScreen(
                 showsBooking = false
                 onFixBooking(fix)
             },
+        )
+    }
+
+    CatalogImportSheet(importing, importer) {
+        BusinessPosPanel(viewModel = pos, canManage = canManage, onOpenPayments = { onFixBooking("payouts") })
+    }
+    importing.published?.let { result ->
+        CatalogPublishedDialog(
+            result = result,
+            onFix = { fix ->
+                importer.publishedRead()
+                onFixBooking(fix)
+            },
+            onDone = importer::publishedRead,
+        )
+    }
+    if (droppingReview && importing.review != null) {
+        AlertDialog(
+            onDismissRequest = { droppingReview = false },
+            title = { Text(text = "Leave without publishing?") },
+            text = { Text(text = "What we found is dropped. Your catalog stays as it was.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    droppingReview = false
+                    importer.drop()
+                }) { Text(text = "Leave", color = PantopusColors.error) }
+            },
+            dismissButton = { TextButton(onClick = { droppingReview = false }) { Text(text = "Keep reviewing") } },
         )
     }
 
@@ -270,6 +352,8 @@ private fun CatalogListFrame(
     onMove: ((String, BusinessCatalogMoveDirection) -> Unit)?,
     onRequestDelete: ((BusinessCatalogItemRow) -> Unit)?,
     onRetry: () -> Unit,
+    /** The importer, the POS line and the stock switches (Wave D); null leaves them out. */
+    storefront: CatalogStorefrontActions?,
     accessNotice: @Composable () -> Unit,
 ) {
     Box(
@@ -297,22 +381,26 @@ private fun CatalogListFrame(
                 when (state) {
                     BusinessCatalogUiState.Loading -> CatalogLoadingLayout()
                     is BusinessCatalogUiState.Empty ->
-                        EmptyState(
-                            icon = PantopusIcon.Tag,
-                            headline = "No catalog items yet",
-                            subcopy =
-                                if (onAddItem != null) {
-                                    "Add the services or products you sell so people can see " +
-                                        "what you offer and what it costs."
-                                } else {
-                                    "This business hasn't listed anything yet."
-                                },
-                            ctaTitle = "Add item".takeIf { onAddItem != null },
-                            onCta = onAddItem,
-                            tint = PantopusColors.businessBg,
-                            accent = PantopusColors.business,
-                            modifier = Modifier.testTag("businessCatalog.empty"),
-                        )
+                        if (storefront != null) {
+                            EmptyCatalogWithImport(storefront)
+                        } else {
+                            EmptyState(
+                                icon = PantopusIcon.Tag,
+                                headline = "No catalog items yet",
+                                subcopy =
+                                    if (onAddItem != null) {
+                                        "Add the services or products you sell so people can see " +
+                                            "what you offer and what it costs."
+                                    } else {
+                                        "This business hasn't listed anything yet."
+                                    },
+                                ctaTitle = "Add item".takeIf { onAddItem != null },
+                                onCta = onAddItem,
+                                tint = PantopusColors.businessBg,
+                                accent = PantopusColors.business,
+                                modifier = Modifier.testTag("businessCatalog.empty"),
+                            )
+                        }
                     is BusinessCatalogUiState.Error ->
                         EmptyState(
                             icon = PantopusIcon.AlertCircle,
@@ -331,6 +419,7 @@ private fun CatalogListFrame(
                             onEditItem = onEditItem,
                             onMove = onMove,
                             onRequestDelete = onRequestDelete,
+                            storefront = storefront,
                         )
                 }
             }
@@ -367,12 +456,14 @@ private fun CatalogList(
     onEditItem: ((BusinessCatalogItemRow) -> Unit)?,
     onMove: ((String, BusinessCatalogMoveDirection) -> Unit)?,
     onRequestDelete: ((BusinessCatalogItemRow) -> Unit)?,
+    storefront: CatalogStorefrontActions?,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("businessCatalog.list"),
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        storefront?.let { item(key = "storefront") { CatalogStorefrontHead(it) } }
         itemsIndexed(items, key = { _, row -> row.id }) { index, row ->
             BusinessCatalogItemCard(
                 row = row,
@@ -382,6 +473,7 @@ private fun CatalogList(
                 onMoveUp = onMove?.let { move -> { move(row.id, BusinessCatalogMoveDirection.Up) } },
                 onMoveDown = onMove?.let { move -> { move(row.id, BusinessCatalogMoveDirection.Down) } },
                 onDelete = onRequestDelete?.let { archive -> { archive(row) } },
+                storefront = storefront,
             )
         }
     }
@@ -400,8 +492,9 @@ private fun BusinessCatalogItemCard(
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
     onDelete: (() -> Unit)?,
+    storefront: CatalogStorefrontActions? = null,
 ) {
-    Row(
+    Column(
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -410,6 +503,24 @@ private fun BusinessCatalogItemCard(
                 .background(PantopusColors.appSurface)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("businessCatalog.item.${row.id}"),
+    ) {
+        BusinessCatalogItemLine(row, canMoveUp, canMoveDown, onEdit, onMoveUp, onMoveDown, onDelete)
+        if (storefront != null && (row.orderable == true || row.syncedBy != null)) CatalogItemStock(row, storefront)
+    }
+}
+
+@Composable
+private fun BusinessCatalogItemLine(
+    row: BusinessCatalogItemRow,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onEdit: (() -> Unit)?,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {

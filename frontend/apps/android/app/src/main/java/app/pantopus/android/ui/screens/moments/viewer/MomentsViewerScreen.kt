@@ -146,6 +146,9 @@ import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.business_profile.storefront.QuickBuyRequest
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontQuickBuyHost
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontQuickBuyViewModel
 import app.pantopus.android.ui.screens.businesses.BusinessActionLink
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.businesses.rememberBusinessActionOpener
@@ -189,10 +192,10 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /** The seven quick reactions (board V4): the post set, with the names TalkBack reads and the test ids use. */
 private val QUICK_REACTIONS =
@@ -226,6 +229,7 @@ fun MomentsViewerScreen(
     // "Pulse, reinvented" (its switch on for the person): the Moment's stamps over its picture.
     studio: Boolean = false,
     viewModel: MomentsViewerViewModel = hiltViewModel(),
+    quickBuy: StorefrontQuickBuyViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val close by rememberUpdatedState(onClose)
@@ -259,6 +263,16 @@ fun MomentsViewerScreen(
     // "Pulse, reinvented" (PHASE-6 O): inside the new Pulse's floating window, beside its column; null everywhere else.
     val column = app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowColumn.current
 
+    // Wave D: an item's sheet, or the checkout after it, is over the Moment.
+    var buying by remember { mutableStateOf(false) }
+    StorefrontQuickBuyHost(
+        viewModel = quickBuy,
+        onBusy = { buying = it },
+        onAdded = { toast.show("Added $it to your bag") },
+        onOpenOrder = businessActions.openOrder,
+        onVerifyHome = businessActions.verifyHome,
+        onOpenItem = businessActions.openItem,
+    )
     // What stops the clock: a finger held down, typing a reply, the reactions or a menu open, the app away.
     var holding by remember { mutableStateOf(false) }
     // "Pulse, reinvented": your own Moment open in the Studio's 15-minute edit; never set while the switch is off.
@@ -294,7 +308,7 @@ fun MomentsViewerScreen(
     val touched = handling || holding || typing || reacting
     val paused =
         touched || menuOpen || reporting || confirmingBlock || seenByOpen || confirmingDelete || away || covered ||
-            editing != null || updatedNote || guessing || (studio && moment?.guessWaits(mine) == true) ||
+            editing != null || updatedNote || guessing || buying || (studio && moment?.guessWaits(mine) == true) ||
             (studio && moment?.keepWaits(mine) == true) ||
             (studio && MomentRepliesState.open.value) || (studio && MomentLayerHold.holds(moment?.id))
     // Play picks up where it was; a Moment whose time ran out during the pause says so instead.
@@ -923,6 +937,19 @@ fun MomentsViewerScreen(
                         action = action,
                         onOpen = {
                             viewModel.recordActionTap(moment.id)
+                            val selling = action.item?.takeIf { action.type == "order_item" }
+                            if (selling != null) {
+                                quickBuy.open(
+                                    QuickBuyRequest(
+                                        businessId = selling.businessId ?: moment.business?.id ?: moment.author.id,
+                                        username = selling.businessUsername ?: moment.business?.username,
+                                        businessName = moment.author.name ?: "this business",
+                                        itemId = selling.id,
+                                        wayIn = BusinessBeaconSource.BusinessMoment.key,
+                                    ),
+                                )
+                                return@BusinessMomentActionPill
+                            }
                             openAction(
                                 BusinessActionLink(
                                     type = action.type,

@@ -100,11 +100,14 @@ internal val BUSINESS_GROUPS =
 internal fun BusinessChips(
     filters: BusinessMapFilters,
     viewModel: BusinessMapViewModel,
+    /** Wave D: the sheet lists things to buy or book instead of businesses. */
+    showsItems: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).testTag("businessMap.chips"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Chip("Items nearby", showsItems, "businessMap.chip.items", viewModel::toggleItems)
         BUSINESS_GROUPS.forEach {
                 (key, label) ->
             Chip(label, key in filters.groups, "businessMap.chip.$key") { viewModel.toggleGroup(key) }
@@ -162,6 +165,10 @@ internal fun BusinessSheetBody(
         }
         return
     }
+    if (state.showsItems) {
+        BusinessItemResults(state, viewModel, actions, modifier)
+        return
+    }
     val context = LocalContext.current
     val list = state.list
     val searching = state.searched != null
@@ -207,7 +214,7 @@ internal fun BusinessSheetBody(
                 "Zoom out",
                 viewModel::zoomOut,
             )
-        else -> Rows(state, viewModel, modifier)
+        else -> Rows(state, viewModel, actions, modifier)
     }
 }
 
@@ -230,6 +237,7 @@ private fun LoadFailed(
 private fun Rows(
     state: BusinessMapState,
     viewModel: BusinessMapViewModel,
+    actions: BusinessCardActions,
     modifier: Modifier,
 ) {
     val list = state.list
@@ -242,6 +250,9 @@ private fun Rows(
     LazyColumn(state = lazy, modifier = modifier.testTag("businessMap.list"), contentPadding = PaddingValues(bottom = 24.dp)) {
         items(list.rows, key = { it.key }) { pin ->
             BusinessRow(pin, state.origin) { viewModel.open(pin, glide = true) }
+            (pin as? BusinessPin.OnPantopus)?.business?.matchedItems?.takeIf { state.searched != null }?.let { items ->
+                MatchedItemRows(pin.business, items, actions)
+            }
             HorizontalDivider(color = PantopusColors.appBorderSubtle, modifier = Modifier.padding(start = 72.dp))
         }
         if (list.hasMore) {
@@ -329,12 +340,12 @@ private fun BusinessRow(
 
 /** The list while it is read: rows of the loaded list's shape. */
 @Composable
-private fun RowsLoading(modifier: Modifier) {
+internal fun RowsLoading(modifier: Modifier) {
     Column(modifier.testTag("businessMap.loading")) { repeat(4) { RowSkeleton() } }
 }
 
 @Composable
-private fun RowSkeleton() {
+internal fun RowSkeleton() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Shimmer(width = 40.dp, height = 40.dp, cornerRadius = 20.dp)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -345,7 +356,7 @@ private fun RowSkeleton() {
 }
 
 @Composable
-private fun Notice(
+internal fun Notice(
     modifier: Modifier,
     icon: PantopusIcon,
     headline: String,

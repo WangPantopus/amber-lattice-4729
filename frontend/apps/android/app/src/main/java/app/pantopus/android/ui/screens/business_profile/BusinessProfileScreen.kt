@@ -65,6 +65,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessEndorsementsDto
 import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
 import app.pantopus.android.data.businesses.BusinessBeaconEvent
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.ui.components.AvatarWithIdentityRing
 import app.pantopus.android.ui.components.BizBannerHeader
 import app.pantopus.android.ui.components.BizStatusBadge
@@ -92,6 +93,14 @@ import app.pantopus.android.ui.screens.business_profile.components.OtherLocation
 import app.pantopus.android.ui.screens.business_profile.components.ProfileActionPills
 import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
+import app.pantopus.android.ui.screens.business_profile.storefront.PickupPlace
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontActions
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBagBar
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBagViewModel
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontCheckoutHost
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontItemSheet
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenu
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
@@ -116,8 +125,8 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
-import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * A10.6 — public Business Profile, reshaped (B3.1) from the old tabbed
@@ -146,11 +155,22 @@ fun BusinessProfileScreen(
     onPay: (username: String) -> Unit = {},
     /** "How was your visit?" opened this page: the review sheet comes up once the server says there is one to write. */
     openReview: Boolean = false,
+    /** What opened this page to order from (Wave D): an item, the bag, a mail coupon. */
+    opening: StorefrontOpening = StorefrontOpening(),
+    /** An order was placed: its tracker, by the order's id. */
+    onOpenOrder: (String) -> Unit = {},
+    /** Where the person verifies their home, for pay at pickup. */
+    onVerifyHome: () -> Unit = {},
     viewModel: BusinessProfileViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     savedPlacesStore: SavedPlacesStoreViewModel = hiltViewModel(),
     endorsements: BusinessEndorsementsViewModel = hiltViewModel(),
+    bagViewModel: StorefrontBagViewModel = hiltViewModel(),
 ) {
+    val bag by bagViewModel.bag.collectAsStateWithLifecycle()
+    var choosing by rememberSaveable { mutableStateOf<String?>(null) }
+    var showsBag by rememberSaveable { mutableStateOf(false) }
+    var opened by rememberSaveable { mutableStateOf(false) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
     val showOverflow by viewModel.showOverflow.collectAsStateWithLifecycle()
@@ -190,6 +210,17 @@ fun BusinessProfileScreen(
         viewModel.openChatEvents.collect { event -> onOpenMessages(event) }
     }
     LaunchedEffect(loadedId) { loadedId?.let(review::check) }
+    val storefront = (state as? BusinessProfileUiState.Loaded)?.content?.storefront
+    LaunchedEffect(loadedId) { loadedId?.let(bagViewModel::bind) }
+    // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
+    LaunchedEffect(loadedId, storefront != null) {
+        val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
+        if (opened || loaded.storefront == null || loaded.viewerOnTeam) return@LaunchedEffect
+        opened = true
+        opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
+        val item = loaded.storefront.item(opening.itemId)
+        if (item?.canAdd == true) choosing = item.id else if (opening.bag) showsBag = true
+    }
     LaunchedEffect(reviewCheck) {
         val about = reviewCheck?.eligible?.firstOrNull() ?: return@LaunchedEffect
         if (openReview && !reviewOpened) {
@@ -308,6 +339,24 @@ fun BusinessProfileScreen(
                                 )
                             }
                         },
+                        storefrontActions =
+                            StorefrontActions(
+                                bag = bag,
+                                onAdd = { item ->
+                                    bagViewModel.add(item.line(emptySet()), viewModel.wayIn)
+                                    viewModel.showToast("Added ${item.name}")
+                                },
+                                onOpen = { choosing = it.id },
+                                onBook = {
+                                    viewModel.tapped(BusinessBeaconEvent.Book)
+                                    onBookService(it)
+                                },
+                                onAskForQuote = { id ->
+                                    viewModel.tapped(BusinessBeaconEvent.Quote)
+                                    viewModel.askForQuote(id)
+                                },
+                            ).takeIf { current.content.storefront != null && !current.content.viewerOnTeam },
+                        onOpenBag = { showsBag = true },
                     )
                 }
         }
@@ -365,6 +414,35 @@ fun BusinessProfileScreen(
                     },
                 )
             }
+        }
+
+        val loaded = (state as? BusinessProfileUiState.Loaded)?.content
+        if (loaded != null && storefront != null && !loaded.viewerOnTeam) {
+            storefront.item(choosing)?.let { item ->
+                StorefrontItemSheet(
+                    item = item,
+                    onAdd = { line ->
+                        bagViewModel.add(line, viewModel.wayIn)
+                        choosing = null
+                        if (opening.bag && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
+                    },
+                    onDismiss = { choosing = null },
+                )
+            }
+            StorefrontCheckoutHost(
+                open = showsBag,
+                businessId = loaded.businessId,
+                businessName = loaded.header.displayName,
+                commerce = storefront.commerce,
+                place = PickupPlace(address = loaded.serviceArea?.takeIf { it.offersDirections }?.title),
+                onClose = { showsBag = false },
+                onPlaced = onOpenOrder,
+                onVerify = {
+                    showsBag = false
+                    onVerifyHome()
+                },
+                onSoldOut = viewModel::load,
+            )
         }
 
         if (showsEndorse) {
@@ -507,6 +585,9 @@ internal fun BusinessProfileLoadedFrame(
     endorsements: BusinessEndorsementsDto? = null,
     // Follow, Pay and Website, under the stats; the owner preview has none.
     actionPills: @Composable () -> Unit = {},
+    // Wave D: the buttons on what can be ordered; null (the team, the owner preview) draws the menu without them.
+    storefrontActions: StorefrontActions? = null,
+    onOpenBag: () -> Unit = {},
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -555,6 +636,7 @@ internal fun BusinessProfileLoadedFrame(
                     onCallNumber = onCallNumber,
                     onSeeAllReviews = onSeeAllReviews,
                     endorsements = endorsements,
+                    storefrontActions = storefrontActions,
                 )
             }
         }
@@ -572,13 +654,7 @@ internal fun BusinessProfileLoadedFrame(
         // The app's tab bar, or the strip it leaves over the system navigation area while slid away, already sits
         // below this screen, so the dock goes right on it. Padding for the navigation area again floated it above the
         // bar, with the page showing through the gap.
-        ActionBar(
-            dock = content.dock,
-            onContact = onContact,
-            onBook = onBook,
-            onCall = onCall,
-            onAskForQuote = onAskForQuote?.let { ask -> { ask(null) } },
-            onBookTimes = onBookTimes,
+        Column(
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -586,7 +662,17 @@ internal fun BusinessProfileLoadedFrame(
                         dockHeightPx = it.height
                         onDockHeightChanged(it.height)
                     },
-        )
+        ) {
+            storefrontActions?.let { StorefrontBagBar(it.bag, onOpen = onOpenBag) }
+            ActionBar(
+                dock = content.dock,
+                onContact = onContact,
+                onBook = onBook,
+                onCall = onCall,
+                onAskForQuote = onAskForQuote?.let { ask -> { ask(null) } },
+                onBookTimes = onBookTimes,
+            )
+        }
     }
 }
 
@@ -599,6 +685,32 @@ private fun bannerStatus(status: BusinessOpenState?): BizStatusBadge? =
 
 /** How many services the page shows before "See all". */
 private const val SERVICES_SHOWN = 5
+
+/** The Services list of a business that takes no orders. */
+@Composable
+private fun ServicesSection(
+    content: BusinessProfileContent,
+    onAskForQuote: ((serviceId: String?) -> Unit)?,
+    onBookService: ((BusinessServiceBooking) -> Unit)?,
+) {
+    var showsEveryService by rememberSaveable { mutableStateOf(false) }
+    val longList = content.services.size > SERVICES_SHOWN
+    SectionHeader(
+        title = "Services",
+        seeAll = if (showsEveryService) "Show fewer" else "See all ${content.services.size}",
+        onSeeAll = { showsEveryService = !showsEveryService }.takeIf { longList },
+    )
+    if (content.services.isEmpty()) {
+        EmptyBlock(
+            icon = PantopusIcon.Tag,
+            title = "No services yet",
+            body = "Services and prices show up here once they're listed.",
+        )
+    } else {
+        val services = if (longList && !showsEveryService) content.services.take(SERVICES_SHOWN) else content.services
+        ServicesList(services = services, onAskForQuote = onAskForQuote, onBook = onBookService)
+    }
+}
 
 // "Hire to review" starts the same inquiry as the Contact dock; the footer's
 // Report and Share run the same actions as the overflow menu.
@@ -620,6 +732,7 @@ private fun Sections(
     onCallNumber: (String) -> Unit = {},
     onSeeAllReviews: (() -> Unit)? = null,
     endorsements: BusinessEndorsementsDto? = null,
+    storefrontActions: StorefrontActions? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -631,6 +744,12 @@ private fun Sections(
 
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)
+
+    // Wave D: what can be ordered, near the top of the page; it lists the services too, so their own section goes.
+    content.storefront?.let { storefront ->
+        SectionHeader(title = "Order for pickup")
+        StorefrontMenu(storefront, storefrontActions)
+    }
 
     // P1: licence, bond and insurance from the linked state record (`business_claim`); nothing when absent.
     content.trust?.let { trust ->
@@ -724,23 +843,7 @@ private fun Sections(
     }
 
     // Services
-    var showsEveryService by rememberSaveable { mutableStateOf(false) }
-    val longList = content.services.size > SERVICES_SHOWN
-    SectionHeader(
-        title = "Services",
-        seeAll = if (showsEveryService) "Show fewer" else "See all ${content.services.size}",
-        onSeeAll = { showsEveryService = !showsEveryService }.takeIf { longList },
-    )
-    if (content.services.isEmpty()) {
-        EmptyBlock(
-            icon = PantopusIcon.Tag,
-            title = "No services yet",
-            body = "Services and prices show up here once they're listed.",
-        )
-    } else {
-        val services = if (longList && !showsEveryService) content.services.take(SERVICES_SHOWN) else content.services
-        ServicesList(services = services, onAskForQuote = onAskForQuote, onBook = onBookService)
-    }
+    if (content.storefront == null) ServicesSection(content, onAskForQuote, onBookService)
 
     // Recent work
     SectionHeader(title = "Recent work")

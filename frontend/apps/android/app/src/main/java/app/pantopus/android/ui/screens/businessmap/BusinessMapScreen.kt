@@ -166,6 +166,8 @@ data class BusinessMapCustomerRoutes(
 fun BusinessMapScreen(
     onOpenMenu: () -> Unit,
     onOpenBusiness: (String) -> Unit,
+    /** Wave D: a business's page on one thing it sells; a null item opens it to order from. */
+    onOpenItem: (businessId: String, itemId: String?) -> Unit = { id, _ -> onOpenBusiness(id) },
     onOpenChat: (BusinessChat) -> Unit,
     onClaim: (candidateId: String, name: String) -> Unit,
     /** Where a card's Ask for a quote and Book go (Wave C). */
@@ -247,6 +249,7 @@ fun BusinessMapScreen(
                 },
                 follow = viewModel::follow,
                 openPage = onOpenBusiness,
+                openItem = onOpenItem,
                 close = viewModel::closeCard,
                 retry = viewModel::retryCard,
                 askQuote = viewModel::askForQuote,
@@ -657,7 +660,7 @@ private fun TopLine(
                 }
             }
         }
-        BusinessChips(state.filters, viewModel)
+        BusinessChips(state.filters, viewModel, showsItems = state.showsItems)
     }
 }
 

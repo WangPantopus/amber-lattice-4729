@@ -1,0 +1,362 @@
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions")
+
+package app.pantopus.android.ui.screens.businesses.orders
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.orders.BusinessOrderDto
+import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.orders.CommerceBanner
+import app.pantopus.android.ui.screens.orders.CommerceButton
+import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
+import app.pantopus.android.ui.screens.orders.CommerceChip
+import app.pantopus.android.ui.screens.orders.CommerceLabel
+import app.pantopus.android.ui.screens.orders.CommercePill
+import app.pantopus.android.ui.screens.orders.CommerceThumb
+import app.pantopus.android.ui.screens.orders.CommerceTone
+import app.pantopus.android.ui.screens.orders.catalogKindIcon
+import app.pantopus.android.ui.screens.orders.commercePalette
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+
+/** Whichever sheet the orders screen has open. */
+@Composable
+internal fun BusinessOrdersSheets(
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    when (val sheet = ui.sheet) {
+        null -> Unit
+        OrdersSheet.Pause -> PauseSheet(ui, viewModel)
+        OrdersSheet.Stock -> StockSheet(ui, viewModel)
+        OrdersSheet.Settings -> ui.settings?.let { OrderSettingsSheet(it, ui.savingSettings, ui.sheetError, viewModel) }
+        is OrdersSheet.Decline -> ui.order(sheet.orderId)?.let { DeclineSheet(it, ui, viewModel) }
+        is OrdersSheet.Refund -> ui.order(sheet.orderId)?.let { OrderRefundSheet(it, ui, viewModel) }
+    }
+}
+
+/** The frame the orders sheets share: a title, its words, and what they hold. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun OrdersSheetFrame(
+    title: String,
+    onDismiss: () -> Unit,
+    tag: String,
+    text: String? = null,
+    error: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = commercePalette
+    ModalBottomSheet(
+        modifier = Modifier.sheetKeyboardRules(),
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.background,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s6)
+                    .testTag(tag),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            Text(
+                title,
+                color = palette.text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
+            text?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
+            content()
+            error?.let { CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("$tag.error")) }
+        }
+    }
+}
+
+@Composable
+private fun PauseSheet(
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    OrdersSheetFrame(
+        title = "Pause orders",
+        text = "Your page says when you're back. Orders you already have aren't touched.",
+        onDismiss = { viewModel.open(null) },
+        tag = "businessOrders.pauseSheet",
+        error = ui.sheetError,
+    ) {
+        listOf<Triple<String, Any, String>>(
+            Triple("30 minutes", 30, "30"),
+            Triple("1 hour", 60, "60"),
+            Triple("Rest of today", "rest_of_day", "rest_of_day"),
+        ).forEach { (label, minutes, key) ->
+            CommerceButton(
+                title = label,
+                onClick = { viewModel.pauseOrders(minutes) },
+                style = CommerceButtonStyle.Outline,
+                enabled = !ui.savingSettings,
+                modifier = Modifier.fillMaxWidth().testTag("businessOrders.pause.$key"),
+            )
+        }
+    }
+}
+
+/** "86": one tap takes an item off the page, the map and any live Moment, and one puts it back. */
+@Composable
+private fun StockSheet(
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    val palette = commercePalette
+    val rows = ui.stock.rows
+    val error = ui.stock.error
+    OrdersSheetFrame(
+        title = "Sold out items",
+        text = "One tap shows an item as sold out on your page, the map and your live Moments.",
+        onDismiss = { viewModel.open(null) },
+        tag = "businessOrders.stockSheet",
+    ) {
+        when {
+            rows == null && error != null -> {
+                Text(error, color = palette.down, fontSize = 14.sp)
+                CommerceButton("Try again", viewModel::retryStock, style = CommerceButtonStyle.Outline, modifier = Modifier.fillMaxWidth())
+            }
+            rows == null -> repeat(4) { Shimmer(width = 320.dp, height = 52.dp, cornerRadius = Radii.md, modifier = Modifier.fillMaxWidth()) }
+            rows.isEmpty() ->
+                Text(
+                    "Nothing here can be ordered yet. Add a product or menu item with a price to your catalog.",
+                    color = palette.textSecondary,
+                    fontSize = 14.sp,
+                )
+            else ->
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider(color = palette.borderSubtle)
+                    StockLine(row, working = row.id in ui.stock.working) { viewModel.setInStock(row.id, !row.inStock) }
+                }
+        }
+    }
+}
+
+@Composable
+private fun StockLine(
+    row: StockRow,
+    working: Boolean,
+    onToggle: () -> Unit,
+) {
+    val palette = commercePalette
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s1),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        CommerceThumb(imageUrl = null, icon = catalogKindIcon(row.kind), size = 36.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(row.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+            val line =
+                listOfNotNull(
+                    row.priceCents?.let(MoneyText::money),
+                    row.left?.let { "$it left" },
+                    row.provider?.let { "${providerName(it)} synced" },
+                ).joinToString(" · ")
+            if (line.isNotEmpty()) Text(line, color = palette.textSecondary, fontSize = 12.5.sp)
+        }
+        StockSwitch(name = row.name, inStock = row.inStock, working = working, tag = "businessOrders.stock.${row.id}", onToggle = onToggle)
+    }
+}
+
+/** "In stock" or "Sold out": what it is now, and a tap for the other. Used in the queue and in the catalog. */
+@Composable
+fun StockSwitch(
+    name: String,
+    inStock: Boolean,
+    working: Boolean,
+    tag: String,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .heightIn(min = 44.dp)
+                .clickable(
+                    enabled = !working,
+                    role = Role.Switch,
+                    onClickLabel = if (inStock) "Mark $name sold out" else "Put $name back in stock",
+                    onClick = onToggle,
+                ).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (working) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = commercePalette.accent, strokeWidth = 2.dp)
+        } else {
+            CommercePill(if (inStock) "In stock" else "Sold out", if (inStock) CommerceTone.Good else CommerceTone.Bad)
+        }
+    }
+}
+
+/** Why, in the server's keys and the customer's words. */
+private val DECLINE_REASONS =
+    listOf("sold_out" to "Sold out", "too_busy" to "Too busy right now", "closing_soon" to "Closing soon", "other" to "Another reason")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeclineSheet(
+    order: BusinessOrderDto,
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    val isNew = order.status == OrderStatus.PLACED
+    var reason by rememberSaveable(order.id) { mutableStateOf("sold_out") }
+    var note by rememberSaveable(order.id) { mutableStateOf("") }
+    var gone by rememberSaveable(order.id) { mutableStateOf(emptyList<String>()) }
+    val things = order.items.orEmpty().filter { it.catalogItemId != null }.distinctBy { it.catalogItemId }
+    val working = order.id in ui.working
+    OrdersSheetFrame(
+        title = if (isNew) "Decline ${order.orderNumber}?" else "Cancel ${order.orderNumber}?",
+        text =
+            when {
+                isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
+                isNew -> "Nothing has been paid. The customer sees the reason you pick."
+                order.isPrepaid -> "The customer gets all of their money back. They see the reason you pick."
+                else -> "Nothing has been paid yet. The customer sees the reason you pick."
+            },
+        onDismiss = { if (!working) viewModel.open(null) },
+        tag = "businessOrders.declineSheet",
+        error = ui.sheetError,
+    ) {
+        DECLINE_REASONS.forEach { (key, label) ->
+            CommerceButton(
+                title = label,
+                onClick = { reason = key },
+                style = if (reason == key) CommerceButtonStyle.Filled else CommerceButtonStyle.Outline,
+                enabled = !working,
+                minHeight = 44.dp,
+                modifier = Modifier.fillMaxWidth().testTag("businessOrders.decline.$key"),
+            )
+        }
+        if (reason == "sold_out" && things.size > 1) {
+            CommerceLabel("What's sold out?")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                things.forEach { item ->
+                    val id = item.catalogItemId.orEmpty()
+                    CommerceChip(
+                        text = item.name,
+                        selected = id in gone,
+                        onClick = { gone = if (id in gone) gone - id else gone + id },
+                        enabled = !working,
+                        modifier = Modifier.testTag("businessOrders.decline.item.$id"),
+                    )
+                }
+            }
+        }
+        if (reason == "other") {
+            PantopusTextField(
+                label = "What should they know?",
+                value = note,
+                onValueChange = { note = it.take(MAX_NOTE) },
+                placeholder = "Our oven is down today",
+                fieldTestTag = "businessOrders.decline.note",
+            )
+        }
+        CommerceButton(
+            title = if (isNew) "Decline order" else "Cancel order",
+            onClick = { viewModel.decline(order.id, reason, note, gone.takeIf { reason == "sold_out" }.orEmpty()) },
+            style = CommerceButtonStyle.Danger,
+            loading = working,
+            enabled = reason != "other" || note.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().testTag("businessOrders.decline.confirm"),
+        )
+    }
+}
+
+/** A refund of a paid order, all of it or a part, for whoever may move the business's money. */
+@Composable
+private fun OrderRefundSheet(
+    order: BusinessOrderDto,
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    val left = order.totalCents - (order.refundedCents ?: 0)
+    var part by rememberSaveable(order.id) { mutableStateOf(false) }
+    var amount by rememberSaveable(order.id) { mutableStateOf("") }
+    val working = order.id in ui.working
+    val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..left } else left
+    OrdersSheetFrame(
+        title = "Refund ${order.orderNumber}",
+        text = "It goes back to the card ${order.customer?.firstName ?: "the customer"} paid with. This can't be undone.",
+        onDismiss = { if (!working) viewModel.open(null) },
+        tag = "businessOrders.refundSheet",
+        error = ui.sheetError,
+    ) {
+        MoneySegmented(
+            options = listOf("All of it", "A part"),
+            selectedIndex = if (part) 1 else 0,
+            onSelect = { part = it == 1 },
+            testTagPrefix = "businessOrders.refund.mode",
+        )
+        if (part) {
+            PantopusTextField(
+                label = "Amount to refund ($)",
+                value = amount,
+                onValueChange = { amount = it },
+                placeholder = "Up to ${MoneyText.money(left)}",
+                keyboardType = KeyboardType.Decimal,
+                fieldTestTag = "businessOrders.refund.amount",
+            )
+        }
+        CommerceButton(
+            title = if (cents != null) "Refund ${MoneyText.money(cents)}" else "Refund",
+            onClick = { viewModel.refund(order.id, cents.takeIf { part }) },
+            style = CommerceButtonStyle.Danger,
+            loading = working,
+            enabled = cents != null && cents > 0,
+            modifier = Modifier.fillMaxWidth().testTag("businessOrders.refund.confirm"),
+        )
+    }
+}
+
+private const val MAX_NOTE = 200

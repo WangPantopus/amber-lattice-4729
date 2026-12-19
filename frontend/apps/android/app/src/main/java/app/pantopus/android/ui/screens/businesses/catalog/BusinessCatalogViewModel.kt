@@ -8,16 +8,19 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.ui.screens.businesses.BusinessAccessCheck
 import app.pantopus.android.ui.screens.businesses.BusinessAccessState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
@@ -62,6 +65,7 @@ class BusinessCatalogViewModel
         private val repo: BusinessCatalogRepository,
         private val team: BusinessTeamRepository,
         savedStateHandle: SavedStateHandle,
+        private val orders: StorefrontOrdersRepository,
     ) : ViewModel() {
         private val businessId: String =
             requireNotNull(savedStateHandle[BUSINESS_CATALOG_BUSINESS_ID_KEY]) {
@@ -83,6 +87,16 @@ class BusinessCatalogViewModel
 
         private val _access = MutableStateFlow(BusinessCatalogAccess(isChecking = true))
         val access: StateFlow<BusinessCatalogAccess> = _access.asStateFlow()
+
+        private val _commerce = MutableStateFlow<CommerceSettingsDto?>(null)
+
+        /** How the business takes orders (Wave D); null until it is read, and from an older server: no import, no stock. */
+        val commerce: StateFlow<CommerceSettingsDto?> = _commerce.asStateFlow()
+
+        private val _stockWorking = MutableStateFlow<Set<String>>(emptySet())
+
+        /** Items whose "In stock" is being switched. */
+        val stockWorking: StateFlow<Set<String>> = _stockWorking.asStateFlow()
 
         private val accessCheck = BusinessAccessCheck(viewModelScope, { team.access(businessId) }, ::applyAccess)
         private var fetchGeneration = 0
@@ -163,8 +177,51 @@ class BusinessCatalogViewModel
             val access = (answer as? BusinessAccessState.Known)?.access
             when {
                 answer == BusinessAccessState.Failed -> _state.value = BusinessCatalogUiState.Error(CATALOG_CHECK_FAILED)
-                access?.allows(BusinessPermission.CATALOG_VIEW) == true -> fetch(request)
+                access?.allows(BusinessPermission.CATALOG_VIEW) == true -> {
+                    if (access.allows(BusinessPermission.CATALOG_EDIT)) readCommerce()
+                    fetch(request)
+                }
                 else -> _state.value = BusinessCatalogUiState.Error(NO_CATALOG_ACCESS)
+            }
+        }
+
+        private fun readCommerce() {
+            viewModelScope.launch {
+                (orders.settings(businessId) as? NetworkResult.Success)?.let { _commerce.value = it.data }
+            }
+        }
+
+        /** One tap: sold out, or back in stock, on the page, the map and the live Moments. */
+        fun setInStock(
+            itemId: String,
+            inStock: Boolean,
+        ) {
+            if (itemId in _stockWorking.value) return
+            _stockWorking.update { it + itemId }
+            viewModelScope.launch {
+                when (val result = orders.setInStock(businessId, itemId, inStock)) {
+                    is NetworkResult.Success -> {
+                        val loaded = _state.value as? BusinessCatalogUiState.Loaded
+                        loaded?.let {
+                            val now = result.data
+                            val items =
+                                it.content.items.map { row ->
+                                    if (row.id != itemId) {
+                                        row
+                                    } else {
+                                        row.copy(
+                                            inStock = now.inStock ?: inStock,
+                                            stockLeft = now.stockQuantity.takeIf { now.trackInventory == true },
+                                        )
+                                    }
+                                }
+                            _state.value = BusinessCatalogUiState.Loaded(it.content.copy(items = items))
+                        }
+                    }
+                    is NetworkResult.Failure ->
+                        _toast.value = BusinessCatalogToast(message(result.error), BusinessCatalogToastKind.Error)
+                }
+                _stockWorking.update { it - itemId }
             }
         }
 
@@ -399,5 +456,9 @@ class BusinessCatalogViewModel
                 categoryId = dto.categoryId,
                 categoryName = dto.category?.name,
                 booksOnline = dto.booking?.on == true,
+                orderable = dto.isOrderable,
+                inStock = dto.inStock != false,
+                stockLeft = dto.stockQuantity.takeIf { dto.trackInventory == true },
+                syncedBy = dto.externalProvider,
             )
     }

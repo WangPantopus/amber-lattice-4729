@@ -115,7 +115,10 @@ data class LocalOffersShelfDto(
 
 @JsonClass(generateAdapter = true)
 data class OfferOrderTargetDto(
-    /** `business_page` (the counter), `catalog_item` or `event_type` (a service booked and paid online). */
+    /**
+     * `business_page` (the counter), `catalog_item` or `event_type` (a service booked and paid online), or
+     * `storefront_order`.
+     */
     val kind: String? = null,
     val id: String? = null,
     val label: String? = null,
@@ -123,6 +126,16 @@ data class OfferOrderTargetDto(
     val url: String? = null,
     val available: Boolean = true,
     val booking: OrderTargetBookingDto? = null,
+    /** Wave D: the business's storefront, where the coupon goes in the bag; null on every other target. */
+    val storefront: OfferStorefrontDto? = null,
+)
+
+/** The storefront a coupon opens, on one item when [itemId] is set. */
+@JsonClass(generateAdapter = true)
+data class OfferStorefrontDto(
+    @Json(name = "business_id") val businessId: String,
+    val username: String? = null,
+    @Json(name = "item_id") val itemId: String? = null,
 )
 
 /** The campaign's creative, locked once the campaign is funded. */

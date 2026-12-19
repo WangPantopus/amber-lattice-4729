@@ -78,6 +78,8 @@ data class BusinessCardActions(
     val bookPage: (pageSlug: String) -> Unit = {},
     /** The live Moment's ring is about to play (Wave B): the card is read again when the person comes back. */
     val watching: () -> Unit = {},
+    /** Wave D: the business's page on one thing it sells; a null item opens it to order from. */
+    val openItem: (businessId: String, itemId: String?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -253,8 +255,13 @@ private fun PantopusCard(
     val point = business.point
     val routable = street != null
     val verified = content?.header?.isVerified ?: business.verified
-    // At most four buttons, the first filled: Book, else Ask for a quote, else Message (CONTRACT 11).
-    val primary = primaryAction(content, team, paidBooking, actions)
+    // At most four buttons, the first filled: Order (Wave D), else Book, else Ask for a quote, else Message (CONTRACT 11).
+    val primary =
+        if (!team && content?.storefront != null) {
+            CardAction("Order", primary = true, tag = "order") { actions.openItem(business.id, null) }
+        } else {
+            primaryAction(content, team, paidBooking, actions)
+        }
     val phone = content?.phoneNumber?.takeIf { it.isNotBlank() }
     val others =
         buildList {

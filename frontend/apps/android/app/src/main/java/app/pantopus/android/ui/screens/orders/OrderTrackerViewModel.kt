@@ -1,0 +1,160 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.orders
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.orders.CommerceCode
+import app.pantopus.android.data.orders.StorefrontBagStore
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.data.orders.commerceProblem
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Nav arg of the tracker: the order's id. */
+const val ORDER_TRACKER_ID_KEY = "orderId"
+
+data class OrderTrackerUi(
+    val order: BuyerOrderDto? = null,
+    val failed: String? = null,
+    val refreshing: Boolean = false,
+    val cancelling: Boolean = false,
+)
+
+/** One order as its buyer follows it: live over the socket, and read again now and then in case that is lost. */
+@HiltViewModel
+class OrderTrackerViewModel
+    @Inject
+    constructor(
+        private val orders: StorefrontOrdersRepository,
+        private val bags: StorefrontBagStore,
+        saved: SavedStateHandle,
+    ) : ViewModel() {
+        private val orderId: String = saved.get<String>(ORDER_TRACKER_ID_KEY).orEmpty()
+
+        private val _ui = MutableStateFlow(OrderTrackerUi())
+        val ui: StateFlow<OrderTrackerUi> = _ui.asStateFlow()
+
+        private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 2)
+        val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+        private val _again = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+        /** "Order again" filled the bag: the business's page opens on it. */
+        val again: SharedFlow<String> = _again.asSharedFlow()
+
+        private var watchJob: Job? = null
+        private var readJob: Job? = null
+
+        init {
+            viewModelScope.launch { orders.orderStatus.filter { it.orderId == orderId }.collect { read() } }
+        }
+
+        fun resume() {
+            read()
+            watchJob?.cancel()
+            watchJob =
+                viewModelScope.launch {
+                    while (true) {
+                        delay(READ_AGAIN_MS)
+                        if (_ui.value.order?.isOpen != false) read()
+                    }
+                }
+        }
+
+        fun pause() {
+            watchJob?.cancel()
+        }
+
+        fun refresh() {
+            _ui.update { it.copy(refreshing = true) }
+            read()
+        }
+
+        fun retry() {
+            _ui.update { it.copy(failed = null) }
+            read()
+        }
+
+        private fun read() {
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    when (val result = orders.order(orderId)) {
+                        is NetworkResult.Success -> _ui.update { it.copy(order = result.data, failed = null, refreshing = false) }
+                        is NetworkResult.Failure ->
+                            _ui.update {
+                                val words =
+                                    if (result.error == NetworkError.NotFound) {
+                                        "This order isn't here. It may belong to another account."
+                                    } else {
+                                        result.error.commerceProblem("Couldn't open this order. Try again.").message
+                                    }
+                                it.copy(refreshing = false, failed = words.takeIf { _ -> it.order == null })
+                            }
+                    }
+                }
+        }
+
+        /** While nobody has accepted it: the hold, the stock and the coupon are let go before the answer. */
+        fun cancel() {
+            if (_ui.value.cancelling) return
+            _ui.update { it.copy(cancelling = true) }
+            viewModelScope.launch {
+                when (val result = orders.cancel(orderId)) {
+                    is NetworkResult.Success -> _ui.update { it.copy(order = result.data, cancelling = false) }
+                    is NetworkResult.Failure -> {
+                        val problem = result.error.commerceProblem("Couldn't cancel it. Try again.")
+                        _ui.update { it.copy(cancelling = false) }
+                        read()
+                        _notices.emit(
+                            if (problem.code == CommerceCode.ALREADY_CLOSED) {
+                                "They've already answered, so it can't be cancelled here. Message them instead."
+                            } else {
+                                problem.message
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        fun orderAgain() {
+            val order = _ui.value.order ?: return
+            val business = order.business?.id ?: return
+            viewModelScope.launch {
+                if (fillBag(bags, order)) _again.emit(business) else _notices.emit("None of this is on their page any more.")
+            }
+        }
+
+        private companion object {
+            const val READ_AGAIN_MS = 15_000L
+        }
+    }
+
+/** Puts an order's items back in the business's bag; false when it no longer sells any of them. */
+internal suspend fun fillBag(
+    bags: StorefrontBagStore,
+    order: BuyerOrderDto,
+): Boolean {
+    val business = order.business?.id ?: return false
+    val lines = bagLines(order)
+    if (lines.isEmpty()) return false
+    bags.update(business) { bag -> lines.fold(bag) { filled, line -> filled.adding(line) }.copy(wayIn = "reorder") }
+    return true
+}

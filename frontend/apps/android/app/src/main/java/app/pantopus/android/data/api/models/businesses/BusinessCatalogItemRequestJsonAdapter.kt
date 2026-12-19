@@ -43,6 +43,11 @@ class BusinessCatalogItemRequestJsonAdapter {
             writer.name("is_featured").value(value.isFeatured)
             writer.name("category_id").value(value.categoryId)
             value.clientRequestId?.let { writer.name("client_request_id").value(it) }
+            value.isOrderable?.let { writer.name("is_orderable").value(it) }
+            if (value.sendsStock) {
+                writer.name("track_inventory").value(value.stockQuantity != null)
+                writer.name("stock_quantity").value(value.stockQuantity)
+            }
             writer.endObject()
         } finally {
             writer.serializeNulls = previous

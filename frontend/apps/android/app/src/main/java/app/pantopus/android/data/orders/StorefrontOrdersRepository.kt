@@ -1,0 +1,177 @@
+package app.pantopus.android.data.orders
+
+import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
+import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
+import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
+import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
+import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.CreateOrderRequest
+import app.pantopus.android.data.api.models.orders.CreateOrderResponse
+import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
+import app.pantopus.android.data.api.models.orders.ItemStockDto
+import app.pantopus.android.data.api.models.orders.ItemStockRequest
+import app.pantopus.android.data.api.models.orders.MyOrdersResponse
+import app.pantopus.android.data.api.models.orders.OrderPreviewDto
+import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
+import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.RefundOrderRequest
+import app.pantopus.android.data.api.models.orders.SavedCouponDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.safeApiCall
+import app.pantopus.android.data.api.services.StorefrontOrdersApi
+import app.pantopus.android.data.realtime.SocketManager
+import com.squareup.moshi.Moshi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** A buyer's order moved on (`order:status`). */
+data class OrderStatusEvent(
+    val orderId: String,
+    val status: String,
+)
+
+/** Wave D storefront orders: the buyer's bag and orders, and the business's live queue. Nothing here logs what it carries. */
+@Singleton
+@Suppress("TooManyFunctions") // one function per route, and the live rooms
+open class StorefrontOrdersRepository
+    @Inject
+    constructor(
+        private val api: StorefrontOrdersApi,
+        private val socket: SocketManager,
+        moshi: Moshi,
+    ) {
+        private val eventAdapter = moshi.adapter(BusinessOrderEventDto::class.java)
+
+        // ---- the buyer ----
+
+        open suspend fun preview(
+            businessId: String,
+            body: OrderPreviewRequest,
+        ): NetworkResult<OrderPreviewDto> = safeApiCall { api.preview(businessId, body) }
+
+        open suspend fun create(
+            businessId: String,
+            body: CreateOrderRequest,
+        ): NetworkResult<CreateOrderResponse> = safeApiCall { api.create(businessId, body) }
+
+        /** The card sheet said yes: the server asks Stripe itself, and the order goes to the business. */
+        open suspend fun confirmAuth(orderId: String): NetworkResult<BuyerOrderDto> = safeApiCall { api.confirmAuth(orderId).order }
+
+        open suspend fun cancel(orderId: String): NetworkResult<BuyerOrderDto> = safeApiCall { api.cancel(orderId).order }
+
+        open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = safeApiCall { api.order(orderId).order }
+
+        /** [status]: `active` or `past`. */
+        open suspend fun mine(
+            status: String,
+            cursor: String? = null,
+        ): NetworkResult<MyOrdersResponse> = safeApiCall { api.mine(status, cursor, PAGE) }
+
+        /** The coupons this person saved from the business and can use in its bag; none when they can't be read. */
+        open suspend fun savedCoupons(businessId: String): List<SavedCouponDto> =
+            (safeApiCall { api.savedCoupons(businessId) } as? NetworkResult.Success)
+                ?.data
+                ?.coupons
+                .orEmpty()
+                .filter { it.deliveryId != null }
+
+        /** The signed-in person's orders as they move on. */
+        open val orderStatus: Flow<OrderStatusEvent> by lazy {
+            socket.eventsOf("order:status").mapNotNull { json ->
+                val id = json.optString("order_id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                OrderStatusEvent(id, json.optString("status"))
+            }
+        }
+
+        // ---- the business ----
+
+        open suspend fun queue(
+            businessId: String,
+            status: String,
+            cursor: String? = null,
+        ): NetworkResult<BusinessOrdersResponse> = safeApiCall { api.queue(businessId, status, cursor, QUEUE_PAGE) }
+
+        open suspend fun businessOrder(
+            businessId: String,
+            orderId: String,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.businessOrder(businessId, orderId) }
+
+        open suspend fun accept(
+            businessId: String,
+            orderId: String,
+            prepMinutes: Int?,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.accept(businessId, orderId, AcceptOrderRequest(prepMinutes)) }
+
+        open suspend fun setStatus(
+            businessId: String,
+            orderId: String,
+            status: String,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.setStatus(businessId, orderId, OrderStatusRequest(status)) }
+
+        open suspend fun decline(
+            businessId: String,
+            orderId: String,
+            reason: String,
+            note: String?,
+            soldOutItemIds: List<String> = emptyList(),
+        ): NetworkResult<BusinessOrderResponse> =
+            safeApiCall {
+                api.decline(businessId, orderId, DeclineOrderRequest(reason, note, soldOutItemIds.ifEmpty { null }))
+            }
+
+        open suspend fun refund(
+            businessId: String,
+            orderId: String,
+            request: RefundOrderRequest,
+        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.refund(businessId, orderId, request) }
+
+        /** One tap for sold out, and one for back in stock. */
+        open suspend fun setInStock(
+            businessId: String,
+            itemId: String,
+            inStock: Boolean,
+        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock)).item }
+
+        open suspend fun settings(businessId: String): NetworkResult<CommerceSettingsDto> =
+            safeApiCall { api.settings(businessId).commerceSettings }
+
+        /** Sends only the keys in [changes]; a null value goes as an explicit null, which clears it. */
+        open suspend fun updateSettings(
+            businessId: String,
+            changes: Map<String, Any?>,
+        ): NetworkResult<CommerceSettingsDto> =
+            safeApiCall {
+                val json = JSONObject()
+                changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
+                api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
+            }
+
+        // ---- the business's live room ----
+
+        open val connection: StateFlow<SocketManager.ConnectionState> get() = socket.connectionState
+
+        /** Joins the business's orders room; asked again after every reconnect. True once the server lets this person in. */
+        open suspend fun joinQueue(businessId: String): Boolean =
+            socket.emitWithAck("business:orders:join", JSONObject().put("businessId", businessId))?.optBoolean("ok") == true
+
+        open fun leaveQueue(businessId: String) = socket.emit("business:orders:leave", JSONObject().put("businessId", businessId))
+
+        /** Orders arriving and changing in the rooms this phone has joined. */
+        open fun queueEvents(): Flow<BusinessOrderEventDto> =
+            merge(socket.eventsOf("business:order:new"), socket.eventsOf("business:order:updated"))
+                .mapNotNull { json -> runCatching { eventAdapter.fromJson(json.toString()) }.getOrNull() }
+
+        private companion object {
+            const val PAGE = 20
+            const val QUEUE_PAGE = 50
+            val JSON = "application/json; charset=utf-8".toMediaType()
+        }
+    }

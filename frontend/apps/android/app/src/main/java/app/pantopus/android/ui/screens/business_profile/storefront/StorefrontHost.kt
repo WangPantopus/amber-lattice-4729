@@ -1,0 +1,75 @@
+@file:Suppress("PackageNaming", "LongParameterList")
+
+package app.pantopus.android.ui.screens.business_profile.storefront
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
+import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
+import com.stripe.android.paymentsheet.rememberPaymentSheet
+
+/**
+ * The checkout over whatever screen holds the bag (a business's page, a Moment): its sheet, and Stripe's card sheet, which
+ * has to belong to the screen rather than to the sheet's own window.
+ */
+@Composable
+internal fun StorefrontCheckoutHost(
+    open: Boolean,
+    businessId: String,
+    businessName: String,
+    commerce: StorefrontCommerceDto?,
+    place: PickupPlace,
+    onClose: () -> Unit,
+    /** An order reached the business: opens its tracker. */
+    onPlaced: (orderId: String) -> Unit,
+    onVerify: () -> Unit,
+    /** Something in the bag sold out meanwhile: the page under it reads its items again. */
+    onSoldOut: () -> Unit = {},
+    viewModel: StorefrontCheckoutViewModel = hiltViewModel(),
+) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val paymentSheet = rememberPaymentSheet { viewModel.onOutcome(StripePaymentSheets.checkoutOutcome(it)) }
+    val placed by rememberUpdatedState(onPlaced)
+    val close by rememberUpdatedState(onClose)
+    val gone by rememberUpdatedState(onSoldOut)
+    LaunchedEffect(open, businessId) {
+        if (open) viewModel.open(businessId, businessName, commerce) else viewModel.close()
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.placed.collect { orderId ->
+            close()
+            placed(orderId)
+        }
+    }
+    LaunchedEffect(viewModel) { viewModel.soldOut.collect { gone() } }
+    val sheet = ui.sheet
+    LaunchedEffect(sheet) {
+        val params = sheet ?: return@LaunchedEffect
+        viewModel.sheetShown()
+        paymentSheet.presentWithPaymentIntent(
+            paymentIntentClientSecret = params.clientSecret.orEmpty(),
+            configuration =
+                StripePaymentSheets.paymentConfiguration(
+                    context = context,
+                    customerId = params.stripeCustomerId,
+                    ephemeralKey = params.ephemeralKeySecret,
+                    publishableKey = params.publishableKey,
+                ),
+        )
+    }
+    if (open) {
+        StorefrontCheckoutSheet(
+            ui = ui,
+            viewModel = viewModel,
+            place = place,
+            onDismiss = { if (!ui.placing) onClose() },
+            onVerify = onVerify,
+        )
+    }
+}

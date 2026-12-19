@@ -1,0 +1,170 @@
+package app.pantopus.android.data.orders
+
+import app.pantopus.android.data.api.net.NetworkError
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** The codes Wave D refuses with (wire contract §2 and the addendum's O13). */
+object CommerceCode {
+    const val VALIDATION = "VALIDATION"
+    const val OWN_BUSINESS = "OWN_BUSINESS"
+    const val UNPUBLISHED_BUSINESS = "UNPUBLISHED_BUSINESS"
+    const val BLOCKED = "BLOCKED"
+    const val GUEST_REFUSED = "PAY_AT_PICKUP_GUEST_REFUSED"
+    const val VERIFICATION_REQUIRED = "PAY_AT_PICKUP_VERIFICATION_REQUIRED"
+    const val PICKUP_RESTRICTED = "PAY_AT_PICKUP_RESTRICTED"
+    const val NOT_FOUND = "NOT_FOUND"
+    const val OUT_OF_STOCK = "OUT_OF_STOCK"
+    const val PRICE_CHANGED = "PRICE_CHANGED"
+    const val STORE_PAUSED = "STORE_PAUSED"
+    const val STORE_CLOSED = "STORE_CLOSED"
+    const val CANNOT_RECEIVE = "BUSINESS_CANNOT_RECEIVE"
+    const val REQUEST_REUSED = "ORDER_REQUEST_REUSED"
+    const val ALREADY_CLOSED = "ORDER_ALREADY_CLOSED"
+    const val COUPON_INVALID = "COUPON_INVALID"
+    const val CAP_EXCEEDED = "PAY_AT_PICKUP_CAP_EXCEEDED"
+    const val LIMIT_REACHED = "PAY_AT_PICKUP_LIMIT_REACHED"
+    const val ROBOTS_DISALLOWED = "ROBOTS_DISALLOWED"
+    const val IMPORT_EMPTY = "IMPORT_EMPTY"
+    const val AI_QUOTA = "AI_QUOTA_EXCEEDED"
+    const val POS_NOT_CONFIGURED = "POS_NOT_CONFIGURED"
+    const val POS_UNAVAILABLE = "POS_UPSTREAM_UNAVAILABLE"
+    const val NOT_AUTHORIZED = "PAYMENT_NOT_AUTHORIZED"
+    const val CAPTURE_FAILED = "PAYMENT_CAPTURE_FAILED"
+    const val NO_SHOW_EARLY = "NO_SHOW_TOO_EARLY"
+    const val NOT_REFUNDABLE = "NOT_REFUNDABLE"
+
+    /** Refusals of pay at pickup alone: a card still works. */
+    val PICKUP_ONLY = setOf(GUEST_REFUSED, VERIFICATION_REQUIRED, PICKUP_RESTRICTED, CAP_EXCEEDED, LIMIT_REACHED)
+}
+
+/** A line of the bag that can't be had as asked. */
+data class SoldOutLine(
+    val itemId: String,
+    val name: String?,
+    /** How many are left; null when the server doesn't say. */
+    val available: Int?,
+)
+
+/** Why the server refused: its code, the words to show, the field it is about, and what came with it. */
+data class CommerceProblem(
+    val code: String?,
+    val message: String,
+    val field: String? = null,
+    val soldOut: List<SoldOutLine> = emptyList(),
+    /** `details.order_id` of an order a reused request already made. */
+    val orderId: String? = null,
+    /** `details.current_status` of an order that moved on meanwhile. */
+    val currentStatus: String? = null,
+    /** Asking again later may answer otherwise (no connection, the server's own trouble). */
+    val mayPassLater: Boolean = false,
+)
+
+/** [this] read as a Wave D refusal; [fallback] when the server sent no words a person can read. */
+fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
+    val body =
+        when (this) {
+            is NetworkError.Forbidden -> body
+            is NetworkError.ClientError -> body
+            is NetworkError.Server -> body
+            else -> null
+        }
+    val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val code = json?.text("code") ?: CommerceCode.NOT_FOUND.takeIf { this == NetworkError.NotFound }
+    val details = json?.optJSONObject("details")
+    val said = json?.text("error")?.takeUnless { NetworkError.ClientError.isMachineCode(it) }
+    val spoken =
+        when (this) {
+            is NetworkError.ClientError, is NetworkError.Forbidden -> said ?: message
+            // A 503 names what is missing; any other failure of the server's own has only the plain words.
+            is NetworkError.Server -> said.takeIf { code != null } ?: message
+            else -> message
+        }.ifBlank { fallback }
+    return CommerceProblem(
+        code = code,
+        message = code?.let { commerceWords(it, details.asMap(), spoken) } ?: spoken,
+        field = json?.text("field"),
+        soldOut = soldOutLines(details),
+        orderId = details?.text("order_id"),
+        currentStatus = details?.text("current_status"),
+        mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
+    )
+}
+
+/**
+ * The words for a refusal, from a failed request or from a preview's warning: the registry's own where it gives them, else
+ * the server's sentence ([said]).
+ */
+fun commerceWords(
+    code: String,
+    details: Map<String, Any?>?,
+    said: String,
+): String =
+    when (code) {
+        CommerceCode.OWN_BUSINESS -> "You can't place an order with your own business."
+        CommerceCode.BLOCKED -> "You can't order from this business right now."
+        CommerceCode.UNPUBLISHED_BUSINESS -> "This business isn't open on Pantopus right now."
+        CommerceCode.GUEST_REFUSED -> "Sign in to pay at pickup, or pay by card."
+        CommerceCode.VERIFICATION_REQUIRED -> "Verify your phone and email, or your address, to pay at pickup. You can also pay by card."
+        CommerceCode.PICKUP_RESTRICTED -> "Online card payment is required for this order."
+        CommerceCode.CAP_EXCEEDED ->
+            "Pay at pickup is up to ${capWords(details?.get("cap_text") as? String) ?: "the store's limit"}. Pay by card or trim your bag."
+        CommerceCode.LIMIT_REACHED -> "You already have 2 pickup orders to pay for. Pay by card for this one."
+        CommerceCode.OUT_OF_STOCK -> "Something in your bag just sold out."
+        CommerceCode.PRICE_CHANGED -> "A price changed. Check the new total, then place your order."
+        CommerceCode.STORE_PAUSED -> {
+            val back = clockWords(details?.get("resume_at") as? String)
+            if (back != null) "Not taking orders right now — back at $back." else "Not taking orders right now."
+        }
+        CommerceCode.NOT_FOUND -> "We couldn't find this order."
+        CommerceCode.AI_QUOTA -> {
+            val again = dayWords(details?.get("resets_at") as? String)
+            "You've used today's automatic reads. " +
+                (again?.let { "More on $it. " } ?: "") + "A CSV file, a trade pack or your POS still works now."
+        }
+        else -> said
+    }
+
+private fun JSONObject.text(key: String): String? = (opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+private fun JSONObject?.asMap(): Map<String, Any?>? {
+    val json = this ?: return null
+    return json.keys().asSequence().map { it.toString() }.associateWith { json.opt(it) }
+}
+
+private fun soldOutLines(details: JSONObject?): List<SoldOutLine> {
+    val items = details?.optJSONArray("items") ?: return emptyList()
+    return (0 until items.length()).mapNotNull { index ->
+        val item = items.optJSONObject(index) ?: return@mapNotNull null
+        val id = item.text("catalog_item_id") ?: return@mapNotNull null
+        SoldOutLine(id, item.text("name"), if (item.isNull("available")) null else item.optInt("available"))
+    }
+}
+
+/** The same lines from a preview's warning, whose details Moshi has already read. */
+fun soldOutLines(details: Map<String, Any?>?): List<SoldOutLine> =
+    (details?.get("items") as? List<*>).orEmpty().mapNotNull { row ->
+        val item = row as? Map<*, *> ?: return@mapNotNull null
+        val id = item["catalog_item_id"] as? String ?: return@mapNotNull null
+        SoldOutLine(id, item["name"] as? String, (item["available"] as? Number)?.toInt())
+    }
+
+/** "$50.00" reads "$50". */
+fun capWords(text: String?): String? = text?.trim()?.removeSuffix(".00")?.takeIf { it.isNotEmpty() }
+
+private val clock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+private val day = DateTimeFormatter.ofPattern("EEEE", Locale.US)
+private val dayAndClock = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US)
+
+/** An instant as this phone's clock reads it ("2:30 PM"), with its day when it isn't today. */
+fun clockWords(iso: String?): String? {
+    val at = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault()) ?: return null
+    return at.format(if (at.toLocalDate() == LocalDate.now()) clock else dayAndClock)
+}
+
+private fun dayWords(iso: String?): String? =
+    iso?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault())?.format(day)

@@ -1,0 +1,187 @@
+package app.pantopus.android.data.api.models.orders
+
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+
+// Wave D: ordering from a business's page (`backend/routes/businessOrders.js`). Amounts are the server's whole cents,
+// each with the server's own words for it (`*_text`); the app never sends a price.
+
+/** `commerce` on a business's public page: whether it takes orders now and how they are paid. Absent from an older server. */
+@JsonClass(generateAdapter = true)
+data class StorefrontCommerceDto(
+    @Json(name = "ordering_enabled") val orderingEnabled: Boolean = false,
+    @Json(name = "paused_until") val pausedUntil: String? = null,
+    @Json(name = "open_for_orders_now") val openForOrdersNow: Boolean = false,
+    @Json(name = "prepaid_available") val prepaidAvailable: Boolean = false,
+    @Json(name = "pay_at_pickup_available") val payAtPickupAvailable: Boolean = false,
+    @Json(name = "pay_at_pickup_cap_cents") val payAtPickupCapCents: Int? = null,
+    @Json(name = "pay_at_pickup_cap_text") val payAtPickupCapText: String? = null,
+    @Json(name = "default_prep_minutes") val defaultPrepMinutes: Int? = null,
+    @Json(name = "tax_rate_bps") val taxRateBps: Int? = null,
+    @Json(name = "pickup_instructions") val pickupInstructions: String? = null,
+)
+
+/** One choice a catalog item asks for (Size, Milk). */
+@JsonClass(generateAdapter = true)
+data class CatalogModifierGroupDto(
+    val id: String,
+    val name: String = "",
+    val required: Boolean? = null,
+    @Json(name = "max_select") val maxSelect: Int? = null,
+    val options: List<CatalogModifierOptionDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CatalogModifierOptionDto(
+    val id: String,
+    val name: String = "",
+    @Json(name = "price_delta_cents") val priceDeltaCents: Int? = null,
+)
+
+/** One line of a bag, as `orders/preview` and `orders` take it. */
+@JsonClass(generateAdapter = true)
+data class OrderLineRequest(
+    @Json(name = "catalog_item_id") val catalogItemId: String,
+    val quantity: Int,
+    @Json(name = "modifier_option_ids") val modifierOptionIds: List<String> = emptyList(),
+    @Json(name = "item_note") val itemNote: String? = null,
+)
+
+/** Body of `POST /api/businesses/:businessId/orders/preview`. */
+@JsonClass(generateAdapter = true)
+data class OrderPreviewRequest(
+    @Json(name = "location_id") val locationId: String? = null,
+    @Json(name = "fulfillment_mode") val fulfillmentMode: String = "pickup",
+    @Json(name = "payment_mode") val paymentMode: String,
+    val items: List<OrderLineRequest>,
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "coupon_code") val couponCode: String? = null,
+    @Json(name = "offer_delivery_id") val offerDeliveryId: String? = null,
+    @Json(name = "way_in") val wayIn: String? = null,
+)
+
+/** Which ways of paying this bag has, and why pay at pickup isn't one of them. */
+@JsonClass(generateAdapter = true)
+data class OrderPaymentModesDto(
+    val prepaid: Boolean = false,
+    @Json(name = "pay_at_pickup") val payAtPickup: Boolean = false,
+    @Json(name = "pay_at_pickup_cap_cents") val payAtPickupCapCents: Int? = null,
+    @Json(name = "pay_at_pickup_cap_text") val payAtPickupCapText: String? = null,
+    @Json(name = "pay_at_pickup_eligible") val payAtPickupEligible: Boolean? = null,
+    @Json(name = "pay_at_pickup_ineligible_reason") val payAtPickupIneligibleReason: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OrderSelectedModifierDto(
+    @Json(name = "group_id") val groupId: String? = null,
+    @Json(name = "group_name") val groupName: String? = null,
+    @Json(name = "option_id") val optionId: String? = null,
+    @Json(name = "option_name") val optionName: String? = null,
+    @Json(name = "price_delta_cents") val priceDeltaCents: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OrderPreviewItemDto(
+    @Json(name = "catalog_item_id") val catalogItemId: String? = null,
+    val name: String? = null,
+    @Json(name = "unit_price_cents") val unitPriceCents: Int = 0,
+    @Json(name = "modifiers_cents") val modifiersCents: Int = 0,
+    @Json(name = "selected_modifiers") val selectedModifiers: List<OrderSelectedModifierDto>? = null,
+    val quantity: Int = 0,
+    @Json(name = "line_total_cents") val lineTotalCents: Int = 0,
+    @Json(name = "line_total_text") val lineTotalText: String? = null,
+    @Json(name = "in_stock") val inStock: Boolean? = null,
+)
+
+/** The coupon on a bag: applied, or why not ([error]). */
+@JsonClass(generateAdapter = true)
+data class OrderCouponDto(
+    val applied: Boolean = false,
+    @Json(name = "offer_delivery_id") val offerDeliveryId: String? = null,
+    val label: String? = null,
+    @Json(name = "discount_cents") val discountCents: Int? = null,
+    @Json(name = "discount_text") val discountText: String? = null,
+    val error: String? = null,
+    /** Why it can't come off: `prepaid_only`, `min_purchase`, `expired`, … */
+    val reason: String? = null,
+)
+
+/** A coupon this person or their household saved from the business (`GET /api/me/coupons`), to offer in the bag. */
+@JsonClass(generateAdapter = true)
+data class SavedCouponDto(
+    @Json(name = "offer_redemption_id") val offerRedemptionId: String? = null,
+    @Json(name = "delivery_id") val deliveryId: String? = null,
+    val label: String? = null,
+    val code: String? = null,
+    @Json(name = "min_purchase_text") val minPurchaseText: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class SavedCouponsResponse(
+    val coupons: List<SavedCouponDto>? = null,
+)
+
+/** What stands in the way of this order, by the same codes an order would be refused with. */
+@JsonClass(generateAdapter = true)
+data class OrderWarningDto(
+    val code: String? = null,
+    val message: String? = null,
+    val details: Map<String, Any?>? = null,
+)
+
+/** What the bag costs now (`orders/preview`): the only totals a person is shown before paying. */
+@JsonClass(generateAdapter = true)
+data class OrderPreviewDto(
+    val valid: Boolean? = null,
+    @Json(name = "store_open_now") val storeOpenNow: Boolean? = null,
+    @Json(name = "estimated_prep_minutes") val estimatedPrepMinutes: Int? = null,
+    @Json(name = "pickup_instructions") val pickupInstructions: String? = null,
+    @Json(name = "payment_modes_available") val paymentModesAvailable: OrderPaymentModesDto? = null,
+    val items: List<OrderPreviewItemDto>? = null,
+    val coupon: OrderCouponDto? = null,
+    @Json(name = "subtotal_cents") val subtotalCents: Int = 0,
+    @Json(name = "subtotal_text") val subtotalText: String? = null,
+    @Json(name = "discount_cents") val discountCents: Int = 0,
+    @Json(name = "discount_text") val discountText: String? = null,
+    @Json(name = "tax_cents") val taxCents: Int = 0,
+    @Json(name = "tax_text") val taxText: String? = null,
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "tip_text") val tipText: String? = null,
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "total_text") val totalText: String? = null,
+    val warnings: List<OrderWarningDto>? = null,
+)
+
+/** Body of `POST /api/businesses/:businessId/orders`: the preview's bag, the total the person saw, and one id per order. */
+@JsonClass(generateAdapter = true)
+data class CreateOrderRequest(
+    @Json(name = "client_request_id") val clientRequestId: String,
+    @Json(name = "expected_total_cents") val expectedTotalCents: Int? = null,
+    @Json(name = "customer_note") val customerNote: String? = null,
+    @Json(name = "location_id") val locationId: String? = null,
+    @Json(name = "fulfillment_mode") val fulfillmentMode: String = "pickup",
+    @Json(name = "payment_mode") val paymentMode: String,
+    val items: List<OrderLineRequest>,
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "coupon_code") val couponCode: String? = null,
+    @Json(name = "offer_delivery_id") val offerDeliveryId: String? = null,
+    @Json(name = "way_in") val wayIn: String? = null,
+)
+
+/** What the card sheet needs for a prepaid order. The secrets are used once and never kept or logged. */
+@JsonClass(generateAdapter = true)
+data class OrderPaymentSheetDto(
+    @Json(name = "payment_intent_client_secret") val clientSecret: String? = null,
+    @Json(name = "ephemeral_key_secret") val ephemeralKeySecret: String? = null,
+    @Json(name = "stripe_customer_id") val stripeCustomerId: String? = null,
+    @Json(name = "publishable_key") val publishableKey: String? = null,
+) {
+    override fun toString(): String = "OrderPaymentSheetDto(hidden)"
+}
+
+/** `POST …/orders`: the order, and the card sheet for a prepaid one (null for pay at pickup). */
+@JsonClass(generateAdapter = true)
+data class CreateOrderResponse(
+    val order: BuyerOrderDto,
+    val payment: OrderPaymentSheetDto? = null,
+)

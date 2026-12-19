@@ -108,6 +108,9 @@ data class BusinessInsightsServicesDto(
     @Json(name = "median_response_minutes") val medianResponseMinutes: Int? = null,
     @Json(name = "bookings_completed") val bookingsCompleted: Int = 0,
     @Json(name = "bookings_cancelled") val bookingsCancelled: Int = 0,
+    /** Wave D: pickup orders finished, and the share of orders it accepted; null from an older server, or with none. */
+    @Json(name = "orders_completed") val ordersCompleted: Int? = null,
+    @Json(name = "order_acceptance_rate") val orderAcceptanceRate: Int? = null,
 )
 
 /**
@@ -204,9 +207,12 @@ data class BusinessActionQueueDto(
     @Json(name = "matched_pulse_asks") val matchedPulseAsks: Int = 0,
     @Json(name = "unreplied_reviews") val unrepliedReviews: Int = 0,
     @Json(name = "live_moments") val liveMoments: Int = 0,
+    /** Wave D: orders waiting to be accepted; absent from an older server. */
+    @Json(name = "pending_orders") val pendingOrders: Int? = null,
 ) {
     /** Only something that waits on the business draws the strip; a live Moment isn't a chore. */
-    val hasPending: Boolean get() = unreadMessages > 0 || pendingQuotes > 0 || matchedPulseAsks > 0 || unrepliedReviews > 0
+    val hasPending: Boolean
+        get() = unreadMessages > 0 || pendingQuotes > 0 || matchedPulseAsks > 0 || unrepliedReviews > 0 || (pendingOrders ?: 0) > 0
 }
 
 /** `POST /api/businesses/:businessId/public-events` body (§4.1). Allowlisted enums only, nothing free-form. */
