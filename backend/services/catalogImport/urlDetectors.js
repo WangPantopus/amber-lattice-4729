@@ -13,7 +13,7 @@ const { RobotsRefusal, orNull } = require('./site');
 const { readShopify, readWooCommerce } = require('./shopFeeds');
 const { readCatalog } = require('./jsonLdCatalog');
 const { readPdf, menuLines } = require('./pdfText');
-const { nameKey } = require('./normalize');
+const { nameKey, mergeLines } = require('./normalize');
 
 const ENOUGH = 3;
 const MAX_PAGES = 12;
@@ -167,7 +167,7 @@ async function readWebsite({ site, url, typed, signal, progress, today }) {
     if (opened.page) {
       result.pages = [opened.page, ...await crawl({ site, home, page: opened.page, signal, progress, siteEnds })];
       const declared = result.pages.map((page) => readCatalog(page.jsonLd, { base: page.url, today }));
-      const lines = [...result.lines, ...declared.flatMap((d) => d.lines)];
+      const lines = [...result.lines, ...mergeLines(declared.flatMap((d) => d.lines))];
       result.foreign ||= declared.some((d) => d.foreign);
       if (unique(lines) > unique(result.lines)) { result.platform ||= 'jsonld'; result.lines = lines; }
       if (unique(result.lines) >= ENOUGH) return { ...result, enough: true };

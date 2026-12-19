@@ -14,7 +14,7 @@ const logger = require('../../utils/logger');
 const { getAnthropicClient, DRAFT_MODEL } = require('../../config/anthropic');
 const { complete, AIRefusalError, isTimeoutError, isImageError, isDocumentError } = require('../ai/llm');
 const { toClaudeSchema } = require('../ai/schemas');
-const { CATALOG_ITEM_KINDS, MAX_GROUPS, MAX_OPTIONS, parsePrice, parseDuration, nameKey, htmlText } = require('./normalize');
+const { CATALOG_ITEM_KINDS, MAX_GROUPS, MAX_OPTIONS, parsePrice, parseDuration, nameKey, htmlText, mergeLines } = require('./normalize');
 
 const ENDPOINT = 'catalog_import';
 const PROMPT_VERSION = 'catalog-import-v1';
@@ -29,17 +29,17 @@ The source is either photos or a PDF, or web page text between <website_pages> t
 Copy only what the source shows. Never invent, guess or complete anything. When something isn't there, answer null or an empty list. Leave out anything you can't read.
 
 Return sections, in the order of the source. A section is a heading of the source with the things for sale under it.
-- category: the heading as written ("Breads", "Color services"). null when there is none.
-- kind: what the section sells. menu_item: food or drink made to order or eaten. product: goods to take home. service: work done for a customer (a haircut, a repair, a cleaning). class: a class, lesson or workshop. rental, membership, event (a dated event with tickets), or other.
+- name: the heading as written ("Breads", "Color services"). null when there is none.
 - items: every item for sale under it, each once.
 
 For each item:
 - name: as written, without its price, number or dots. At most 120 characters.
+- kind: menu_item: food or drink made to order or eaten. product: goods to take home. service: work done for a customer (a haircut, a repair, a cleaning). class: a class, lesson or workshop. rental, membership, event (a dated event with tickets), or other.
 - description: the words the source gives for it (ingredients, what is included), shortened to at most 200 characters. null when there are none.
-- price: the price exactly as it is printed for this item, with its sign, range and unit: "$12.50", "12", "$45/hr", "From $80", "12-18". Write a small raised cents as ".50". null when no price is printed for it, or when it says "market price", "call" or "ask". Never work one out.
+- price_text: the price exactly as it is printed for this item, with its sign, range and unit: "$12.50", "12", "$45/hr", "From $80", "12-18". Write a small raised cents as ".50". null when no price is printed for it, or when it says "market price", "call" or "ask". Never work one out.
 - minutes: the length in minutes, only when the source states it ("60 min", "1.5 hours" is 90). Otherwise null.
 - image: the number of the [image N] that shows this item, only when it stands right beside it or its words name it. Otherwise null. Always null for photos and PDFs.
-- choices: sizes, options or add-ons the source lists for the item, otherwise an empty list. name: "Size", "Milk", "Add-ons". pricing: "full" when each option's price is the whole price with that option ("Small 4 / Large 5"), "extra" when it is added on top ("add bacon +2"), "none" when the options show no prices. required: true when a customer must pick one, as with sizes. several: true when more than one can be picked, as with add-ons. options: each option's name and its price as printed, or null. When the sizes carry the prices, the item's price is the lowest of them, as printed.
+- choices: sizes, options or add-ons the source lists for the item, otherwise an empty list. name: "Size", "Milk", "Add-ons". pricing: "full" when each option's price is the whole price with that option ("Small 4 / Large 5"), "extra" when it is added on top ("add bacon +2"), "none" when the options show no prices. required: true when a customer must pick one, as with sizes. several: true when more than one can be picked, as with add-ons. options: each option's name and its price as printed (price_text), or null. When the sizes carry the prices, the item's price is the lowest of them, as printed.
 
 Don't return: opening hours, addresses, phone numbers, reviews, news, staff, blog posts, page menus, delivery fees, gift cards, or a heading as an item.`;
 
@@ -52,8 +52,7 @@ const READING_SCHEMA = toClaudeSchema({
       items: {
         type: 'object',
         properties: {
-          category: { type: ['string', 'null'], maxLength: 80 },
-          kind: { type: 'string', enum: CATALOG_ITEM_KINDS.filter((kind) => kind !== 'donation') },
+          name: { type: ['string', 'null'], maxLength: 80 },
           items: {
             type: 'array',
             maxItems: MAX_AI_ITEMS,
@@ -61,8 +60,9 @@ const READING_SCHEMA = toClaudeSchema({
               type: 'object',
               properties: {
                 name: { type: 'string', maxLength: 120 },
+                kind: { type: 'string', enum: CATALOG_ITEM_KINDS.filter((kind) => kind !== 'donation') },
                 description: { type: ['string', 'null'], maxLength: 200 },
-                price: { type: ['string', 'null'], maxLength: 40 },
+                price_text: { type: ['string', 'null'], maxLength: 40 },
                 minutes: { type: ['integer', 'null'] },
                 image: { type: ['integer', 'null'] },
                 choices: {
@@ -80,8 +80,8 @@ const READING_SCHEMA = toClaudeSchema({
                         maxItems: MAX_OPTIONS,
                         items: {
                           type: 'object',
-                          properties: { name: { type: 'string', maxLength: 80 }, price: { type: ['string', 'null'], maxLength: 20 } },
-                          required: ['name', 'price'],
+                          properties: { name: { type: 'string', maxLength: 80 }, price_text: { type: ['string', 'null'], maxLength: 20 } },
+                          required: ['name', 'price_text'],
                         },
                       },
                     },
@@ -89,11 +89,11 @@ const READING_SCHEMA = toClaudeSchema({
                   },
                 },
               },
-              required: ['name', 'description', 'price', 'minutes', 'image', 'choices'],
+              required: ['name', 'kind', 'description', 'price_text', 'minutes', 'image', 'choices'],
             },
           },
         },
-        required: ['category', 'kind', 'items'],
+        required: ['name', 'items'],
       },
     },
   },
@@ -133,7 +133,7 @@ function choicesOf(item, base, sourceNumbers) {
   const groups = [];
   for (const choice of Array.isArray(item.choices) ? item.choices : []) {
     const options = (Array.isArray(choice.options) ? choice.options : [])
-      .map((option) => ({ name: option?.name, cents: printedPrice(option?.price, sourceNumbers).price_cents })).filter((option) => option.name);
+      .map((option) => ({ name: option?.name, cents: printedPrice(option?.price_text, sourceNumbers).price_cents })).filter((option) => option.name);
     if (!options.length) continue;
     let deltas = options.map(() => 0);
     if (choice.pricing === 'full') {
@@ -168,13 +168,13 @@ function linesOf(answer, { source = null, images = [] } = {}) {
   for (const section of Array.isArray(answer?.sections) ? answer.sections : []) {
     for (const item of Array.isArray(section?.items) ? section.items : []) {
       const name = htmlText(item?.name, 120);
-      if (!name || (section.category && nameKey(name) === nameKey(section.category) && !item.price)) continue;
-      const { price, groups } = choicesOf(item, printedPrice(item.price, sourceNumbers), sourceNumbers);
+      if (!name || (section.name && nameKey(name) === nameKey(section.name) && !item.price_text)) continue;
+      const { price, groups } = choicesOf(item, printedPrice(item.price_text, sourceNumbers), sourceNumbers);
       lines.push({
         name,
-        category: section.category,
+        category: section.name,
         description: item.description,
-        kind: section.kind,
+        kind: item.kind,
         ...(price || parsePrice(null)),
         duration_minutes: Number.isInteger(item.minutes) ? parseDuration(String(item.minutes)) : null,
         image_url: Number.isInteger(item.image) ? images[item.image - 1]?.url || null : null,
@@ -247,25 +247,14 @@ async function readOnce({ content, source = null, images = [], userId, signal })
  */
 async function readParts(parts, { userId, signal }) {
   const results = await Promise.all(parts.map((part) => readOnce({ ...part, userId, signal })));
-  const kept = new Map();
-  for (const line of results.flatMap((result) => result.lines)) {
-    const key = nameKey(line.name);
-    const before = kept.get(key);
-    if (!before) kept.set(key, [line]);
-    else {
-      const same = before.findIndex((b) => b.price_cents === line.price_cents || b.price_cents === null || line.price_cents === null);
-      if (same === -1) before.push(line);
-      else if (before[same].price_cents === null && line.price_cents !== null) before[same] = { ...line, category: before[same].category || line.category };
-    }
-  }
-  const lines = [...kept.values()].flat();
+  const lines = mergeLines(results.flatMap((result) => result.lines));
   const failed = results.filter((result) => result.status !== 'ok');
   return {
     lines: lines.slice(0, MAX_AI_ITEMS),
     tokens: results.reduce((sum, result) => sum + result.tokens, 0),
     partial: lines.length > 0 && (failed.length > 0 || results.some((result) => result.partial) || lines.length > MAX_AI_ITEMS),
-    // Why nothing was read, when no part could be.
-    failure: failed.length === results.length ? failed[0].status : null,
+    // Why nothing was read, when a part that might have had it couldn't be.
+    failure: !lines.length && failed.length ? failed[0].status : null,
   };
 }
 

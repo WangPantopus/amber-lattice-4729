@@ -281,6 +281,27 @@ function fromVariants(variants, names) {
   return { price_cents: low, price_max_cents: null, modifiers, in_stock: inStock };
 }
 
+/**
+ * Lines read from several pages or photos: a thing that two of them show is kept once, where it was first seen, with
+ * its price, category and picture when either has them. The same name at another price stays another thing.
+ */
+function mergeLines(lines) {
+  const kept = new Map();
+  for (const line of lines) {
+    const key = nameKey(line.name);
+    const before = kept.get(key) || [];
+    const at = before.findIndex((other) => other.price_cents === line.price_cents || other.price_cents === null || line.price_cents === null);
+    if (at === -1) before.push(line);
+    else {
+      const other = before[at];
+      const [full, rest] = other.price_cents === null && line.price_cents !== null ? [line, other] : [other, line];
+      before[at] = { ...full, category: other.category || line.category, description: full.description || rest.description, image_url: full.image_url || rest.image_url };
+    }
+    kept.set(key, before);
+  }
+  return [...kept.values()].flat();
+}
+
 // ── The job's items ──────────────────────────────────────────
 
 const httpUrl = (value) => {
@@ -361,5 +382,5 @@ function buildJob(raw, { businessKind, confidence }) {
 module.exports = {
   MAX_ITEMS, MAX_CATEGORIES, MAX_NAME, MAX_CATEGORY_NAME, MAX_PRICE_CENTS, MAX_GROUPS, MAX_OPTIONS, BUSINESS_KINDS, CATALOG_ITEM_KINDS,
   htmlText, cleanText, nameKey, parsePrice, parseDuration, kindOf, businessKindOf, defaultKind, canOrder, canBook, modeOf,
-  cleanModifiers, fromVariants, buildJob, httpUrl, dollars,
+  cleanModifiers, fromVariants, mergeLines, buildJob, httpUrl, dollars,
 };

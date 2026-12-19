@@ -54,6 +54,11 @@ const SENTENCES = {
   'any.required': 'is needed', 'string.empty': "can't be blank", 'string.max': 'is too long', 'array.max': 'has too many entries',
   'array.min': 'is empty', 'any.only': "isn't one of the choices",
 };
+const WORDS = {
+  categories: 'The list of categories', items: 'The list of items', price_cents: 'That price', price_max_cents: 'That price', price_unit: 'The price unit',
+  duration_minutes: 'That length', kind: 'That kind of item', name: 'A name', description: 'A description', modifiers: 'The choices', options: 'The choices',
+  price_delta_cents: 'A choice’s price', max_select: 'A choice', source_image_url: 'That photo',
+};
 /** ['items', 3, 'name'] → "items[3].name" */
 const fieldOf = (path) => path.reduce((text, part) => (typeof part === 'number' ? `${text}[${part}]` : text ? `${text}.${part}` : part), '');
 
@@ -68,8 +73,8 @@ function readReview(job, body) {
   if (error) {
     const detail = error.details[0];
     const field = fieldOf(detail.path);
-    const words = String(detail.path.filter((part) => typeof part === 'string').pop() || 'request').replace(/_/g, ' ');
-    throw invalid(field, `${words.replace(/^./, (c) => c.toUpperCase())} ${SENTENCES[detail.type] || "isn't right"}. Check it and publish again.`);
+    const words = WORDS[detail.path.filter((part) => typeof part === 'string').pop()] || 'Something in there';
+    throw invalid(field, `${words} ${SENTENCES[detail.type] || "isn't right"}. Check it and publish again.`);
   }
   const staged = new Map((job.extracted_items || []).map((item) => [item.temp_id, item]));
   const categories = new Map(value.categories.map((category, i) => [category.temp_id, { ...category, name: htmlText(category.name, MAX_CATEGORY_NAME), sort_order: category.sort_order ?? i }]));

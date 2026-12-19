@@ -40,14 +40,15 @@ const limiter = (windowMs, limit) => rateLimit({
     res.status(429).json({ error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED', details: { retry_after_seconds: seconds } });
   },
 });
-const startLimiter = limiter(10 * 60_000, 20);
+const startLimiter = limiter(10 * 60_000, 30);
 const publishLimiter = limiter(10 * 60_000, 20);
 const readLimiter = limiter(60_000, 120);
 
 function sendError(req, res, err) {
   if (err instanceof ImportError) {
+    const details = { ...err.details, ...(err.suggested.length ? { suggested_lanes: err.suggested } : {}) };
     return res.status(err.status).json({
-      error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}), ...(err.details ? { details: err.details } : {}),
+      error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}), ...(Object.keys(details).length ? { details } : {}),
     });
   }
   logger.error('Catalog import route failed', { businessId: req.params.businessId, path: req.route?.path, error: err.message });

@@ -156,7 +156,7 @@ async function runJob(job, work) {
       if (!known) logger.error('Catalog import failed', { jobId: job.id, lane: job.lane, error: err.message });
       else logger.info('Catalog import ended without items', { jobId: job.id, lane: job.lane, code: known.code, ms: Date.now() - started });
       const error = known || failure('IMPORT_INTERRUPTED', { lane: job.lane });
-      error.details = { ...error.details, job_id: job.id, suggested_lanes: error.suggested };
+      error.details = { ...error.details, job_id: job.id };
       await changeJob(job.id, ['running'], { status: 'failed', error_code: error.code, error_message: error.message, progress_message: null })
         .catch((saveError) => logger.error('Catalog import failure not saved', { jobId: job.id, error: saveError.message }));
       return { error };
@@ -202,7 +202,7 @@ async function takeAiTurn(job) {
       details: { resets_at: new Date(resets).toISOString(), daily_limit: DAILY_AI, monthly_limit: MONTHLY_AI },
     });
   }
-  return { giveBack: () => mark(0) };
+  return { giveBack: () => mark(0), used: (tokens) => mark(Math.max(tokens, 1)) };
 }
 
 const UNREAD = "We couldn't read all of it. Check that nothing is missing.";
@@ -212,9 +212,10 @@ async function withAi(job, read) {
   const turn = await takeAiTurn(job);
   let result;
   try { result = await read(); } catch (err) { await turn.giveBack(); throw err; }
+  if (result?.tokens) await turn.used(result.tokens);
   if (!result || result.failure) {
     if (!result?.tokens) await turn.giveBack();
-    if (!result) throw failure('IMPORT_EMPTY', { lane: job.lane });
+    if (!result || result.failure === 'refusal') throw failure('IMPORT_EMPTY', { lane: job.lane });
     if (result.failure === 'unreadable') throw failure('FILE_UNREADABLE', { lane: job.lane });
     throw failure('AI_UNAVAILABLE', { lane: job.lane });
   }
