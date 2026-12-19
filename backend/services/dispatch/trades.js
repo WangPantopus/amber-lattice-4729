@@ -4,15 +4,19 @@
  * The category table and the regulated-trade firewall of Real-World Dispatch (Stage 2, D2-INV-1).
  *
  * This file is the only source of `license_required`. It is a fixed table and a word scan: never a model's judgment.
- * A model may suggest a category where the words here found none (classify's `suggested`), and the scan still runs
- * on top, so nothing a model says can lower `license_required`.
+ * One rule, in `licenseRequiredFor`:
  *
- *  - regulated trades (plumbing, electrical, HVAC, roofing, structural construction, tree felling, gas and fire
- *    systems) are `license_required` always: they go to businesses holding an active licence, never to a person.
- *  - any other category becomes `license_required` when the request's words name regulated work.
- *  - work on a home that fits no category (`home_other`) is treated as regulated.
- *  - the categories a person may be paid for (Pool B, Sub-Wave 2B) are an allow-list: PAID_HELP_CATEGORIES. Anything
- *    not on it can't be paid individual help.
+ *  A. Words (what the requester typed, or the summary that will be sent) that name a regulated trade (plumbing,
+ *     electrical, HVAC, roofing, structural construction, tree felling, gas and fire systems: each trade's own word
+ *     list, and REGULATED_WORDS) mean `license_required = true`. Nothing lowers that: not a category the requester
+ *     picks, not a category a model suggests, not the app calling the request an item. Such words are a request for
+ *     work whatever the app said, and are classified as one.
+ *  B. Where the words name no regulated trade, the category may come from the words, from the requester's pick or
+ *     from a model's suggestion, and `license_required` is the table's for that category. Work on a home that fits
+ *     no category (`home_other`) is treated as regulated.
+ *  C. Where the category came from is kept with the request (`category_source`: rules | model | requester). A person
+ *     (Pool A, Pool B) is only ever eligible when the source is `rules` or `requester`, the category is on the
+ *     pool's allow-list (PAID_HELP_CATEGORIES is the spec's list of what a person may be paid for) and A holds.
  */
 
 const GROUPS = { regulated: 'Licensed trades', home: 'Home services', personal: 'Everyday help', buying: 'Buying', other: 'Other' };
@@ -140,36 +144,43 @@ const view = (trade) => ({ key: trade.key, label: trade.label, group: trade.grou
 const categories = () => TRADES.map(view);
 const tradeOf = (key) => BY_KEY.get(String(key || '')) || null;
 
-/** Whether these words name regulated work, whatever the category. */
-const namesRegulatedWork = (...texts) => REGULATED_WORDS.some((pattern) => texts.some((text) => pattern.test(String(text || ''))));
+const REGULATED_TRADES = TRADES.filter((trade) => trade.licenseRequired && trade.words);
+
+/** Whether these words name regulated work, whatever the category: a regulated trade's own words, or REGULATED_WORDS. */
+const namesRegulatedWork = (...texts) => texts.some((text) => {
+  const words = String(text || '');
+  return REGULATED_WORDS.some((pattern) => pattern.test(words)) || REGULATED_TRADES.some((trade) => trade.words.test(words));
+});
 
 /**
- * `license_required` for a category and the words of the request: the table, then the scan. The one place it is
- * decided; an unknown key is treated as work on a home that fits nothing (regulated).
+ * `license_required` for a category and every wording of the request (what was typed, what will be sent): rule A,
+ * then the table. The one place it is decided. An unknown key is work on a home that fits nothing (regulated).
  */
 function licenseRequiredFor(categoryKey, ...texts) {
+  if (namesRegulatedWork(...texts)) return true;
   const trade = tradeOf(categoryKey) || BY_KEY.get('home_other');
-  if (trade.key === 'buy_item') return false;
-  return trade.licenseRequired || namesRegulatedWork(...texts);
+  return trade.key === 'buy_item' ? false : trade.licenseRequired;
 }
 
 /**
  * What a request is, from its words alone (works with no model): service or item, its category, whether a licence
  * is required. `asked` is the kind the app said (`service` | `item` | null); `suggested` a category key a model
- * offered, used only when the words here matched none.
+ * offered, used only when the words here matched none and named no regulated work.
  * @returns {{ dispatchKind: 'service'|'item', category: string, categoryLabel: string, licenseRequired: boolean,
  *   confidence: 'high'|'low', source: 'rules'|'model', buying: boolean }}
  */
 function classify(prompt, { asked = null, suggested = null } = {}) {
   const text = String(prompt || '');
   const hits = TRADES.filter((trade) => trade.words && trade.words.test(text));
+  const regulated = namesRegulatedWork(text);
   // A regulated trade named beside a plain one wins: "clean the gutters and fix the roof leak" is a roofing job.
   let trade = hits.find((hit) => hit.licenseRequired) || hits[0] || null;
   let source = 'rules';
   // The app may say which it is; unsaid, wanting to buy a thing shows in the words, and only where no trade does.
-  const buying = asked === 'item' || (asked !== 'service' && !trade && BUY_WORDS.test(text) && !SERVICE_WORDS.test(text));
+  // Words that name regulated work are a request for work whatever the app said (rule A).
+  const buying = !regulated && (asked === 'item' || (asked !== 'service' && !trade && BUY_WORDS.test(text) && !SERVICE_WORDS.test(text)));
   if (buying) trade = BY_KEY.get('buy_item');
-  if (!trade && suggested && BY_KEY.has(suggested) && suggested !== 'buy_item') {
+  if (!trade && !regulated && suggested && BY_KEY.has(suggested) && suggested !== 'buy_item') {
     trade = BY_KEY.get(suggested);
     source = 'model';
   }

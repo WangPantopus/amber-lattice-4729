@@ -84,8 +84,8 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
   const packet = scope.build({ prompt: words, classification, home: home.row, photoIds: photos.map((photo) => photo.id), preferredWindow: window });
   if (added?.summary) packet.summary = scope.scrub(added.summary) || packet.summary;
   if (!packet.urgency && scope.URGENCIES.includes(added?.urgency)) packet.urgency = added.urgency;
-  // The firewall reads the words that will be sent too: a summary can't say less than the request did.
-  const licenseRequired = classification.licenseRequired || trades.licenseRequiredFor(classification.category, packet.summary);
+  // The firewall reads every wording: what was typed and what will be sent.
+  const licenseRequired = trades.licenseRequiredFor(classification.category, words, packet.summary);
 
   let handoff = null;
   let found = { candidates: [], rebook: null };
@@ -217,7 +217,7 @@ async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null,
   if (scopeEdits?.category != null) {
     const trade = trades.tradeOf(scopeEdits.category);
     if (!trade || trade.key === 'buy_item') throw validation('scope_edits.category', 'Choose a kind of work from the list.');
-    packet = { ...packet, category: trade.key, category_label: trade.label };
+    packet = { ...packet, category: trade.key, category_label: trade.label, category_source: 'requester' };
   }
   if (preferredWindow !== undefined) packet.preferred_window = scope.windowFrom(preferredWindow);
   // The firewall again, over the category and the words as they will be sent.

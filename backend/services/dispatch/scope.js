@@ -4,12 +4,16 @@
  * The ScopePacket of a dispatch (Real-World Dispatch, Stage 2; D2-INV-2): the only facts an invited business reads
  * before the job is theirs. A fixed set of keys, written here and nowhere else:
  *
- *   schema_version, category, category_label, summary, urgency, home_facts, photo_file_ids, preferred_window, prompt
+ *   schema_version, category, category_label, category_source, summary, urgency, home_facts, photo_file_ids,
+ *   preferred_window, prompt
  *
  * `summary` is the requester's words with anything that could say who or where taken out (emails, phone numbers,
  * links, street-address lines, unit numbers, codes): the requester reads it and may edit it before it is sent.
  * `prompt` is what they typed, kept for them alone: the serializer never gives it to anyone else. `home_facts` are a
- * home's plain facts (type, year, floors, size), never its address or anything that places it.
+ * home's plain facts (type, year, floors, size), never its address. A business reads them banded (the decade it was
+ * built, the size to the nearest 250 sq ft): the exact year and size beside the city would single out one house in a
+ * county's public property search. `category_source` says where the category came from (rules | model | requester):
+ * the firewall's rule C reads it; nobody is shown it.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -140,6 +144,7 @@ function build({ prompt, classification, home, photoIds = [], preferredWindow = 
     schema_version: SCHEMA_VERSION,
     category: classification.category,
     category_label: classification.categoryLabel,
+    category_source: classification.source === 'model' ? 'model' : 'rules',
     summary: scrub(words),
     urgency: urgencyOf(words),
     home_facts: homeFacts(home),
@@ -167,6 +172,17 @@ function edited(packet, edits = {}) {
   return next;
 }
 
+/** A home's facts as a business reads them: the decade built and the size to the nearest 250 sq ft. */
+function bandedFacts(facts) {
+  if (!facts) return null;
+  const out = {};
+  if (facts.home_type) out.home_type = facts.home_type;
+  if (Number.isInteger(facts.year_built)) out.built_decade = `${Math.floor(facts.year_built / 10) * 10}s`;
+  if (Number.isFinite(facts.stories)) out.stories = facts.stories;
+  if (Number.isFinite(facts.sqft)) out.sqft_about = Math.max(250, Math.round(facts.sqft / 250) * 250);
+  return Object.keys(out).length ? out : null;
+}
+
 /**
  * What a viewer reads of a stored packet. `requester`: all of it. `business`: the whitelisted facts, never the typed
  * words. `closed` (a released or expired invite): the category alone.
@@ -179,7 +195,8 @@ function forViewer(packet, role, photos = []) {
     ...base,
     summary: stored.summary || '',
     urgency: URGENCIES.includes(stored.urgency) ? stored.urgency : null,
-    home_facts: stored.home_facts || null,
+    // Exact for the requester (their own home); banded for anyone else.
+    home_facts: role === 'requester' ? stored.home_facts || null : bandedFacts(stored.home_facts),
     photos,
     preferred_window: stored.preferred_window || null,
   };

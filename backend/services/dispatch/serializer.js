@@ -256,12 +256,16 @@ function fulfillerText(dispatch) {
   }
 }
 
+// A candidate that isn't the accepted one reads a rebook as any other request: "rebook" beside the area and the home's
+// facts would narrow who is asking to a few past customers.
+const routeModeFor = (dispatch, role) => (['invited', 'released'].includes(role) && dispatch.route_mode === 'direct_rebook' ? 'business_quote' : dispatch.route_mode);
+
 function base(dispatch, role, scopeView) {
   return {
     id: dispatch.id,
     viewer_role: role,
     dispatch_kind: dispatch.dispatch_kind,
-    route_mode: dispatch.route_mode,
+    route_mode: routeModeFor(dispatch, role),
     license_required: Boolean(dispatch.license_required),
     area_label: dispatch.area_label || null,
     scope: scopeView,
@@ -274,9 +278,9 @@ function base(dispatch, role, scopeView) {
 
 /**
  * The requester's own dispatch. `invites`: every invite of it (their statuses are read here and never written out,
- * but for the quotes that stand).
+ * but for the quotes that stand). `withNote`: open the sealed access note (one dispatch read by itself; never a list).
  */
-function forRequester(dispatch, invites, context, { supportUrl = null } = {}) {
+function forRequester(dispatch, invites, context, { supportUrl = null, withNote = false } = {}) {
   const quotes = quotesOf(dispatch, invites, context);
   const approved = invites.find((invite) => invite.status === 'accepted') || null;
   const approvedQuote = approved ? quotes.find((quote) => same(quote.invite_id, approved.id)) : null;
@@ -314,7 +318,8 @@ function forRequester(dispatch, invites, context, { supportUrl = null } = {}) {
     home_log_id: dispatch.home_log_id || null,
     terms_digest: dispatch.terms_digest || null,
     address: addressOf(context.homes.get(key(dispatch.home_id))) || undefined,
-    access: closed && !dispatch.access_kind ? undefined : accessOf(dispatch, true),
+    // The note's words only where one dispatch is read by itself (`withNote`); a list says there is one.
+    access: closed && !dispatch.access_kind ? undefined : accessOf(dispatch, withNote),
     actions: {
       ...NO_ACTIONS,
       route: status === 'drafting',
@@ -348,7 +353,7 @@ function forReleased(dispatch, invite) {
     id: dispatch.id,
     viewer_role: 'released',
     dispatch_kind: dispatch.dispatch_kind,
-    route_mode: dispatch.route_mode,
+    route_mode: routeModeFor(dispatch, 'released'),
     license_required: Boolean(dispatch.license_required),
     area_label: dispatch.area_label || null,
     scope: scope.forViewer(dispatch.scope_packet, 'closed'),
@@ -413,7 +418,27 @@ function inviteCard(dispatch, invite, { distance = null } = {}) {
 
 // ── Distances and badges, read where a view needs them ───────
 
-/** About how far each of these businesses is from each dispatch's home: Map `${dispatchId}|${businessId}` → { miles, text }. */
+// A business never reads a distance measured from the home's own point: by moving its pin and reading again it could
+// find where each half-mile band ends and place the home. Every distance a candidate can read is measured from the
+// centre of the home's cell on a fixed grid about a mile wide: the same cell every time for that home (a random
+// offset would average out over many reads).
+const CELL_MILES = 1;
+const MILES_PER_DEGREE = 69.0;
+
+/** The centre of the fixed grid cell a point falls in. */
+function coarsePoint(point) {
+  const latStep = CELL_MILES / MILES_PER_DEGREE;
+  const latitude = (Math.floor(point.latitude / latStep) + 0.5) * latStep;
+  // The cell's width in degrees is fixed by its own row, so a cell is about a mile wide at any latitude.
+  const lonStep = CELL_MILES / (MILES_PER_DEGREE * Math.max(0.2, Math.cos((latitude * Math.PI) / 180)));
+  const longitude = (Math.floor(point.longitude / lonStep) + 0.5) * lonStep;
+  return { latitude, longitude };
+}
+
+/**
+ * About how far each of these candidates is from each dispatch's home, as a candidate may read it (from the home's
+ * coarse cell, never its point): Map `${dispatchId}|${businessId}` → { miles, text }.
+ */
 async function distancesFor(pairs) {
   const out = new Map();
   const homeIds = [...new Set(pairs.map((pair) => pair.dispatch.home_id).filter(Boolean))];
@@ -430,7 +455,10 @@ async function distancesFor(pairs) {
       if (point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) return point;
       return row.map_center_lat != null && row.map_center_lng != null ? { latitude: Number(row.map_center_lat), longitude: Number(row.map_center_lng) } : null;
     };
-    const homePoints = new Map(homes.data.map((row) => [key(row.id), pointOf(row)]));
+    const homePoints = new Map(homes.data.map((row) => {
+      const point = pointOf(row);
+      return [key(row.id), point ? coarsePoint(point) : null];
+    }));
     const placePoints = new Map();
     for (const row of places.data) if (row.is_primary || !placePoints.has(key(row.business_user_id))) placePoints.set(key(row.business_user_id), pointOf(row));
     for (const { dispatch, businessId } of pairs) {

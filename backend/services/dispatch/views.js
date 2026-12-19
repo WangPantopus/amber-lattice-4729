@@ -39,7 +39,7 @@ async function requesterView(dispatch, user, invites = null) {
   const all = invites || await store.invitesOf([dispatch.id]);
   const context = await serializer.load([dispatch], { role: 'requester', userId: user.id }, all);
   await serializer.loadLicences(context, all);
-  return serializer.forRequester(dispatch, all, context, { supportUrl: supportUrlFor(dispatch) });
+  return serializer.forRequester(dispatch, all, context, { supportUrl: supportUrlFor(dispatch), withNote: true });
 }
 
 /** The dispatch as a candidate with this invite reads it; null for a declined invite (no view). */
