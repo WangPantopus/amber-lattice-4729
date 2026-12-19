@@ -172,7 +172,7 @@ private fun QueueTabs(
                 .padding(horizontal = Spacing.s4, vertical = Spacing.s1),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        OrdersQueueTab.entries.forEach { tab ->
+        ui.tabs.forEach { tab ->
             val count = ui.count(tab)
             CommerceChip(
                 text = if (count > 0) "${tab.label} ($count)" else tab.label,
@@ -367,6 +367,7 @@ private fun QueueEmpty(ui: BusinessOrdersUi) {
             OrdersQueueTab.New -> "No new orders" to "They show up here the moment a customer orders. Keep this screen open at the counter."
             OrdersQueueTab.InProgress -> "Nothing in progress" to "Orders you accept move here until they're ready."
             OrdersQueueTab.Ready -> "Nothing waiting for pickup" to "Orders you mark ready wait here for the customer."
+            OrdersQueueTab.Scheduled -> "Nothing scheduled" to "Orders for a later time wait here, the soonest first."
             OrdersQueueTab.Completed -> "No finished orders yet" to "Picked up, declined and cancelled orders are kept here."
         }
     Column(

@@ -59,15 +59,19 @@ enum CheckoutLinks {
     /// our own address in the browser.
     static func openOnWeb(_ destination: DeepLinkRouter.Destination) {
         let path: [String]
+        var query: [URLQueryItem] = []
         switch destination {
         case let .bookPage(slug): path = ["book", slug]
-        case let .bookService(slug, service, _): path = ["book", slug, service]
+        case let .bookService(slug, service, _, slot):
+            path = ["book", slug, service]
+            if let slot { query = [URLQueryItem(name: "slot", value: slot.formatted(.iso8601))] }
         case let .bookOnce(token): path = ["book", "o", token]
         case let .manageBooking(token): path = ["booking", token]
         default: return
         }
         guard let origin = URL(string: InviteLinks.siteURLString) else { return }
-        UIApplication.shared.open(path.reduce(origin) { $0.appending(path: $1) })
+        let page = path.reduce(origin) { $0.appending(path: $1) }
+        UIApplication.shared.open(query.isEmpty ? page : page.appending(queryItems: query))
     }
 
     // MARK: - The screens
@@ -83,7 +87,8 @@ enum CheckoutLinks {
             return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose).readableColumn())
         case let .bookPage(slug):
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
-        case let .bookService(slug, service, coupon):
+        case let .bookService(slug, service, coupon, slot):
+            if let slot { BookingSlotAsk.want(slot, slug: slug, eventTypeSlug: service) }
             if let coupon {
                 BookingCoupon.shared.attach(BookingCoupon.Attached(
                     pageSlug: slug,

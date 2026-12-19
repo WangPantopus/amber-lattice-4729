@@ -31,6 +31,12 @@ enum class BusinessBeaconSource(val key: String) {
     PulseReply("pulse_reply"),
     Search("search"),
     MailCoupon("mail_coupon"),
+
+    /** A thing it sells, found by name in the main Search. */
+    GlobalSearch("global_search"),
+
+    /** A link an AI assistant handed over. */
+    Assistant("mcp_agent"),
     ;
 
     companion object {

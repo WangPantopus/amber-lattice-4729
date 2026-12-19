@@ -271,7 +271,9 @@ async function pushOrder(accessToken, row, ticket) {
           quantity: line.quantity, priceSet: money(line.unit_cents), requiresShipping: false,
         })),
         financialStatus: ticket.paid ? 'PAID' : 'PENDING',
-        note: clip([`Pantopus pickup ${ticket.order_number}`, ticket.first_name, ticket.paid ? 'Paid on Pantopus' : 'Pay at pickup', ticket.customer_note].filter(Boolean).join(' · '), 1000),
+        // An order placed for a later time says when (this order is made when the business accepts, days before).
+        note: clip([`Pantopus pickup ${ticket.order_number}`, ticket.pickup_text ? `For ${ticket.pickup_text}` : null, ticket.first_name,
+          ticket.paid ? 'Paid on Pantopus' : 'Pay at pickup', ticket.customer_note].filter(Boolean).join(' · '), 1000),
         tags: ['pantopus', 'pickup'],
         sourceName: 'pantopus',
       },

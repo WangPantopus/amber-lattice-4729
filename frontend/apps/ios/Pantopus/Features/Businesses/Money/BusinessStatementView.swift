@@ -139,6 +139,16 @@ public struct BusinessStatementView: View {
             StatementAddsUpSection(totals: statement.totals)
             StatementPayoutsSection(payouts: statement.payouts, waitingCents: statement.totals.waitingCents)
         }
+        if let gifts = statement.giftCardOrders, gifts.orders > 0 {
+            Text(
+                "Gift cards also paid \(BusinessMoneyFormat.money(gifts.paidCents)) on \(gifts.orders) "
+                    + "\(gifts.orders == 1 ? "order" : "orders"). It isn't counted above: you were paid when the cards were bought."
+            )
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("statement.giftCards")
+        }
         // A month with no sales can still have had a campaign.
         if let spend = statement.mailSpend, !spend.campaigns.isEmpty {
             StatementMailSection(spend: spend, netAfterCents: statement.netAfterMailCents)

@@ -1,0 +1,505 @@
+'use strict';
+
+/**
+ * What a storefront order carries beside its card (Phase C1): a punch-card reward (loyalty.js) and a gift card
+ * (giftCards.js), from checkout to the order's end.
+ *
+ *   reward   a discount. One discount source an order: a mail coupon or a reward, never both (invariant PC-INV-6).
+ *   tender   a gift card pays part or all of the total, after subtotal, discount, tax and tip. It is never a
+ *            discount: the tax base and total_cents are what they would be without it. The buyer's card pays the
+ *            rest ("due"); an order with nothing due has no PaymentIntent and no Payment row.
+ *
+ * The order of things, which is what makes each step happen once:
+ *   1. the order is placed (pending_payment), then its three columns are written by one conditional update
+ *      (loyalty_reward_applied, gift_card_id, gift_card_applied_cents) while it is still pending_payment;
+ *   2. only then, and only for what the columns say, the reward is taken (consume_loyalty_reward, keyed by the order)
+ *      and the tender is held (apply_gift_card_txn 'hold', key hold:<order id>). The hold takes the money off the
+ *      card's balance at once, under the card's row lock: of two orders racing for one balance, one finds it gone;
+ *   3. only after both does the order go on to its card, or straight to the business when nothing is due.
+ * So an order that stopped anywhere in between holds nothing its columns don't name, and settleClosed (run for every
+ * order that ends unfulfilled, any number of times) gives back exactly that: the reward once, the hold once, and a
+ * tender already taken (the order was accepted, then cancelled) back onto the gift card.
+ *
+ * A stamp is credited after the fact (afterAccepted) and can neither fail nor delay an order: credit and reverse
+ * never throw, and both are keyed `order:<order id>`.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const shared = require('../businessMoney/shared');
+const loyalty = require('./loyalty');
+const giftCards = require('./giftCards');
+
+const MIN_CARD_CENTS = 50;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RELEASED = ['declined', 'cancelled', 'expired'];
+const SPENDABLE = ['active', 'depleted'];
+
+const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
+const invalid = (field, error) => fail(400, 'VALIDATION', error, { field });
+const money = (cents) => shared.money(cents);
+
+/** What the buyer's own card pays for this order: the total less what a gift card pays. */
+const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0);
+
+/** A card order that asks nothing of a card: a gift card (or a reward) covers all of it. */
+const nothingDue = (order) => order.payment_mode === 'prepaid' && dueOf(order) === 0;
+
+const sentGiftCard = (body) => Boolean(body?.gift_card_id || body?.gift_card_code);
+
+// ── Checkout: pricing ────────────────────────────────────────
+
+const refusedTender = (reason, error, card = null) => ({ applied: false, card, appliedCents: 0, reason, error });
+
+/**
+ * The gift card sent with a bag, priced against the order's total. Nothing is written or held. Answers
+ *   undefined   gift cards are off for this buyer (the bag is priced as if none was sent, and no key says otherwise)
+ *   null        on, and none was sent
+ *   { applied: true, card, appliedCents, own } or { applied: false, card, reason, error }
+ * `who` counts wrong codes: the account, else the network the request came from. A miss of any kind reads the same.
+ * `keepCard`: the order must still be paid in part by card (a mail coupon is held and used up by a card payment), so the
+ * gift card leaves the smallest amount a card can be charged.
+ */
+async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents, network = null, keepCard = false }) {
+  if (!sentGiftCard(body)) return (await giftCards.enabledFor(viewer)) ? null : undefined;
+  if (!(await giftCards.enabledFor(viewer))) return undefined;
+  if (body.gift_card_id && body.gift_card_code) throw invalid('gift_card_code', 'Use one gift card on an order.');
+  if (!giftCards.configured()) return refusedTender('unavailable', "We couldn't check your gift card. Please try again.");
+  if (paymentMode !== 'prepaid') return refusedTender('prepaid_only', 'Gift cards pay for card orders. Pay by card to use yours.');
+  const who = viewer?.id ? `u:${viewer.id}` : network ? `n:${network}` : null;
+  const missing = () => refusedTender('not_found', giftCards.NOT_FOUND_HERE);
+  let card;
+  try {
+    if (body.gift_card_code) {
+      if (giftCards.tooManyWrong(who)) return refusedTender('rate_limited', 'Too many tries. Please try again in an hour.');
+      const code = giftCards.normalizeCode(body.gift_card_code);
+      // Not shaped like a code (half typed): nothing was guessed, so it is not counted.
+      if (!code) return missing();
+      card = await giftCards.cardByCode(code);
+      // Another business's card, one somebody else holds, an unpaid or a voided one: all the same as no card at all.
+      if (!card || card.business_user_id !== businessUserId || !SPENDABLE.includes(card.status)
+        || (card.recipient_user_id && card.recipient_user_id !== (viewer?.id || null))) {
+        giftCards.noteWrong(who, code);
+        return missing();
+      }
+    } else {
+      card = viewer?.id && UUID.test(String(body.gift_card_id)) ? await giftCards.readCard(body.gift_card_id) : null;
+      if (!card || card.recipient_user_id !== viewer.id || card.business_user_id !== businessUserId || !SPENDABLE.includes(card.status)) return missing();
+    }
+  } catch (err) {
+    return refusedTender('unavailable', "We couldn't check your gift card. Please try again.");
+  }
+  if (card.balance_cents <= 0) return refusedTender('no_balance', 'This gift card has no balance left.', card);
+  let applied = Math.min(card.balance_cents, totalCents);
+  // A card can't be charged less than fifty cents: the gift card pays a little less, so the rest can be.
+  if (totalCents - applied < MIN_CARD_CENTS && (keepCard || totalCents !== applied)) applied = totalCents - MIN_CARD_CENTS;
+  if (applied <= 0) return refusedTender('order_too_small', 'This order is too small to pay part of it with a gift card.', card);
+  return { applied: true, card, appliedCents: applied, own: Boolean(viewer?.id) && card.recipient_user_id === viewer.id, reason: null, error: null };
+}
+
+/** The `gift_card` key of an order preview (addendum L7): null when none was sent. Call only when tender is not undefined. */
+function tenderPreview(tender) {
+  if (!tender) return null;
+  const card = tender.card;
+  const balance = card ? card.balance_cents : 0;
+  return {
+    applied: tender.applied,
+    gift_card_id: card && tender.own ? card.id : null,
+    last4: card ? card.code_last4 : null,
+    balance_cents: balance, balance_text: money(balance),
+    applied_cents: tender.appliedCents, applied_text: tender.appliedCents > 0 ? `-${money(tender.appliedCents)}` : money(0),
+    remaining_balance_cents: balance - tender.appliedCents, remaining_balance_text: money(balance - tender.appliedCents),
+    error: tender.applied ? null : tender.error,
+    ...(tender.applied ? {} : { reason: tender.reason }),
+  };
+}
+
+/**
+ * How a card charge of an order paid partly by gift card divides: the gift card pays the sale first, then the tax,
+ * then the tip. Pantopus's percent is taken on the sale the buyer's card pays, and only on that (the business paid
+ * its rate on the gift card's money when the gift card was sold). Answers { saleCents, taxCents, tipCents }, whose
+ * sum is what the card is charged.
+ */
+function cardShare(order) {
+  let gift = order.gift_card_applied_cents || 0;
+  const take = (cents) => {
+    const paid = Math.min(gift, cents);
+    gift -= paid;
+    return cents - paid;
+  };
+  const saleCents = take(order.subtotal_cents - (order.discount_cents || 0));
+  const taxCents = take(order.tax_cents || 0);
+  const tipCents = take(order.tip_cents || 0);
+  return { saleCents, taxCents, tipCents };
+}
+
+// ── Checkout: placing ────────────────────────────────────────
+
+/** What create refuses before anything is placed: a reward or a gift card the buyer asked for that can't be used. */
+function assertUsable(priced) {
+  if (priced.loyalty?.asked && !priced.loyalty.applied) {
+    throw fail(409, 'LOYALTY_REWARD_UNAVAILABLE', priced.loyalty.error || "You don't have a reward to use yet.", { details: { reason: priced.loyalty.reason } });
+  }
+  const tender = priced.giftCard;
+  if (tender && !tender.applied) {
+    if (tender.reason === 'rate_limited') throw fail(429, 'RATE_LIMITED', tender.error);
+    throw fail(409, 'GIFT_CARD_INVALID', tender.error, { details: { reason: tender.reason } });
+  }
+}
+
+/**
+ * Whether the same request, sent again, asks for the same reward and gift card as the order it made. An order that
+ * stopped before its columns were written carries neither yet and may still be given both (attach): the gift card it
+ * names, and a reward only when the order was priced with one (a discount with no coupon behind it), so a reward is
+ * never spent on an order at its whole price, nor beside a coupon.
+ */
+function sameAsk(order, body) {
+  const unwritten = order.status === 'pending_payment' && !order.payment_id;
+  const rewarded = order.loyalty_reward_applied || (unwritten && order.discount_cents > 0 && !order.coupon_redemption_id);
+  if ((body?.apply_loyalty_reward === true) !== rewarded) return false;
+  const gift = sentGiftCard(body);
+  if (order.gift_card_id ? !gift : gift && !unwritten) return false;
+  // Shown another amount to pay than this order's: not the request that made it.
+  const seen = body?.expected_amount_due_cents;
+  return !(order.gift_card_id && seen !== undefined && seen !== null && Number(seen) !== dueOf(order));
+}
+
+/**
+ * Refuses a checkout whose card would be charged another amount than the buyer was last shown
+ * (`expected_amount_due_cents`, when sent), because the gift card now pays less or more. A total that changed is
+ * refused as that (PRICE_CHANGED), not here.
+ */
+function assertDueSeen(body, { giftCard, totalCents }) {
+  const seen = body?.expected_amount_due_cents;
+  if (!giftCard?.applied || seen === undefined || seen === null) return;
+  const total = body.expected_total_cents;
+  if (total !== undefined && total !== null && Number(total) !== totalCents) return;
+  const due = totalCents - giftCard.appliedCents;
+  if (Number(seen) !== due) throw balanceChanged(giftCard.card.balance_cents, due);
+}
+
+/**
+ * Whether the gift card a repeated request names is the one its order already carries. A request id sent again with
+ * another card is another order, and is refused as one (never held on a second card).
+ */
+async function sameCard(order, body) {
+  if (!order.gift_card_id) return true;
+  if (body.gift_card_id) return String(body.gift_card_id).toLowerCase() === String(order.gift_card_id).toLowerCase();
+  try {
+    const code = giftCards.normalizeCode(body.gift_card_code);
+    const card = code ? await giftCards.cardByCode(code) : null;
+    return Boolean(card) && card.id === order.gift_card_id;
+  } catch (err) {
+    return false;
+  }
+}
+
+const moved = () => fail(409, 'ORDER_ALREADY_CLOSED', 'This order has already moved on.', { keepOrder: true });
+const reused = (order) => fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.',
+  { details: { order_id: order.id }, keepOrder: true });
+
+/**
+ * Writes an order's reward and gift card on it, while it is still waiting for its card and carries neither yet. When
+ * another try of the same request wrote them first, the order is answered as that one left it.
+ */
+async function writeColumns(order, patch) {
+  const unread = () => fail(503, 'UNAVAILABLE', "We couldn't place this order. Please try again.");
+  let write = supabaseAdmin.from('BusinessOrder').update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', order.id).eq('status', 'pending_payment').is('payment_id', null);
+  if (patch.gift_card_id) write = write.is('gift_card_id', null);
+  if (patch.loyalty_reward_applied) write = write.eq('loyalty_reward_applied', false);
+  const { data, error } = await write.select('*').maybeSingle();
+  if (error) throw unread();
+  if (data) return data;
+  const { data: now, error: readError } = await supabaseAdmin.from('BusinessOrder').select('*').eq('id', order.id).maybeSingle();
+  if (readError) throw unread();
+  if (!now || RELEASED.includes(now.status)) throw moved();
+  const same = (!patch.loyalty_reward_applied || now.loyalty_reward_applied)
+    && (!patch.gift_card_id || (now.gift_card_id === patch.gift_card_id && now.gift_card_applied_cents === patch.gift_card_applied_cents));
+  if (!same) throw reused(now);
+  // Perhaps already sent to the business by that other try: it is answered as it stands.
+  return now;
+}
+
+/**
+ * Gives a just-placed card order its reward and its gift card (steps 1 and 2 above). `priced` is pricing.price's
+ * answer for this same bag. Answers the order as it now stands. Throws when the reward or the balance is no longer
+ * there: the caller ends the order, and settleClosed gives back whatever was taken. An error with `keepOrder` says the
+ * order is another request's to finish, and is left alone.
+ * Safe to run again for the same order: what its columns already say is what is taken, once.
+ */
+async function attach(order, priced, { viewer }) {
+  let now = order;
+  if (now.payment_mode !== 'prepaid') return now;
+  const wantsReward = Boolean(priced.loyalty?.applied);
+  const tender = priced.giftCard?.applied ? priced.giftCard : null;
+  // A discount with no coupon behind it is a reward, or nothing an order may carry: one that was priced with a reward
+  // but never marked so (it stopped right after it was placed) is not let through on the say-so of a later request.
+  if (now.discount_cents > 0 && !now.coupon_redemption_id && !now.loyalty_reward_applied && !wantsReward) throw reused(now);
+  const patch = {};
+  if (wantsReward && !now.loyalty_reward_applied) patch.loyalty_reward_applied = true;
+  if (tender && !now.gift_card_id) Object.assign(patch, { gift_card_id: tender.card.id, gift_card_applied_cents: tender.appliedCents });
+  if (Object.keys(patch).length) now = await writeColumns(now, patch);
+  if (now.loyalty_reward_applied) {
+    const taken = await loyalty.consume({ businessUserId: now.business_user_id, userId: now.customer_user_id || viewer?.id, orderId: now.id });
+    if (!taken.ok) {
+      if (taken.reason === 'unavailable') throw fail(503, 'UNAVAILABLE', "We couldn't check your reward. Please try again.");
+      throw fail(409, 'LOYALTY_REWARD_UNAVAILABLE', "You don't have a reward to use right now.", { details: { reason: 'no_reward' } });
+    }
+  }
+  if (now.gift_card_id && now.gift_card_applied_cents > 0) {
+    const held = await giftCards.ledger({
+      card: { id: now.gift_card_id, business_user_id: now.business_user_id }, kind: 'hold', amountCents: now.gift_card_applied_cents,
+      orderId: now.id, actorId: now.customer_user_id || null, key: `hold:${now.id}`,
+    });
+    if (held.ok !== true) {
+      logger.info('orderTender.hold_refused', { orderId: now.id, error: held.error });
+      if (held.error === 'INSUFFICIENT_BALANCE') throw balanceChanged(held.balance_cents);
+      throw fail(409, 'GIFT_CARD_INVALID', giftCards.NOT_FOUND_HERE, { details: { reason: 'not_found' } });
+    }
+  }
+  return now;
+}
+
+/** The gift card pays less than the buyer was shown: nothing is charged in its place without their say. */
+function balanceChanged(balanceCents, dueCents = null) {
+  const balance = Number.isSafeInteger(balanceCents) ? balanceCents : 0;
+  return fail(409, 'GIFT_CARD_BALANCE_CHANGED', "This gift card's balance just changed. Check your bag and order again.", {
+    details: { balance_cents: balance, balance_text: money(balance), ...(dueCents === null ? {} : { amount_due_cents: dueCents, amount_due_text: money(dueCents) }) } });
+}
+
+// ── The order's life ─────────────────────────────────────────
+
+const cardOf = (order) => ({ id: order.gift_card_id, business_user_id: order.business_user_id });
+
+/** The order was accepted: what it holds on its gift card is spent. Once; safe to repeat. Answers whether it is settled. */
+async function capture(order) {
+  if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return true;
+  try {
+    const taken = await giftCards.ledger({ card: cardOf(order), kind: 'capture', amountCents: null, orderId: order.id, key: `capture:${order.id}` });
+    if (taken.ok === true || taken.error === 'ORDER_ALREADY_CAPTURED') return true;
+    logger.error('orderTender.capture_refused', { orderId: order.id, error: taken.error });
+    return false;
+  } catch (err) {
+    logger.warn('orderTender.capture_later', { orderId: order.id, error: err.message });
+    return false;
+  }
+}
+
+/** What each order got back onto its gift card so far: order id → cents. Orders with none are left out. */
+async function refundedOf(orders) {
+  const ids = orders.filter((o) => o.gift_card_id && o.gift_card_applied_cents > 0).map((o) => o.id);
+  const out = new Map();
+  if (!ids.length) return out;
+  const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessGiftCardLedger').select('order_id, amount_cents')
+    .in('order_id', some).eq('entry_kind', 'refund_credit'));
+  for (const row of rows) out.set(row.order_id, (out.get(row.order_id) || 0) + row.amount_cents);
+  return out;
+}
+
+/**
+ * Whether the gift card that paid part of this order was voided since (its own purchase went back to its buyer): nothing
+ * can be put back on it, and nothing is owed to it. Never throws: unread is no.
+ */
+async function cardVoided(order) {
+  if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return false;
+  try {
+    return (await giftCards.readCard(order.gift_card_id))?.status === 'voided';
+  } catch (err) {
+    return false;
+  }
+}
+
+/**
+ * Puts `amountCents` of a captured order's tender back on its gift card (null: all that is left to give back), under
+ * `key` (a repeat of the key is the same credit). Answers { ok: true, creditedCents } or { ok: false, reason }.
+ */
+async function creditBack(order, amountCents, key, { actorId = null } = {}) {
+  if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return { ok: true, creditedCents: 0 };
+  // Money still only held (an accept whose capture step never ran) is taken first: a credit follows a capture.
+  if (!(await capture(order))) return { ok: false, reason: 'unavailable' };
+  const { data: earlier, error } = await supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents, entry_kind')
+    .eq('gift_card_id', order.gift_card_id).eq('idempotency_key', key).maybeSingle();
+  if (error) return { ok: false, reason: 'unavailable' };
+  if (earlier) return earlier.entry_kind === 'refund_credit' ? { ok: true, creditedCents: earlier.amount_cents } : { ok: false, reason: 'unavailable' };
+  let amount = amountCents;
+  if (amount === null) {
+    amount = order.gift_card_applied_cents - ((await refundedOf([order])).get(order.id) || 0);
+    if (amount <= 0) return { ok: true, creditedCents: 0 };
+  }
+  const credited = await giftCards.ledger({ card: cardOf(order), kind: 'refund_credit', amountCents: amount, orderId: order.id, actorId, key });
+  if (credited.ok === true) return { ok: true, creditedCents: amount };
+  logger.warn('orderTender.credit_refused', { orderId: order.id, error: credited.error });
+  return { ok: false, reason: credited.error === 'CARD_VOIDED' ? 'card_voided' : 'unavailable' };
+}
+
+/**
+ * An order that ended unfulfilled (declined, cancelled, expired) gives back what it took: its reward, its gift card's
+ * hold, or, when the tender was already taken (accepted, then cancelled), the tender itself; and a stamp it earned.
+ * Any number of times, each thing once. Answers true when nothing is left to give back. Never throws.
+ */
+async function settleClosed(order) {
+  if (!order || !RELEASED.includes(order.status) || order.payment_mode !== 'prepaid') return true;
+  let done = true;
+  try {
+    if (order.loyalty_reward_applied && order.customer_user_id) {
+      done = (await loyalty.restore({ businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id })) && done;
+    }
+    if (order.accepted_at) {
+      // Accepted, so its gift card's part was spent (or is about to be: creditBack takes it first): it is refunded.
+      // A voided card's own purchase went back to its buyer: there is nothing left to give back to it.
+      const back = await creditBack(order, null, `refund:closed:${order.id}`);
+      done = (back.ok || back.reason === 'card_voided') && done;
+    } else if (order.gift_card_id && order.gift_card_applied_cents > 0) {
+      const freed = await giftCards.ledger({ card: cardOf(order), kind: 'release', amountCents: null, orderId: order.id, key: `release:${order.id}` });
+      if (freed.ok !== true && !['NOTHING_HELD', 'CARD_VOIDED'].includes(freed.error)) {
+        logger.error('orderTender.release_refused', { orderId: order.id, error: freed.error });
+        done = false;
+      }
+    }
+    // Accepted, then called off: all of its money went back, so the stamp it earned does too.
+    if (order.accepted_at && order.customer_user_id) {
+      done = (await loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` })) && done;
+    }
+  } catch (err) {
+    logger.warn('orderTender.closed_order_unsettled', { orderId: order.id, error: err.message });
+    return false;
+  }
+  return done;
+}
+
+/**
+ * After an accept: the sale is credited to the buyer's punch card, then the tender is taken. In that order, so the
+ * capture is the mark that both are done: an order whose stamp could not be credited keeps its hold, and sweepAccepted
+ * finds it and asks for both again (`captureAnyway`: a stamp that can't be credited holds the gift card's part up no
+ * longer). Never throws.
+ */
+async function afterAccepted(order, { captureAnyway = false } = {}) {
+  if (order.payment_mode !== 'prepaid') return;
+  const credited = !order.customer_user_id || await loyalty.credit({
+    businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`,
+    saleCents: order.subtotal_cents - (order.discount_cents || 0),
+  });
+  if (credited || captureAnyway) await capture(order);
+}
+
+/** All of an order's money went back (its card's part in full, and its gift card's): the stamp it earned is taken back. Never throws. */
+async function afterFullRefund(order) {
+  if (!order?.customer_user_id) return;
+  await loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` });
+}
+
+// What this process knows of ended orders: those with nothing left to give back (never asked about again), how often
+// each other one has failed in a row, and those a person was told about.
+const settled = new Set();
+const failures = new Map();
+const told = new Set();
+const UNSETTLED_ALERT_MS = 60 * 60 * 1000;
+const UNSETTLED_ALERT_TRIES = 3;
+// The most one run takes: a gift card whose row can't be had costs each of its orders a long wait, and the sweeper has
+// other orders to see to.
+const SWEEP_MS = 20 * 1000;
+
+/** An order that ended an hour ago still keeps its buyer's reward or gift-card money: a person is told, once an order. */
+async function alertUnsettled(order) {
+  if (told.has(order.id)) return;
+  if (told.size > 20000) told.clear();
+  told.add(order.id);
+  const { sendAlert, SEVERITY } = require('../alertingService');
+  await sendAlert({
+    severity: SEVERITY.CRITICAL, title: 'Storefront order ended without giving back what it took',
+    message: `Order ${order.id} ended (${order.status}) over an hour ago and its ${[order.loyalty_reward_applied ? 'punch-card reward' : null, order.gift_card_id ? 'gift card money' : null].filter(Boolean).join(' and ')} could not be given back. Settle it by hand.`,
+    metadata: { orderId: order.id, giftCardId: order.gift_card_id || null, status: order.status }, dedup_key: `order-tender-unsettled:${order.id}`,
+  }).catch(() => null);
+}
+
+/**
+ * Orders that ended in the last day with a reward or a gift card: settled again, once each while this process runs (a
+ * step that failed the first time is finished; one that went through changes nothing), those that have failed least
+ * first. One that still can't be settled an hour after it ended, three runs in a row, is told to a person. Answers how
+ * many were looked at.
+ */
+async function sweepClosed({ limit = 500 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('payment_mode', 'prepaid').in('status', RELEASED)
+    .or('loyalty_reward_applied.eq.true,gift_card_id.not.is.null')
+    .gte('closed_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('closed_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  if (settled.size > 20000) settled.clear();
+  if (failures.size > 20000) failures.clear();
+  const tries = (order) => failures.get(order.id) || 0;
+  const left = (data || []).filter((order) => !settled.has(order.id)).sort((a, b) => tries(a) - tries(b));
+  const until = Date.now() + SWEEP_MS;
+  let looked = 0;
+  for (const order of left) {
+    if (Date.now() > until) break;
+    looked += 1;
+    if (await settleClosed(order)) {
+      settled.add(order.id);
+      failures.delete(order.id);
+      continue;
+    }
+    failures.set(order.id, tries(order) + 1);
+    if (tries(order) >= UNSETTLED_ALERT_TRIES && order.closed_at && Date.parse(order.closed_at) < Date.now() - UNSETTLED_ALERT_MS) await alertUnsettled(order);
+  }
+  return looked;
+}
+
+/**
+ * Accepted orders of the last day whose gift card still only holds its part (a step after the accept failed): the stamp
+ * and the capture are asked for again, and after an hour the capture is made whatever became of the stamp. A card
+ * order's own second try is its capture webhook (orderPayments.onCaptured); an order a gift card paid in full has none,
+ * so it is found here. Answers how many were looked at.
+ */
+async function sweepAccepted({ limit = 100 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('payment_mode', 'prepaid').not('gift_card_id', 'is', null)
+    .in('status', ['accepted', 'preparing', 'ready', 'completed'])
+    .gte('accepted_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('accepted_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  if (!data?.length) return 0;
+  const taken = await shared.readByIds(data.map((o) => o.id), (some) => supabaseAdmin.from('BusinessGiftCardLedger').select('order_id')
+    .in('order_id', some).eq('entry_kind', 'capture'));
+  const done = new Set(taken.map((row) => row.order_id));
+  const left = data.filter((o) => !done.has(o.id));
+  for (const order of left) await afterAccepted(order, { captureAnyway: Date.parse(order.accepted_at) < Date.now() - 60 * 60 * 1000 });
+  return left.length;
+}
+
+// ── In words, and on the statement ───────────────────────────
+
+/** An order's money for a notice about it: what the buyer's card pays and what a gift card pays, in cents and words. */
+function partsOf(order) {
+  const card = order.payment_mode === 'prepaid' ? dueOf(order) : 0;
+  const gift = order.gift_card_applied_cents || 0;
+  return { card, gift, cardText: money(card), giftText: money(gift), reward: order.loyalty_reward_applied === true };
+}
+
+/**
+ * What gift cards paid of a business's orders in a month, for its statement: the statement's own lines are card
+ * payments, and the sales tax and tips a gift card paid are in none of them. Answers { orders, paid_cents, tax_cents,
+ * tips_cents }, less what went back, or null when there were none.
+ */
+async function statementPart(businessUserId, { from, to }) {
+  const rows = await shared.readAllRows((a, b) => supabaseAdmin.from('BusinessOrder')
+    .select('id, subtotal_cents, discount_cents, tax_cents, tip_cents, gift_card_id, gift_card_applied_cents', { count: 'exact' })
+    .eq('business_user_id', businessUserId).gt('gift_card_applied_cents', 0).in('status', ['accepted', 'preparing', 'ready', 'completed'])
+    .gte('accepted_at', from).lt('accepted_at', to).order('id').range(a, b));
+  if (!rows.length) return null;
+  const back = await refundedOf(rows);
+  const out = { orders: 0, paid_cents: 0, tax_cents: 0, tips_cents: 0 };
+  for (const order of rows) {
+    const returned = back.get(order.id) || 0;
+    out.orders += 1;
+    out.paid_cents += order.gift_card_applied_cents - returned;
+    // As for a card: a part given back never takes the tax or the tip back, and all of it does.
+    if (returned >= order.gift_card_applied_cents) continue;
+    const share = cardShare(order);
+    out.tax_cents += (order.tax_cents || 0) - share.taxCents;
+    out.tips_cents += (order.tip_cents || 0) - share.tipCents;
+  }
+  return out;
+}
+
+module.exports = {
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardVoided, creditBack,
+  settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, balanceChanged, partsOf, statementPart,
+};

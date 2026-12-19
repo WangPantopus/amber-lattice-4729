@@ -116,6 +116,8 @@ import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINES
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_ITEM_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_OFFER_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PICKUP_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PREFILL_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_REVIEW_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_SOURCE_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
@@ -145,6 +147,8 @@ import app.pantopus.android.ui.screens.businesses.locations.BusinessLocationsScr
 import app.pantopus.android.ui.screens.businesses.locations.LOCATION_EDITOR_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.locations.LOCATION_EDITOR_LOCATION_ID_KEY
 import app.pantopus.android.ui.screens.businesses.locations.NEW_LOCATION_ID
+import app.pantopus.android.ui.screens.businesses.loyalty.BUSINESS_LOYALTY_ID_KEY
+import app.pantopus.android.ui.screens.businesses.loyalty.BusinessLoyaltyScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.CampaignDashboardScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
@@ -519,6 +523,7 @@ import app.pantopus.android.ui.screens.profile.sources.ProfileMarksHolder
 import app.pantopus.android.ui.screens.profile.sources.rememberProfileMarksEntry
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimDetailScreen
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimsScreen
+import app.pantopus.android.ui.screens.rewards.RewardsScreen
 import app.pantopus.android.ui.screens.saved_places.SavedPlacesScreen
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -1159,7 +1164,8 @@ private object ChildRoutes {
     const val BUSINESS_PROFILE =
         "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}" +
             "&$BUSINESS_PROFILE_SOURCE_KEY={$BUSINESS_PROFILE_SOURCE_KEY}&$BUSINESS_PROFILE_ITEM_KEY={$BUSINESS_PROFILE_ITEM_KEY}" +
-            "&$BUSINESS_PROFILE_BAG_KEY={$BUSINESS_PROFILE_BAG_KEY}&$BUSINESS_PROFILE_OFFER_KEY={$BUSINESS_PROFILE_OFFER_KEY}"
+            "&$BUSINESS_PROFILE_BAG_KEY={$BUSINESS_PROFILE_BAG_KEY}&$BUSINESS_PROFILE_OFFER_KEY={$BUSINESS_PROFILE_OFFER_KEY}" +
+            "&$BUSINESS_PROFILE_PREFILL_KEY={$BUSINESS_PROFILE_PREFILL_KEY}&$BUSINESS_PROFILE_PICKUP_KEY={$BUSINESS_PROFILE_PICKUP_KEY}"
 
     /**
      * Build the concrete path for a Business Profile. [source] (Wave F §4.1) says where it was opened from, so its
@@ -1179,6 +1185,8 @@ private object ChildRoutes {
                 opening.itemId?.let { "$BUSINESS_PROFILE_ITEM_KEY=${Uri.encode(it)}" },
                 "$BUSINESS_PROFILE_BAG_KEY=true".takeIf { opening.bag },
                 opening.offerDeliveryId?.let { "$BUSINESS_PROFILE_OFFER_KEY=${Uri.encode(it)}" },
+                opening.prefill?.let { "$BUSINESS_PROFILE_PREFILL_KEY=${Uri.encode(it)}" },
+                opening.pickupAt?.let { "$BUSINESS_PROFILE_PICKUP_KEY=${Uri.encode(it)}" },
             )
         return "business/$businessId" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
     }
@@ -2437,6 +2445,12 @@ private object ChildRoutes {
 
     fun orderTracker(orderId: String): String = "order/$orderId"
 
+    /** Wave 1: the person's punch cards and gift cards ("Rewards"), and a business's own punch card. */
+    const val REWARDS = "rewards"
+    const val BUSINESS_LOYALTY = "businesses/{$BUSINESS_LOYALTY_ID_KEY}/loyalty"
+
+    fun businessLoyalty(businessId: String): String = "businesses/$businessId/loyalty"
+
     /** Wave D: the business's live order queue (`orders.manage`), on one order when a notice names it. */
     const val BUSINESS_ORDERS = "businesses/{$BUSINESS_ORDERS_ID_KEY}/orders?$BUSINESS_ORDERS_ORDER_KEY={$BUSINESS_ORDERS_ORDER_KEY}"
 
@@ -2909,9 +2923,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val businessMapGate: BusinessMapGateViewModel = hiltViewModel()
     val businessMapOn by businessMapGate.on.collectAsStateWithLifecycle()
     val toPayCount by toPayBadge.count.collectAsStateWithLifecycle()
+    // Wave 1: the side menu's Rewards row, from a server that has punch cards.
+    val rewardsGate: RewardsGateViewModel = hiltViewModel()
+    val rewardsOn by rewardsGate.on.collectAsStateWithLifecycle()
     // Wave D: what Square's or Shopify's page came back with, for the catalog that began it.
     val posReturns: PosReturnViewModel = hiltViewModel()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { toPayBadge.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        toPayBadge.refresh()
+        rewardsGate.refresh()
+    }
     // §1C-b — context-aware navigation drawer, opened from the Hub menu button
     // (repurposed from "open Settings"; Settings now lives as a drawer row).
     val navDrawerState = rememberDrawerState(DrawerValue.Closed)
@@ -3650,6 +3670,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     "invoices" -> navController.navigate(ChildRoutes.businessInvoicesOwner(pending.businessId))
                     "legal" -> navController.navigate(ChildRoutes.businessLegal(pending.businessId))
                     "file" -> navController.navigate(ChildRoutes.businessFile(pending.businessId))
+                    "loyalty" -> navController.navigate(ChildRoutes.businessLoyalty(pending.businessId))
                     else -> businessSectionRoute(pending.businessId, pending.section)?.let { navController.navigate(it) }
                 }
                 DeepLinkRouter.consume()
@@ -3667,7 +3688,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service))
+                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service, pending.slot))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -3700,7 +3721,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     ChildRoutes.businessProfile(
                         pending.businessId,
                         review = pending.review,
-                        opening = StorefrontOpening(pending.itemId, pending.openBag, pending.offerDeliveryId),
+                        source = pending.source,
+                        opening =
+                            StorefrontOpening(
+                                itemId = pending.itemId,
+                                bag = pending.openBag,
+                                offerDeliveryId = pending.offerDeliveryId,
+                                prefill = pending.prefill,
+                                pickupAt = pending.pickupAt,
+                            ),
                     ),
                 )
                 DeepLinkRouter.consume()
@@ -3867,7 +3896,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
 
     LaunchedEffect(navDrawerState.targetValue) {
-        if (navDrawerState.targetValue == DrawerValue.Open) toPayBadge.refresh()
+        if (navDrawerState.targetValue == DrawerValue.Open) {
+            toPayBadge.refresh()
+            rewardsGate.refresh()
+        }
     }
     // The side menu's switcher: this account's Homes and Businesses, and the one it was on.
     val switcher: NavigationDrawerSwitcherViewModel = hiltViewModel()
@@ -3954,6 +3986,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 toPayCount = toPayCount,
                 access = switcherState.contextAccess,
                 businessMap = businessMapOn,
+                rewards = rewardsOn,
             )
         },
     ) {
@@ -5310,6 +5343,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
@@ -6687,6 +6721,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = false
                             },
                             optionalStringNavArg(BUSINESS_PROFILE_OFFER_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_PREFILL_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_PICKUP_KEY),
                         ),
                 ) { backStackEntry ->
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
@@ -6706,6 +6742,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 itemId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_ITEM_KEY),
                                 bag = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_BAG_KEY) == true,
                                 offerDeliveryId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_OFFER_KEY),
+                                prefill = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PREFILL_KEY),
+                                pickupAt = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PICKUP_KEY),
                             ),
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
@@ -8899,6 +8937,30 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenBag = { navController.openBag(it) },
                     )
                 }
+                composable(ChildRoutes.REWARDS) {
+                    RewardsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenBusiness = { navController.openBag(it) },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_LOYALTY,
+                    arguments = listOf(navArgument(BUSINESS_LOYALTY_ID_KEY) { type = NavType.StringType }),
+                ) {
+                    BusinessAccessGate(
+                        title = "Punch card",
+                        refusal = "You don't have permission to see this business's punch card.",
+                        allows = { access ->
+                            access.allows(BusinessPermission.CATALOG_VIEW) || access.allows(BusinessPermission.ORDERS_MANAGE)
+                        },
+                        onBack = { navController.popBackStack() },
+                    ) { access ->
+                        BusinessLoyaltyScreen(
+                            onBack = { navController.popBackStack() },
+                            canEdit = access.allows(BusinessPermission.CATALOG_MANAGE),
+                        )
+                    }
+                }
                 composable(
                     route = ChildRoutes.BUSINESS_ORDERS,
                     arguments =
@@ -10080,6 +10142,7 @@ private fun BusinessOwnerRoute(
         },
         onOpenLocations = { navController.navigate(ChildRoutes.businessLocations(businessId)) },
         onOpenOrders = { navController.navigate(ChildRoutes.businessOrders(businessId)) },
+        onOpenPunchCard = { navController.navigate(ChildRoutes.businessLoyalty(businessId)) },
         section = section,
     )
 }
@@ -10101,6 +10164,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.MyBookings -> SchedulingRoutes.MY_BOOKINGS
         NavigationDrawerDestination.MyOrders -> ChildRoutes.MY_ORDERS
         NavigationDrawerDestination.PickupOrders -> ChildRoutes.PICKUP_ORDERS
+        NavigationDrawerDestination.Rewards -> ChildRoutes.REWARDS
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES
         NavigationDrawerDestination.MyBusinesses -> ChildRoutes.MY_BUSINESSES
         NavigationDrawerDestination.Connections -> ChildRoutes.CONNECTIONS
@@ -10146,6 +10210,7 @@ private fun routeForDrawer(
         -> homeRouteForDrawer(destination, context as? NavigationDrawerContext.Home)
         // Business rows: each opens its screen for the Business picked in the switcher.
         NavigationDrawerDestination.BusinessOverview,
+        NavigationDrawerDestination.BusinessPunchCard,
         NavigationDrawerDestination.BusinessProfileRow,
         NavigationDrawerDestination.BusinessFile,
         NavigationDrawerDestination.BusinessLocations,
@@ -10218,6 +10283,7 @@ private fun businessRouteForDrawer(
         // C4 — the custom-pages CMS (iOS and the web's Pages tab), not the profile-field editor.
         NavigationDrawerDestination.BusinessPages -> ChildRoutes.businessPages(businessId)
         NavigationDrawerDestination.BusinessOrders -> ChildRoutes.businessOrders(businessId)
+        NavigationDrawerDestination.BusinessPunchCard -> ChildRoutes.businessLoyalty(businessId)
         NavigationDrawerDestination.BusinessInbox -> ChildRoutes.businessInbox(businessId)
         NavigationDrawerDestination.BusinessBookings -> SchedulingRoutes.businessBookings(businessId)
         NavigationDrawerDestination.BusinessBookingSetup -> SchedulingRoutes.hub(SchedulingRoutes.OWNER_KIND_BUSINESS, businessId)
@@ -10259,6 +10325,12 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
         is UniversalSearchDestination.Business ->
             ChildRoutes.businessProfile(destination.businessId, source = BusinessBeaconSource.Search.key)
         is UniversalSearchDestination.Home -> ChildRoutes.homeDashboard(destination.homeId)
+        is UniversalSearchDestination.Item ->
+            ChildRoutes.businessProfile(
+                destination.businessId,
+                source = BusinessBeaconSource.GlobalSearch.key,
+                opening = StorefrontOpening(itemId = destination.itemId, bag = destination.orderable),
+            )
     }
 
 /**

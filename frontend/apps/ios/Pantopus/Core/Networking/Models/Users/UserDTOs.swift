@@ -177,6 +177,8 @@ public struct ProfileResponse: Decodable, Sendable, Hashable {
     public let guidance: GuidanceStateDTO?
     /// The house on Today is switched on (JOURNEYS); false from a server without the key.
     public let todayHouse: Bool
+    /// The account's phone number and whether it is proven (Phase C1); nil from a server that can't verify one.
+    public let phone: AccountPhoneDTO?
 
     private enum CodingKeys: String, CodingKey {
         case user
@@ -197,6 +199,7 @@ public struct ProfileResponse: Decodable, Sendable, Hashable {
         guidance = (try? container.decodeIfPresent(GuidanceStateDTO.self, forKey: .guidance))
             ?? (try? nested?.decodeIfPresent(GuidanceStateDTO.self, forKey: .guidance))
         todayHouse = (try? container.decodeIfPresent(Bool.self, forKey: .todayHouse)) ?? false
+        phone = try AccountPhoneDTO(in: decoder.container(keyedBy: AccountPhoneDTO.ProfileKey.self))
     }
 }
 

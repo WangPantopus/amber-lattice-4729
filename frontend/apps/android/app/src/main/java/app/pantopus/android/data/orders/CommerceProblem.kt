@@ -38,6 +38,14 @@ object CommerceCode {
     const val CAPTURE_FAILED = "PAYMENT_CAPTURE_FAILED"
     const val NO_SHOW_EARLY = "NO_SHOW_TOO_EARLY"
     const val NOT_REFUNDABLE = "NOT_REFUNDABLE"
+    const val SLOT_UNAVAILABLE = "SLOT_UNAVAILABLE"
+    const val SLOT_FULL = "SLOT_FULL"
+    const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
+    const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
+    const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
+
+    /** The pickup time chosen can't be had any more: another one can. */
+    val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL)
 
     /** Refusals of pay at pickup alone: a card still works. */
     val PICKUP_ONLY = setOf(GUEST_REFUSED, VERIFICATION_REQUIRED, PICKUP_RESTRICTED, CAP_EXCEEDED, LIMIT_REACHED)
@@ -61,6 +69,8 @@ data class CommerceProblem(
     val orderId: String? = null,
     /** `details.current_status` of an order that moved on meanwhile. */
     val currentStatus: String? = null,
+    /** `details.retry_after_seconds`: asking before then can't pass. */
+    val retryAfterSeconds: Int? = null,
     /** Asking again later may answer otherwise (no connection, the server's own trouble). */
     val mayPassLater: Boolean = false,
 )
@@ -92,6 +102,7 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         soldOut = soldOutLines(details),
         orderId = details?.text("order_id"),
         currentStatus = details?.text("current_status"),
+        retryAfterSeconds = details?.optInt("retry_after_seconds")?.takeIf { it > 0 },
         mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
     )
 }

@@ -25,6 +25,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
     public let mailSpend: MailSpend?
     /// "Yours" less the month's mail campaigns; may be negative. Nil from an older server.
     public let netAfterMailCents: Int?
+    /// What gift cards paid of the month's orders, in none of the totals; nil in a month without any.
+    public let giftCardOrders: GiftCardOrders?
 
     private enum CodingKeys: String, CodingKey {
         case month
@@ -36,6 +38,7 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         case payouts
         case mailSpend = "marketing_spend"
         case netAfterMailCents = "net_after_marketing_cents"
+        case giftCardOrders = "gift_card_orders"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -49,6 +52,7 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         payouts = (try? container.decodeIfPresent([Payout].self, forKey: .payouts)) ?? []
         mailSpend = container.lenient(MailSpend.self, forKey: .mailSpend)
         netAfterMailCents = container.lenient(Int.self, forKey: .netAfterMailCents)
+        giftCardOrders = container.lenient(GiftCardOrders.self, forKey: .giftCardOrders)
     }
 
     public struct Headline: Decodable, Sendable, Hashable {

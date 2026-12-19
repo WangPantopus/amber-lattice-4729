@@ -84,6 +84,9 @@ enum class NavigationDrawerDestination {
 
     /** Wave D: the person's pickup orders, each with its code. */
     PickupOrders,
+
+    /** Wave 1: the person's punch cards and gift cards. */
+    Rewards,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -143,6 +146,9 @@ enum class NavigationDrawerDestination {
 
     /** Wave D: the business's live order queue, for a person with `orders.manage`. */
     BusinessOrders,
+
+    /** Wave 1: the business's punch card. */
+    BusinessPunchCard,
     BusinessPages,
 
     /** The business's inbox: its conversations and the posts that mention it. */
@@ -241,6 +247,7 @@ enum class NavigationDrawerDestination {
             BusinessInsights, BusinessCustomers -> known.insightsOn
             BusinessMailOffers, BusinessScanCoupon -> known.mailOffersOn
             BusinessOrders -> known.takesOrders
+            BusinessPunchCard -> known.punchCardOn
             else -> true
         }
 }
@@ -273,6 +280,7 @@ private val businessPermissions: Map<NavigationDrawerDestination, List<String>> 
         // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
         NavigationDrawerDestination.BusinessInbox to listOf("inbox.reply"),
         NavigationDrawerDestination.BusinessOrders to listOf("orders.manage"),
+        NavigationDrawerDestination.BusinessPunchCard to listOf("catalog.view", "orders.manage"),
         NavigationDrawerDestination.BusinessPostTask to listOf("gigs.post"),
         NavigationDrawerDestination.BusinessTeam to listOf("team.view"),
         NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),
@@ -409,6 +417,7 @@ fun NavigationDrawerContext.sections(
     toPayCount: Int = 0,
     access: NavigationDrawerAccess? = null,
     businessMap: Boolean = false,
+    rewards: Boolean = false,
 ): List<NavigationDrawerSection> =
     when (this) {
         is NavigationDrawerContext.Personal -> personalSections
@@ -421,6 +430,8 @@ fun NavigationDrawerContext.sections(
             .filter { it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access) }
             // The business map's row follows its server switch, whatever the build key `business_directory` says.
             .filter { it.destination != NavigationDrawerDestination.DiscoverBusinesses || businessMap }
+            // Punch cards and gift cards: only from a server that has them.
+            .filter { it.destination != NavigationDrawerDestination.Rewards || rewards }
             .map { if (it.destination == NavigationDrawerDestination.ToPay) it.copy(count = toPayCount.coerceAtLeast(0)) else it }
             .takeIf { it.isNotEmpty() }
             ?.let { items -> section.copy(items = items) }
@@ -436,6 +447,7 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay),
                     item(PantopusIcon.Package, "My Orders", NavigationDrawerDestination.PickupOrders),
+                    item(PantopusIcon.Gift, "Rewards", NavigationDrawerDestination.Rewards),
                     item(PantopusIcon.ShoppingBag, "Orders & receipts", NavigationDrawerDestination.MyOrders),
                     item(PantopusIcon.CalendarCheck, "My bookings", NavigationDrawerDestination.MyBookings),
                 ),
@@ -561,6 +573,7 @@ private val businessSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.UsersRound, "People you know", NavigationDrawerDestination.BusinessCustomers),
+                    item(PantopusIcon.Gift, "Punch card", NavigationDrawerDestination.BusinessPunchCard),
                     item(PantopusIcon.FileText, "Quotes", NavigationDrawerDestination.BusinessQuotes),
                     item(PantopusIcon.Star, "Reviews", NavigationDrawerDestination.BusinessReviews),
                     item(PantopusIcon.Mail, "Mail & Offers", NavigationDrawerDestination.BusinessMailOffers),
@@ -633,6 +646,8 @@ fun NavigationDrawer(
     access: NavigationDrawerAccess? = null,
     /** The server switch `business_map` is on for the person: the Discover businesses row shows. */
     businessMap: Boolean = false,
+    /** The server has punch cards: the Rewards row shows. */
+    rewards: Boolean = false,
 ) {
     Column(
         modifier =
@@ -658,7 +673,7 @@ fun NavigationDrawer(
                     Spacer(Modifier.height(Spacing.s1))
                     personalLeadingRow()
                 }
-                context.sections(toPayCount, access, businessMap).forEach { section ->
+                context.sections(toPayCount, access, businessMap, rewards).forEach { section ->
                     DrawerSection(section = section, onSelect = onSelect)
                 }
                 if (context.showsBackToHub()) {

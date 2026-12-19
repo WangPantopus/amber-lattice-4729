@@ -5,6 +5,8 @@ package app.pantopus.android.ui.screens.business_profile
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessBookingPageDto
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.businesses.BusinessTrustLineDto
+import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
+import app.pantopus.android.data.api.models.rewards.LoyaltySummaryDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontContent
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -240,6 +242,10 @@ data class BusinessProfileContent(
     val bookingPage: BusinessBookingPageDto? = null,
     /** What can be ordered from this page (Wave D), in place of the Services list; null while it takes no orders. */
     val storefront: StorefrontContent? = null,
+    /** Its punch card, with how far this person has come (Wave 1); null while it has none on. */
+    val punchCard: LoyaltySummaryDto? = null,
+    /** It sells gift cards to this person; null for its own team, and while gift cards are off. */
+    val giftCards: GiftCardOfferDto? = null,
 )
 
 /** P1's card: each official line with its state, and the record's source and date. */

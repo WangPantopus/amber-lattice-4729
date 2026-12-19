@@ -2,7 +2,8 @@
 //  BusinessOrdersView.swift
 //  Pantopus
 //
-//  The counter's screen (Wave D): New, In progress, Ready and Completed, each order a ticket with its number, who it is
+//  The counter's screen (Wave D): New, Scheduled (Phase C1), In progress, Ready and Completed, each order a ticket with its number, who it
+//  is
 //  for, what is in it and the one thing to do next. Pausing new orders, marking something sold out and the storefront's
 //  settings are in the top bar.
 //
@@ -280,7 +281,7 @@ private extension BusinessOrdersView {
     var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
-                ForEach(BusinessOrdersTab.allCases, id: \.self) { tab in
+                ForEach(viewModel.tabs, id: \.self) { tab in
                     let on = viewModel.tab == tab
                     let count = viewModel.count(tab) ?? 0
                     Button { viewModel.tab = tab } label: {
@@ -317,6 +318,7 @@ private extension BusinessOrdersView {
     static func title(_ tab: BusinessOrdersTab) -> String {
         switch tab {
         case .placed: "New"
+        case .scheduled: "Scheduled"
         case .inProgress: "In progress"
         case .ready: "Ready"
         case .completed: "Completed"
@@ -360,6 +362,12 @@ private extension BusinessOrdersView {
         let block = switch viewModel.tab {
         case .placed:
             EmptyBlock(icon: .shoppingBag, title: "No new orders", message: "They show up here the moment someone places one.")
+        case .scheduled:
+            EmptyBlock(
+                icon: .calendarClock,
+                title: "Nothing scheduled",
+                message: "Orders for a later pickup wait here until it's time to start them."
+            )
         case .inProgress:
             EmptyBlock(icon: .timer, title: "Nothing in progress", message: "Orders you accept move here until they're ready.")
         case .ready:

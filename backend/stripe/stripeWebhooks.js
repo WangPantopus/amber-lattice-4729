@@ -474,6 +474,11 @@ function isInvoicePayment(payment) {
   return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'invoice_payment';
 }
 
+/** The card payment a business's gift card was bought with (Phase C1, services/businessCommerce/giftCards.js). */
+function isGiftCardPayment(payment) {
+  return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'gift_card';
+}
+
 async function handleAccountUpdated(account) {
   logger.info('Account updated', { accountId: account.id });
 
@@ -726,6 +731,13 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
     return;
   }
 
+  // A business's gift card (Phase C1) becomes active only now, from Stripe's own reading of its payment, and its code
+  // is emailed. A failure throws, so the event comes back.
+  if (isGiftCardPayment(payment)) {
+    await require('../services/businessCommerce/giftCards').onPaymentEvent(payment);
+    return;
+  }
+
   if (paymentIntent.capture_method === 'manual') {
     // ─── Manual capture PI: this means capture() was called ───
     // The capturePayment() in stripeService already transitions to captured_hold,
@@ -971,6 +983,9 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
   }
   // A storefront order (Wave D) whose hold is gone ends: its stock and coupon go back.
   if (isOrderPayment(payment)) await require('../services/businessCommerce/orderPayments').onCanceled(payment);
+  // A gift card (Phase C1) whose payment was let go before it was charged was never issued and never can be: the
+  // code it would have had is erased.
+  if (isGiftCardPayment(payment)) await require('../services/businessCommerce/giftCards').onPaymentCanceled(payment);
 }
 
 async function handlePaymentIntentRequiresAction(paymentIntent, req) {
@@ -1102,6 +1117,13 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   // It is never charged here: only the business accepting it does that.
   if (isOrderPayment(payment)) {
     await require('../services/businessCommerce/orderPayments').onAuthorized(payment);
+    return;
+  }
+
+  // A business's gift card (Phase C1): the buyer approved their card, so it is charged and the gift card issued at
+  // once, as their confirm does.
+  if (isGiftCardPayment(payment)) {
+    await require('../services/businessCommerce/giftCards').onPaymentEvent(payment);
     return;
   }
 

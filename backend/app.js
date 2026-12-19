@@ -199,6 +199,10 @@ const io = socketIo(server, {
 });
 require('./utils/metrics').watchSocketServer(io);
 
+// The public MCP server (Track C): POST /mcp and GET /.well-known/mcp.json. Mounted here, before the app's own CORS
+// check, because any origin may call it; it carries its own headers, limits and body cap (backend/mcp/index.js).
+require('./mcp').mount(app);
+
 // ============ MIDDLEWARE ============
 
 // CORS configuration
@@ -482,6 +486,7 @@ app.use('/api/public', previewLimiter, require('./routes/public'));
 app.use('/api/scheduling', require('./routes/scheduling'));
 
 app.use('/api/users/me/businesses', require('./routes/myBusinesses')); // Businesses that know me (Wave A, U1)
+app.use('/api/users/me/phone', require('./routes/userPhone')); // Proving the phone number on your own account
 app.use('/api/users', blockRoutes);    // Block routes (must be before userRoutes for /blocked static path)
 app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
@@ -574,6 +579,10 @@ app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and 
 app.use('/api/businesses', require('./routes/businessCatalogImport')); // The 60-second catalog importer (Wave D; param: /:businessId/catalog/import/*)
 app.use('/api/businesses', require('./routes/businessOrders').businessRouter); // Storefront orders and ordering settings (Wave D; param: /:businessId/orders/*, /:businessId/commerce-settings)
 app.use('/api/orders', require('./routes/businessOrders').buyerRouter); // A buyer's storefront orders (Wave D; /mine before /:orderId; noindex)
+app.use('/api/businesses', require('./routes/businessLoyalty').businessRouter); // Punch cards, the owner's setup (Phase C1; param: /:businessId/loyalty)
+app.use('/api/loyalty', require('./routes/businessLoyalty').buyerRouter); // A buyer's punch cards (Phase C1; /mine; noindex)
+app.use('/api/businesses', require('./routes/businessGiftCards').businessRouter); // Buying a business's gift card (Phase C1; switch business_gift_cards; param: /:businessId/gift-cards)
+app.use('/api/gift-cards', require('./routes/businessGiftCards').buyerRouter); // Claiming and listing gift cards (Phase C1; switch business_gift_cards; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)

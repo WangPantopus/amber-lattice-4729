@@ -10,7 +10,7 @@
 // A month with no open times offers "Get notified when times open", which
 // opens the E13 waitlist sheet and joins the event type's waitlist.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
@@ -133,6 +133,42 @@ export default function PublicSlotPicker({
       `${buildBookingEventPath(slug, eventTypeSlug)}/confirm?${params.toString()}`,
     );
   };
+
+  // A link that already names a time (`?slot=<start>`, from Pantopus's MCP server: an outside AI assistant found the
+  // time for the person). When that time is still offered it is chosen, the step a tap on it takes; the booking itself
+  // is still the person's own, on the next screen. A time that is gone, or a value that isn't one, changes nothing.
+  const slotRead = useRef(false);
+  useEffect(() => {
+    if (slotRead.current) return;
+    slotRead.current = true;
+    const here = new URL(window.location.href);
+    const asked = here.searchParams.get("slot");
+    if (!asked) return;
+    // Taken out of the address, so coming back to this page shows the times instead of leaving again.
+    here.searchParams.delete("slot");
+    try {
+      window.history.replaceState(window.history.state, "", `${here.pathname}${here.search}${here.hash}`);
+    } catch {
+      /* The address keeps it. */
+    }
+    const at = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.test(asked) ? Date.parse(asked) : NaN;
+    if (!Number.isFinite(at) || at <= Date.now()) return;
+    publicBooking
+      .getPublicSlots(slug, eventTypeSlug, {
+        from: new Date(at).toISOString(),
+        to: new Date(at + (eventType.default_duration + 1) * 60_000).toISOString(),
+        tz,
+      })
+      .then((res) => {
+        const slot = (res.slots ?? []).find((candidate) => Date.parse(candidate.start) === at);
+        if (slot) handlePick(slot);
+      })
+      .catch(() => {
+        /* The times below are the page's own read. */
+      });
+    // Read once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="space-y-3">

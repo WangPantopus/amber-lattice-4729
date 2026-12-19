@@ -8,6 +8,8 @@ import app.pantopus.android.data.api.models.common.JsonValue
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
+import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
+import app.pantopus.android.data.api.models.rewards.LoyaltySummaryDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -413,6 +415,10 @@ data class BusinessPublicResponse(
     val locations: List<BusinessLocationDto> = emptyList(),
     /** Wave D: how it takes orders now; null from an older server. */
     val commerce: StorefrontCommerceDto? = null,
+    /** Its punch card, only while it is on (Wave 1). */
+    @Json(name = "loyalty_summary") val loyaltySummary: LoyaltySummaryDto? = null,
+    /** It sells gift cards to this person; absent while they are off. */
+    @Json(name = "gift_cards") val giftCards: GiftCardOfferDto? = null,
 )
 
 // ---------------------------------------------------------------------------

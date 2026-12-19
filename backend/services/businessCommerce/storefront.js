@@ -39,24 +39,26 @@ function publicModifiers(modifiers) {
 /**
  * The page's catalog and its `commerce` object, read here in one go. `columns` is the page's own select list;
  * `featuredFirst`: how the page orders its items (featured first, or plain sort order). With ordering on, the page
- * carries the whole active catalog (up to 300 items), not only its first 20.
- * @returns {Promise<{ items: object[], commerce: object|undefined }>}
+ * carries the whole active catalog (up to 300 items), not only its first 20 (`limit`: how many while ordering is off).
+ * Never throws: a catalog that couldn't be read is empty, with `unread` true.
+ * @returns {Promise<{ items: object[], commerce: object|undefined, unread?: boolean }>}
  */
-async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null }) {
-  const readItems = async (select, limit) => {
+async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, limit = PAGE_ITEMS }) {
+  const readItems = async (select, most) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(select).eq('business_user_id', businessUserId).eq('status', 'active');
     if (featuredFirst) query = query.order('is_featured', { ascending: false });
-    const { data, error } = await query.order('sort_order').order('id').limit(limit);
+    const { data, error } = await query.order('sort_order').order('id').limit(most);
     if (error) throw new Error(error.message);
     return data || [];
   };
   // The page as it was before ordering: its first items, with none of the ordering keys.
-  const plain = async () => ({ items: await readItems(columns, PAGE_ITEMS).catch(() => []), commerce: undefined });
+  const plain = () => readItems(columns, limit)
+    .then((items) => ({ items, commerce: undefined }), () => ({ items: [], commerce: undefined, unread: true }));
   try {
     const read = await settingsOf.read(businessUserId);
     if (!read.profile) return plain();
     const [rows, { data: categories }] = await Promise.all([
-      readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? MAX_PAGE_ITEMS : PAGE_ITEMS),
+      readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? MAX_PAGE_ITEMS : limit),
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));

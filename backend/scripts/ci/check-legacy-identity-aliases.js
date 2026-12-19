@@ -86,8 +86,8 @@ const ALLOWLIST_LINE_KEYS = new Set([
   // import, then 306 → 313 with the personalUsername import, then 313 → 314
   // with the clientIpKey import; the compatibility mapping itself is unchanged.
   // The search batching repair moves the same unchanged mapping to line 312, and the mail-preferences race repair
-  // (a first sign-in's parallel profile reads) to line 325.
-  'backend/routes/users.js:325',
+  // (a first sign-in's parallel profile reads) to line 325; the accountPhone import moves it to 326.
+  'backend/routes/users.js:326',
 ]);
 
 const ALLOWLIST_LINE_PATTERNS = [

@@ -271,6 +271,36 @@ function closedRefund(refundable) {
 }
 
 /**
+ * Why a refund of `amountCents` (null: all that is left) is not one this payment takes now, as the error to throw, or
+ * null when it is: the smallest refund, the tip that stays unless all of it goes back, a package's used sessions. The
+ * one rule for it: refundBusinessPayment asks it, and so does a caller that gives something else back first (a
+ * storefront order's gift card). `refundable`: refundableOf's answer, with can_refund true. Pure.
+ */
+function amountRefusal(refundable, amountCents = null) {
+  const left = refundable.left_cents;
+  if (amountCents !== null) {
+    if (!Number.isSafeInteger(amountCents) || amountCents < MIN_REFUND_CENTS || amountCents > left) {
+      return fail(422, 'VALIDATION', `Refund ${shared.money(MIN_REFUND_CENTS)} up to ${shared.money(left)}.`, { field: 'amount_cents' });
+    }
+    if (amountCents !== left) {
+      if (!refundable.can_partial) {
+        return fail(422, 'PARTIAL_UNAVAILABLE', refundable.kind === 'package' ? 'Every unused session of this package is spoken for.'
+          : 'This payment can be refunded in full only.', { field: 'amount_cents' });
+      }
+      if (amountCents > refundable.max_partial_cents) {
+        return fail(422, 'VALIDATION', refundable.kind === 'package'
+          ? `A part can be up to ${shared.money(refundable.max_partial_cents)}, the value of the unused sessions.`
+          : `A partial refund can be up to ${shared.money(refundable.max_partial_cents)}; the tip stays with the business unless you refund the payment in full.`,
+        { field: 'amount_cents' });
+      }
+      return null;
+    }
+  }
+  return refundable.full_allowed ? null
+    : fail(422, 'SESSIONS_USED', 'Some sessions of this package were used, so it can be refunded only for the unused ones.', { field: 'amount_cents' });
+}
+
+/**
  * Refunds a business payment. `amountCents` null (or all that is left) is all of it. Answers { refund, payment,
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
@@ -302,26 +332,10 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   // A retry repeats the first attempt exactly (its amount, reason and note), whatever was refunded since.
   let amount = priorRequest ? priorRequest.requested_amount
     : (amountCents === null || amountCents === undefined ? null : Number(amountCents));
-  if (!priorRequest && amount !== null) {
-    if (!Number.isSafeInteger(amount) || amount < MIN_REFUND_CENTS || amount > left) {
-      throw fail(422, 'VALIDATION', `Refund ${shared.money(MIN_REFUND_CENTS)} up to ${shared.money(left)}.`, { field: 'amount_cents' });
-    }
+  if (!priorRequest) {
+    const refusal = amountRefusal(refundable, amount);
+    if (refusal) throw refusal;
     if (amount === left) amount = null;
-  }
-  if (!priorRequest && amount !== null) {
-    if (!refundable.can_partial) {
-      throw fail(422, 'PARTIAL_UNAVAILABLE', refundable.kind === 'package' ? 'Every unused session of this package is spoken for.'
-        : 'This payment can be refunded in full only.', { field: 'amount_cents' });
-    }
-    if (amount > refundable.max_partial_cents) {
-      throw fail(422, 'VALIDATION', refundable.kind === 'package'
-        ? `A part can be up to ${shared.money(refundable.max_partial_cents)}, the value of the unused sessions.`
-        : `A partial refund can be up to ${shared.money(refundable.max_partial_cents)}; the tip stays with the business unless you refund the payment in full.`,
-      { field: 'amount_cents' });
-    }
-  }
-  if (!priorRequest && amount === null && !refundable.full_allowed) {
-    throw fail(422, 'SESSIONS_USED', 'Some sessions of this package were used, so it can be refunded only for the unused ones.', { field: 'amount_cents' });
   }
 
   // A package's sessions are taken back first: taken and noted on the payment in one transaction, under the payment's
@@ -489,12 +503,19 @@ async function noticeRefund(payment, refund, { businessId, name }) {
  * (paymentRefundService.afterRecorded; an invoice is settled there). Safe to run again.
  */
 async function onRefundRecorded(payment) {
+  // All of a gift card's purchase back to its buyer (a dispute, or a refund Pantopus made; a business can't refund one
+  // here) voids what is left on the card (Phase C1). Never throws.
+  if (payment?.metadata?.type === 'gift_card') await require('../businessCommerce/giftCards').onPurchaseRefunded(payment);
   if (!payment || payment.gig_id || !REPRICEABLE.includes(kindOf(payment))) return;
   // A hold with no refund request yet may be the one about to be reserved: only one left behind is given back here.
   if (kindOf(payment) === 'package') await settlePackageHolds(payment, { orphanMinutes: LEFT_BEHIND_MINUTES });
   if (!(payment.refunded_amount > 0)) return;
   // All of a storefront order's money back before it was picked up cancels the order (Wave D). Never throws.
   if (kindOf(payment) === 'catalog_order') await require('../businessCommerce/orderPayments').onRefundRecorded(payment);
+  // All of a counter or pay-link payment back takes back the stamp it earned (Phase C1; never throws, once a payment).
+  if (kindOf(payment) === 'pay_link' && payment.payment_status === 'refunded_full' && payment.payer_id) {
+    await require('../businessCommerce/loyalty').reverse({ businessUserId: businessOf(payment), userId: payment.payer_id, sourceRef: `payment:${payment.id}` });
+  }
   if (payment.metadata?.type !== 'invoice_payment') {
     await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
   }
@@ -517,5 +538,5 @@ async function assertRefundable(paymentId, clientRequestId) {
 
 module.exports = {
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
-  packageCreditOf, assertRefundable, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, requestIdFor, uuidFrom,
+  packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, requestIdFor, uuidFrom,
 };

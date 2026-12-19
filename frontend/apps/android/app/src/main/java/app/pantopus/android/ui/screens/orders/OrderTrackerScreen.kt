@@ -289,6 +289,9 @@ private fun Pass(order: BuyerOrderDto) {
                 modifier = Modifier.testTag("orderTracker.code"),
             )
             Text(order.businessName, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            order.scheduledPickupText?.let {
+                Text("Pickup $it", color = palette.text, fontSize = 14.sp, modifier = Modifier.testTag("orderTracker.pickupTime"))
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(order.moneyWords, color = palette.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -432,7 +435,7 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
             if (order.discountCents > 0) {
                 CommerceAmountRow(
-                    "Coupon",
+                    if (order.loyaltyRewardApplied == true) "Loyalty reward" else "Coupon",
                     order.discountText ?: MoneyText.money(-order.discountCents),
                     good = true,
                 )
@@ -440,10 +443,25 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
             if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
             CommerceAmountRow("Total", order.total, total = true)
+            GiftCardShare(order)
             if ((order.refundedCents ?: 0) > 0) {
                 CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
             }
         }
+    }
+}
+
+/** The part a gift card paid, and what the buyer's card did; nothing without one. */
+@Composable
+private fun GiftCardShare(order: BuyerOrderDto) {
+    val card = order.giftCard ?: return
+    CommerceAmountRow(
+        "Gift card" + (card.last4?.let { " ending $it" } ?: ""),
+        card.appliedText ?: MoneyText.money(card.appliedCents ?: 0),
+    )
+    // The rest of it. Nothing is left when the gift card covers the order.
+    if (order.amountDueCents != 0) {
+        (order.amountDueText ?: order.amountDueCents?.let(MoneyText::money))?.let { CommerceAmountRow("By card", it) }
     }
 }
 

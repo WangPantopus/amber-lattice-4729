@@ -342,6 +342,7 @@ final class NavigationDrawerViewModel {
             NavigationDrawerSection(id: "to-pay", overline: nil, items: [
                 item(.receiptText, "To pay", .toPay),
                 item(.shoppingBag, "My orders", .myOrders),
+                item(.gift, "Rewards", .rewards),
                 item(.receipt, "Orders & receipts", .ordersAndReceipts),
                 item(.calendarCheck, "My bookings", .myBookings)
             ]),

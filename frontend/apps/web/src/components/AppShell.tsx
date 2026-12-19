@@ -35,6 +35,8 @@ import { useInsightsV2 } from '@/components/business/insights/useBusinessInsight
 import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
+import { useRewardsRow } from '@/components/loyalty/useRewards';
+import { useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
@@ -429,6 +431,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // "My orders" (Wave D): what they ordered from businesses' pages, with how many are on their way.
   const isMyOrdersRoute = pathname === '/app/orders' || pathname.startsWith('/app/orders/');
   const myOrders = useMyOrdersRow(Boolean(user?.id));
+  const isRewardsRoute = pathname === '/app/rewards';
+  const rewards = useRewardsRow(Boolean(user?.id));
 
   // ── Memoized inline style objects (avoid new identity per render) ──
   const topBarStyle = useMemo(() => ({ left: sidebarWidth }), [sidebarWidth]);
@@ -678,6 +682,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           <div className="border-t border-app flex-shrink-0">
             <SidebarItem icon={NavIcons.toPay} label="Orders & payments" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
             {myOrders.known && <SidebarItem icon={NavIcons.myOrders} label="My orders" active={isMyOrdersRoute} onClick={() => router.push('/app/orders')} showLabel={showLabels} count={myOrders.active} countLabel="on the way" testId="sidebar-my-orders" />}
+            {rewards.known && <SidebarItem icon={NavIcons.rewards} label="Rewards" active={isRewardsRoute} onClick={() => router.push('/app/rewards')} showLabel={showLabels} count={rewards.ready} countLabel="ready" testId="sidebar-rewards" />}
             {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
 
             {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
@@ -760,6 +765,21 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                   count={myOrders.active}
                   countLabel="on the way"
                   testId="mobile-menu-my-orders"
+                />
+              )}
+              {rewards.known && (
+                <SidebarItem
+                  icon={NavIcons.rewards}
+                  label="Rewards"
+                  active={isRewardsRoute}
+                  onClick={() => {
+                    router.push('/app/rewards');
+                    sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
+                  }}
+                  showLabel
+                  count={rewards.ready}
+                  countLabel="ready"
+                  testId="mobile-menu-rewards"
                 />
               )}
               {showIdentityNavigation && (
@@ -1227,8 +1247,10 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
   const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
   // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
   const mailCampaigns = useFeatureFlag('business_mail_campaigns', { enabled: access?.hasAccess === true });
+  const loyaltySetup = useLoyaltySetup(businessId, access?.hasAccess === true && (can('catalog.view') || can('orders.manage')));
   const tabs = businessTabsFor(access, {
     business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
+    loyalty: loyaltySetup.isSuccess,
   });
 
   const goTab = (tab: BusinessTabKey) => {

@@ -41,7 +41,14 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     auto: settings.auto_accept_prepaid,
     sms: settings.sms_alert_enabled,
     phone: settings.sms_alert_phone_e164 ?? '',
+    later: settings.scheduled_pickup_enabled === true,
+    days: String(settings.max_schedule_days ?? 7),
+    lead: String(settings.min_schedule_lead_minutes ?? 60),
+    slot: settings.slot_interval_minutes ?? 15,
+    perSlot: settings.max_orders_per_slot == null ? '' : String(settings.max_orders_per_slot),
   }));
+  // Pickups booked for later (Phase C1): a server that takes none says nothing about them.
+  const laterKnown = settings.scheduled_pickup_enabled !== undefined;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
   const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setProblem(null); };
@@ -57,12 +64,22 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     if (!Number.isInteger(prep) || prep < 1 || prep > 240) { setProblem({ field: 'default_prep_minutes', text: 'Enter 1 to 240 minutes.' }); return; }
     if (!Number.isInteger(timeout) || timeout < 5 || timeout > 60) { setProblem({ field: 'accept_timeout_minutes', text: 'Enter 5 to 60 minutes.' }); return; }
     if (!Number.isFinite(tax) || tax < 0 || tax > 20) { setProblem({ field: 'tax_rate_bps', text: 'Enter a rate from 0 to 20, like 8.5.' }); return; }
+    const days = Number(draft.days);
+    const lead = Number(draft.lead);
+    const perSlot = draft.perSlot.trim() === '' ? null : Number(draft.perSlot);
+    if (laterKnown && draft.later) {
+      if (!Number.isInteger(days) || days < 1 || days > 14) { setProblem({ field: 'max_schedule_days', text: 'Enter 1 to 14 days.' }); return; }
+      if (!Number.isInteger(lead) || lead < 15 || lead > 1440) { setProblem({ field: 'min_schedule_lead_minutes', text: 'Enter 15 to 1440 minutes.' }); return; }
+      if (perSlot !== null && (!Number.isInteger(perSlot) || perSlot < 1 || perSlot > 100)) { setProblem({ field: 'max_orders_per_slot', text: 'Enter 1 to 100, or leave it empty.' }); return; }
+    }
     const digits = draft.phone.replace(/[^\d+]/g, '');
     const phone = digits === '' ? null : digits.startsWith('+') ? digits : `+1${digits.replace(/^1(?=\d{10}$)/, '')}`;
     const wanted: CommerceSettingsPatch = {
       ordering_enabled: draft.ordering_enabled, pay_at_pickup_enabled: draft.pay_at_pickup_enabled, pay_at_pickup_cap_cents: cap,
       default_prep_minutes: prep, accept_timeout_minutes: timeout, pickup_instructions: draft.pickup.trim() || null,
       ...(money ? { prepaid_enabled: draft.prepaid_enabled, tax_rate_bps: Math.round(tax * 100), auto_accept_prepaid: draft.auto } : {}),
+      ...(laterKnown ? { scheduled_pickup_enabled: draft.later } : {}),
+      ...(laterKnown && draft.later ? { max_schedule_days: days, min_schedule_lead_minutes: lead, slot_interval_minutes: draft.slot, max_orders_per_slot: perSlot } : {}),
       ...(settings.sms_alert_available ? { sms_alert_enabled: draft.sms, sms_alert_phone_e164: phone } : {}),
     };
     // Only what changed: a field someone else just changed isn't put back.
@@ -83,7 +100,8 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     }
   };
   const wrong = (field: string) => (problem?.field === field ? <p role="alert" className="mt-1 text-xs text-red-600">{problem.text}</p> : null);
-  const own = new Set(['pay_at_pickup_cap_cents', 'default_prep_minutes', 'accept_timeout_minutes', 'tax_rate_bps', 'pickup_instructions', 'sms_alert_phone_e164']);
+  const own = new Set(['pay_at_pickup_cap_cents', 'default_prep_minutes', 'accept_timeout_minutes', 'tax_rate_bps', 'pickup_instructions', 'sms_alert_phone_e164',
+    'max_schedule_days', 'min_schedule_lead_minutes', 'max_orders_per_slot']);
 
   return (
     <Drawer title="Ordering settings" onClose={onClose} locked={busy} footer={edit && (
@@ -111,6 +129,36 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
           )}
         </div>
         {settings.payout_ready && <Switch label="Accept paid orders automatically" detail="A card order is accepted, and charged, the moment it arrives." checked={draft.auto} disabled={!money} onChange={(on) => set({ auto: on })} />}
+        {laterKnown && (
+          <div>
+            <Switch label="Scheduled pickup" detail="People can pick a day and time from your opening hours, also while you’re closed." checked={draft.later} disabled={!edit} onChange={(on) => set({ later: on })} />
+            {draft.later && (
+              <div className="grid grid-cols-2 gap-3 pb-4" data-testid="schedule-settings">
+                <div>
+                  <label htmlFor={`${id}-days`} className="mb-1 block text-xs font-medium text-app-text-secondary">Days ahead (1 to 14)</label>
+                  <input id={`${id}-days`} inputMode="numeric" value={draft.days} disabled={!edit} onChange={(e) => set({ days: e.target.value })} className={FIELD} />
+                  {wrong('max_schedule_days')}
+                </div>
+                <div>
+                  <label htmlFor={`${id}-lead`} className="mb-1 block text-xs font-medium text-app-text-secondary">Least notice (min)</label>
+                  <input id={`${id}-lead`} inputMode="numeric" value={draft.lead} disabled={!edit} onChange={(e) => set({ lead: e.target.value })} className={FIELD} />
+                  {wrong('min_schedule_lead_minutes')}
+                </div>
+                <div>
+                  <label htmlFor={`${id}-slot`} className="mb-1 block text-xs font-medium text-app-text-secondary">Length of each time</label>
+                  <select id={`${id}-slot`} value={draft.slot} disabled={!edit} onChange={(e) => set({ slot: Number(e.target.value) })} className={FIELD}>
+                    {[15, 30, 60].map((minutes) => <option key={minutes} value={minutes}>{minutes === 60 ? '1 hour' : `${minutes} minutes`}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor={`${id}-per-slot`} className="mb-1 block text-xs font-medium text-app-text-secondary">Most orders each time</label>
+                  <input id={`${id}-per-slot`} inputMode="numeric" placeholder="No limit" value={draft.perSlot} disabled={!edit} onChange={(e) => set({ perSlot: e.target.value })} className={FIELD} />
+                  {wrong('max_orders_per_slot')}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3 py-4">
           <div>
             <label htmlFor={`${id}-prep`} className="mb-1 block text-xs font-medium text-app-text-secondary">Usually ready in (min)</label>

@@ -1,0 +1,377 @@
+'use strict';
+
+/**
+ * A business's punch card (Phase C1.4): one program a business ("BusinessLoyaltyProgram"), one card a customer at
+ * that business ("CustomerLoyaltyCard").
+ *
+ *   stamps   one stamp for each paid order of at least min_order_cents; target_value stamps earn one reward
+ *   spend    the cents of each such order add up; every target_value cents earn one reward
+ *
+ * The rules that hold everywhere here (invariant PC-INV-4):
+ *  - A card is only ever changed by the database's own functions, under the card's row lock: credit_loyalty_card,
+ *    reverse_loyalty_credit, consume_loyalty_reward and restore_loyalty_reward. Each is keyed by what it is for
+ *    (`order:<id>` for a storefront order, `payment:<id>` for a counter or pay-link payment; an order's id for its
+ *    reward), so a replayed webhook, a retry or two taps never stamp, reverse, take or give back twice.
+ *  - What is credited is the sale alone (subtotal less its discount): never tax or a tip. A sale a gift card paid
+ *    counts whole: buying the gift card earned nothing.
+ *  - A reward is a discount on one card order of a signed-in buyer. It is taken when the order is placed and given
+ *    back when the order ends without being accepted.
+ *  - Crediting follows a payment and never fails or delays it: credit() and reverse() never throw.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const shared = require('../businessMoney/shared');
+const { patientRpc } = require('./patientRpc');
+
+const PROGRAM_COLUMNS = 'id, business_user_id, is_active, program_kind, title, target_value, min_order_cents, reward_kind, reward_value, '
+  + 'reward_max_cents, reward_expires_days, created_at, updated_at';
+const CARD_COLUMNS = 'id, program_id, business_user_id, user_id, progress_value, rewards_available, lifetime_earned, lifetime_redeemed, last_earned_at, updated_at';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REWARD_LABEL = 'Loyalty reward';
+const ONE_SOURCE = 'Use either a coupon or a loyalty reward on one order.';
+
+const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
+const invalid = (field, error) => fail(400, 'VALIDATION', error, { field });
+const unavailable = (error = "We couldn't do that right now. Please try again.") => fail(503, 'UNAVAILABLE', error);
+const money = (cents) => shared.money(cents);
+const iso = (at) => (at ? new Date(at).toISOString() : null);
+
+// ── Words ────────────────────────────────────────────────────
+
+function rewardText(program) {
+  const cap = Number.isSafeInteger(program.reward_max_cents) ? ` (up to ${money(program.reward_max_cents)})` : '';
+  if (program.reward_kind === 'fixed_cents') return `${money(program.reward_value)} off`;
+  return program.reward_value >= 100 ? `A free order${cap}` : `${program.reward_value}% off${cap}`;
+}
+
+const targetText = (program) => (program.program_kind === 'stamps' ? `${program.target_value} orders` : `${money(program.target_value)} spent`);
+
+function progressText(program, progress) {
+  return program.program_kind === 'stamps' ? `${progress} of ${program.target_value} orders` : `${money(progress)} of ${money(program.target_value)}`;
+}
+
+/** The program as its owner reads it (LoyaltyProgramDTO). */
+function programView(program) {
+  if (!program) return null;
+  return {
+    id: program.id, is_active: program.is_active === true, program_kind: program.program_kind, title: program.title,
+    target_value: program.target_value, target_text: targetText(program),
+    min_order_cents: program.min_order_cents, min_order_text: money(program.min_order_cents),
+    reward_kind: program.reward_kind, reward_value: program.reward_value,
+    reward_max_cents: program.reward_max_cents ?? null, reward_expires_days: program.reward_expires_days ?? null,
+    reward_text: rewardText(program), created_at: iso(program.created_at), updated_at: iso(program.updated_at),
+  };
+}
+
+/** The program as anyone reads it on the business's page (`loyalty_summary`). */
+function summaryOf(program) {
+  return {
+    title: program.title, program_kind: program.program_kind, target_value: program.target_value, min_order_cents: program.min_order_cents,
+    reward_text: rewardText(program), target_text: targetText(program), min_order_text: money(program.min_order_cents),
+  };
+}
+
+// ── Reading ──────────────────────────────────────────────────
+
+async function readProgram(businessUserId) {
+  if (!UUID.test(String(businessUserId || ''))) return null;
+  const { data, error } = await supabaseAdmin.from('BusinessLoyaltyProgram').select(PROGRAM_COLUMNS).eq('business_user_id', businessUserId).maybeSingle();
+  if (error) throw unavailable();
+  return data || null;
+}
+
+async function readCard(businessUserId, userId) {
+  if (!userId) return null;
+  const { data, error } = await supabaseAdmin.from('CustomerLoyaltyCard').select(CARD_COLUMNS)
+    .eq('business_user_id', businessUserId).eq('user_id', userId).maybeSingle();
+  if (error) throw unavailable();
+  return data || null;
+}
+
+/**
+ * The rewards on a card that can be used now. Where the program says a reward lapses, the card's rewards do so that
+ * many days after it last earned one.
+ */
+function usableRewards(program, card, nowMs = Date.now()) {
+  const held = card?.rewards_available || 0;
+  if (!held || !program?.reward_expires_days || !card.last_earned_at) return held;
+  return Date.parse(card.last_earned_at) + program.reward_expires_days * 24 * 60 * 60 * 1000 < nowMs ? 0 : held;
+}
+
+// ── The owner's setup ────────────────────────────────────────
+
+const whole = (value) => (Number.isSafeInteger(value) ? value : NaN);
+const between = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+
+/** The program a PUT body asks for, checked against the table's own limits. Throws 400 VALIDATION with `field`. */
+function programFrom(body = {}) {
+  if (typeof body.is_active !== 'boolean') throw invalid('is_active', 'Choose whether the punch card is on.');
+  if (!['stamps', 'spend'].includes(body.program_kind)) throw invalid('program_kind', 'Choose stamps or spend.');
+  const title = typeof body.title === 'string' ? body.title.replace(/\s+/g, ' ').trim() : '';
+  if (!title || title.length > 80) throw invalid('title', 'Give the punch card a name of up to 80 characters.');
+  const target = whole(body.target_value);
+  if (body.program_kind === 'stamps' && !between(target, 2, 30)) throw invalid('target_value', 'A reward can take 2 to 30 orders.');
+  if (body.program_kind === 'spend' && !between(target, 1000, 1000000)) throw invalid('target_value', 'A reward can take $10 to $10,000 of spending.');
+  const minOrder = body.min_order_cents === undefined || body.min_order_cents === null ? 500 : whole(body.min_order_cents);
+  if (!between(minOrder, 100, 50000)) throw invalid('min_order_cents', 'The smallest order that counts can be $1 to $500.');
+  if (!['fixed_cents', 'percent_off'].includes(body.reward_kind)) throw invalid('reward_kind', 'Choose an amount off or a percent off.');
+  const reward = whole(body.reward_value);
+  if (body.reward_kind === 'fixed_cents' && !between(reward, 100, 50000)) throw invalid('reward_value', 'The reward can be $1 to $500 off.');
+  if (body.reward_kind === 'percent_off' && !between(reward, 5, 100)) throw invalid('reward_value', 'The reward can be 5% to 100% off.');
+  const sent = (value) => value !== undefined && value !== null;
+  let cap = null;
+  if (sent(body.reward_max_cents)) {
+    if (body.reward_kind !== 'percent_off') throw invalid('reward_max_cents', 'Only a percent off can have a most it takes off.');
+    cap = whole(body.reward_max_cents);
+    if (!between(cap, 100, 50000)) throw invalid('reward_max_cents', 'The most a reward takes off can be $1 to $500.');
+  }
+  let expires = null;
+  if (sent(body.reward_expires_days)) {
+    expires = whole(body.reward_expires_days);
+    if (!between(expires, 7, 365)) throw invalid('reward_expires_days', 'A reward can last 7 to 365 days.');
+  }
+  return { is_active: body.is_active, program_kind: body.program_kind, title, target_value: target, min_order_cents: minOrder,
+    reward_kind: body.reward_kind, reward_value: reward, reward_max_cents: cap, reward_expires_days: expires };
+}
+
+async function statsOf(businessUserId) {
+  const { data, error } = await supabaseAdmin.rpc('business_loyalty_stats', { p_business_user_id: businessUserId });
+  if (error || !data) throw unavailable();
+  return { enrolled_count: data.enrolled_count || 0, rewards_issued: data.rewards_issued || 0, rewards_redeemed: data.rewards_redeemed || 0 };
+}
+
+/** `GET /api/businesses/:businessId/loyalty`: { program, stats }. */
+async function forOwner(businessUserId) {
+  const [program, stats] = await Promise.all([readProgram(businessUserId), statsOf(businessUserId)]);
+  return { program: programView(program), stats };
+}
+
+/** `PUT /api/businesses/:businessId/loyalty`: makes or changes the business's one program. Answers as forOwner. */
+async function save(businessUserId, body) {
+  const next = programFrom(body);
+  const current = await readProgram(businessUserId);
+  if (current && current.program_kind !== next.program_kind) {
+    // Stamps and cents are counted in the same column: a card part-way through one can't be read as the other.
+    const { count, error } = await supabaseAdmin.from('CustomerLoyaltyCard').select('id', { count: 'exact', head: true })
+      .eq('business_user_id', businessUserId).or('progress_value.gt.0,rewards_available.gt.0');
+    if (error) throw unavailable();
+    if (count) throw fail(409, 'LOYALTY_KIND_LOCKED', "Customers already have progress on this card, so its kind can't change.");
+  }
+  const { error } = await supabaseAdmin.from('BusinessLoyaltyProgram')
+    .upsert({ business_user_id: businessUserId, ...next, updated_at: new Date().toISOString() }, { onConflict: 'business_user_id' });
+  if (error) {
+    logger.warn('loyalty.program_not_saved', { businessUserId, error: error.message });
+    // A limit the table itself keeps (its CHECKs) reads as a bad value, never as a fault.
+    if (error.code === '23514') throw invalid('target_value', "That punch card can't be saved. Check its numbers.");
+    throw unavailable("We couldn't save the punch card. Please try again.");
+  }
+  return forOwner(businessUserId);
+}
+
+// ── The public page and the buyer ────────────────────────────
+
+/**
+ * The page keys of `GET /api/businesses/public/:username`: { loyalty_summary } while the program is on (with
+ * `viewer_card` for a signed-in viewer who is not on the business's team), else {}. Never throws.
+ */
+async function pageKeys({ businessUserId, viewerId = null }) {
+  try {
+    const program = await readProgram(businessUserId);
+    if (!program || program.is_active !== true) return {};
+    const summary = summaryOf(program);
+    if (viewerId && viewerId !== businessUserId && !(await shared.isBusinessInsider(businessUserId, viewerId))) {
+      const card = await readCard(businessUserId, viewerId);
+      const progress = card?.progress_value || 0;
+      summary.viewer_card = { progress_value: progress, rewards_available: usableRewards(program, card), progress_text: progressText(program, progress) };
+    }
+    return { loyalty_summary: summary };
+  } catch (err) {
+    logger.warn('loyalty.page_keys_unread', { businessUserId, error: err.message });
+    return {};
+  }
+}
+
+/** `GET /api/loyalty/mine`: the signed-in buyer's cards with progress or a reward, newest activity first. */
+async function mine(userId) {
+  const { data: cards, error } = await supabaseAdmin.from('CustomerLoyaltyCard').select(CARD_COLUMNS).eq('user_id', userId)
+    .or('progress_value.gt.0,rewards_available.gt.0').order('updated_at', { ascending: false }).limit(200);
+  if (error) throw unavailable();
+  if (!cards?.length) return { cards: [] };
+  const businessIds = [...new Set(cards.map((c) => c.business_user_id))];
+  let programs; let users; let profiles;
+  try {
+    [programs, users, profiles] = await Promise.all([
+      shared.readByIds(businessIds, (some) => supabaseAdmin.from('BusinessLoyaltyProgram').select(PROGRAM_COLUMNS).in('business_user_id', some)),
+      shared.readByIds(businessIds, (some) => supabaseAdmin.from('User').select('id, name, username, profile_picture_url, account_type').in('id', some)),
+      shared.readByIds(businessIds, (some) => supabaseAdmin.from('BusinessProfile').select('business_user_id, is_published').in('business_user_id', some)),
+    ]);
+  } catch (err) {
+    throw unavailable();
+  }
+  const programOf = new Map(programs.map((p) => [p.business_user_id, p]));
+  const userOf = new Map(users.map((u) => [u.id, u]));
+  const published = new Set(profiles.filter((p) => p.is_published === true).map((p) => p.business_user_id));
+  const out = [];
+  for (const card of cards) {
+    const program = programOf.get(card.business_user_id);
+    const user = userOf.get(card.business_user_id);
+    if (!program || !user || user.account_type !== 'business' || !published.has(card.business_user_id)) continue;
+    out.push({
+      id: card.id,
+      business: { id: user.id, username: user.username || null, name: (user.name || user.username || 'A business').trim(), logo_url: user.profile_picture_url || null },
+      program: { title: program.title, program_kind: program.program_kind, target_value: program.target_value, min_order_cents: program.min_order_cents,
+        reward_text: rewardText(program), target_text: targetText(program), is_active: program.is_active === true },
+      progress_value: card.progress_value || 0,
+      rewards_available: program.is_active === true ? usableRewards(program, card) : 0,
+      progress_text: progressText(program, card.progress_value || 0),
+      last_earned_at: iso(card.last_earned_at),
+    });
+  }
+  return { cards: out };
+}
+
+// ── Checkout ─────────────────────────────────────────────────
+
+/** What one reward takes off a sale of `subtotalCents`: never more than the sale. */
+function discountFor(program, subtotalCents) {
+  if (program.reward_kind === 'fixed_cents') return Math.min(program.reward_value, subtotalCents);
+  const off = Math.round((subtotalCents * program.reward_value) / 100);
+  return Math.min(subtotalCents, Number.isSafeInteger(program.reward_max_cents) ? Math.min(off, program.reward_max_cents) : off);
+}
+
+const sentCoupon = (body) => Boolean(body?.offer_delivery_id || body?.coupon_code || body?.offer_redemption_id);
+
+/** One discount an order (PC-INV-6): a reward asked for beside a coupon is refused, in preview and in create. */
+function assertOneSource(body) {
+  if (body?.apply_loyalty_reward === true && sentCoupon(body)) throw invalid('apply_loyalty_reward', ONE_SOURCE);
+}
+
+/**
+ * The business's punch card as a bag's checkout reads it. Nothing is written or taken. Answers null when the business
+ * has no program that is on, else
+ *   { program, card, usable, asked, applied, discountCents, error, reason }
+ * `asked`: the buyer sent apply_loyalty_reward. A reward that can't be used leaves `applied` false with why.
+ */
+async function forCheckout({ businessUserId, body, viewer, paymentMode, subtotalCents }) {
+  assertOneSource(body);
+  const asked = body?.apply_loyalty_reward === true;
+  let program;
+  try {
+    program = await readProgram(businessUserId);
+  } catch (err) {
+    if (!asked) return null;
+    throw err;
+  }
+  if (!program || program.is_active !== true) {
+    return asked ? { program: null, card: null, usable: 0, asked, applied: false, discountCents: 0, reason: 'no_reward', error: "This business doesn't have a punch card right now." } : null;
+  }
+  const base = { program, card: null, usable: 0, asked, applied: false, discountCents: 0, error: null, reason: null };
+  if (!viewer?.id) return asked ? { ...base, reason: 'sign_in_required', error: 'Sign in to use a reward.' } : base;
+  let card;
+  try {
+    card = await readCard(businessUserId, viewer.id);
+  } catch (err) {
+    if (asked) return { ...base, reason: 'unavailable', error: "We couldn't check your reward. Please try again." };
+    return base;
+  }
+  const usable = usableRewards(program, card);
+  const read = { ...base, card, usable };
+  if (!asked) return read;
+  if (paymentMode !== 'prepaid') return { ...read, reason: 'prepaid_only', error: 'Rewards come off card orders. Pay by card to use yours.' };
+  if (usable < 1) return { ...read, reason: 'no_reward', error: "You don't have a reward to use yet." };
+  return { ...read, applied: true, discountCents: discountFor(program, subtotalCents) };
+}
+
+/**
+ * The `loyalty` key of an order preview (addendum L3) from forCheckout's answer and the priced sale; undefined when
+ * the business has no program that is on.
+ */
+function previewKey(read, { viewer, paymentMode, saleCents }) {
+  if (!read?.program) return undefined;
+  const { program, card } = read;
+  const progress = card?.progress_value || 0;
+  return {
+    ...summaryOf(program),
+    progress_value: progress, rewards_available: read.usable, progress_text: progressText(program, progress),
+    applied: read.applied, discount_cents: read.applied ? read.discountCents : 0,
+    discount_text: read.applied && read.discountCents > 0 ? `-${money(read.discountCents)}` : money(0),
+    label: read.applied ? REWARD_LABEL : null,
+    error: read.applied ? null : read.error || null,
+    ...(read.asked && !read.applied && read.reason ? { reason: read.reason } : {}),
+    earns: Boolean(viewer?.id) && paymentMode === 'prepaid' && saleCents >= program.min_order_cents,
+  };
+}
+
+// ── The card's own moves (database functions) ────────────────
+
+async function rpc(name, args) {
+  const { data, error } = await patientRpc(name, args);
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return data;
+}
+
+/**
+ * Takes one reward off the buyer's card for an order (once an order, however often it is asked). Answers
+ * { ok: true } or { ok: false, reason: 'no_reward' | 'unavailable' }.
+ */
+async function consume({ businessUserId, userId, orderId }) {
+  try {
+    const answer = await rpc('consume_loyalty_reward', { p_business_user_id: businessUserId, p_user_id: userId, p_order_id: orderId });
+    if (answer?.ok !== true) {
+      logger.info('loyalty.reward_refused', { orderId, error: answer?.error });
+      return { ok: false, reason: 'no_reward' };
+    }
+    return { ok: true };
+  } catch (err) {
+    logger.warn('loyalty.reward_not_taken', { orderId, error: err.message });
+    return { ok: false, reason: 'unavailable' };
+  }
+}
+
+/** Gives back the reward an order took, once. Answers whether it is settled (true also when there was none to give back). */
+async function restore({ businessUserId, userId, orderId }) {
+  try {
+    const answer = await rpc('restore_loyalty_reward', { p_business_user_id: businessUserId, p_user_id: userId, p_order_id: orderId });
+    if (answer?.restored) logger.info('loyalty.reward_restored', { orderId });
+    return answer?.ok === true;
+  } catch (err) {
+    logger.warn('loyalty.reward_not_restored', { orderId, error: err.message });
+    return false;
+  }
+}
+
+/**
+ * Credits a paid sale to the buyer's card: a stamp, or its cents. `sourceRef` names the payment or the order, so the
+ * same sale is credited once. Answers true when there is nothing left to do. Never throws.
+ */
+async function credit({ businessUserId, userId, sourceRef, saleCents }) {
+  if (!businessUserId || !userId || !sourceRef || businessUserId === userId) return true;
+  if (!Number.isSafeInteger(saleCents) || saleCents <= 0) return true;
+  try {
+    const answer = await rpc('credit_loyalty_card', { p_business_user_id: businessUserId, p_user_id: userId, p_source_ref: sourceRef, p_order_subtotal_cents: saleCents });
+    if (answer?.credited) logger.info('loyalty.credited', { sourceRef, rewardsEarned: answer.rewards_earned || 0 });
+    return answer?.ok === true;
+  } catch (err) {
+    logger.warn('loyalty.credit_later', { sourceRef, error: err.message });
+    return false;
+  }
+}
+
+/** Takes back the credit of a sale that was refunded in full (clamped at nothing; once a source). Never throws. */
+async function reverse({ businessUserId, userId, sourceRef }) {
+  if (!businessUserId || !userId || !sourceRef) return true;
+  try {
+    const answer = await rpc('reverse_loyalty_credit', { p_business_user_id: businessUserId, p_user_id: userId, p_source_ref: sourceRef });
+    if (answer?.reversed) logger.info('loyalty.credit_reversed', { sourceRef, reason: answer.reason || null });
+    return answer?.ok === true;
+  } catch (err) {
+    logger.warn('loyalty.reverse_later', { sourceRef, error: err.message });
+    return false;
+  }
+}
+
+module.exports = {
+  REWARD_LABEL, ONE_SOURCE, programFrom, programView, summaryOf, rewardText, targetText, progressText, usableRewards, discountFor,
+  readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse,
+};

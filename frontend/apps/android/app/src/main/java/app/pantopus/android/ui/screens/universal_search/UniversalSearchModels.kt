@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.universal_search
 
 import androidx.compose.ui.graphics.Color
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -31,6 +32,9 @@ enum class UniversalSearchTab(
     People("people", "People", UniversalSearchKind.Person),
     Beacons("beacons", "Beacons", UniversalSearchKind.Beacon),
     Businesses("businesses", "Businesses", UniversalSearchKind.Business),
+
+    /** What local businesses sell; drawn only while a search found some. Its rows aren't [UniversalSearchResult]s. */
+    Items("items", "Items", null),
     Homes("homes", "Homes", UniversalSearchKind.Home),
     ;
 
@@ -127,6 +131,15 @@ internal fun launchSearchableNouns(): List<String> =
         "homes",
     )
 
+/** Things local businesses sell that fit the search. */
+data class UniversalSearchItems(
+    val rows: List<ItemSearchHitDto> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val hasMore: Boolean = false,
+    val loadingMore: Boolean = false,
+)
+
 /**
  * Where a tapped result navigates. The host maps this onto a
  * `ChildRoutes` string in `RootTabScreen.kt`.
@@ -150,6 +163,13 @@ sealed interface UniversalSearchDestination {
 
     data class Home(
         val homeId: String,
+    ) : UniversalSearchDestination
+
+    /** A business's page, opened on one thing it sells; with its bag next when that can be ordered now. */
+    data class Item(
+        val businessId: String,
+        val itemId: String,
+        val orderable: Boolean,
     ) : UniversalSearchDestination
 }
 

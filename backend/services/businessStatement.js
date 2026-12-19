@@ -39,7 +39,7 @@ const PAYMENT_COLUMNS = 'id, payer_id, payee_id, gig_id, amount_total, refunded_
 // What each sale is called on the statement (M1's "What you sold").
 const FEATURE_LABELS = {
   invoice: 'Invoices', pay_link: 'Pay-links & QR', plan_spot: 'Plans · Spots', plan_bill: 'Plans · Bills', booking: 'Bookings',
-  package: 'Packages', catalog_order: 'Storefront orders', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
+  package: 'Packages', catalog_order: 'Storefront orders', gift_card: 'Gift cards', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
 };
 
 /** The month `month` (YYYY-MM; this one when none is given) where the business is: { month, time_zone, from, to }. */
@@ -394,7 +394,8 @@ async function statementFor(businessId, monthParam) {
     || ({ invoice: 'An invoice', pay_link: p?.metadata?.way_in === 'counter_qr' ? 'At the counter' : 'A payment link', booking: 'A booking',
       package: 'A package', tip: 'A tip', task: 'A task',
       // A storefront order (Wave D) by its number, so the owner can match it to the order queue.
-      catalog_order: p?.metadata?.order_number ? `Order ${p.metadata.order_number}` : 'A storefront order' }[featureOf(p || {})] || 'A sale');
+      catalog_order: p?.metadata?.order_number ? `Order ${p.metadata.order_number}` : 'A storefront order',
+      gift_card: 'A gift card' }[featureOf(p || {})] || 'A sale');
   const newFromPantopus = newIds.map((id) => {
     const first = payments.filter((p) => p.payer_id === id)[0];
     const c = customerOf.get(id);
@@ -406,7 +407,8 @@ async function statementFor(businessId, monthParam) {
     };
   });
 
-  const [payouts, marketing] = await Promise.all([monthPayouts(businessId, range), marketingSpend(businessId, range)]);
+  const [payouts, marketing, giftCardOrders] = await Promise.all([monthPayouts(businessId, range), marketingSpend(businessId, range),
+    require('./businessCommerce/orderTender').statementPart(businessId, range)]);
   const pantopusFeeOnPantopus = payments.filter((p) => pantopusPayers.has(payerKey(p))).reduce((sum, p) => sum + lines.get(p.id).fee, 0);
 
   return {
@@ -430,6 +432,9 @@ async function statementFor(businessId, monthParam) {
     // What the business paid for its own mail campaigns: beside its sales, in none of their totals.
     marketing_spend: marketing,
     net_after_marketing_cents: totals.yours_cents - marketing.net_cents,
+    // What gift cards paid of its orders (Phase C1): money it was paid when the gift cards were sold, so in none of the
+    // totals above; the sales tax in it is the business's to report. Absent when there were none.
+    ...(giftCardOrders ? { gift_card_orders: giftCardOrders } : {}),
     sales: payments.map((p) => {
       const l = lines.get(p.id);
       return {
@@ -473,6 +478,12 @@ function statementCsv(statement) {
     ['Card fees', t.card_fee_cents], ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
     ['Held in disputes', t.disputed_held_cents], ['Tips', t.tips_cents], ['Card fee on tips', t.tip_card_fee_cents],
     ['Sales tax collected', t.tax_cents], ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
+  if (statement.gift_card_orders) {
+    const g = statement.gift_card_orders;
+    rows.push(['Orders paid with gift cards (not in the totals above)', dollars(g.paid_cents)]);
+    rows.push(['Sales tax in those orders', dollars(g.tax_cents)]);
+    rows.push(['Tips in those orders', dollars(g.tips_cents)]);
+  }
   rows.push([]);
   rows.push(['Payouts', 'Sent on', 'To']);
   for (const p of statement.payouts) rows.push(['', p.sent_on, p.to === 'owner_wallet' ? "Owner's wallet (before payouts were set up)" : 'Payout account', dollars(p.cents)]);

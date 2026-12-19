@@ -26,12 +26,24 @@ final class StorefrontCheckoutModel {
     let businessId: String
     let businessName: String
     let places: [Storefront.Place]
+    /// It can be picked up at a time the buyer chooses (Phase C1).
+    let takesSchedule: Bool
+    let times: PickupTimes
     private(set) var preview: StorefrontPreviewDTO?
     private(set) var isPricing = false
-    private(set) var isPlacing = false
-    private(set) var problem: StorefrontProblem?
+    var isPlacing = false
+    var problem: StorefrontProblem?
     /// A line that isn't a refusal: a price that changed, a coupon taken off, a card that was declined.
-    private(set) var notice: String?
+    var notice: String?
+    /// Something that worked, said until the bag changes: the phone is verified.
+    private(set) var goodNews: String?
+    /// What can be verified to pay at pickup, read once the server asks for it.
+    private(set) var proof: PickupProof?
+    /// The gift cards that can pay here (`StorefrontCheckoutSheet+GiftCard`).
+    var giftCards: [GiftCardDTO] = []
+    var giftCardProblem: String?
+    var isAddingGiftCard = false
+    @ObservationIgnored var askedForGiftCards = false
     /// The bag couldn't be priced at all (offline, a server fault): Try again.
     private(set) var pricingFailed: String?
     private(set) var coupons: [SavedCouponDTO] = []
@@ -40,19 +52,29 @@ final class StorefrontCheckoutModel {
     /// The code they typed wasn't taken: it stays in its box to be corrected.
     private(set) var codeRefused = false
     /// The order, once it is in: the sheet becomes its tracker.
-    private(set) var placed: StorefrontOrderDTO?
+    var placed: StorefrontOrderDTO?
+    /// "Schedule" is picked, with or without a time yet.
+    var isScheduling = false
+    /// Why the time they had is gone, said where the next one is chosen.
+    var timeLost: String?
 
-    private let api: APIClient
-    private let bags: StorefrontBags
-    private let checkout: CheckoutCoordinator
+    let api: APIClient
+    let bags: StorefrontBags
+    let checkout: CheckoutCoordinator
     private var pricing: Task<Void, Never>?
     private var chosenMode = false
+    /// They said as soon as possible themselves: a closed shop then says so, and doesn't switch it back.
+    @ObservationIgnored var choseNow = false
+    /// The time a link asked for, until the times are read.
+    @ObservationIgnored var wantedPickup: Date?
 
     init(
         businessId: String,
         businessName: String,
         places: [Storefront.Place] = [],
         startsWith mode: StorefrontPaymentMode = .prepaid,
+        takesSchedule: Bool = false,
+        pickupAt: Date? = nil,
         api: APIClient = .shared,
         bags: StorefrontBags = .shared,
         checkout: CheckoutCoordinator = CheckoutCoordinator()
@@ -61,6 +83,9 @@ final class StorefrontCheckoutModel {
         self.businessName = businessName
         self.places = places
         self.mode = mode
+        self.takesSchedule = takesSchedule
+        wantedPickup = pickupAt
+        times = PickupTimes(businessId: businessId, api: api)
         self.api = api
         self.bags = bags
         self.checkout = checkout
@@ -71,13 +96,13 @@ final class StorefrontCheckoutModel {
     }
 
     var canPlace: Bool {
-        guard let preview, bag != nil else { return false }
+        guard let preview, bag != nil, !needsTime else { return false }
         return preview.valid && problem == nil && !isPricing && !isPlacing
     }
 
     /// The coupons that could go on: not the one already there, nor one for the counter only.
     var offeredCoupons: [SavedCouponDTO] {
-        guard mode == .prepaid, bag?.coupon == nil else { return [] }
+        guard mode == .prepaid, bag?.coupon == nil, bag?.usesReward != true else { return [] }
         return coupons.filter { $0.place != "in_store" }
     }
 
@@ -88,6 +113,7 @@ final class StorefrontCheckoutModel {
         async let saved = readCoupons()
         await settleAttempt()
         guard placed == nil else { return }
+        await openTimes()
         await price()
         coupons = await saved
     }
@@ -99,6 +125,9 @@ final class StorefrontCheckoutModel {
         problem = nil
         notice = nil
         tip = .none
+        isScheduling = false
+        timeLost = nil
+        choseNow = false
         // The form is drawn again, and opens as it did the first time.
         placed = nil
     }
@@ -176,14 +205,20 @@ final class StorefrontCheckoutModel {
         changed(after: .zero)
     }
 
+    func useReward(_ on: Bool) {
+        bags.setReward(on, businessId: businessId)
+        changed(after: .zero)
+    }
+
     func removeCoupon() {
         bags.setCoupon(nil, businessId: businessId)
         changed(after: .zero)
     }
 
     /// The bag isn't what was priced: the old refusal says nothing about it any more.
-    private func changed(after delay: Duration = .milliseconds(300)) {
+    func changed(after delay: Duration = .milliseconds(300)) {
         notice = nil
+        goodNews = nil
         problem = nil
         guard bag != nil else {
             pricing?.cancel()
@@ -206,7 +241,7 @@ final class StorefrontCheckoutModel {
 
     // MARK: - Pricing
 
-    private func body(tipCents: Int) -> StorefrontOrderBody? {
+    func body(tipCents: Int) -> StorefrontOrderBody? {
         guard let bag else { return nil }
         return StorefrontOrderBody(
             locationId: bag.locationId,
@@ -222,7 +257,11 @@ final class StorefrontCheckoutModel {
             tipCents: mode == .prepaid ? tipCents : 0,
             couponCode: mode == .prepaid && bag.coupon?.deliveryId == nil ? bag.coupon?.code : nil,
             offerDeliveryId: mode == .prepaid ? bag.coupon?.deliveryId : nil,
-            wayIn: bag.wayIn
+            wayIn: bag.wayIn,
+            scheduledForAt: bag.pickup?.startAt,
+            pickupWindowEndAt: bag.pickup?.endAt,
+            appliesReward: mode == .prepaid ? bag.usesReward : nil,
+            giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
     }
 
@@ -236,7 +275,7 @@ final class StorefrontCheckoutModel {
         }
     }
 
-    private func price(saying note: String? = nil) async {
+    func price(saying note: String? = nil) async {
         guard let request = body(tipCents: tipCents(on: preview)) else { return }
         isPricing = true
         defer { if !Task.isCancelled { isPricing = false } }
@@ -283,15 +322,40 @@ final class StorefrontCheckoutModel {
             kept.label = label
             bags.setCoupon(kept, businessId: businessId)
         }
+        if let loyalty = answer.loyalty, !loyalty.applied, let said = loyalty.error, bag?.usesReward == true, mode == .prepaid {
+            bags.setReward(false, businessId: businessId)
+            notice = said
+        }
+        takeGiftCard(answer)
         problem = answer.warnings.first.map {
             StorefrontProblem.reading(
                 code: $0.code,
                 message: $0.message,
                 details: $0.details,
                 cardTaken: answer.modes.prepaid && mode == .payAtPickup,
-                pickupTaken: answer.modes.payAtPickup && mode == .prepaid
+                pickupTaken: answer.modes.payAtPickup && mode == .prepaid,
+                scheduleTaken: takesSchedule && bag?.pickup == nil
             )
         }
+        askForProof()
+        takeTime(answer)
+    }
+
+    /// Paying at pickup needs a verified phone or home: which of them this person can verify is read now.
+    func askForProof() {
+        guard let problem, problem.fix == .verify, proof == nil else { return }
+        Task {
+            let read = await PickupProof.read(ways: problem.verifyWith, api: api)
+            proof = read
+        }
+    }
+
+    /// Their phone is proven: the bag goes straight on with paying at pickup.
+    func phoneVerified() async {
+        proof = nil
+        problem = nil
+        await price()
+        if problem == nil, pricingFailed == nil { goodNews = "Your phone is verified. You can pay at pickup." }
     }
 
     private func notPriced(_ failure: StorefrontFailure) {
@@ -308,157 +372,6 @@ final class StorefrontCheckoutModel {
             cardTaken: false,
             pickupTaken: false
         )
-    }
-}
-
-// MARK: - Placing it
-
-extension StorefrontCheckoutModel {
-    func place() async {
-        guard canPlace, let preview, var request = body(tipCents: preview.tipCents), let bag else { return }
-        isPlacing = true
-        notice = nil
-        defer { isPlacing = false }
-        let note = bag.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        request.customerNote = note.isEmpty ? nil : note
-        request.expectedTotalCents = preview.totalCents
-        var attempt = attempt(for: request, in: bag)
-        var answer: StorefrontOrderPlacedResponse
-        do {
-            answer = try await send(request, as: attempt)
-            // The same request answers the order it made before, even one that came to nothing since: this tap is
-            // then an order of its own.
-            if Self.cameToNothing(answer.order) {
-                attempt = .init(requestId: UUID().uuidString.lowercased(), terms: attempt.terms, orderId: nil)
-                answer = try await send(request, as: attempt)
-            }
-        } catch let failure as StorefrontFailure {
-            await notPlaced(failure)
-            return
-        } catch {
-            return
-        }
-        guard !Self.cameToNothing(answer.order) else {
-            bags.setAttempt(nil, businessId: businessId)
-            notice = "Couldn't start your order. Please try again."
-            return
-        }
-        guard let payment = answer.payment else {
-            finish(answer.order)
-            return
-        }
-        // Written down before the card is asked for: from here on the order can always be asked about.
-        var started = attempt
-        started.orderId = answer.order.id
-        bags.setAttempt(started, businessId: businessId)
-        await hold(payment, order: answer.order)
-    }
-
-    /// Sends the order under this attempt's request id, written down first so a lost answer can be asked for again.
-    private func send(_ body: StorefrontOrderBody, as attempt: StorefrontBag.Attempt) async throws -> StorefrontOrderPlacedResponse {
-        var request = body
-        request.clientRequestId = attempt.requestId
-        bags.setAttempt(attempt, businessId: businessId)
-        return try await StorefrontAPI.send(StorefrontEndpoints.placeOrder(businessId: businessId, body: request), api: api)
-    }
-
-    /// An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go.
-    /// (One paid at pickup that the business declined, or never answered, did reach it: that one is shown.)
-    private static func cameToNothing(_ order: StorefrontOrderDTO) -> Bool {
-        order.status == .cancelled || (order.paymentMode == .prepaid && (order.status == .expired || order.status == .declined))
-    }
-
-    /// The same bag keeps its request id, so asking twice makes one order.
-    private func attempt(for request: StorefrontOrderBody, in bag: StorefrontBag) -> StorefrontBag.Attempt {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let terms = (try? encoder.encode(request)).flatMap { String(data: $0, encoding: .utf8) } ?? UUID().uuidString
-        if let attempt = bag.attempt, attempt.terms == terms { return attempt }
-        return .init(requestId: UUID().uuidString.lowercased(), terms: terms, orderId: nil)
-    }
-
-    private func hold(_ payment: StorefrontOrderPlacedResponse.Payment, order: StorefrontOrderDTO) async {
-        let outcome = await checkout.present(PaymentIntentSheetParams(
-            clientSecret: payment.clientSecret,
-            customer: payment.customerId,
-            ephemeralKey: payment.ephemeralKey,
-            publishableKey: payment.publishableKey
-        ))
-        switch outcome {
-        case .paid:
-            await confirm(order)
-        case .canceled:
-            await letGo(order.id, saying: nil)
-        case let .declined(text), let .failed(text):
-            // The sheet can also end badly when the answer to a hold was lost on the way: the server is asked first.
-            if await isHeld(order.id) { return }
-            await letGo(order.id, saying: text)
-        }
-    }
-
-    /// The card was held: the server asks Stripe, and only then is it ordered.
-    private func confirm(_ order: StorefrontOrderDTO) async {
-        if await isHeld(order.id) { return }
-        // Not known yet. Stripe tells the server itself, so the tracker shows it coming in.
-        finish(order)
-    }
-
-    /// True when the order is in, and the sheet shows it.
-    private func isHeld(_ orderId: String) async -> Bool {
-        for wait in [0, 1, 2] {
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            let answer: StorefrontOrderResponse? = try? await StorefrontAPI.send(
-                StorefrontEndpoints.confirmCard(orderId: orderId),
-                api: api
-            )
-            if let order = answer?.order, order.status != .pendingPayment {
-                finish(order)
-                return true
-            }
-        }
-        return false
-    }
-
-    /// Nothing was held, or the person backed out: the stock and the coupon are free again and the bag is as it was.
-    private func letGo(_ orderId: String, saying text: String?) async {
-        bags.setAttempt(nil, businessId: businessId)
-        _ = try? await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), as: StorefrontOrderResponse.self, api: api)
-        notice = text
-    }
-
-    private func finish(_ order: StorefrontOrderDTO) {
-        bags.empty(businessId)
-        NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
-        placed = order
-    }
-
-    private func notPlaced(_ failure: StorefrontFailure) async {
-        guard let refusal = failure.refusal else {
-            // It may have gone through: the same request id asks again, and answers with that order.
-            notice = "\(failure.message(or: "Couldn't reach Pantopus.")) Try again: you won't be charged twice."
-            return
-        }
-        bags.setAttempt(nil, businessId: businessId)
-        let read = StorefrontProblem.reading(
-            code: refusal.code,
-            message: refusal.message,
-            details: refusal.details,
-            cardTaken: preview?.modes.prepaid == true && mode == .payAtPickup,
-            pickupTaken: preview?.modes.payAtPickup == true && mode == .prepaid
-        )
-        switch failure.code {
-        case .priceChanged:
-            await price(saying: read.text)
-        case .couponInvalid:
-            bags.setCoupon(nil, businessId: businessId)
-            await price(saying: read.text)
-        case .requestReused:
-            notice = "Your bag changed while the last order was going through. Check My orders first, then try again."
-        case .validation, nil:
-            notice = failure.message(or: "Couldn't place your order. Please try again.")
-        default:
-            problem = read
-        }
     }
 }
 

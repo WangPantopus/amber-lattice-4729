@@ -69,6 +69,8 @@ function DiscoverBusinessesPage() {
     // Universal results
     uniResults,
     uniLoading,
+    uniItems,
+    uniItemsTotal,
     showUniResults,
     groupedUniResults,
 
@@ -160,6 +162,8 @@ function DiscoverBusinessesPage() {
           handleContact={handleContact}
           uniResults={uniResults}
           uniLoading={uniLoading}
+          uniItems={uniItems}
+          uniItemsTotal={uniItemsTotal}
           showUniResults={showUniResults}
           groupedUniResults={groupedUniResults}
           chatTarget={chatTarget}

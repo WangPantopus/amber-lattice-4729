@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -56,6 +57,8 @@ open class StorefrontOrdersRepository
             businessId: String,
             body: OrderPreviewRequest,
         ): NetworkResult<OrderPreviewDto> = safeApiCall { api.preview(businessId, body) }
+
+        open suspend fun pickupSlots(businessId: String): NetworkResult<PickupSlotsResponse> = safeApiCall { api.pickupSlots(businessId) }
 
         open suspend fun create(
             businessId: String,

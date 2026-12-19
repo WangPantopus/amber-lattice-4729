@@ -139,6 +139,7 @@ final class DiscoverySlotPickerViewModel {
         guard !didLoad else { return }
         didLoad = true
         await loadHostInfo()
+        if let asked = BookingSlotAsk.take(slug: slug, eventTypeSlug: eventTypeSlug), await open(at: asked) { return }
         await fetchRange()
         // If the current month has nothing open, advance to the first month that
         // does — so an invitee (incl. the C8 "see open times" hand-off) lands on
@@ -146,6 +147,24 @@ final class DiscoverySlotPickerViewModel {
         if phase == .ready, availableDays.isEmpty {
             await jumpNextAvailable()
         }
+    }
+
+    /// A link named the time: when it is still offered, the person goes on with it as if they had tapped it. False,
+    /// and the picker as it always opens, when it isn't.
+    private func open(at asked: Date) async -> Bool {
+        let cal = DiscoveryCalendar.calendar(tz: timezoneId)
+        guard asked > Date(), let furthest = cal.date(byAdding: .year, value: 1, to: Date()), asked < furthest else { return false }
+        let usual = (month: monthAnchor, day: selectedDate)
+        monthAnchor = cal.startOfDay(for: asked)
+        selectedDate = monthAnchor
+        await fetchRange()
+        if phase == .ready, let slot = rangeSlots.first(where: { StorefrontTime.date($0.start) == asked }) {
+            selectSlot(slot)
+            return true
+        }
+        monthAnchor = usual.month
+        selectedDate = usual.day
+        return false
     }
 
     /// Best-effort fetch of the booking page for the host name + pillar. Failures

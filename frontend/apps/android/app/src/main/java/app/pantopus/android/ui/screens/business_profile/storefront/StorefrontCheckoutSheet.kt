@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.OrderPaymentMode
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
+import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.SoldOutLine
 import app.pantopus.android.data.orders.capWords
@@ -83,6 +84,8 @@ internal fun StorefrontCheckoutSheet(
     onDismiss: () -> Unit,
     /** Opens where the person verifies their home, for pay at pickup. */
     onVerify: () -> Unit,
+    /** Opens the two-step phone check over the bag. */
+    onVerifyPhone: () -> Unit = {},
 ) {
     val palette = commercePalette
     // While the order is on its way the sheet stays: swiped out of sight, it would still be over the page.
@@ -121,10 +124,12 @@ internal fun StorefrontCheckoutSheet(
                 EmptyBag(ui, onDismiss)
                 return@Column
             }
+            PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
             BagLines(ui, viewModel)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
-            PaymentChoice(ui, viewModel, onVerify)
+            RewardRow(ui, viewModel)
+            PaymentChoice(ui, viewModel, onVerify, onVerifyPhone)
             if (ui.isPrepaid && ui.takesCards) TipRow(ui, viewModel)
             PantopusTextField(
                 label = "Note for ${ui.businessName} (optional)",
@@ -134,6 +139,7 @@ internal fun StorefrontCheckoutSheet(
                 enabled = !ui.placing,
                 fieldTestTag = "checkout.note",
             )
+            GiftCardRow(ui, viewModel)
             Totals(ui)
             ui.warning?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.warning")) }
             ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
@@ -157,7 +163,7 @@ private fun PickupCard(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(ui.businessName, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             place.address?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false }?.let {
+            preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false && !ui.pickup.later }?.let {
                 Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             preview?.pickupInstructions?.takeIf { it.isNotBlank() }?.let {
@@ -302,7 +308,7 @@ private fun CouponCard(
                         when {
                             coupon?.applied == true -> "Takes ${MoneyText.money(coupon.discountCents ?: 0)} off this order"
                             coupon?.error != null -> coupon.error
-                            else -> "Checking…"
+                            else -> ui.unanswered
                         },
                     action = "Remove",
                     tag = "checkout.coupon.remove",
@@ -395,6 +401,7 @@ private fun PaymentChoice(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
     onVerify: () -> Unit,
+    onVerifyPhone: () -> Unit,
 ) {
     val modes = ui.modes ?: return
     val cap = capWords(modes.payAtPickupCapText)
@@ -420,6 +427,9 @@ private fun PaymentChoice(
                     modifier = Modifier.testTag("checkout.pickupRefused"),
                     action =
                         when {
+                            ui.needsVerifying && VERIFY_PHONE in ui.verifyWith -> {
+                                { WaysToVerify(ui.verifyWith, onVerifyPhone = onVerifyPhone, onVerifyHome = onVerify) }
+                            }
                             ui.needsVerifying -> {
                                 {
                                     CommerceButton("Verify my home", onVerify, style = CommerceButtonStyle.Outline, minHeight = 44.dp)
@@ -446,6 +456,28 @@ private fun PaymentChoice(
                     tone = CommerceTone.Wait,
                     modifier = Modifier.testTag("checkout.payAtPickup"),
                 )
+        }
+    }
+}
+
+/** The ways into paying at pickup, in the server's order; the first is filled. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WaysToVerify(
+    ways: List<String>,
+    onVerifyPhone: () -> Unit,
+    onVerifyHome: () -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        ways.forEachIndexed { index, way ->
+            val phone = way == VERIFY_PHONE
+            CommerceButton(
+                title = if (phone) "Verify your phone (30 sec)" else "Verify your home",
+                onClick = if (phone) onVerifyPhone else onVerifyHome,
+                style = if (index == 0) CommerceButtonStyle.Filled else CommerceButtonStyle.Outline,
+                minHeight = 44.dp,
+                modifier = Modifier.testTag(if (phone) "checkout.verifyPhone" else "checkout.verifyHome"),
+            )
         }
     }
 }
@@ -516,7 +548,7 @@ private fun TotalsRows(preview: OrderPreviewDto) {
         CommerceAmountRow("Subtotal", preview.subtotalText ?: MoneyText.money(preview.subtotalCents))
         if (preview.discountCents > 0) {
             CommerceAmountRow(
-                "Coupon" + (preview.coupon?.label?.let { " ($it)" } ?: ""),
+                if (preview.loyalty?.applied == true) "Loyalty reward" else "Coupon" + (preview.coupon?.label?.let { " ($it)" } ?: ""),
                 preview.discountText ?: MoneyText.money(-preview.discountCents),
                 good = true,
             )
@@ -531,7 +563,27 @@ private fun TotalsRows(preview: OrderPreviewDto) {
             total = true,
             modifier = Modifier.testTag("checkout.total"),
         )
+        preview.giftCard?.takeIf { it.applied }?.let { GiftCardTender(it, preview) }
     }
+}
+
+/** What a gift card pays of the total, and what is left for the buyer's card. */
+@Composable
+private fun GiftCardTender(
+    card: OrderGiftCardDto,
+    preview: OrderPreviewDto,
+) {
+    CommerceAmountRow(
+        "Gift card" + (card.last4?.let { " ending $it" } ?: ""),
+        "-" + MoneyText.money(card.appliedCents ?: 0),
+        good = true,
+    )
+    CommerceAmountRow(
+        "To pay by card",
+        preview.amountDueText ?: MoneyText.money(preview.amountDueCents ?: preview.totalCents),
+        total = true,
+        modifier = Modifier.testTag("checkout.due"),
+    )
 }
 
 @Composable
@@ -539,11 +591,12 @@ private fun PlaceButton(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
 ) {
-    val total = ui.preview?.totalText
+    val total = ui.dueText
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CommerceButton(
             title =
                 when {
+                    ui.pickup.owesTime -> "Choose a pickup time"
                     total == null -> "Place order"
                     ui.isPrepaid -> "Place order · $total"
                     else -> "Place pickup order · pay $total at the counter"
@@ -555,7 +608,9 @@ private fun PlaceButton(
             modifier = Modifier.fillMaxWidth().testTag("checkout.place"),
         )
         Text(
-            if (ui.isPrepaid) {
+            if (ui.nothingDue) {
+                "Nothing is charged to a card. ${ui.businessName} confirms your order before making it."
+            } else if (ui.isPrepaid) {
                 "Your card is authorized now and charged only when ${ui.businessName} accepts. If they can't, the hold is let go."
             } else {
                 "Nothing is paid online. ${ui.businessName} confirms your order before making it."

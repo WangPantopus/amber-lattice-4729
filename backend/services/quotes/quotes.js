@@ -730,7 +730,7 @@ async function afterAccepted(quote, { depositCents = 0 } = {}) {
 // as the customer record's way in (customers.js WAY_WORDS). Other sources say nothing about how they found it.
 const WAY_IN_OF_SOURCE = {
   business_map: 'business_map', business_moment: 'business_moment', pulse_reply: 'pulse_reply', mail_coupon: 'mail_coupon',
-  search: 'search', business_page: 'business_page',
+  search: 'search', global_search: 'global_search', mcp_agent: 'mcp_agent', business_page: 'business_page',
 };
 const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -758,10 +758,11 @@ async function firstInquirySourceRow(businessUserId, customerUserId, until = nul
 }
 
 // The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
-// the Business Map, Search, a Business Moment and a Pulse reply. A quote's customer who came from one of them and is
-// new to the business is charged as one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory
+// the Business Map, Search (its items too), a Business Moment and a Pulse reply; and an outside AI assistant that found
+// it through Pantopus's MCP server ('mcp_agent', Wave 1). A quote's customer who came from one of them and is new to
+// the business is charged as one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory
 // is). Every other place (the business's own page, a Plan, a direct link, a mail coupon) keeps the business's own rate.
-const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'business_moment', 'pulse_reply']);
+const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'global_search', 'mcp_agent', 'business_moment', 'pulse_reply']);
 
 /**
  * Server-side discovery cross-check: reads the customer's earliest BusinessProfileView of this business in the 30-day

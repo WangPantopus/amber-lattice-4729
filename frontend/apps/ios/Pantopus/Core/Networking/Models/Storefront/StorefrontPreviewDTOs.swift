@@ -42,10 +42,19 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     public var offerDeliveryId: String?
     /// Where the buyer found the business (`StorefrontWayIn`), for its fee and its Insights.
     public var wayIn: String?
+    /// The pickup time as `pickup-slots` gave it; nil orders for now.
+    public var scheduledForAt: String?
+    public var pickupWindowEndAt: String?
+    /// Use a reward from the business's punch card; never sent with a coupon.
+    public var appliesReward: Bool?
+    /// A gift card on the person's account; it pays after tax and tip.
+    public var giftCardId: String?
 
     // Placing the order only.
     public var clientRequestId: String?
     public var expectedTotalCents: Int?
+    /// With a gift card on the bag: what the buyer was last shown their own card pays. Another amount is refused.
+    public var expectedDueCents: Int?
     public var customerNote: String?
 
     public init(
@@ -55,7 +64,11 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         tipCents: Int = 0,
         couponCode: String? = nil,
         offerDeliveryId: String? = nil,
-        wayIn: String? = nil
+        wayIn: String? = nil,
+        scheduledForAt: String? = nil,
+        pickupWindowEndAt: String? = nil,
+        appliesReward: Bool? = nil,
+        giftCardId: String? = nil
     ) {
         self.locationId = locationId
         self.paymentMode = paymentMode
@@ -64,6 +77,10 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         self.couponCode = couponCode
         self.offerDeliveryId = offerDeliveryId
         self.wayIn = wayIn
+        self.scheduledForAt = scheduledForAt
+        self.pickupWindowEndAt = pickupWindowEndAt
+        self.appliesReward = appliesReward
+        self.giftCardId = giftCardId
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -75,8 +92,13 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         case couponCode = "coupon_code"
         case offerDeliveryId = "offer_delivery_id"
         case wayIn = "way_in"
+        case scheduledForAt = "scheduled_for_at"
+        case pickupWindowEndAt = "pickup_window_end_at"
+        case appliesReward = "apply_loyalty_reward"
+        case giftCardId = "gift_card_id"
         case clientRequestId = "client_request_id"
         case expectedTotalCents = "expected_total_cents"
+        case expectedDueCents = "expected_amount_due_cents"
         case customerNote = "customer_note"
     }
 
@@ -90,8 +112,13 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(couponCode, forKey: .couponCode)
         try c.encodeIfPresent(offerDeliveryId, forKey: .offerDeliveryId)
         try c.encodeIfPresent(wayIn, forKey: .wayIn)
+        try c.encodeIfPresent(scheduledForAt, forKey: .scheduledForAt)
+        try c.encodeIfPresent(pickupWindowEndAt, forKey: .pickupWindowEndAt)
+        try c.encodeIfPresent(appliesReward, forKey: .appliesReward)
+        try c.encodeIfPresent(giftCardId, forKey: .giftCardId)
         try c.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
         try c.encodeIfPresent(expectedTotalCents, forKey: .expectedTotalCents)
+        try c.encodeIfPresent(expectedDueCents, forKey: .expectedDueCents)
         try c.encodeIfPresent(customerNote, forKey: .customerNote)
     }
 }
@@ -116,6 +143,19 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
     public let totalCents: Int
     public let totalText: String
     public let warnings: [Warning]
+    /// "Sun, Dec 20 · 9:00 AM – 9:15 AM", for a pickup time the server took.
+    public let scheduledPickupText: String?
+    /// The business's punch card and what it does for this order; nil while it has none.
+    public let loyalty: LoyaltyPreviewDTO?
+    /// Gift cards are on for this person: the bag takes one.
+    public let offersGiftCards: Bool
+    public let giftCard: GiftCardPreviewDTO?
+    /// What the buyer's own card is charged once a gift card has paid its part; nil from an older server, where that is
+    /// the total.
+    public let amountDueCents: Int?
+    public let amountDueText: String?
+    /// Nothing is left to pay by card: no card is asked for.
+    public let needsCard: Bool
 
     public struct Modes: Decodable, Sendable, Hashable {
         public let prepaid: Bool
@@ -229,6 +269,12 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         case tipText = "tip_text"
         case totalCents = "total_cents"
         case totalText = "total_text"
+        case scheduledPickupText = "scheduled_pickup_text"
+        case loyalty
+        case giftCard = "gift_card"
+        case amountDueCents = "amount_due_cents"
+        case amountDueText = "amount_due_text"
+        case needsCard = "payment_required"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -251,6 +297,13 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         totalCents = try c.decode(Int.self, forKey: .totalCents)
         totalText = try c.decode(String.self, forKey: .totalText)
         warnings = c.lossyList(Warning.self, forKey: .warnings)
+        scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
+        loyalty = c.lenient(LoyaltyPreviewDTO.self, forKey: .loyalty)
+        offersGiftCards = c.contains(.giftCard)
+        giftCard = c.lenient(GiftCardPreviewDTO.self, forKey: .giftCard)
+        amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)
+        amountDueText = c.lenient(String.self, forKey: .amountDueText)
+        needsCard = c.lenient(Bool.self, forKey: .needsCard) ?? true
     }
 
     /// Why the bag can't be ordered as it is, as `POST …/orders` would refuse it (contract §2's codes).

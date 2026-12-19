@@ -11,6 +11,7 @@
 
 import { apiRequest, get, patch, post } from '../client';
 import type { CatalogItem } from './businesses';
+import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 
 /** What the stock switch answers (team only, so a count is in it). */
 export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity'> & { low_stock?: boolean; updated_at?: string };
@@ -53,6 +54,11 @@ export interface StorefrontCommerce {
   default_prep_minutes: number;
   tax_rate_bps: number;
   pickup_instructions: string | null;
+  /** Phase C1: a pickup can be booked for a later time, also while it is closed now (never while paused). Absent from an older server. */
+  scheduled_pickup_enabled?: boolean;
+  max_schedule_days?: number;
+  min_schedule_lead_minutes?: number;
+  slot_interval_minutes?: number;
 }
 
 // ---- The business's settings ----
@@ -80,6 +86,15 @@ export interface CommerceSettings {
   payout_ready: boolean;
   prepaid_available: boolean;
   pay_at_pickup_available: boolean;
+  /** Phase C1; all five absent from an older server. Times come from the pickup location's opening hours. */
+  scheduled_pickup_enabled?: boolean;
+  /** 1 to 14. */
+  max_schedule_days?: number;
+  /** 15 to 1440. */
+  min_schedule_lead_minutes?: number;
+  slot_interval_minutes?: 15 | 30 | 60 | number;
+  /** Null: no limit. */
+  max_orders_per_slot?: number | null;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;
@@ -91,7 +106,8 @@ export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
 /** 400 VALIDATION with `field` when something can't be set as it is (ordering with no way to pay, say). */
 export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   | 'ordering_enabled' | 'prepaid_enabled' | 'pay_at_pickup_enabled' | 'pay_at_pickup_cap_cents' | 'default_prep_minutes'
-  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'>> & {
+  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
+  | 'scheduled_pickup_enabled' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
   /** Pauses new orders from now; 0 takes them again. Alone, it needs only orders.manage. */
   pause_minutes?: PauseLength;
 };
@@ -107,7 +123,7 @@ export interface OrderLineInput {
 
 /** What opened the storefront. */
 export type OrderWayIn =
-  | 'business_page' | 'business_map' | 'search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'reorder' | 'direct';
+  | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'mcp_agent' | 'reorder' | 'direct';
 
 export interface OrderInput {
   location_id?: string | null;
@@ -120,6 +136,14 @@ export interface OrderInput {
   coupon_code?: string | null;
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
+  /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
+  apply_loyalty_reward?: boolean;
+  /** One of the two, on a card order: a gift card this person claimed, or the code of one. */
+  gift_card_id?: string | null;
+  gift_card_code?: string | null;
+  /** A slot of `getPickupSlots`, unchanged: its `start_at` and `end_at`. Left out for an order for now. */
+  scheduled_for_at?: string | null;
+  pickup_window_end_at?: string | null;
 }
 
 export type PayAtPickupReason =
@@ -145,11 +169,66 @@ export interface PreviewLine {
   in_stock: boolean;
 }
 
+// ---- A pickup booked for later (Phase C1) ----
+
+export interface PickupSlot {
+  start_at: string;
+  end_at: string;
+  /** "9:00 AM – 9:15 AM", at the business. */
+  label: string;
+  /** False: it has as many orders as the business takes. */
+  available: boolean;
+}
+
+export interface PickupDay {
+  /** The date at the business. */
+  date: string;
+  /** "Tomorrow · Sun Dec 20" */
+  label: string;
+  slots: PickupSlot[];
+}
+
+export interface PickupSlots {
+  scheduled_pickup_enabled: boolean;
+  timezone: string;
+  max_schedule_days: number;
+  slot_interval_minutes: number;
+  days: PickupDay[];
+}
+
 /** Why the order can't be placed as it is: a registry code (STORE_PAUSED, OUT_OF_STOCK, PAY_AT_PICKUP_…) and its sentence. */
 export interface OrderWarning {
   code: string;
   message: string;
   details?: OrderErrorDetails | null;
+}
+
+export interface PreviewLoyalty extends LoyaltyProgress, Pick<LoyaltySummary, 'title' | 'program_kind' | 'target_value' | 'min_order_cents' | 'reward_text' | 'target_text'> {
+  applied: boolean;
+  discount_cents: number;
+  discount_text: string;
+  /** "Loyalty reward" */
+  label: string | null;
+  error: string | null;
+  reason?: 'sign_in_required' | 'prepaid_only' | 'no_reward' | 'unavailable' | (string & {}) | null;
+  /** This order adds to the card once it is accepted. */
+  earns: boolean;
+}
+
+export interface PreviewGiftCard {
+  applied: boolean;
+  /** Only for a card this person claimed. */
+  gift_card_id: string | null;
+  last4: string | null;
+  balance_cents: number | null;
+  balance_text: string | null;
+  applied_cents: number;
+  /** With its minus sign ("-$10.04"), as the discount's. */
+  applied_text: string;
+  remaining_balance_cents: number | null;
+  remaining_balance_text: string | null;
+  error: string | null;
+  reason?: 'not_found' | 'no_balance' | 'prepaid_only' | 'rate_limited' | 'unavailable' | (string & {}) | null;
 }
 
 /** Never fails for a state of the business: `valid` is false and `warnings` say why. */
@@ -166,6 +245,8 @@ export interface OrderPreview {
     pay_at_pickup_cap_text: string;
     pay_at_pickup_eligible: boolean;
     pay_at_pickup_ineligible_reason: PayAtPickupReason | (string & {}) | null;
+    /** With `verification_required`: what would open it. Absent from an older server, where only a verified home does. */
+    pay_at_pickup_verify_with?: ('phone' | 'home' | (string & {}))[];
   };
   items: PreviewLine[];
   coupon: {
@@ -191,6 +272,18 @@ export interface OrderPreview {
   total_cents: number;
   total_text: string;
   warnings: OrderWarning[];
+  /** The business's loyalty card and what it does for this bag; absent when it has none running. */
+  loyalty?: PreviewLoyalty | null;
+  /** Only while gift cards are on for the buyer: null when none was sent. */
+  gift_card?: PreviewGiftCard | null;
+  /** What is left to pay once a gift card is used: the total without one. 0: nothing, and no card is asked for. */
+  amount_due_cents?: number;
+  amount_due_text?: string;
+  payment_required?: boolean;
+  /** The slot as the server read it. */
+  scheduled_for_at?: string | null;
+  pickup_window_end_at?: string | null;
+  scheduled_pickup_text?: string | null;
 }
 
 // ---- An order ----
@@ -247,6 +340,19 @@ interface OrderCore {
   payment_state_text?: string;
   /** "Waiting for Sunrise Bakery to accept" */
   status_text?: string;
+  /** Phase C1: `discount_cents` is a loyalty reward, not a coupon. */
+  loyalty_reward_applied?: boolean;
+  /** What the buyer's card was, or will be, charged: the total, less a gift card. */
+  amount_due_cents?: number;
+  amount_due_text?: string;
+  /** Only on an order a gift card helped pay. */
+  gift_card?: { last4: string; applied_cents: number; applied_text: string; refunded_cents: number; refunded_text: string | null } | null;
+  /** Phase C1: an order for later, and when it is picked up ("Sun, Dec 20 · 9:00 AM – 9:15 AM", at the business). */
+  is_scheduled?: boolean;
+  scheduled_for_at?: string | null;
+  pickup_window_end_at?: string | null;
+  scheduled_pickup_text?: string | null;
+  pickup_timezone?: string | null;
 }
 
 /** The buyer's own order. */
@@ -289,6 +395,9 @@ export interface QueueOrder extends OrderCore {
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
   allowed_actions?: (QueueAction | (string & {}))[];
   no_show_available_at?: string | null;
+  /** An order for later: when to start making it, and whether that is still a way off (nothing to do yet). */
+  start_prep_at?: string | null;
+  scheduled_hold?: boolean;
   accept_seconds_left?: number | null;
   /** Only for someone with finance.view. */
   refunded_cents?: number;
@@ -305,7 +414,7 @@ export interface OrderPaymentSheet {
 
 export interface CreatedOrder {
   order: BuyerOrder;
-  /** Null for an order paid at pickup. */
+  /** Null for an order paid at pickup, or one a gift card (or a reward) covers whole: that one is already sent. */
   payment: OrderPaymentSheet | null;
   /** Only for someone without an account: opens the order's page. */
   guest_receipt_token: string | null;
@@ -335,14 +444,22 @@ const guestHeader = (token?: string | null) => (token ? { headers: { 'X-Guest-Re
 export const previewOrder = (businessId: string, data: OrderInput, options?: { signal?: AbortSignal }) =>
   post<OrderPreview>(`${store(businessId)}/preview`, data, { ...PUBLIC_PAGE, ...options });
 
+/** The times a pickup can be booked for, day by day. Anyone may read them; `days` is empty while it can't be booked. */
+export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number } = {}, options?: { signal?: AbortSignal }) =>
+  // Asked afresh: a list half a minute old would offer again the time that just filled up.
+  get<PickupSlots>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-slots`, params, { ...PUBLIC_PAGE, ...options, headers: { 'Cache-Control': 'no-cache' } });
+
 /**
  * 409 OUT_OF_STOCK | PRICE_CHANGED | STORE_PAUSED | STORE_CLOSED | BUSINESS_CANNOT_RECEIVE | ORDER_REQUEST_REUSED |
- * COUPON_INVALID, 422 PAY_AT_PICKUP_CAP_EXCEEDED | PAY_AT_PICKUP_LIMIT_REACHED, 403 PAY_AT_PICKUP_* | BLOCKED |
+ * COUPON_INVALID | SLOT_UNAVAILABLE | SLOT_FULL | LOYALTY_REWARD_UNAVAILABLE | GIFT_CARD_INVALID | GIFT_CARD_BALANCE_CHANGED, 422 PAY_AT_PICKUP_CAP_EXCEEDED | PAY_AT_PICKUP_LIMIT_REACHED, 403 PAY_AT_PICKUP_* | BLOCKED |
  * UNPUBLISHED_BUSINESS, 400 OWN_BUSINESS | VALIDATION.
  */
 export const createOrder = (businessId: string, data: OrderInput & {
+  /** After any refusal (4xx) the next try is an order of its own: another id. */
   client_request_id: string;
   expected_total_cents: number;
+  /** With a gift card: the `amount_due_cents` last shown. If the card now pays less, GIFT_CARD_BALANCE_CHANGED and nothing is charged. */
+  expected_amount_due_cents?: number;
   customer_note?: string | null;
   guest_email?: string | null;
   guest_name?: string | null;
@@ -377,15 +494,17 @@ export const listMyOrders = (params: { status?: 'active' | 'past' | 'all'; curso
 
 // ---- The business's queue (orders.manage) ----
 
-export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed';
+export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed' | 'scheduled';
 
 export interface QueueCounts {
   placed: number;
   in_progress: number;
   ready: number;
+  /** Placed or accepted, for a time still to come (they count above too). Absent from an older server. */
+  scheduled?: number;
 }
 
-/** The live ones oldest first (worked from the top); `completed` is everything closed, newest first. */
+/** The live ones oldest first (worked from the top); `completed` is everything closed, newest first; `scheduled` by pickup time. */
 export interface QueuePage {
   orders: QueueOrder[];
   /** The whole queue's, whatever was asked for. */
@@ -430,6 +549,8 @@ export interface OrderRefund {
   refunded_total_cents: number;
   refunded_total_text: string;
   full: boolean;
+  /** The part that went back to a gift card, which is paid back first. */
+  gift_card?: { credited_cents: number; credited_text: string } | null;
 }
 
 /** finance.manage. No amount refunds all that is left (and a tip); 503 refund_pending is sent again with the same id. */

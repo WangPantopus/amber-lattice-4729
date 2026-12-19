@@ -163,14 +163,19 @@ object SchedulingRoutes {
 
     // ── A5 Invitee discovery (public) ─────────────────────────────────────────
     const val ARG_SERVICE = "service"
-    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}"
+    const val ARG_SLOT = "slot"
+    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
 
-    /** A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C). */
+    /**
+     * A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C), with the time
+     * that starts at [slot] picked already while it is free (Wave 1).
+     */
     fun publicBooking(
         slug: String,
         service: String? = null,
-    ) = if (service == null) "book/$slug" else "book/$slug?$ARG_SERVICE=$service"
+        slot: String? = null,
+    ) = if (service == null) "book/$slug" else "book/$slug?$ARG_SERVICE=$service" + (slot?.let { "&$ARG_SLOT=$it" } ?: "")
 
     /** A booking's final bill: the invoice screen every bill is paid in. */
     fun bookingBill(invoiceId: String) = "invoices/$invoiceId"

@@ -4,6 +4,8 @@
 // ============================================================
 
 import { get, post, put, del, patch, getApiBaseUrl, fetchAuthHeaders } from '../client';
+import type { GiftCardOffer } from './giftCards';
+import type { LoyaltySummary } from './loyalty';
 import type { BusinessMomentAction } from './moments';
 import type { PosConnectionSummary } from './posSync';
 import type { CommerceSettings, FulfillmentMode, ModifierGroup, StorefrontCommerce } from './storefrontOrders';
@@ -1297,6 +1299,10 @@ export async function getPublicBusinessPage(username: string, options?: PublicRe
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
   /** Ordering here (Wave D); absent from an older server. */
   commerce?: StorefrontCommerce | null;
+  /** Its loyalty card (Phase C1), with the viewer's own progress; absent when it has none running. */
+  loyalty_summary?: LoyaltySummary | null;
+  /** Gift cards can be bought here; absent while they are off for the viewer. */
+  gift_cards?: GiftCardOffer | null;
 }> {
   return get(`/api/b/${encodeURIComponent(username)}`, publicReadParams(options));
 }
@@ -1325,6 +1331,8 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   defaultPage: BusinessPage | null;
   currentPage: (BusinessPage & { blocks: PageBlock[] }) | null;
   commerce?: StorefrontCommerce | null;
+  loyalty_summary?: LoyaltySummary | null;
+  gift_cards?: GiftCardOffer | null;
 }> {
   return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`, publicReadParams(options));
 }
@@ -1637,13 +1645,13 @@ export type BusinessPublicEvent =
   | 'cta_quote'
   | 'cta_book';
 
-export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'mail_coupon';
+export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'mail_coupon' | 'mcp_agent';
 
 /** Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). */
-export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'plan' | 'mail_coupon' | 'direct_link';
+export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'mcp_agent' | 'direct_link';
 
 export const BUSINESS_PAGE_SOURCES: readonly BusinessPageSource[] = [
-  'business_map', 'business_moment', 'pulse_reply', 'search', 'plan', 'mail_coupon', 'direct_link',
+  'business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mcp_agent', 'direct_link',
 ];
 
 export function isBusinessPageSource(value: unknown): value is BusinessPageSource {

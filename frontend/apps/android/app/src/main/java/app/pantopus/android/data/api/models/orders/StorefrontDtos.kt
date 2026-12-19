@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.models.orders
 
+import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
+import app.pantopus.android.data.api.models.rewards.OrderLoyaltyDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -19,6 +21,36 @@ data class StorefrontCommerceDto(
     @Json(name = "default_prep_minutes") val defaultPrepMinutes: Int? = null,
     @Json(name = "tax_rate_bps") val taxRateBps: Int? = null,
     @Json(name = "pickup_instructions") val pickupInstructions: String? = null,
+    /** It takes orders for a later day too, also while it is closed; null from a server without them (Wave 1). */
+    @Json(name = "scheduled_pickup_enabled") val scheduledPickupEnabled: Boolean? = null,
+    @Json(name = "max_schedule_days") val maxScheduleDays: Int? = null,
+)
+
+/** One pickup window a customer can order for (`GET /api/businesses/:businessId/pickup-slots`). */
+@JsonClass(generateAdapter = true)
+data class PickupSlotDto(
+    @Json(name = "start_at") val startAt: String = "",
+    @Json(name = "end_at") val endAt: String? = null,
+    /** "9:00 AM – 9:15 AM", on the store's own clock. */
+    val label: String = "",
+    /** False: it has all the orders it takes. */
+    val available: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PickupDayDto(
+    /** `2026-12-20`, at the store. */
+    val date: String = "",
+    /** "Tomorrow · Sun Dec 20". */
+    val label: String = "",
+    val slots: List<PickupSlotDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PickupSlotsResponse(
+    @Json(name = "scheduled_pickup_enabled") val enabled: Boolean? = null,
+    val timezone: String? = null,
+    val days: List<PickupDayDto>? = null,
 )
 
 /** One choice a catalog item asks for (Size, Milk). */
@@ -58,7 +90,17 @@ data class OrderPreviewRequest(
     @Json(name = "coupon_code") val couponCode: String? = null,
     @Json(name = "offer_delivery_id") val offerDeliveryId: String? = null,
     @Json(name = "way_in") val wayIn: String? = null,
-)
+    /** A slot's own `start_at` and `end_at`; left out of an order for now. */
+    @Json(name = "scheduled_for_at") val scheduledForAt: String? = null,
+    @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
+    /** True takes a punch-card reward off; never with a coupon. */
+    @Json(name = "apply_loyalty_reward") val applyLoyaltyReward: Boolean? = null,
+    /** A gift card the person claimed, or the code of one they didn't: one of the two. */
+    @Json(name = "gift_card_id") val giftCardId: String? = null,
+    @Json(name = "gift_card_code") val giftCardCode: String? = null,
+) {
+    override fun toString(): String = "OrderPreviewRequest(hidden)"
+}
 
 /** Which ways of paying this bag has, and why pay at pickup isn't one of them. */
 @JsonClass(generateAdapter = true)
@@ -69,6 +111,8 @@ data class OrderPaymentModesDto(
     @Json(name = "pay_at_pickup_cap_text") val payAtPickupCapText: String? = null,
     @Json(name = "pay_at_pickup_eligible") val payAtPickupEligible: Boolean? = null,
     @Json(name = "pay_at_pickup_ineligible_reason") val payAtPickupIneligibleReason: String? = null,
+    /** What opens it when the person has to verify: `phone`, `home`, best first; null from an older server (a home). */
+    @Json(name = "pay_at_pickup_verify_with") val verifyWith: List<String>? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -150,6 +194,15 @@ data class OrderPreviewDto(
     @Json(name = "total_cents") val totalCents: Int = 0,
     @Json(name = "total_text") val totalText: String? = null,
     val warnings: List<OrderWarningDto>? = null,
+    /** "Sun, Dec 20 · 9:00 AM – 9:15 AM" while the bag is for later. */
+    @Json(name = "scheduled_pickup_text") val scheduledPickupText: String? = null,
+    /** The store's punch card; null where there is none. */
+    val loyalty: OrderLoyaltyDto? = null,
+    /** The gift card sent with the bag; null when none was, and while gift cards are off. */
+    @Json(name = "gift_card") val giftCard: OrderGiftCardDto? = null,
+    /** What the buyer's card pays: the total less a gift card; null from an older server. */
+    @Json(name = "amount_due_cents") val amountDueCents: Int? = null,
+    @Json(name = "amount_due_text") val amountDueText: String? = null,
 )
 
 /** Body of `POST /api/businesses/:businessId/orders`: the preview's bag, the total the person saw, and one id per order. */
@@ -166,7 +219,16 @@ data class CreateOrderRequest(
     @Json(name = "coupon_code") val couponCode: String? = null,
     @Json(name = "offer_delivery_id") val offerDeliveryId: String? = null,
     @Json(name = "way_in") val wayIn: String? = null,
-)
+    @Json(name = "scheduled_for_at") val scheduledForAt: String? = null,
+    @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
+    @Json(name = "apply_loyalty_reward") val applyLoyaltyReward: Boolean? = null,
+    @Json(name = "gift_card_id") val giftCardId: String? = null,
+    @Json(name = "gift_card_code") val giftCardCode: String? = null,
+    /** With a gift card: what the buyer's card was last shown to pay, so one that pays less now is refused. */
+    @Json(name = "expected_amount_due_cents") val expectedAmountDueCents: Int? = null,
+) {
+    override fun toString(): String = "CreateOrderRequest(hidden)"
+}
 
 /** What the card sheet needs for a prepaid order. The secrets are used once and never kept or logged. */
 @JsonClass(generateAdapter = true)

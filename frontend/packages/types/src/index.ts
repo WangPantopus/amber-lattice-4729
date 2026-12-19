@@ -773,6 +773,12 @@ export interface UserProfile extends User {
   tagline?: string;
   dateOfBirth?: string;
   phoneNumber?: string;
+  /** Your own profile only: when the number was proved with a code, null when it wasn't; absent from an older server. */
+  phone_verified_at?: string | null;
+  /** "+1 (***) ***-0123", with `phone_verified_at`. */
+  masked_phone?: string | null;
+  /** This server can send codes: verifying a phone is offered only then. */
+  phone_verify_available?: boolean;
   address?: string;
   city?: string;
   state?: string;

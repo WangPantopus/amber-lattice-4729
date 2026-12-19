@@ -245,6 +245,20 @@ fun StockSwitch(
 private val DECLINE_REASONS =
     listOf("sold_out" to "Sold out", "too_busy" to "Too busy right now", "closing_soon" to "Closing soon", "other" to "Another reason")
 
+/** What becomes of the money, and that the customer sees the reason. */
+private fun declineWords(
+    order: BusinessOrderDto,
+    isNew: Boolean,
+): String =
+    when {
+        isNew && order.isPrepaid && order.amountDueCents == 0 ->
+            "What the customer's gift card or reward paid goes back to them. They see the reason you pick."
+        isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
+        isNew -> "Nothing has been paid. The customer sees the reason you pick."
+        order.isPrepaid -> "The customer gets all of their money back. They see the reason you pick."
+        else -> "Nothing has been paid yet. The customer sees the reason you pick."
+    }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeclineSheet(
@@ -260,13 +274,7 @@ private fun DeclineSheet(
     val working = order.id in ui.working
     OrdersSheetFrame(
         title = if (isNew) "Decline ${order.orderNumber}?" else "Cancel ${order.orderNumber}?",
-        text =
-            when {
-                isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
-                isNew -> "Nothing has been paid. The customer sees the reason you pick."
-                order.isPrepaid -> "The customer gets all of their money back. They see the reason you pick."
-                else -> "Nothing has been paid yet. The customer sees the reason you pick."
-            },
+        text = declineWords(order, isNew),
         onDismiss = { if (!working) viewModel.open(null) },
         tag = "businessOrders.declineSheet",
         error = ui.sheetError,
@@ -316,6 +324,17 @@ private fun DeclineSheet(
     }
 }
 
+/** Where the money goes: a gift card that paid part of it gets its part back first. */
+private fun refundWords(order: BusinessOrderDto): String {
+    val who = order.customer?.firstName ?: "the customer"
+    val card = "the card $who paid with"
+    return when {
+        order.giftCard == null -> "It goes back to $card. This can't be undone."
+        order.amountDueCents == 0 -> "It goes back on the gift card $who paid with. This can't be undone."
+        else -> "It goes back on the gift card first, then to $card. This can't be undone."
+    }
+}
+
 /** A refund of a paid order, all of it or a part, for whoever may move the business's money. */
 @Composable
 private fun OrderRefundSheet(
@@ -330,7 +349,7 @@ private fun OrderRefundSheet(
     val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..left } else left
     OrdersSheetFrame(
         title = "Refund ${order.orderNumber}",
-        text = "It goes back to the card ${order.customer?.firstName ?: "the customer"} paid with. This can't be undone.",
+        text = refundWords(order),
         onDismiss = { if (!working) viewModel.open(null) },
         tag = "businessOrders.refundSheet",
         error = ui.sheetError,

@@ -40,6 +40,13 @@ class StorefrontBagViewModel
 
         suspend fun hasItems(businessId: String): Boolean = !store.bag(businessId).first().isEmpty
 
+        /** The bag becomes exactly [lines], as "Order again" makes it: what was in it goes, a coupon too. */
+        suspend fun fill(
+            businessId: String,
+            lines: List<BagLine>,
+            wayIn: String?,
+        ) = store.update(businessId) { lines.fold(StorefrontBag(wayIn = wayIn), StorefrontBag::adding) }
+
         /** [wayIn]: where the person found the business, kept with the bag's first item. */
         fun add(
             line: BagLine,
@@ -55,7 +62,7 @@ class StorefrontBagViewModel
         fun useCoupon(
             deliveryId: String?,
             wayIn: String? = null,
-        ) = change { it.copy(offerDeliveryId = deliveryId, couponCode = null, wayIn = wayIn ?: it.wayIn) }
+        ) = change { it.copy(offerDeliveryId = deliveryId, couponCode = null, useReward = false, wayIn = wayIn ?: it.wayIn) }
 
         private fun change(edit: (StorefrontBag) -> StorefrontBag) {
             val id = business.value ?: return

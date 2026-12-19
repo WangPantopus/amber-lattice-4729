@@ -39,6 +39,12 @@ struct BusinessOrderTicket: View {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            ForEach(paidWith, id: \.self) { line in
+                Text(line)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let why = order.declineReason, !why.isEmpty, !order.status.isOpen {
                 Text(why)
                     .scaledFont(13)
@@ -80,6 +86,10 @@ struct BusinessOrderTicket: View {
                     StorefrontPaymentChip(order: order.core, showsTotal: true)
                 }
             }
+            if let pickup = order.scheduledPickupText, order.scheduledForAt != nil {
+                StatusChip("Pickup \(pickup)", variant: .business, icon: .calendarClock)
+                    .accessibilityIdentifier("businessOrders.pickupTime")
+            }
             Text(customer)
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -113,11 +123,13 @@ struct BusinessOrderTicket: View {
             TimelineView(.periodic(from: .now, by: 10)) { context in
                 let left = deadline.timeIntervalSince(context.date)
                 StatusChip(
-                    left > 60 ? "Accept within \(Int((left / 60).rounded(.up))) min" : "Accept now",
+                    Self.acceptWords(left, until: deadline),
                     variant: left > 300 ? .warning : .error,
                     icon: .timer
                 )
             }
+        } else if order.isHeldForLater, let start = StorefrontTime.date(order.startPrepAt) {
+            StatusChip("Start \(Self.startWords(start))", icon: .clock)
         } else if order.status == .accepted || order.status == .preparing, let ready = StorefrontTime.date(order.readyByAt) {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 StatusChip(
@@ -131,6 +143,20 @@ struct BusinessOrderTicket: View {
         }
     }
 
+    /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".
+    private static func acceptWords(_ left: TimeInterval, until deadline: Date) -> String {
+        if left <= 60 { return "Accept now" }
+        if left <= 2 * 60 * 60 { return "Accept within \(Int((left / 60).rounded(.up))) min" }
+        return "Accept by \(deadline.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+    }
+
+    /// "at 8:45 AM" today, "tomorrow at 8:45 AM", "Sun, Dec 27 at 8:45 AM": a weekday alone could be this week's.
+    private static func startWords(_ start: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDateInToday(start) || calendar.isDateInTomorrow(start) { return StorefrontTime.backWords(start) }
+        let day = start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return "\(day) at \(StorefrontTime.clock(start))"
+    }
+
     private static func ended(_ status: StorefrontOrderStatus) -> String {
         switch status {
         case .completed: "Picked up"
@@ -142,6 +168,17 @@ struct BusinessOrderTicket: View {
     }
 
     // MARK: - What
+
+    /// "Punch card reward used: -$5.00", and "Gift card ending 7K2M paid $7.50, their card $2.54".
+    private var paidWith: [String] {
+        var words: [String] = []
+        if order.usedReward { words.append("Punch card reward used" + (order.discountText.map { ": \($0)" } ?? "")) }
+        if let gift = order.giftCard, let paid = gift.appliedText {
+            let card = "Gift card \(StorefrontCheckoutSheet.ending(gift.last4)) \(order.status == .placed ? "pays" : "paid") \(paid)"
+            words.append(card + (order.needsNoCard ? "" : order.amountDueText.map { ", their card \($0)" } ?? ""))
+        }
+        return words
+    }
 
     private var lines: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -180,17 +217,25 @@ struct BusinessOrderTicket: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if order.allows(.accept) {
                 prepTimes
-                main("\(prepaid ? "Accept & charge" : "Accept pickup") (\(minutes) min)") { actions.onAccept() }
-                    .accessibilityIdentifier("businessOrders.accept")
+                // For later, the minutes say when to start, not when it is ready.
+                main((prepaid ? "Accept & charge" : "Accept pickup") + (order.scheduledForAt == nil ? " (\(minutes) min)" : "")) {
+                    actions.onAccept()
+                }
+                .accessibilityIdentifier("businessOrders.accept")
             }
-            if order.allows(.ready) {
+            if order.allows(.ready), !order.isHeldForLater {
                 main("Ready for pickup", fill: Theme.Color.successSolid) { actions.onMove(.ready) }
                     .accessibilityIdentifier("businessOrders.ready")
-            } else if order.allows(.completed) {
+            } else if order.allows(.completed), !order.isHeldForLater {
                 main(prepaid ? "Picked up" : "Picked up and paid \(order.totalText)") { actions.onMove(.completed) }
                     .accessibilityIdentifier("businessOrders.completed")
             }
             HStack(spacing: Spacing.s4) {
+                // Its time is still to come, so saying it's ready is there, but not in the way.
+                if order.allows(.ready), order.isHeldForLater {
+                    plain("Mark ready early", ink: Theme.Color.business) { actions.onMove(.ready) }
+                        .accessibilityIdentifier("businessOrders.ready")
+                }
                 if order.status == .ready, order.allows(.noShow) {
                     plain("Not picked up") { actions.onMissed() }
                         .accessibilityIdentifier("businessOrders.noShow")
@@ -213,7 +258,7 @@ struct BusinessOrderTicket: View {
 
     private var prepTimes: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text("Ready in")
+            Text(order.scheduledForAt == nil ? "Ready in" : "Time to make it")
                 .scaledFont(12.5, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -257,11 +302,11 @@ struct BusinessOrderTicket: View {
         .accessibilityLabel(title)
     }
 
-    private func plain(_ title: String, action: @escaping () -> Void) -> some View {
+    private func plain(_ title: String, ink: Color = Theme.Color.error, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .scaledFont(14, weight: .semibold)
-                .foregroundStyle(Theme.Color.error)
+                .foregroundStyle(ink)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }

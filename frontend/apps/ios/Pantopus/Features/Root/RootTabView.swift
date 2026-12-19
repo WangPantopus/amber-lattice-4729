@@ -388,6 +388,7 @@ public struct RootTabView: View {
             .onChange(of: model.showsNavigationMenu) { _, open in GuidanceCenter.shared.sideMenuOpen = open }
             // The side menu's "To pay" number (money loop).
             .toPayCount(drawer: drawerModel, menuOpen: model.showsNavigationMenu, account: signedInUserID)
+            .rewardsOffer(menuOpen: model.showsNavigationMenu, account: signedInUserID)
             .onChange(of: signedInUserName, initial: true) { _, name in
                 drawerModel.updatePersonalName(name)
             }

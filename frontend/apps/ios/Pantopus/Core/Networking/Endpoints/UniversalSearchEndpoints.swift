@@ -89,4 +89,19 @@ public enum UniversalSearchEndpoints {
             query: ["q": query, "limit": String(limit)]
         )
     }
+
+    /// `GET /api/identity/search?include_items=1&lat=&lon=` — route
+    /// `backend/routes/identitySearch.js`. The items nearby businesses sell
+    /// that match, at most six, as `items` and `items_total`; a server that
+    /// doesn't search items leaves both out. The one profile asked for along
+    /// with them isn't read. Without a point the server searches around the
+    /// person's home.
+    public static func items(query: String, latitude: Double?, longitude: Double?) -> Endpoint {
+        var parameters = ["q": query, "scope": "public_profiles", "limit": "1", "include_items": "1"]
+        if let latitude, let longitude {
+            parameters["lat"] = String(format: "%.5f", latitude)
+            parameters["lon"] = String(format: "%.5f", longitude)
+        }
+        return Endpoint(method: .get, path: "/api/identity/search", query: parameters, timeout: 5)
+    }
 }

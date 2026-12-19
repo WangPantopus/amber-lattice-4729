@@ -32,6 +32,8 @@ final class BusinessOrdersViewModel {
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
     private(set) var settings: CommerceSettingsDTO?
+    /// The server takes orders for later: they have a tab of their own.
+    private(set) var takesSchedule = false
     var tab: BusinessOrdersTab = .placed {
         didSet { if tab == .completed, !finishedLoaded { Task { await loadFinished() } } }
     }
@@ -61,13 +63,25 @@ final class BusinessOrdersViewModel {
 
     // MARK: - The tabs
 
+    var tabs: [BusinessOrdersTab] {
+        BusinessOrdersTab.allCases.filter { $0 != .scheduled || takesSchedule }
+    }
+
+    /// A new order for later is under New, where it waits for an answer, and under Scheduled, with the day's others.
     func orders(_ tab: BusinessOrdersTab) -> [BusinessOrderDTO] {
         switch tab {
         case .placed: open.filter { $0.status == .placed }
-        case .inProgress: open.filter { $0.status == .accepted || $0.status == .preparing }
+        case .scheduled: open.filter { $0.isHeldForLater || ($0.status == .placed && $0.scheduledForAt != nil) }
+            .sorted { ($0.scheduledForAt ?? "") < ($1.scheduledForAt ?? "") }
+        case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
         case .ready: open.filter { $0.status == .ready }
         case .completed: finished
         }
+    }
+
+    /// Kept out of In progress until it is time to start it.
+    private func isApart(_ order: BusinessOrderDTO) -> Bool {
+        takesSchedule && order.isHeldForLater
     }
 
     func count(_ tab: BusinessOrdersTab) -> Int? {
@@ -126,6 +140,7 @@ final class BusinessOrdersViewModel {
             let known = Set(open.map(\.id))
             if state == .loaded, found.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
             open = found
+            takesSchedule = answer.counts?.scheduled != nil
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
         } catch let failure as StorefrontFailure {
@@ -173,12 +188,12 @@ final class BusinessOrdersViewModel {
     private func showFocused() async {
         guard let focused else { return }
         if let found = open.first(where: { $0.id == focused }) {
-            tab = Self.tab(of: found.status)
+            tab = isApart(found) ? .scheduled : Self.tab(of: found.status)
             return
         }
         guard let order = await read(focused) else { return }
         put(order)
-        tab = Self.tab(of: order.status)
+        tab = isApart(order) ? .scheduled : Self.tab(of: order.status)
     }
 
     func focusShown() {
@@ -251,9 +266,11 @@ final class BusinessOrdersViewModel {
             finished.insert(order, at: 0)
         }
     }
+}
 
-    // MARK: - Doing
+// MARK: - Doing
 
+extension BusinessOrdersViewModel {
     func minutes(for order: BusinessOrderDTO) -> Int {
         picked[order.id] ?? order.prepMinutes ?? settings?.defaultPrepMinutes ?? 15
     }
@@ -331,7 +348,8 @@ final class BusinessOrdersViewModel {
                 StorefrontEndpoints.refund(businessId: businessId, orderId: order.id, body: body), api: api
             )
             put(answer.order)
-            toast = ToastMessage(text: "Refund sent. The customer's bank can take a few days.", kind: .success)
+            let toBank = !answer.order.needsNoCard
+            toast = ToastMessage(text: toBank ? "Refund sent. The customer's bank can take a few days." : "Refund sent.", kind: .success)
             return nil
         } catch let failure as StorefrontFailure {
             if let now = await read(order.id) { put(now) }
@@ -340,9 +358,11 @@ final class BusinessOrdersViewModel {
             return "Couldn't refund this order. Try again."
         }
     }
+}
 
-    // MARK: - The shop
+// MARK: - The shop
 
+extension BusinessOrdersViewModel {
     func pause(_ pause: CommerceSettingsPatch.Pause) async {
         let said = switch pause {
         case .resume: "You're taking orders again."

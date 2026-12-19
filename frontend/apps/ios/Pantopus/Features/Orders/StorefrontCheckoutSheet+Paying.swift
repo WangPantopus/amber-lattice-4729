@@ -18,7 +18,7 @@ extension StorefrontCheckoutSheet {
                 .accessibilityIdentifier("checkout.coupon.on")
         } else if bag.coupon != nil {
             StorefrontNotice(icon: .ticket, text: "Your coupon comes off when you pay by card.")
-        } else if model.mode == .prepaid {
+        } else if model.mode == .prepaid, bag.usesReward != true {
             ForEach(model.offeredCoupons.prefix(2)) { saved in
                 couponRow(icon: .ticket, title: saved.label, sub: saved.headline ?? saved.minPurchaseText, button: "Apply") {
                     model.apply(saved)
@@ -125,6 +125,11 @@ extension StorefrontCheckoutSheet {
 
     func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String {
         guard model.mode == .payAtPickup else {
+            if let preview = model.preview, !preview.needsCard {
+                return preview.giftCard?.applied == true
+                    ? "Your gift card pays for this order, only when \(model.businessName) accepts. No other card is needed."
+                    : "There's nothing left to pay. No card is needed."
+            }
             return "Your card is held now and charged only when \(model.businessName) accepts. If they can't, the hold is let go."
         }
         let cap = modes.capText.map { " Up to \($0)." } ?? ""
@@ -204,13 +209,17 @@ extension StorefrontCheckoutSheet {
 
 extension StorefrontCheckoutSheet {
     @ViewBuilder var messages: some View {
+        if let good = model.goodNews {
+            StorefrontNotice(icon: .checkCircle, text: good, tone: .success)
+                .accessibilityIdentifier("checkout.goodNews")
+        }
         if let notice = model.notice {
             StorefrontNotice(icon: .info, text: notice, tone: .warning)
                 .accessibilityIdentifier("checkout.notice")
         }
         if let problem = model.problem {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                StorefrontNotice(icon: .alertCircle, text: problem.text, tone: .error)
+                StorefrontNotice(icon: .alertCircle, text: problem.text(for: model.proof), tone: .error)
                     .accessibilityIdentifier("checkout.problem")
                 if let fix = problem.fix { fixButton(fix) }
             }
@@ -233,16 +242,25 @@ extension StorefrontCheckoutSheet {
         case .payAtPickup:
             GhostButton(title: "Pay at pickup instead") { model.pay(.payAtPickup) }
                 .accessibilityIdentifier("checkout.fix.pickup")
+        case .schedule:
+            GhostButton(title: "Schedule for later") { model.schedule(true) }
+                .accessibilityIdentifier("checkout.fix.schedule")
         case .takeOutSoldOut:
             GhostButton(title: "Take out what's sold out") { model.takeOutSoldOut() }
                 .accessibilityIdentifier("checkout.fix.soldOut")
         case .verify:
-            GhostButton(title: "Verify my home") {
-                // The bag waits on the phone while they do.
-                close()
-                PlanVerification.open()
+            // Until it is known which of them this person can verify, only the card is offered.
+            if let proof = model.proof {
+                // Someone with a home here started on that one; for anyone else the phone is the quick way.
+                if proof.offersPhone, !proof.hasHome { verifyPhone(proof, kind: .business) }
+                GhostButton(title: "Verify your home") {
+                    // The bag waits on the phone while they do.
+                    close()
+                    PlanVerification.open()
+                }
+                .accessibilityIdentifier("checkout.fix.verify")
+                if proof.offersPhone, proof.hasHome { verifyPhone(proof, kind: .ghost) }
             }
-            .accessibilityIdentifier("checkout.fix.verify")
             if model.preview?.modes.prepaid == true {
                 GhostButton(title: "Pay by card instead") { model.pay(.prepaid) }
                     .accessibilityIdentifier("checkout.fix.card")
@@ -250,12 +268,26 @@ extension StorefrontCheckoutSheet {
         }
     }
 
+    func verifyPhone(_ proof: PickupProof, kind: PantopusButtonKind) -> some View {
+        PantopusButton(title: "Verify your phone (30 sec)", kind: kind) {
+            verifying = PhoneVerificationModel(number: proof.phoneNumber) {
+                verifying = nil
+                Task { await model.phoneVerified() }
+            }
+        }
+        .accessibilityIdentifier("checkout.fix.phone")
+    }
+
     @ViewBuilder var summary: some View {
         if let preview = model.preview {
             card {
                 amount("Subtotal", preview.subtotalText)
                 if preview.discountCents > 0, let text = preview.discountText {
-                    amount(preview.coupon?.label ?? "Coupon", text, ink: Theme.Color.success)
+                    amount(
+                        preview.loyalty?.applied == true ? "Punch card reward" : preview.coupon?.label ?? "Coupon",
+                        text,
+                        ink: Theme.Color.success
+                    )
                 }
                 if preview.taxCents > 0, let text = preview.taxText { amount("Tax", text) }
                 if preview.tipCents > 0, let text = preview.tipText { amount("Tip", text) }
@@ -269,6 +301,10 @@ extension StorefrontCheckoutSheet {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("checkout.total")
+                if let gift = preview.giftCard, gift.applied, let paid = gift.appliedText {
+                    amount("Gift card \(Self.ending(gift.last4))", paid, ink: Theme.Color.success)
+                    if let due = preview.amountDueText { amount("Left to pay", due) }
+                }
             }
             .opacity(model.isPricing ? 0.55 : 1)
         } else if model.isPricing {
@@ -290,7 +326,7 @@ extension StorefrontCheckoutSheet {
         VStack(spacing: Spacing.s2) {
             Button {
                 Keyboard.close()
-                Task { await model.place() }
+                if model.needsTime { picksTime = true } else { Task { await model.place() } }
             } label: {
                 ZStack {
                     Text(placeTitle)
@@ -304,10 +340,10 @@ extension StorefrontCheckoutSheet {
                 .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .opacity(model.canPlace || model.isPlacing ? 1 : 0.5)
+                .opacity(model.canPlace || model.isPlacing || model.needsTime ? 1 : 0.5)
             }
             .buttonStyle(.plain)
-            .disabled(!model.canPlace)
+            .disabled(!model.canPlace && !model.needsTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
         }
@@ -320,7 +356,10 @@ extension StorefrontCheckoutSheet {
     }
 
     var placeTitle: String {
-        guard let total = model.preview?.totalText else { return "Place order" }
+        if model.needsTime { return "Choose a pickup time" }
+        guard let preview = model.preview else { return "Place order" }
+        if model.mode == .prepaid, !preview.needsCard { return "Place order" }
+        let total = model.mode == .prepaid ? preview.amountDueText ?? preview.totalText : preview.totalText
         return model.mode == .prepaid ? "Place order \u{00B7} \(total)" : "Place order \u{00B7} pay \(total) at pickup"
     }
 }

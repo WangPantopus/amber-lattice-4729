@@ -131,6 +131,7 @@ const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
 const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
+const { pageExtras } = require('../services/businessCommerce/pageExtras');
 
 const BUSINESS_LOCATION_TYPES = ['storefront', 'office', 'warehouse', 'home_based_private', 'service_area_only', 'mailing_only', 'unknown'];
 const LOCATION_INTENTS = ['CUSTOMER_FACING', 'OFFICE_NOT_PUBLIC', 'WAREHOUSE', 'HOME_BASED_PRIVATE', 'SERVICE_AREA_ONLY', 'MAILING_ONLY'];
@@ -1479,6 +1480,8 @@ router.get('/:businessId', verifyToken, async (req, res) => {
 
     // A business made with its owner's own email shows that email, not its internal account address.
     if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
+    // What stands for a proven phone number on the server never leaves it.
+    delete bizUser.phone_e164_hash;
 
     res.json({
       business: bizUser,
@@ -4243,6 +4246,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // page and live Business Moments (business-discovery-map CONTRACT §11).
     const [trust, canAsk, booking, live] = await Promise.all([
       trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
+    // The business's punch card, and whether this viewer can buy its gift cards (Phase C1; never throws).
+    const extras = await pageExtras({ businessUserId: bizUser.id, viewer: req.user || null, commerce: storefront.commerce || null });
 
     res.json({
       business: bizUser,
@@ -4257,6 +4262,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       } : null,
       catalog: askForQuote.withAskQuote(await catalog, canAsk),
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
+      ...extras,
       can_ask_quote: canAsk,
       booking,
       active_moments: live,

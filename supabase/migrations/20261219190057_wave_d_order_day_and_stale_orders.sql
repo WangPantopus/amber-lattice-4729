@@ -13,7 +13,11 @@
 --      (idx_bo_number_per_order_day); idx_bo_number_per_day, over the UTC date, would refuse two orders of two local
 --      days that fall on one UTC day, so it goes.
 --   2. idx_bo_open_accepted: the order sweeper's read, every minute, of orders accepted a day ago that nobody closed
---      (backend/services/businessCommerce/orders.js sweepStale).
+--      (backend/services/businessCommerce/orders.js sweepStale; one placed for a later pickup time waits for a day past
+--      its pickup window, which that read filters on).
+--
+-- place_scheduled_business_order (20261219081719_phase_c1_scheduled_pickup.sql) calls place_business_order and passes
+-- p_order on whole, so an order for later is numbered on the day it was placed, in the same run of numbers.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

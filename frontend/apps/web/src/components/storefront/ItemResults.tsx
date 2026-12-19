@@ -44,7 +44,8 @@ export function MatchedItems({ username, items, className = '' }: { username: st
   );
 }
 
-function Result({ item }: { item: ItemSearchResult }) {
+/** One thing to buy or book: its picture, price, whose it is, how near, and what can be done with it. */
+export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult; source?: BusinessPageSource }) {
   const shop = item.business;
   const word = offerWord(item);
   const facts = [
@@ -54,7 +55,7 @@ function Result({ item }: { item: ItemSearchResult }) {
   ].filter(Boolean).join(' · ');
   return (
     <li>
-      <Link href={itemHref(shop.username, item, 'search')} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
+      <Link href={itemHref(shop.username, item, source)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
           {item.image_url || shop.logo_url
             // eslint-disable-next-line @next/next/no-img-element
@@ -74,8 +75,10 @@ function Result({ item }: { item: ItemSearchResult }) {
 }
 
 /** "Items nearby": things to buy or book, the nearest good match first. */
-export default function ItemResults({ words, point, radiusMiles }: {
+export default function ItemResults({ words, point, radiusMiles, source }: {
   words: string;
+  /** Which search opened them, for the business's count of its visits. */
+  source?: BusinessPageSource;
   /** The middle of where to look; the person's home when there is none. */
   point: { lat: number; lng: number } | null;
   radiusMiles?: number;
@@ -115,7 +118,7 @@ export default function ItemResults({ words, point, radiusMiles }: {
         <p className="p-6 text-center text-sm text-app-text-secondary">Nothing nearby matches “{q}”{orderable ? ' that you can order now' : ''} yet. Try another word.</p>
       ) : (
         <>
-          <ul>{items.map((item) => <Result key={item.id} item={item} />)}</ul>
+          <ul>{items.map((item) => <ItemResult key={item.id} item={item} source={source} />)}</ul>
           {list.hasNextPage && <button type="button" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} className="m-3 h-10 w-[calc(100%-1.5rem)] rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">{list.isFetchingNextPage ? 'Loading…' : 'Show more'}</button>}
         </>
       )}

@@ -433,7 +433,10 @@ async function reviewsShownTo(viewerId, userId) {
   if (viewerId && String(viewerId) === String(userId)) return true;
   const { data, error } = await supabaseAdmin.from('User').select('account_type, profile_share').eq('id', userId).maybeSingle();
   if (error) throw error;
-  if (!data || ['business', 'curator'].includes(data.account_type) || !readShare(data.profile_share).saved) return true;
+  const share = readShare(data?.profile_share);
+  if (!data || ['business', 'curator'].includes(data.account_type) || !share.saved) return true;
+  // Signed out, a part not set to anyone never shows: answered here, without reading the whole page.
+  if (!viewerId && !reaches(share.parts, 'reviews', 'link')) return false;
   return (await professionalParts(viewerId, userId)).reviews;
 }
 

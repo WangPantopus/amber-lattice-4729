@@ -15,6 +15,9 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     let businessName: String
     var places: [Storefront.Place] = []
     var takesCards = true
+    var takesSchedule = false
+    /// The pickup time a link asked for.
+    var pickupAt: Date?
 
     var id: String {
         businessId
@@ -23,13 +26,15 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
 
 extension StorefrontCheckoutTarget {
     /// The bag at the business whose page this is; nil while it takes no orders.
-    init?(_ page: BusinessProfileContent) {
+    init?(_ page: BusinessProfileContent, pickupAt: Date? = nil) {
         guard let storefront = page.storefront else { return nil }
         self.init(
             businessId: page.businessId,
             businessName: page.header.displayName,
             places: storefront.places,
-            takesCards: storefront.commerce.prepaidAvailable
+            takesCards: storefront.commerce.prepaidAvailable,
+            takesSchedule: storefront.commerce.scheduledPickup,
+            pickupAt: pickupAt
         )
     }
 }
@@ -42,6 +47,11 @@ struct StorefrontCheckoutSheet: View {
     @State var code = ""
     @State var typesTip = false
     @State var tipText = ""
+    /// "Verify your phone", over the bag.
+    @State var verifying: PhoneVerificationModel?
+    /// The pickup times, over the bag.
+    @State var picksTime = false
+    @State var typesGiftCode = false
     @Environment(\.dismiss) private var dismiss
     private let onClose: (@MainActor () -> Void)?
 
@@ -50,7 +60,9 @@ struct StorefrontCheckoutSheet: View {
             businessId: target.businessId,
             businessName: target.businessName,
             places: target.places,
-            startsWith: target.takesCards ? .prepaid : .payAtPickup
+            startsWith: target.takesCards ? .prepaid : .payAtPickup,
+            takesSchedule: target.takesSchedule,
+            pickupAt: target.pickupAt
         ))
         self.onClose = onClose
     }
@@ -81,12 +93,16 @@ struct StorefrontCheckoutSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
                             pickup(bag)
+                            if model.takesSchedule { pickupTime(bag) }
                             lines(bag)
+                            reward(bag)
                             coupon(bag)
                             payment
+                            giftCard(bag)
                             if model.mode == .prepaid { tips }
                             messages
                             summary
+                            punchCardLine
                         }
                         .padding(Spacing.s4)
                         .frame(maxWidth: 640)
@@ -123,6 +139,21 @@ struct StorefrontCheckoutSheet: View {
             await model.open()
         }
         .onChange(of: model.codeRefused) { _, refused in if refused { typesCode = true } }
+        .sheet(isPresented: $picksTime) {
+            PickupTimeSheet(
+                businessName: model.businessName,
+                times: model.times,
+                picked: model.bag?.pickup,
+                onRead: { await model.readTimes() },
+                onPick: { model.pick($0) }
+            )
+        }
+        .sheet(item: $verifying) { verifying in
+            PhoneVerificationSheet(
+                model: verifying,
+                reason: "With a verified phone you can pay \(model.businessName) at the counter when you pick up."
+            )
+        }
         .accessibilityIdentifier("checkout")
     }
 }
@@ -160,7 +191,7 @@ extension StorefrontCheckoutSheet {
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    if let preview = model.preview {
+                    if let preview = model.preview, !model.isScheduling {
                         let ready = preview.estimatedPrepMinutes.map { "Ready in about \($0) min" }
                         Text([preview.storeOpenNow ? "Open now" : nil, ready].compactMap { $0 }.joined(separator: " \u{00B7} "))
                             .scaledFont(13, weight: .semibold)
@@ -192,6 +223,53 @@ extension StorefrontCheckoutSheet {
                 .accessibilityIdentifier("checkout.place")
             }
         }
+    }
+
+    /// As soon as possible, or a time they choose (Phase C1).
+    func pickupTime(_ bag: StorefrontBag) -> some View {
+        card {
+            title("Pickup time")
+            Picker("Pickup time", selection: Binding(get: { model.isScheduling }, set: { model.schedule($0) })) {
+                Text("As soon as possible").tag(false)
+                Text("Schedule").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("checkout.when")
+            if model.isScheduling {
+                Button { picksTime = true } label: {
+                    HStack(spacing: Spacing.s2) {
+                        Icon(.calendarClock, size: 16, color: Theme.Color.business)
+                        Text(bag.pickup?.words ?? "Choose a day and time")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(bag.pickup == nil ? Theme.Color.business : Theme.Color.appText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Spacing.s2)
+                        Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
+                    }
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(minHeight: 46)
+                    .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the pickup times")
+                .accessibilityIdentifier("checkout.when.pick")
+                if let lost = model.timeLost {
+                    Text(lost)
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.Color.warningStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("checkout.when.lost")
+                } else if model.preview?.storeOpenNow == false {
+                    Text("\(model.businessName) is closed right now. They see your order and answer when they open.")
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .disabled(model.isPlacing)
     }
 
     func place(_ bag: StorefrontBag) -> Storefront.Place? {

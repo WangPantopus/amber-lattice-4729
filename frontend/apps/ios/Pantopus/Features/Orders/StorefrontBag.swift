@@ -60,6 +60,14 @@ struct StorefrontBag: Codable, Hashable {
         var orderId: String?
     }
 
+    /// The time it will be picked up, when it isn't as soon as possible.
+    struct Pickup: Codable, Hashable {
+        let startAt: String
+        let endAt: String
+        /// As it was picked, then as the server says it ("Sun, Dec 20 · 9:00 AM – 9:15 AM").
+        var words: String
+    }
+
     let businessId: String
     var businessName: String
     var lines: [StorefrontBagLine] = []
@@ -70,6 +78,11 @@ struct StorefrontBag: Codable, Hashable {
     var wayIn: String
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
+    var pickup: Pickup?
+    /// A reward from the business's punch card comes off; nil is no. Never together with a coupon.
+    var usesReward: Bool?
+    /// A gift card on the person's account that pays here, by its id; its code is never kept.
+    var giftCardId: String?
     var attempt: Attempt?
     var changedAt = Date()
 
@@ -178,20 +191,44 @@ final class StorefrontBags {
         let wayIn = BusinessPageSource.mailCoupon.rawValue
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.coupon = coupon
+            bag.usesReward = nil
             bag.wayIn = wayIn
         }
     }
 
+    /// One thing comes off an order: a coupon puts a reward back on its card.
     func setCoupon(_ coupon: StorefrontBag.Coupon?, businessId: String) {
-        edit(businessId) { $0.coupon = coupon }
+        edit(businessId) { bag in
+            bag.coupon = coupon
+            if coupon != nil { bag.usesReward = nil }
+        }
+    }
+
+    func setReward(_ on: Bool, businessId: String) {
+        edit(businessId) { bag in
+            bag.usesReward = on ? true : nil
+            if on { bag.coupon = nil }
+        }
+    }
+
+    func setGiftCard(_ id: String?, businessId: String) {
+        edit(businessId) { $0.giftCardId = id }
     }
 
     func setNote(_ note: String, businessId: String) {
         edit(businessId) { $0.note = note }
     }
 
+    /// Another place has its own hours, so the time is chosen again.
     func setLocation(_ locationId: String?, businessId: String) {
-        edit(businessId) { $0.locationId = locationId }
+        edit(businessId) { bag in
+            bag.locationId = locationId
+            bag.pickup = nil
+        }
+    }
+
+    func setPickup(_ pickup: StorefrontBag.Pickup?, businessId: String) {
+        edit(businessId) { $0.pickup = pickup }
     }
 
     func setAttempt(_ attempt: StorefrontBag.Attempt?, businessId: String) {

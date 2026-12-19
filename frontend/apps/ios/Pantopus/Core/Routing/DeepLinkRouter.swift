@@ -307,7 +307,8 @@ final class DeepLinkRouter {
         case counterPay(username: String, coupon: LinkCoupon? = nil)
         /// `/book/:slug`: a booking page, and `/book/:slug/:service`: one of its services' times.
         case bookPage(slug: String)
-        case bookService(slug: String, eventTypeSlug: String, coupon: LinkCoupon? = nil)
+        /// `?slot=` is the time to start with, when it is still offered.
+        case bookService(slug: String, eventTypeSlug: String, coupon: LinkCoupon? = nil, slot: Date? = nil)
         /// `/book/o/:token`: a link made for one booking.
         case bookOnce(token: String)
         /// `/booking/:token`: one booking, for whoever made it.
@@ -382,6 +383,10 @@ final class DeepLinkRouter {
         if case let .businessProfile(business) = destination,
            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "review", value: "1")) == true {
             BusinessReviewAsk.want(business: business)
+        }
+        // `/b/:username?item=…` and `?bag=1&prefill=…`: the page opens that item, or the bag with those things in it.
+        if case let .businessProfile(business) = destination, let link = StorefrontLink(url) {
+            StorefrontOpening.want(link, business: business)
         }
         // URLs and enum-associated values can contain reset tokens, invite
         // secrets, addresses or account identifiers. Diagnostics receive only
@@ -1156,7 +1161,12 @@ final class DeepLinkRouter {
             guard let second, second != "embed" else { return .bookPage(slug: first) }
             // `/book/:slug/packages/:id`: buying a package has no screen here yet, so it stays on the web.
             if second == "packages", rest.count > 2 { return nil }
-            return .bookService(slug: first, eventTypeSlug: second, coupon: coupon)
+            return .bookService(
+                slug: first,
+                eventTypeSlug: second,
+                coupon: coupon,
+                slot: StorefrontTime.date(queryValue("slot", in: comps))
+            )
         case "booking":
             return .manageBooking(token: first)
         default:

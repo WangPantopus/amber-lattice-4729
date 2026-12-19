@@ -462,6 +462,8 @@ kindOf.order = {
     if (row.discount_cents > 0) lines.push({ key: 'coupon', label: 'Pantopus coupon', cents: -row.discount_cents });
     if (row.tax_cents > 0) lines.push({ key: 'tax', label: 'Sales tax', cents: row.tax_cents });
     if (row.tip_cents > 0) lines.push({ key: 'tip', label: 'Tip', cents: row.tip_cents });
+    // What a gift card paid of it (Phase C1): the rest is what the card was charged.
+    if (row.gift_card_applied_cents > 0) lines.push({ key: 'gift_card', label: 'Gift card', cents: -row.gift_card_applied_cents });
     return screenOf({ row, payment, businessId: row.business_user_id, payer: guestShortName(row.guest_name), lines });
   },
   link: (row) => `/order/${row.id}`,

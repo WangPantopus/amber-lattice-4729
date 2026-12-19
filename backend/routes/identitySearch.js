@@ -26,6 +26,8 @@ const {
 const { hasBlocked } = require('../services/blockService');
 const { isKnownMadeUpUsername } = require('../utils/personalUsername');
 const { findPersonCandidates, checkedSearchPeople } = require('../services/personSearch');
+const storefrontItems = require('../services/storefrontItems');
+const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
 
 router.use(requireIdentityFirewallEnabled);
 
@@ -40,6 +42,8 @@ const identitySearchLimiter = rateLimit({
 
 const PROFILE_SEARCH_SCOPES = new Set(['all', 'local_profiles', 'public_profiles']);
 const MAX_QUERY_LENGTH = 80;
+const ITEMS_SHOWN = 6;
+const ITEMS_WAIT_MS = 800;
 const LOCAL_BASE_SEARCH_FIELDS = [
   'handle',
   'handle_normalized',
@@ -404,6 +408,47 @@ function sortResults(results) {
   });
 }
 
+/** The point items are searched around: the one sent, else the person's home; null when there is neither. */
+async function itemsCenter(query, viewerId) {
+  const lat = Number.parseFloat(query.lat);
+  const lon = Number.parseFloat(query.lon);
+  if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+  // eslint-disable-next-line global-require
+  const { resolveViewerHomeId, resolveHomeLocation } = require('./businessDiscovery').helpers;
+  const homeId = await resolveViewerHomeId(viewerId);
+  const home = homeId ? await resolveHomeLocation(homeId) : null;
+  return home?.lat != null && home?.lon != null ? { lat: home.lat, lon: home.lon } : null;
+}
+
+/**
+ * The first few things nearby businesses sell that match (`include_items=1`): rows of GET /api/businesses/items/search.
+ * Read beside the profiles and never in their way: nothing within ITEMS_WAIT_MS, a failed read or no point to search
+ * around all answer no items. Never throws.
+ */
+async function itemsBeside({ query, text, viewerId }) {
+  let timer;
+  const tooSlow = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('timed out')), ITEMS_WAIT_MS);
+  });
+  const read = async () => {
+    const search = storefrontItems.searchText(text);
+    const center = search ? await itemsCenter(query, viewerId) : null;
+    if (!center) return { items: [], total: 0 };
+    return publicItemSearch.searchItems({
+      ...center, text: search, pageSize: ITEMS_SHOWN, exclude: publicItemSearch.viewerExclusions(viewerId),
+    });
+  };
+  try {
+    const { items, total } = await Promise.race([read(), tooSlow]);
+    return { items, items_total: total };
+  } catch (err) {
+    logger.warn('identity.search.items_skipped', { error: err.message });
+    return { items: [], items_total: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
   try {
     const queryText = String(req.query.q || '').trim().slice(0, MAX_QUERY_LENGTH);
@@ -421,6 +466,7 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
     const normalizedQuery = normalizeText(queryText);
     const patterns = Array.from(new Set([queryText, tokens[0]].filter(Boolean)));
     const results = [];
+    const nearbyItems = ['1', 'true'].includes(String(req.query.include_items)) ? itemsBeside({ query: req.query, text: queryText, viewerId }) : null;
 
     // The search index answers the local profiles in one call. A database that has no index yet is searched the way
     // it was before.
@@ -499,6 +545,7 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
         acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, { local_profiles: 0, public_profiles: 0 }),
+      ...(nearbyItems ? await nearbyItems : {}),
     });
   } catch (err) {
     logger.error('identity.search.error', { error: err.message, userId: req.user?.id });

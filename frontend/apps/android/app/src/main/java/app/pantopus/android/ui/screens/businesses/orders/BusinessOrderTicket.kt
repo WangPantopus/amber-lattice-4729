@@ -44,6 +44,7 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 private const val MINUTE_MS = 60_000L
+private const val LONG_WAIT_MS = 90 * MINUTE_MS
 
 /** Prep times a counter picks with one tap. */
 private val PREP_CHOICES = listOf(10, 15, 20, 30)
@@ -89,6 +90,7 @@ internal fun BusinessOrderTicket(
                 CommercePill(text, tone, modifier = Modifier.align(Alignment.CenterVertically))
             }
         }
+        order.scheduledPickupText?.let { PickupWindow(it, order) }
         Text(customerLine(order.customer), color = palette.textSecondary, fontSize = 13.5.sp)
         TicketItems(order)
         order.customerNote?.takeIf { it.isNotBlank() }?.let {
@@ -124,7 +126,8 @@ private fun ticketPills(
             OrderStatus.PLACED -> acceptWithin(order.acceptDeadlineAt, now)?.let { add(it to CommerceTone.Bad) }
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> {
                 add((if (order.status == OrderStatus.PREPARING) "Preparing" else "Accepted") to CommerceTone.Business)
-                clockWords(order.readyByAt)?.let { add("Ready by $it" to CommerceTone.Plain) }
+                // An order for later is ready for its own window, which has a line of its own.
+                clockWords(order.readyByAt)?.takeIf { order.scheduledForAt == null }?.let { add("Ready by $it" to CommerceTone.Plain) }
             }
             OrderStatus.READY -> add("Ready for pickup" to CommerceTone.Good)
             OrderStatus.COMPLETED -> add("Picked up" to CommerceTone.Good)
@@ -166,7 +169,36 @@ private fun acceptWithin(
 ): String? {
     val at = commerceInstant(deadline)?.toEpochMilli() ?: return null
     val left = at - now
-    return if (left <= 0) "Time to accept has run out" else "Accept within ${((left + MINUTE_MS / 2) / MINUTE_MS).coerceAtLeast(1)}m"
+    return when {
+        left <= 0 -> "Time to accept has run out"
+        // An order for a later day can be answered for hours: the time it runs out says more than the minutes left.
+        left > LONG_WAIT_MS -> "Accept by ${clockWords(deadline)}"
+        else -> "Accept within ${((left + MINUTE_MS / 2) / MINUTE_MS).coerceAtLeast(1)}m"
+    }
+}
+
+/** What accepting does: charges the buyer's card, unless a gift card or a reward already covers all of it. */
+private fun acceptWords(order: BusinessOrderDto): String =
+    when {
+        !order.isPrepaid -> "Accept pickup"
+        order.amountDueCents == 0 -> "Accept"
+        else -> "Accept & charge"
+    }
+
+/** When an order for later is picked up, on the store's own clock, and when to start making it. */
+@Composable
+private fun PickupWindow(
+    text: String,
+    order: BusinessOrderDto,
+) {
+    val palette = commercePalette
+    Column(modifier = Modifier.testTag("businessOrders.ticket.pickupTime")) {
+        Text("Pickup $text", color = palette.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        val start = clockWords(order.startPrepAt)
+        if (order.status == OrderStatus.ACCEPTED && start != null) {
+            Text("Start making it at $start", color = palette.textSecondary, fontSize = 13.sp)
+        }
+    }
 }
 
 /** "Priya · Verified home · 3 past orders": a first name and nothing that finds the person. */
@@ -248,7 +280,7 @@ private fun TicketActions(
                 }
             }
             CommerceButton(
-                title = "${if (order.isPrepaid) "Accept & charge" else "Accept pickup"} (${prepMinutes}m)",
+                title = "${acceptWords(order)} (${prepMinutes}m)",
                 onClick = actions.accept,
                 loading = working,
                 minHeight = 54.dp,

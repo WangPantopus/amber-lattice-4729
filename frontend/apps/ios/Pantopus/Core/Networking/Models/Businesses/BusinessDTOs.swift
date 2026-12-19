@@ -610,6 +610,10 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let commerce: StorefrontCommerceDTO?
     /// What each catalog item says about being bought, by its id (Wave D).
     public let storefrontItems: [String: StorefrontItemFieldsDTO]
+    /// Its punch card while it has one that is on (Phase C1).
+    public let loyalty: LoyaltySummaryDTO?
+    /// It sells its own gift cards to this person (Phase C1).
+    public let giftCards: GiftCardOfferDTO?
 
     private enum CodingKeys: String, CodingKey {
         case business, hours, catalog, booking, locations, commerce
@@ -619,6 +623,8 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         case trustSource = "trust_source"
         case trustCheckedOn = "trust_checked_on"
         case activeMoments = "active_moments"
+        case loyalty = "loyalty_summary"
+        case giftCards = "gift_cards"
     }
 
     private enum BusinessKeys: String, CodingKey {
@@ -668,6 +674,8 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         commerce = c.lenient(StorefrontCommerceDTO.self, forKey: .commerce)
         let items = commerce == nil ? [] : c.lossyList(StorefrontItem.self, forKey: .catalog)
         storefrontItems = Dictionary(items.map { ($0.id, $0.fields) }) { first, _ in first }
+        loyalty = c.lenient(LoyaltySummaryDTO.self, forKey: .loyalty)
+        giftCards = c.lenient(GiftCardOfferDTO.self, forKey: .giftCards)
     }
 }
 
