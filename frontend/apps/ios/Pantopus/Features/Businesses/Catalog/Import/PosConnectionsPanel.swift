@@ -128,8 +128,9 @@ struct PosConnectionsPanel: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
         }
-        PrimaryButton(
+        PantopusButton(
             title: provider.needsReconnect ? "Connect again" : "Connect \(provider.label)",
+            kind: .business,
             isLoading: model.busy == provider.provider,
             isEnabled: !provider.needsShopDomain || provider.connected || !shop.trimmingCharacters(in: .whitespaces).isEmpty
         ) {

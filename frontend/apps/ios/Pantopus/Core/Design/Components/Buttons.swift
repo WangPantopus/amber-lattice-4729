@@ -12,6 +12,8 @@ import SwiftUI
 /// Shared button-style enum routed through `PantopusButton`.
 public enum PantopusButtonKind: Sendable {
     case primary
+    /// The main action on a business's own screens, in their violet.
+    case business
     case ghost
     case destructive
 }
@@ -72,7 +74,7 @@ public struct PantopusButton: View {
 
     private var foreground: Color {
         switch kind {
-        case .primary: Theme.Color.appTextInverse
+        case .primary, .business: Theme.Color.appTextInverse
         case .ghost: Theme.Color.appText
         case .destructive: Theme.Color.appTextInverse
         }
@@ -81,6 +83,7 @@ public struct PantopusButton: View {
     private var background: Color {
         switch kind {
         case .primary: Theme.Color.primarySolid
+        case .business: Theme.Color.businessSolid
         case .ghost: Theme.Color.appSurface
         case .destructive: Theme.Color.errorSolid
         }
