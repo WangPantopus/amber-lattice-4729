@@ -110,6 +110,24 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
     }
 }
 
+/// The items in the main search's answer (`GET /api/identity/search?include_items=1`); none from a server that doesn't
+/// search them.
+public struct UniversalSearchItemsResponse: Decodable, Sendable, Hashable {
+    public let items: [BusinessItemSearchResponse.Item]
+    public let total: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case items
+        case total = "items_total"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = c.lossyList(BusinessItemSearchResponse.Item.self, forKey: .items)
+        total = c.lenient(Int.self, forKey: .total) ?? items.count
+    }
+}
+
 /// `GET /api/me/coupons`: a coupon the person or their home saved.
 public struct SavedCouponDTO: Decodable, Sendable, Hashable, Identifiable {
     public let redemptionId: String
