@@ -32,6 +32,7 @@
 //   - pulseBeams                 → every 10 minutes (Pulse, reinvented: a heading goes when its Moment ends)
 //   - momentsShareLater          → every minute (Moments shared later: the push to connections at their time)
 //   - cardMediaCleanup           → daily at 04:50 UTC (a card's own photo or voice nobody can read any more)
+//   - catalogImportCleanup       → daily at 05:10 UTC (Wave D: a catalog import's items, seven days after it was made)
 //   - aroundYouFeeds             → hourly at :36 (Around you: wildfires, federal notices, road projects, calendars)
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
@@ -150,6 +151,8 @@ const pulseBeams = require('./pulseBeams');
 const fastCheckLocationLapse = require('./fastCheckLocationLapse');
 const momentsShareLater = require('./momentsShareLater');
 const cardMediaCleanup = require('./cardMediaCleanup');
+// The catalog importer's week-old reviews
+const catalogImportCleanup = require('./catalogImportCleanup');
 const aroundYouFeeds = require('./aroundYouFeeds');
 // Fast business onboarding: public registries into PublicBusinessRecord
 const publicRecordsLoad = require('./publicRecordsLoad');
@@ -927,6 +930,13 @@ function startJobs(options = {}) {
   // Daily at 4:50 AM UTC: a card's own photo or voice that no card took in seven days, or whose card is gone or was
   // withdrawn, is removed with its stored object (services/holidayCardMedia cleanup).
   scheduleCron('50 4 * * *', wrapJob('cardMediaCleanup', cardMediaCleanup), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Catalog import cleanup ───
+  // Daily at 5:10 AM UTC: the items an import read go seven days after it was made (services/catalogImport).
+  scheduleCron('10 5 * * *', wrapJob('catalogImportCleanup', catalogImportCleanup), {
     scheduled: true,
     timezone: 'UTC',
   });

@@ -10,7 +10,8 @@
  *   refused, and a name with any such address is refused whole;
  * - redirects are followed by the caller one hop at a time (at most 3), and every hop is checked from the start;
  * - at most 2 MB a page, counted on the bytes received and on the decoded body alike. Nothing is buffered: the body
- *   streams as text into the caller's reader, which keeps only what it needs;
+ *   streams as text into the caller's reader, which keeps only what it needs. A caller that asks for `bytes` gets
+ *   buffers instead, up to 10 MB;
  * - one deadline is the caller's AbortSignal (link previews use 5 seconds for the wait, DNS, redirects and body);
  * - fetch slots per API process, with a per-person share, so slow links can't hold the pool.
  *
@@ -29,6 +30,8 @@ const ipaddr = require('ipaddr.js');
 // Bytes read per page. Nothing is buffered, so this bounds work, not memory;
 // YouTube's tags sit about 825 KB in.
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+// A file read as bytes (a menu's PDF, an item's photo, a shop's product feed) may be larger, when the caller says so.
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_URL_LENGTH = 2048;
 const FETCH_DEADLINE_MS = 5000;
 const MAX_REDIRECTS = 3;
@@ -180,17 +183,18 @@ const DECODERS = {
  * @param {URL} url                     From parsePublicUrl.
  * @param {object} p
  * @param {AbortSignal} p.signal        The deadline.
- * @param {{ write(text: string): void, done(): boolean }} p.reader
+ * @param {{ write(text: string|Buffer): void, done(): boolean }} p.reader
  * @param {string} [p.accept]           Accept header (HTML by default).
  * @param {RegExp|null} [p.contentType] The Content-Type the body must have; null accepts any (HTML by default).
  * @param {object} [p.headers]          Extra request headers.
- * @param {number} [p.maxBytes]         Byte ceiling (2 MB by default, never more).
+ * @param {number} [p.maxBytes]         Byte ceiling (2 MB by default, never more; with `bytes`, up to 10 MB).
+ * @param {boolean} [p.bytes]           Hand the reader the decoded body as Buffers, not text (a photo, a PDF).
  * @returns {Promise<{ location: string|undefined } | { status: number, contentType: string, bytes: number,
  *   complete: boolean }>} `location` for a redirect; otherwise the page was read into the reader. `complete` is
  *   false when reading stopped at the ceiling or when the reader said done.
  */
-function fetchOnce(url, { signal, reader, accept = HTML_ACCEPT, contentType = HTML_TYPE, headers = {}, maxBytes = MAX_BODY_BYTES }) {
-  const ceiling = Math.min(maxBytes, MAX_BODY_BYTES);
+function fetchOnce(url, { signal, reader, accept = HTML_ACCEPT, contentType = HTML_TYPE, headers = {}, maxBytes = MAX_BODY_BYTES, bytes = false }) {
+  const ceiling = Math.min(maxBytes, bytes ? MAX_FILE_BYTES : MAX_BODY_BYTES);
   return new Promise((resolve, reject) => {
     let decoder = null;
     const fail = error => { decoder?.destroy(); reject(error); };
@@ -246,13 +250,13 @@ function fetchOnce(url, { signal, reader, accept = HTML_ACCEPT, contentType = HT
         if (done) return;
         const kept = chunk.subarray(0, ceiling - size);
         size += kept.length;
-        reader.write(text.write(kept));
+        reader.write(bytes ? kept : text.write(kept));
         if (size >= ceiling || reader.done()) finish();
       });
       body.on('end', () => {
         if (!done) {
           ended = true;
-          reader.write(text.end());
+          if (!bytes) reader.write(text.end());
         }
         finish();
       });
@@ -295,6 +299,7 @@ async function fetchFollowing(url, { makeReader, beforeHop, ...options }) {
 module.exports = {
   SafeFetchError,
   MAX_BODY_BYTES,
+  MAX_FILE_BYTES,
   MAX_URL_LENGTH,
   FETCH_DEADLINE_MS,
   MAX_REDIRECTS,
