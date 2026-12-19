@@ -446,10 +446,16 @@ async function create(businessUserId, body, user, { network = null } = {}) {
     if (found.refusal) throw refusalError(found.refusal);
     slot = found.slot;
   }
-  // A reward or a gift card the buyer asked for that can't be used: nothing is placed.
-  tender.assertUsable(priced);
-  // Nor is a card charged more than the buyer was shown, when the gift card's balance went down meanwhile.
-  tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
+  try {
+    // A reward or a gift card the buyer asked for that can't be used: nothing is placed.
+    tender.assertUsable(priced);
+    // Nor is a card charged more than the buyer was shown, when the gift card's balance went down meanwhile.
+    tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
+  } catch (err) {
+    // Unless it went to this very request: another copy of it was placed since it was looked for above.
+    if (await earlierRequest(businessUserId, body, viewer, mode, want)) return create(businessUserId, body, user, { network });
+    throw err;
+  }
   if (mode === 'prepaid' && !(ctx.settings.prepaid_enabled && ctx.payoutReady)) throw refusalError(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup') {
     const reason = await pickupReason(ctx, viewer, priced.totalCents);
@@ -969,7 +975,7 @@ function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
   const all = shared.money(giftLeft + cardLeft);
   const tip = refundable.tip_cents > 0 ? '; the tip stays with you unless you refund all of it' : '';
   const words = cardPart < least && refundable.can_partial
-    ? `Refund ${giftLeft > 0 ? `up to ${shared.money(giftLeft)} (to the gift card), or ` : ''}${shared.money(giftLeft + least)} to ${shared.money(most)}, or all ${all}: a card can't be refunded less than ${shared.money(least)}.`
+    ? `Refund ${giftLeft > 0 ? `up to ${shared.money(giftLeft)} (to the gift card), or ` : ''}${shared.money(giftLeft + least)} to ${shared.money(most)}${shared.money(most) === all ? '' : `, or all ${all}`}: a card can't be refunded less than ${shared.money(least)}.`
     : `You can refund ${most > 0 ? `up to ${shared.money(most)}, or ` : ''}all ${all}${tip}.`;
   return fail(422, 'VALIDATION', words, { field: 'amount_cents' });
 }
