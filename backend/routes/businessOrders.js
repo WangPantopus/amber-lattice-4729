@@ -269,6 +269,9 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
     const perms = await permsOf(req);
     const saved = await settingsOf.patch(req.params.businessId, req.body, perms.settings);
     if (saved.changed.length) {
+      // The pickup times kept above were worked out from the settings as they were.
+      const mine = `${String(req.params.businessId).toLowerCase()}:`;
+      for (const key of slotsKept.keys()) if (key.startsWith(mine)) slotsKept.delete(key);
       // The keys that changed, never their values: one of them is a phone number.
       await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'commerce.settings_update', targetType: 'BusinessProfile',
         targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);
