@@ -233,6 +233,23 @@ async function ledger({ card, kind, amountCents, orderId = null, paymentId = nul
 
 // ── Buying one ───────────────────────────────────────────────
 
+/**
+ * Someone paid for a card and does not hold it (it could not be issued, or its code could not be sent): a person is
+ * told, once a card. Never throws, and never carries the code.
+ */
+async function alertStuck(card, detail) {
+  try {
+    const { sendAlert, SEVERITY } = require('../alertingService');
+    await sendAlert({
+      severity: SEVERITY.CRITICAL, title: 'Gift card paid for and not delivered',
+      message: `Gift card ${card.id} (payment ${card.purchase_payment_id || 'unknown'}) was paid for, and ${detail}. Its buyer holds nothing: settle it by hand (issue or resend it, or refund the payment).`,
+      metadata: { giftCardId: card.id, paymentId: card.purchase_payment_id || null, detail }, dedup_key: `gift-card-stuck:${card.id}`,
+    });
+  } catch (err) {
+    logger.warn('giftCards.alert_not_sent', { giftCardId: card.id, error: err.message });
+  }
+}
+
 const isGiftCardPayment = (payment) => payment?.payment_type === 'gig_payment' && !payment.gig_id
   && payment.metadata?.type === 'gift_card' && Boolean(payment.metadata.gift_card_id);
 
@@ -393,11 +410,13 @@ async function settlePurchase(cardOrId, { source = 'confirm' } = {}) {
     // The amount Stripe took is the card's: a card is never issued for more than was paid.
     if (payment.amount_total !== card.initial_cents) {
       logger.error('giftCards.amount_mismatch', { giftCardId: card.id, paymentId: payment.id });
+      await alertStuck(card, 'the amount charged is not the amount of the card');
       return card;
     }
     const issued = await ledger({ card, kind: 'issue', amountCents: card.initial_cents, paymentId: payment.id, actorId: card.purchaser_user_id || null, key: `issue:${payment.id}` });
-    if (issued.ok === false) {
+    if (issued.ok !== true) {
       logger.error('giftCards.not_issued', { giftCardId: card.id, error: issued.error });
+      await alertStuck(card, `it could not be issued (${issued.error || 'no answer'})`);
       return card;
     }
     card = (await readCard(card.id)) || card;
@@ -425,6 +444,7 @@ async function sendCode(card) {
   const code = unseal(row.code_sealed);
   if (!code) {
     logger.error('giftCards.code_unreadable', { giftCardId: card.id });
+    await alertStuck(card, 'its code could not be opened to be emailed (the server secret is missing or was changed)');
     return false;
   }
   const { data: users, error: userError } = await supabaseAdmin.from('User').select('id, email, name, username')
@@ -437,6 +457,7 @@ async function sendCode(card) {
   const to = card.recipient_email || buyer?.email || null;
   if (!to) {
     logger.error('giftCards.no_address', { giftCardId: card.id });
+    await alertStuck(card, 'there is no email address to send its code to');
     return false;
   }
   const amount = money(card.initial_cents);
@@ -473,6 +494,36 @@ async function sweepCodes({ limit = 50 } = {}) {
     if (await sendCode(card).catch(() => false)) sent += 1;
   }
   return sent;
+}
+
+/**
+ * Purchases nobody finished: a card still unpaid a day after it was started is asked about once more at Stripe (a
+ * payment that did go through issues it, as everywhere); otherwise its payment is let go, so it can never be paid
+ * for later, and only then is the code it would have had erased. The row stays, pending_payment for good: nothing
+ * can claim or spend it. Run with the hourly payout job. Answers how many were closed.
+ */
+async function sweepAbandoned({ olderThanMs = 24 * 60 * 60 * 1000, limit = 50 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessGiftCard').select(CARD_COLUMNS).eq('status', 'pending_payment')
+    .not('code_sealed', 'is', null).lte('created_at', new Date(Date.now() - olderThanMs).toISOString()).order('created_at').limit(limit);
+  if (error) throw new Error(error.message);
+  let closed = 0;
+  for (const card of data || []) {
+    try {
+      const now = await settlePurchase(card, { source: 'sweep' });
+      if (!now || now.status !== 'pending_payment') continue;
+      if (card.purchase_payment_id) {
+        // Throws while the payment is anywhere a charge could still come of it: the code is kept then.
+        await stripeService().cancelAuthorization(card.purchase_payment_id, { askStripe: true });
+      }
+      const { error: eraseError } = await supabaseAdmin.from('BusinessGiftCard').update({ code_sealed: null, updated_at: new Date().toISOString() })
+        .eq('id', card.id).eq('status', 'pending_payment');
+      if (eraseError) throw new Error(eraseError.message);
+      closed += 1;
+    } catch (err) {
+      logger.warn('giftCards.abandoned_purchase_left', { giftCardId: card.id, error: err.message });
+    }
+  }
+  return closed;
 }
 
 // ── Stripe's webhooks and the payout job ─────────────────────
@@ -604,6 +655,6 @@ async function pageKeys({ viewer = null, commerce = null }) {
 
 module.exports = {
   FLAG, MIN_CENTS, MAX_CENTS, NOT_FOUND_HERE, enabledFor, configured, normalizeCode, hashCode, masked, isGiftCardPayment, readCard, cardByCode, cardView, viewsOf,
-  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, releasable, claim, mine, confirm, pageKeys,
+  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, releasable, claim, mine, confirm, pageKeys,
   tooManyWrong, noteWrong,
 };

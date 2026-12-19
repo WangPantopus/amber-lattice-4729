@@ -983,7 +983,8 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
   }
   // A storefront order (Wave D) whose hold is gone ends: its stock and coupon go back.
   if (isOrderPayment(payment)) await require('../services/businessCommerce/orderPayments').onCanceled(payment);
-  // A gift card (Phase C1) nobody paid for is voided.
+  // A gift card (Phase C1) whose payment was let go before it was charged was never issued and never can be: the
+  // code it would have had is erased.
   if (isGiftCardPayment(payment)) await require('../services/businessCommerce/giftCards').onPaymentCanceled(payment);
 }
 
