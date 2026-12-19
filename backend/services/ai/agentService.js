@@ -230,6 +230,9 @@ const TOOL_STATUS = {
   create_listing_draft: 'Drafting your listing…',
   draft_support_train_from_story: 'Drafting your Support Train…',
   draft_pickup_schedule: 'Drafting your pickup days…',
+  draft_dispatch: 'Finding businesses that can help…',
+  rebook_dispatch: 'Looking up who you paid last time…',
+  route_dispatch: 'Getting your request ready…',
   get_place_alerts: 'Checking alerts near your place…',
   get_user_context: 'Looking at your places…',
   list_user_support_trains: 'Looking up your Support Trains…',
@@ -739,7 +742,10 @@ async function streamChat({
         if (firstTextMs === null) firstTextMs = Date.now() - startTime;
         shownText.push(delta);
       },
-      onToolStart: (name) => sseWriter.write('status', { tool: name, message: TOOL_STATUS[name] || 'Working on it…' }),
+      // A dispatch tool this turn didn't offer (real_world_dispatch off, or an app without its cards) is never named back.
+      onToolStart: (name) => sseWriter.write('status', DISPATCH_TOOL_NAMES.has(name) && !toolNames.includes(name)
+        ? { tool: null, message: 'Working on it…' }
+        : { tool: name, message: TOOL_STATUS[name] || 'Working on it…' }),
       // Run one tool Claude asked for; a draft goes to the client as soon as it exists.
       runTool: async (use) => {
         const name = toolNames.find((known) => known === use.name)
