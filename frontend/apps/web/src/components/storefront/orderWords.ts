@@ -26,6 +26,8 @@ export const shortStatus = (status: Known) => SHORT[status] ?? status.replace(/_
 /** The line under the order's number: where it is now, with the time it should be ready. */
 export function headline(order: BuyerOrder): string {
   const at = clockTime(order.ready_by_at);
+  // An order for later: the day and time are the business's own.
+  if ((order.status === 'accepted' || order.status === 'preparing') && order.scheduled_pickup_text) return `${shortStatus(order.status)} · Pick up ${order.scheduled_pickup_text}`;
   if ((order.status === 'accepted' || order.status === 'preparing') && at) return `${shortStatus(order.status)} · Ready around ${at}`;
   if (order.status === 'ready') return 'Ready for pickup!';
   return order.status_text || shortStatus(order.status);

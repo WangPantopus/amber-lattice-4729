@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BadgeCheck, Clock } from 'lucide-react';
+import { BadgeCheck, CalendarClock, Clock } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -81,7 +81,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{WORDS[order.status] ?? order.status}</span>
             {minutesLeft !== null && (
               <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${minutesLeft <= 5 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`} data-testid="accept-countdown">
-                <Clock className="h-3 w-3" aria-hidden /> {minutesLeft > 0 ? `Accept within ${minutesLeft} min` : 'Accept now'}
+                <Clock className="h-3 w-3" aria-hidden /> {minutesLeft > 120 ? `Accept by ${clockTime(order.accept_deadline_at, undefined, order.pickup_timezone)}` : minutesLeft > 0 ? `Accept within ${minutesLeft} min` : 'Accept now'}
               </span>
             )}
           </div>
@@ -96,6 +96,16 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         <span className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? 'bg-blue-100 text-blue-700' : settled ? 'bg-green-100 text-green-700' : order.payment_state === 'due_at_pickup' || !prepaid ? 'bg-amber-100 text-amber-700' : 'bg-app-surface-sunken text-app-text-secondary'}`}>{paymentText}</span>
       </header>
 
+      {order.scheduled_pickup_text && (
+        <p className="mt-3 flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-app-text" data-testid="ticket-scheduled">
+          <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden />
+          <span>
+            <span className="block font-bold">Pickup {order.scheduled_pickup_text}</span>
+            {(order.status === 'accepted' || order.status === 'placed') && order.start_prep_at && <span className="text-xs text-app-text-secondary">Start making it at {clockTime(order.start_prep_at, undefined, order.pickup_timezone)}</span>}
+          </span>
+        </p>
+      )}
+
       <ul className="mt-3 space-y-2 rounded-xl bg-app-surface-sunken p-3 text-sm">
         {order.items.map((line) => (
           <li key={line.id} className="text-app-text">
@@ -106,7 +116,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         ))}
       </ul>
       {order.customer_note && <p className="mt-2 text-sm text-app-text">“{order.customer_note}”</p>}
-      {(order.status === 'accepted' || order.status === 'preparing') && clockTime(order.ready_by_at) && <p className="mt-2 text-sm text-app-text-secondary">Due at {clockTime(order.ready_by_at)}</p>}
+      {(order.status === 'accepted' || order.status === 'preparing') && !order.scheduled_pickup_text && clockTime(order.ready_by_at) && <p className="mt-2 text-sm text-app-text-secondary">Due at {clockTime(order.ready_by_at)}</p>}
       {(order.refunded_cents ?? 0) > 0 && <p className="mt-2 text-sm text-app-text-secondary">Refunded {order.refunded_text}</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
       {order.external_sync && (
@@ -118,8 +128,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
       <div className="mt-auto pt-4">
         {may('accept') && (
           <>
-            <div role="radiogroup" aria-label="Ready in" className="mb-3 flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-app-text">Ready in</span>
+            <div role="radiogroup" aria-label={order.is_scheduled ? 'Time to make it' : 'Ready in'} className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-app-text">{order.is_scheduled ? 'Time to make it' : 'Ready in'}</span>
               {[...new Set([...PREP, prep, defaultPrep])].sort((a, b) => a - b).map((minutes) => (
                 <button key={minutes} type="button" role="radio" aria-checked={prep === minutes} onClick={() => setPrep(minutes)} disabled={busy}
                   className={`h-10 rounded-full border px-4 text-sm font-bold ${prep === minutes ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{minutes} min</button>

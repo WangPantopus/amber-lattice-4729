@@ -15,16 +15,18 @@ import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
 import QuickStock from '../orders/QuickStock';
 import RefundSheet from '../orders/RefundSheet';
-import { useActiveQueue, useClosedQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
+import { useActiveQueue, useClosedQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
 
-type View = 'new' | 'progress' | 'ready' | 'completed';
+type View = 'new' | 'scheduled' | 'progress' | 'ready' | 'completed';
 const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
   { key: 'new', label: 'New', empty: ['No new orders', 'New ones show up here by themselves.'] },
+  { key: 'scheduled', label: 'Scheduled', empty: ['No orders for later', 'Orders with a pickup time still to come wait here, the next one first.'] },
   { key: 'progress', label: 'In progress', empty: ['Nothing being made', 'Orders you accept move here.'] },
   { key: 'ready', label: 'Ready', empty: ['Nothing waiting for pickup', 'Orders you mark ready wait here for their customer.'] },
   { key: 'completed', label: 'Completed', empty: ['No finished orders yet', 'Orders that were picked up, declined or cancelled are kept here.'] },
 ];
-const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : order.status === 'ready' ? 'ready' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
+// An order for later that was accepted waits under Scheduled until it is nearly time to make it.
+const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : order.status === 'ready' ? 'ready' : order.scheduled_hold ? 'scheduled' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
 
 /** The counter: every order as it comes in, and what to do with it next (orders.manage). */
 export default function OrdersTab({ businessId, username, settings: seen, live, isOwner, payoutsHref, openOrderId, onOrderClosed }: {
@@ -42,6 +44,8 @@ export default function OrdersTab({ businessId, username, settings: seen, live, 
   const queue = useActiveQueue(businessId, live.live);
   const [view, setView] = useState<View | null>(null);
   const closed = useClosedQueue(businessId, view === 'completed');
+  // Nothing on a server that takes no orders for later, nor for a business that doesn't and has none.
+  const laterCount = queue.data?.counts.scheduled;
   const [changed, setChanged] = useState<CommerceSettings | null>(null);
   useEffect(() => setChanged(null), [queue.data?.commerce_settings]);
   const settings = changed ?? queue.data?.commerce_settings ?? seen;
@@ -56,11 +60,17 @@ export default function OrdersTab({ businessId, username, settings: seen, live, 
     new: orders.filter((order) => viewOf(order) === 'new').length,
     progress: orders.filter((order) => viewOf(order) === 'progress').length,
     ready: orders.filter((order) => viewOf(order) === 'ready').length,
+    scheduled: laterCount ?? null,
     completed: null,
   };
-  // Opens on whatever has something to do: new orders first, then what is being made, then what is waiting.
-  const shownView: View = view ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : 'new');
-  const shown = shownView === 'completed' ? (closed.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView);
+  const views = VIEWS.filter((row) => row.key !== 'scheduled' || (laterCount !== undefined && (laterCount > 0 || settings?.scheduled_pickup_enabled === true)));
+  // Opens on whatever has something to do: new orders first, then what is being made, then what is waiting, then what is for later.
+  const opening: View = view ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : counts.scheduled ? 'scheduled' : 'new');
+  const shownView: View = views.some((row) => row.key === opening) ? opening : 'new';
+  const scheduled = useScheduledQueue(businessId, shownView === 'scheduled');
+  // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.
+  const list = shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
+  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView);
 
   const refresh = () => { void live.readAgain(); };
   const onChanged = ({ order, offerCards: offer }: TicketChange) => {
@@ -127,7 +137,7 @@ export default function OrdersTab({ businessId, username, settings: seen, live, 
       )}
 
       <div role="tablist" aria-label="Orders by where they are" className="flex gap-2 overflow-x-auto">
-        {VIEWS.map((row) => (
+        {views.map((row) => (
           <button key={row.key} type="button" role="tab" aria-selected={shownView === row.key} onClick={() => setView(row.key)} data-testid={`orders-view-${row.key}`}
             className={`h-10 shrink-0 rounded-full border px-4 text-sm font-semibold ${shownView === row.key ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
             {row.label}{counts[row.key] ? ` (${counts[row.key]})` : ''}
@@ -135,12 +145,12 @@ export default function OrdersTab({ businessId, username, settings: seen, live, 
         ))}
       </div>
 
-      {(shownView === 'completed' ? closed.isPending : queue.isPending) ? (
+      {(list ?? queue).isPending ? (
         <div className="grid gap-4 lg:grid-cols-2" aria-busy="true" aria-label="Loading orders">{[0, 1].map((n) => <div key={n} className="h-56 animate-pulse rounded-2xl bg-app-surface-sunken" />)}</div>
-      ) : (shownView === 'completed' ? closed.isError && !closed.data : queue.isError && !queue.data) ? (
+      ) : (list ?? queue).isError && !(list ?? queue).data ? (
         <div className="rounded-2xl border border-app-border bg-app-surface p-8 text-center" role="alert">
-          <p className="text-sm text-app-text-secondary">{apiError(shownView === 'completed' ? closed.error : queue.error).message}</p>
-          <button type="button" onClick={() => void (shownView === 'completed' ? closed.refetch() : queue.refetch())} className="mt-3 text-sm font-semibold text-violet-700 hover:underline">Try again</button>
+          <p className="text-sm text-app-text-secondary">{apiError((list ?? queue).error).message}</p>
+          <button type="button" onClick={() => void (list ?? queue).refetch()} className="mt-3 text-sm font-semibold text-violet-700 hover:underline">Try again</button>
         </div>
       ) : shown.length === 0 ? (
         <div className="rounded-2xl border border-app-border bg-app-surface p-10 text-center" data-testid="orders-empty">
@@ -152,8 +162,8 @@ export default function OrdersTab({ businessId, username, settings: seen, live, 
       ) : (
         <>
           <div className="grid items-stretch gap-4 lg:grid-cols-2">{shown.map(ticket)}</div>
-          {shownView === 'completed' && closed.hasNextPage && (
-            <button type="button" disabled={closed.isFetchingNextPage} onClick={() => void closed.fetchNextPage()} className="h-11 w-full rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">{closed.isFetchingNextPage ? 'Loading…' : 'Show more'}</button>
+          {list?.hasNextPage && (
+            <button type="button" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} className="h-11 w-full rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">{list.isFetchingNextPage ? 'Loading…' : 'Show more'}</button>
           )}
         </>
       )}

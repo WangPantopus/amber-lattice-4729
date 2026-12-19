@@ -17,17 +17,22 @@ export interface BagLine {
   note: string;
 }
 
+/** A slot to pick it up in (Phase C1), as the server's list gives it. `end` is null for one a link asked for, not yet looked up. */
+export interface BagPickup { start: string; end: string | null }
+
 export interface Bag {
   lines: BagLine[];
   /** A mail coupon brought here, or picked in the bag: its delivery. */
   offerDeliveryId: string | null;
   /** What opened the storefront when the bag was started. */
   wayIn: OrderWayIn | null;
+  /** Null: as soon as it is ready. */
+  pickup: BagPickup | null;
 }
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null };
 const PREFIX = 'pantopus.bag.';
 const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000;
 const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
@@ -48,7 +53,9 @@ function parse(text: string | null): Bag {
       key: String(line.key), itemId: line.itemId, name: String(line.name ?? ''), quantity: Math.min(line.quantity, MAX_QUANTITY),
       optionIds: Array.isArray(line.optionIds) ? line.optionIds.map(String) : [], note: String(line.note ?? ''),
     }));
-    return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null };
+    const start = kept.pickup?.start;
+    const pickup = typeof start === 'string' && Date.parse(start) > Date.now() ? { start, end: typeof kept.pickup?.end === 'string' ? kept.pickup.end : null } : null;
+    return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup };
   } catch {
     return EMPTY;
   }
@@ -124,6 +131,10 @@ export function setQuantity(businessId: string, key: string, quantity: number): 
 
 export function setCoupon(businessId: string, offerDeliveryId: string | null): void {
   change(businessId, (bag) => ({ ...bag, offerDeliveryId }));
+}
+
+export function setPickup(businessId: string, pickup: BagPickup | null): void {
+  change(businessId, (bag) => ({ ...bag, pickup }));
 }
 
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);
