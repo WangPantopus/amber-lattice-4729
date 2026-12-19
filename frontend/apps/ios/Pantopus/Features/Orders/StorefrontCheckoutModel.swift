@@ -90,6 +90,17 @@ final class StorefrontCheckoutModel {
         coupons = await saved
     }
 
+    /// The order just followed here, in the bag again: the sheet is a checkout once more.
+    func orderAgain(_ order: StorefrontOrderDTO) {
+        StorefrontReorder.fill(from: order)
+        preview = nil
+        problem = nil
+        notice = nil
+        tip = .none
+        // The form is drawn again, and opens as it did the first time.
+        placed = nil
+    }
+
     private func readCoupons() async -> [SavedCouponDTO] {
         let answer: SavedCouponsResponse? = try? await StorefrontAPI.send(
             StorefrontEndpoints.usableCoupons(businessId: businessId),

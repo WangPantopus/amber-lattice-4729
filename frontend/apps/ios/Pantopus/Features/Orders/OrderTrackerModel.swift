@@ -148,6 +148,13 @@ enum StorefrontReorder {
     /// Puts an earlier order back in its business's bag, in place of what was there, and opens the business's page.
     /// What isn't sold any more is named by checkout, which asks the server.
     static func start(_ order: StorefrontOrderDTO) {
+        if fill(from: order) { StorefrontOpening.want(.bag, businessId: order.business.id) }
+        DeepLinkRouter.shared.handle(path: "/business/\(order.business.id)")
+    }
+
+    /// The order's items in its business's bag, in place of what was there; false when none of them can be named.
+    @discardableResult
+    static func fill(from order: StorefrontOrderDTO) -> Bool {
         let lines = order.items.compactMap { item -> StorefrontBagLine? in
             guard let itemId = item.catalogItemId else { return nil }
             return StorefrontBagLine(
@@ -162,13 +169,11 @@ enum StorefrontReorder {
                 quantity: item.quantity
             )
         }
-        if !lines.isEmpty {
-            StorefrontBags.shared.replace(
-                lines, businessId: order.business.id, businessName: order.business.name, wayIn: StorefrontWayIn.reorder
-            )
-            StorefrontOpening.want(.bag, businessId: order.business.id)
-        }
-        DeepLinkRouter.shared.handle(path: "/business/\(order.business.id)")
+        guard !lines.isEmpty else { return false }
+        StorefrontBags.shared.replace(
+            lines, businessId: order.business.id, businessName: order.business.name, wayIn: StorefrontWayIn.reorder
+        )
+        return true
     }
 }
 

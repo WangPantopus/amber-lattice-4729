@@ -58,7 +58,9 @@ struct StorefrontCheckoutSheet: View {
     var body: some View {
         Group {
             if let order = model.placed {
-                OrderTrackerView(orderId: order.id, seed: order, justPlaced: true, onBack: close)
+                OrderTrackerView(orderId: order.id, seed: order, justPlaced: true, onBack: close) { again in
+                    model.orderAgain(again)
+                }
             } else {
                 form
             }

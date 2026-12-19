@@ -17,16 +17,20 @@ struct OrderTrackerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private let justPlaced: Bool
     private let onBack: @MainActor () -> Void
+    /// What "Order again" does where a checkout is already open; nil opens the business's page with the bag.
+    private let onOrderAgain: (@MainActor (StorefrontOrderDTO) -> Void)?
 
     init(
         orderId: String,
         seed: StorefrontOrderDTO? = nil,
         justPlaced: Bool = false,
-        onBack: @escaping @MainActor () -> Void
+        onBack: @escaping @MainActor () -> Void,
+        onOrderAgain: (@MainActor (StorefrontOrderDTO) -> Void)? = nil
     ) {
         _model = State(initialValue: OrderTrackerModel(orderId: orderId, seed: seed))
         self.justPlaced = justPlaced
         self.onBack = onBack
+        self.onOrderAgain = onOrderAgain
     }
 
     var body: some View {
@@ -270,8 +274,12 @@ struct OrderTrackerView: View {
         }
         if !order.status.isOpen, order.items.contains(where: { $0.catalogItemId != nil }) {
             GhostButton(title: "Order again") {
-                onBack()
-                StorefrontReorder.start(order)
+                if let onOrderAgain {
+                    onOrderAgain(order)
+                } else {
+                    onBack()
+                    StorefrontReorder.start(order)
+                }
             }
             .accessibilityIdentifier("orderTracker.orderAgain")
         }

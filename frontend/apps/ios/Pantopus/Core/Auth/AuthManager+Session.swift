@@ -646,8 +646,6 @@ extension AuthManager {
         HolidayCardMediaStore.shared.clear()
         // And the card this account was writing (kept across the system closing the app).
         HolidayCardDraftStore.clear()
-        // What it had in its bags at businesses.
-        StorefrontBags.shared.signedOut()
         // A Moment still posting was this account's: it stops and its files go.
         MomentsUploader.shared.reset()
         MomentPinPictures.shared.reset()
@@ -716,6 +714,8 @@ extension AuthManager {
         MomentRepliesPrompt.shared.signedOut()
         CustomerPapers.clear()
         CheckoutWindow.shared.closeAll()
+        // What it had in its bags at businesses.
+        StorefrontBags.shared.signedOut()
     }
 
     // MARK: - Helpers
