@@ -153,16 +153,17 @@ async function buyerRefusals(ctx, viewer) {
 
 /** Whether Pantopus can vouch for this person at a counter (D-INV-4): a verified home, or a phone number they proved. */
 async function vouchedFor(userId) {
+  // Either read may fail. One yes is enough; a no is only said when both were read.
   const [homes, phone] = await Promise.all([
-    views.verifiedHomes([userId]),
+    views.verifiedHomes([userId], { throwOnError: true }).catch(() => null),
     accountPhone.hasVerifiedPhone(userId).catch((err) => {
       logger.warn('businessOrders.phone_proof_unread', { error: err.message });
       return null;
     }),
   ]);
-  if (homes.has(userId)) return true;
-  if (phone === null) throw unavailable();
-  return phone;
+  if (homes?.has(userId) || phone === true) return true;
+  if (homes === null || phone === null) throw unavailable();
+  return false;
 }
 
 const PICKUP_REFUSALS = {
