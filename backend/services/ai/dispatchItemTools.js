@@ -194,7 +194,7 @@ async function showItemOffers(args, ctx) {
   const base = `/api/dispatch/goods/${found.dispatch_id}/offers`;
   const items = open.map((o) => ({
     id: o.id,
-    title: o.amount_text || 'Free',
+    title: Number(o.amount_cents) > 0 ? o.amount_text : 'No charge',
     lines: [
       line('Deposit', o.deposit_cents ? o.deposit_text : null),
       line('Pickup', o.window?.label || null),
