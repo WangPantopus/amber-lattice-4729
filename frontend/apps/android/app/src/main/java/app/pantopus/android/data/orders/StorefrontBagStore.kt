@@ -50,6 +50,10 @@ data class StorefrontBag(
     val offerDeliveryId: String? = null,
     /** A coupon's printed code, typed in the bag. */
     val couponCode: String? = null,
+    /** A punch-card reward comes off this bag; never beside a coupon. */
+    val useReward: Boolean = false,
+    /** A gift card the person holds, to pay with. The code of one they don't is never kept on the phone. */
+    val giftCardId: String? = null,
     val note: String = "",
     /** Where the person found the business (wire contract `way_in`). */
     val wayIn: String? = null,
@@ -94,6 +98,7 @@ data class StorefrontBag(
     /** The same things, as many of each: nothing to price again. */
     fun asksTheSame(other: StorefrontBag): Boolean =
         offerDeliveryId == other.offerDeliveryId && couponCode == other.couponCode &&
+            useReward == other.useReward && giftCardId == other.giftCardId &&
             lines.map { it.key to it.quantity } == other.lines.map { it.key to it.quantity }
 
     companion object {

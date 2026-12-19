@@ -124,6 +124,8 @@ object BusinessProfileMapper {
             liveMoments = publicResponse?.activeMoments.orEmpty(),
             bookingPage = publicResponse?.booking?.takeIf { it.enabled && isCustomer(detail) },
             storefront = storefront(publicResponse, services),
+            punchCard = publicResponse?.loyaltySummary,
+            giftCards = publicResponse?.giftCards?.takeIf { it.available && isCustomer(detail) },
         )
     }
 

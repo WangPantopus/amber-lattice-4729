@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.models.orders
 
 import app.pantopus.android.data.api.models.reviews.ReviewableDto
+import app.pantopus.android.data.api.models.rewards.PaidByGiftCardDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -108,6 +109,13 @@ data class BuyerOrderDto(
     @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
     /** "Sun, Dec 20 · 9:00 AM – 9:15 AM", on the store's own clock. */
     @Json(name = "scheduled_pickup_text") val scheduledPickupText: String? = null,
+    /** The discount is a punch-card reward, not a coupon. */
+    @Json(name = "loyalty_reward_applied") val loyaltyRewardApplied: Boolean? = null,
+    /** The part a gift card paid; null without one. */
+    @Json(name = "gift_card") val giftCard: PaidByGiftCardDto? = null,
+    /** What the buyer's card paid or will pay. */
+    @Json(name = "amount_due_cents") val amountDueCents: Int? = null,
+    @Json(name = "amount_due_text") val amountDueText: String? = null,
 ) {
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
@@ -194,6 +202,13 @@ data class BusinessOrderDto(
     @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
     /** "Sun, Dec 20 · 9:00 AM – 9:15 AM", on the store's own clock. */
     @Json(name = "scheduled_pickup_text") val scheduledPickupText: String? = null,
+    /** The discount is a punch-card reward, not a coupon. */
+    @Json(name = "loyalty_reward_applied") val loyaltyRewardApplied: Boolean? = null,
+    /** The part a gift card paid; null without one. */
+    @Json(name = "gift_card") val giftCard: PaidByGiftCardDto? = null,
+    /** What the buyer's card paid or will pay. */
+    @Json(name = "amount_due_cents") val amountDueCents: Int? = null,
+    @Json(name = "amount_due_text") val amountDueText: String? = null,
     /** When to start making a scheduled order. */
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */

@@ -435,7 +435,7 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
             if (order.discountCents > 0) {
                 CommerceAmountRow(
-                    "Coupon",
+                    if (order.loyaltyRewardApplied == true) "Loyalty reward" else "Coupon",
                     order.discountText ?: MoneyText.money(-order.discountCents),
                     good = true,
                 )
@@ -443,6 +443,13 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
             if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
             CommerceAmountRow("Total", order.total, total = true)
+            order.giftCard?.let { card ->
+                CommerceAmountRow(
+                    "Gift card" + (card.last4?.let { " ending $it" } ?: ""),
+                    card.appliedText ?: MoneyText.money(card.appliedCents ?: 0),
+                )
+                (order.amountDueText ?: order.amountDueCents?.let(MoneyText::money))?.let { CommerceAmountRow("Paid by card", it) }
+            }
             if ((order.refundedCents ?: 0) > 0) {
                 CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
             }

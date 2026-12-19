@@ -55,7 +55,7 @@ class StorefrontBagViewModel
         fun useCoupon(
             deliveryId: String?,
             wayIn: String? = null,
-        ) = change { it.copy(offerDeliveryId = deliveryId, couponCode = null, wayIn = wayIn ?: it.wayIn) }
+        ) = change { it.copy(offerDeliveryId = deliveryId, couponCode = null, useReward = false, wayIn = wayIn ?: it.wayIn) }
 
         private fun change(edit: (StorefrontBag) -> StorefrontBag) {
             val id = business.value ?: return
