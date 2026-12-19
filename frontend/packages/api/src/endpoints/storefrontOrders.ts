@@ -166,6 +166,8 @@ export interface OrderPreview {
     pay_at_pickup_cap_text: string;
     pay_at_pickup_eligible: boolean;
     pay_at_pickup_ineligible_reason: PayAtPickupReason | (string & {}) | null;
+    /** With `verification_required`: what would open it. Absent from an older server, where only a verified home does. */
+    pay_at_pickup_verify_with?: ('phone' | 'home' | (string & {}))[];
   };
   items: PreviewLine[];
   coupon: {
