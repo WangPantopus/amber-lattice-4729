@@ -17,6 +17,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { toast } from '@/components/ui/toast-store';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import MyDispatches from '@/components/dispatch/MyDispatches';
+import MyThings from '@/components/dispatch/goods/MyThings';
 
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
 
@@ -249,6 +250,7 @@ function OrdersContent() {
       </div>
       {/* "What do you need?" requests (Track A): their quotes side by side open from here; nothing while off or none. */}
       {(view === 'all' || view === 'quotes') && <MyDispatches enabled={signedIn} onRows={setRequestRows} />}
+      {view === 'all' && <MyThings enabled={signedIn} />}
       {body}
       {reviewing?.item.review && (
         <ReviewSheet businessId={reviewing.item.business.id} stars={reviewing.stars} onClose={() => setReviewing(null)}

@@ -20,6 +20,8 @@ import ScopeSummary, { BusinessFace } from './ScopeSummary';
 import FulfillerActions from './FulfillerActions';
 import { HoldOwed, PersonInvite, ReapproveChanged } from './help/HoldParts';
 import { CrewQuoteSheet } from './help/CrewDay';
+import ItemView from './goods/ItemView';
+import WantView from './goods/WantView';
 
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
@@ -61,13 +63,13 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
   };
   const value = read.data?.dispatch ?? null;
   const notFound = read.isError && apiError(read.error).status === 404;
-  const business = businessId !== null || (value?.viewer_role && value.viewer_role !== 'requester');
+  const business = value?.dispatch_kind !== 'item' && (businessId !== null || (value?.viewer_role && value.viewer_role !== 'requester'));
 
   const header = (
     <div className="mb-4 flex items-center gap-3">
       <button aria-label="Back" onClick={() => router.back()} className="rounded-lg p-1.5 transition hover:bg-app-hover"><ArrowLeft className="h-5 w-5 text-app-text" /></button>
       <h1 className="min-w-0 flex-1 truncate text-xl font-bold text-app-text">
-        {headerTitle(value, business)}
+        {value?.dispatch_kind === 'item' ? 'Item' : headerTitle(value, business)}
       </h1>
       {value?.status && value.status !== 'drafting' ? (
         <span data-testid="dispatch.status" data-status={value.status}
@@ -100,6 +102,13 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
         <button onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Try again</button>
       </div>
     );
+  } else if (value.dispatch_kind === 'item') {
+    // A thing, not a service (2C): someone looking for one, or the item itself, for whoever may read it.
+    const item = value as unknown as api.dispatchGoods.ItemDispatch;
+    const extras = read.data as unknown as { matches?: api.dispatchGoods.ItemCard[]; watch_offer?: api.dispatchGoods.WatchOffer | null; goods_next?: string } | undefined;
+    body = item.scope?.side === 'want'
+      ? <WantView value={item} initial={extras ?? null} />
+      : <ItemView value={item} />;
   } else if ((value.viewer_role === 'invited' || value.viewer_role === 'released') && PERSON_POOLS.has(value.route_mode ?? '')) {
     body = <PersonInvite value={value} />;
   } else if (value.viewer_role === 'invited' || value.viewer_role === 'released') {

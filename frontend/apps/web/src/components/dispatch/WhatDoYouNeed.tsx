@@ -132,6 +132,11 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
           ) : null}
         </div>
       </form>
+      {variant === 'today' ? (
+        <Link href="/app/dispatch/sell" data-testid="dispatch.ask.sell" className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">
+          Have something to sell, lend or give away?
+        </Link>
+      ) : null}
     </section>
   );
 }
