@@ -34,7 +34,7 @@ struct PosConnectionsPanel: View {
             case .loaded:
                 ForEach(model.providers) { provider in card(provider) }
                 Text(
-                    "Prices and what's sold out follow your till. Orders sent to it carry a first name and the order number, nothing else."
+                    "Prices and what's sold out follow your POS. Orders sent to it carry a first name and the order number, nothing else."
                 )
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)

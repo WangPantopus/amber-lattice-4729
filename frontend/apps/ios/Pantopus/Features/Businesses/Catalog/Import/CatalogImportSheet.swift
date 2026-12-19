@@ -221,7 +221,7 @@ private extension CatalogImportSheet {
         let ways = [
             Tile(lane: .website, icon: .globe, title: "From your website", sub: "Shopify, WooCommerce, menus and PDFs"),
             Tile(lane: .photos, icon: .camera, title: "Snap your menu", sub: "1 to 6 photos, or a PDF"),
-            Tile(lane: .till, icon: .zap, title: "Connect your till", sub: "Square, Shopify or Stripe, kept in step"),
+            Tile(lane: .till, icon: .zap, title: "Connect your POS", sub: "Square, Shopify or Stripe, kept in step"),
             Tile(lane: .starter, icon: .listChecks, title: "Spreadsheet or starter list", sub: "A CSV file, or a list for your trade")
         ]
         return LazyVGrid(

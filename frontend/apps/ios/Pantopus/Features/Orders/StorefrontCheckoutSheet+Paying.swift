@@ -237,8 +237,10 @@ extension StorefrontCheckoutSheet {
             GhostButton(title: "Take out what's sold out") { model.takeOutSoldOut() }
                 .accessibilityIdentifier("checkout.fix.soldOut")
         case .verify:
-            GhostButton(title: "Verify now") { verifying = true }
+            GhostButton(title: "Confirm my email or address") { verifying = .account }
                 .accessibilityIdentifier("checkout.fix.verify")
+            GhostButton(title: "Add my phone number") { verifying = .phone }
+                .accessibilityIdentifier("checkout.fix.phone")
             if model.preview?.modes.prepaid == true {
                 GhostButton(title: "Pay by card instead") { model.pay(.prepaid) }
                     .accessibilityIdentifier("checkout.fix.card")

@@ -42,9 +42,18 @@ struct StorefrontCheckoutSheet: View {
     @State var code = ""
     @State var typesTip = false
     @State var tipText = ""
-    @State var verifying = false
+    @State var verifying: Verifying?
     @Environment(\.dismiss) private var dismiss
     private let onClose: (@MainActor () -> Void)?
+
+    /// What paying at pickup asks for, each on the app's own screen for it.
+    enum Verifying: String, Identifiable {
+        case account, phone
+
+        var id: String {
+            rawValue
+        }
+    }
 
     init(target: StorefrontCheckoutTarget, onClose: (@MainActor () -> Void)? = nil) {
         _model = State(initialValue: StorefrontCheckoutModel(
@@ -121,7 +130,12 @@ struct StorefrontCheckoutSheet: View {
             note = model.bag?.note ?? ""
             await model.open()
         }
-        .sheet(isPresented: $verifying, onDismiss: { Task { await model.retryPricing() } }, content: { verification })
+        .sheet(item: $verifying, onDismiss: { Task { await model.retryPricing() } }, content: { what in
+            switch what {
+            case .account: verification
+            case .phone: EditProfileView()
+            }
+        })
         .accessibilityIdentifier("checkout")
     }
 
@@ -129,10 +143,10 @@ struct StorefrontCheckoutSheet: View {
     private var verification: some View {
         NavigationStack {
             VerificationCenterView(viewModel: VerificationCenterViewModel {
-                verifying = false
+                verifying = nil
                 close()
                 DeepLinkRouter.shared.handle(path: "/place")
-            }) { verifying = false }
+            }) { verifying = nil }
         }
     }
 }

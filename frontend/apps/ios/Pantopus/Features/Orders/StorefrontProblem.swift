@@ -89,7 +89,8 @@ extension StorefrontProblem {
         case .pickupNeedsVerification:
             return .init(
                 code: code,
-                text: "To pay at pickup, verify your email and phone, or your address\(cardTaken ? ". Or pay by card" : "").",
+                text: "To pay at pickup, confirm your email and add your phone number, or verify your address"
+                    + (cardTaken ? ". Or pay by card." : "."),
                 fix: .verify
             )
         case .pickupRestricted:
