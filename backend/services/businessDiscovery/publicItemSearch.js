@@ -20,6 +20,7 @@ const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
 const { money } = require('../businessMoney/shared');
 const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
+const { insideActiveWindow } = require('./publicSearch');
 
 const DEFAULT_RADIUS_MILES = 10;
 const MAX_RADIUS_MILES = 30;
@@ -87,20 +88,20 @@ async function searchItems({
   if (nearbyError) throw new Error(nearbyError.message);
   const leftOut = left || new Set();
 
-  const now = Date.now();
+  const now = new Date();
   const businesses = new Map();
   for (const row of nearby || []) {
     const id = String(row.business_user_id);
     if (leftOut.has(id)) continue;
-    if (row.business_type === 'pop_up_temporary'
-      && ((row.active_from && Date.parse(row.active_from) > now) || (row.active_until && Date.parse(row.active_until) < now))) continue;
+    if (!insideActiveWindow(row, now)) continue;
     businesses.set(id, row);
   }
 
   const ids = [...businesses.keys()];
   const ordering = await storefrontItems.orderingOn(ids);
   // Only what can be ordered: only the businesses that take orders are asked, and only for their orderable items.
-  const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly });
+  // What is sold out is left out by the database too, so it never uses up the rows one read may answer.
+  const matches = await storefrontItems.matchItems(orderableOnly ? ids.filter((id) => ordering.has(id)) : ids, text, { kinds, orderableOnly, inStockOnly });
   const canOrder = (item) => item.is_orderable === true && ordering.has(String(item.business_user_id));
   const distance = (item) => parseInt(businesses.get(String(item.business_user_id))?.distance_meters, 10) || 0;
   const ranked = matches

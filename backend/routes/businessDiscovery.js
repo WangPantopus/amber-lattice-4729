@@ -725,12 +725,7 @@ router.get('/search', verifyToken, async (req, res) => {
 
     // Filter out pop-up businesses outside their active window
     const now = new Date();
-    results = results.filter(r => {
-      if (r.business_type !== 'pop_up_temporary') return true;
-      if (r.active_from && new Date(r.active_from) > now) return false;
-      if (r.active_until && new Date(r.active_until) < now) return false;
-      return true;
-    });
+    results = results.filter(r => publicSearch.insideActiveWindow(r, now));
 
     // 5–6. Scores, the Trust Lens order and the reserved new-business slot (publicSearch.rankRows).
     results = publicSearch.rankRows(results, { matchedItems, sort, newOnly });
