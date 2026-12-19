@@ -101,6 +101,9 @@ final class BusinessOrdersViewModel {
                 StorefrontEndpoints.businessOrders(businessId: businessId, status: "active"), api: api
             )
             guard !Task.isCancelled else { return }
+            // One that came while the socket was down is as new as one it told of.
+            let known = Set(open.map(\.id))
+            if state == .loaded, answer.orders.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
             open = answer.orders
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
