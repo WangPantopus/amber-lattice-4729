@@ -1,7 +1,7 @@
 -- Backwards compatible: yes. Additive only: four role-default rows for the permission the previous migration added,
 -- defaulted or nullable columns with their CHECKs and indexes on "BusinessProfile", "BusinessCatalogItem",
--- "BusinessCatalogCategory" and "Review", two CHECKs that each accept one more value, four new tables only the server
--- reads, and two flag rows. No existing column, row, function or policy changes. A backend from before this change
+-- "BusinessCatalogCategory" and "Review", two CHECKs that each accept one more value, and four new tables only the
+-- server reads. No existing column, row, function or policy changes. A backend from before this change
 -- never reads the new columns or tables, every existing row passes the new and widened CHECKs (the new columns take
 -- their defaults; no review has source 'order'), and an insert that omits the new columns still succeeds.
 --
@@ -21,8 +21,8 @@
 --        "BusinessCommerceConnection"  a business's link to Square, Shopify or Stripe Products (tokens encrypted by
 --                                      the server before they are stored)
 --   6. "Review".order_id: a review of a completed order, one an order.
---   7. Flags: business_storefront_commerce (off until the activation migration) and business_pos_sync (on; each
---      provider still shows only where its credentials are configured).
+--
+-- No flag row: the founder ruled on 2026-12-18 that Wave D has no switch. What is built is on once its backend ships.
 --
 -- The generated search_tsv column rewrites "BusinessCatalogItem" once, under its lock; the table is small (a
 -- business's catalog rows) and lock_timeout bounds the wait for the lock.
@@ -272,15 +272,5 @@ ALTER TABLE public."Review" ADD CONSTRAINT review_source_fields CHECK (
   AND (invoice_id IS NULL OR source = 'invoice') AND (booking_id IS NULL OR source = 'booking')
   AND (quote_id IS NULL OR source = 'quote') AND (plan_request_id IS NULL OR source = 'plan')
   AND (package_credit_id IS NULL OR source = 'package') AND (order_id IS NULL OR source = 'order'));
-
--- ── 7. Flags ────────────────────────────────────────────────────────────────
-
-INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids, description)
-VALUES
-  ('business_storefront_commerce', false, false, ARRAY[]::uuid[],
-   'Wave D: catalog import, storefront ordering (prepaid and pay at pickup), the business order queue and item search. Off, every new route answers 404 and existing answers leave out the Wave D keys. Off until the activation migration turns it on.'),
-  ('business_pos_sync', true, false, ARRAY[]::uuid[],
-   'Wave D: catalog and stock sync with Square, Shopify and Stripe Products. On; a provider shows as available only where its credentials are configured. Off, the sync routes answer 404.')
-ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
