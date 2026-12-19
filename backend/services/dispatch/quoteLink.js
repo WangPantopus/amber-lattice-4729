@@ -93,6 +93,25 @@ function inviteTerms(dispatchId, invite, quote) {
 const quoteRequestId = (inviteId, replacesQuoteId = null) => require('../businessMoney/invoicePayments')
   .uuidFrom(`dispatch-quote:${inviteId}:${replacesQuoteId || 'first'}`);
 
+/**
+ * The request id an unanswered invite's quote goes out under now, and the open quote already sent under it, if any.
+ * It is the invite's own id until a quote sent under it was taken back (its link failed and it was withdrawn): then
+ * the next id, derived from the invite and that closed quote, and so on. So one failed link never costs a business its
+ * answer: the same answer again is a new quote, and a quote left unlinked is still found by walking the same chain.
+ * @returns {Promise<{ id: string, quote: object|null }>}
+ */
+async function openRequestId(invite) {
+  let id = quoteRequestId(invite.id);
+  for (let i = 0; i < 8; i += 1) {
+    const { data, error } = await supabaseAdmin.from('BusinessQuote').select('*').eq('business_user_id', invite.candidate_id).eq('client_request_id', id).maybeSingle();
+    if (error) throw unavailable();
+    if (!data) return { id, quote: null };
+    if (data.status === 'sent') return { id, quote: data };
+    id = quoteRequestId(invite.id, data.id);
+  }
+  return { id, quote: null };
+}
+
 // ── Reading the link ─────────────────────────────────────────
 
 async function readQuotes(quoteIds) {
@@ -168,11 +187,18 @@ async function adopt(dispatch, invite, quote) {
 async function unlinkedQuotes(invites) {
   const waiting = invites.filter((invite) => invite.status === 'sent' && invite.candidate_type === 'business' && !invite.quote_id);
   if (!waiting.length) return [];
+  // One read for all of them under their own ids; only an invite whose first quote was taken back is walked further.
   const byRequest = new Map(waiting.map((invite) => [quoteRequestId(invite.id), invite]));
-  const { data, error } = await supabaseAdmin.from('BusinessQuote').select('*').in('client_request_id', [...byRequest.keys()]).eq('status', 'sent');
+  const { data, error } = await supabaseAdmin.from('BusinessQuote').select('*').in('client_request_id', [...byRequest.keys()]);
   if (error) throw unavailable();
-  return (data || []).map((quote) => ({ invite: byRequest.get(String(quote.client_request_id).toLowerCase()), quote }))
-    .filter((pair) => pair.invite && same(pair.invite.candidate_id, pair.quote.business_user_id));
+  const out = [];
+  for (const first of data || []) {
+    const invite = byRequest.get(String(first.client_request_id).toLowerCase());
+    if (!invite || !same(invite.candidate_id, first.business_user_id)) continue;
+    const quote = first.status === 'sent' ? first : (await openRequestId(invite)).quote;
+    if (quote) out.push({ invite, quote });
+  }
+  return out;
 }
 
 /**
@@ -507,7 +533,14 @@ async function adoptByRequestId(quote) {
     if (NO_TABLE.has(error.code)) return null;
     throw unavailable("Couldn't check this right now. Please try again.");
   }
-  const invite = (data || []).find((row) => same(quoteRequestId(row.id), quote.client_request_id));
+  let invite = (data || []).find((row) => same(quoteRequestId(row.id), quote.client_request_id)) || null;
+  // Not under an invite's own id: it may be the answer sent again after a first one was taken back.
+  for (const row of invite ? [] : data || []) {
+    if (same((await openRequestId(row)).quote?.id, quote.id)) {
+      invite = row;
+      break;
+    }
+  }
   if (!invite) return null;
   const dispatch = await store.readDispatch(invite.dispatch_id);
   if (!dispatch || !same(dispatch.origin_user_id, quote.customer_user_id)) return null;
@@ -558,7 +591,7 @@ async function quoteReplaced(oldQuoteId, fresh) {
 }
 
 module.exports = {
-  NOT_CHOSEN, termsDigest, inviteTerms, windowOfQuote, readQuotes, linkOf, accessWindow, quoteRequestId, closeChosenQuote, adopt,
+  NOT_CHOSEN, termsDigest, inviteTerms, windowOfQuote, readQuotes, linkOf, accessWindow, quoteRequestId, openRequestId, closeChosenQuote, adopt,
   approveInDatabase, finishApproval, afterScheduled, cancelledNotices, reconcile,
   beforeAccept, quoteAccepted, quoteClosed, quoteReplaced,
 };

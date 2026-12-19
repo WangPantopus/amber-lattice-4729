@@ -67,7 +67,7 @@ async function decline({ user, inviteId, businessId = null }) {
 }
 
 /** Wave C's send body from what the business answered: spec §5.2's keys, with the quote form's own beside them. */
-function waveCBody(dispatch, invite, body) {
+function waveCBody(dispatch, invite, body, requestId) {
   const total = Number(body.quote_cents);
   if (!Number.isInteger(total) || total < 100 || total > 2_500_000) throw validation('quote_cents', 'A quote can be $1.00 to $25,000.00.');
   const tax = Number(body.tax_cents || 0);
@@ -93,7 +93,7 @@ function waveCBody(dispatch, invite, body) {
     customer_user_id: dispatch.origin_user_id,
     // The same answer sent twice is one quote; a changed answer is a new one that replaces the last. Always derived
     // from the invite (never the caller's): a quote that was sent and never linked is found again by it (quoteLink).
-    client_request_id: quoteLink.quoteRequestId(invite.id, replaces),
+    client_request_id: replaces ? quoteLink.quoteRequestId(invite.id, replaces) : requestId,
     title,
     line_items: lines,
     tax_cents: tax,
@@ -144,7 +144,9 @@ async function quote({ user, inviteId, businessId = null, body }) {
       businessId: invite.candidate_id,
       businessName: await invoicePayments().businessNameOf(invite.candidate_id),
       actorId: user.id,
-      body: waveCBody(dispatch, invite, body),
+      // A first answer goes out under the invite's own request id, or the next one when an earlier try's quote was
+      // taken back (quoteLink.openRequestId): the business can always answer again.
+      body: waveCBody(dispatch, invite, body, invite.status === 'quoted' ? null : (await quoteLink.openRequestId(invite)).id),
       // The requester chose to ask this business: it may quote a customer it has not met. Every other rule stands.
       invited: true,
     });
