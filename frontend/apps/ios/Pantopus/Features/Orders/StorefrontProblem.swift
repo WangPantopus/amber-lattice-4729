@@ -22,6 +22,12 @@ struct StorefrontProblem: Equatable {
     /// The lines that can't be had, and how many there are of each.
     var short: [String: Int] = [:]
 
+    /// The words for `proof`: a server that verifies phones too says so.
+    func text(for proof: PickupProof?) -> String {
+        guard fix == .verify, proof?.offersPhone == true else { return text }
+        return text.replacingOccurrences(of: "verify your home first", with: "verify your phone or your home first")
+    }
+
     /// Nothing the person does to the bag changes it.
     var endsHere: Bool {
         switch code {

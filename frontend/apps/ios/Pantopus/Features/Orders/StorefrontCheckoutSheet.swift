@@ -42,6 +42,8 @@ struct StorefrontCheckoutSheet: View {
     @State var code = ""
     @State var typesTip = false
     @State var tipText = ""
+    /// "Verify your phone", over the bag.
+    @State var verifying: PhoneVerificationModel?
     @Environment(\.dismiss) private var dismiss
     private let onClose: (@MainActor () -> Void)?
 
@@ -123,6 +125,12 @@ struct StorefrontCheckoutSheet: View {
             await model.open()
         }
         .onChange(of: model.codeRefused) { _, refused in if refused { typesCode = true } }
+        .sheet(item: $verifying) { verifying in
+            PhoneVerificationSheet(
+                model: verifying,
+                reason: "With a verified phone you can pay \(model.businessName) at the counter when you pick up."
+            )
+        }
         .accessibilityIdentifier("checkout")
     }
 }
