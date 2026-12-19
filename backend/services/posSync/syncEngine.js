@@ -153,7 +153,24 @@ async function syncCategories(businessUserId, provider, categories, mayWrite) {
     const name = clip(category?.name, 120);
     if (name && category?.external_id) wanted.set(String(category.external_id).slice(0, 200), name);
   }
-  const fresh = [...wanted].filter(([externalId]) => !byExternal.has(externalId));
+  let fresh = [...wanted].filter(([externalId]) => !byExternal.has(externalId));
+  // A category the business already has under the same name (its own, an import's, another provider's) is used as it
+  // is, not made a second time. It stays the business's: nothing of the provider's is written on it.
+  const reused = new Map();
+  if (fresh.length) {
+    const own = await readAll(() => supabaseAdmin.from('BusinessCatalogCategory').select('id, name, external_provider')
+      .eq('business_user_id', businessUserId).eq('is_active', true).order('sort_order').order('id'));
+    const byName = new Map();
+    for (const row of own) {
+      const key = String(row.name || '').trim().toLowerCase();
+      if (row.external_provider !== provider && key && !byName.has(key)) byName.set(key, row.id);
+    }
+    for (const [externalId, name] of fresh) {
+      const id = byName.get(name.trim().toLowerCase());
+      if (id) reused.set(externalId, id);
+    }
+    fresh = fresh.filter(([externalId]) => !reused.has(externalId));
+  }
   for (const [index, [externalId, name]] of fresh.entries()) {
     const { data, error } = await supabaseAdmin.from('BusinessCatalogCategory')
       .insert({ business_user_id: businessUserId, name, external_provider: provider, external_id: externalId, sort_order: existing.length + index })
@@ -176,7 +193,7 @@ async function syncCategories(businessUserId, provider, categories, mayWrite) {
       if (error) throw new Error(error.message);
     }
   }
-  return new Map([...byExternal].filter(([, row]) => row.is_active !== false).map(([externalId, row]) => [externalId, row.id]));
+  return new Map([...[...byExternal].filter(([, row]) => row.is_active !== false).map(([externalId, row]) => [externalId, row.id]), ...reused]);
 }
 
 /**
