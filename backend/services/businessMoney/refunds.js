@@ -498,6 +498,10 @@ async function onRefundRecorded(payment) {
   if (!(payment.refunded_amount > 0)) return;
   // All of a storefront order's money back before it was picked up cancels the order (Wave D). Never throws.
   if (kindOf(payment) === 'catalog_order') await require('../businessCommerce/orderPayments').onRefundRecorded(payment);
+  // All of a counter or pay-link payment back takes back the stamp it earned (Phase C1; never throws, once a payment).
+  if (kindOf(payment) === 'pay_link' && payment.payment_status === 'refunded_full' && payment.payer_id) {
+    await require('../businessCommerce/loyalty').reverse({ businessUserId: businessOf(payment), userId: payment.payer_id, sourceRef: `payment:${payment.id}` });
+  }
   if (payment.metadata?.type !== 'invoice_payment') {
     await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
   }

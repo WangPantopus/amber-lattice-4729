@@ -9,6 +9,8 @@
  *    order's totals (they hand it over, or take the money at the counter) and nothing else of the business's money:
  *    what was refunded is for finance.view, and refunding for finance.manage.
  *  - An order for a later pickup time (Phase C1) says so on both views, in the pickup location's own time zone.
+ *  - What a gift card paid (Phase C1) is on a view only for a reader gift cards are on for (`giftCards`); what is
+ *    left for a card to pay (`amount_due_cents`) and whether the discount is a reward are on every view.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -53,15 +55,29 @@ function scheduleKeys(order, timeZone) {
   };
 }
 
-/** Where the order's money stands: see the addendum's O3 for the values. */
-function paymentState(order, payment) {
+const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0);
+
+/**
+ * Where the order's money stands: see the addendum's O3 for the values. `gift`: what its gift card paid and got back
+ * ({ paidCents, backCents }), or null.
+ */
+function paymentState(order, payment, gift = null) {
   if (order.payment_mode === 'pay_at_pickup') {
     if (order.status === 'completed') return 'collected_at_pickup';
     return CLOSED.includes(order.status) ? 'not_collected' : 'due_at_pickup';
   }
+  const giftPaid = gift?.paidCents || 0;
+  const giftBack = gift?.backCents || 0;
+  if (!payment && dueOf(order) === 0) {
+    // Nothing was ever asked of a card: a gift card (or a reward) covered it all.
+    if (order.status === 'pending_payment') return 'unpaid';
+    if (RELEASED.includes(order.status)) return order.accepted_at && giftPaid > 0 ? 'refunded' : 'released';
+    if (giftPaid > 0 && giftBack >= giftPaid) return 'refunded';
+    return giftBack > 0 ? 'partially_refunded' : 'paid';
+  }
   const status = payment?.payment_status || null;
-  if (status === 'refunded_full') return 'refunded';
-  if (status === 'refunded_partial' || (CAPTURED.has(status) && (payment.refunded_amount || 0) > 0)) return 'partially_refunded';
+  if (status === 'refunded_full') return giftBack < giftPaid && !RELEASED.includes(order.status) ? 'partially_refunded' : 'refunded';
+  if (status === 'refunded_partial' || (CAPTURED.has(status) && ((payment.refunded_amount || 0) > 0 || giftBack > 0))) return 'partially_refunded';
   if (CAPTURED.has(status)) return 'paid';
   if (RELEASED.includes(order.status)) return 'released';
   if (status === 'authorized' || status === 'capture_pending' || order.status === 'placed') return 'authorized';
@@ -114,9 +130,13 @@ function itemView(item) {
   };
 }
 
-/** The keys both views share. `timeZone`: the pickup location's, for an order placed for a later time. */
-function core(order, items, payment, timeZone = null) {
-  const state = paymentState(order, payment);
+/**
+ * The keys both views share. `timeZone`: the pickup location's, for an order placed for a later time; `gift`: giftOf()'s
+ * answer for this order, or null; `giftCards`: whether the reader may see it.
+ */
+function core(order, items, payment, { timeZone = null, gift = null, giftCards = false } = {}) {
+  const state = paymentState(order, payment, gift);
+  const due = dueOf(order);
   return {
     id: order.id,
     order_number: order.order_number,
@@ -129,6 +149,10 @@ function core(order, items, payment, timeZone = null) {
     tax_cents: order.tax_cents || 0, tax_text: money(order.tax_cents || 0),
     tip_cents: order.tip_cents || 0, tip_text: money(order.tip_cents || 0),
     total_cents: order.total_cents, total_text: money(order.total_cents),
+    loyalty_reward_applied: order.loyalty_reward_applied === true,
+    amount_due_cents: due, amount_due_text: money(due),
+    ...(giftCards && gift ? { gift_card: { last4: gift.last4, applied_cents: gift.paidCents, applied_text: money(gift.paidCents),
+      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null } } : {}),
     prep_minutes: order.prep_minutes || null,
     ready_by_at: iso(order.ready_by_at),
     accept_deadline_at: iso(order.accept_deadline_at),
@@ -141,12 +165,14 @@ function core(order, items, payment, timeZone = null) {
     customer_note: order.customer_note || null,
     ...scheduleKeys(order, timeZone),
     payment_state: state,
-    payment_state_text: PAYMENT_WORDS[state],
+    // An order no card was asked for has no hold to speak of.
+    payment_state_text: state === 'released' && !payment && due === 0 ? 'Not charged' : PAYMENT_WORDS[state],
   };
 }
 
-function refundedOf(payment) {
-  const cents = payment?.refunded_amount || 0;
+function refundedOf(payment, gift = null) {
+  // What went back to the buyer: to their card, and onto the gift card that paid part of it.
+  const cents = (payment?.refunded_amount || 0) + (gift?.backCents || 0);
   return { refunded_cents: cents, refunded_text: cents > 0 ? money(cents) : null };
 }
 
@@ -154,8 +180,8 @@ function refundedOf(payment) {
  * @param {{ order: object, items: object[], payment: object|null, business: object, review?: object|null }} parts
  *   `business`: businessCard()'s answer; `review`: what the buyer can review now (reviewFor), or null
  */
-function buyerView({ order, items, payment, business, review = null }) {
-  const shared = core(order, items, payment, business?.timezone);
+function buyerView({ order, items, payment, business, review = null, gift = null, giftCards = false }) {
+  const shared = core(order, items, payment, { timeZone: business?.timezone, gift, giftCards });
   return {
     ...shared,
     status_text: buyerStatusText(order, business?.name, shared.scheduled_pickup_text),
@@ -169,7 +195,7 @@ function buyerView({ order, items, payment, business, review = null }) {
       longitude: business?.longitude ?? null,
       pickup_instructions: business?.pickup_instructions || null,
     },
-    ...refundedOf(payment),
+    ...refundedOf(payment, gift),
     is_guest: !order.customer_user_id,
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
     can_review: Boolean(review),
@@ -179,7 +205,7 @@ function buyerView({ order, items, payment, business, review = null }) {
 }
 
 /** What a member of the team may do with the order now. `perms`: { manage (orders.manage), refund (finance.manage) }. */
-function allowedActions(order, payment, perms, nowMs = Date.now()) {
+function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) {
   const out = [];
   if (!perms.manage) return out;
   const prepaid = order.payment_mode === 'prepaid';
@@ -191,12 +217,15 @@ function allowedActions(order, payment, perms, nowMs = Date.now()) {
     if (!prepaid && order.ready_by_at && nowMs >= noShowFromMs(order)) out.push('no_show');
   }
   if (['accepted', 'preparing', 'ready'].includes(order.status) && (!prepaid || perms.refund)) out.push('cancel');
-  if (canRefund(order, payment, perms)) out.push('refund');
+  if (canRefund(order, payment, perms, gift)) out.push('refund');
   return out;
 }
 
-function canRefund(order, payment, perms) {
-  if (!perms.refund || order.payment_mode !== 'prepaid' || !payment) return false;
+function canRefund(order, payment, perms, gift = null) {
+  if (!perms.refund || order.payment_mode !== 'prepaid') return false;
+  // What a gift card paid of an accepted order can go back onto it, whatever became of the card's part.
+  if (gift && order.accepted_at && !RELEASED.includes(order.status) && gift.paidCents - gift.backCents > 0) return true;
+  if (!payment) return false;
   return ['captured_hold', 'refunded_partial'].includes(payment.payment_status) && !payment.transfer_completed_at && !payment.dispute_id
     && payment.amount_total - (payment.refunded_amount || 0) > 0;
 }
@@ -205,10 +234,10 @@ function canRefund(order, payment, perms) {
  * @param {{ order: object, items: object[], payment: object|null, customer: object, perms: object, payoutReady?: boolean }} parts
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false }) {
   const prepStart = pickupSlots().prepStartMs(order);
   const out = {
-    ...core(order, items, payment, timeZone),
+    ...core(order, items, payment, { timeZone, gift, giftCards }),
     // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
@@ -219,8 +248,8 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       verified_home: Boolean(customer?.verified_home),
       past_orders_count: customer?.past_orders_count || 0,
     },
-    can_refund: canRefund(order, payment, perms),
-    allowed_actions: allowedActions(order, payment, perms, nowMs),
+    can_refund: canRefund(order, payment, perms, gift),
+    allowed_actions: allowedActions(order, payment, perms, nowMs, gift),
     accept_seconds_left: order.status === 'placed' && order.accept_deadline_at
       ? Math.max(0, Math.round((Date.parse(order.accept_deadline_at) - nowMs) / 1000)) : null,
     no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && order.ready_by_at
@@ -229,7 +258,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
-  if (perms.finance) Object.assign(out, refundedOf(payment));
+  if (perms.finance) Object.assign(out, refundedOf(payment, gift));
   return out;
 }
 
@@ -268,6 +297,28 @@ async function paymentsOf(orders) {
     .select('id, payer_id, payment_status, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
     .in('id', some));
   return new Map(rows.map((row) => [row.id, row]));
+}
+
+/**
+ * What a gift card paid of these orders and got back since: order id → { last4, paidCents, backCents }. Orders with no
+ * gift card are left out, and nothing is read when none has one. Never throws: unread is left out (the order then
+ * reads as if its gift card's part had not come back yet).
+ */
+async function giftOf(orders) {
+  const out = new Map();
+  const mine = orders.filter((o) => o.gift_card_id && o.gift_card_applied_cents > 0);
+  if (!mine.length) return out;
+  try {
+    const [cards, back] = await Promise.all([
+      shared.readByIds(mine.map((o) => o.gift_card_id), (some) => supabaseAdmin.from('BusinessGiftCard').select('id, code_last4').in('id', some)),
+      require('./orderTender').refundedOf(mine),
+    ]);
+    const last4 = new Map(cards.map((c) => [c.id, c.code_last4]));
+    for (const o of mine) out.set(o.id, { last4: last4.get(o.gift_card_id) || null, paidCents: o.gift_card_applied_cents, backCents: back.get(o.id) || 0 });
+  } catch (err) {
+    logger.warn('businessOrders.gift_cards_unread', { error: err.message });
+  }
+  return out;
 }
 
 /** Which of these people have a verified home (the check that draws "Verified home"). Never throws: unread is false. */
@@ -371,11 +422,12 @@ async function reviewFor(order, businessName) {
 }
 
 /** Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each). */
-async function buyerViews(orders, { withReview = false } = {}) {
+async function buyerViews(orders, { withReview = false, giftCards = false } = {}) {
   if (!orders.length) return [];
-  const [items, payments, businesses] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders)]);
+  const [items, payments, businesses, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders), giftOf(orders)]);
   return Promise.all(orders.map(async (order) => buyerView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, business: businesses.get(order.id),
+    gift: gifts.get(order.id) || null, giftCards,
     review: withReview ? await reviewFor(order, businesses.get(order.id)?.name) : null,
   })));
 }
@@ -394,18 +446,19 @@ async function pickupZones(orders) {
 }
 
 /** Business views of these orders (all one business's), in order. */
-async function businessViews(businessUserId, orders, { perms = {}, payoutReady = true } = {}) {
+async function businessViews(businessUserId, orders, { perms = {}, payoutReady = true, giftCards = false } = {}) {
   if (!orders.length) return [];
-  const [items, payments, customers, zones] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
-    customerCards(businessUserId, orders), pickupZones(orders)]);
+  const [items, payments, customers, zones, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
+    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders)]);
   return orders.map((order) => businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null,
+    gift: gifts.get(order.id) || null, giftCards,
   }));
 }
 
 module.exports = {
   OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, businessView, buyerViews, businessViews, allowedActions, canRefund,
   noShowFromMs, scheduleKeys, pickupZones,
-  itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView,
+  itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView, giftOf, dueOf,
 };

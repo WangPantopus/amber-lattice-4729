@@ -7,10 +7,13 @@
  *
  *   line        (price + chosen options) × quantity
  *   subtotal    the lines
- *   discount    a mail coupon's (Wave E, services/coupons), on a card order by a signed-in buyer only
+ *   discount    a mail coupon's (Wave E, services/coupons) or a punch-card reward's (Phase C1, loyalty.js): one or the
+ *               other, never both, on a card order by a signed-in buyer only
  *   tax         round((subtotal − discount) × the business's rate), the business's own as seller: Pantopus takes nothing on it
  *   tip         card orders only; Pantopus takes nothing on it
  *   total       subtotal − discount + tax + tip. The buyer never pays a Pantopus fee on top.
+ *   due         total − what a gift card pays (Phase C1, orderTender.js). Tender is no discount: the tax base and the
+ *               total are what they are without it. The buyer's card is charged what is due; nothing, when it is 0.
  *
  * Pantopus's percent is taken from the business on subtotal − discount (stripeService.priceSale, sold type
  * 'catalog_order'), at the basis feeBasisFor answers: 'pantopus' when Pantopus brought this customer, else 'own'.
@@ -35,6 +38,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
 const invalid = (field, error) => fail(400, 'VALIDATION', error, { field });
+const loyalty = () => require('./loyalty');
+const tender = () => require('./orderTender');
 
 function wayInOf(value) {
   return WAYS_IN.has(value) ? value : 'direct';
@@ -154,10 +159,13 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
  * priced and listed in `outOfStock`, so the buyer sees which.
  *
  * @param {{ businessUserId: string, settings: object, body: object, viewer: { id: string|null, guest?: object }|null,
- *   paymentMode: 'prepaid'|'pay_at_pickup', paymentIntentId?: string|null }} input
+ *   paymentMode: 'prepaid'|'pay_at_pickup', paymentIntentId?: string|null, network?: string|null }} input
+ *   `network`: where the request came from, for counting wrong gift-card codes of someone signed out.
  */
-async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null }) {
+async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null }) {
   const bag = bagFrom(body.items);
+  // One discount an order: a reward asked for beside a coupon is refused before anything is read.
+  loyalty().assertOneSource(body);
   const ids = [...new Set(bag.map((line) => line.catalog_item_id))];
   const { data: rows, error } = await supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS)
     .eq('business_user_id', businessUserId).in('id', ids);
@@ -199,16 +207,23 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId,
     lineItems: lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
   });
-  const discount = coupon?.applied ? coupon.discountCents : 0;
+  // The business's punch card, and the reward the buyer asked to use (never beside a coupon: assertOneSource).
+  const reward = await loyalty().forCheckout({ businessUserId, body, viewer, paymentMode, subtotalCents: subtotal });
+  const discount = coupon?.applied ? coupon.discountCents : reward?.applied ? reward.discountCents : 0;
   const sale = subtotal - discount;
   const tax = Math.round((sale * settings.tax_rate_bps) / 10000);
   // A tip is the card's; at pickup it is given at the counter.
   const tip = paymentMode === 'prepaid' ? checkedTip(body.tip_cents, sale) : 0;
   const total = sale + tax + tip;
-  if (paymentMode === 'prepaid' && total < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
+  // A gift card pays after everything else is worked out, and changes none of it.
+  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, network });
+  const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
+  // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
+  if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
   const wayIn = wayInOf(body.way_in);
   return {
     lines, outOfStock, coupon, wayIn,
+    loyalty: reward, giftCard, dueCents: due,
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
     prepMinutes: prep || settings.default_prep_minutes,
