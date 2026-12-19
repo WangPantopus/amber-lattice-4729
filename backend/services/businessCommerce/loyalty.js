@@ -313,14 +313,15 @@ async function rpc(name, args) {
 
 /**
  * Takes one reward off the buyer's card for an order (once an order, however often it is asked). Answers
- * { ok: true } or { ok: false, reason: 'no_reward' | 'unavailable' }.
+ * { ok: true } or { ok: false, reason: 'no_reward' | 'order_ended' | 'unavailable' }. 'order_ended': the order ended and
+ * was settled before its reward was taken (restore_loyalty_reward remembers that), so none is taken for it now.
  */
 async function consume({ businessUserId, userId, orderId }) {
   try {
     const answer = await rpc('consume_loyalty_reward', { p_business_user_id: businessUserId, p_user_id: userId, p_order_id: orderId });
     if (answer?.ok !== true) {
       logger.info('loyalty.reward_refused', { orderId, error: answer?.error });
-      return { ok: false, reason: 'no_reward' };
+      return { ok: false, reason: answer?.error === 'REWARD_ALREADY_RESTORED' ? 'order_ended' : 'no_reward' };
     }
     return { ok: true };
   } catch (err) {
