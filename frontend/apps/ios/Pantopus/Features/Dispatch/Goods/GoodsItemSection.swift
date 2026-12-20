@@ -236,7 +236,10 @@ struct GoodsItemSection: View {
     /// Handing it over: who taps what depends on the mode; rentals take photos both ways.
     private var handoffPanel: some View {
         DispatchPanel(identifier: "goods.handoff") {
-            if let name = goods?.otherPartyName { QuoteAmountRow(label: dispatch.role == "requester" ? "Picking up" : "From", text: name) }
+            if let name = goods?.otherPartyName {
+                QuoteAmountRow(label: goodsPartyLabel(routeMode: dispatch.routeMode, owner: dispatch.role == "requester"), text: name)
+            }
+            if let proof = goods?.proof { GoodsConditionPhotos(proof: proof) }
             if let when = goods?.pickup?.window?.shown { QuoteAmountRow(label: "Pickup", text: when) }
             if let due = goods?.rental?.returnDueAt.flatMap({ DispatchWindowDTO(startAt: $0).shown }) {
                 QuoteAmountRow(label: "Back by", text: due)
@@ -303,7 +306,7 @@ struct GoodsItemSection: View {
         }
     }
 
-    // Each step's photos are its own: the tray starts empty again once a step went through.
+    /// Each step's photos are its own: the tray starts empty again once a step went through.
     private func pickedUp() async {
         await actions.handoff("picked_up", photos: photos.fileIds)
         if actions.problem == nil { photos = DispatchPhotoTray() }

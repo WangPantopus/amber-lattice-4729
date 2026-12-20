@@ -26,9 +26,12 @@ public struct DispatchGoodsExtras: Decodable, Sendable, Hashable {
     public let otherPartyName: String?
     public let distanceLabel: String?
     public let actions: GoodsActionsDTO?
+    /// The handoff record: photos at pickup and at return (2C.13).
+    public let proof: GoodsProofDTO?
 
     private enum CodingKeys: String, CodingKey {
         case scope, offers, slots, pickup, money, rental, watch, actions
+        case proof = "completion_proof"
         case floorCents = "floor_cents"
         case myOffer = "my_offer"
         case otherParty = "other_party"
@@ -54,6 +57,7 @@ public struct DispatchGoodsExtras: Decodable, Sendable, Hashable {
         otherPartyName = (try? c.nestedContainer(keyedBy: PartyKeys.self, forKey: .otherParty))?.lenient(String.self, forKey: .name)
         distanceLabel = c.lenient(String.self, forKey: .distanceLabel)
         actions = c.lenient(GoodsActionsDTO.self, forKey: .actions)
+        proof = c.lenient(GoodsProofDTO.self, forKey: .proof)
     }
 
     var isEmpty: Bool {

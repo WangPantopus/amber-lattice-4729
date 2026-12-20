@@ -57,6 +57,66 @@ public struct GoodsDepositProposalDTO: Decodable, Sendable, Hashable {
     }
 }
 
+/// An item's handoff record as built: `{ before: { media }, after: { media }, handoff: { media } }`.
+public struct GoodsProofDTO: Decodable, Sendable, Hashable {
+    public let before: [DispatchPhotoDTO]
+    public let after: [DispatchPhotoDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case before, after
+    }
+
+    private struct Step: Decodable {
+        let media: [DispatchPhotoDTO]
+
+        private enum CodingKeys: String, CodingKey {
+            case media
+        }
+
+        init(from decoder: any Decoder) throws {
+            media = try decoder.container(keyedBy: CodingKeys.self).lossyList(DispatchPhotoDTO.self, forKey: .media)
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        before = c.lenient(Step.self, forKey: .before)?.media ?? []
+        after = c.lenient(Step.self, forKey: .after)?.media ?? []
+    }
+}
+
+/// The condition photos the two took, at pickup and at return, for either of them to look at.
+struct GoodsConditionPhotos: View {
+    let proof: GoodsProofDTO
+
+    var body: some View {
+        if !proof.before.isEmpty || !proof.after.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if !proof.before.isEmpty {
+                    DispatchHeading(text: "At pickup")
+                    DispatchPhotoStrip(photos: proof.before, size: 80)
+                }
+                if !proof.after.isEmpty {
+                    DispatchHeading(text: "At return")
+                    DispatchPhotoStrip(photos: proof.after, size: 80)
+                }
+            }
+            .accessibilityIdentifier("goods.conditionPhotos")
+        }
+    }
+}
+
+/// Who the other person is to the owner, by what kind of item it is.
+func goodsPartyLabel(routeMode: String?, owner: Bool) -> String {
+    guard owner else { return "From" }
+    return switch routeMode {
+    case "item_rent": "Renting"
+    case "item_borrow": "Borrowing"
+    case "item_free": "Taking it"
+    default: "Buying"
+    }
+}
+
 /// `POST /goods/:id/resolve { outcome }`.
 public struct GoodsResolveBody: Encodable, Sendable, Hashable {
     /// `sorted` or `give_back`.
