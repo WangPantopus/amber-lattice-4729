@@ -103,11 +103,26 @@ fun NeedsYouCard(
     agendaTaskIds: Set<String> = emptySet(),
     /** Space above the title: a section's under the sky, none at the top of the screen. */
     topGap: Dp = 24.dp,
+    /** Live order, bill, booking and business rows, first (nav simplification spec 2.1); each only while above zero. */
+    live: List<NeedsYouLiveRow> = emptyList(),
 ) {
     val shown = needsYouShown(items, agendaTaskIds)
-    if (shown.isEmpty()) return
-    NeedsYouRows(shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
+    if (shown.isEmpty() && live.isEmpty()) return
+    NeedsYouRows(live.map { NeedsYouLine.of(it) } + shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
 }
+
+/**
+ * A live row slotted into Needs you beside its own rows (nav simplification spec 2.1): a pickup order ready, bills to
+ * pay, a booking soon, or a business's new orders. The host builds them from lists it already reads, only while their
+ * count is above zero.
+ */
+data class NeedsYouLiveRow(
+    val icon: PantopusIcon,
+    val title: String,
+    val subtitle: String?,
+    val tag: String,
+    val onOpen: () -> Unit,
+)
 
 /**
  * The card with the house on Today (JOURNEYS section 3): right under the picture, it says in words what the picture
@@ -124,6 +139,8 @@ fun TodayHouseNeedsYouCard(
     onOpenMail: () -> Unit,
     page: TodayHouseCard,
     modifier: Modifier = Modifier,
+    /** Live order, bill, booking and business rows, first (nav simplification spec 2.1). */
+    live: List<NeedsYouLiveRow> = emptyList(),
 ) {
     val mail =
         NeedsYouLine(PantopusIcon.Mail, PlaceTileTone.SKY, "You have mail", "$unopenedMail unopened", "today.house.mailRow", onOpenMail)
@@ -132,7 +149,8 @@ fun TodayHouseNeedsYouCard(
         page.pickup?.let { (kinds, open) ->
             NeedsYouLine(PantopusIcon.Trash2, PlaceTileTone.HOME, "Pickup is tomorrow", kinds, "today.house.pickupRow", open)
         }
-    val rows = listOfNotNull(mail) + needsYouShown(items, page.agendaTaskIds).map { NeedsYouLine.of(it, onOpen) } + listOfNotNull(pickup)
+    val listed = needsYouShown(items, page.agendaTaskIds).map { NeedsYouLine.of(it, onOpen) }
+    val rows = live.map { NeedsYouLine.of(it) } + listOfNotNull(mail) + listed + listOfNotNull(pickup)
     when {
         rows.isNotEmpty() -> NeedsYouRows(rows, modifier, topGap = 16.dp)
         page.hasHome -> NeedsYouQuiet(modifier.padding(top = 10.dp))
@@ -180,6 +198,8 @@ private data class NeedsYouLine(
             tag = "needsYou.row.${item.type}",
             onOpen = item.link?.let { link -> { onOpen(link) } },
         )
+
+        fun of(row: NeedsYouLiveRow) = NeedsYouLine(row.icon, PlaceTileTone.SKY, row.title, row.subtitle, row.tag, row.onOpen)
     }
 }
 

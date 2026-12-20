@@ -48,19 +48,22 @@ class NavigationDrawerProjectionTest {
         assertFalse(context.showsBackToHub())
         assertEquals("Personal", context.headerTitle())
         assertEquals("Maria Lopez", context.headerSubtitle())
+        // Nav simplification (spec 2.2): DO, ACTIVITY, MY PLACES, then every other row folded into More (BRIEF R3);
+        // Settings | Help is the footer, drawn apart from the sections.
         assertEquals(
-            listOf(null, "Manage", "Discover", "Your Stuff", "Settings"),
+            listOf("Do", "Activity", "My places", "Discover", "Your Stuff"),
             context.sections().map { it.overline },
         )
+        assertEquals(listOf(false, false, false, true, true), context.sections().map { it.folded })
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
-                "to-pay", "my-orders", "orders-and-receipts", "my-bookings",
-                "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
+                "order-book-and-shop", "post-or-ask", "pay-and-wallet",
+                "orders-bookings-and-rewards",
+                "my-homes", "my-businesses", "connections",
                 "beacon-updates", "search", "discover-people",
-                "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
-                "offers-and-bids", "post-task", "wallet-and-payments",
-                "settings", "help-and-support",
+                "my-beacon", "my-listings", "support-trains", "my-tasks", "my-bids",
+                "offers-and-bids", "post-task",
             ),
             slugs,
         )

@@ -94,8 +94,10 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.posts.PostReactionEmoji
+import app.pantopus.android.ui.components.CreateAskButton
 import app.pantopus.android.ui.components.MessagesButton
 import app.pantopus.android.ui.components.NavigationMenuButton
+import app.pantopus.android.ui.components.ShopSearchButton
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
@@ -1309,6 +1311,9 @@ private fun MapSwitchBar(
                 }
             }
         }
+        // 🔍 Order, book & shop and + Create or ask, beside the chat button (nav simplification spec 2.1).
+        ShopSearchButton(testTag = "nearby.shop", size = 40.dp)
+        CreateAskButton(testTag = "nearby.create", size = 40.dp)
         MessagesButton(testTag = "nearby.chat")
     }
 }

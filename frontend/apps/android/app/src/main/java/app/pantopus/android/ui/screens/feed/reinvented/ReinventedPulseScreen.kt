@@ -120,6 +120,11 @@ data class ReinventedPulseActions(
     val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
     /** PHASE-6 O: where a post's or a Moment's floating window sends what leaves the Pulse; null: those taps do nothing. */
     val postLinks: app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostLinks? = null,
+    /**
+     * Nav simplification (BRIEF section 9, N3): rows the + chooser adds below Moment and Post (Start a Plan, Find help
+     * or quotes, the owner line); null: the chooser as it was.
+     */
+    val createMore: ReinventedCreateMore? = null,
 )
 
 /**
@@ -232,7 +237,7 @@ private fun ReinventedCreateHost(
     onDismiss: () -> Unit,
 ) {
     if (!choosing) return
-    ReinventedCreateChooser { kind ->
+    ReinventedCreateChooser(more = actions.createMore, onDismissed = onDismiss) { kind ->
         onDismiss()
         when (kind) {
             ReinventedCreateKind.Moment -> {

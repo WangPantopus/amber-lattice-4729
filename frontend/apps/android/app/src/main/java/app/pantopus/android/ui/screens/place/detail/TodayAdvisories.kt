@@ -134,6 +134,12 @@ object AlertWindow {
 }
 
 /**
+ * The advisories the block at the top of Today draws before "N more": the hourly strip leaves out just their bands
+ * (nav simplification spec 2.1, lead's ruling on #6276); any other advisory keeps its band.
+ */
+fun advisoriesShownAbove(alerts: List<PlaceWeatherAlert>): List<PlaceWeatherAlert> = AlertWindow.ordered(alerts).take(ADVISORIES_SHOWN)
+
+/**
  * The active advisories at the top of Today (TPR brief 5.3): each one's event, window and issuer in a warm block,
  * most severe and soonest first, two at a time; a tap opens the area, the times and the official text, unedited,
  * with its source. Nothing shows without alerts; an unchecked alert list never reaches here.
