@@ -399,9 +399,10 @@ function forInvited(dispatch, invite, context, { distance = null, offer = null }
     ...base(dispatch, 'invited', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     // Its own invite's time, never the dispatch's: that one moves when another business quotes.
     updated_at: iso(invite.responded_at || invite.sent_at),
-    invite: inviteDTO(invite, zoneFor(dispatch)),
+    // A person asked for a favor or paid help: what is offered, and that saying yes takes it. On the invite too, as
+    // the list's card carries it, so a helper who opens the request from a notification reads the amount there.
+    invite: { ...inviteDTO(invite, zoneFor(dispatch)), ...(offer || {}) },
     ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
-    // A person asked for a favor or paid help: what is offered, and that saying yes takes it.
     ...(offer || {}),
     ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
     actions: {
