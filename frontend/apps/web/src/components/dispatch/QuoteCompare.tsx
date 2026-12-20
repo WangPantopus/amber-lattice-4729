@@ -7,11 +7,12 @@ import * as api from '@pantopus/api';
 import type { businessQuotes, dispatch } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
-import { apiError, requestId } from '@/components/money/money';
+import { apiError, formatCents, requestId } from '@/components/money/money';
 import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
 import { setQuoteCard } from '@/components/quotes/useBusinessQuote';
 import { dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch, useDispatch, windowText } from '@/lib/dispatch';
 import { BusinessFace } from './ScopeSummary';
+import { HoldSheet } from './help/HoldParts';
 
 type Quote = dispatch.DispatchQuote;
 
@@ -46,23 +47,29 @@ export default function QuoteCompare({ value }: { value: dispatch.DispatchDTO })
   const dialogs = useQuoteDialogs();
   const [approving, setApproving] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  const [pendingHold, setPendingHold] = useState<api.dispatch.PaymentSheet | null>(null);
   const pending = value.pending_approval?.invite_id ? value.pending_approval : null;
   const quotes = (value.quotes ?? []).filter((q) => q?.invite_id && (q.state ?? 'quoted') === 'quoted');
 
   if (pending) {
     const chosen = (value.quotes ?? []).find((q) => q.invite_id === pending.invite_id) ?? null;
     const name = chosen?.business?.name || value.fulfiller?.name || 'the business';
-    const pay = pending.pay ?? null;
+    const rawPay = pending.pay ?? null;
+    const sheetPay = api.dispatch.isPaymentSheet(rawPay) ? rawPay : null;
+    const pay = rawPay && !sheetPay && 'invoice_id' in rawPay ? rawPay : null;
     // Approved, not booked yet: pay the deposit, or (no payment to hand) send the same approval again to finish.
     const finish = async () => {
       setOpening(true);
       try {
-        if (pay) {
+        if (sheetPay) {
+          setPendingHold(sheetPay);
+        } else if (pay) {
           await openDeposit(queryClient, dialogs, chosen?.quote_card, chosen?.quote_id || value.linked_quote_id, pay);
         } else if (chosen?.terms_digest) {
           const answer = await api.dispatch.approve(value.id, { invite_id: pending.invite_id, terms_digest: chosen.terms_digest, client_request_id: requestId() });
           putDispatch(queryClient, answer.dispatch);
-          if (answer.pay?.invoice_id) await openDeposit(queryClient, dialogs, chosen.quote_card, chosen.quote_id || answer.dispatch?.linked_quote_id, answer.pay);
+          if (api.dispatch.isPaymentSheet(answer.pay)) setPendingHold(answer.pay);
+          else if (answer.pay && 'invoice_id' in answer.pay && answer.pay.invoice_id) await openDeposit(queryClient, dialogs, chosen.quote_card, chosen.quote_id || answer.dispatch?.linked_quote_id, answer.pay);
         }
       } catch (error) {
         putRefusalDispatch(queryClient, error);
@@ -72,14 +79,20 @@ export default function QuoteCompare({ value }: { value: dispatch.DispatchDTO })
         setOpening(false);
       }
     };
+    // A card hold still to make (a Crew Day home, 2B): the "Hold … on your card" banner above asks for it, so only the
+    // card form opened from the approval is drawn here.
+    if (!pay && value.actions?.pay) {
+      return pendingHold ? <HoldSheet dispatchId={value.id} sheet={pendingHold} onClose={() => setPendingHold(null)} /> : null;
+    }
     return (
       <section data-testid="dispatch.deposit" className="rounded-2xl border border-primary-300 bg-primary-50 p-5 dark:border-primary-700 dark:bg-primary-900/20">
-        <h2 className="text-[15px] font-bold text-app-text">{pay ? `Pay the ${pay.amount_text} deposit to book ${name}` : `Finish booking ${name}`}</h2>
+        <h2 className="text-[15px] font-bold text-app-text">{pay ? `Pay the ${pay.amount_text} deposit to book ${name}` : sheetPay ? `Hold ${sheetPay.amount_text || formatCents(sheetPay.amount_cents)} to book ${name}` : `Finish booking ${name}`}</h2>
         <p className="mt-1 text-[13px] leading-[18px] text-app-text-secondary">Your address and note unlock for them once it goes through.</p>
-        {pay || chosen?.terms_digest ? (
+        {pendingHold ? <HoldSheet dispatchId={value.id} sheet={pendingHold} onClose={() => setPendingHold(null)} /> : null}
+        {pay || sheetPay || chosen?.terms_digest ? (
           <button type="button" data-testid="dispatch.deposit.pay" disabled={opening} onClick={() => void finish()}
             className="mt-3 min-h-[44px] w-full rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700 disabled:opacity-60 sm:w-auto">
-            {opening ? 'Opening…' : pay ? `Pay ${pay.amount_text}` : 'Finish booking'}
+            {opening ? 'Opening…' : pay ? `Pay ${pay.amount_text}` : sheetPay ? 'Continue' : 'Finish booking'}
           </button>
         ) : null}
       </section>
@@ -113,7 +126,7 @@ export default function QuoteCompare({ value }: { value: dispatch.DispatchDTO })
           </li>
         ))}
       </ul>
-      {approving ? <ApproveSheet value={value} inviteId={approving} onClose={() => setApproving(null)} /> : null}
+      {approving ? <ApproveSheet value={value} inviteId={approving} onClose={() => setApproving(null)} onHold={(sheet) => { setPendingHold(sheet); setApproving(null); }} /> : null}
     </section>
   );
 }
@@ -168,7 +181,11 @@ export function AccessFields({ kind, note, onKind, onNote, name }: {
  * card where the quote asks one (Wave C's own deposit sheet). The address and note unlock for that business only
  * while the job is on (D2-INV-2).
  */
-function ApproveSheet({ value, inviteId, onClose }: { value: dispatch.DispatchDTO; inviteId: string; onClose: () => void }) {
+function ApproveSheet({ value, inviteId, onClose, onHold }: {
+  value: dispatch.DispatchDTO; inviteId: string; onClose: () => void;
+  /** A card hold to make for this approval: the page keeps its card form open after this sheet is gone. */
+  onHold: (sheet: api.dispatch.PaymentSheet) => void;
+}) {
   const queryClient = useQueryClient();
   const dialogs = useQuoteDialogs();
   // Always the newest copy: a changed quote shows its new terms here.
@@ -210,9 +227,16 @@ function ApproveSheet({ value, inviteId, onClose }: { value: dispatch.DispatchDT
         ...(note.trim() ? { access_instructions: note.trim() } : {}),
         client_request_id: attempt.current.id,
       });
+      if (api.dispatch.isPaymentSheet(answer.pay)) {
+        // A Crew Day home: the card hold for its own price (2B.7), not a Wave C deposit. Handed up before the dispatch is
+        // put: once it reads approved this sheet is no longer drawn, and the card form must outlive it.
+        onHold(answer.pay);
+        putDispatch(queryClient, answer.dispatch);
+        return;
+      }
       putDispatch(queryClient, answer.dispatch);
       onClose();
-      if (answer.pay?.invoice_id) {
+      if (answer.pay && 'invoice_id' in answer.pay && answer.pay.invoice_id) {
         await openDeposit(queryClient, dialogs, quote.quote_card, quote.quote_id || answer.dispatch?.linked_quote_id, answer.pay)
           .catch((error) => toast.error(apiError(error).message));
       } else {

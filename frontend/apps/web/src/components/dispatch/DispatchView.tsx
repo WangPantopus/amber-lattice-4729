@@ -18,6 +18,8 @@ import DispatchPicker from './DispatchPicker';
 import QuoteCompare, { AccessFields } from './QuoteCompare';
 import ScopeSummary, { BusinessFace } from './ScopeSummary';
 import FulfillerActions from './FulfillerActions';
+import { HoldOwed, PersonInvite, ReapproveChanged } from './help/HoldParts';
+import { CrewQuoteSheet } from './help/CrewDay';
 
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
@@ -65,7 +67,7 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
     <div className="mb-4 flex items-center gap-3">
       <button aria-label="Back" onClick={() => router.back()} className="rounded-lg p-1.5 transition hover:bg-app-hover"><ArrowLeft className="h-5 w-5 text-app-text" /></button>
       <h1 className="min-w-0 flex-1 truncate text-xl font-bold text-app-text">
-        {value?.viewer_role === 'fulfiller' ? 'Job' : business ? 'Quote request' : 'Your request'}
+        {headerTitle(value, business)}
       </h1>
       {value?.status && value.status !== 'drafting' ? (
         <span data-testid="dispatch.status" data-status={value.status}
@@ -98,6 +100,8 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
         <button onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Try again</button>
       </div>
     );
+  } else if ((value.viewer_role === 'invited' || value.viewer_role === 'released') && PERSON_POOLS.has(value.route_mode ?? '')) {
+    body = <PersonInvite value={value} />;
   } else if (value.viewer_role === 'invited' || value.viewer_role === 'released') {
     body = <InvitedBody value={value} businessId={businessId} />;
   } else {
@@ -115,6 +119,16 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
 }
 
 const CARD = 'rounded-2xl border border-app bg-surface p-5 dark:bg-surface-dark';
+// Requests asked of people who opted in to help (2B), not of businesses.
+const PERSON_POOLS = new Set(['favor', 'individual_paid']);
+
+/** The page's title for this viewer: a person asked to help is never sent a "quote request". */
+function headerTitle(value: dispatch.DispatchDTO | null, business: boolean | '' | null | undefined): string {
+  const person = PERSON_POOLS.has(value?.route_mode ?? '');
+  if (value?.viewer_role === 'fulfiller') return person ? 'You’re helping' : 'Job';
+  if (person && (value?.viewer_role === 'invited' || value?.viewer_role === 'released')) return 'Asked of you';
+  return business ? 'Quote request' : 'Your request';
+}
 
 function Body({ value, answer, businessId }: {
   value: dispatch.DispatchDTO;
@@ -134,7 +148,15 @@ function Body({ value, answer, businessId }: {
         </>
       ) : (
         <>
-          {!fulfiller && status === 'routing' && (value.quotes ?? []).length === 0 ? (
+          {value.crew_day?.text ? <p data-testid="dispatch.crewDayText" className="text-[15px] text-app-text">{value.crew_day.text}</p> : null}
+          <ReapproveChanged value={value} />
+          <HoldOwed value={value} />
+          {!fulfiller && status === 'routing' && PERSON_POOLS.has(value.route_mode ?? '') ? (
+            <div data-testid="dispatch.asked" className={CARD}>
+              <p className="text-[15px] font-semibold text-app-text">Asked privately.</p>
+              <p className="mt-1 text-[13px] leading-[18px] text-app-text-secondary">You’ll hear as soon as someone can help.</p>
+            </div>
+          ) : !fulfiller && status === 'routing' && (value.quotes ?? []).length === 0 ? (
             <div data-testid="dispatch.asked" className={CARD}>
               <p className="text-[15px] font-semibold text-app-text">Sent privately.</p>
               <p className="mt-1 text-[13px] leading-[18px] text-app-text-secondary">Quotes show up here and in Needs you on Today as they come in.</p>
@@ -212,7 +234,15 @@ function InvitedBody({ value, businessId }: { value: dispatch.DispatchDTO; busin
           ) : null}
         </div>
       ) : null}
-      {quoting && invite && forBusiness ? (
+      {quoting && invite && forBusiness && value.route_mode === 'crew_day' ? (
+        <CrewQuoteSheet businessId={forBusiness} onClose={() => setQuoting(false)}
+          invite={{ id: invite.id, quote_cents: invite.quote_cents, category_label: value.scope?.category_label, area_label: value.area_label,
+            crew_day: { window: value.crew_day?.window ?? value.scope?.preferred_window ?? null } }}
+          onSent={() => {
+            void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id, businessId) });
+            void queryClient.invalidateQueries({ queryKey: ['dispatch', 'invites'] });
+          }} />
+      ) : quoting && invite && forBusiness ? (
         <QuoteForms
           dialog={{
             kind: 'invite', businessId: forBusiness,
@@ -258,17 +288,27 @@ function accessWindowOpen(access: dispatch.DispatchAccess | null | undefined): b
   return Number.isFinite(ends) && ends > Date.now();
 }
 
+// While the money is held or paid the taker still gets their part; once it went back, nothing is said about it.
+const PAYEE_GETS = new Set(['authorized', 'capture_pending', 'captured', 'refunded_part']);
+
+// The card hold's state, in words (2B.6).
+const HOLD_WORDS: Record<string, string> = {
+  authorized: 'Held on the card, charged after the work', capture_pending: 'Being charged', captured: 'Paid',
+  released: 'Hold released', refunded: 'Refunded', refunded_part: 'Partly refunded', frozen: 'Held while Pantopus looks into it',
+};
+
 /** Who does it, when, where and how they get in: what the server unlocked for this viewer, nothing more. */
 function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const fulfiller = value.viewer_role === 'fulfiller';
-  const who = fulfiller ? null : value.fulfiller;
+  const who = fulfiller ? null : value.fulfiller ?? value.fulfiller_person ?? null;
   const when = windowText(value.scheduled_window);
   const address = addressText(value.address);
   const closed = CLOSED_STATUSES.has(value.status ?? '');
   const access = value.access ?? null;
-  const name = value.fulfiller?.name || 'the business';
+  const payment = api.dispatch.pricePayment(value.payment);
+  const name = value.fulfiller?.name || value.fulfiller_person?.name || 'the business';
   const booked = BOOKED.has(value.status ?? '');
   // The address and note can be shown or given again while the job is on (POST /:id/access), not only before it starts.
   const canEditNote = !fulfiller && booked;
@@ -284,6 +324,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
       {fulfiller && value.customer ? <p className="flex items-center gap-2 text-[15px] font-semibold text-app-text"><User aria-hidden className="h-4 w-4 text-app-text-secondary" />{value.customer.name}</p> : null}
       <ul className="mt-3 space-y-2 text-[15px] text-app-text">
         {value.price_text ? <li className="font-semibold tabular-nums">{value.price_text}{value.deposit_text ? <span className="font-normal text-app-text-secondary">{` · ${value.deposit_text} deposit`}</span> : null}</li> : null}
+        {payment?.state && HOLD_WORDS[payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{HOLD_WORDS[payment.state]}{fulfiller && payment.payee_gets_text && PAYEE_GETS.has(payment.state) ? ` · you get ${payment.payee_gets_text}` : ''}</li> : null}
         {when ? <li className="flex items-start gap-2"><CalendarDays aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{when}</li> : null}
         {address && !closed ? <li data-testid="dispatch.address" className="flex items-start gap-2"><MapPin aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{address}</li> : null}
         {access?.instructions && !closed ? <li data-testid="dispatch.accessNote" className="flex items-start gap-2"><KeyRound aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" /><span className="whitespace-pre-wrap break-words">{access.instructions}</span></li> : null}
@@ -381,7 +422,7 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   // A paid deposit: the business calls the job off and refunds it. The server's own words, and its two doors.
   const [depositPaid, setDepositPaid] = useState<{ message: string; roomId: string | null } | null>(null);
   const actions = value.actions ?? {};
-  const name = value.fulfiller?.name || 'the business';
+  const name = value.fulfiller?.name || value.fulfiller_person?.name || 'the business';
 
   const run = async (kind: Exclude<typeof busy, null>, call: () => Promise<{ dispatch: dispatch.DispatchDTO }>, done: string) => {
     setBusy(kind);
@@ -403,9 +444,16 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   };
 
   const confirmComplete = async () => {
+    // What confirming does depends on who did it: a favor moves no money, paid help charges the card hold, a business bills.
+    const held = api.dispatch.pricePayment(value.payment);
+    const description = value.route_mode === 'favor'
+      ? 'It’s saved to your home’s record. Nothing is paid: it was a favor.'
+      : value.route_mode === 'individual_paid'
+        ? `It’s saved to your home’s record, and the ${held?.amount_text || value.price_text || 'amount'} held on your card goes to ${name}${name.endsWith('.') ? '' : '.'}`
+        : `It’s saved to your home’s record. ${name} sends the final bill as agreed.`;
     if (!(await confirmStore.open({
-      title: 'Is the job done?',
-      description: `It’s saved to your home’s record. ${name} sends the final bill as agreed.`,
+      title: value.route_mode === 'favor' || value.route_mode === 'individual_paid' ? 'Is it done?' : 'Is the job done?',
+      description,
       confirmLabel: 'Confirm complete', cancelLabel: 'Not yet',
     }))) return;
     await run('confirm', () => api.dispatch.confirm(value.id), 'Saved to your home’s record.');

@@ -13,7 +13,7 @@
 //    without their location; never a name, a street or a home. A requester never learns who declined.
 // ============================================================
 
-import { get, post, uploadFile } from '../client';
+import { get, post, put, uploadFile } from '../client';
 import type { BusinessQuoteCard, BusinessQuotePreview } from './businessQuotes';
 import type { LineItem } from './businessMoney';
 
@@ -154,6 +154,12 @@ export interface DispatchActions {
   report_done?: boolean;
   quote?: boolean;
   decline?: boolean;
+  /** 2B: a person asked for a favor or paid help may take it. */
+  accept?: boolean;
+  /** 2B: a hold of the caller's wants its card (also when one lapsed on booked work): POST /:id/pay. */
+  pay?: boolean;
+  /** 2B: the one who was paid may give it all back while it isn't paid out. */
+  refund?: boolean;
 }
 
 /** What a business reads about its own invite (`InviteDTO`). */
@@ -172,6 +178,11 @@ export interface DispatchInvite {
   quote_text?: string | null;
   deposit_cents?: number | null;
   proposed_window?: DispatchWindow | null;
+  /** 2B, a person's invite: the pool, and for paid help the amount offered and what they get after the fee ("You get $38.25"). */
+  pool?: 'favor' | 'paid' | (string & {});
+  offer_cents?: number | null;
+  offer_text?: string | null;
+  what_you_get_text?: string | null;
 }
 
 /** One dispatch, serialized for the caller's role (spec §5.1 GET /:id, D2-INV-2). */
@@ -210,12 +221,24 @@ export interface DispatchDTO {
   quotes?: DispatchQuote[];
   fulfiller?: BusinessRef | null;
   /** Approved, the deposit still to pay (Wave C's deposit sheet for `pay.invoice_id`). */
-  pending_approval?: { invite_id: string; pay?: { invoice_id: string; amount_cents: number; amount_text: string } | null } | null;
+  pending_approval?: { invite_id: string; pay?: { invoice_id: string; amount_cents: number; amount_text: string } | PaymentSheet | null } | null;
   home_log_id?: string | null;
   terms_digest?: string | null;
 
   // An invited or released business only:
   invite?: DispatchInvite | null;
+  /** 2B, a person asked to help (invited view): the pool, the amount offered and what they would get after the fee. */
+  pool?: 'favor' | 'paid' | (string & {});
+  offer_cents?: number | null;
+  offer_text?: string | null;
+  what_you_get_text?: string | null;
+
+  // 2B. The person who took a person-pool request (first name and last initial), once someone accepted:
+  fulfiller_person?: { id: string; name: string; avatar_url?: string | null } | null;
+  /** The card holds or charges on the dispatch rail, for payer and payee (as built: an array, one per role). */
+  payment?: DispatchPayment[] | DispatchPayment | null;
+  /** A Crew Day this home is part of: never anything about the other homes. `approve_by` while a moved day waits. */
+  crew_day?: { group_id: string; window?: DispatchWindow | null; text?: string | null; approve_by?: string | null } | null;
 
   // The requester always; the accepted business only while the job is on, inside its window:
   address?: DispatchAddress | null;
@@ -244,6 +267,10 @@ export interface DispatchDraftAnswer {
   candidates_preview?: CandidatePreview[];
   storefront_handoff?: StorefrontHandoff | null;
   classification?: { category?: string; category_label?: string; dispatch_kind?: string; confidence?: string; source?: string } | null;
+  /** Paid help: what people near you ask for this, as a range, only when enough of them said. */
+  price_hint?: { low_cents?: number; high_cents?: number; text?: string | null } | null;
+  /** A crew already coming near this home (2B Crew Days): join the same day. Never which homes or how many. */
+  crew_day?: { group_id: string; business?: BusinessRef | null; window?: DispatchWindow | null; text?: string | null } | null;
   /** Nobody to suggest: a calm, ready-to-post ask for Pulse (D2-INV-4). */
   fallback?: { kind: 'pulse_ask' | (string & {}); text?: string | null } | null;
 }
@@ -272,12 +299,21 @@ export const draft = (data: {
   client_request_id: string;
 }) => post<DispatchDraftAnswer>(`${base}/draft`, data);
 
-/** Sends the draft to the 1–3 businesses the person approved. Nothing is sent before this. 422 CANDIDATE_NOT_ELIGIBLE. */
+/**
+ * Sends the draft: to the 1–3 businesses the person approved; or (2B) privately to people who opted in to help
+ * (`route_mode`, a `preferred_window` required; paid help first answers `pay`, the card hold to confirm, then the same
+ * call again); or as a Crew Day (`crew_day: true` with one business, or `crew_day_group_id` to join one). Nothing is
+ * sent before this. 422 CANDIDATE_NOT_ELIGIBLE / NOT_AVAILABLE, 409 PAYMENT_NOT_AUTHORIZED (+`pay`), CREW_DAY_FULL / CLOSED.
+ */
 export const route = (dispatchId: string, data: {
-  selected_business_ids: string[];
+  selected_business_ids?: string[];
   scope_edits?: { summary?: string; urgency?: string | null; category?: string };
   preferred_window?: DispatchWindow | null;
-}) => post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/route`, data);
+  route_mode?: 'favor' | 'individual_paid';
+  offer_cents?: number;
+  crew_day?: boolean;
+  crew_day_group_id?: string;
+}) => post<{ dispatch: DispatchDTO; pay?: PaymentSheet | null }>(`${one(dispatchId)}/route`, data);
 
 export interface DispatchPage {
   dispatches: DispatchDTO[];
@@ -298,12 +334,17 @@ export const getDispatch = (dispatchId: string, businessId?: string | null) =>
  * (with the dispatch as it now is), 503 ACCESS_KEY_MISSING (send it without the note).
  */
 export const approve = (dispatchId: string, data: {
-  invite_id: string;
+  /** Left out to re-approve a moved Crew Day (`changed → scheduled`) with its new digest. */
+  invite_id?: string;
   terms_digest: string;
   access_kind?: DispatchAccessKind | null;
   access_instructions?: string | null;
   client_request_id: string;
-}) => post<{ dispatch: DispatchDTO; pay?: { invoice_id: string; amount_cents: number; amount_text: string } | null }>(`${one(dispatchId)}/approve`, data);
+}) => post<{ dispatch: DispatchDTO; pay?: { invoice_id: string; amount_cents: number; amount_text: string } | PaymentSheet | null }>(`${one(dispatchId)}/approve`, data);
+
+/** A Wave C deposit invoice (2A) or a card hold on the dispatch rail (2B Crew Day). */
+export const isPaymentSheet = (pay: unknown): pay is PaymentSheet =>
+  !!pay && typeof (pay as PaymentSheet).client_secret === 'string' && !!(pay as PaymentSheet).client_secret;
 
 /**
  * Sets or replaces the access note once a quote is approved (503 ACCESS_KEY_MISSING), or `{ revoke: true }`: the note
@@ -323,6 +364,110 @@ export const attention = (dispatchId: string, businessId?: string | null) =>
 export const cancel = (dispatchId: string, businessId?: string | null) =>
   post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/cancel`, asBusiness(businessId));
 
+// ---- 2B: the dispatch payment rail (sold_type 'dispatch') ----
+
+/** What the existing Stripe payment sheet needs for a hold. */
+export interface PaymentSheet {
+  payment_id: string;
+  client_secret: string;
+  payment_intent_id?: string;
+  amount_cents: number;
+  amount_text?: string | null;
+  customer_id?: string | null;
+  ephemeral_key?: string | null;
+  publishable_key?: string | null;
+}
+
+/** The dispatch's price hold (as built `payment` is an array; older answers sent one object). */
+export const pricePayment = (payment: DispatchDTO['payment']): DispatchPayment | null =>
+  (Array.isArray(payment) ? payment.find((p) => !p?.role || p.role === 'price') ?? payment[0] ?? null : payment ?? null);
+
+export interface DispatchPayment {
+  role?: 'price' | 'rent_fee' | 'deposit' | (string & {});
+  state?: 'none' | 'pending' | 'authorized' | 'capture_pending' | 'captured' | 'released' | 'refunded_part' | 'refunded' | 'frozen' | 'disputed' | (string & {});
+  amount_cents?: number;
+  amount_text?: string | null;
+  captured_cents?: number;
+  refunded_cents?: number;
+  hold_expires_at?: string | null;
+  payout_after?: string | null;
+  fee_cents?: number;
+  payee_gets_cents?: number;
+  payee_gets_text?: string | null;
+  paid_out?: boolean;
+}
+
+/** The hold this dispatch waits on from the caller (`pay: null` when nothing is owed). */
+export const pay = (dispatchId: string) => post<{ dispatch: DispatchDTO; pay: PaymentSheet | null }>(`${one(dispatchId)}/pay`, {});
+/** The helper (or a crew with `finance.manage`) gives the whole payment back while it isn't paid out: `refunded`. */
+export const refund = (dispatchId: string, businessId?: string | null) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/refund`, asBusiness(businessId));
+
+/** Asks Stripe now (for a late webhook) and moves the dispatch on once the hold is authorized. */
+export const payConfirm = (dispatchId: string) => post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/pay/confirm`, {});
+
+// ---- 2B: "Ways I Can Help" (private: nobody but the person reads it) ----
+
+export interface HelperSection {
+  enabled?: boolean;
+  categories?: string[];
+  radius_miles?: number;
+  monthly_cap?: number;
+  month_count?: number;
+  cap_reached?: boolean;
+}
+
+export interface HelperPreferences {
+  paused?: boolean;
+  can_help?: boolean;
+  needs?: ('verified_home' | 'adult' | (string & {}))[];
+  favors?: HelperSection;
+  /** Exactly `{ available: false }` while paid help is off for this person: draw no paid section. */
+  paid?: HelperSection & {
+    available?: boolean;
+    rate_guidance?: Record<string, { kind: 'hourly' | 'flat'; cents: number; text?: string | null }>;
+    can_enable?: boolean;
+    needs?: ('phone' | 'payouts' | (string & {}))[];
+  };
+  quiet_hours?: { start_local: string; end_local: string } | null;
+  /** 0 = Sunday; empty = any time. */
+  availability_windows?: { days: number[]; start_local: string; end_local: string }[];
+  category_options?: { favors?: { key: string; label: string }[]; paid?: { key: string; label: string }[] };
+  updated_at?: string | null;
+}
+
+export interface HelperPreferencesPatch {
+  paused?: boolean;
+  favors?: { enabled?: boolean; categories?: string[]; radius_miles?: number; monthly_cap?: number };
+  paid?: { enabled?: boolean; categories?: string[]; radius_miles?: number; monthly_cap?: number; rate_guidance?: Record<string, { kind: 'hourly' | 'flat'; cents: number }> };
+  quiet_hours?: { start_local: string; end_local: string } | null;
+  availability_windows?: { days: number[]; start_local: string; end_local: string }[];
+}
+
+export const getHelperPreferences = () => get<{ preferences: HelperPreferences }>(`${base}/helper-preferences`);
+/** 403 VERIFIED_HOME_REQUIRED / ADULTS_ONLY, 409 PHONE_VERIFICATION_REQUIRED / PAYOUTS_NOT_READY, 422 CATEGORY_NOT_ALLOWED / NOT_AVAILABLE. */
+export const putHelperPreferences = (data: HelperPreferencesPatch) => put<{ preferences: HelperPreferences }>(`${base}/helper-preferences`, data);
+/** "I'm 18 or older", once (the confirmation Pulse and Moments already use). 403 AGE_NOT_ELIGIBLE. */
+export const confirmAdult = () => post<{ attested_at: string }>('/api/pulse/adult-attestation', {});
+
+/** First accept wins (a person's free favor or paid help). 409 INVITE_CLOSED ("Someone else already took this one."), MONTHLY_CAP_REACHED. */
+export const acceptInvite = (inviteId: string) =>
+  post<{ dispatch: DispatchDTO; invite: DispatchInvite }>(`${base}/invites/${encodeURIComponent(inviteId)}/respond`, { action: 'accept' });
+
+// ---- 2B: Crew Days (the crew's side) ----
+
+export interface CrewDay {
+  group_id: string;
+  window?: DispatchWindow | null;
+  category_label?: string | null;
+  homes?: { dispatch_id: string; area_label?: string | null; status?: DispatchStatus; price_text?: string | null; distance_text?: string | null }[];
+}
+export const getCrewDay = (groupId: string, businessId: string) =>
+  get<{ crew_day: CrewDay }>(`${base}/crew-days/${encodeURIComponent(groupId)}`, { business_id: businessId });
+/** Weather: every scheduled home's dispatch becomes `changed` with the new window, for each home to re-approve. */
+export const rescheduleCrewDay = (groupId: string, data: { business_id: string; window: DispatchWindow; reason?: string | null }) =>
+  post<{ crew_day: CrewDay }>(`${base}/crew-days/${encodeURIComponent(groupId)}/reschedule`, data);
+
 // ---- A business: its private invites and its jobs ----
 
 /** An invite in the business's list (`DispatchInviteCard`): the area and the allowed facts only. */
@@ -338,6 +483,13 @@ export interface DispatchInviteCard extends DispatchInvite {
   license_required?: boolean;
   /** "/app/dispatch/<dispatch_id>?business_id=<business_id>" */
   deep_link?: string | null;
+  /** 2B: a person's invite (no business): which pool, the amount offered and what they would get after the fee. */
+  pool?: 'favor' | 'paid' | (string & {});
+  offer_cents?: number | null;
+  offer_text?: string | null;
+  what_you_get_text?: string | null;
+  /** 2B: a Crew Day invite to a crew (a count of the invites it holds itself). */
+  crew_day?: { group_id: string; home_count?: number; window?: DispatchWindow | null } | null;
 }
 
 /** `sent` and `quoted` only, newest first. */
