@@ -208,7 +208,7 @@ private fun AskAnswer(
     }
     val fallback = draft.fallback?.text?.takeIf { it.isNotBlank() }
     if (fallback != null && ui.businesses.isEmpty()) FallbackCard(fallback, onPostAsk)
-    if (storefront == null && ui.businesses.isEmpty() && fallback == null) {
+    if (storefront == null && ui.businesses.isEmpty() && fallback == null && !asksPeople && draft.crewDay == null) {
         // An answer with nothing to offer (a server older than this app's reading): a calm line, never "0 results".
         PrivacyLine("We couldn't find a business for this yet. Try saying it another way.")
     }

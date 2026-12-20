@@ -246,7 +246,7 @@ private fun DayBody(
                                     Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
                                 }
                             }
-                            home.status?.let { StatusChip(it.replace('_', ' ').replaceFirstChar { c -> c.uppercase() }, statusVariant(it)) }
+                            home.status?.let { StatusChip(crewHomeWords(it), statusVariant(it)) }
                             PantopusIconImage(PantopusIcon.ChevronRight, null, size = 16.dp, tint = PantopusColors.appTextMuted)
                         }
                     }
@@ -267,3 +267,18 @@ private fun DayBody(
         }
     }
 }
+
+/** A home's state in the crew's words (the server sends the status alone here). */
+private fun crewHomeWords(status: String): String =
+    when (status) {
+        "routing" -> "Not priced yet"
+        "offers_ready" -> "Priced, waiting for them"
+        "scheduled" -> "Booked"
+        "changed" -> "New day to approve"
+        "in_motion" -> "Under way"
+        "reported_done" -> "Done, waiting for them"
+        "confirmed", "recorded" -> "Done"
+        "needs_attention" -> "Paused"
+        "cancelled", "unfilled", "refunded" -> "Not coming"
+        else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }

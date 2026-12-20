@@ -220,7 +220,17 @@ class WaysICanHelpViewModel
         private fun confirmAdult() {
             viewModelScope.launch {
                 when (val result = moments.adultConfirm()) {
-                    is NetworkResult.Success -> load()
+                    is NetworkResult.Success -> {
+                        val read = dispatch.helperPreferences()
+                        (read as? NetworkResult.Success)?.data?.let { fresh ->
+                            prefs = fresh
+                            rebuild()
+                            // The server reads age from the home's record too: a "yes" it can't accept changes nothing.
+                            if (NEED_ADULT in fresh.needs.orEmpty()) {
+                                _notices.emit("We couldn't confirm you're 18 or older, so helping stays off.")
+                            }
+                        }
+                    }
                     is NetworkResult.Failure -> _notices.emit(result.error.dispatchMessage("Couldn't save that. Try again."))
                 }
             }

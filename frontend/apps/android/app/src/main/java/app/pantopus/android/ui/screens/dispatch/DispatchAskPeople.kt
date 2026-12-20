@@ -88,7 +88,7 @@ internal fun PeopleCard(
                 label = "Your offer (dollars)",
                 value = ui.offer,
                 onValueChange = viewModel::setOffer,
-                placeholder = "40.00",
+                placeholder = "Amount, e.g. 40",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 fieldTestTag = "dispatchAsk.offer",
                 modifier = Modifier.fillMaxWidth(),

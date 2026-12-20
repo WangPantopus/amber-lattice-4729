@@ -134,7 +134,7 @@ fun DispatchScreen(
     val dispatch = ui.dispatch
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("dispatch")) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = pageTitle(dispatch?.viewerRole), onBack = onBack)
+            ContentDetailTopBar(title = pageTitle(dispatch?.viewerRole, asked = dispatch?.invite?.pool != null), onBack = onBack)
             when {
                 ui.gone ->
                     EmptyState(
@@ -159,9 +159,13 @@ fun DispatchScreen(
 }
 
 /** The top bar says whose page it is; the job's own name is the header under it. */
-private fun pageTitle(role: String?): String =
+private fun pageTitle(
+    role: String?,
+    asked: Boolean,
+): String =
     when (role) {
-        DispatchViewModel.ROLE_INVITED, DispatchViewModel.ROLE_RELEASED -> "Quote request"
+        // A person asked for a favor or paid help is asked for a yes, never a quote.
+        DispatchViewModel.ROLE_INVITED, DispatchViewModel.ROLE_RELEASED -> if (asked) "Help request" else "Quote request"
         DispatchViewModel.ROLE_FULFILLER -> "Job"
         DispatchViewModel.ROLE_REQUESTER -> "Your request"
         else -> "Request"
