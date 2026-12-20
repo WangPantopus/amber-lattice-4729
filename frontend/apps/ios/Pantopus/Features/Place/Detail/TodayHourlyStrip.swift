@@ -18,8 +18,9 @@ struct TodayHourlyStrip: View {
     /// Active alerts, ranked; the first two that touch the strip are marked.
     let alerts: [PlaceWeatherAlert]
     let calendar: Calendar
-    /// The alert bands over the hours; off where the screen already shows the alert above (Today's advisory).
-    var showsAlertBands = true
+    /// Alerts the screen already draws above the strip (Today's advisory card): their bands are left out, every other
+    /// alert keeps its band (spec 2.1's de-dupe). Empty everywhere else.
+    var alertsShownAbove: Set<String> = []
     /// Fixed like the strip's type (the app's text doesn't grow with the text-size setting), so a
     /// large setting doesn't spread a few hours across the whole width.
     private let cellWidth: CGFloat = 54
@@ -51,7 +52,7 @@ struct TodayHourlyStrip: View {
         TimelineView(.everyClockMinute) { minute in
             let cells = Self.cells(weather, sun: sun, now: minute.date, calendar: calendar)
             if cells.count > 1 {
-                strip(cells, bands: showsAlertBands ? Self.bands(alerts, cells: cells, now: minute.date) : [])
+                strip(cells, bands: Self.bands(alerts.filter { !alertsShownAbove.contains($0.id) }, cells: cells, now: minute.date))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Self.summary(cells, alerts: alerts, now: minute.date, calendar: calendar))
                     .accessibilityIdentifier("todayHourlyStrip")
