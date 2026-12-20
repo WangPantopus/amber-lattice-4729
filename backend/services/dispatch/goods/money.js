@@ -105,8 +105,8 @@ function isFor(state, hold, { payerId, payeeId, digest, payment }) {
 }
 
 /**
- * Whether every card hold the item's mode needs stands (authorized, or already taken once it was confirmed). The
- * address opens on nothing less. Never true without the rail, and never throws: unread is no.
+ * Whether every card hold the item's mode needs stands (authorized and not yet lapsed, or already taken; never one a
+ * bank disputes). The address opens on nothing less. Never true without the rail, and never throws: unread is no.
  */
 async function holdsAuthorized(row) {
   try {
@@ -115,7 +115,10 @@ async function holdsAuthorized(row) {
     const holds = holdsOfRow(row);
     if (!holds.length) return false;
     const states = await statesOf(row, holds);
-    return states.every((state) => state.paymentId && [...HELD, ...TAKEN].includes(state.state) && state.state !== 'refunded');
+    const now = Date.now();
+    return states.every((state) => state.paymentId && [...HELD, ...TAKEN].includes(state.state) && !['refunded', 'disputed'].includes(state.state)
+      // A hold the server still reads as authorized counts only until it lapses at Stripe (the webhook may be late).
+      && (!state.detail.hold_expires_at || Date.parse(state.detail.hold_expires_at) > now));
   } catch (err) {
     logger.warn('dispatch.goods.holds_unread', { dispatchId: row.id, error: err.message });
     return false;
@@ -158,12 +161,32 @@ async function pay({ user, dispatchId, termsDigest }) {
     throw fail(409, 'OFFER_NOT_OPEN', 'These dates are now too far off for a card hold. Offer again with nearer dates.', { dispatchId: row.id });
   }
   const pays = [];
+  const made = new Set();
   for (const hold of holds) {
-    const made = await payments.hold({
+    const held = await payments.hold({
       dispatchId: row.id, role: hold.role, payerId: user.id, payeeId: row.origin_user_id, amountCents: hold.amountCents,
       termsDigest: deal.terms_digest, clientRequestId: `${invite.id}:${hold.role}`,
     });
-    pays.push({ role: hold.role, amount_cents: hold.amountCents, amount_text: dollars(hold.amountCents), state: made.state, sheet: made.sheet || null });
+    if (held.payment_id) made.add(String(held.payment_id).toLowerCase());
+    pays.push({ role: hold.role, amount_cents: hold.amountCents, amount_text: dollars(hold.amountCents), state: held.state, sheet: held.sheet || null });
+  }
+  // The approval may have been taken back while the holds were being made (a withdraw, a pass, the item taken down):
+  // read again, and a hold with no approval behind it any more is let go at once, never left on the card.
+  const after = await store.readDispatch(row.id);
+  const still = after && !after.accepted_fulfiller_id && same(after.scope_packet?.deal?.invite_id, invite.id) && ['routing', 'offers_ready'].includes(after.status);
+  if (after && !still && !after.accepted_fulfiller_id) {
+    // Only the holds this call made: another offer approved meanwhile may have holds of its own on the row.
+    for (const hold of holds) {
+      const paymentId = after[hold.column];
+      if (!paymentId || !made.has(String(paymentId).toLowerCase())) continue;
+      try {
+        await letGo(after, paymentId);
+        await supabaseAdmin.from('Dispatch').update({ [hold.column]: null }).eq('id', after.id).eq(hold.column, paymentId).is('accepted_fulfiller_id', null);
+      } catch (err) {
+        logger.error('dispatch.goods.raced_hold_not_released', { dispatchId: row.id, paymentId, error: err.message });
+      }
+    }
+    throw offerNotOpen(row.id);
   }
   if (pays.every((entry) => entry.state === 'authorized')) {
     row = (await finishDeal((await store.readDispatch(row.id)) || row)) || row;

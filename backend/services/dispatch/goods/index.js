@@ -15,10 +15,11 @@
  * engine and the assistant call.
  */
 
+const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const store = require('../store');
 const flag = require('../flag');
-const { notFound, unavailable, same } = require('../errors');
+const { fail, notFound, unavailable, same, isUuid } = require('../errors');
 const policy = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
@@ -32,6 +33,38 @@ const money = require('./money');
 const runner = require('./runner');
 
 /** The caller's view of an item or a want, once what they asked for is done. */
+// ── The items a person offered on ────────────────────────────
+
+const OPEN_INVITE = ['sent', 'quoted'];
+const ENDED_INVITE = ['released', 'expired', 'declined'];
+const TIME_TEXT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)?$/;
+const cursorOut = (row) => Buffer.from(`${row.sent_at}|${row.id}`, 'utf8').toString('base64url');
+function cursorIn(value) {
+  if (!value) return null;
+  const [at, id, extra] = Buffer.from(String(value), 'base64url').toString('utf8').split('|');
+  if (extra !== undefined || !TIME_TEXT.test(at || '') || !Number.isFinite(Date.parse(at)) || !isUuid(id)) {
+    throw fail(400, 'VALIDATION', 'Start this list again.', { field: 'cursor' });
+  }
+  return { at, id };
+}
+
+/**
+ * A page of this person's offers on items, newest first: only invites of item dispatches (never a job they were asked
+ * to help with), by the offer's status and, where given, its item's. → { rows: [invite & { dispatch: { status } }], next_cursor }
+ */
+async function offersPage(userId, { statuses, itemStatuses = null, cursor = null, limit = 20 }) {
+  const size = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+  const after = cursorIn(cursor);
+  let query = supabaseAdmin.from('DispatchInvite').select('*, dispatch:Dispatch!inner(dispatch_kind, status)')
+    .eq('dispatch.dispatch_kind', 'item').eq('candidate_id', userId).eq('candidate_type', 'person').in('status', statuses);
+  if (itemStatuses) query = query.in('dispatch.status', itemStatuses);
+  if (after) query = query.or(`sent_at.lt."${after.at}",and(sent_at.eq."${after.at}",id.lt.${after.id})`);
+  const { data, error } = await query.order('sent_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1);
+  if (error) throw unavailable();
+  const rows = (data || []).slice(0, size);
+  return { rows, next_cursor: (data || []).length > size ? cursorOut(rows[rows.length - 1]) : null };
+}
+
 const viewOf = async (user, dispatchId) => (await views.readById({ user, dispatchId })).dispatch;
 const after = async (done, user) => ({ dispatch: await viewOf(user, (await done).id) });
 
@@ -141,11 +174,14 @@ const v1 = {
       return { dispatches: rows.map((row) => views.forWant(row)), next_cursor: next };
     }
     if (side === 'offers') {
-      const statuses = status === 'closed' ? ['released', 'expired'] : ['sent', 'quoted', 'accepted'];
-      const { rows, next_cursor: next } = await store.page('DispatchInvite', 'sent_at',
-        (query) => query.eq('candidate_id', user.id).eq('candidate_type', 'person').in('status', statuses), { cursor, limit });
+      // Active: an offer still open, or the one that was taken while its item is under way. Closed: every offer that
+      // ended (taken back, passed on, ran out, or someone else's taken), and the taken one once its item is over.
+      const { rows, next_cursor: next } = status === 'closed'
+        ? await offersPage(user.id, { statuses: [...ENDED_INVITE, 'accepted'], cursor, limit })
+        : await offersPage(user.id, { statuses: [...OPEN_INVITE, 'accepted'], itemStatuses: store.ACTIVE, cursor, limit });
       const out = [];
       for (const invite of rows) {
+        if (status === 'closed' && invite.status === 'accepted' && store.ACTIVE.includes(invite.dispatch?.status)) continue;
         const row = await store.readDispatch(invite.dispatch_id);
         if (!row || !scope.isOffer(row)) continue;
         const view = await views.otherView(row, user);
@@ -262,13 +298,13 @@ async function needsYouFor(user) {
       if (row.status === 'reported_done') out.push({ kind: 'dispatch_item_confirm', dispatch_id: row.id, title, due_at: null });
       if (row.status === 'changed') out.push({ kind: 'dispatch_item_window', dispatch_id: row.id, title, due_at: null });
     }
-    const { rows: invites } = await store.page('DispatchInvite', 'sent_at',
-      (query) => query.eq('candidate_id', user.id).eq('candidate_type', 'person').in('status', ['quoted', 'accepted']), { limit: 50 });
+    const { rows: invites } = await offersPage(user.id, { statuses: ['quoted', 'accepted'], itemStatuses: store.ACTIVE, limit: 50 });
     for (const invite of invites) {
       const row = await store.readDispatch(invite.dispatch_id);
       if (!row || !scope.isOffer(row)) continue;
       const title = row.scope_packet?.item_specs?.title || 'An item';
-      if (invite.status === 'quoted' && same(row.scope_packet?.deal?.invite_id, invite.id)) out.push({ kind: 'dispatch_item_pay', dispatch_id: row.id, title, due_at: row.scope_packet.deal.pay_by });
+      const deal = row.scope_packet?.deal;
+      if (invite.status === 'quoted' && same(deal?.invite_id, invite.id) && Date.parse(deal.pay_by) > Date.now()) out.push({ kind: 'dispatch_item_pay', dispatch_id: row.id, title, due_at: deal.pay_by });
       if (invite.status === 'accepted' && row.status === 'scheduled' && row.completion_proof?.handoff) out.push({ kind: 'dispatch_item_confirm', dispatch_id: row.id, title, due_at: null });
     }
     return out;

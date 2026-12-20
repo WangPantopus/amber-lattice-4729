@@ -189,7 +189,8 @@ async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undef
   // The version goes up with any change, so every digest made before it is stale.
   const cleanedTerms = scope.cleanTerms(terms || {}, { mode: row.route_mode, previous: packet.terms });
   if (!cleanedTerms.ok) throw refusal(cleanedTerms);
-  const next = scope.offerPacket(specs, cleanedTerms.terms, { tz: packet.tz });
+  // The server's own notes that outlive a change: the home's time zone, and which offers the owner said no to.
+  const next = scope.offerPacket(specs, cleanedTerms.terms, { tz: packet.tz, owner_declined: packet.owner_declined });
 
   if (row.status === 'drafting') {
     // Guarded by `drafting`: a publish at the same moment keeps what it published.

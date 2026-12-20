@@ -33,6 +33,24 @@ const DAY = 24 * 60 * 60 * 1000;
 const OPEN = ['routing', 'offers_ready'];
 const SHOWN = 12;
 const READ = 300;
+// Distances are measured between coarse one-mile cells, so the square read from the database is a little wider.
+const CELL_SLACK_MILES = 1.5;
+
+/**
+ * The square around a point that holds everything within `miles` (with the cells' slack): what the database is asked
+ * for, so a read limit applies among nearby rows, never among every city's. → { latMin, latMax, lngMin, lngMax }
+ */
+function squareAround(point, miles) {
+  const reach = miles + CELL_SLACK_MILES;
+  const dLat = reach / 69;
+  const dLng = reach / (69 * Math.max(0.2, Math.cos((point.latitude * Math.PI) / 180)));
+  return { latMin: point.latitude - dLat, latMax: point.latitude + dLat, lngMin: point.longitude - dLng, lngMax: point.longitude + dLng };
+}
+/** Dispatch rows whose home is inside the square (an inner join on the home's map point). */
+const inSquare = (query, square) => query.gte('home.map_center_lat', square.latMin).lte('home.map_center_lat', square.latMax)
+  .gte('home.map_center_lng', square.lngMin).lte('home.map_center_lng', square.lngMax);
+const WITH_HOME = '*, home:Home!inner(map_center_lat, map_center_lng)';
+const withoutHome = (rows) => (rows || []).map(({ home: _home, ...row }) => row);
 const WATCH_OFFER = Object.freeze({ can_watch: true, sentence: 'Nothing like that nearby right now. Want a quiet heads-up when one comes up?' });
 
 // ── From words ───────────────────────────────────────────────
@@ -96,11 +114,18 @@ async function createWant({ user, prompt = null, query = null, category = null, 
   await people.assertAdult(user.id);
   const home = await people.homeOf(user.id, homeId);
   const read = readAsk(prompt || query);
+  // Only the ways this person may take an item part in a want (buying and renting while paid goods are on for them):
+  // a watch for nothing they could ever be matched to is refused, never kept silently.
+  const asked = Array.isArray(modes) && modes.length ? modes : read.modes;
+  const allowed = (await modesFor(user, asked.filter((mode) => MODES.includes(mode))));
+  if (Array.isArray(modes) && modes.length && !allowed.length) {
+    throw fail(400, 'VALIDATION', 'That way of getting something is not available to you yet.', { field: 'item_want.modes' });
+  }
   const cleaned = scope.cleanWant({
     query: query || queryOf(prompt),
     category: category || undefined,
     max_price_cents: maxPriceCents ?? read.max_price_cents ?? undefined,
-    modes: Array.isArray(modes) && modes.length ? modes : read.modes,
+    modes: allowed.length ? allowed : asked,
     radius_miles: radiusMiles ?? undefined,
   });
   if (!cleaned.ok) throw fail(400, cleaned.code, cleaned.message, { field: cleaned.field });
@@ -136,7 +161,8 @@ async function previewAsk({ user, prompt, homeId = null }) {
   if (read.side === 'offer') return { side: 'offer', suggested_route: read.mode, goods_next: 'create_item' };
   await people.assertAdult(user.id);
   const home = await people.homeOf(user.id, homeId);
-  const cleaned = scope.cleanWant({ query: queryOf(prompt), max_price_cents: read.max_price_cents ?? undefined, modes: read.modes });
+  const allowed = await modesFor(user, read.modes);
+  const cleaned = scope.cleanWant({ query: queryOf(prompt), max_price_cents: read.max_price_cents ?? undefined, modes: allowed.length ? allowed : read.modes });
   if (!cleaned.ok) throw fail(400, cleaned.code, cleaned.message, { field: cleaned.field });
   const found = await matchesOf(user, { status: 'drafting', home_id: home.id, scope_packet: scope.wantPacket(cleaned.item_want) });
   return { side: 'want', suggested_route: cleaned.item_want.modes[0], goods_next: found.matches.length ? 'matches' : 'watch', ...found };
@@ -148,15 +174,15 @@ async function modesFor(user, wanted) {
   return (wanted || MODES).filter((mode) => paidOn || !PAID_MODES.has(mode));
 }
 
-/** Open items of these modes, newest first: the pool a want is matched against. */
-async function openItems(modes, exceptOwnerId) {
-  if (!modes.length) return [];
-  const { data, error } = await supabaseAdmin.from('Dispatch').select('*')
+/** Open items of these modes near a point, newest first: the pool a want is matched against. */
+async function openItems(modes, exceptOwnerId, point, miles) {
+  if (!modes.length || !point) return [];
+  const query = supabaseAdmin.from('Dispatch').select(WITH_HOME)
     .eq('dispatch_kind', 'item').eq('scope_packet->>side', 'offer').in('route_mode', modes).in('status', OPEN)
-    .is('accepted_fulfiller_id', null).neq('origin_user_id', exceptOwnerId).gt('routing_expires_at', new Date().toISOString())
-    .order('created_at', { ascending: false }).limit(READ);
+    .is('accepted_fulfiller_id', null).neq('origin_user_id', exceptOwnerId).gt('routing_expires_at', new Date().toISOString());
+  const { data, error } = await inSquare(query, squareAround(point, miles)).order('created_at', { ascending: false }).limit(READ);
   if (error) throw unavailable();
-  return data || [];
+  return withoutHome(data);
 }
 
 /**
@@ -183,7 +209,7 @@ async function matchesOf(user, want) {
     const people_ = asked.modes.includes('item_borrow') ? await askPeople(user, want, asked) : null;
     return people_ ? { ...out, ask_people: people_ } : out;
   };
-  const pool = await openItems(await modesFor(user, asked.modes), user.id);
+  const pool = await openItems(await modesFor(user, asked.modes), user.id, home.point, Number(asked.radius_miles) || LIMITS.watch_radius_miles.default);
   const places = await people.placesOf(pool.map((row) => row.home_id));
   const near = [];
   for (const item of pool) {
@@ -209,13 +235,14 @@ async function matchesOf(user, want) {
  */
 async function askPeople(user, want, asked) {
   try {
-    // eslint-disable-next-line global-require
-    const { v1 } = require('..');
-    if (typeof v1.previewDraft !== 'function') return null;
     const prompt = `Could I borrow a ${asked.query}?`;
-    const preview = await v1.previewDraft({ user, prompt, dispatchKind: 'service', homeId: want.home_id });
-    const count = (preview?.candidates_preview || []).find((entry) => entry.kind === 'people')?.eligible_count;
-    return preview?.suggested_route === 'favor' && count ? { prompt, eligible_count: count, route_mode: 'favor' } : null;
+    // The engine's own count for its free-favor pool (borrowing is its `lend_tool` category), with nothing asked of the
+    // model: a search that found nothing is not worth a model call.
+    // eslint-disable-next-line global-require
+    const count = await require('../people').eligibleCount({
+      user, home: { id: want.home_id }, pool: 'favor', packet: { category: 'lend_tool', category_source: 'rules', prompt, summary: prompt },
+    });
+    return count ? { prompt, eligible_count: count, route_mode: 'favor' } : null;
   } catch (err) {
     logger.warn('dispatch.goods.ask_people_unread', { error: err.message });
     return null;
@@ -265,20 +292,30 @@ async function unwatch({ user, dispatchId }) {
   return (await store.transition(want.id, ['drafting', 'routing'], 'cancelled', { actor: 'origin', actor_id: user.id })).dispatch;
 }
 
-/** The wants that are watching, oldest first. */
-async function watching(exceptUserId = null) {
-  let query = supabaseAdmin.from('Dispatch').select('*').eq('dispatch_kind', 'item').eq('scope_packet->>side', 'want').eq('status', 'routing')
-    .gt('routing_expires_at', new Date().toISOString()).order('created_at', { ascending: true }).limit(500);
+/** The wants watching near a point (within the widest radius a watch may have), oldest first. */
+async function watching(exceptUserId, point) {
+  if (!point) return [];
+  let query = supabaseAdmin.from('Dispatch').select(WITH_HOME).eq('dispatch_kind', 'item').eq('scope_packet->>side', 'want').eq('status', 'routing')
+    .gt('routing_expires_at', new Date().toISOString());
   if (exceptUserId) query = query.neq('origin_user_id', exceptUserId);
-  const { data, error } = await query;
+  const { data, error } = await inSquare(query, squareAround(point, LIMITS.watch_radius_miles.max)).order('created_at', { ascending: true }).limit(500);
   if (error) throw unavailable();
-  return (data || []).filter(scope.isWant);
+  return withoutHome(data).filter(scope.isWant);
 }
 
 /** Whether this watch is answered by this item, for this watcher (their mode gate, the distance, no block). */
 async function answers(want, item, places) {
   const asked = want.scope_packet.item_want;
-  const allowed = await modesFor({ id: want.origin_user_id }, asked.modes);
+  const watcher = { id: want.origin_user_id };
+  // Dispatch still on for them, and still a verified resident of the home the watch is for.
+  if (!(await flag.enabledFor(watcher))) return false;
+  try {
+    await people.homeOf(watcher.id, want.home_id);
+  } catch (err) {
+    if (err?.code === 'VERIFIED_HOME_REQUIRED') return false;
+    throw err;
+  }
+  const allowed = await modesFor(watcher, asked.modes);
   if (!allowed.includes(item.route_mode)) return false;
   const miles = matching.coarseMiles(places.get(people.key(want.home_id))?.point, places.get(people.key(item.home_id))?.point);
   if (!matching.fits({ ...asked, modes: allowed }, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles)) return false;
@@ -288,7 +325,8 @@ async function answers(want, item, places) {
 /** An item was put up: each person watching for one like it is told once, quietly. → how many were told */
 async function tellWatchers(item) {
   if (!scope.isOffer(item) || !OPEN.includes(item.status)) return 0;
-  const wants = await watching(item.origin_user_id);
+  const itemPlace = (await people.placesOf([item.home_id])).get(people.key(item.home_id));
+  const wants = await watching(item.origin_user_id, itemPlace?.point);
   if (!wants.length) return 0;
   const places = await people.placesOf([item.home_id, ...wants.map((want) => want.home_id)]);
   let told = 0;

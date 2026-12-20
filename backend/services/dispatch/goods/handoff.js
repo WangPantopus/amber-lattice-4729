@@ -27,7 +27,7 @@ const logger = require('../../../utils/logger');
 const coreScope = require('../scope');
 const store = require('../store');
 const { fail, notFound, unavailable, invalidState, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, pickupDays, feeOf } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf, stoodAt, depositSettleable } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const floor = require('./floor');
@@ -115,17 +115,16 @@ async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null
 
   if (step === 'handed_off') {
     if (party.side !== 'owner') throw notFound();
+    // Something lent or rented goes out only on the other person's own "Picked up", with the before photos: that is
+    // what starts its clock and its holds' watch. An owner's note of it would start neither (the views never offer it).
+    if (back) throw invalidState(row.id, 'Something lent or rented goes out when the person getting it taps "Picked up".');
     if (row.status !== 'scheduled') throw invalidState(row.id);
     const media = await photoIds(user, mediaFileIds);
-    let proof = proofWith(row, 'handoff', { by: 'owner', at, media_file_ids: media, ...(note ? { notes: note } : {}) });
-    // Photos given as something goes out on loan are its "before".
-    if (back && media.length) proof = { ...proof, before: proofWith({ completion_proof: proof }, 'before', { by: 'owner', at, media_file_ids: media }).before };
+    const proof = proofWith(row, 'handoff', { by: 'owner', at, media_file_ids: media, ...(note ? { notes: note } : {}) });
     const first = !row.completion_proof?.handoff;
     const saved = await saveProof(row, proof);
     if (first) {
-      await notices.update(saved, 'other', back
-        ? { key: 'handed-off', title: 'Have you got it?', body: `The owner says the ${notices.titleOf(saved)} is with you. Tap "Picked up" to start the clock.` }
-        : { key: 'handed-off', title: 'Did you get it?', body: `The owner says the ${notices.titleOf(saved)} was handed off. Confirm you have it, or tell us about a problem.` });
+      await notices.update(saved, 'other', { key: 'handed-off', title: 'Did you get it?', body: `The owner says the ${notices.titleOf(saved)} was handed off. Confirm you have it, or tell us about a problem.` });
     }
     return saved;
   }
@@ -218,7 +217,7 @@ async function finishPickup(row) {
 /** The item goes back on offer after a booked pickup was called off (the database's item reopen). → the row */
 async function reopen(row, actor) {
   const terms = row.scope_packet.terms || {};
-  const { window_ask: _asked, deal: _deal, ...packet } = row.scope_packet;
+  const { window_ask: _asked, deal: _deal, pickup_end_at: _pickupEnd, ...packet } = row.scope_packet;
   const moved = await store.transition(row.id, ['scheduled', 'changed'], 'routing', {
     ...actor,
     scope_packet: packet,
@@ -328,12 +327,15 @@ async function askWindow({ user, dispatchId, window }) {
     ...row.scope_packet,
     window_ask: {
       asked_at: new Date().toISOString(), proposed: next,
-      previous: { start_at: row.scheduled_start_at, end_at: row.scheduled_end_at, terms_digest: row.terms_digest },
+      previous: { start_at: row.scheduled_start_at, end_at: row.scheduled_end_at, terms_digest: row.terms_digest, pickup_end_at: row.scope_packet?.pickup_end_at || null },
     },
   };
   const moved = await store.transition(row.id, ['scheduled'], 'changed', {
     ...actorOf(party, user), terms_digest: digest, scheduled_start_at: next.start_at, scheduled_end_at: next.end_at, scope_packet: packet,
   });
+  // Whoever offered to collect it agreed to the old time: they are stood down and told (the person can ask again).
+  // eslint-disable-next-line global-require
+  await require('./runner').endRuns(moved.dispatch);
   if (!moved.replayed) {
     await notices.update(moved.dispatch, 'owner', { key: `window-asked:${digest.slice(0, 12)}`, title: 'Another pickup time?',
       body: `They asked to come for the ${notices.titleOf(row)} ${next.label} instead. Agree, or keep the time you had.` });
@@ -349,7 +351,11 @@ async function answerWindow({ user, dispatchId, approve, termsDigest = null }) {
   if (row.status === 'scheduled') return row;
   const ask = row.scope_packet?.window_ask;
   if (row.status !== 'changed' || !ask) throw invalidState(row.id);
-  const { window_ask: _asked, ...packet } = row.scope_packet;
+  const { window_ask: _asked, pickup_end_at: _pickupEnd, ...rest } = row.scope_packet;
+  // Something lent or rented has a pickup inside its window: the end of the pickup agreed now is kept on the item (the
+  // accepted offer still holds the first one).
+  const keepsEnd = (end) => (comesBack(row.route_mode) && end ? { ...rest, pickup_end_at: end } : rest);
+  const packet = keepsEnd(approve === true && !ask.kept_old ? ask.proposed?.pickup_end_at : ask.previous?.pickup_end_at);
   let moved;
   if (ask.kept_old) {
     // An earlier "keep the old time" stopped between its two moves: the old terms are back on the row already, and
@@ -461,14 +467,6 @@ async function disputed(row) {
   }
 }
 
-/** Where a paused item stood before its problem was reported (kept with the problem), for putting it back. */
-function stoodAt(row) {
-  const from = row.completion_proof?.problem?.from;
-  if (['scheduled', 'changed', 'in_motion', 'reported_done'].includes(from)) return from;
-  // An older note without it: out, for something that comes back and was collected; else booked.
-  return comesBack(row.route_mode) && row.completion_proof?.received ? 'in_motion' : 'scheduled';
-}
-
 /**
  * POST /goods/:id/resolve. The two people end a problem themselves, without the team, in the two ways that cannot
  * take anything from the one who did not ask:
@@ -545,7 +543,8 @@ async function proposeDeposit({ user, dispatchId, keptCents, mediaFileIds = [], 
   const party = await partyOf(user, dispatchId);
   const { row } = party;
   if (party.side !== 'owner' || row.route_mode !== 'item_rent' || !(row.deposit_cents > 0)) throw notFound();
-  if (row.status !== 'needs_attention' || row.confirmed_at) throw invalidState(row.id);
+  // Only over a problem that came up once it was out, and never over a bank's dispute (the team decides that one).
+  if (!depositSettleable(row)) throw invalidState(row.id);
   const kept = Number(keptCents);
   if (!Number.isSafeInteger(kept) || kept < 100 || kept > row.deposit_cents) {
     throw fail(400, 'VALIDATION', 'Choose an amount up to the deposit.', { field: 'kept_cents' });
@@ -574,7 +573,7 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
   if (party.side !== 'other' || row.route_mode !== 'item_rent') throw notFound();
   const proposal = row.completion_proof?.deposit_proposal;
   // An agreement that stopped half way (back where it stood, the deposit decided, not yet confirmed) is finished here.
-  if (accept === true && ['scheduled', 'in_motion', 'reported_done'].includes(row.status) && row.completion_proof?.deposit?.decided_by === 'agreed') {
+  if (accept === true && ['in_motion', 'reported_done'].includes(row.status) && row.completion_proof?.deposit?.decided_by === 'agreed') {
     await money().captureMain(row);
     const finished = await store.transition(row.id, [row.status], 'confirmed', { actor: 'system' });
     return record(finished.dispatch);
@@ -583,6 +582,8 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
     if (['confirmed', 'recorded'].includes(row.status)) return row;
     throw invalidState(row.id);
   }
+  // A proposal made before a bank opened a dispute, or on a rental that never went out, is not for the two to settle.
+  if (!depositSettleable(row)) throw invalidState(row.id);
   if (accept !== true) {
     const saved = await saveProof(row, { ...row.completion_proof, deposit_proposal: { ...proposal, declined_at: new Date().toISOString() } });
     await notices.update(saved, 'owner', { key: `deposit-declined:${proposal.kept_cents}`, title: 'They did not agree',

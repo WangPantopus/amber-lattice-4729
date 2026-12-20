@@ -84,6 +84,9 @@ function notAllowed(...texts) {
 
 // Nothing an owner writes may carry a way to reach them or find the home: the handoff is arranged by the dispatch.
 const STREET = '(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pl|place|ter|terrace|cir|circle|loop|pkwy|parkway|hwy|highway)';
+// The same words in any case, written out letter by letter: the street words above must be capitalised and the
+// suffix may not be, and an inline case switch ((?i:...)) is not in the Node 22 the servers run.
+const STREET_ANY_CASE = STREET.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
 const ELSEWHERE = 'facebook|fb|instagram|insta|ig|snapchat|snap|whats\\s?app|telegram|signal|messenger|tiktok|twitter|nextdoor|marketplace|craigslist|offerup|venmo|linkedin|discord';
 const CONTACT = [
   /[a-z0-9._%+-]+\s*(?:@|\(at\)|\[at\])\s*[a-z0-9.-]+\s*(?:\.|\(dot\)|\[dot\])\s*[a-z]{2,}/i, // an email
@@ -93,7 +96,7 @@ const CONTACT = [
   // A street address: a house number of three digits or more, or a shorter one before capitalised street words
   // ("12 Oak St"), so "12 drawers in the way" and "2 way radio" pass.
   new RegExp(`\\b\\d{3,6}\\s+(?:[nsew]{1,2}\\.?\\s+)?(?:[a-z0-9']+\\s+){1,3}${STREET}\\b`, 'i'),
-  new RegExp(`\\b\\d{1,2}\\s+(?:[NSEW]{1,2}\\.?\\s+)?(?:[A-Z][a-z0-9']*\\s+){1,3}(?i:${STREET})\\b`),
+  new RegExp(`\\b\\d{1,2}\\s+(?:[NSEW]{1,2}\\.?\\s+)?(?:[A-Z][a-z0-9']*\\s+){1,3}${STREET_ANY_CASE}\\b`),
   /\b(?:text|call|dm|message|whats\s?app|venmo|zelle|cash\s?app|paypal|telegram|signal) me\b/i,
   // "find me on …", "my …": the places people name to be found.
   new RegExp(`\\b(?:(?:find|add|reach|contact|follow|look) (?:me )?(?:up )?on|my) (?:${ELSEWHERE})\\b`, 'i'),
@@ -109,6 +112,22 @@ function hasContactDetails(...texts) {
 }
 
 const isMode = (value) => MODES.includes(value);
+
+/** Where a paused item stood before its problem was reported (kept with the problem), for putting it back. */
+function stoodAt(row) {
+  const from = row.completion_proof?.problem?.from;
+  if (['scheduled', 'changed', 'in_motion', 'reported_done'].includes(from)) return from;
+  // An older note without it: out, for something that comes back and was collected; else booked.
+  return RETURN_MODES.has(row.route_mode) && row.completion_proof?.received ? 'in_motion' : 'scheduled';
+}
+/** A problem opened by the card's bank (a dispute): decided by the bank and the Pantopus team, never by a tap. */
+const disputed = (row) => row.completion_proof?.problem?.kind === 'dispute';
+/**
+ * Whether the two may settle a rental's deposit between themselves: it is paused over a problem that came up once it
+ * was out (or reported back), before anything was confirmed, and not over a bank's dispute.
+ */
+const depositSettleable = (row) => row.status === 'needs_attention' && row.route_mode === 'item_rent' && row.deposit_cents > 0 && !row.confirmed_at
+  && !disputed(row) && ['in_motion', 'reported_done'].includes(stoodAt(row));
 /**
  * A rental's deposit rides inside the amount an offer row and the dispatch keep (the database wants a deposit within
  * the price): the row's amount is the rent plus the deposit, and the rent alone is this.
@@ -121,5 +140,5 @@ const pickupDays = (mode) => (PAID_MODES.has(mode) ? LIMITS.paid_pickup_within_d
 
 module.exports = {
   MODES, PAID_MODES, RETURN_MODES, CATEGORIES, CONDITIONS, LIMITS, CATEGORY_LABELS, CONDITION_LABELS, MODE_LABELS,
-  notAllowed, hasContactDetails, isMode, isPaid, comesBack, pickupDays, feeOf,
+  notAllowed, hasContactDetails, isMode, isPaid, comesBack, pickupDays, feeOf, stoodAt, disputed, depositSettleable,
 };

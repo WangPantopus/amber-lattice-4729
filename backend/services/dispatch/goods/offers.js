@@ -209,8 +209,15 @@ async function makeOffer({ user, dispatchId, amountCents = null, window = null, 
     if (err?.refusal) throw notOpen(row.id);
     throw err;
   }
-  await notices.offerMade(moved.dispatch, { ...invite, ...(moved.invite || {}), quote_cents: wanted.amountCents, proposed_window: wanted.window, terms_digest: digest });
-  return { made: true, turnedAway: false, row: moved.dispatch, invite: moved.invite || (await store.readInvite(invite.id)) };
+  let saved = moved.dispatch;
+  // An offer made again on the same invite is a new offer: the owner's earlier "no" no longer describes it (else
+  // taking this one back would read as the owner's, and hold a day's wait against the buyer's own withdrawal).
+  if ((saved.scope_packet?.owner_declined || []).some((id) => same(id, invite.id))) {
+    saved = await rewrite(saved, (packet) => ({ ...packet, owner_declined: (packet.owner_declined || []).filter((id) => !same(id, invite.id)) }))
+      .catch((err) => { logger.warn('dispatch.goods.owner_declined_not_cleared', { dispatchId: row.id, error: err.message }); return saved; });
+  }
+  await notices.offerMade(saved, { ...invite, ...(moved.invite || {}), quote_cents: wanted.amountCents, proposed_window: wanted.window, terms_digest: digest });
+  return { made: true, turnedAway: false, row: saved, invite: moved.invite || (await store.readInvite(invite.id)) };
 }
 
 // ── Taking one back, passing on one ──────────────────────────

@@ -27,7 +27,7 @@ const sealing = require('../sealing');
 const store = require('../store');
 const flag = require('../flag');
 const { notFound, unavailable, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, pickupDays, feeOf } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf, disputed, depositSettleable } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const matching = require('./matching');
@@ -171,7 +171,8 @@ function accessOf(row, withNote) {
  * is due; the pickup slot's end is kept on the accepted offer.
  */
 function pickupWindow(row, acceptedInvite) {
-  const end = comesBack(row.route_mode) ? acceptedInvite?.proposed_window?.pickup_end_at || row.scheduled_end_at : row.scheduled_end_at;
+  // The pickup's own end: the one agreed at a change of time, else the accepted offer's.
+  const end = comesBack(row.route_mode) ? row.scope_packet?.pickup_end_at || acceptedInvite?.proposed_window?.pickup_end_at || row.scheduled_end_at : row.scheduled_end_at;
   return windowOf(row.scheduled_start_at, end);
 }
 
@@ -285,9 +286,6 @@ function otherText(row) {
   }
 }
 
-/** A problem opened by the card's bank (a dispute): decided by the bank and the Pantopus team, never by a tap. */
-const disputed = (row) => row.completion_proof?.problem?.kind === 'dispute';
-
 const NO_ACTIONS = Object.freeze({
   route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, decline: false,
   publish: false, edit: false, unpublish: false, offer: false, withdraw: false, approve_offer: false, pay: false,
@@ -378,7 +376,8 @@ function forOwner(row, ctx) {
       edit: ['drafting', ...OPEN].includes(status) && !agreed,
       unpublish: OPEN.includes(status) && !agreed,
       approve_offer: OPEN.includes(status) && !agreed && !packet.deal && offers.length > 0,
-      cancel: ['drafting', ...OPEN, 'scheduled', 'changed'].includes(status) || (status === 'in_motion' && !comesBack(row.route_mode)),
+      // Calling off a booked pickup ends with the handoff of a sale or a giveaway (the cancel refuses it then).
+      cancel: ['drafting', ...OPEN].includes(status) || (['scheduled', 'changed'].includes(status) && !(row.completion_proof?.handoff && !comesBack(row.route_mode))),
       handed_off: status === 'scheduled' && !comesBack(row.route_mode) && !row.completion_proof?.handoff,
       confirm_return: comesBack(row.route_mode) && ['in_motion', 'reported_done'].includes(status),
       answer_window: status === 'changed',
@@ -388,8 +387,10 @@ function forOwner(row, ctx) {
       resolve_give_back: status === 'needs_attention' && !disputed(row),
       resolve_sorted: status === 'needs_attention' && !paid && !disputed(row),
       // After the capture and before the payout the owner may give it all back.
-      refund: paid && ['confirmed', 'recorded'].includes(status) && (ctx.payments || []).some((payment) => payment.captured_cents > payment.refunded_cents && !payment.paid_out),
-      propose_deposit: status === 'needs_attention' && row.route_mode === 'item_rent' && row.deposit_cents > 0 && !row.confirmed_at,
+      // Everything taken comes back in one tap, so only while none of it has been paid out (as the refund requires).
+      refund: paid && ['confirmed', 'recorded'].includes(status) && ((taken) => taken.length > 0 && taken.every((payment) => !payment.paid_out))(
+        (ctx.payments || []).filter((payment) => payment.captured_cents > payment.refunded_cents)),
+      propose_deposit: depositSettleable(row),
     },
   };
   return view;
@@ -439,7 +440,7 @@ function forOther(row, ctx) {
         ...NO_ACTIONS,
         picked_up: status === 'scheduled',
         returned: back && status === 'in_motion',
-        cancel: ['scheduled', 'changed'].includes(status),
+        cancel: ['scheduled', 'changed'].includes(status) && !(row.completion_proof?.handoff && !back),
         ask_window: status === 'scheduled' && !row.completion_proof?.handoff,
         // Someone nearby may collect it for them, where the owner allows it (a sale or a giveaway).
         pickup_run: status === 'scheduled' && !back && !row.completion_proof?.handoff && packet.terms?.allow_runner === true,
@@ -447,7 +448,7 @@ function forOther(row, ctx) {
         // The one whose money it is may say it is sorted; for a free or lent item they may call it off.
         resolve_sorted: status === 'needs_attention' && isPaid(row.route_mode) && !disputed(row),
         resolve_give_back: status === 'needs_attention' && !isPaid(row.route_mode),
-        answer_deposit: status === 'needs_attention' && Boolean(row.completion_proof?.deposit_proposal) && !row.completion_proof.deposit_proposal.declined_at,
+        answer_deposit: depositSettleable(row) && Boolean(row.completion_proof?.deposit_proposal) && !row.completion_proof.deposit_proposal.declined_at,
       },
     };
   }
@@ -626,6 +627,10 @@ async function otherView(row, user) {
   // Nobody new starts on a paid item while paid goods are off for them; a deal under way is still read by its two people.
   if (!invite && !paidOn) return null;
   if (!invite && !OPEN.includes(row.status)) return null;
+  // Someone new reads an item only as an adult (the engine's one reading: a home's record of a child or a teen says
+  // no, whatever was attested). Its slots, its questions and the assistant's facts all come through here.
+  // eslint-disable-next-line global-require
+  if (!invite && !(await require('../people').isAdult(user.id))) return null;
   let viewerHome = null;
   try {
     viewerHome = await people.homeOf(user.id);

@@ -100,6 +100,17 @@ async function sweepOffers() {
  * the holds go did not finish): the holds are let go and the note cleared.
  */
 async function sweepDeals() {
+  // A hold on an item still on offer with no approval behind it (a pay that raced a withdraw, a pass or a take-down,
+  // and wrote its hold after the approval was gone): let go, and the row forgets it. Nothing else reaches it: the
+  // rail's orphan sweep passes over a hold its dispatch still names.
+  const stray = (await itemsIn(['routing', 'offers_ready'], (query) => query.is('accepted_fulfiller_id', null).is('scope_packet->deal', null)
+    .or('payment_id.not.is.null,deposit_payment_id.not.is.null').lt('updated_at', ago(2 * 60 * 1000)))).filter(scope.isOffer);
+  await each(stray, 'stray_holds', async (row) => {
+    const now = await store.readDispatch(row.id);
+    if (!now || now.accepted_fulfiller_id || now.scope_packet?.deal || !['routing', 'offers_ready'].includes(now.status)) return false;
+    await money().releaseDeal(now);
+    return true;
+  });
   const rows = (await itemsIn(['routing', 'offers_ready'], (query) => query.is('accepted_fulfiller_id', null).not('scope_packet->deal', 'is', null).lt('updated_at', ago(2 * 60 * 1000))))
     .filter(scope.isOffer);
   return each(rows, 'deals', async (row) => {
@@ -120,7 +131,7 @@ async function sweepDeals() {
  */
 async function sweepHolds() {
   const rows = (await itemsIn(['scheduled', 'in_motion', 'reported_done', 'needs_attention'], (query) => query.in('route_mode', ['item_sale', 'item_rent']).not('payment_id', 'is', null)))
-    .filter((row) => scope.isOffer(row) && (row.status !== 'scheduled' || row.completion_proof?.handoff));
+    .filter((row) => scope.isOffer(row) && (row.status !== 'scheduled' || (row.completion_proof?.handoff && !comesBack(row.route_mode))));
   let taken = 0;
   for (const row of rows) {
     try {
@@ -157,46 +168,61 @@ async function sweepBookings() {
   });
 }
 
+/**
+ * A paid item whose card hold is no longer there at a step that would take it: nothing can be taken and nothing is
+ * confirmed. It is paused for the Pantopus team, once, rather than tried again on every run. → false
+ */
+async function pauseHoldGone(row, from, title) {
+  const paused = await store.transition(row.id, [from], 'needs_attention', {
+    actor: 'system', completion_proof: { ...(row.completion_proof || {}), problem: { by: 'system', kind: 'other', from, at: new Date().toISOString(), media_file_ids: [] } },
+  });
+  if (!paused.replayed) {
+    // eslint-disable-next-line global-require
+    void require('../../alertingService').sendAlert({
+      severity: 'critical', title, message: 'Nothing can be captured for it. Decide it with the two people.',
+      metadata: { dispatch_id: row.id, route_mode: row.route_mode }, dedup_key: `dispatch-attention:${row.id}`,
+    }).catch(() => {});
+  }
+  return false;
+}
+
+/**
+ * When a handed-off sale's day to confirm started: at the handoff, or again when a problem about it was settled
+ * ("Sorted"), so the person always has a whole day after the last thing that happened.
+ */
+const handoffSince = (row) => Math.max(Date.parse(row.completion_proof?.handoff?.at) || 0, Date.parse(row.completion_proof?.resolved?.at) || 0);
+/** Who the handoff was, in the words of a notice to the person getting the item. */
+const handedBy = (row) => (row.completion_proof?.handoff?.by === 'runner' ? 'the person collecting it for you says they have it' : 'the owner handed it off');
+
 /** Handoffs and returns nobody confirmed, and things not brought back. */
 async function sweepHandoffs() {
   const waited = LIMITS.confirm_hours * HOUR;
   let done = 0;
-  // Half way through that day the other person is asked once more (the notice's own key sends it once).
-  for (const row of (await itemsIn(['scheduled'])).filter((item) => scope.isOffer(item) && !comesBack(item.route_mode) && item.completion_proof?.handoff?.at
-    && Date.parse(item.completion_proof.handoff.at) < Date.now() - waited / 2 && Date.parse(item.completion_proof.handoff.at) >= Date.now() - waited)) {
-    await notices.update(row, 'other', { key: 'handed-off-reminder', title: 'Do you have it?',
-      body: `The owner says the ${notices.titleOf(row)} was handed off. Confirm you have it, or tell us about a problem; it is marked done by itself in about 12 hours.` });
+  const handedOff = (await itemsIn(['scheduled'])).filter((row) => scope.isOffer(row) && !comesBack(row.route_mode) && row.completion_proof?.handoff?.at);
+  // Half way through that day the other person is asked once more (the notice's own key sends it once a handoff).
+  for (const row of handedOff.filter((item) => handoffSince(item) < Date.now() - waited / 2 && handoffSince(item) >= Date.now() - waited)) {
+    await notices.update(row, 'other', { key: `handed-off-reminder:${handoffSince(row)}`, title: 'Do you have it?',
+      body: `For the ${notices.titleOf(row)}, ${handedBy(row)}. Confirm you have it, or tell us about a problem; it is marked done by itself in about 12 hours.` });
   }
-  // A sale or a giveaway the owner handed off a day ago.
-  done += await each((await itemsIn(['scheduled'])).filter((row) => scope.isOffer(row) && !comesBack(row.route_mode)
-    && row.completion_proof?.handoff?.at && Date.parse(row.completion_proof.handoff.at) < Date.now() - waited), 'handoff', async (row) => {
-    if (isPaid(row.route_mode) && !(await money().holdsAuthorized(row))) {
-      // Handed off, and the card hold is no longer there: nothing can be taken and nothing is confirmed. It is
-      // paused for the Pantopus team, once, rather than tried again for ever.
-      const paused = await store.transition(row.id, ['scheduled'], 'needs_attention', {
-        actor: 'system', completion_proof: { ...row.completion_proof, problem: { by: 'system', kind: 'other', from: 'scheduled', at: new Date().toISOString(), media_file_ids: [] } },
-      });
-      if (!paused.replayed) {
-        // eslint-disable-next-line global-require
-        void require('../../alertingService').sendAlert({
-          severity: 'critical', title: 'An item was handed off and its card hold is gone', message: 'Nothing can be captured for it. Decide it with the two people.',
-          metadata: { dispatch_id: row.id, route_mode: row.route_mode }, dedup_key: `dispatch-attention:${row.id}`,
-        }).catch(() => {});
-      }
-      return false;
-    }
+  // A sale or a giveaway handed off a day ago (or a day after a problem about it was settled).
+  done += await each(handedOff.filter((row) => handoffSince(row) < Date.now() - waited), 'handoff', async (row) => {
+    if (isPaid(row.route_mode) && !(await money().holdsAuthorized(row))) return pauseHoldGone(row, 'scheduled', 'An item was handed off and its card hold is gone');
     await money().captureMain(row);
     const proof = { ...row.completion_proof, received: { by: 'system', at: new Date().toISOString() } };
     const moved = await store.transition(row.id, ['scheduled'], 'confirmed', { actor: 'system', completion_proof: proof });
-    await handoff.record(moved.dispatch);
+    const recorded = await handoff.record(moved.dispatch);
+    // A run that brought it is closed with it (the engine's own confirm by the clock).
+    // eslint-disable-next-line global-require
+    await require('./runner').confirmRunsBySystem(recorded);
     if (!moved.replayed) {
       await notices.update(moved.dispatch, 'other', { key: 'auto-confirmed', title: 'Marked as picked up',
-        body: `A day passed since the owner handed off the ${notices.titleOf(row)}, so it is marked done. Tell us if something is wrong.` });
+        body: `A day passed since ${handedBy(row)} for the ${notices.titleOf(row)}, so it is marked done. Tell us if something is wrong.` });
     }
     return true;
   });
   // Something lent or rented that was reported back a day ago.
   done += await each((await itemsIn(['reported_done'], (query) => query.lt('updated_at', ago(waited)))).filter((row) => scope.isOffer(row) && comesBack(row.route_mode)), 'return', async (row) => {
+    if (isPaid(row.route_mode) && !(await money().holdsAuthorized(row))) return pauseHoldGone(row, 'reported_done', 'A rental was brought back and its card hold is gone');
     await money().captureMain(row);
     const proof = { ...(row.completion_proof || {}), return_confirmed: { by: 'system', at: new Date().toISOString() } };
     const moved = await store.transition(row.id, ['reported_done'], 'confirmed', { actor: 'system', completion_proof: proof });
@@ -287,11 +313,13 @@ async function holdEnding(row) {
  * nothing handed over: called off, every hold released in full. A hold never lapses silently at Stripe.
  */
 async function sweepNoShows() {
+  // (An owner's handoff note means something only on a sale or a giveaway: a rental with one is still a pickup.)
+  const untouched = (row) => !row.completion_proof?.handoff || comesBack(row.route_mode);
   const late = (await itemsIn(['scheduled', 'changed'], (query) => query.lt('access_expires_at', ago(24 * HOUR))))
-    .filter((row) => scope.isOffer(row) && !row.completion_proof?.handoff);
+    .filter((row) => scope.isOffer(row) && untouched(row));
   const seen = new Set(late.map((row) => row.id));
   const paid = (await itemsIn(['scheduled', 'changed'], (query) => query.in('route_mode', ['item_sale', 'item_rent']).not('payment_id', 'is', null)))
-    .filter((row) => scope.isOffer(row) && !row.completion_proof?.handoff && !seen.has(row.id));
+    .filter((row) => scope.isOffer(row) && untouched(row) && !seen.has(row.id));
   const ending = [];
   for (const row of paid) if (await holdEnding(row)) ending.push(row);
   const rows = [...late, ...ending];
@@ -341,7 +369,10 @@ async function sweepLapsed() {
       body: `Nobody took the ${notices.titleOf(row)} in 60 days. Put it back up any time.`, idempotencyKey: `dispatch-item-lapsed:${row.id}`, sendPush: false });
     return true;
   });
-  const rows = (await itemsIn(['routing', 'offers_ready'], (query) => query.lt('routing_expires_at', new Date().toISOString()).is('accepted_fulfiller_id', null))).filter(scope.isGoods);
+  // An item whose approved buyer is still inside their time to pay is left to that (sweepOffers ends it if they don't).
+  const paying = (row) => scope.isOffer(row) && row.scope_packet?.deal?.pay_by && Date.parse(row.scope_packet.deal.pay_by) > Date.now();
+  const rows = (await itemsIn(['routing', 'offers_ready'], (query) => query.lt('routing_expires_at', new Date().toISOString()).is('accepted_fulfiller_id', null)))
+    .filter((row) => scope.isGoods(row) && !paying(row));
   return each(rows, 'lapsed', async (row) => {
     if (scope.isOffer(row) && row.scope_packet?.deal) await offers.clearDeal(row, 'lapsed');
     const moved = await store.transition(row.id, ['routing', 'offers_ready'], 'unfilled', { actor: 'system' });

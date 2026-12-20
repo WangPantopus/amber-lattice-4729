@@ -24,7 +24,7 @@ const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const store = require('../store');
 const { fail, notFound, unavailable, invalidState, isUuid, same } = require('../errors');
-const { comesBack } = require('./policy');
+const { comesBack, isPaid } = require('./policy');
 const scope = require('./scope');
 const people = require('./people');
 const notices = require('./notices');
@@ -72,6 +72,23 @@ async function start({ user, dispatchId, clientRequestId }) {
   if (row.scope_packet.terms?.allow_runner !== true) throw fail(409, 'RUNNER_NOT_ALLOWED', "The owner asked that you collect this one yourself.", { dispatchId: row.id });
   if (row.status !== 'scheduled' || row.completion_proof?.handoff) throw invalidState(row.id);
   if (Date.parse(row.scheduled_end_at) <= Date.now() + 30 * 60 * 1000) throw invalidState(row.id, 'The pickup time is nearly over. Collect it yourself, or ask the owner for another time.');
+  // A paid item is collected only while its card hold stands (the address opens on nothing less).
+  // eslint-disable-next-line global-require
+  if (isPaid(row.route_mode) && !(await require('./money').holdsAuthorized(row))) {
+    throw fail(409, 'PAYMENT_NOT_READY', "The card payment hasn't gone through, so nobody can collect it yet.", { dispatchId: row.id });
+  }
+  // The same id asked again: the run it made, or (when nobody could be asked then) the same answer as then.
+  const { data: earlier, error: earlierError } = await supabaseAdmin.from('Dispatch').select('id, status, parent_dispatch_id')
+    .eq('origin_user_id', user.id).eq('client_request_id', clientRequestId).maybeSingle();
+  if (earlierError) throw unavailable();
+  if (earlier) {
+    if (!same(earlier.parent_dispatch_id, row.id)) throw fail(409, 'REQUEST_REUSED', 'That id was already used for something else.');
+    if (LIVE.includes(earlier.status)) {
+      const { v1 } = require('..');
+      return { made: false, run: (await v1.readForRole({ user, dispatchId: earlier.id })).dispatch };
+    }
+    throw fail(409, 'NOBODY_AVAILABLE', 'Nobody nearby can collect it right now. You can still collect it yourself.', { dispatchId: row.id });
+  }
   const live = await runsOf(row.id);
   if (live.length) {
     // The same ask again answers the run that is under way; one run an item.
@@ -164,6 +181,14 @@ async function collected({ user, runId }) {
   const { run, item } = await runOfRunner(user, runId);
   if (item.status !== 'scheduled') throw invalidState(item.id);
   if (!item.completion_proof?.handoff) {
+    // Only inside the pickup's own unlock, the one the address opens on: the access window open and, for a paid item,
+    // every card hold standing. Before it, "Collected" would lock the porch and start the buyer's day early.
+    // eslint-disable-next-line global-require
+    const holdsOk = !isPaid(item.route_mode) || await require('./money').holdsAuthorized(item);
+    // eslint-disable-next-line global-require
+    if (!require('./views').unlockedFor(item, { holdsOk })) {
+      throw invalidState(item.id, holdsOk ? 'The pickup time has not started yet.' : "The card payment hasn't gone through, so this can't be collected yet.");
+    }
     // eslint-disable-next-line global-require
     const handoff = require('./handoff');
     const saved = await handoff.saveProof(item, handoff.proofWith(item, 'handoff', { by: 'runner', at: new Date().toISOString(), media_file_ids: [] }));
@@ -203,4 +228,13 @@ async function confirmRuns(itemRow, user) {
   }
 }
 
-module.exports = { RUN_CATEGORY, start, pickupFor, collected, runBy, runsOf, endRuns, confirmRuns, mayCarry };
+/** The item was marked done by the clock: a run its runner reported done is closed by the engine's own confirm by the clock. Never throws. */
+async function confirmRunsBySystem(itemRow) {
+  try {
+    for (const run of await runsOf(itemRow.id, ['reported_done'])) await require('../lifecycle').completeBySystem(run);
+  } catch (err) {
+    logger.warn('dispatch.goods.run_not_confirmed', { dispatchId: itemRow.id, error: err.message });
+  }
+}
+
+module.exports = { RUN_CATEGORY, start, pickupFor, collected, runBy, runsOf, endRuns, confirmRuns, confirmRunsBySystem, mayCarry };

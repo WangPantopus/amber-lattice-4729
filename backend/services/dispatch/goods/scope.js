@@ -144,7 +144,7 @@ function cleanTerms(input, { mode, defaults = {}, previous = null } = {}) {
 /** The owner's selling defaults (HelperPreference.selling_defaults): set once, copied into each new item. */
 function cleanSellingDefaults(input) {
   const raw = input && typeof input === 'object' ? input : {};
-  const windows = raw.pickup_windows === undefined ? [] : cleanWindows(raw.pickup_windows);
+  const windows = raw.pickup_windows === undefined || (Array.isArray(raw.pickup_windows) && raw.pickup_windows.length === 0) ? [] : cleanWindows(raw.pickup_windows);
   if (!windows) return refuse('VALIDATION', 'pickup_windows', 'One of the pickup times is not a time.');
   return {
     ok: true,
