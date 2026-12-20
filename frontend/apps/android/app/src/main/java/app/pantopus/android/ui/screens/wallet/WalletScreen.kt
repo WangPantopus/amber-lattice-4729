@@ -114,6 +114,8 @@ fun WalletScreen(
     onOpenTaxDocs: () -> Unit = {},
     onSeeAllActivity: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
+    /** Pay & Wallet's top (nav simplification spec 2.3): Pay · Request · Scan QR and To pay, over every state. */
+    top: @Composable () -> Unit = {},
     viewModel: WalletViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -216,6 +218,7 @@ fun WalletScreen(
                     onOpenInvoices = onOpenInvoices,
                     onRetry = { viewModel.refresh() },
                     mailRewards = { MailRewardsWalletSection(modifier = Modifier.padding(top = Spacing.s3)) },
+                    top = top,
                 )
             }
             PayoutResultMarker(action)
@@ -523,6 +526,8 @@ internal fun WalletScreenContent(
     onRetry: () -> Unit = {},
     /** Wave E, tier E3: the "Mail rewards" section under the balance; nothing unless the rewards summary answers. */
     mailRewards: @Composable () -> Unit = {},
+    /** Pay & Wallet's top, under the bar whatever the balance's state. */
+    top: @Composable () -> Unit = {},
 ) {
     Column(
         modifier =
@@ -533,6 +538,7 @@ internal fun WalletScreenContent(
     ) {
         WalletTopBar(onBack = onBack, onOpenHistory = onOpenHistory)
         OfflineBannerHost(isOffline = isOffline) {}
+        top()
         when (val current = state) {
             WalletUiState.Loading -> LoadingBody()
             is WalletUiState.Populated ->
@@ -596,7 +602,8 @@ private fun WalletTopBar(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = "Wallet",
+                // Nav simplification (spec 2.3): Wallet & Payments is Pay & Wallet, with Pay · Request · Scan QR on top.
+                text = "Pay & Wallet",
                 color = PantopusColors.appText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,

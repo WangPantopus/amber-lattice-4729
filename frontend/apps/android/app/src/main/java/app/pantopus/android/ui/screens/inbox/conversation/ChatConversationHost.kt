@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -57,6 +58,8 @@ fun ChatConversationHost(
     aiOpening: String? = null,
     sharedFile: File? = null,
     draftText: String? = null,
+    /** Pay & Wallet's Pay or Request: the money sheet opens once (nav simplification spec 2.3); null: none. */
+    openMoney: PersonMoneyMode? = null,
     /** The person chat's "Send a Christmas card": the card flow with them chosen (user id, name); null leaves it out. */
     onSendCard: ((userId: String, name: String) -> Unit)? = null,
     /** "Set up payouts" in a business chat's send sheet: the business's Payments screen (business id). */
@@ -91,6 +94,7 @@ fun ChatConversationHost(
                 aiOpening = aiOpening,
                 sharedFile = sharedFile,
                 draftText = draftText,
+                openMoney = openMoney,
             ),
         chrome = chrome,
         onBack = onBack,

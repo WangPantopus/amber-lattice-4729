@@ -325,6 +325,19 @@ fun ChatConversationScreen(
     val personMoneyOffer by personMoney.offer.collectAsStateWithLifecycle()
     var showPersonMoney by remember { mutableStateOf(false) }
     LaunchedEffect(personMoneyUserId) { personMoneyUserId?.let(personMoney::load) }
+    // Pay & Wallet's Pay or Request (nav simplification spec 2.3): once the server says what this person allows, the
+    // asked-for sheet opens, once; where it isn't allowed the chat simply opens, as it would from the chat list.
+    var openMoneyDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(personMoneyOffer, personMoneyUserId) {
+        val mode = args.openMoney ?: return@LaunchedEffect
+        val offer = personMoneyOffer as? PersonMoneyOffer.Known ?: return@LaunchedEffect
+        if (openMoneyDone || personMoneyUserId == null) return@LaunchedEffect
+        openMoneyDone = true
+        if (if (mode == PersonMoneyMode.Pay) offer.showsPay else offer.showsRequest) {
+            personMoney.open(mode)
+            showPersonMoney = true
+        }
+    }
     val personPaymentSheet =
         rememberPaymentSheet { result -> personMoney.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
     // A card's Decline, Cancel or Refund asks first: none can be undone.

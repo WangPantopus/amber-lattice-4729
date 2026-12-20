@@ -98,6 +98,8 @@ fun MyBookingsScreen(
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
     onMessage: (BookedBusiness) -> Unit = {},
+    /** Inside "Orders, bookings & rewards" (nav simplification): no back arrow or title; the hub draws them. */
+    embedded: Boolean = false,
     viewModel: MyBookingsViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
 ) {
@@ -174,6 +176,7 @@ fun MyBookingsScreen(
             query = query,
             onSearch = viewModel::search,
             onReview = { review.open(it.businessId, it.about) },
+            embedded = embedded,
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
@@ -196,9 +199,11 @@ fun MyBookingsContent(
     query: String = "",
     onSearch: (String) -> Unit = {},
     onReview: (BookingReview) -> Unit = {},
+    /** Inside the hub: the bar keeps only its search. */
+    embedded: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
-        TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded })
+        TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded }, embedded = embedded)
         if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab)
         when (state) {
             is MyBookingsUiState.Loading -> LoadingSkeleton()
@@ -223,6 +228,7 @@ private fun TopBar(
     query: String,
     /** Null while there is no list to search. */
     onSearch: ((String) -> Unit)?,
+    embedded: Boolean = false,
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     if (searching && onSearch != null) {
@@ -234,6 +240,32 @@ private fun TopBar(
                 searching = false
             },
         )
+        return
+    }
+    if (embedded) {
+        // Inside "Orders, bookings & rewards": the hub has the title and the way back; the list's search stays here.
+        if (onSearch == null) return
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s2),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .clickable(role = Role.Button, onClickLabel = "Search", onClick = { searching = true })
+                        .testTag("myBookings.search"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(
+                    icon = PantopusIcon.Search,
+                    contentDescription = "Search bookings",
+                    size = 18.dp,
+                    tint = PantopusColors.appText,
+                )
+            }
+        }
         return
     }
     Row(

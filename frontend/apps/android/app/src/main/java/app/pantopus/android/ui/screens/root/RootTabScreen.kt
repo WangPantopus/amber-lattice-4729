@@ -457,10 +457,12 @@ import app.pantopus.android.ui.screens.nearby.VerifiedHomesNearbyScreen
 import app.pantopus.android.ui.screens.nearby.pulseQuietStateCard
 import app.pantopus.android.ui.screens.notifications.NotificationsScreen
 import app.pantopus.android.ui.screens.offers.OffersScreen
+import app.pantopus.android.ui.screens.orders.ActivityHubRoutes
+import app.pantopus.android.ui.screens.orders.ActivityHubScreen
+import app.pantopus.android.ui.screens.orders.ActivitySegment
 import app.pantopus.android.ui.screens.orders.MyOrdersScreen
 import app.pantopus.android.ui.screens.orders.ORDER_TRACKER_ID_KEY
 import app.pantopus.android.ui.screens.orders.OrderTrackerScreen
-import app.pantopus.android.ui.screens.orders.PickupOrdersScreen
 import app.pantopus.android.ui.screens.pay.ClaimReceiptScreen
 import app.pantopus.android.ui.screens.pay.PayCheckoutScreen
 import app.pantopus.android.ui.screens.pay.PayRoutes
@@ -536,7 +538,6 @@ import app.pantopus.android.ui.screens.profile.sources.ProfileMarksHolder
 import app.pantopus.android.ui.screens.profile.sources.rememberProfileMarksEntry
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimDetailScreen
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimsScreen
-import app.pantopus.android.ui.screens.rewards.RewardsScreen
 import app.pantopus.android.ui.screens.saved_places.SavedPlacesScreen
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -580,7 +581,6 @@ import app.pantopus.android.ui.screens.scheduling.insights.InsightsDashboardScre
 import app.pantopus.android.ui.screens.scheduling.insights.NoShowReportScreen
 import app.pantopus.android.ui.screens.scheduling.insights.TeamPerformanceScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ManageBookingScreen
-import app.pantopus.android.ui.screens.scheduling.invitee.customer.MyBookingsScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.RecurringSetupScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.discovery.BookerLandingScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.OpenInAppInterstitialScreen
@@ -638,9 +638,12 @@ import app.pantopus.android.ui.screens.support_trains.start_train.StartSupportTr
 import app.pantopus.android.ui.screens.token_accept.TokenAcceptScreen
 import app.pantopus.android.ui.screens.universal_search.UniversalSearchDestination
 import app.pantopus.android.ui.screens.universal_search.UniversalSearchScreen
+import app.pantopus.android.ui.screens.wallet.PayWalletActionRoutes
+import app.pantopus.android.ui.screens.wallet.PayWalletActions
 import app.pantopus.android.ui.screens.wallet.ReceivedInvoicesScreen
 import app.pantopus.android.ui.screens.wallet.WalletActivityListScreen
 import app.pantopus.android.ui.screens.wallet.WalletScreen
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import app.pantopus.android.ui.screens.wallet.scheduling.PaymentsSetupScreen
 import app.pantopus.android.ui.screens.wallet.scheduling.PayoutsEarningsScreen
 import app.pantopus.android.ui.screens.you.YouScreen
@@ -1707,6 +1710,9 @@ private object ChildRoutes {
 
     /** Words put in the thread's message box, unsent ("Ask for a quote", Wave C; empty otherwise). */
     const val CHAT_DRAFT_KEY = "draft"
+
+    /** Pay & Wallet's Pay or Request (nav simplification): `pay` or `request` opens that money sheet once (empty otherwise). */
+    const val CHAT_MONEY_KEY = "money"
     const val CHAT_CONVERSATION =
         "chat/{$CHAT_KIND_KEY}/{$CHAT_ID_KEY}?" +
             "$CHAT_NAME_KEY={$CHAT_NAME_KEY}" +
@@ -1730,11 +1736,21 @@ private object ChildRoutes {
             "&$CHAT_AI_CONVERSATION_KEY={$CHAT_AI_CONVERSATION_KEY}" +
             "&$CHAT_AI_OPENING_KEY={$CHAT_AI_OPENING_KEY}" +
             "&$CHAT_SHARE_KEY={$CHAT_SHARE_KEY}" +
-            "&$CHAT_DRAFT_KEY={$CHAT_DRAFT_KEY}"
+            "&$CHAT_DRAFT_KEY={$CHAT_DRAFT_KEY}" +
+            "&$CHAT_MONEY_KEY={$CHAT_MONEY_KEY}"
 
     /** New message contact picker (T6.6b P25). Reached from Chat list
      *  compose button + empty-state CTA. */
     const val NEW_MESSAGE = "chat/new"
+
+    /**
+     * The same picker for Pay & Wallet's Pay or Request (nav simplification spec 2.3): the person picked opens in their
+     * chat with that money sheet open ([CHAT_MONEY_KEY]).
+     */
+    const val NEW_MESSAGE_MONEY_KEY = "money"
+    const val NEW_MESSAGE_MONEY = "chat/new/money?$NEW_MESSAGE_MONEY_KEY={$NEW_MESSAGE_MONEY_KEY}"
+
+    fun newMessageMoney(mode: String): String = "chat/new/money?$NEW_MESSAGE_MONEY_KEY=$mode"
 
     /** The same picker for Today's "Send in a chat", with recent group chats too; the picture's file name rides along. */
     const val NEW_MESSAGE_SHARE_FILE_KEY = "file"
@@ -2454,6 +2470,18 @@ private object ChildRoutes {
 
     /** Orders, bookings, quotes and receipts, all in one place. */
     const val MY_ORDERS = "my-orders"
+
+    /**
+     * "Orders, bookings & rewards" (nav simplification spec 2.4) as the graph declares it: [MY_ORDERS] with the segment a
+     * link or an old menu row asks for (`?tab=active|orders|bookings|receipts|rewards`, as on the web).
+     */
+    const val MY_ORDERS_TAB_KEY = "tab"
+    const val MY_ORDERS_ROUTE = "$MY_ORDERS?$MY_ORDERS_TAB_KEY={$MY_ORDERS_TAB_KEY}"
+
+    fun myOrders(segment: ActivitySegment?): String = MY_ORDERS + (segment?.let { "?$MY_ORDERS_TAB_KEY=${it.key}" } ?: "")
+
+    /** Orders & receipts as it was, with every one of its filters: the hub's "All activity". */
+    const val MY_ORDERS_ALL = "my-orders/all"
 
     /** "What do you need?" (Track A 2A): the ask, for the Home Today shows (or none). */
     const val DISPATCH_ASK =
@@ -3805,6 +3833,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             DeepLinkRouter.Destination.MyOrders -> {
                 navController.navigate(ChildRoutes.PICKUP_ORDERS)
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.ActivityHub -> {
+                navController.navigate(ChildRoutes.myOrders(ActivitySegment.of(pending.segment)))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Dispatch -> {
@@ -5452,11 +5484,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(SchedulingRoutes.MY_BOOKINGS) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
-                    MyBookingsScreen(
-                        onBack = { navController.popBackStack() },
-                        onNavigate = { route -> navController.navigate(route) },
-                        onMessage = { navController.openBookedBusinessChat(it) },
-                    )
+                    // My bookings lives in "Orders, bookings & rewards" now: its route and links open the hub on Bookings.
+                    ActivityHub(navController, ActivitySegment.Bookings, rewardsOn, businessMapOn)
                 }
                 composable(SchedulingRoutes.OPEN_IN_APP_INTERSTITIAL) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
@@ -7102,6 +7131,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            navArgument(ChildRoutes.CHAT_MONEY_KEY) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
                         ),
                 ) { entry ->
                     val args = entry.arguments ?: return@composable
@@ -7204,6 +7237,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         aiOpening = args.getString(ChildRoutes.CHAT_AI_OPENING_KEY)?.takeIf { kind == "ai" && it.isNotBlank() },
                         sharedFile = skyShareFile(appContext, args.getString(ChildRoutes.CHAT_SHARE_KEY)).takeIf { kind != "ai" },
                         draftText = args.getString(ChildRoutes.CHAT_DRAFT_KEY)?.takeIf { kind != "ai" && it.isNotBlank() },
+                        // Pay & Wallet's Pay or Request: one-to-one chats with a person only.
+                        openMoney =
+                            when (args.getString(ChildRoutes.CHAT_MONEY_KEY).takeIf { kind == "person" }) {
+                                "pay" -> PersonMoneyMode.Pay
+                                "request" -> PersonMoneyMode.Request
+                                else -> null
+                            },
                         // One-to-one chats with a person only: not a room (group, plan, home), a business chat or the assistant.
                         onSendCard = sendCardTo.takeIf { kind == "person" && args.getString(ChildRoutes.CHAT_IDENTITY_KEY) != "business" },
                         onOpenBusinessPayouts = { businessId -> navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
@@ -7239,6 +7279,32 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     destination.avatarUrl,
                                 ),
                             )
+                        },
+                        onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
+                        invitesBusinesses = true,
+                    )
+                }
+                // Pay & Wallet's Pay or Request (nav simplification spec 2.3): pick the person, then their chat with the
+                // money sheet open; Back from the chat returns to Pay & Wallet.
+                composable(
+                    route = ChildRoutes.NEW_MESSAGE_MONEY,
+                    arguments = listOf(optionalStringNavArg(ChildRoutes.NEW_MESSAGE_MONEY_KEY)),
+                ) { entry ->
+                    val money = entry.arguments?.getString(ChildRoutes.NEW_MESSAGE_MONEY_KEY).orEmpty()
+                    NewMessageScreen(
+                        onCancel = { navController.popBackStack() },
+                        onSelect = { destination ->
+                            navController.popBackStack()
+                            val chat =
+                                ChildRoutes.chatConversationFromPicker(
+                                    userId = destination.userId,
+                                    displayName = destination.displayName,
+                                    initials = destination.initials,
+                                    verified = destination.verified,
+                                    locality = destination.locality,
+                                )
+                            val withMoney = "$chat&${ChildRoutes.CHAT_MONEY_KEY}=$money"
+                            navController.navigate(ChildRoutes.withAvatar(withMoney, destination.avatarUrl))
                         },
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
                         invitesBusinesses = true,
@@ -8622,6 +8688,24 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onSeeAllActivity = { navController.navigate(ChildRoutes.WALLET_ACTIVITY) },
                         onOpenInvoices = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
+                        // Pay & Wallet (nav simplification spec 2.3): paying or asking a person is done in your chat with
+                        // them, so both start by picking the person; To pay is the list of what you owe.
+                        top = {
+                            PayWalletActions(
+                                toPayCount = toPayCount,
+                                routes =
+                                    PayWalletActionRoutes(
+                                        onPay = { navController.navigate(ChildRoutes.newMessageMoney("pay")) },
+                                        // "A business": the business map while it is on, else Search (part 2: the doorway).
+                                        onPayBusiness = {
+                                            val find = if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.UNIVERSAL_SEARCH
+                                            navController.navigate(find)
+                                        },
+                                        onRequest = { navController.navigate(ChildRoutes.newMessageMoney("request")) },
+                                        onOpenToPay = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
+                                    ),
+                            )
+                        },
                     )
                 }
                 composable(ChildRoutes.WALLET_ACTIVITY) {
@@ -9029,7 +9113,21 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                     )
                 }
-                composable(ChildRoutes.MY_ORDERS) {
+                // "Orders, bookings & rewards" (nav simplification spec 2.4): the side menu's one Activity row, the
+                // Active now pill, and every old way into Orders & receipts, My Orders, My bookings and Rewards.
+                composable(
+                    route = ChildRoutes.MY_ORDERS_ROUTE,
+                    arguments = listOf(optionalStringNavArg(ChildRoutes.MY_ORDERS_TAB_KEY)),
+                ) { entry ->
+                    ActivityHub(
+                        navController,
+                        ActivitySegment.of(entry.arguments?.getString(ChildRoutes.MY_ORDERS_TAB_KEY)),
+                        rewardsOn,
+                        businessMapOn,
+                    )
+                }
+                // Orders & receipts with all its filters, as it was: the hub's "All activity".
+                composable(ChildRoutes.MY_ORDERS_ALL) {
                     MyOrdersScreen(
                         onBack = { navController.popBackStack() },
                         onOpenLink = { link -> DeepLinkRouter.handle(link) },
@@ -9090,13 +9188,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     )
                 }
                 // Wave D: the person's pickup orders, one of them as its pass, and the business's queue.
+                // My Orders (Wave D) lives in "Orders, bookings & rewards" now: its route and links open the hub on Orders.
                 composable(ChildRoutes.PICKUP_ORDERS) {
-                    PickupOrdersScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
-                        onOpenBag = { navController.openBag(it) },
-                        onFindBusinesses = ({ navController.navigate(ChildRoutes.BUSINESS_MAP) }).takeIf { businessMapOn },
-                    )
+                    ActivityHub(navController, ActivitySegment.Orders, rewardsOn, businessMapOn)
                 }
                 composable(
                     route = ChildRoutes.ORDER_TRACKER,
@@ -9109,11 +9203,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenBag = { navController.openBag(it) },
                     )
                 }
+                // Rewards (Wave 1) lives in "Orders, bookings & rewards" now: its route opens the hub on Rewards.
                 composable(ChildRoutes.REWARDS) {
-                    RewardsScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenBusiness = { navController.openBag(it) },
-                    )
+                    ActivityHub(navController, ActivitySegment.Rewards, rewardsOn, businessMapOn)
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_LOYALTY,
@@ -10520,4 +10612,38 @@ private fun initialsFromName(name: String): String {
             .joinToString("")
             .uppercase()
     return joined.ifEmpty { "··" }
+}
+
+/**
+ * "Orders, bookings & rewards" (nav simplification spec 2.4) on [initial], or on the segment it picks; every segment
+ * opens what its old screen opened.
+ */
+@Composable
+private fun ActivityHub(
+    navController: NavHostController,
+    initial: ActivitySegment?,
+    rewardsOn: Boolean,
+    businessMapOn: Boolean,
+) {
+    val findBusinesses = ({ navController.navigate(ChildRoutes.BUSINESS_MAP) }).takeIf { businessMapOn }
+    ActivityHubScreen(
+        routes =
+            ActivityHubRoutes(
+                onBack = { navController.popBackStack() },
+                onOpenLink = { link -> DeepLinkRouter.handle(link) },
+                onOpenBooking = { token -> navController.navigate(SchedulingRoutes.manageBooking(token)) },
+                onOpenDispatch = { id -> navController.navigate(ChildRoutes.dispatch(id)) },
+                onOpenItem = { id -> navController.navigate(ChildRoutes.item(id)) },
+                onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
+                onOpenBag = { navController.openBag(it) },
+                onFindBusinesses = findBusinesses,
+                onNavigate = { route -> navController.navigate(route) },
+                onMessageBooked = { navController.openBookedBusinessChat(it) },
+                onExplore = { navController.navigate(if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.UNIVERSAL_SEARCH) },
+                onPayOrRequest = { navController.navigate(ChildRoutes.WALLET) },
+                onOpenAll = { navController.navigate(ChildRoutes.MY_ORDERS_ALL) },
+            ),
+        initial = initial,
+        rewardsOn = rewardsOn,
+    )
 }

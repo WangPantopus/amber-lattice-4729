@@ -206,6 +206,16 @@ fun MyOrdersScreen(
     onOpenDispatch: ((String) -> Unit)? = null,
     /** 2C: an item's own page. */
     onOpenItem: ((String) -> Unit)? = null,
+    /** Inside "Orders, bookings & rewards" (nav simplification): no top bar of its own; the hub draws it. */
+    embedded: Boolean = false,
+    /** One view of the list only, with no chips (the hub's Active and Receipts segments); null: every chip. */
+    fixedTab: OrdersTab? = null,
+    /** Drawn first in the list, above "Your requests" (the hub's Active segment: pickup orders, coming bookings). */
+    extraTop: (@Composable () -> Unit)? = null,
+    /** Drawn in place of the empty list's words (the hub's warm first card); null keeps them. */
+    empty: (@Composable () -> Unit)? = null,
+    /** Drawn last in the list (the hub's Receipts: "Claim a guest receipt"). */
+    footer: (@Composable () -> Unit)? = null,
     viewModel: MyOrdersViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     receipts: ReceiptShareViewModel = hiltViewModel(),
@@ -217,6 +227,8 @@ fun MyOrdersScreen(
     val items by requests.items.collectAsStateWithLifecycle()
     val sharing by receipts.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
+    // The hub's Active and Receipts segments show one view of the list.
+    LaunchedEffect(fixedTab) { fixedTab?.let(viewModel::select) }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         requests.refresh()
@@ -238,8 +250,8 @@ fun MyOrdersScreen(
     }
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("customerHub")) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = "Orders & receipts", onBack = onBack)
-            TabChips(ui, onSelect = viewModel::select)
+            if (!embedded) ContentDetailTopBar(title = "Orders & receipts", onBack = onBack)
+            if (fixedTab == null) TabChips(ui, onSelect = viewModel::select)
             PullToRefreshBox(
                 isRefreshing = ui.refreshing,
                 onRefresh = {
@@ -250,6 +262,9 @@ fun MyOrdersScreen(
             ) {
                 OrdersList(
                     ui = ui,
+                    extraTop = extraTop,
+                    empty = empty,
+                    footer = footer,
                     top =
                         onOpenDispatch?.takeIf { ui.tab == OrdersTab.All || ui.tab == OrdersTab.ToDo }?.let { open ->
                             {
@@ -324,6 +339,9 @@ private fun OrdersList(
     ui: OrdersUi,
     /** "What do you need?" requests (Track A 2A), first in the list; it draws nothing when there are none. */
     top: (@Composable () -> Unit)?,
+    extraTop: (@Composable () -> Unit)? = null,
+    empty: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
     sharing: String?,
     onOpen: (TransactionDto) -> Unit,
     onReview: (TransactionDto) -> Unit,
@@ -336,6 +354,7 @@ private fun OrdersList(
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2, bottom = Spacing.s10),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        extraTop?.let { block -> item(key = "hubTop") { block() } }
         top?.let { block -> item(key = "requests") { block() } }
         when {
             ui.loading -> items(4) { Shimmer(width = 328.dp, height = 96.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
@@ -349,6 +368,7 @@ private fun OrdersList(
                         onCta = onRetry,
                     )
                 }
+            ui.items.isEmpty() && empty != null -> item(key = "empty") { empty() }
             ui.items.isEmpty() ->
                 item { EmptyState(icon = PantopusIcon.ReceiptText, headline = ui.tab.emptyTitle, subcopy = ui.tab.emptyText.orEmpty()) }
             else -> {
@@ -367,6 +387,7 @@ private fun OrdersList(
                 }
             }
         }
+        footer?.takeIf { !ui.loading }?.let { block -> item(key = "hubFooter") { block() } }
     }
 }
 

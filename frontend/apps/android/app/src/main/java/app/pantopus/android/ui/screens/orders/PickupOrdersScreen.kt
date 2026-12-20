@@ -155,6 +155,8 @@ fun PickupOrdersScreen(
     onOpenBag: (businessId: String) -> Unit,
     /** Where there is something to order: the map of businesses; null when the person has none. */
     onFindBusinesses: (() -> Unit)? = null,
+    /** Inside "Orders, bookings & rewards" (nav simplification): no top bar of its own; the hub draws it. */
+    embedded: Boolean = false,
     viewModel: PickupOrdersViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -167,7 +169,7 @@ fun PickupOrdersScreen(
     LaunchedEffect(Unit) { viewModel.notices.collect { toast.show(it) } }
     Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("pickupOrders")) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = "My Orders", onBack = onBack)
+            if (!embedded) ContentDetailTopBar(title = "My Orders", onBack = onBack)
             when {
                 ui.loading ->
                     Column(modifier = Modifier.padding(Spacing.s4), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
@@ -237,7 +239,7 @@ private fun OrdersList(
 }
 
 @Composable
-private fun OrderRow(
+internal fun OrderRow(
     order: BuyerOrderDto,
     onOpen: () -> Unit,
     onAgain: (() -> Unit)?,

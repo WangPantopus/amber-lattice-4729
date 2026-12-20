@@ -8,6 +8,7 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.io.File
 
@@ -169,6 +170,11 @@ data class ChatConversationRouteArgs(
     val sharedFile: File? = null,
     /** "Ask for a quote" (Wave C): words put in the composer once, unsent. */
     val draftText: String? = null,
+    /**
+     * Pay & Wallet's Pay or Request (nav simplification spec 2.3): this one-to-one chat opens with its Pay or Request
+     * money sheet already open, once, when the server allows it for this person.
+     */
+    val openMoney: PersonMoneyMode? = null,
 )
 
 /**
