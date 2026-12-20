@@ -613,7 +613,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         {activeTab === 'overview' && (loyaltySummary || (giftCardOffer?.available && !isTeam)) && (
           <div className="mb-4 space-y-4">
             {loyaltySummary && <StoreLoyalty summary={loyaltySummary} username={username} signedIn={!!currentUser} />}
-            {giftCardOffer?.available && !isTeam && <StoreGiftCards businessId={String(business.id)} businessName={business.name} username={username} offer={giftCardOffer} />}
+            {giftCardOffer?.available && !isTeam && <StoreGiftCards businessId={String(business.id)} businessName={business.name} username={username} offer={giftCardOffer} getSource={pageOrigin} />}
           </div>
         )}
         {/* Overview (published blocks) */}
