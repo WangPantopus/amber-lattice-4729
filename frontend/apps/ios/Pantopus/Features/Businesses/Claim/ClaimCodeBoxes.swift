@@ -18,9 +18,12 @@ struct ClaimCodeBoxes: View {
     @FocusState private var focused: Bool
     /// The code just refused, while it is in the boxes (the business claim leaves it there, until a new one is sent).
     @State private var refused: String?
-    /// What the hidden field holds: always the code in the boxes, so a backspace takes away what is shown and never
-    /// uncovers a refused code that was typed over.
+    /// What the hidden field holds. Nothing but the keyboard writes it: setting it from here while digits are
+    /// arriving loses some of them. So it can hold more than the boxes show, and `passed` says how much.
     @State private var field = ""
+    /// The digits at the front of the field that are behind the boxes: a refused code that was typed over, or what
+    /// was there when the code was emptied from outside.
+    @State private var passed = ""
 
     var body: some View {
         ZStack {
@@ -51,8 +54,13 @@ struct ClaimCodeBoxes: View {
         .onChange(of: isError, initial: true) { if isError { refused = code.count == 6 ? code : nil } }
         .onChange(of: field) { apply(field) }
         .onChange(of: code, initial: true) {
-            if field != code { field = code }
-            if code.isEmpty { refused = nil }
+            // Changed from outside (a new code was sent, or the step was opened again with an old code): the boxes
+            // start empty, and whatever the field holds is behind them.
+            let digits = field.filter(\.isNumber)
+            guard code != shown(in: digits) else { return }
+            passed = digits
+            refused = nil
+            if !code.isEmpty { code = "" }
         }
         .task(id: isDisabled) {
             guard !isDisabled, code.isEmpty else { return }
@@ -65,21 +73,23 @@ struct ClaimCodeBoxes: View {
     /// the same text always gives the same code; six digits that weren't there complete it, unless they are the code
     /// just refused.
     private func apply(_ raw: String) {
-        let typed = String(added(in: raw.filter(\.isNumber)).prefix(6))
+        let digits = raw.filter(\.isNumber)
+        if !digits.hasPrefix(passed) {
+            // Backspaced into what is behind the boxes, or the whole text was replaced (the keyboard's offered code).
+            passed = passed.hasPrefix(digits) ? digits : ""
+        }
+        if let refused, digits.count > passed.count + refused.count, digits.dropFirst(passed.count).hasPrefix(refused) {
+            // Put after the refused code: it starts a new one, instead of six backspaces first.
+            passed += refused
+        }
+        let typed = shown(in: digits)
         let isNew = typed != code
         code = typed
-        if field != typed { field = typed }
         if typed.count == 6, isNew, typed != refused { onComplete?(typed) }
     }
 
-    /// What was put after, before or inside the refused code: it starts a new one, instead of six backspaces first.
-    private func added(in digits: String) -> String {
-        guard let refused, digits.count > refused.count else { return digits }
-        if digits.hasPrefix(refused) { return String(digits.dropFirst(refused.count)) }
-        if digits.hasSuffix(refused) { return String(digits.dropLast(refused.count)) }
-        let front = digits.commonPrefix(with: refused).count
-        guard digits.hasSuffix(refused.dropFirst(front)) else { return digits }
-        return String(digits.dropFirst(front).dropLast(refused.count - front))
+    private func shown(in digits: String) -> String {
+        digits.hasPrefix(passed) ? String(digits.dropFirst(passed.count).prefix(6)) : ""
     }
 
     private func box(_ index: Int) -> some View {

@@ -68,8 +68,12 @@ final class BusinessClaimModel: WizardModel {
     var code = "" {
         didSet {
             if code != oldValue, refusal?.code == "wrong_code" { refusal = nil }
+            if code.isEmpty { refusedCode = nil }
         }
     }
+
+    /// The code that didn't match, until the boxes are emptied: it isn't sent a second time.
+    private var refusedCode: String?
 
     var domainEmail = ""
     private(set) var refusal: ClaimRefusal?
@@ -675,7 +679,7 @@ final class BusinessClaimModel: WizardModel {
     /// Confirms the code (or, for DNS, that the line is on the website).
     func confirm() async {
         guard let businessId, let proof, let route = proof.route, let start, !isWorking else { return }
-        if proof != .dnsTxt, !codeIsComplete { return }
+        if proof != .dnsTxt, !codeIsComplete || code == refusedCode { return }
         isWorking = true
         defer { isWorking = false }
         refusal = nil
@@ -696,6 +700,7 @@ final class BusinessClaimModel: WizardModel {
             await fillPage()
             move(to: .confirm)
         case let .failure(refusal):
+            if refusal.code == "wrong_code" { refusedCode = code }
             self.refusal = refusal
         }
     }
@@ -976,13 +981,12 @@ final class BusinessClaimModel: WizardModel {
             case "could_not_send", "code_expired", "too_many_tries": return true
             case "not_found": return start != nil
             case "record_linked", "no_phone_on_record", "proof_unavailable": return false
-            // The refused code is still in the boxes: sending it again would only use up a try.
-            case "wrong_code": return false
             // `too_many_codes` stops new codes, not the one already sent: it can still be entered.
             default: break
             }
             if proof == .dnsTxt || proof == .mailCode && start == nil { return start != nil }
-            return start != nil && codeIsComplete
+            // The refused code back in the boxes: sending it again would only use up a try.
+            return start != nil && codeIsComplete && code != refusedCode
         case .otherWays:
             return otherWayChoice != nil
         case .confirm:
