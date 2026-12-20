@@ -92,8 +92,10 @@ function readAsk(prompt) {
 
 /** The words that name the thing, for a want's `query`: what was typed, without the price, a limit or the asking around it. */
 function queryOf(prompt) {
-  const named = matching.tokens([PRICE_AFTER_WORD, PRICE_AFTER_NUMBER, LIMIT, AMOUNT].reduce((text, pattern) => text.replace(everywhere(pattern), ' '), String(prompt || '')));
-  return (named.length ? named.join(' ') : String(prompt || '').replace(/\s+/g, ' ').trim()).slice(0, 80);
+  const asked = matching.splitWant([PRICE_AFTER_WORD, PRICE_AFTER_NUMBER, LIMIT, AMOUNT].reduce((text, pattern) => text.replace(everywhere(pattern), ' '), String(prompt || '')));
+  // What it is for is kept after its own word ("tile saw for bathroom"), so the match can tell it from the name.
+  const words = asked.extra.length ? `${asked.named.join(' ')} ${asked.word} ${asked.extra.join(' ')}` : asked.named.join(' ');
+  return (asked.named.length ? words : String(prompt || '').replace(/\s+/g, ' ').trim()).slice(0, 80);
 }
 
 // ── A want ───────────────────────────────────────────────────
@@ -227,10 +229,14 @@ async function matchesOf(user, want) {
     const miles = matching.coarseMiles(home.point, places.get(people.key(item.home_id))?.point);
     if (matching.fits(asked, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles)) near.push({ item, miles });
   }
+  // What the thing is for is never required, but an item that also says it ("a cover for my grill": a grill cover) comes first.
+  const forWords = matching.splitWant(asked.query).extra;
+  const alsoSays = ({ item }) => { const words = matching.itemWords(item.scope_packet.item_specs); return forWords.filter((word) => words.has(word)).length; };
+  for (const entry of near) entry.also = forWords.length ? alsoSays(entry) : 0;
   if (!near.length) return none();
   const blocked = await people.blockedAmong(user.id, near.map(({ item }) => item.origin_user_id));
   const shown = near.filter(({ item }) => !blocked.has(people.key(item.origin_user_id)))
-    .sort((a, b) => a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).slice(0, SHOWN);
+    .sort((a, b) => b.also - a.also || a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).slice(0, SHOWN);
   if (!shown.length) return none();
   const files = await views.filesFor(shown.flatMap(({ item }) => (item.scope_packet.item_specs.photo_file_ids || []).slice(0, 3)));
   return answer(shown.map(({ item, miles }) => views.card(item, {

@@ -38,6 +38,23 @@ function tokens(phrase) {
   return out;
 }
 
+// What the thing is for ("a tile saw for the bathroom", "so I can ..."): said after its name, never required of an item.
+const PURPOSE = /\b(?:for|so(?: that)?|because)\b/gi;
+
+/**
+ * A want's words in two parts: the ones that name the thing (each one required of an item) and what it is for (not
+ * required). Split at the first purpose word with a naming word before it, so "Looking for a tile saw" stays whole.
+ * @returns {{ named: string[], extra: string[], cut: number|null, word: string|null }}
+ */
+function splitWant(phrase) {
+  const text = String(phrase || '');
+  for (const found of text.matchAll(PURPOSE)) {
+    const named = tokens(text.slice(0, found.index));
+    if (named.length) return { named, extra: tokens(text.slice(found.index + found[0].length)), cut: found.index, word: found[0].toLowerCase() };
+  }
+  return { named: tokens(text), extra: [], cut: null, word: null };
+}
+
 /** Every word an item can be found by: its name, make, model, category and the values of its facts. */
 function itemWords(specs) {
   const facts = Array.isArray(specs?.facts) ? specs.facts.map((fact) => fact.value) : [];
@@ -45,11 +62,12 @@ function itemWords(specs) {
 }
 
 /**
- * Whether the item is the kind of thing asked for. Every word of the ask is in the item's words; or the category is
+ * Whether the item is the kind of thing asked for. Every word that names the thing is in the item's words (what it is
+ * for need not be); or the category is
  * the same and at least half of them are. An ask with no naming word at all matches by category alone.
  */
 function wordsFit(want, specs) {
-  const asked = tokens(want?.query);
+  const asked = splitWant(want?.query).named;
   const sameCategory = Boolean(want?.category) && want.category === specs?.category;
   if (!asked.length) return sameCategory;
   const words = itemWords(specs);
@@ -101,4 +119,4 @@ function fits(want, item, miles) {
   return miles != null && miles <= Number(want.radius_miles || 0) + 0.75;
 }
 
-module.exports = { tokens, itemWords, wordsFit, modeFits, priceFits, priceOf, coarse, coarseMiles, distanceShown, fits };
+module.exports = { tokens, splitWant, itemWords, wordsFit, modeFits, priceFits, priceOf, coarse, coarseMiles, distanceShown, fits };
