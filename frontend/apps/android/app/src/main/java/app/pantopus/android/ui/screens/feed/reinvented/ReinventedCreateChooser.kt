@@ -78,23 +78,54 @@ enum class ReinventedCreateKind(
 }
 
 /**
+ * What the chooser adds below Moment and Post (nav simplification, BRIEF section 9, N3), each only while it is on:
+ * "Start a Plan" (`plans`), "Find help or quotes" (What do you need?, else the business search) and, for a person with a
+ * business, "Posting for <Business>? Switch to Business →".
+ */
+data class ReinventedCreateMore(
+    val onStartPlan: (() -> Unit)? = null,
+    val onFindHelp: (() -> Unit)? = null,
+    val findHelpMatches: Boolean = false,
+    val ownerBusiness: String? = null,
+    val onSwitchToBusiness: (() -> Unit)? = null,
+)
+
+/**
  * "What would you like to share?": the new Pulse's + asks first, Moment or Post, each with how long it lasts and what it
  * holds. What was picked reaches [onChosen] only once the sheet has gone, so the Studio or the composer never opens
  * under a sheet on its way down; swiped or tapped away, the sheet ends with [onChosen] of null and nothing opens.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-internal fun ReinventedCreateChooser(onChosen: (ReinventedCreateKind?) -> Unit) {
+internal fun ReinventedCreateChooser(
+    more: ReinventedCreateMore? = null,
+    /** A [more] row was picked: the chooser is gone (it opens its screen itself). */
+    onDismissed: () -> Unit = {},
+    onChosen: (ReinventedCreateKind?) -> Unit,
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val onChosenNow by rememberUpdatedState(onChosen)
     // Picked in the sheet, opened once it has gone. Whichever ends first (the hide, or a dismissal) hands it on once.
     var chosen by remember { mutableStateOf<ReinventedCreateKind?>(null) }
+    var picked by remember { mutableStateOf<(() -> Unit)?>(null) }
     var ended by remember { mutableStateOf(false) }
     val end = {
         if (!ended) {
             ended = true
-            onChosenNow(chosen)
+            val extra = picked
+            if (extra != null) {
+                onDismissed()
+                extra()
+            } else {
+                onChosenNow(chosen)
+            }
+        }
+    }
+    val pick: (() -> Unit) -> Unit = { action ->
+        if (chosen == null && picked == null && !ended) {
+            picked = action
+            scope.launch { sheetState.hide() }.invokeOnCompletion { end() }
         }
     }
     ModalBottomSheet(
@@ -122,11 +153,27 @@ internal fun ReinventedCreateChooser(onChosen: (ReinventedCreateKind?) -> Unit) 
             )
             ReinventedCreateKind.entries.forEach { kind ->
                 CreateChoice(kind) {
-                    if (chosen == null && !ended) {
+                    if (chosen == null && picked == null && !ended) {
                         chosen = kind
                         scope.launch { sheetState.hide() }.invokeOnCompletion { end() }
                     }
                 }
+            }
+            more?.onStartPlan?.let { start ->
+                MoreChoice(PantopusIcon.CalendarPlus, "Start a Plan", "Invite people to a dinner, game, or event", "plan") { pick(start) }
+            }
+            more?.onFindHelp?.let { help ->
+                MoreChoice(
+                    PantopusIcon.Sparkles,
+                    "Find help or quotes",
+                    if (more.findHelpMatches) "Ask Pantopus to match local pros or helpers" else "Find local pros and businesses",
+                    "help",
+                ) { pick(help) }
+            }
+            val business = more?.ownerBusiness
+            val switch = more?.onSwitchToBusiness
+            if (business != null && switch != null) {
+                MoreChoice(PantopusIcon.Store, "Posting for $business?", "Switch to Business →", "switchToBusiness") { pick(switch) }
             }
         }
     }
@@ -172,6 +219,43 @@ private fun CreateChoice(
         Box(modifier = Modifier.height(TILE), contentAlignment = Alignment.Center) {
             PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
         }
+    }
+}
+
+/** A row [ReinventedCreateMore] adds: the same card as Moment and Post, with one line under its name. */
+@Composable
+private fun MoreChoice(
+    icon: PantopusIcon,
+    title: String,
+    line: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Radii.lg)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = TILE)
+                .background(PantopusColors.appSurface, shape)
+                .border(1.dp, PantopusColors.appBorder, shape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(Spacing.s3)
+                .testTag("reinventedCreate.more.$tag"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(TILE).background(PantopusColors.primary50, RoundedCornerShape(Radii.md)),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(icon = icon, contentDescription = null, size = 22.dp, tint = PantopusColors.primary600)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(text = title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+            Text(text = line, fontSize = 13.sp, lineHeight = 18.sp, color = PantopusColors.appTextSecondary)
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
     }
 }
 

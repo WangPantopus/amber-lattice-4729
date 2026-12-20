@@ -59,6 +59,7 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
 import app.pantopus.android.data.api.models.place.PlaceAddressRef
+import app.pantopus.android.ui.components.CreateAskButton
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.MessagesButton
 import app.pantopus.android.ui.components.NavigationMenuButton
@@ -66,6 +67,7 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.components.RefreshOnStoreChange
+import app.pantopus.android.ui.components.ShopSearchButton
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.guidance.GuidanceScreen
 import app.pantopus.android.ui.guidance.GuidanceSpot
@@ -176,6 +178,8 @@ fun TodayTabScreen(
     storyPane: (@Composable (storyId: String, onOpenStory: (String) -> Unit, onMutedTopic: () -> Unit, modifier: Modifier) -> Unit)? = null,
     /** "What do you need?" (Track A 2A): the ask, for the Home Today shows (or none). Null leaves it out. */
     onAskWhatYouNeed: ((homeId: String?) -> Unit)? = null,
+    /** Nav simplification (spec 2.1): the At home quick strip and Needs you's live rows; null: Today as it was. */
+    quick: TodayQuickActions? = null,
     viewModel: TodayTabViewModel = hiltViewModel(),
     needsYou: NeedsYouViewModel = hiltViewModel(),
     christmasCards: ChristmasCardDoorsViewModel = hiltViewModel(),
@@ -378,12 +382,14 @@ fun TodayTabScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     // With no sky to sit under (no place, a claim in review, Today couldn't load), Needs you comes first.
+                    val liveRows = quick?.liveRows.orEmpty()
                     val needsYouFirst: @Composable () -> Unit = {
                         NeedsYouCard(
                             needsYouItems,
                             onOpen = onOpenLink,
                             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
                             topGap = 0.dp,
+                            live = liveRows,
                         )
                     }
                     if (showsAround && aroundPage != null) {
@@ -488,8 +494,24 @@ fun TodayTabScreen(
                                         onRadonShown = onRadonShown,
                                         needsYou = {
                                                 agendaTaskIds ->
-                                            NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds)
+                                            NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds, live = liveRows)
                                         },
+                                        // Under the house and its sky: Ask Pantopus, Order & Book, Pay and Post (spec 2.1).
+                                        quickStrip =
+                                            quick?.let { actions ->
+                                                {
+                                                    TodayQuickStrip(
+                                                        actions,
+                                                        Modifier.padding(top = 10.dp),
+                                                        fallbackAsk =
+                                                            onAsk?.let { ask ->
+                                                                { ask(AIScreenContext.today(viewModel.shownHomeId)) }
+                                                            },
+                                                    )
+                                                }
+                                            },
+                                        // The top alert block already names the advisory: the hourly strip leaves out its band.
+                                        dedupeAlertBand = quick != null,
                                         skyShare = skyShare,
                                         whatDoYouNeed =
                                             onAskWhatYouNeed?.takeIf { dispatchOn }?.let { ask ->
@@ -543,7 +565,14 @@ fun TodayTabScreen(
                                                     onOpenLink = onOpenLink,
                                                     plan = firstPlanCard(plansUi, plans),
                                                     card = { page ->
-                                                        TodayHouseNeedsYouCard(needsYouItems, onOpenLink, unopenedMail, onOpenMail, page)
+                                                        TodayHouseNeedsYouCard(
+                                                            needsYouItems,
+                                                            onOpenLink,
+                                                            unopenedMail,
+                                                            onOpenMail,
+                                                            page,
+                                                            live = liveRows,
+                                                        )
                                                     },
                                                 )
                                             } else {
@@ -680,6 +709,11 @@ private fun TodayTitleRow(
             }
         }
         edition?.let { TopicsButton(it, Modifier.offset(y = TOPICS_BUTTON_LIFT)) }
+        // 🔍 Order, book & shop and + Create or ask, beside the chat button (nav simplification spec 2.1): no extra height.
+        if (onOpenMenu != null) {
+            ShopSearchButton(testTag = "today.shop", modifier = Modifier.offset(y = (-10).dp), size = 40.dp)
+            CreateAskButton(testTag = "today.create", modifier = Modifier.offset(y = (-10).dp), size = 40.dp)
+        }
         if (onOpenMenu != null) MessagesButton(testTag = "today.chat", modifier = Modifier.offset(y = (-10).dp))
     }
 }

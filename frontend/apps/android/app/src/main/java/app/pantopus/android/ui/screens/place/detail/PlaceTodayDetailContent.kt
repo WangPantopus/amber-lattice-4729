@@ -212,6 +212,13 @@ data class TodayTabParts(
     val localBriefs: (@Composable () -> Unit)? = null,
     /** Today's long brief (2026-12-04) and its question, right above the local briefs; null: none from the server. */
     val dayBrief: (@Composable () -> Unit)? = null,
+    /** The At home quick strip (nav simplification spec 2.1), right under the house and its sky; null: none. */
+    val quickStrip: (@Composable () -> Unit)? = null,
+    /**
+     * The alert block at the top already names the advisories it draws (nav simplification spec 2.1): the hourly strip
+     * leaves out exactly those bands and names; every hour, temperature, chance of rain and the source line stay.
+     */
+    val dedupeAlertBand: Boolean = false,
 )
 
 /**
@@ -316,6 +323,8 @@ fun PlaceTodayDetailContent(
         now,
         onBins = showBins,
         onDetails = { openConditions(targets.conditions) },
+        quickStrip = tab.quickStrip,
+        bandAlerts = if (tab.dedupeAlertBand) active - advisoriesShownAbove(active).toSet() else active,
         // The house on Today: its question and the "Needs you" card sit right under the picture.
         house =
             tab.house?.let { house ->
@@ -653,6 +662,7 @@ private fun AddressCalendarSection(
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun TodayWeatherSection(
     intel: PlaceIntelligence,
@@ -663,6 +673,10 @@ private fun TodayWeatherSection(
     onDetails: () -> Unit,
     /** The house on Today: the picture's things and what sits right under the picture; null: the section as it was. */
     house: TodayHouseSky? = null,
+    /** Nav simplification: the At home quick strip, right under the sky's picture. */
+    quickStrip: (@Composable () -> Unit)? = null,
+    /** The advisories the hourly strip draws its bands for: none while the alert block above already names them. */
+    bandAlerts: List<PlaceWeatherAlert> = active,
 ) {
     val env = intel.section(PlaceSectionId.WEATHER) ?: return
     val data = env.weather
@@ -685,11 +699,12 @@ private fun TodayWeatherSection(
         onBins = onBins,
         house = house?.things?.takeIf { LocalConfiguration.current.screenWidthDp < HOUSE_MAX_WIDTH_DP },
     )
+    quickStrip?.invoke()
     if (house != null) {
         val moment = SkyMoment.at(now, sun?.localSunrise(now.zone), sun?.localSunset(now.zone))
         house.under(SkyNote.bins(now, moment, pickups)?.takeIf { it.kind == SkyNote.Kind.BINS_OUT }?.bins)
     }
-    TodayHourlyStrip(remember(data, active, sun, now) { hourlyCells(data, active, sun, now) }, Modifier.padding(top = 10.dp))
+    TodayHourlyStrip(remember(data, bandAlerts, sun, now) { hourlyCells(data, bandAlerts, sun, now) }, Modifier.padding(top = 10.dp))
     val updated = PlacePresentation.fmtTime(env.asOf, intel.homeZone)?.let { "updated $it" }
     val source: @Composable () -> Unit = { PlaceSourceNote(env.source.orEmpty().ifBlank { "Source unavailable" }, updated) }
     val actions: @Composable () -> Unit = {

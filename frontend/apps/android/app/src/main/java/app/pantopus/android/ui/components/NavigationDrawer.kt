@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "LongMethod", "UnusedPrivateMember", "LongParameterList")
+@file:Suppress("MagicNumber", "LongMethod", "UnusedPrivateMember", "LongParameterList", "TooManyFunctions")
 
 package app.pantopus.android.ui.components
 
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,11 +25,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -87,6 +95,12 @@ enum class NavigationDrawerDestination {
 
     /** Wave 1: the person's punch cards and gift cards. */
     Rewards,
+
+    /** Nav simplification (spec 2.1b): the Order, book & shop doorway (the business map and search behind it). */
+    OrderBookShop,
+
+    /** Nav simplification (spec 2.1): the Create or ask sheet, the same as the `+` on Today and Pulse. */
+    PostOrAsk,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -351,11 +365,33 @@ data class NavigationDrawerItem(
     val count: Int = 0,
 )
 
-/** A labelled group of rows. `overline == null` renders the leading group. */
+/**
+ * A labelled group of rows. `overline == null` renders the leading group. [folded]: drawn inside the personal menu's
+ * collapsed More group (BRIEF R3) instead of under its own overline.
+ */
 data class NavigationDrawerSection(
     val id: String,
     val overline: String?,
     val items: List<NavigationDrawerItem>,
+    val folded: Boolean = false,
+)
+
+/**
+ * The personal menu's sections that fold into More (nav simplification, BRIEF R3): every row the spec's DO / ACTIVITY /
+ * MY PLACES table doesn't name keeps its gate and is one tap away there.
+ */
+private val PERSONAL_MORE_SECTIONS = setOf("discover", "your-stuff")
+
+/** The person's own counts the personal menu reads (null: not read yet, the rows keep their usual words). */
+data class NavigationDrawerPersonalCounts(
+    /** Orders on their way and rewards ready, beside "Orders, bookings & rewards". */
+    val activity: Int = 0,
+    /** The person's Homes: "Add your home" at zero. */
+    val homes: Int? = null,
+    /** The person's Businesses: "List your business" at zero. */
+    val businesses: Int? = null,
+    /** The person has a Support Train going: its row shows under Activity instead of in More (BRIEF R3). */
+    val supportTrainActive: Boolean = false,
 )
 
 // MARK: - Projection (pure — mirrors iOS NavigationDrawerViewModel)
@@ -418,8 +454,10 @@ fun NavigationDrawerContext.sections(
     access: NavigationDrawerAccess? = null,
     businessMap: Boolean = false,
     rewards: Boolean = false,
-): List<NavigationDrawerSection> =
-    when (this) {
+    counts: NavigationDrawerPersonalCounts = NavigationDrawerPersonalCounts(),
+): List<NavigationDrawerSection> {
+    val personal = this is NavigationDrawerContext.Personal
+    return when (this) {
         is NavigationDrawerContext.Personal -> personalSections
         is NavigationDrawerContext.Home -> homeSections
         is NavigationDrawerContext.Business -> businessSections
@@ -432,36 +470,69 @@ fun NavigationDrawerContext.sections(
             .filter { it.destination != NavigationDrawerDestination.DiscoverBusinesses || businessMap }
             // Punch cards and gift cards: only from a server that has them.
             .filter { it.destination != NavigationDrawerDestination.Rewards || rewards }
-            .map { if (it.destination == NavigationDrawerDestination.ToPay) it.copy(count = toPayCount.coerceAtLeast(0)) else it }
+            .map { it.counted(toPayCount, counts) }
+            .let { items -> if (personal) items.supportTrainPlaced(section.id, counts.supportTrainActive) else items }
             .takeIf { it.isNotEmpty() }
-            ?.let { items -> section.copy(items = items) }
+            ?.let { items -> section.copy(items = items, folded = personal && section.id in PERSONAL_MORE_SECTIONS) }
+    }
+}
+
+/** Support Trains: under Activity while the person has one going, else in More with the other rows (BRIEF R3). */
+private fun List<NavigationDrawerItem>.supportTrainPlaced(
+    sectionId: String,
+    active: Boolean,
+): List<NavigationDrawerItem> =
+    when {
+        sectionId == "activity" && active -> this + item(PantopusIcon.Utensils, "Support Trains", NavigationDrawerDestination.SupportTrains)
+        sectionId == "your-stuff" && active -> filterNot { it.destination == NavigationDrawerDestination.SupportTrains }
+        else -> this
     }
 
+/** A personal row's number and, for My Homes and My Businesses at zero, the words that start one (spec 2.2). */
+private fun NavigationDrawerItem.counted(
+    toPayCount: Int,
+    counts: NavigationDrawerPersonalCounts,
+): NavigationDrawerItem =
+    when (destination) {
+        // What the person owes is in Pay & Wallet now (its To pay card), so the number is there.
+        NavigationDrawerDestination.ToPay, NavigationDrawerDestination.WalletAndPayments -> copy(count = toPayCount.coerceAtLeast(0))
+        NavigationDrawerDestination.MyOrders -> copy(count = counts.activity.coerceAtLeast(0))
+        NavigationDrawerDestination.MyHomes -> if (counts.homes == 0) relabel("Add your home") else this
+        NavigationDrawerDestination.MyBusinesses -> if (counts.businesses == 0) relabel("List your business") else this
+        else -> this
+    }
+
+private fun NavigationDrawerItem.relabel(label: String): NavigationDrawerItem = copy(label = label, slug = navDrawerSlug(label))
+
+// Nav simplification (spec 2.2, the founder's exact order): what a person can do right now leads (NAV-1), then the one
+// Activity hub, then their places; every other row folds into More (BRIEF R3), above the Settings | Help footer.
+// To pay, My Orders, Rewards, Orders & receipts and My bookings are segments of "Orders, bookings & rewards" (and To
+// pay is Pay & Wallet's card); Mailbox and Profile & Privacy are bottom tabs (NAV-3), Privacy also in Settings.
 private val personalSections: List<NavigationDrawerSection> =
     listOf(
-        // The founder (Dec 3): "To pay" in the side menu, first, so a person can always find what they owe.
         NavigationDrawerSection(
-            id = "to-pay",
-            overline = null,
+            id = "do",
+            overline = "Do",
             items =
                 listOf(
-                    item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay),
-                    item(PantopusIcon.Package, "My Orders", NavigationDrawerDestination.PickupOrders),
-                    item(PantopusIcon.Gift, "Rewards", NavigationDrawerDestination.Rewards),
-                    item(PantopusIcon.ShoppingBag, "Orders & receipts", NavigationDrawerDestination.MyOrders),
-                    item(PantopusIcon.CalendarCheck, "My bookings", NavigationDrawerDestination.MyBookings),
+                    item(PantopusIcon.Store, "Order, book & shop", NavigationDrawerDestination.OrderBookShop),
+                    item(PantopusIcon.PlusCircle, "Post or ask", NavigationDrawerDestination.PostOrAsk),
+                    item(PantopusIcon.Wallet, "Pay & Wallet", NavigationDrawerDestination.WalletAndPayments),
                 ),
         ),
         NavigationDrawerSection(
-            id = "manage",
-            overline = "Manage",
+            id = "activity",
+            overline = "Activity",
+            items = listOf(item(PantopusIcon.ShoppingBag, "Orders, bookings & rewards", NavigationDrawerDestination.MyOrders)),
+        ),
+        NavigationDrawerSection(
+            id = "my-places",
+            overline = "My places",
             items =
                 listOf(
                     item(PantopusIcon.Home, "My Homes", NavigationDrawerDestination.MyHomes),
                     item(PantopusIcon.Building2, "My Businesses", NavigationDrawerDestination.MyBusinesses),
                     item(PantopusIcon.Users, "Connections", NavigationDrawerDestination.Connections),
-                    item(PantopusIcon.Mail, "Mailbox", NavigationDrawerDestination.Mailbox),
-                    item(PantopusIcon.Shield, "Profile & Privacy", NavigationDrawerDestination.ProfileAndPrivacy),
                 ),
         ),
         NavigationDrawerSection(
@@ -471,7 +542,6 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Rss, "Beacon Updates", NavigationDrawerDestination.BeaconUpdates),
                     item(PantopusIcon.Search, "Search", NavigationDrawerDestination.Search),
-                    item(PantopusIcon.Store, "Discover businesses", NavigationDrawerDestination.DiscoverBusinesses),
                     item(PantopusIcon.Compass, "Discover people", NavigationDrawerDestination.DiscoverNeighbors),
                 ),
         ),
@@ -482,22 +552,11 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Radio, "My Beacon", NavigationDrawerDestination.MyBeacon),
                     item(PantopusIcon.Tag, "My Listings", NavigationDrawerDestination.MyListings),
-                    item(PantopusIcon.FileText, "My Pulse", NavigationDrawerDestination.MyPulse),
                     item(PantopusIcon.Utensils, "Support Trains", NavigationDrawerDestination.SupportTrains),
                     item(PantopusIcon.ListChecks, "My Tasks", NavigationDrawerDestination.MyTasks),
                     item(PantopusIcon.Hand, "My Bids", NavigationDrawerDestination.MyBids),
                     item(PantopusIcon.Gavel, "Offers & Bids", NavigationDrawerDestination.OffersAndBids),
                     item(PantopusIcon.PlusCircle, "Post Task", NavigationDrawerDestination.PostTask),
-                    item(PantopusIcon.CreditCard, "Wallet & Payments", NavigationDrawerDestination.WalletAndPayments),
-                ),
-        ),
-        NavigationDrawerSection(
-            id = "settings",
-            overline = "Settings",
-            items =
-                listOf(
-                    item(PantopusIcon.SlidersHorizontal, "Settings", NavigationDrawerDestination.Settings),
-                    item(PantopusIcon.HelpCircle, "Help & Support", NavigationDrawerDestination.HelpSupport),
                 ),
         ),
     )
@@ -648,6 +707,12 @@ fun NavigationDrawer(
     businessMap: Boolean = false,
     /** The server has punch cards: the Rewards row shows. */
     rewards: Boolean = false,
+    /** The personal menu's own counts: Activity's number, and the words of My Homes and My Businesses at zero. */
+    counts: NavigationDrawerPersonalCounts = NavigationDrawerPersonalCounts(),
+    /** "Open <Business>" right under the pill (spec 2.2, NAV-4), in the personal menu; null: the person has none. */
+    ownerChip: NavigationDrawerOwnerChip? = null,
+    /** "Active now" (spec 2.2), only while something is open; null draws nothing at all. */
+    activeNow: NavigationDrawerActiveNow? = null,
 ) {
     Column(
         modifier =
@@ -669,12 +734,19 @@ fun NavigationDrawer(
             if (switcher.open) {
                 SwitcherList(context = context, switcher = switcher, onSwitch = onSwitch)
             } else {
-                if (context is NavigationDrawerContext.Personal && personalLeadingRow != null) {
+                val personal = context is NavigationDrawerContext.Personal
+                if (personal) ownerChip?.let { OwnerChipRow(it) }
+                if (personal && personalLeadingRow != null) {
                     Spacer(Modifier.height(Spacing.s1))
                     personalLeadingRow()
                 }
-                context.sections(toPayCount, access, businessMap, rewards).forEach { section ->
+                if (personal) activeNow?.takeIf { it.total > 0 }?.let { ActiveNowRow(it) }
+                val sections = context.sections(toPayCount, access, businessMap, rewards, counts)
+                sections.filterNot { it.folded }.forEach { section ->
                     DrawerSection(section = section, onSelect = onSelect)
+                }
+                sections.filter { it.folded }.flatMap { it.items }.takeIf { it.isNotEmpty() }?.let { more ->
+                    MoreGroup(items = more, onSelect = onSelect)
                 }
                 if (context.showsBackToHub()) {
                     BackToHubRow(onClick = onBackToHub)
@@ -682,6 +754,205 @@ fun NavigationDrawer(
             }
             Spacer(Modifier.height(Spacing.s4))
         }
+        // Settings | Help (spec 2.2's footer, BRIEF R7): one line pinned under the personal menu, so Help and the
+        // in-app Send feedback behind it stay one tap from the menu (Google Play's child-safety contact, Dec 3).
+        if (context is NavigationDrawerContext.Personal && !switcher.open) {
+            SettingsHelpFooter(onSelect = onSelect)
+        }
+    }
+}
+
+/** "Open Sunrise Bakery · 2 new": one tap into the business (or the switcher, for "2 businesses"). */
+data class NavigationDrawerOwnerChip(
+    val title: String,
+    /** New orders waiting, drawn as "N new" while above zero. */
+    val pending: Int = 0,
+    val onClick: () -> Unit,
+)
+
+/** "Active now": what is open, in words ("1 pickup order ready · 1 bill to pay"), and its total. */
+data class NavigationDrawerActiveNow(
+    val summary: String,
+    val total: Int,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun OwnerChipRow(chip: NavigationDrawerOwnerChip) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s3)
+                .padding(bottom = Spacing.s2)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.businessBg)
+                .clickable(role = Role.Button, onClick = chip.onClick)
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .testTag("navDrawer.ownerChip"),
+    ) {
+        PantopusIconImage(
+            icon = PantopusIcon.Store,
+            contentDescription = null,
+            size = 18.dp,
+            strokeWidth = 2.2f,
+            tint = PantopusColors.business,
+        )
+        Text(
+            text = chip.title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.business,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (chip.pending > 0) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(Radii.pill))
+                        .background(PantopusColors.error)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .testTag("navDrawer.ownerChip.pending"),
+            ) {
+                Text(
+                    text = "${if (chip.pending > 99) "99+" else chip.pending} new",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PantopusColors.appTextInverse,
+                )
+            }
+        }
+        PantopusIconImage(
+            icon = PantopusIcon.ChevronRight,
+            contentDescription = null,
+            size = 16.dp,
+            strokeWidth = 2.4f,
+            tint = PantopusColors.business,
+        )
+    }
+}
+
+@Composable
+private fun ActiveNowRow(active: NavigationDrawerActiveNow) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s3)
+                .padding(top = Spacing.s2)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.errorBg)
+                .border(1.dp, PantopusColors.error, RoundedCornerShape(Radii.lg))
+                .clickable(role = Role.Button, onClickLabel = "Open Orders, bookings and rewards", onClick = active.onClick)
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .testTag("navDrawer.activeNow"),
+    ) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.error))
+        Text(
+            text = active.summary,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.appText,
+            modifier = Modifier.weight(1f),
+        )
+        PantopusIconImage(
+            icon = PantopusIcon.ChevronRight,
+            contentDescription = null,
+            size = 16.dp,
+            strokeWidth = 2.4f,
+            tint = PantopusColors.appText,
+        )
+    }
+}
+
+/** More (BRIEF R3): every other row, under its gate, folded until tapped. */
+@Composable
+private fun MoreGroup(
+    items: List<NavigationDrawerItem>,
+    onSelect: (NavigationDrawerDestination) -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s2)
+                .padding(top = Spacing.s3)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .clickable(role = Role.Button, onClickLabel = if (open) "Hide more" else "Show more") { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .defaultMinSize(minHeight = 44.dp)
+                .padding(horizontal = Spacing.s3)
+                .testTag("navDrawer.more"),
+    ) {
+        Text(
+            text = "MORE",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.9.sp,
+            color = PantopusColors.appTextMuted,
+            modifier = Modifier.weight(1f),
+        )
+        PantopusIconImage(
+            icon = if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
+            contentDescription = null,
+            size = 16.dp,
+            strokeWidth = 2.4f,
+            tint = PantopusColors.appTextMuted,
+        )
+    }
+    if (open) items.forEach { row -> DrawerRow(item = row, onSelect = onSelect) }
+}
+
+/** `[⚙ Settings]  [? Help]`: one compact line under the menu. */
+@Composable
+private fun SettingsHelpFooter(onSelect: (NavigationDrawerDestination) -> Unit) {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+    ) {
+        FooterButton(PantopusIcon.SlidersHorizontal, "Settings", "navDrawer.item.settings", Modifier.weight(1f)) {
+            onSelect(NavigationDrawerDestination.Settings)
+        }
+        FooterButton(PantopusIcon.HelpCircle, "Help", "navDrawer.item.help", Modifier.weight(1f)) {
+            onSelect(NavigationDrawerDestination.HelpSupport)
+        }
+    }
+}
+
+@Composable
+private fun FooterButton(
+    icon: PantopusIcon,
+    label: String,
+    tag: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.CenterHorizontally),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(Radii.md))
+                .background(PantopusColors.appSurfaceSunken)
+                .clickable(role = Role.Button, onClick = onClick)
+                .defaultMinSize(minHeight = 46.dp)
+                .padding(horizontal = Spacing.s3)
+                .testTag(tag),
+    ) {
+        PantopusIconImage(icon = icon, contentDescription = null, size = 18.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)
+        Text(text = label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
     }
 }
 
@@ -739,13 +1010,26 @@ private fun ContextPill(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        PantopusIconImage(
-            icon = if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
-            contentDescription = null,
-            size = 18.dp,
-            strokeWidth = 2.6f,
-            tint = pillar.tint(),
-        )
+        // The explicit "Switch ⌄" (spec 2.2, NAV-4): the pill is where Personal, a Home or a Business is picked.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(Radii.pill))
+                    .background(PantopusColors.appSurface)
+                    .padding(start = Spacing.s2, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .testTag("navDrawer.contextPill.switch"),
+        ) {
+            Text(text = if (open) "Close" else "Switch", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = pillar.tint())
+            PantopusIconImage(
+                icon = if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
+                contentDescription = null,
+                size = 15.dp,
+                strokeWidth = 2.6f,
+                tint = pillar.tint(),
+            )
+        }
     }
 }
 

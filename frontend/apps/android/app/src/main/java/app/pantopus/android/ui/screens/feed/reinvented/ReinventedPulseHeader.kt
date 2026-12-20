@@ -40,8 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.CreateAskEntryHolder
 import app.pantopus.android.ui.components.MessagesButton
 import app.pantopus.android.ui.components.NavigationMenuButton
+import app.pantopus.android.ui.components.ShopSearchButton
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -138,7 +140,8 @@ private fun TopLine(
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Spacing.s2).testTag("reinventedPulse.topLine")) {
         // On a narrow phone the switch shows its two icons only, so the town's name keeps room.
-        val narrow = maxWidth < 380.dp
+        // With Order, book & shop and Create or ask on the line too (nav simplification), that is below 440 dp.
+        val narrow = maxWidth < if (CreateAskEntryHolder.current != null) 440.dp else 380.dp
         Row(
             modifier = Modifier.fillMaxWidth().height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -162,6 +165,9 @@ private fun TopLine(
             }
             SmallSwitch(parts.height, parts.atlas, narrow, onHeight, onAtlas)
             ReinventedLensButton(parts.lens, floating = !parts.onList)
+            // Order, book & shop beside the chat button (nav simplification spec 2.1, lead's ruling Q5): a shopping bag, so
+            // it is never taken for the map's own search; the new Pulse's + is its own + button, with the N3 rows.
+            Floating(!parts.onList) { ShopSearchButton(testTag = "reinventedPulse.shop", size = 40.dp, icon = PantopusIcon.ShoppingBag) }
             Floating(!parts.onList) { MessagesButton(testTag = "reinventedPulse.chat", modifier = Modifier.size(44.dp)) }
         }
     }
