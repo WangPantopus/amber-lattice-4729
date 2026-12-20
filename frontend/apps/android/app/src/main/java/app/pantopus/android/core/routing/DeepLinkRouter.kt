@@ -408,6 +408,13 @@ object DeepLinkRouter {
         /** `pantopus://orders` — the person's pickup orders (Wave D). */
         data object MyOrders : Destination
 
+        /**
+         * "Orders, bookings & rewards" (nav simplification spec 2.4): the web's `/app/activity?tab=…` and its old
+         * `/app/rewards` and bare `/app/invoices`, opened on [segment] (`active`, `orders`, `bookings`, `receipts`,
+         * `rewards`); null lets the screen pick.
+         */
+        data class ActivityHub(val segment: String? = null) : Destination
+
         /** `pantopus://business/:id/orders/:orderId` — an order in the business's queue, for its team (Wave D). */
         data class BusinessOrder(val businessId: String, val orderId: String) : Destination
 
@@ -1278,6 +1285,9 @@ object DeepLinkRouter {
                     ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
                     ?.let { Destination.Order(it.lowercase()) } ?: Destination.Unknown(raw)
             "orders" -> if (segments.size == 1) Destination.MyOrders else Destination.Unknown(raw)
+            // Nav simplification: the web's one hub for orders, bookings, receipts and rewards, and its old addresses.
+            "activity" -> if (segments.size == 1) Destination.ActivityHub(tabQuery) else Destination.Unknown(raw)
+            "rewards" -> if (segments.size == 1) Destination.ActivityHub("rewards") else Destination.Unknown(raw)
             // "What do you need?" (Track A 2A): one of the person's requests, or the job for the business doing it.
             "dispatch" ->
                 segments.getOrNull(1)
@@ -1292,9 +1302,14 @@ object DeepLinkRouter {
             "discover-hub", "discover_hub", "discoverhub" -> Destination.DiscoverHub
             "wallet" -> Destination.Wallet
             "invoice", "invoices" ->
-                HomeTaskNotificationRoute.canonicalId(segments.getOrNull(1))
-                    ?.takeIf { segments.size == 2 }
-                    ?.let { Destination.InvoiceDetail(it) } ?: Destination.Unknown(raw)
+                if (first == "invoices" && segments.size == 1) {
+                    // The web's bare `/app/invoices` is "Orders, bookings & rewards" now (its `?tab=`, else Active).
+                    Destination.ActivityHub(tabQuery ?: "active")
+                } else {
+                    HomeTaskNotificationRoute.canonicalId(segments.getOrNull(1))
+                        ?.takeIf { segments.size == 2 }
+                        ?.let { Destination.InvoiceDetail(it) } ?: Destination.Unknown(raw)
+                }
             "support-trains", "support_train" -> {
                 val id = segments.getOrNull(1)
                 when {

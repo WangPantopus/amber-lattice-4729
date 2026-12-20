@@ -67,6 +67,8 @@ fun RewardsScreen(
     onBack: () -> Unit,
     /** Opens the business's page on its menu, where a card is used. */
     onOpenBusiness: (businessId: String) -> Unit,
+    /** Inside "Orders, bookings & rewards" (nav simplification): no top bar of its own; the hub draws it. */
+    embedded: Boolean = false,
     viewModel: RewardsViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -78,7 +80,7 @@ fun RewardsScreen(
     LaunchedEffect(Unit) { viewModel.notices.collect { toast.success(it) } }
     Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("rewards")) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = "Rewards", onBack = onBack)
+            if (!embedded) ContentDetailTopBar(title = "Rewards", onBack = onBack)
             when {
                 ui.loading ->
                     Column(modifier = Modifier.padding(Spacing.s4), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {

@@ -48,6 +48,8 @@ data class TransactionDto(
     @Json(name = "detail_text") val detailText: String? = null,
     @Json(name = "date_text") val dateText: String? = null,
     @Json(name = "when_text") val whenText: String? = null,
+    /** When a booking, a quote's job or a plan starts (ISO 8601); the nav simplification counts today's bookings by it. */
+    @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "amount_text") val amountText: String? = null,
     @Json(name = "refunded_text") val refundedText: String? = null,
     @Json(name = "needs_action") val needsAction: Boolean = false,
