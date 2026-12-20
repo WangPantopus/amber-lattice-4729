@@ -73,9 +73,18 @@ async function mayRecord(homeId, userId) {
     && !['child', 'teen'].includes(occupancy?.age_band);
 }
 
-/** The name the home record shows for whoever did the job: the business's public name. */
-async function vendorName(userId) {
+/**
+ * The name the home record shows for whoever did the job. A business: its public name. A person who helped: a first
+ * name and a last initial ("Dana L."), their Local Profile's where they have one, as everywhere else a person is
+ * named to another: the home's record is read by everyone of the home, and never carries a helper's full name.
+ */
+async function vendorName(userId, fulfillerType = 'business') {
   if (!userId) return null;
+  if (fulfillerType === 'person') {
+    const names = await require('../businessMoney/shared').personNames([userId]);
+    const name = names.get(String(userId));
+    return text(name?.short || name?.first, 120) || 'Someone who helped';
+  }
   const row = await checked(supabaseAdmin.from('User').select('name, username').eq('id', userId).maybeSingle(), 'Vendor read failed');
   return text(row?.name, 120) || text(row?.username, 120);
 }
@@ -233,7 +242,7 @@ async function writeBack({ dispatch: given, actorId }) {
   if (!(await mayRecord(dispatch.home_id, actorId))) return answer({ skipped: 'no_home_access', customer });
 
   const id = homeLogId(dispatch.id);
-  const [vendor, photos] = await Promise.all([vendorName(dispatch.accepted_fulfiller_id), proofPhotos(dispatch, actorId)]);
+  const [vendor, photos] = await Promise.all([vendorName(dispatch.accepted_fulfiller_id, dispatch.accepted_fulfiller_type), proofPhotos(dispatch, actorId)]);
   const performedAt = dispatch.completion_proof?.reported_at || dispatch.confirmed_at || new Date().toISOString();
   const row = {
     id,

@@ -28,10 +28,10 @@ const TRADES = [
     words: /\b(plumb\w*|pipes?|leak(s|ing|y)?|drip(s|ping)?|drain(s|ing)?|clog\w*|faucets?|toilets?|spigots?|hose bibb?|shower ?(head|valve)s?|sewer|septic|garbage disposal|sump pump|water (line|main|pressure|heater|softener)|no hot water|re-?pipe|backflow)\b/i,
     business: /plumb|drain|sewer|septic|rooter|backflow/i },
   { key: 'electrical', label: 'Electrical', group: 'regulated', licenseRequired: true, log: 'electrical',
-    words: /\b(electric\w*|wiring|re-?wir\w*|outlets?|breakers?|circuits?|(sub)?panel|light (fixture|switch)\w*|ceiling fan|ev charger|generator hook\w*|knob and tube)\b/i,
+    words: /\b(electric\w*|wiring|re-?wir\w*|wire (a|an|the|up|in|my|our|new|some)\b[\w ]{0,24}|gfci|fuse ?box|junction box|outlets?|breakers?|circuits?|(sub)?panel|light (fixture|switch)\w*|ceiling fan|ev charger|generator hook\w*|knob and tube)\b/i,
     business: /electric/i },
   { key: 'hvac', label: 'Heating & cooling', group: 'regulated', licenseRequired: true, log: 'hvac',
-    words: /\b(hvac|furnace|heat pump|air condition\w*|a\/?c (unit|repair|install\w*)|ac (unit|repair|install\w*|isn'?t|is not|stopped)|ductwork|ducts?|mini[- ]split|thermostat|boiler|heater (repair|install\w*))\b/i,
+    words: /\b(hvac|furnace|heat pump|air condition\w*|a\/?c (unit|repair|install\w*|isn'?t|is not|not (cool|work|blow)\w*|stopped|won'?t|broke\w*|is (out|down|broken|dead|leaking))|ductwork|ducts?|mini[- ]split|thermostat|boiler|heater (repair|install\w*))\b/i,
     business: /hvac|heating|cooling|air condition|furnace|refrigeration|mechanical/i },
   { key: 'roofing', label: 'Roofing', group: 'regulated', licenseRequired: true, log: 'roof',
     words: /\b(roof\w*|re-?roof\w*|shingles?|flashing|skylight (leak|install\w*))\b/i,
@@ -124,7 +124,7 @@ const PAID_HELP_CATEGORIES = Object.freeze(['pet_care', 'tutoring', 'moving', 'y
 
 // Regulated work named in a request of any category. Each line is a trade from the firewall's list.
 const REGULATED_WORDS = [
-  /\b(re-?wir\w*|wiring|(sub)?panel|breaker box|new circuit|add (a|an) (outlet|circuit)|install (a|an|the|new) (outlet|circuit|light fixture|ceiling fan|ev charger)|hard-?wire\w*|knob and tube)\b/i,
+  /\b(re-?wir\w*|wiring|wire (a|an|the|up|in|my|our|new|some)\b[\w ]{0,24}|gfci|fuse ?box|junction box|(sub)?panel|breaker box|new circuit|add (a|an) (outlet|circuit)|install (a|an|the|new) (outlet|circuit|light fixture|ceiling fan|ev charger)|hard-?wire\w*|knob and tube)\b/i,
   /\b(gas (line|leak|pipe|piping|meter|valve)|smell (of )?gas|propane line|fire (sprinkler|alarm|suppression)\w*)\b/i,
   /\b(water heater|boiler|furnace|heat pump|air condition\w* (install\w*|replace\w*)|refrigerant|ductwork|mini[- ]split)\b/i,
   /\b(sewer (line|main)|main (water )?line|re-?pipe|repip\w*|septic (tank|system)|move (a|the) (drain|toilet|sink))\b/i,
@@ -151,6 +151,12 @@ const namesRegulatedWork = (...texts) => texts.some((text) => {
   const words = String(text || '');
   return REGULATED_WORDS.some((pattern) => pattern.test(words)) || REGULATED_TRADES.some((trade) => trade.words.test(words));
 });
+
+/**
+ * The regulated trades these words name by their own words (empty when they name none, or only regulated work of no
+ * one trade, like "needs a permit"). A request is never re-filed under a kind of work its own words don't support.
+ */
+const regulatedTradesNamed = (...texts) => REGULATED_TRADES.filter((trade) => texts.some((text) => trade.words.test(String(text || '')))).map((trade) => trade.key);
 
 /**
  * `license_required` for a category and every wording of the request (what was typed, what will be sent): rule A,
@@ -205,4 +211,4 @@ function businessDoes(categoryKey, texts) {
   return (texts || []).some((text) => trade.business.test(String(text || '').replace(/[_-]+/g, ' ')));
 }
 
-module.exports = { TRADES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, businessDoes };
+module.exports = { TRADES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, businessDoes };

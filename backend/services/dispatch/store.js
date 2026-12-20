@@ -55,9 +55,13 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:
 const encodeCursor = (row, column) => Buffer.from(`${row[column]}|${row.id}`).toString('base64url');
 function decodeCursor(value) {
   if (!value) return null;
-  const [at, id] = Buffer.from(String(value), 'base64url').toString('utf8').split('|');
-  // As the database writes a time: it goes into the query's text.
-  if (!TIMESTAMP.test(at || '') || !isUuid(id)) throw fail(400, 'VALIDATION', 'Start this list again.', { field: 'cursor' });
+  const parts = Buffer.from(String(value), 'base64url').toString('utf8').split('|');
+  const [at, id] = parts;
+  // As the database writes a time: it goes into the query's text. A real time, too: the shape alone lets through a
+  // thirteenth month, which the database refuses (an error where a "start again" belongs).
+  if (parts.length !== 2 || !TIMESTAMP.test(at || '') || !Number.isFinite(Date.parse(at)) || !isUuid(id)) {
+    throw fail(400, 'VALIDATION', 'Start this list again.', { field: 'cursor' });
+  }
   return { at, id };
 }
 const pageSize = (limit) => Math.min(50, Math.max(1, parseInt(limit, 10) || 20));

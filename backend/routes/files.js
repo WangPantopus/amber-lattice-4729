@@ -427,6 +427,11 @@ router.post('/portfolio', verifyToken, filesUploadLimiter, upload.single('file')
     }
     
     const { category, title, description, tags, displayOrder, client_request_id: requestId } = req.body;
+    // A purpose the standalone upload owns is never taken as a free category here: it would mark a file kept under
+    // an address that carries its uploader's id as one of those (a request's photo must name nobody).
+    if (category && Object.hasOwn(STANDALONE_FILE_PURPOSES, String(category))) {
+      return res.status(400).json({ error: "That category can't be used here." });
+    }
     const userId = req.user.id;
     const file = req.file;
 
@@ -707,6 +712,10 @@ router.post('/home/:homeId', verifyToken, filesUploadLimiter, authorizeHomeFileU
     
     const { homeId } = req.params;
     const { fileType, visibility, title, description, category } = req.body;
+    // As for a portfolio file: a home's file never carries a purpose the standalone upload owns.
+    if (category && Object.hasOwn(STANDALONE_FILE_PURPOSES, String(category))) {
+      return res.status(400).json({ error: "That category can't be used here." });
+    }
     const userId = req.user.id;
     const file = req.file;
     

@@ -69,7 +69,7 @@ function pulseAsk(summary, areaLabel, buying) {
 }
 
 /** Everything a draft answers, before anything is saved. */
-async function understand({ user, prompt, dispatchKind = null, homeId = null, rebookBusinessId = null, preferredWindow = null, photoFileIds = [] }) {
+async function understand({ user, prompt, dispatchKind = null, homeId = null, rebookBusinessId = null, preferredWindow = null, photoFileIds = [], stored = null }) {
   const words = clean(prompt);
   if (words.length < 3 || words.length > scope.MAX_PROMPT) throw validation('prompt', 'Say what you need in a few words.');
   if (dispatchKind != null && !['service', 'item'].includes(dispatchKind)) throw validation('dispatch_kind', 'Choose a service or an item.');
@@ -78,7 +78,9 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
   const [home, photos, added] = await Promise.all([
     homes.resolve(user.id, homeId),
     scope.ownPhotos(photoFileIds, user.id),
-    enrichment(words, dispatchKind),
+    // A draft read again is understood from what was saved: the model is asked once, when the draft is made, never
+    // on every reload (`stored`: its packet; a category a model chose then stands as that model's suggestion).
+    stored ? (stored.category_source === 'model' && stored.category ? { category: stored.category } : null) : enrichment(words, dispatchKind),
   ]);
   const classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
   const packet = scope.build({
@@ -162,7 +164,12 @@ async function createScope({ user, clientRequestId, ...input }) {
     // The same request sent twice at once: the other one saved it.
     if (error.code === '23505') {
       const row = await byRequestId(user.id, clientRequestId);
-      if (row) return { made: false, row, answer: made.answer };
+      // The same rules as for one found before the insert: other words under that id are refused, and a request
+      // already sent is answered as it is (never with this call's draft answer).
+      if (row && clean(input.prompt).slice(0, scope.MAX_PROMPT) !== (row.scope_packet?.prompt || '')) {
+        throw fail(409, 'REQUEST_REUSED', 'This request was already made with other words.', { dispatchId: row.id });
+      }
+      if (row) return { made: false, row, answer: row.status === 'drafting' ? made.answer : null };
     }
     logger.error('dispatch.draft_not_saved', { error: error.message, code: error.code });
     throw unavailable("We couldn't save your request. Please try again.");
@@ -179,9 +186,11 @@ async function byRequestId(userId, clientRequestId) {
 /** The draft answer for a dispatch still `drafting`, made again from what was saved (a reload of the picker). */
 async function draftAnswer(row, user) {
   const packet = row.scope_packet || {};
+  // The home it was drafted for is gone from the person's homes: nobody is suggested for another home in its place.
+  if (!row.home_id) return {};
   const made = await understand({
     user, prompt: packet.prompt || packet.summary || '', dispatchKind: row.dispatch_kind, homeId: row.home_id,
-    rebookBusinessId: row.rebook_source_business_id, preferredWindow: null, photoFileIds: [],
+    rebookBusinessId: row.rebook_source_business_id, preferredWindow: null, photoFileIds: [], stored: packet,
   });
   return made.answer;
 }
@@ -216,28 +225,39 @@ async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null,
   }
 
   let packet = scopeEdits ? scope.edited(row.scope_packet, scopeEdits) : { ...row.scope_packet };
+  let categoryChanged = false;
   if (scopeEdits?.category != null) {
     const trade = trades.tradeOf(scopeEdits.category);
     if (!trade || trade.key === 'buy_item') throw validation('scope_edits.category', 'Choose a kind of work from the list.');
+    // The firewall is one-way (D2-INV-1): a request whose words name regulated work is never re-filed under a kind of
+    // work that would send it to a business licensed for something else. It may be filed under a trade its own words
+    // name, or under general construction; nothing else.
+    if (trades.namesRegulatedWork(packet.prompt, packet.summary)) {
+      const named = trades.regulatedTradesNamed(packet.prompt, packet.summary);
+      const allowed = named.length ? [...named, 'structural', 'home_other'] : trades.TRADES.filter((one) => one.licenseRequired).map((one) => one.key);
+      if (!allowed.includes(trade.key)) {
+        throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
+      }
+    }
+    categoryChanged = trade.key !== row.scope_packet?.category;
     packet = { ...packet, category: trade.key, category_label: trade.label, category_source: 'requester' };
   }
   if (preferredWindow !== undefined) packet.preferred_window = scope.windowFrom(preferredWindow);
   // The firewall again, over the category and the words as they will be sent.
   const licenseRequired = trades.licenseRequiredFor(packet.category, packet.prompt, packet.summary);
 
+  // A draft whose home is gone is not sent for another home in its place.
+  if (!row.home_id) throw fail(403, 'VERIFIED_HOME_REQUIRED', 'Add and verify your home first, so we know where the work is.');
   const home = await homes.resolve(user.id, row.home_id);
+  // A business to rebook was found for the kind of work the draft was made for: not for another kind.
+  const rebookSource = categoryChanged ? null : row.rebook_source_business_id;
   const passed = await candidates.eligible({
-    userId: user.id, home, category: packet.category, licenseRequired, businessIds: ids, rebookBusinessId: row.rebook_source_business_id,
+    userId: user.id, home, category: packet.category, licenseRequired, businessIds: ids, rebookBusinessId: rebookSource,
   });
   if (passed.length !== ids.length) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', "One of those businesses can't be asked. Choose again.");
 
-  const rebook = ids.length === 1 && same(ids[0], row.rebook_source_business_id);
+  const rebook = ids.length === 1 && same(ids[0], rebookSource);
   const expires = new Date(Date.now() + ROUTING_HOURS * 60 * 60 * 1000).toISOString();
-  // The rebook link is only kept for a rebook: guarded by `drafting`, and never a status.
-  if (!rebook && row.rebook_source_business_id) {
-    const { error } = await supabaseAdmin.from('Dispatch').update({ rebook_source_business_id: null }).eq('id', row.id).eq('status', 'drafting');
-    if (error) throw unavailable();
-  }
   const moved = await store.transition(row.id, ['drafting'], 'routing', {
     actor: 'origin',
     actor_id: user.id,
@@ -246,8 +266,15 @@ async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null,
     scope_packet: packet,
     route_mode: rebook ? 'direct_rebook' : 'business_quote',
     license_required: licenseRequired,
+    // The rebook link is only kept for a rebook: emptied in the same move, never by a write of its own before it.
+    ...(!rebook && row.rebook_source_business_id ? { rebook_source_business_id: null } : {}),
   });
   row = moved.dispatch;
+  if (moved.replayed) {
+    // Sent a moment ago by another call: the same businesses is the same request; other ones is not.
+    const invited = (await store.invitesOf([row.id])).filter((invite) => invite.candidate_type === 'business').map((invite) => String(invite.candidate_id).toLowerCase());
+    if (invited.length !== ids.length || !ids.every((id) => invited.includes(id))) throw invalidState(row.id, 'This request was already sent.');
+  }
   // Told once each (the notice's own key), also when this is the second try of a request that went through.
   const invites = (await store.invitesOf([row.id])).filter((invite) => invite.status === 'sent');
   await Promise.all(invites.map((invite) => notices.inviteSent(row, invite)));

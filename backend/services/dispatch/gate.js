@@ -26,10 +26,15 @@ function member(req, res, next) {
       if (req.authUnavailable) return res.status(503).json({ error: "We couldn't check your sign-in. Please try again in a moment.", code: 'UNAVAILABLE' });
       return res.status(404).json(NOT_FOUND);
     }
-    // The whole sign-in (the role with it), then the switch for that person.
-    return verifyToken(req, res, async () => {
-      if (!(await flag.enabledFor(req.user))) return res.status(404).json(NOT_FOUND);
-      return next();
+    // The switch first, for the person the token names: someone it is off for gets the 404 before anything else of
+    // the sign-in runs (the write limits and the cross-site check answer 429 and 403, which would tell a real route
+    // from a made-up one). Then the whole sign-in, and the switch once more for who it says they are.
+    return Promise.resolve(flag.enabledFor(req.user.role ? req.user : String(req.user.id))).then((open) => {
+      if (!open) return res.status(404).json(NOT_FOUND);
+      return verifyToken(req, res, async () => {
+        if (!(await flag.enabledFor(req.user))) return res.status(404).json(NOT_FOUND);
+        return next();
+      });
     });
   });
 }

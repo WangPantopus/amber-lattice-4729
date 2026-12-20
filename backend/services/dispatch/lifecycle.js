@@ -67,7 +67,7 @@ async function decline({ user, inviteId, businessId = null }) {
 }
 
 /** Wave C's send body from what the business answered: spec §5.2's keys, with the quote form's own beside them. */
-function waveCBody(dispatch, invite, body, requestId) {
+function waveCBody(dispatch, invite, body, requestId, unlinked = null) {
   const total = Number(body.quote_cents);
   if (!Number.isInteger(total) || total < 100 || total > 2_500_000) throw validation('quote_cents', 'A quote can be $1.00 to $25,000.00.');
   const tax = Number(body.tax_cents || 0);
@@ -88,7 +88,9 @@ function waveCBody(dispatch, invite, body, requestId) {
   if (minutes != null && (minutes < 15 || minutes > 10_080)) throw validation('proposed_window', 'A visit can be 15 minutes to 7 days.');
   const deposit = Number(body.deposit_cents || 0);
   if (!Number.isInteger(deposit) || deposit < 0) throw validation('deposit_cents', "That deposit isn't right.");
-  const replaces = invite.status === 'quoted' ? invite.quote_id : null;
+  // A changed answer replaces the quote the invite holds; or, for an invite not linked yet, the quote an earlier try
+  // sent for it that is still open (its link was never written): never a second open quote for one invite.
+  const replaces = invite.status === 'quoted' ? invite.quote_id : (unlinked?.id || null);
   return {
     customer_user_id: dispatch.origin_user_id,
     // The same answer sent twice is one quote; a changed answer is a new one that replaces the last. Always derived
@@ -121,7 +123,7 @@ async function quote({ user, inviteId, businessId = null, body }) {
   const expired = invite.expires_at && Date.parse(invite.expires_at) <= Date.now();
   if (!open || !['sent', 'quoted'].includes(invite.status) || expired) throw inviteClosed(dispatch.id);
   // The firewall once more, at the moment of the quote: a licence that lapsed since the invite doesn't quote.
-  if (dispatch.license_required && !(await candidates.licenceOf(invite.candidate_id)).active) {
+  if (dispatch.license_required && !(await candidates.licenceOf(invite.candidate_id, dispatch.scope_packet?.category || null)).active) {
     throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active licence.');
   }
 
@@ -134,19 +136,28 @@ async function quote({ user, inviteId, businessId = null, body }) {
     if (!sent || !same(sent.business_user_id, invite.candidate_id) || !same(sent.customer_user_id, dispatch.origin_user_id)
       || sent.status !== 'sent' || Date.parse(sent.expires_at) <= Date.now()) throw notFound();
     // One quote answers one request: a quote another open invite already holds is "not here" for this one.
+    // (Also one let go with it: an undone approval puts that invite back with its quote.)
     const { data: held, error: heldError } = await supabaseAdmin.from('DispatchInvite').select('id').eq('quote_id', sent.id)
-      .in('status', ['quoted', 'accepted']).neq('id', invite.id).limit(1);
+      .in('status', ['quoted', 'accepted', 'released']).neq('id', invite.id).limit(1);
     if (heldError) throw unavailable();
     if (held.length) throw notFound();
+    // An invite already answered keeps its quote: to change the answer the quote itself is changed (a new price sent
+    // here, or in the conversation), never swapped for another, which would leave the first open outside the request.
+    if (invite.status === 'quoted' && invite.quote_id && !same(invite.quote_id, sent.id)) {
+      throw fail(409, 'INVALID_STATE', 'You already answered this request with another quote. Change that quote, or take it back first.', { dispatchId: dispatch.id });
+    }
     made = !same(invite.quote_id, sent.id);
   } else {
+    // For an invite not answered yet: the request id this answer goes out under, and the open quote an earlier try
+    // may have sent for it without its link being written.
+    const pending = invite.status === 'quoted' ? null : await quoteLink.openRequestId(invite);
     const result = await quotes().send({
       businessId: invite.candidate_id,
       businessName: await invoicePayments().businessNameOf(invite.candidate_id),
       actorId: user.id,
       // A first answer goes out under the invite's own request id, or the next one when an earlier try's quote was
       // taken back (quoteLink.openRequestId): the business can always answer again.
-      body: waveCBody(dispatch, invite, body, invite.status === 'quoted' ? null : (await quoteLink.openRequestId(invite)).id),
+      body: waveCBody(dispatch, invite, body, pending?.id || null, pending?.quote || null),
       // The requester chose to ask this business: it may quote a customer it has not met. Every other rule stands.
       invited: true,
     });
@@ -158,11 +169,17 @@ async function quote({ user, inviteId, businessId = null, body }) {
       actor: 'candidate', actor_id: invite.candidate_id, invite: quoteLink.inviteTerms(dispatch.id, invite, sent),
     });
   } catch (err) {
-    // The quote went out and the invite doesn't point at it (the request moved on while it was being sent; or the
-    // link's write failed): left open in the conversation it could be accepted outside its dispatch. The quote this
-    // call sent is taken back before the error is answered. If even that fails, the next read of the dispatch (and
-    // any accept of the quote) finds it by its request id and links it (quoteLink.adopt).
-    if (!body.quote_id) {
+    // The move may have gone through with only its answer lost: then the invite points at the quote, and that is that.
+    const now = await store.readInvite(invite.id).catch(() => null);
+    if (now && now.status === 'quoted' && same(now.quote_id, sent.id)) return { made, quoteId: sent.id, dispatchId: dispatch.id, inviteId: invite.id };
+    // The quote went out and the invite doesn't point at it. Left open in the conversation it is still the request's:
+    // an accept of it there, and the next read of the dispatch, link it first (by its request id, or through the
+    // quote it replaced), and it is refused there if it can no longer join. So:
+    //  - the request has moved on for good (a refusal, not a failure): the quote this call sent is taken back now;
+    //  - anything else (a timeout, the database away): nothing is taken back. Taking back a quote that replaced the
+    //    invite's own would leave both dead and cost the business its place; the next read follows or links it.
+    const refused = Boolean(err.statusCode) && err.statusCode < 500;
+    if (!body.quote_id && refused) {
       await quotes().withdraw({
         businessId: invite.candidate_id, businessName: await invoicePayments().businessNameOf(invite.candidate_id),
         quoteId: sent.id, actorId: user.id, expectedState: 'sent', fromDispatch: true,
@@ -190,9 +207,11 @@ function accessColumns(dispatch, { accessKind = null, accessInstructions = null 
 }
 
 /** Saves the access columns (never the status; the database allows these on a dispatch that is not closed). */
-async function saveAccess(dispatch, columns) {
+async function saveAccess(dispatch, columns, { open = false } = {}) {
+  // Always for a dispatch somebody is chosen for; `open`: only while it is not booked yet (the approve path).
   const { data, error } = await supabaseAdmin.from('Dispatch').update(columns).eq('id', dispatch.id).eq('origin_user_id', dispatch.origin_user_id)
-    .in('status', ['routing', 'offers_ready', 'scheduled', 'changed', 'in_motion']).select('*');
+    .not('accepted_fulfiller_id', 'is', null)
+    .in('status', open ? ['routing', 'offers_ready'] : ['offers_ready', 'scheduled', 'changed', 'in_motion']).select('*');
   if (error) {
     logger.error('dispatch.access_not_saved', { dispatchId: dispatch.id, error: error.message, code: error.code });
     throw unavailable();
@@ -220,6 +239,12 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
   const access = accessColumns(dispatch, { accessKind, accessInstructions });
   const alreadyOurs = invite.status === 'accepted' && same(dispatch.accepted_fulfiller_id, invite.candidate_id);
   if (!alreadyOurs && !store.OPEN_FOR_QUOTES.includes(dispatch.status)) throw invalidState(dispatch.id);
+  // Asked again once the job is booked: it is booked, and nothing is written (never a note or a window, which the
+  // requester may have taken back since). Asked again on a dispatch that has moved past that, or is over: not here.
+  if (alreadyOurs && dispatch.status !== 'offers_ready') {
+    if (dispatch.status === 'scheduled' && invite.terms_digest === termsDigest) return { dispatchId: dispatch.id, pay: null };
+    throw invalidState(dispatch.id);
+  }
   if (invite.terms_digest !== termsDigest) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: dispatch.id });
 
   const quote = (await quoteLink.readQuotes([invite.quote_id])).get(String(invite.quote_id).toLowerCase());
@@ -238,10 +263,17 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
   const approved = await quoteLink.approveInDatabase(dispatch, invite, termsDigest);
   dispatch = approved.dispatch;
   // The note, sealed, and the window it opens in: saved before any money moves, so a deposit that finishes with the
-  // app closed still ends in a scheduled dispatch that has its note. A repeat without a note keeps the one saved.
-  if (accessKind || (['routing', 'offers_ready'].includes(dispatch.status) && !dispatch.access_expires_at)) {
-    const keep = !accessKind && dispatch.access_kind;
-    dispatch = (await saveAccess(dispatch, { ...(keep ? {} : access), ...accessWindow(dispatch) })) || dispatch;
+  // app closed still ends in a scheduled dispatch that has its note. Only while the job is not booked yet.
+  //  - A new approval (not a repeat) always gets its own note and its own window, from this call alone: whatever was
+  //    saved for an earlier choice (another business, another day) is never carried over to this one (D2-INV-2).
+  //  - A repeat keeps what the first try saved, unless it brings a note of its own.
+  if (['routing', 'offers_ready'].includes(dispatch.status)) {
+    if (!approved.replayed) {
+      dispatch = (await saveAccess(dispatch, { ...access, ...accessWindow(dispatch) }, { open: true })) || dispatch;
+    } else if (accessKind || !dispatch.access_expires_at) {
+      const keep = !accessKind && dispatch.access_kind;
+      dispatch = (await saveAccess(dispatch, { ...(keep ? {} : access), ...accessWindow(dispatch) }, { open: true })) || dispatch;
+    }
   }
 
   // Step 2: Wave C's accept (its own lock, its own check of the total). With a deposit, the invoice to pay.
@@ -270,8 +302,11 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
 async function setAccess({ user, dispatchId, accessKind = null, accessInstructions = null, revoke = false }) {
   const dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (!['offers_ready', 'scheduled', 'changed', 'in_motion'].includes(dispatch.status) || !dispatch.accepted_fulfiller_id) throw invalidState(dispatch.id);
+  // Nothing saved (the dispatch moved on in the same moment): said so, never answered as done. A note that was
+  // meant to be taken back and wasn't must not read as taken back.
+  const moved = () => invalidState(dispatch.id);
   if (revoke) {
-    await saveAccess(dispatch, { access_kind: null, access_grant_encrypted: null, access_expires_at: new Date().toISOString() });
+    if (!(await saveAccess(dispatch, { access_kind: null, access_grant_encrypted: null, access_expires_at: new Date().toISOString() }))) throw moved();
     return { dispatchId: dispatch.id };
   }
   if (!accessKind) throw validation('access_kind', 'Choose how they get in.');
@@ -281,13 +316,16 @@ async function setAccess({ user, dispatchId, accessKind = null, accessInstructio
     window = { access_valid_from: new Date().toISOString(), access_expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() };
   }
   // A window that was ended on purpose is opened again by giving access again.
-  await saveAccess(dispatch, { ...accessColumns(dispatch, { accessKind, accessInstructions }), ...window });
+  if (!(await saveAccess(dispatch, { ...accessColumns(dispatch, { accessKind, accessInstructions }), ...window }))) throw moved();
   return { dispatchId: dispatch.id };
 }
 
 // ── The work ─────────────────────────────────────────────────
 
 /** The dispatch, for the caller acting as its accepted fulfiller; the 404 otherwise. */
+/** The business a caller acted for as the accepted fulfiller (for the answer's read); null for a person. */
+const actedFor = (dispatch) => (dispatch.accepted_fulfiller_type === 'business' ? dispatch.accepted_fulfiller_id : null);
+
 async function asFulfiller(user, dispatchId, businessId, permission = 'quotes.manage') {
   const dispatch = await store.readDispatch(dispatchId);
   if (!dispatch || !dispatch.accepted_fulfiller_id) throw notFound();
@@ -309,7 +347,7 @@ async function status({ user, dispatchId, businessId = null, status: to, complet
       await notices.toRequester(dispatch, { type: 'dispatch_status', title: 'On the way', body: `${notices.what(dispatch)}: they are on the way.`,
         metadata: { dispatch_id: dispatch.id, status: 'in_motion' }, idempotencyKey: `dispatch-in-motion:${dispatch.id}` });
     }
-    return { dispatchId: dispatch.id };
+    return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
   }
   const notes = completionProof?.notes == null ? null : String(completionProof.notes).trim().slice(0, 1000) || null;
   const media = await scope.ownPhotos(completionProof?.media_file_ids || [], user.id, 'completion_proof.media_file_ids');
@@ -321,7 +359,7 @@ async function status({ user, dispatchId, businessId = null, status: to, complet
     await notices.toRequester(moved.dispatch, { type: 'dispatch_status', title: 'Marked done', body: `${notices.what(dispatch)}: confirm when you've looked.`,
       metadata: { dispatch_id: dispatch.id, status: 'reported_done' }, idempotencyKey: `dispatch-done:${dispatch.id}` });
   }
-  return { dispatchId: dispatch.id };
+  return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
 }
 
 /**
@@ -417,7 +455,7 @@ async function attention({ user, dispatchId, businessId = null }) {
   // went through with its answer lost is put right by the second.
   const hold = dispatch.linked_quote_id ? await quotes().holdPayouts(dispatch.linked_quote_id) : { ok: true, previous: [] };
   if (!hold.ok) throw unavailable("We couldn't pause this job. Please try again.");
-  if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id };
+  if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   let moved;
   try {
     moved = await store.transition(dispatch.id, from, 'needs_attention', party.side === 'requester'
@@ -428,7 +466,7 @@ async function attention({ user, dispatchId, businessId = null }) {
     if (now && now.status !== 'needs_attention') await quotes().restorePayouts(hold.previous);
     throw err;
   }
-  if (moved.replayed) return { dispatchId: dispatch.id };
+  if (moved.replayed) return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   // The team hears ids and the side that asked: never an address, a name or what was typed.
   void require('../alertingService').sendAlert({
     severity: 'warning',
@@ -444,7 +482,7 @@ async function attention({ user, dispatchId, businessId = null }) {
   } else if (party.side === 'business') {
     await notices.toRequester(dispatch, { ...text, idempotencyKey: `dispatch-attention:${dispatch.id}` });
   }
-  return { dispatchId: dispatch.id };
+  return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
 }
 
 // ── Calling it off ───────────────────────────────────────────
@@ -465,7 +503,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
     return { dispatch: await requests.own(dispatchId, user.id), side: 'requester' };
   });
   let dispatch = await quoteLink.reconcile(party.dispatch);
-  if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id };
+  if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   const quote = dispatch.linked_quote_id ? (await quoteLink.readQuotes([dispatch.linked_quote_id])).get(String(dispatch.linked_quote_id).toLowerCase()) : null;
 
   if (party.side === 'business') {
@@ -482,7 +520,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
     const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'fulfiller', actor_id: dispatch.accepted_fulfiller_id });
     // Wave C told the customer that the job is off (and what came back); with no quote, the dispatch tells them.
     if (!moved.replayed && !quote) await quoteLink.cancelledNotices(moved.dispatch, { by: 'business' });
-    return { dispatchId: dispatch.id };
+    return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
   }
 
   if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
@@ -520,14 +558,14 @@ async function cancel({ user, dispatchId, businessId = null }) {
       }
       // A deposit recorded between Wave C's read and its close is refused there ("Refund the deposit first"): the same answer.
       if (!['DEPOSIT_PAID', 'QUOTE_ALREADY_ACCEPTED'].includes(err.code)) throw Object.assign(err, { dispatchId: err.statusCode === 409 ? dispatch.id : undefined });
-      const paid = job.status === 'done' ? quote.total_cents : quote.deposit_cents;
+      const paid = job.status === 'done' ? job.total_cents : job.deposit_cents;
       throw fail(409, 'DEPOSIT_PAID',
         `You paid ${money(paid)} for this job, so the business cancels it and refunds you. Message them, or tell us there's a problem.`,
         { dispatchId: dispatch.id, room_id: job.room_id || null, paid_text: money(paid), doors: ['message_business', 'attention'] });
     }
   }
   const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'origin', actor_id: user.id });
-  if (!moved.replayed && !quote) await quoteLink.cancelledNotices(moved.dispatch, { by: 'requester' });
+  if (!moved.replayed && !job) await quoteLink.cancelledNotices(moved.dispatch, { by: 'requester' });
   return { dispatchId: dispatch.id };
 }
 

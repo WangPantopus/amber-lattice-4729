@@ -28,7 +28,11 @@ const { unavailable, same } = require('./errors');
 const MILE = 1609.344;
 const RADIUS_MILES = 25;
 const REBOOK_RADIUS_MILES = 50;
-const NEARBY_READ = 200;
+// How many of the nearest published businesses are read. They come nearest first and of every kind (shops and
+// restaurants too), so the read is wide: in a dense place a narrow one would drop the trades a few miles out. The read
+// for businesses named by the requester (a selection, a rebook up to 50 miles) is wider still.
+const NEARBY_READ = 500;
+const NEARBY_READ_NAMED = 1500;
 const LICENCE_CHECKS = 24;   // the nearest matches whose licence is read for a job that needs one
 const SHOWN = 5;
 const PRESELECTED = 3;
@@ -42,16 +46,17 @@ function distanceOf(metres) {
 const refOf = (row) => ({ id: row.business_user_id, name: row.name || row.username, username: row.username, avatar_url: row.profile_picture_url || null });
 
 /** Published businesses with a place within `miles` of the point, nearest first as the database lists them. */
-async function nearby({ lat, lon }, miles) {
+async function nearby({ lat, lon }, miles, limit = NEARBY_READ) {
   const { data, error } = await supabaseAdmin.rpc('find_businesses_nearby', {
     p_center_lat: lat, p_center_lon: lon, p_radius_meters: Math.round(miles * MILE), p_viewer_home_id: null,
-    p_categories: null, p_rating_min: null, p_limit: NEARBY_READ, p_entity_types: null,
+    p_categories: null, p_rating_min: null, p_limit: limit, p_entity_types: null,
   });
   if (error) {
     logger.warn('dispatch.candidates_unread', { error: error.message });
     throw unavailable("We couldn't look for businesses right now. Please try again.");
   }
-  return data || [];
+  // A pop-up is somewhere for a few days: never a business a home's work is put to.
+  return (data || []).filter((row) => row.business_type !== 'pop_up_temporary');
 }
 
 /** The requester's customer records at these businesses that carry a payment: business id → { last_paid_at, paid_count }. */
@@ -75,15 +80,53 @@ async function workedHere(homeId, businessIds, trade) {
   return new Set((data || []).map((row) => String(row.performed_by).toLowerCase()));
 }
 
+// A licence that the registry itself says is in force. A status that is missing, pending, on probation or anything
+// else is not "active" here, whatever a public page may show.
+const LICENCE_IN_FORCE = /^(active|current|licensed|issued|in good standing|good standing)$/i;
+const LICENCE_PULLED = /(suspend|revok|denied|surrender)/i;
+const today = () => new Date().toISOString().slice(0, 10);
+const ended = (date, day) => Boolean(date) && String(date).slice(0, 10) < day;
+
 /**
- * Whether a business holds an active licence, and what its licence lines say it does. Read where the business page
- * reads its trust lines; no linked record, or an unread one, is "no" (fail closed).
+ * Whether a business holds a contractor's licence that is in force FOR THIS TRADE (D2-INV-1), and what that licence
+ * says it covers. Read from the business's OWN linked registry records only (never a record that merely shares its
+ * tax number), and it is "yes" only when all of this holds:
+ *   - a contractor-licence record whose registry status is explicitly in force and whose term has not ended;
+ *   - that licence names the trade (its type or a specialty; a general contractor's covers construction and a home
+ *     project of no named trade, never plumbing, electrical, heating, roofing, trees or gas by itself);
+ *   - the bond and the insurance the same record carries are not cancelled, impaired or ended;
+ *   - no contractor licence of the business is suspended, revoked, denied or surrendered.
+ * `tradeKey` null: any regulated trade (for a badge with no job to judge by). No record, or an unread one, is "no".
+ * @returns {Promise<{ active: boolean, words: string[] }>}
  */
-async function licenceOf(businessId) {
+async function licenceOf(businessId, tradeKey = null) {
   try {
-    const trust = await require('../publicRecords').trustLinesFor(businessId);
-    const lines = (trust?.trust_lines || []).filter((line) => line.kind === 'licence');
-    return { active: lines.some((line) => line.state === 'good' || line.state === 'warn'), words: lines.map((line) => line.text) };
+    const { data, error } = await supabaseAdmin.from('PublicBusinessRecord')
+      .select('id, source, kind, status, valid_until, facts').eq('business_user_id', businessId).is('gone_at', null).limit(50);
+    if (error) throw error;
+    const day = today();
+    const own = (data || []).filter((row) => row.kind === 'contractor_licence');
+    if (own.some((row) => LICENCE_PULLED.test(String(row.status || row.facts?.licence?.status || '')))) return { active: false, words: [] };
+    const wordsOf = (row) => [row.facts?.licence?.type, ...(Array.isArray(row.facts?.licence?.specialties) ? row.facts.licence.specialties : [])]
+      .filter((text) => typeof text === 'string' && text.trim());
+    const regulated = trades.TRADES.filter((trade) => trade.licenseRequired && trade.business).map((trade) => trade.key);
+    const covers = (row, key) => {
+      const words = wordsOf(row);
+      if (trades.businessDoes(key, words)) return true;
+      // A general contractor's licence: construction and remodeling, and a home project that names no trade.
+      return ['structural', 'home_other'].includes(key) && words.some((text) => /\bgeneral\b/i.test(text));
+    };
+    const good = own.filter((row) => {
+      const status = String(row.status || row.facts?.licence?.status || '').trim();
+      if (!LICENCE_IN_FORCE.test(status)) return false;
+      if (ended(row.facts?.licence?.expires || row.valid_until, day)) return false;
+      for (const kind of ['bond', 'insurance']) {
+        const fact = row.facts?.[kind];
+        if (fact && (['cancelled', 'impaired', 'expired'].includes(fact.status) || ended(fact.expires, day))) return false;
+      }
+      return tradeKey ? covers(row, tradeKey) : regulated.some((key) => covers(row, key));
+    });
+    return { active: good.length > 0, words: good.flatMap(wordsOf) };
   } catch (err) {
     logger.warn('dispatch.licence_unread', { businessId, error: err.message });
     return { active: false, words: [] };
@@ -139,7 +182,7 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const wanted = only ? new Set(only.map((id) => String(id).toLowerCase())) : null;
   const asked = rebookBusinessId ? String(rebookBusinessId).toLowerCase() : null;
 
-  let rows = await nearby(home, asked || wanted ? REBOOK_RADIUS_MILES : RADIUS_MILES);
+  let rows = await nearby(home, asked || wanted ? REBOOK_RADIUS_MILES : RADIUS_MILES, asked || wanted ? NEARBY_READ_NAMED : NEARBY_READ);
   const idOf = (row) => String(row.business_user_id).toLowerCase();
   if (wanted) rows = rows.filter((row) => wanted.has(idOf(row)));
   if (!rows.length) return { candidates: [], rebook: null };
@@ -172,7 +215,7 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
     || a.id.localeCompare(b.id);
   matches.sort(rank);
   const toCheck = licenseRequired ? matches.slice(0, LICENCE_CHECKS) : matches.slice(0, wanted ? matches.length : SHOWN + 3);
-  const licences = await Promise.all(toCheck.map((entry) => licenceOf(entry.row.business_user_id)));
+  const licences = await Promise.all(toCheck.map((entry) => licenceOf(entry.row.business_user_id, trade.key)));
   toCheck.forEach((entry, index) => {
     entry.licensed = licences[index].active;
     // A licence that names the trade counts as the business saying so.
@@ -180,6 +223,13 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   });
   if (licenseRequired) matches = toCheck.filter((entry) => entry.licensed);
   matches.sort(rank);
+  // Nobody asks their own business: its team was left out above; anyone else inside it (a seat, a bound seat) is
+  // left out here by the rule every business payment uses (public.business_insider). Read for the few that are
+  // about to be shown or were named; a check that can't be made refuses the request, never guesses.
+  const shortlist = wanted ? matches : matches.slice(0, SHOWN + 3);
+  const insider = await Promise.all(shortlist.map((entry) => require('../businessMoney/shared').isBusinessInsider(entry.row.business_user_id, userId)));
+  const inside = new Set(shortlist.filter((entry, index) => insider[index]).map((entry) => entry.id));
+  matches = matches.filter((entry) => !inside.has(entry.id));
   if (!wanted) matches = matches.slice(0, SHOWN);
 
   const rebookEntry = matches.find((entry) => entry.rebookAsked) || matches.find((entry) => entry.paid && entry.fits) || null;

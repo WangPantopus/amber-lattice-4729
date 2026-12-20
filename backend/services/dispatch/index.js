@@ -77,8 +77,10 @@ const v1 = {
 const lifecycle = () => require('./lifecycle');
 /** The dispatch as the caller reads it, once what they asked for is done. */
 async function after(done, { user, businessId = null }) {
-  const { dispatchId } = await done;
-  return { dispatch: (await views.readForRole({ user, dispatchId, businessId })).dispatch };
+  // `actedFor`: the business the caller acted for when they didn't name one (its team member, answering for the
+  // accepted business): the answer is read as that business, never as a stranger (which was a 404 after the write).
+  const { dispatchId, actedFor = null } = await done;
+  return { dispatch: (await views.readForRole({ user, dispatchId, businessId: businessId || actedFor })).dispatch };
 }
 
 module.exports = {

@@ -250,6 +250,9 @@ async function movePayout(booking) {
   if (bill.error) unmoved(bill.error);
   const quoteId = booking.policy_snapshot?.quote_id;
   const quotes = quoteId ? require('../quotes/quotes') : null;
+  // A job paused by a problem reported on its dispatch keeps its payouts held whatever its visit does
+  // (services/dispatch: needs_attention); moving the visit never gives them a payout time again.
+  if (quoteId && await require('../dispatch/quoteLink').payoutsPaused(quoteId)) return;
   const [deposit, quoteBill] = quotes ? await Promise.all([quotes.depositPaymentOf(quoteId), quotes.billPaymentOf(quoteId)]) : [null, null];
   const paymentIds = [booking.payment_id || deposit, bill.data?.payment_id, quoteBill].filter(Boolean);
   if (!paymentIds.length) return;
