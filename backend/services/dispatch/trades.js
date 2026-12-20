@@ -53,7 +53,7 @@ const TRADES = [
     words: /\b(clean\w*|maid|housekeep\w*|deep clean|move[- ]out clean\w*|carpet (clean\w*|shampoo\w*)|window (clean\w*|wash\w*))\b/i,
     business: /clean|maid|housekeep|janitor/i },
   { key: 'landscaping', label: 'Lawn & landscaping', group: 'home', licenseRequired: false, log: 'landscape',
-    words: /\b(landscap\w*|lawn\w*|mow\w*|yard (work|clean\w*|care)|hedges?|shrubs?|mulch\w*|weed\w*|leaf (removal|blowing)|rak(e|ing) leaves|sod|irrigation|sprinkler (repair|head)s?|garden(ing|er)?|prun\w*|trim (the|my|our) (hedge|bush|shrub|tree)\w*)\b/i,
+    words: /\b(landscap\w*|lawn\w*|mow\w*|yard (work|clean\w*|care)|hedges?|shrubs?|mulch\w*|weed\w*|leaf (removal|blowing|clean\w*|pick\w*)|(rak\w*|blow\w*|bag\w*|clear\w*) (up )?(the |my |our )?leaves|sod|irrigation|sprinkler (repair|head)s?|garden(ing|er)?|prun\w*|trim (the|my|our) (hedge|bush|shrub|tree)\w*)\b/i,
     business: /landscap|lawn|garden|yard|irrigation|nursery/i },
   { key: 'handyman', label: 'Handyman', group: 'home', licenseRequired: false, log: 'generic',
     words: /\b(handyman|handy ?(man|person)|odd jobs?|small repairs?|fix (a|an|the|my|our) (door|drawer|shelf|cabinet|gate|fence board|squeak\w*)|hang (a|the|my|some) (tv|shelf|shelves|picture|mirror|curtain)\w*|assembl\w*|mount (a|the|my) tv|caulk\w*|patch (a|the) (hole|drywall))\b/i,
@@ -212,8 +212,16 @@ function classify(prompt, { asked = null, suggested = null } = {}) {
   const regulated = namesRegulatedWork(text);
   const namedRegulated = regulatedTradesNamed(text);
   // A regulated trade named beside a plain one wins: "clean the gutters and fix the roof leak" is a roofing job.
+  // "Clean up" is also how yard work and washing a driveway are asked for ("lawn mowing and leaf cleanup"): where
+  // the words would be filed as cleaning and speak at least as much of one of those, it is that. Nothing else moves.
+  const said = (hit) => (text.match(new RegExp(hit.words.source, 'gi')) || []).length;
+  let plain = hits.find((hit) => hit.group !== 'favor' && !hit.licenseRequired) || hits[0] || null;
+  if (plain?.key === 'cleaning') {
+    const outdoors = hits.find((hit) => ['landscaping', 'pressure_washing'].includes(hit.key) && said(hit) >= said(plain));
+    if (outdoors) plain = outdoors;
+  }
   let trade = hits.find((hit) => hit.licenseRequired) || (namedRegulated.length ? BY_KEY.get(namedRegulated[0]) : null)
-    || hits.find((hit) => hit.group === 'favor') || hits[0] || null;
+    || hits.find((hit) => hit.group === 'favor') || plain || null;
   let source = 'rules';
   // The app may say which it is; unsaid, wanting to buy a thing shows in the words, and only where no trade does.
   // Words that name regulated work are a request for work whatever the app said (rule A).
