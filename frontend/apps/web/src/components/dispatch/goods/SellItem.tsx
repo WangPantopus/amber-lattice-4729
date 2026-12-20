@@ -11,6 +11,7 @@ import { apiError, formatCents, parseDollars, requestId } from '@/components/mon
 import { dispatchKeys, dispatchPath, useDispatchGate } from '@/lib/dispatch';
 import { primaryHomeQuery } from '@/lib/primaryHome';
 import { CARD, FIELD, PRIMARY, usePhotoPicker } from './itemParts';
+import { notListedKey } from './ItemView';
 
 const MODE_LABELS: Record<string, string> = { item_sale: 'Sell', item_rent: 'Rent out', item_borrow: 'Lend', item_free: 'Give away' };
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -24,6 +25,8 @@ export default function SellItem() {
   const defaults = useQuery({ queryKey: ['dispatch', 'goods', 'selling-defaults'], queryFn: () => api.dispatchGoods.getSellingDefaults(), enabled: !!gate, staleTime: 5 * 60_000, retry: false });
   const home = useQuery({ ...primaryHomeQuery(), enabled: !!gate, retry: false }).data?.home ?? null;
   const picker = usePhotoPicker(6);
+  const categories = options.data?.categories ?? [];
+  const conditions = options.data?.conditions ?? [];
 
   // As built the server names each mode `{ key, label }`; the first pin sent plain keys.
   const modes = (options.data?.modes ?? ['item_free', 'item_borrow'])
@@ -94,6 +97,7 @@ export default function SellItem() {
     const depositCents = mode === 'item_rent' && deposit.trim() ? parseDollars(deposit) : 0;
     if (!specs.title?.trim() || specs.title.trim().length < 3) return setProblem('Give it a name.');
     if (picker.count === 0) return setProblem('Add at least one photo.');
+    if (categories.length > 0 && !specs.category) return setProblem('Pick a category.');
     if (mode === 'item_sale' && (!askCents || askCents < 500)) return setProblem('Set a price of $5 or more.');
     if (mode === 'item_sale' && floor.trim() && (!floorCents || floorCents > (askCents ?? 0))) return setProblem('The lowest offer can’t be more than the price.');
     if (mode === 'item_rent' && (!dayCents || dayCents < 500)) return setProblem('Set a daily price of $5 or more.');
@@ -120,8 +124,10 @@ export default function SellItem() {
       let shown = made.dispatch;
       try {
         shown = (await api.dispatchGoods.publish(id, floorCents ? { floor_cents: floorCents } : {})).dispatch ?? shown;
-      } catch {
+      } catch (error) {
         // Saved but not listed (payouts not set up, say): its page says what is left and has List it.
+        const refused = apiError(error);
+        if (refused.code === 'PAYEE_NOT_READY') queryClient.setQueryData(notListedKey(id), refused.message);
       }
       queryClient.setQueryData(dispatchKeys.one(id), { dispatch: shown });
       router.push(dispatchPath(id));
@@ -139,8 +145,6 @@ export default function SellItem() {
       </div>
     );
   }
-  const categories = options.data?.categories ?? [];
-  const conditions = options.data?.conditions ?? [];
   return (
     <div className="mx-auto max-w-2xl px-4 py-6" data-testid="sell.page">
       <div className="mb-4 flex items-center gap-3">

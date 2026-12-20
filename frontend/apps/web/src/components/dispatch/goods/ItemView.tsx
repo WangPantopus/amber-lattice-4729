@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, CheckCircle2, KeyRound, Lock, MapPin, MessageCircleQuestion, User } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -10,7 +11,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
-import { CLOSED_STATUSES, dispatchKeys, putRefusalDispatch, windowText } from '@/lib/dispatch';
+import { CLOSED_STATUSES, dispatchKeys, dispatchPath, putRefusalDispatch, windowText } from '@/lib/dispatch';
 import { CARD, FIELD, ItemSummary, PRIMARY, QUIET, usePhotoPicker } from './itemParts';
 
 const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), { ssr: false });
@@ -122,6 +123,9 @@ function PickupCard({ value }: { value: Item }) {
 
 // ── The owner ────────────────────────────────────────────────────────────
 
+/** Where the sell page leaves the reason an item it saved could not be listed (payouts not set up). */
+export const notListedKey = (id: string) => ['dispatch', 'goods', 'not-listed', id] as const;
+
 function OwnerPart({ value }: { value: Item }) {
   const { busy, run } = useItemRun(value);
   const actions = value.actions ?? {};
@@ -133,6 +137,24 @@ function OwnerPart({ value }: { value: Item }) {
   const offers = (value.offers ?? []).filter((o) => o?.id);
   const sale = value.route_mode === 'item_sale';
   const floorCents = floor.trim() ? parseDollars(floor) : null;
+  const queryClient = useQueryClient();
+  // Why it isn't listed yet, when listing was refused for payouts (here or on the sell page just before).
+  const [payoutsNote, setPayoutsNote] = useState<string | null>(() => queryClient.getQueryData<string>(notListedKey(value.id)) ?? null);
+  const publish = async () => {
+    try {
+      await api.dispatchGoods.publish(value.id, floorCents ? { floor_cents: floorCents } : {}).then((answer) => {
+        if (answer?.dispatch?.id) queryClient.setQueryData(dispatchKeys.one(value.id), { dispatch: answer.dispatch });
+      });
+      queryClient.removeQueries({ queryKey: notListedKey(value.id) });
+      setPayoutsNote(null);
+      void queryClient.invalidateQueries({ queryKey: ['dispatch', 'goods'] });
+      toast.success('Listed. You’ll hear when someone wants it.');
+    } catch (error) {
+      const e = apiError(error);
+      if (e.code === 'PAYEE_NOT_READY') setPayoutsNote(e.message);
+      else toast.error(goodsErrorText(error));
+    }
+  };
 
   return (
     <>
@@ -149,10 +171,15 @@ function OwnerPart({ value }: { value: Item }) {
           ) : null}
           {actions.publish ? (
             <button type="button" data-testid="item.publish.send" disabled={!!busy || (floor.trim() !== '' && !floorCents)}
-              onClick={() => void run('publish', () => api.dispatchGoods.publish(value.id, floorCents ? { floor_cents: floorCents } : {}), 'Listed. You’ll hear when someone wants it.')}
+              onClick={() => void run('publish', publish)}
               className={`${PRIMARY} mt-4 w-full sm:w-auto`}>
               {busy === 'publish' ? 'Listing…' : 'List it'}
             </button>
+          ) : null}
+          {payoutsNote ? (
+            <p role="alert" data-testid="item.publish.payouts" className="mt-3 text-[13px] text-app-text">
+              {payoutsNote}{' '}<Link href="/app/settings/payments" className="font-semibold text-primary-700 hover:underline dark:text-primary-300">Payment settings</Link>
+            </p>
           ) : null}
         </section>
       ) : null}
@@ -654,6 +681,8 @@ function AcceptedPart({ value }: { value: Item }) {
   const actions = value.actions ?? {};
   const [step, setStep] = useState<dispatchGoods.HandoffStep | null>(null);
   const [runner, setRunner] = useState(false);
+  // Watched, not fetched: set by the runner sheet once a helper is being asked.
+  const openRun = useQuery<string | null>({ queryKey: runKey(value.id), queryFn: async () => null, enabled: false, staleTime: Infinity }).data ?? null;
   const [windowing, setWindowing] = useState(false);
   const proposal = value.rental?.deposit?.proposal ?? null;
   const rental = value.route_mode === 'item_rent' || value.route_mode === 'item_borrow';
@@ -685,7 +714,12 @@ function AcceptedPart({ value }: { value: Item }) {
         {actions.picked_up ? <button type="button" data-testid="item.pickedUp" disabled={!!busy} onClick={() => setStep('picked_up')} className={`${PRIMARY} w-full`}>Picked up</button> : null}
         {actions.returned ? <button type="button" data-testid="item.returned" disabled={!!busy} onClick={() => setStep('returned')} className={`${PRIMARY} w-full`}>Returned</button> : null}
         {actions.ask_window ? <button type="button" data-testid="item.askWindow" disabled={!!busy} onClick={() => setWindowing(true)} className={`${QUIET} w-full`}>Ask for another pickup time</button> : null}
-        {actions.pickup_run ? <button type="button" data-testid="item.pickupRun" disabled={!!busy} onClick={() => setRunner(true)} className={`${QUIET} w-full`}>Have someone pick it up for me</button> : null}
+        {openRun ? (
+          <p data-testid="item.pickupRun.asked" className="text-[13px] text-app-text">
+            A helper near you is being asked to collect it.{' '}
+            <Link href={dispatchPath(openRun)} className="font-semibold text-primary-700 hover:underline dark:text-primary-300">Open</Link>
+          </p>
+        ) : actions.pickup_run ? <button type="button" data-testid="item.pickupRun" disabled={!!busy} onClick={() => setRunner(true)} className={`${QUIET} w-full`}>Have someone pick it up for me</button> : null}
         <CloseButtons value={value} busy={busy} run={run} />
       </div>
       {step === 'picked_up' ? (
@@ -725,15 +759,27 @@ function WindowSheet({ value, onClose }: { value: Item; onClose: () => void }) {
   );
 }
 
+/** The pickup run the buyer asked for from this page (the item's view doesn't name it). */
+const runKey = (id: string) => ['dispatch', 'goods', 'run', id] as const;
+
 function RunnerSheet({ value, onClose }: { value: Item; onClose: () => void }) {
   const { busy, run } = useItemRun(value);
+  const queryClient = useQueryClient();
   const attempt = useRef<string>(requestId());
   return (
     <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Have someone pick it up" subhead="A verified helper near you collects it for you, as a free favor.">
       <div className="space-y-3">
         <p className="text-sm text-app-text">{windowText(value.pickup?.window ?? value.scheduled_window) ? `At the pickup time, ${windowText(value.pickup?.window ?? value.scheduled_window)}.` : 'At the pickup time.'}</p>
         <button type="button" data-testid="item.pickupRun.send" disabled={!!busy}
-          onClick={async () => { if (await run('runner', () => api.dispatchGoods.pickupRun(value.id, attempt.current), 'Asked. You’ll hear when someone takes it.')) onClose(); }}
+          onClick={async () => {
+            const asked = await run('runner', async () => {
+              const answer = await api.dispatchGoods.pickupRun(value.id, attempt.current);
+              // The run is a request of the buyer's own; this page points to it while it is open.
+              if (answer.run?.id) queryClient.setQueryData(runKey(value.id), answer.run.id);
+              return answer;
+            }, 'Asked. You’ll hear when someone takes it.');
+            if (asked) onClose();
+          }}
           className={`${PRIMARY} w-full`}>{busy ? 'Asking…' : 'Ask for a helper'}</button>
         <p className="text-xs text-app-text-secondary">If nobody can, you can still collect it yourself.</p>
       </div>
