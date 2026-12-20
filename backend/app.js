@@ -583,6 +583,7 @@ app.use('/api/businesses', require('./routes/businessLoyalty').businessRouter); 
 app.use('/api/loyalty', require('./routes/businessLoyalty').buyerRouter); // A buyer's punch cards (Phase C1; /mine; noindex)
 app.use('/api/businesses', require('./routes/businessGiftCards').businessRouter); // Buying a business's gift card (Phase C1; switch business_gift_cards; param: /:businessId/gift-cards)
 app.use('/api/gift-cards', require('./routes/businessGiftCards').buyerRouter); // Claiming and listing gift cards (Phase C1; switch business_gift_cards; noindex)
+app.use('/api/dispatch/goods', require('./routes/dispatchGoods')); // Dispatch goods (2C: selling, renting, lending, giving away, Demand Watch); before /api/dispatch, whose /:id would take it
 app.use('/api/dispatch', require('./routes/dispatch')); // Real-World Dispatch, Stage 2 (switch real_world_dispatch: 404 while off; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)

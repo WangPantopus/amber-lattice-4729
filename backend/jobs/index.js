@@ -38,6 +38,7 @@
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
+//   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
 //   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
 // ============================================================
 
@@ -162,6 +163,7 @@ const publicRecordsLoad = require('./publicRecordsLoad');
 const businessFileAlerts = require('./businessFileAlerts');
 const sweepOverdueInvoices = require('./sweepOverdueInvoices');
 const businessOrderSweeper = require('./businessOrderSweeper');
+const dispatchGoodsSweeper = require('./dispatchGoodsSweeper');
 // Real-World Dispatch (Stage 2): what the clock does for a dispatch
 const { runDispatchSweep } = require('./dispatchSweep');
 // Assistant nudges and briefs: pushes held for quiet hours
@@ -984,6 +986,14 @@ function startJobs(options = {}) {
   // Every minute: a card checkout nobody finished in 15 minutes ends; an order nobody answered in two minutes is
   // brought up again; an order nobody accepted by its deadline ends, its card hold let go and its stock returned.
   scheduleCron('* * * * *', wrapJob('businessOrderSweeper', businessOrderSweeper), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Dispatch goods (Stage 2, Sub-Wave 2C) ───
+  // Every 5 minutes: item offers and approvals that ran out, handoffs and returns nobody confirmed, things not
+  // brought back, pickups nobody came for, and items and watches that lapsed.
+  scheduleCron('*/5 * * * *', wrapJob('dispatchGoodsSweeper', dispatchGoodsSweeper), {
     scheduled: true,
     timezone: 'UTC',
   });
