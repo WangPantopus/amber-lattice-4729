@@ -79,6 +79,14 @@ final class DispatchNeedModel {
     private(set) var isOff = false
     /// Photos for the ask (optional), already sent and stripped of their location.
     let photos = DispatchPhotoTray()
+    /// 2B paid help: what the person offers, in dollars as typed.
+    var offerText = ""
+    /// 2B: one crew asked for a set day that others near them may join.
+    var startsCrewDay = false
+    /// 2B: the Crew Day's date (one day within five days, 8 AM to 4 PM).
+    var crewDate = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+    /// 2B: the person chose to ask businesses instead of people.
+    private(set) var asksBusinesses = false
 
     let homeId: String?
     private let api: APIClient
@@ -218,5 +226,109 @@ final class DispatchNeedModel {
     func sendRebook() async {
         guard let rebook = draft?.rebook else { return }
         await send(to: [rebook.id])
+    }
+}
+
+// MARK: - 2B: asking people, and Crew Days
+
+extension DispatchNeedModel {
+    /// How many people near them could help (only ever a count; given at 3 or more, capped at 10).
+    var peopleCount: Int? {
+        for candidate in draft?.candidates ?? [] {
+            if case let .people(count) = candidate { return count }
+        }
+        return nil
+    }
+
+    /// The draft suggests asking people (`favor` or `individual_paid`) and they haven't chosen businesses instead.
+    var asksPeople: Bool {
+        guard !asksBusinesses, peopleCount != nil else { return false }
+        return draft?.suggestedRoute == "favor" || draft?.suggestedRoute == "individual_paid"
+    }
+
+    var isPaidHelp: Bool {
+        draft?.suggestedRoute == "individual_paid"
+    }
+
+    /// Times people can be asked for: soon, within the hold's life for paid help (no "No rush").
+    var peopleWhens: [When] {
+        isPaidHelp ? [.soon, .thisWeek] : [.soon, .thisWeek, .nextWeek]
+    }
+
+    var offerCents: Int? {
+        BusinessMoneyFormat.cents(fromDollars: offerText).flatMap { (500...50000).contains($0) ? $0 : nil }
+    }
+
+    var canAskPeople: Bool {
+        guard when != nil || draftWindowLabel != nil, !isSending else { return false }
+        return !isPaidHelp || offerCents != nil
+    }
+
+    func chooseBusinesses() {
+        asksBusinesses = true
+        showsOthers = true
+    }
+
+    /// Asks people privately. Paid help holds the card first: nobody is asked for a job that isn't funded.
+    func askPeople() async {
+        guard let dispatch = draft?.dispatch, canAskPeople else { return }
+        var body = DispatchPeopleRouteBody(routeMode: isPaidHelp ? "individual_paid" : "favor")
+        body.offerCents = isPaidHelp ? offerCents : nil
+        body.preferredWindow = (when ?? .thisWeek).window()
+        await routeWithHold(dispatch: dispatch, body: body)
+    }
+
+    /// Joins the Crew Day a crew already has near them: same crew, same window.
+    func joinCrewDay(_ groupId: String) async {
+        guard let dispatch = draft?.dispatch, !isSending else { return }
+        await routeWithHold(dispatch: dispatch, body: DispatchPeopleRouteBody(crewDayGroupId: groupId))
+    }
+
+    /// Asks the one picked crew for a set day others near them may join (a window is required).
+    func startCrewDay() async {
+        guard let dispatch = draft?.dispatch, let id = pickable.map(\.id).first(where: { picked.contains($0) }) else { return }
+        var body = DispatchPeopleRouteBody(selectedBusinessIds: [id], crewDay: true)
+        body.preferredWindow = crewWindow
+        await routeWithHold(dispatch: dispatch, body: body)
+    }
+
+    /// Route; when the server answers with a card hold to authorize first, the payment sheet, then the same body again.
+    private func routeWithHold(dispatch: DispatchDTO, body: DispatchPeopleRouteBody) async {
+        problem = nil
+        isSending = true
+        defer { isSending = false }
+        do {
+            var answer: DispatchPayAnswer = try await api.request(DispatchEndpoints.routePeople(id: dispatch.id, body: body))
+            if let sheet = answer.sheet {
+                switch await CheckoutCoordinator().present(sheet.sheetParams) {
+                case .paid:
+                    answer = try await api.request(DispatchEndpoints.routePeople(id: dispatch.id, body: body))
+                case .canceled:
+                    problem = "Nothing was held and nobody was asked."
+                    return
+                case let .declined(message), let .failed(message):
+                    problem = message
+                    return
+                }
+            }
+            step = .sent(answer.dispatch ?? dispatch)
+        } catch {
+            if DispatchFailure.isOff(error) {
+                DispatchFlags.shared.noteOff()
+                isOff = true
+                return
+            }
+            problem = DispatchFailure.message(error, fallback: "Couldn't ask. Try again.")
+        }
+    }
+
+    /// One day, 8 AM to 4 PM on the device's clock (a Crew Day is one day of 12 hours at most within five days).
+    var crewWindow: DispatchWindowDTO {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: crewDate)
+        let start = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: day) ?? day
+        let end = calendar.date(bySettingHour: 16, minute: 0, second: 0, of: day) ?? day
+        let iso = ISO8601DateFormatter()
+        return DispatchWindowDTO(startAt: iso.string(from: start), endAt: iso.string(from: end))
     }
 }

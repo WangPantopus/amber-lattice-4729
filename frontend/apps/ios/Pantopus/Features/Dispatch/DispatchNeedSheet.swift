@@ -129,7 +129,12 @@ extension DispatchNeedSheet {
             if let shop = draft.storefrontHandoff {
                 storefront(shop)
             }
-            if let rebook = draft.rebook, !model.showsOthers {
+            if let crew = draft.help?.crewDay {
+                DispatchNeedCrewDayCard(crew: crew, model: model)
+            }
+            if model.asksPeople {
+                DispatchNeedPeoplePanel(model: model)
+            } else if let rebook = draft.rebook, !model.showsOthers {
                 rebookCard(rebook)
             } else if !model.pickable.isEmpty {
                 picker
@@ -230,6 +235,16 @@ extension DispatchNeedSheet {
                 }
             }
             whenPicker
+            if model.picked.count == 1, model.draft?.licenseRequired == false {
+                Toggle("Let others near you join this crew's day", isOn: $model.startsCrewDay)
+                    .scaledFont(14.5)
+                    .tint(Theme.Color.primary600)
+                    .accessibilityIdentifier("dispatch.need.crewDayStart")
+                if model.startsCrewDay {
+                    DatePicker("The day (8 AM to 4 PM)", selection: $model.crewDate, in: Self.crewDays, displayedComponents: .date)
+                        .accessibilityIdentifier("dispatch.need.crewDate")
+                }
+            }
             DispatchNote(
                 text: "Nothing is sent until you tap Send. They see your area and the job, never your street or your name.",
                 icon: .lock
@@ -342,8 +357,10 @@ extension DispatchNeedSheet {
                         title: count == 1 ? "Send to 1 business" : "Send to \(count) businesses",
                         isLoading: model.isSending,
                         isEnabled: count > 0
-                    ) { await model.sendPicked() }
-                        .accessibilityIdentifier("dispatch.need.send")
+                    ) {
+                        if model.startsCrewDay, count == 1 { await model.startCrewDay() } else { await model.sendPicked() }
+                    }
+                    .accessibilityIdentifier("dispatch.need.send")
                 }
             }
         case .sent:
@@ -360,5 +377,12 @@ extension DispatchNeedSheet {
                     .overlay(alignment: .top) { Divider() }
                     .ignoresSafeArea(edges: .bottom)
             }
+    }
+
+    /// A Crew Day is within the next five days.
+    private static var crewDays: ClosedRange<Date> {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
+        return tomorrow...(calendar.date(byAdding: .day, value: 4, to: tomorrow) ?? tomorrow)
     }
 }

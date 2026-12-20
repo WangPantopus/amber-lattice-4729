@@ -40,6 +40,8 @@ public enum SettingsStackRoute: Hashable {
     case assistantRules
     /// This iPhone → Storage & data (photos, saved pages, Clear cache).
     case storageData
+    /// "Ways I Can Help" (Track A dispatch, 2B).
+    case waysICanHelp
     /// One route intentionally parked until P8.5: data export wizard.
     /// See `docs/t6-open-questions-decisions.md` Q7.
     case placeholder(label: String)
@@ -129,7 +131,7 @@ public struct SettingsView: View {
 
     @ViewBuilder private func destination(for route: SettingsStackRoute) -> some View {
         switch route {
-        case .notifications, .privacy, .knownBusinesses:
+        case .notifications, .privacy, .knownBusinesses, .waysICanHelp:
             groupedDestination(for: route)
         case .identityCenter:
             IdentityCenterView(
@@ -211,6 +213,8 @@ public struct SettingsView: View {
             }) { popLast() }
         case .knownBusinesses:
             KnownBusinessesView { popLast() }
+        case .waysICanHelp:
+            WaysICanHelpView(onBack: { popLast() }, onOpenPayouts: { path.append(.payments) })
         default:
             EmptyView()
         }
@@ -262,6 +266,7 @@ public struct SettingsView: View {
             .assistantMemory: .assistantMemory,
             .assistantRules: .assistantRules,
             .storageData: .storageData,
+            .waysICanHelp: .waysICanHelp,
             .paymentsPayouts: .payments,
             .help: .help,
             .legal: .legal,

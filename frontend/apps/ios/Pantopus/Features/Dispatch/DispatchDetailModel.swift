@@ -60,7 +60,7 @@ final class DispatchDetailModel {
         }
     }
 
-    private let api: APIClient
+    let api: APIClient
     /// The approval a request id was made for: a retry of the same one keeps it.
     @ObservationIgnored private var pendingApproval: (key: String, id: String)?
 
@@ -102,7 +102,7 @@ final class DispatchDetailModel {
     }
 
     /// The dispatch an answer (or a `409`'s body) carried, else a fresh read.
-    private func show(_ answer: DispatchDTO?) async {
+    func show(_ answer: DispatchDTO?) async {
         if let answer {
             phase = .loaded(answer)
         } else {
@@ -349,6 +349,110 @@ final class DispatchDetailModel {
                 }
             }
             toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Couldn't do that. Try again."), kind: .error)
+        }
+    }
+}
+
+// MARK: - 2B: people, card holds and Crew Days
+
+extension DispatchDetailModel {
+    /// An invited person says "I can help": the first to accept is booked; the others are thanked.
+    func accept() async {
+        guard working == nil, let inviteId = dispatch?.invite?.id else { return }
+        working = "accept"
+        defer { working = nil }
+        do {
+            let answer: DispatchRespondResponse = try await api.request(
+                DispatchEndpoints.respond(inviteId: inviteId, body: DispatchRespondBody(action: "accept"))
+            )
+            await show(answer.dispatch)
+            toast = ToastMessage(text: "You're helping. Thank you!", kind: .success)
+        } catch {
+            if DispatchFailure.code(error) == "INVITE_CLOSED" || DispatchFailure.isOff(error) {
+                toast = ToastMessage(text: "Someone else already took this one. Thanks for offering.", kind: .neutral)
+                passed = true
+                return
+            }
+            toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Couldn't do that. Try again."), kind: .error)
+        }
+    }
+
+    /// The helper (or crew) gives the whole payment back before it is paid out.
+    func refundPayment() async {
+        guard working == nil else { return }
+        working = "refund"
+        defer { working = nil }
+        do {
+            let answer: DispatchEnvelope = try await api.request(DispatchEndpoints.refund(id: dispatchId, businessId: businessId))
+            await show(answer.dispatch)
+            toast = ToastMessage(text: "Given back in full.", kind: .success)
+        } catch {
+            toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Couldn't do that. Try again."), kind: .error)
+        }
+    }
+
+    /// The card hold this dispatch waits on from the person, on the payment sheet.
+    func payHold() async {
+        guard working == nil else { return }
+        working = "deposit"
+        defer { working = nil }
+        do {
+            let answer: DispatchPayAnswer = try await api.request(DispatchEndpoints.pay(id: dispatchId))
+            await show(answer.dispatch)
+            if let sheet = answer.sheet { await present(sheet) }
+        } catch {
+            toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Couldn't open the card hold. Try again."), kind: .error)
+        }
+    }
+
+    /// A moved Crew Day: approve the new date (a card hold again when the old one is too short), or cancel.
+    func reapprove() async {
+        guard working == nil, let digest = dispatch?.help?.termsDigest else { return }
+        working = "approve"
+        defer { working = nil }
+        do {
+            let body = DispatchReapproveBody(termsDigest: digest, clientRequestId: UUID().uuidString.lowercased())
+            let answer: DispatchApproveResponse = try await api.request(DispatchEndpoints.reapprove(id: dispatchId, body: body))
+            await show(answer.dispatch)
+            if let sheet = answer.sheet { await present(sheet) } else {
+                toast = ToastMessage(text: "New date approved.", kind: .success)
+            }
+        } catch {
+            if let now = DispatchFailure.dispatch(in: error) { phase = .loaded(now) }
+            toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Couldn't approve that. Try again."), kind: .error)
+        }
+    }
+
+    /// The crew moves its day (weather): every home is asked to approve the new date.
+    func reschedule(groupId: String, start: Date, hours: Int) async -> String? {
+        guard working == nil, let businessId else { return "Open this from your business to move its day." }
+        working = "reschedule"
+        defer { working = nil }
+        let window = DispatchWindowDTO(
+            startAt: QuoteTime.text(start),
+            endAt: QuoteTime.text(start.addingTimeInterval(TimeInterval(hours * 3600)))
+        )
+        do {
+            let body = CrewDayRescheduleBody(businessId: businessId, window: window, reason: "weather")
+            _ = try await api.request(DispatchEndpoints.rescheduleCrewDay(groupId: groupId, body: body), as: EmptyResponse.self)
+            await load()
+            toast = ToastMessage(text: "Moved. Each home is asked to approve the new date.", kind: .success)
+            return nil
+        } catch {
+            return DispatchFailure.message(error, fallback: "Couldn't move the day. Try again.")
+        }
+    }
+
+    private func present(_ sheet: DispatchPaymentSheetDTO) async {
+        switch await CheckoutCoordinator().present(sheet.sheetParams) {
+        case .paid:
+            _ = try? await api.request(DispatchEndpoints.payConfirm(id: dispatchId), as: DispatchEnvelope.self)
+            await load()
+            toast = ToastMessage(text: "Held on your card. You pay when it's done.", kind: .success)
+        case .canceled:
+            toast = ToastMessage(text: "Nothing was held.", kind: .neutral)
+        case let .declined(message), let .failed(message):
+            toast = ToastMessage(text: message, kind: .error)
         }
     }
 }

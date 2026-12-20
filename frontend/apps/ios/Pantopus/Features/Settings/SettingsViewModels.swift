@@ -124,18 +124,19 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
     }
 
     private func rebuild() {
-        var groups: [GroupedListGroup] = [
+        var groups: [GroupedListGroup?] = [
             accountGroup(),
             securityGroup(),
             privacyGroup(),
             notificationsGroup(),
+            waysICanHelpGroup(),
             thisIPhoneGroup(),
             paymentsGroup(),
             supportGroup()
         ]
         if isAdmin { groups.append(adminGroup()) }
         groups.append(signOutGroup())
-        state = .loaded(groups)
+        state = .loaded(groups.compactMap { $0 })
     }
 
     private func accountGroup() -> GroupedListGroup {
@@ -308,6 +309,7 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
         case "blocks": onNavigate(.blocks)
         case "visibility": onNavigate(.privacy)
         case "notificationPreferences": onNavigate(.notifications)
+        case "waysICanHelp": onNavigate(.waysICanHelp)
         case "storageData": onNavigate(.storageData)
         case "export": onNavigate(.dataExport)
         case "memory": onNavigate(.assistantMemory)
@@ -369,6 +371,8 @@ public enum SettingsRoute: Sendable, Hashable {
     /// This iPhone → Storage & data (Instant Screens contract section 7).
     case storageData
     case paymentsPayouts
+    /// "Ways I Can Help" (Track A dispatch, 2B), while it is on for the person.
+    case waysICanHelp
     case help
     case legal
     case about

@@ -161,6 +161,7 @@ struct DispatchDetailView: View {
                 default:
                     requesterAndJob(dispatch)
                 }
+                DispatchHelpSection(dispatch: dispatch, model: model)
                 if let scope = dispatch.scope, dispatch.role != "released" {
                     jobPanel(scope, dispatch: dispatch)
                 }
@@ -423,8 +424,15 @@ extension DispatchDetailView {
                     }
                     .accessibilityIdentifier("dispatch.detail.quote")
                 }
+                if buttons.accept || (dispatch.invite?.help?.pool != nil && buttons.decline) {
+                    PrimaryButton(title: "I can help", isLoading: model.working == "accept") { await model.accept() }
+                        .accessibilityIdentifier("dispatch.detail.accept")
+                }
                 if buttons.decline {
-                    GhostButton(title: "Pass on this one", isLoading: model.working == "decline") { await model.decline() }
+                    GhostButton(
+                        title: dispatch.invite?.help?.pool == nil ? "Pass on this one" : "Not this time",
+                        isLoading: model.working == "decline"
+                    ) { await model.decline() }
                         .accessibilityIdentifier("dispatch.detail.decline")
                 }
                 if buttons.confirm {

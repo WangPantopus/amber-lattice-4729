@@ -60,8 +60,12 @@ enum DispatchInviteRows {
 
     private static func row(_ invite: DispatchInviteDTO, onOpen: @escaping @MainActor @Sendable (String) -> Void) -> RowModel {
         let id = invite.dispatchId ?? ""
-        let more = [invite.preferredWindow?.shown, invite.photoCount.flatMap { $0 > 0 ? ($0 == 1 ? "1 photo" : "\($0) photos") : nil }]
-            .compactMap { $0 }
+        let crew = invite.help?.crewDay.map { day in
+            ["Crew Day", day.homeCount.map { $0 == 1 ? "1 home" : "\($0) homes" }, day.window?.shown].compactMap { $0 }
+                .joined(separator: " \u{00B7} ")
+        }
+        let photos = invite.photoCount.flatMap { $0 > 0 ? ($0 == 1 ? "1 photo" : "\($0) photos") : nil }
+        let more = [crew, invite.preferredWindow?.shown, photos].compactMap { $0 }
         return RowModel(
             id: "businessQuotes.request.\(invite.id)",
             title: invite.categoryLabel ?? "Quote request",
