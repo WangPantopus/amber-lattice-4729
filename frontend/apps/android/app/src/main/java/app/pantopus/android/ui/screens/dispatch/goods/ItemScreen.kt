@@ -193,7 +193,7 @@ private fun ItemHeader(item: ItemDispatchDto) {
     val terms =
         listOfNotNull(
             item.priceText?.takeIf { it.isNotBlank() },
-            item.depositText?.takeIf { it.isNotBlank() }?.let { "$it deposit" },
+            item.depositText?.takeIf { it.isNotBlank() }?.let(::depositWords),
             item.maxDays?.let { if (it == 1) "up to 1 day" else "up to $it days" }.takeIf { item.routeMode != GoodsRepository.MODE_SALE },
         )
     if (terms.isNotEmpty()) {
@@ -280,7 +280,8 @@ private fun OwnerBody(
             modifier = Modifier.fillMaxWidth().testTag("item.takeDown"),
         )
     }
-    if (a?.cancel == true) {
+    // Still up and taking offers, "Take it down" is the way out; calling it off is for a booked hand-over.
+    if (a?.cancel == true && a.unpublish != true) {
         GhostButton(
             title = "Call it off and put it back up",
             onClick = { viewModel.cancel(relist = true) },
@@ -302,7 +303,7 @@ private fun OwnerOffer(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            listOfNotNull(offer.amountText, offer.depositText?.let { "$it deposit" }).joinToString(" · ").ifEmpty { "Free" },
+            listOfNotNull(offer.amountText, offer.depositText?.let(::depositWords)).joinToString(" · ").ifEmpty { "Free" },
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -316,7 +317,10 @@ private fun OwnerOffer(
                 " · ",
             )
         if (from.isNotBlank()) IconLine(PantopusIcon.ShieldCheck, from)
-        offer.youGetText?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
+        // What reaches the owner after Pantopus's fee: the server's amount, with its words.
+        offer.youGetText?.takeIf { it.isNotBlank() }?.let {
+            Text(if (it.startsWith("You get")) it else "You get $it", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+        }
         offer.stateText?.takeIf { it.isNotBlank() && offer.state != "waiting" }?.let {
             Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
         }
@@ -835,3 +839,6 @@ private fun Note(text: String) =
         color = PantopusColors.appTextSecondary,
         modifier = Modifier.fillMaxWidth().placeSurface().padding(14.dp),
     )
+
+/** The server's deposit text, which may already say what it is ("$50.00 deposit, given back on return"). */
+private fun depositWords(text: String): String = if (text.contains("deposit", ignoreCase = true)) text else "$text deposit"

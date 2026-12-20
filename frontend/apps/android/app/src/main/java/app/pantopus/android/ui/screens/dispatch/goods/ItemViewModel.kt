@@ -192,7 +192,9 @@ class ItemViewModel
 
         /** The approved buyer: each hold in turn with the card sheet, until every hold is up and the pickup is booked. */
         fun pay() {
-            val digest = _ui.value.item?.myOffer?.termsDigest ?: _ui.value.item?.termsDigest
+            // The terms the buyer agreed to; kept for the next hold, whose page may no longer carry them.
+            val digest = _ui.value.item?.myOffer?.termsDigest ?: _ui.value.item?.termsDigest ?: savedState.get<String>(PAY_DIGEST)
+            digest?.let { savedState[PAY_DIGEST] = it }
             act {
                 when (val result = goods.pay(itemId, digest)) {
                     is NetworkResult.Success -> {
@@ -206,7 +208,10 @@ class ItemViewModel
                             read()
                         }
                     }
-                    is NetworkResult.Failure -> refused(result.error, "Couldn't start this payment. Try again.")
+                    is NetworkResult.Failure -> {
+                        refused(result.error, "Couldn't start this payment. Try again.")
+                        read()
+                    }
                 }
             }
         }
@@ -414,6 +419,7 @@ class ItemViewModel
             const val OUTCOME_SORTED = "sorted"
             const val OUTCOME_GIVE_BACK = "give_back"
             private const val PAYING = "item.paying"
+            private const val PAY_DIGEST = "item.payDigest"
             private const val MAX_QUESTION = 300
             private const val MAX_NOTE = 500
             private const val MAX_MONEY = 8
