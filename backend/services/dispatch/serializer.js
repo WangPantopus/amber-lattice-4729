@@ -172,15 +172,23 @@ const INVITE_TEXT = {
   expired: 'This request has closed.',
 };
 
-/** What a business reads about its own invite. Never called for a declined one. */
+// A person asked for a favor or paid help is asked for a yes, never for a quote.
+const PERSON_INVITE_TEXT = { ...INVITE_TEXT, sent: 'Waiting for your answer', accepted: 'You said yes' };
+
+/**
+ * What a business, or a person who was asked, reads about its own invite. Never called for a declined one.
+ * `business_id` is the id the invite was sent to: a business, or for a person's invite that person's own id (never a
+ * business: the apps tell the two apart by `pool`).
+ */
 function inviteDTO(invite, zone = undefined) {
   const state = inviteState(invite);
+  const text = invite.candidate_type === 'person' ? PERSON_INVITE_TEXT : INVITE_TEXT;
   return {
     id: invite.id,
     dispatch_id: invite.dispatch_id,
     business_id: invite.candidate_id,
     status: state,
-    status_text: INVITE_TEXT[state] || INVITE_TEXT.expired,
+    status_text: text[state] || text.expired,
     sent_at: iso(invite.sent_at),
     expires_at: iso(invite.expires_at),
     responded_at: iso(invite.responded_at),

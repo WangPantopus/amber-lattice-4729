@@ -73,8 +73,10 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
 
   result.pushes = on ? await require('../services/dispatch/people').releaseHeld().then((sent) => sent.sent, () => 0) : 0;
 
+  // Requests for work only: an item put up or a Demand Watch that ran its time is ended by the goods sweeper, with
+  // its own steps and its own words to the owner or the watcher (never "No quotes came in").
   result.unfilled = await each(
-    await rows((query) => query.eq('status', 'routing').lte('routing_expires_at', nowIso)),
+    await rows((query) => query.eq('dispatch_kind', 'service').eq('status', 'routing').lte('routing_expires_at', nowIso)),
     async (row) => (await quoteLink.reconcile(row)).status === 'unfilled', 'unfilled');
 
   // A hold that stands and a dispatch that never heard: the same call the webhook and the payer's own confirm make.

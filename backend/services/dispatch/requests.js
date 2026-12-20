@@ -86,12 +86,23 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
       urgency: stored.urgency || null,
     } : enrichment(words, dispatchKind),
   ]);
-  const classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
+  let classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
   const packet = scope.build({
     prompt: words, classification, home: home.row, photoIds: photos.map((photo) => photo.id), preferredWindow: window, zone: scope.zoneOfHome(home),
   });
   if (added?.summary) packet.summary = scope.scrub(added.summary) || packet.summary;
   if (!packet.urgency && scope.URGENCIES.includes(added?.urgency)) packet.urgency = added.urgency;
+  // The summary is sent with the request, and the route refuses a request whose words or summary name a regulated
+  // trade its category is not. A summary that names one the typed words did not: the request is filed under that
+  // trade from the start, so a draft is never one that cannot be sent as it stands.
+  if (!classification.buying) {
+    const named = trades.regulatedTradesNamed(words, packet.summary);
+    const trade = named.length && !named.includes(classification.category) ? trades.tradeOf(named[0]) : null;
+    if (trade) {
+      classification = { ...classification, category: trade.key, categoryLabel: trade.label, licenseRequired: true, confidence: 'low' };
+      Object.assign(packet, { category: trade.key, category_label: trade.label, category_source: 'rules' });
+    }
+  }
   // The firewall reads every wording: what was typed and what will be sent.
   const licenseRequired = trades.licenseRequiredFor(classification.category, words, packet.summary);
 
