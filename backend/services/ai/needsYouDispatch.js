@@ -31,10 +31,6 @@ const links = {
   business: (businessId, dispatchId) => `pantopus://business/${businessId}/dispatch/${dispatchId}`,
 };
 
-const when = (iso, zone) => {
-  const at = iso ? DateTime.fromISO(String(iso), { zone: 'utc' }).setZone(zoneOr(zone)) : null;
-  return at && at.isValid ? at.toFormat('ccc h:mm a') : null;
-};
 const joined = (...parts) => parts.filter(Boolean).join(' · ') || null;
 
 /** A job's window: the server's label when it wrote one; days ("Sat, Dec 19 – Fri, Dec 25") for a window a day or
