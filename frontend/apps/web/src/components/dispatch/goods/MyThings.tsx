@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Package } from 'lucide-react';
@@ -11,7 +12,11 @@ import { modeWords, priceLine } from './itemParts';
  * "Your things" in Orders & payments (2C): what the person is selling, lending, renting out or giving away, what they
  * offered on, and what they asked to be told about. Nothing while dispatch is off or nothing is open.
  */
-export default function MyThings({ enabled }: { enabled: boolean }) {
+export default function MyThings({ enabled, onRows }: {
+  enabled: boolean;
+  /** How many it draws (0 while none), so the page can leave out its own "nothing yet" line. */
+  onRows?: (count: number) => void;
+}) {
   const on = useDispatchOn(enabled);
   const list = useQuery({
     queryKey: ['dispatch', 'goods', 'mine', 'active'],
@@ -26,6 +31,11 @@ export default function MyThings({ enabled }: { enabled: boolean }) {
     retry: false,
   });
   const rows = (list.data ?? []).filter((d) => d?.id);
+  const drawn = on ? rows.length : 0;
+  useEffect(() => {
+    onRows?.(drawn);
+    return () => onRows?.(0);
+  }, [drawn, onRows]);
   if (!on || rows.length === 0) return null;
   return (
     <section className="mb-6" data-testid="orders-things">

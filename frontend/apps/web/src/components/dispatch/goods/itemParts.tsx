@@ -1,10 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { BadgeCheck, ImagePlus, MapPin, X } from 'lucide-react';
-import * as api from '@pantopus/api';
 import type { dispatchGoods } from '@pantopus/api';
 import { formatCents } from '@/components/money/money';
+import { usePhotoUploads } from '../usePhotoUploads';
 
 export const CARD = 'rounded-2xl border border-app bg-surface p-5 dark:bg-surface-dark';
 export const PRIMARY = 'min-h-[44px] rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700 disabled:opacity-60';
@@ -71,30 +71,13 @@ export function ItemSummary({ value }: { value: dispatchGoods.ItemDispatch }) {
   );
 }
 
-type Photo = { key: string; file: File; preview: string; id?: string };
-
-/** Photos picked on this device, uploaded once each when sent (POST /api/files/upload strips their location). */
+/**
+ * Photos picked on this device for an item, its handoff or a problem: the shared upload (unique keys, each id kept as
+ * it lands so a retry sends only what is missing, previews let go on unmount), with the picker's own row of thumbnails.
+ */
 export function usePhotoPicker(max = 6) {
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const { photos, add, remove, upload, clear } = usePhotoUploads(max);
   const input = useRef<HTMLInputElement>(null);
-  const add = (files: FileList | null) => {
-    if (!files) return;
-    const added = [...files].filter((f) => f.type.startsWith('image/')).slice(0, Math.max(0, max - photos.length))
-      .map((file) => ({ key: `${file.name}-${file.size}-${file.lastModified}`, file, preview: URL.createObjectURL(file) }));
-    setPhotos((now) => [...now, ...added]);
-  };
-  const remove = (key: string) => setPhotos((now) => {
-    const gone = now.find((p) => p.key === key);
-    if (gone) URL.revokeObjectURL(gone.preview);
-    return now.filter((p) => p.key !== key);
-  });
-  const upload = async (): Promise<string[]> => {
-    const done: Photo[] = [];
-    for (const photo of photos) done.push(photo.id ? photo : { ...photo, id: (await api.dispatch.uploadPhoto(photo.file)).file.id });
-    setPhotos(done);
-    return done.map((p) => p.id as string);
-  };
-  const clear = () => { photos.forEach((p) => URL.revokeObjectURL(p.preview)); setPhotos([]); };
   const view = (busy: boolean, label = 'Add photos', testId = 'item.photos') => (
     <div data-testid={testId}>
       {photos.length > 0 ? (
