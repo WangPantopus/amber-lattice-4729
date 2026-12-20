@@ -67,7 +67,7 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
     <div className="mb-4 flex items-center gap-3">
       <button aria-label="Back" onClick={() => router.back()} className="rounded-lg p-1.5 transition hover:bg-app-hover"><ArrowLeft className="h-5 w-5 text-app-text" /></button>
       <h1 className="min-w-0 flex-1 truncate text-xl font-bold text-app-text">
-        {value?.viewer_role === 'fulfiller' ? 'Job' : business ? 'Quote request' : 'Your request'}
+        {headerTitle(value, business)}
       </h1>
       {value?.status && value.status !== 'drafting' ? (
         <span data-testid="dispatch.status" data-status={value.status}
@@ -121,6 +121,14 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
 const CARD = 'rounded-2xl border border-app bg-surface p-5 dark:bg-surface-dark';
 // Requests asked of people who opted in to help (2B), not of businesses.
 const PERSON_POOLS = new Set(['favor', 'individual_paid']);
+
+/** The page's title for this viewer: a person asked to help is never sent a "quote request". */
+function headerTitle(value: dispatch.DispatchDTO | null, business: boolean | '' | null | undefined): string {
+  const person = PERSON_POOLS.has(value?.route_mode ?? '');
+  if (value?.viewer_role === 'fulfiller') return person ? 'You’re helping' : 'Job';
+  if (person && (value?.viewer_role === 'invited' || value?.viewer_role === 'released')) return 'Asked of you';
+  return business ? 'Quote request' : 'Your request';
+}
 
 function Body({ value, answer, businessId }: {
   value: dispatch.DispatchDTO;

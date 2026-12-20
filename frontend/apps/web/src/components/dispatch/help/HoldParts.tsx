@@ -156,7 +156,7 @@ export function PersonInvite({ value }: { value: dispatch.DispatchDTO }) {
   return (
     <div className="space-y-4" data-testid="dispatch.personInvite">
       <section className={CARD}>
-        <h2 className="flex items-center gap-2 text-[15px] font-bold text-app-text"><HandHeart aria-hidden className="h-4 w-4 text-primary-600" />{invite?.status_text || (open ? 'Can you help?' : 'This one is taken care of.')}</h2>
+        <h2 className="flex items-center gap-2 text-[15px] font-bold text-app-text"><HandHeart aria-hidden className="h-4 w-4 text-primary-600" />{open ? 'Can you help?' : invite?.status_text || 'This one is taken care of.'}</h2>
         {value.price_text ? <p className="mt-1 text-lg font-bold tabular-nums text-app-text">{value.price_text}</p> : null}
         {api.dispatch.pricePayment(value.payment)?.payee_gets_text ? <p className="text-[13px] text-app-text-secondary">{`You’d get ${api.dispatch.pricePayment(value.payment)?.payee_gets_text}`}</p> : null}
       </section>

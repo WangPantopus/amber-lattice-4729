@@ -30,20 +30,50 @@ export function windowOf(day: string, part: (typeof PARTS)[number]): dispatch.Di
   return { start_at: start.toISOString(), end_at: end.toISOString(), label };
 }
 
+type PartKey = (typeof PARTS)[number]['key'];
+
+/** A part of a day that has ended: the server refuses a window that is over ("Choose a time that hasn't passed."). */
+export function partOver(day: string, key: PartKey): boolean {
+  const part = PARTS.find((p) => p.key === key) ?? PARTS[0];
+  return Date.parse(windowOf(day, part).end_at as string) <= Date.now();
+}
+
+/** The first part of a day, from `days` days ahead, that has not ended (tonight after 8 pm: tomorrow morning). */
+export function firstOpenWhen(days: number): { day: string; part: PartKey } {
+  for (let ahead = days; ahead < days + 2; ahead += 1) {
+    const day = dayFromToday(ahead);
+    const open = PARTS.find((p) => !partOver(day, p.key));
+    if (open) return { day, part: open.key };
+  }
+  return { day: dayFromToday(days + 1), part: 'morning' };
+}
+
 /** A day and part of the day, within the days a person pool allows (favor: 14; paid help: 5, a card hold's life). */
 export function WhenPicker({ maxDays, day, part, onDay, onPart }: {
-  maxDays: number; day: string; part: (typeof PARTS)[number]['key']; onDay: (day: string) => void; onPart: (part: (typeof PARTS)[number]['key']) => void;
+  maxDays: number; day: string; part: PartKey; onDay: (day: string) => void; onPart: (part: PartKey) => void;
 }) {
+  const earliest = firstOpenWhen(0).day;
+  const pickDay = (next: string) => {
+    onDay(next);
+    // Today with the chosen part already over: the next part still to come.
+    if (partOver(next, part)) {
+      const open = PARTS.find((p) => !partOver(next, p.key));
+      if (open) onPart(open.key);
+    }
+  };
   return (
     <div>
       <p className="mb-2 text-[13px] font-semibold text-app-text">When</p>
       <div className="flex flex-wrap items-center gap-2">
-        <input type="date" aria-label="Day" value={day} min={dayFromToday(0)} max={dayFromToday(maxDays - 1)} onChange={(e) => onDay(e.target.value)}
+        <input type="date" aria-label="Day" value={day} min={earliest} max={dayFromToday(maxDays - 1)} onChange={(e) => pickDay(e.target.value)}
           className="h-9 rounded-lg border border-app-border bg-app-surface px-3 text-sm text-app-text" />
-        {PARTS.map((p) => (
-          <button key={p.key} type="button" aria-pressed={part === p.key} onClick={() => onPart(p.key)}
-            className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${part === p.key ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{p.label}</button>
-        ))}
+        {PARTS.map((p) => {
+          const over = partOver(day, p.key);
+          return (
+            <button key={p.key} type="button" aria-pressed={part === p.key} disabled={over} onClick={() => onPart(p.key)}
+              className={`h-9 rounded-full border px-3.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${part === p.key && !over ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{p.label}</button>
+          );
+        })}
       </div>
     </div>
   );
@@ -59,8 +89,9 @@ export default function PeopleAsk({ value, answer }: { value: dispatch.DispatchD
   const people = (answer.candidates_preview ?? []).find(api.dispatch.isPeopleCount) ?? null;
   const mode = answer.suggested_route === 'individual_paid' ? 'individual_paid' : answer.suggested_route === 'favor' ? 'favor' : null;
   const paid = mode === 'individual_paid';
-  const [day, setDay] = useState(dayFromToday(paid ? 1 : 0));
-  const [part, setPart] = useState<(typeof PARTS)[number]['key']>('morning');
+  const [first] = useState(() => firstOpenWhen(paid ? 1 : 0));
+  const [day, setDay] = useState(first.day);
+  const [part, setPart] = useState<PartKey>(first.part);
   const [offer, setOffer] = useState(answer.price_hint?.low_cents ? String(answer.price_hint.low_cents / 100) : '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

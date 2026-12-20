@@ -372,7 +372,8 @@ function Hours({ windows, disabled, onSave }: {
 function MyHelp() {
   const invites = useQuery({ queryKey: ['dispatch', 'invites', 'me'], queryFn: () => api.dispatch.listMyInvites(), staleTime: 0, retry: false });
   const jobs = useQuery({ queryKey: ['dispatch', 'jobs', 'me'], queryFn: () => api.dispatch.listMyJobs({ status: 'active' }), staleTime: 0, retry: false });
-  const asked = (invites.data?.invites ?? []).filter((i) => i?.id && i.dispatch_id && !i.business_id);
+  // A person's own invites carry their pool (the server may also give them a business id); only the open ones are listed.
+  const asked = (invites.data?.invites ?? []).filter((i) => i?.id && i.dispatch_id && (i.pool || !i.business_id) && (!i.status || i.status === 'sent'));
   const taken = (jobs.data?.dispatches ?? []).filter((d) => d?.id);
   if (asked.length === 0 && taken.length === 0) return null;
   const row = (href: string, title: string, line: string | null, testId: string) => (
