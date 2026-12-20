@@ -51,7 +51,11 @@ import java.util.Locale
 
 /** The pickup times offered as one tap each: the day and a part of it, on the home's clock. */
 private val WEEKDAYS = listOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
-private val DAY_PARTS = listOf(Triple("09:00", "12:00", "Morning"), Triple("12:00", "17:00", "Afternoon"), Triple("17:00", "20:00", "Evening"))
+private val DAY_PARTS = listOf(
+    Triple("09:00", "12:00", "Morning"),
+    Triple("12:00", "17:00", "Afternoon"),
+    Triple("17:00", "20:00", "Evening"),
+)
 
 /** "Sell, rent out or give away": photos first, then the words and terms; [onDone] opens the item's page. */
 @Composable
@@ -83,13 +87,26 @@ fun SellItemScreen(
                         fieldTestTag = "sellItem.hint",
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    PrimaryButton(title = "Continue", onClick = viewModel::suggest, isLoading = ui.drafting, modifier = Modifier.fillMaxWidth().testTag("sellItem.suggest"))
+                    PrimaryButton(
+                        title = "Continue",
+                        onClick = viewModel::suggest,
+                        isLoading = ui.drafting,
+                        modifier = Modifier.fillMaxWidth().testTag("sellItem.suggest"),
+                    )
                     GhostButton(title = "Write it myself", onClick = viewModel::writeMyself, modifier = Modifier.fillMaxWidth())
                     PrivacyLine("Photos are saved without their location. Nobody sees your address until a pickup is booked and paid.")
                 } else {
                     ItemForm(ui, viewModel)
                 }
-                ui.error?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error, modifier = Modifier.testTag("sellItem.error")) }
+                ui.error?.let {
+                    Text(
+                        it,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.error,
+                        modifier = Modifier.testTag("sellItem.error"),
+                    )
+                }
                 Spacer(Modifier.height(Spacing.s10))
             }
         }
@@ -105,18 +122,40 @@ private fun ItemForm(
     if (ui.aiOff) Text("Fill in the details below.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
     Heading("What you'd like to do")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        ui.modes.forEach { m -> AccessChip(m.label ?: m.key.orEmpty(), ui.mode == m.key, "sellItem.mode.${m.key}") { m.key?.let(viewModel::setMode) } }
+        ui.modes.forEach { m ->
+            AccessChip(m.label ?: m.key.orEmpty(), ui.mode == m.key, "sellItem.mode.${m.key}") { m.key?.let(viewModel::setMode) }
+        }
     }
-    PantopusTextField(label = "Title", value = ui.title, onValueChange = viewModel::setTitle, fieldTestTag = "sellItem.title", modifier = Modifier.fillMaxWidth())
+    PantopusTextField(
+        label = "Title",
+        value = ui.title,
+        onValueChange = viewModel::setTitle,
+        fieldTestTag = "sellItem.title",
+        modifier = Modifier.fillMaxWidth(),
+    )
     Heading("Category")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        ui.categories.forEach { c -> AccessChip(c.label ?: c.key.orEmpty(), ui.category == c.key, "sellItem.category.${c.key}") { c.key?.let(viewModel::setCategory) } }
+        ui.categories.forEach { c ->
+            AccessChip(c.label ?: c.key.orEmpty(), ui.category == c.key, "sellItem.category.${c.key}") {
+                c.key?.let(viewModel::setCategory)
+            }
+        }
     }
     Heading("Condition")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        ui.conditions.forEach { c -> AccessChip(c.label ?: c.key.orEmpty(), ui.condition == c.key, "sellItem.condition.${c.key}") { c.key?.let(viewModel::setCondition) } }
+        ui.conditions.forEach { c ->
+            AccessChip(c.label ?: c.key.orEmpty(), ui.condition == c.key, "sellItem.condition.${c.key}") {
+                c.key?.let(viewModel::setCondition)
+            }
+        }
     }
-    PantopusTextField(label = "Description (optional)", value = ui.description, onValueChange = viewModel::setDescription, minLines = 3, modifier = Modifier.fillMaxWidth())
+    PantopusTextField(
+        label = "Description (optional)",
+        value = ui.description,
+        onValueChange = viewModel::setDescription,
+        minLines = 3,
+        modifier = Modifier.fillMaxWidth(),
+    )
     Terms(ui, viewModel)
     PickupTimes(ui, viewModel)
     PrimaryButton(
@@ -150,7 +189,11 @@ private fun Terms(
         GoodsRepository.MODE_SALE -> {
             MoneyField("Price (dollars)", ui.ask, viewModel::setAsk, "sellItem.ask")
             MoneyField("Turn away offers under (optional)", ui.floor, viewModel::setFloor, "sellItem.floor")
-            Text("Only you see this. Lower offers get a kind no, and you're never asked about them.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
+            Text(
+                "Only you see this. Lower offers get a kind no, and you're never asked about them.",
+                fontSize = 12.5.sp,
+                color = PantopusColors.appTextSecondary,
+            )
         }
         GoodsRepository.MODE_RENT -> {
             MoneyField("Rent a day (dollars)", ui.rentDay, viewModel::setRentDay, "sellItem.rentDay")
@@ -169,7 +212,9 @@ private fun DaysChips(
 ) {
     Heading("For up to")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        (1..SellItemUi.MAX_DAYS).forEach { d -> AccessChip(if (d == 1) "1 day" else "$d days", ui.maxDays == d, "sellItem.days.$d") { viewModel.setMaxDays(d) } }
+        (1..SellItemUi.MAX_DAYS).forEach { d ->
+            AccessChip(if (d == 1) "1 day" else "$d days", ui.maxDays == d, "sellItem.days.$d") { viewModel.setMaxDays(d) }
+        }
     }
 }
 
@@ -183,7 +228,13 @@ private fun PickupTimes(
     Heading("When it can be picked up")
     WEEKDAYS.forEach { (day, label) ->
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText, modifier = Modifier.widthIn(min = 40.dp).padding(top = Spacing.s2))
+            Text(
+                label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                modifier = Modifier.widthIn(min = 40.dp).padding(top = Spacing.s2),
+            )
             DAY_PARTS.forEach { (start, end, part) ->
                 val on = ui.windows.any { it.weekday == day && it.startLocal == start }
                 AccessChip(part, on, "sellItem.window.$day.$start") { viewModel.toggleWindow(PickupWindowDto(day, start, end)) }
@@ -203,7 +254,11 @@ private fun PickupTimes(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("A helper may collect it for them", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                Text("A verified person nearby can pick it up on their behalf.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
+                Text(
+                    "A verified person nearby can pick it up on their behalf.",
+                    fontSize = 12.5.sp,
+                    color = PantopusColors.appTextSecondary,
+                )
             }
             CheckMark(ui.allowRunner)
         }
@@ -228,7 +283,13 @@ private fun MoneyField(
 
 @Composable
 private fun Heading(text: String) =
-    Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText, modifier = Modifier.semantics { heading() })
+    Text(
+        text,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PantopusColors.appText,
+        modifier = Modifier.semantics { heading() },
+    )
 
 internal fun dollarText(cents: Int): String = "$" + String.format(Locale.US, "%,.2f", cents / CENTS_PER_DOLLAR)
 

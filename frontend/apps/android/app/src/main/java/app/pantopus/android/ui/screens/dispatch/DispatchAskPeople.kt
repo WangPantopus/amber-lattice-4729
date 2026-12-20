@@ -229,9 +229,25 @@ internal fun GoodsDoors(
 ) {
     if (onSell == null && onLookFor == null) return
     Column(modifier = Modifier.fillMaxWidth().placeSurface().padding(horizontal = 14.dp).testTag("dispatchAsk.goodsDoors")) {
-        onSell?.let { open -> DoorRow(PantopusIcon.Tag, "Sell, rent out or give away something", "Snap a photo; people nearby who want one are told privately.", "dispatchAsk.sell", open) }
+        onSell?.let {
+            open -> DoorRow(
+                PantopusIcon.Tag,
+                "Sell, rent out or give away something",
+                "Snap a photo; people nearby who want one are told privately.",
+                "dispatchAsk.sell",
+                open,
+            )
+        }
         if (onSell != null && onLookFor != null) app.pantopus.android.ui.screens.place.detail.TodayHairline()
-        onLookFor?.let { open -> DoorRow(PantopusIcon.Search, "Looking for something?", "To buy, rent or borrow from someone near you.", "dispatchAsk.lookFor", open) }
+        onLookFor?.let {
+            open -> DoorRow(
+                PantopusIcon.Search,
+                "Looking for something?",
+                "To buy, rent or borrow from someone near you.",
+                "dispatchAsk.lookFor",
+                open,
+            )
+        }
     }
 }
 
@@ -244,7 +260,15 @@ private fun DoorRow(
     onOpen: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onOpen).padding(vertical = 12.dp).testTag(tag),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(vertical = 12.dp)
+                .testTag(
+            tag,
+        ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

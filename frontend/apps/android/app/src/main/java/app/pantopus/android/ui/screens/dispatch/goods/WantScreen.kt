@@ -94,7 +94,13 @@ class WantViewModel
                         result.data.dispatch?.id?.takeIf { it.isNotBlank() }?.let { _opened.emit(it) }
                     }
                     is NetworkResult.Failure ->
-                        _ui.update { it.copy(sending = false, off = result.error.isOff, error = result.error.dispatchMessage("Couldn't look for that. Try again.")) }
+                        _ui.update {
+                            it.copy(
+                                sending = false,
+                                off = result.error.isOff,
+                                error = result.error.dispatchMessage("Couldn't look for that. Try again."),
+                            )
+                        }
                 }
             }
         }
@@ -131,7 +137,12 @@ fun WantScreen(
                     fieldTestTag = "want.prompt",
                     modifier = Modifier.fillMaxWidth(),
                 )
-                PrimaryButton(title = "Look nearby", onClick = viewModel::look, isLoading = ui.sending, modifier = Modifier.fillMaxWidth().testTag("want.look"))
+                PrimaryButton(
+                    title = "Look nearby",
+                    onClick = viewModel::look,
+                    isLoading = ui.sending,
+                    modifier = Modifier.fillMaxWidth().testTag("want.look"),
+                )
                 ui.error?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error) }
                 PrivacyLine("Owners never see who is looking. If nothing is up yet, we can tell you quietly when one is.")
             }

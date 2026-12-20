@@ -168,7 +168,14 @@ class ItemViewModel
                         offerRequest = UUID.randomUUID().toString()
                         result.data.dispatch?.let { shown -> _ui.update { it.copy(item = shown) } }
                         val mine = result.data.offer
-                        notice(mine?.message ?: if (mine?.state == "not_accepted") "The owner isn't taking that offer." else "Offer sent. You'll hear if it's approved.")
+                        notice(
+                            mine?.message
+                                ?: if (mine?.state == "not_accepted") {
+                                    "The owner isn't taking that offer."
+                                } else {
+                                    "Offer sent. You'll hear if it's approved."
+                                },
+                        )
                         read()
                     }
                     is NetworkResult.Failure -> refused(result.error, "Couldn't send your offer. Try again.")
@@ -275,7 +282,8 @@ class ItemViewModel
 
         fun refund() = itemCall("Refunded in full.", "Couldn't refund. Try again.") { goods.refund(itemId) }
 
-        fun cancel(relist: Boolean) = itemCall("Called off.", "Couldn't call it off. Try again.") { goods.cancel(itemId, relist.takeIf { it }) }
+        fun cancel(relist: Boolean) =
+            itemCall("Called off.", "Couldn't call it off. Try again.") { goods.cancel(itemId, relist.takeIf { it }) }
 
         fun resolve(outcome: String) = itemCall("Done.", "Couldn't save that. Try again.") { goods.resolve(itemId, outcome) }
 
@@ -329,7 +337,10 @@ class ItemViewModel
                         ItemSheet.PickedUp -> goods.handoff(itemId, GoodsRepository.STEP_PICKED_UP, ids, notes)
                         ItemSheet.Returned -> goods.handoff(itemId, GoodsRepository.STEP_RETURNED, ids, notes)
                         ItemSheet.Problem -> goods.attention(itemId, ui.attentionKind, notes)
-                        ItemSheet.KeepDeposit -> goods.deposit(itemId, DepositRequest(keptCents = cents(ui.keep), mediaFileIds = ids.ifEmpty { null }, notes = notes))
+                        ItemSheet.KeepDeposit -> goods.deposit(
+                            itemId,
+                            DepositRequest(keptCents = cents(ui.keep), mediaFileIds = ids.ifEmpty { null }, notes = notes),
+                        )
                     }
                 when (result) {
                     is NetworkResult.Success -> {
@@ -388,7 +399,8 @@ class ItemViewModel
             viewModelScope.launch { notice(message) }
         }
 
-        private fun cents(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { (it * CENTS).toInt() }?.takeIf { it > 0 }
+        private fun cents(dollars: String): Int? =
+            dollars.trim().toDoubleOrNull()?.let { Math.round(it * CENTS).toInt() }?.takeIf { it > 0 }
 
         companion object {
             const val ITEM_ID_KEY = "dispatchId"

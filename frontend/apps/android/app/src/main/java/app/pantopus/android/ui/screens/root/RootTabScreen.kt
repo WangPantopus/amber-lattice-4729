@@ -8004,7 +8004,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     WantScreen(
                         onBack = { navController.popBackStack() },
-                        onOpened = { id -> navController.navigate(ChildRoutes.item(id)) { popUpTo(ChildRoutes.WANT) { inclusive = true } } },
+                        onOpened = { id ->
+                            navController.navigate(ChildRoutes.item(id)) { popUpTo(ChildRoutes.WANT) { inclusive = true } }
+                        },
                     )
                 }
                 composable(

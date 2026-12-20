@@ -102,7 +102,9 @@ class SellItemViewModel
                     is NetworkResult.Success ->
                         _ui.update {
                             val paidGoods = result.data.paidGoods == true
-                            val modes = result.data.modes.orEmpty().filter { m -> paidGoods || m.key == GoodsRepository.MODE_FREE || m.key == GoodsRepository.MODE_BORROW }
+                            val modes = result.data.modes.orEmpty().filter {
+                                m -> paidGoods || m.key == GoodsRepository.MODE_FREE || m.key == GoodsRepository.MODE_BORROW
+                            }
                             it.copy(
                                 modes = modes,
                                 categories = result.data.categories.orEmpty(),
@@ -155,7 +157,13 @@ class SellItemViewModel
                         }
                     }
                     is NetworkResult.Failure ->
-                        _ui.update { it.copy(drafting = false, off = result.error.isOff, error = result.error.dispatchMessage("Couldn't read those photos.")) }
+                        _ui.update {
+                            it.copy(
+                                drafting = false,
+                                off = result.error.isOff,
+                                error = result.error.dispatchMessage("Couldn't read those photos."),
+                            )
+                        }
                 }
             }
         }
@@ -189,7 +197,11 @@ class SellItemViewModel
         fun toggleWindow(window: PickupWindowDto) =
             _ui.update { ui ->
                 val same = ui.windows.firstOrNull { it.weekday == window.weekday && it.startLocal == window.startLocal }
-                ui.copy(windows = if (same != null) ui.windows - same else (ui.windows + window).sortedWith(compareBy({ it.weekday }, { it.startLocal })))
+                ui.copy(
+                    windows = if (same != null) ui.windows - same else (ui.windows + window).sortedWith(
+                        compareBy({ it.weekday }, { it.startLocal }),
+                    ),
+                )
             }
 
         /** Saves the item, puts it up (with the floor for a sale), and keeps the pickup times for next time. */
@@ -204,7 +216,13 @@ class SellItemViewModel
                 val item = (created as? NetworkResult.Success)?.data
                 if (item == null || item.id.isBlank()) {
                     val error = (created as? NetworkResult.Failure)?.error
-                    return@launch _ui.update { it.copy(saving = false, off = error?.isOff == true, error = error?.dispatchMessage("Couldn't save this.") ?: "Couldn't save this.") }
+                    return@launch _ui.update {
+                        it.copy(
+                            saving = false,
+                            off = error?.isOff == true,
+                            error = error?.dispatchMessage("Couldn't save this.") ?: "Couldn't save this.",
+                        )
+                    }
                 }
                 val floor = cents(ui.floor).takeIf { ui.mode == GoodsRepository.MODE_SALE }
                 when (val result = goods.publish(item.id, floor)) {
@@ -213,7 +231,9 @@ class SellItemViewModel
                         _ui.update { it.copy(saving = false) }
                         _done.emit(item.id)
                     }
-                    is NetworkResult.Failure -> _ui.update { it.copy(saving = false, error = result.error.dispatchMessage("Saved, but couldn't put it up. Try again.")) }
+                    is NetworkResult.Failure -> _ui.update {
+                        it.copy(saving = false, error = result.error.dispatchMessage("Saved, but couldn't put it up. Try again."))
+                    }
                 }
             }
         }
@@ -231,13 +251,17 @@ class SellItemViewModel
                 ui.condition == null -> "Choose its condition."
                 ui.windows.isEmpty() -> "Choose at least one pickup time."
                 ui.mode == GoodsRepository.MODE_SALE && (cents(ui.ask) ?: 0) < MIN_PRICE -> "Set a price of $5.00 or more."
-                ui.mode == GoodsRepository.MODE_SALE && ui.floor.isNotBlank() && (cents(ui.floor) ?: 0) !in MIN_PRICE..(cents(ui.ask) ?: 0) ->
+                ui.mode == GoodsRepository.MODE_SALE && floorOutOfRange(ui) ->
                     "The lowest you'd take is from $5.00 up to your price."
                 ui.mode == GoodsRepository.MODE_RENT && (cents(ui.rentDay) ?: 0) < MIN_PRICE -> "Set a rent of $5.00 a day or more."
                 ui.mode == GoodsRepository.MODE_RENT && ui.deposit.isNotBlank() && (cents(ui.deposit) ?: 0) !in MIN_PRICE..MAX_DEPOSIT ->
                     "A deposit is none, or $5.00 to $500.00."
                 else -> null
             }
+
+        /** The lowest price taken, when given, is from $5.00 up to the asking price. */
+        private fun floorOutOfRange(ui: SellItemUi): Boolean =
+            ui.floor.isNotBlank() && (cents(ui.floor) ?: 0) !in MIN_PRICE..(cents(ui.ask) ?: 0)
 
         private fun request(ui: SellItemUi): CreateItemRequest =
             CreateItemRequest(
@@ -266,7 +290,7 @@ class SellItemViewModel
 
         private fun money(value: String): String = value.filter { it.isDigit() || it == '.' }.take(MAX_MONEY_CHARS)
 
-        private fun cents(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { (it * CENTS).toInt() }
+        private fun cents(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { Math.round(it * CENTS).toInt() }
 
         private fun dollars(cents: Int): String = String.format(Locale.US, "%.2f", cents / CENTS)
 

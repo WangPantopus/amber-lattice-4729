@@ -59,7 +59,9 @@ class GoodsRepository
         suspend fun draftFromPhotos(request: DraftFromPhotosRequest): NetworkResult<DraftFromPhotosResponse> =
             safeApiCall { api.draftFromPhotos(request) }
 
-        suspend fun createItem(request: CreateItemRequest): NetworkResult<ItemDispatchDto?> = safeApiCall { api.createItem(request).dispatch }
+        suspend fun createItem(request: CreateItemRequest): NetworkResult<ItemDispatchDto?> = safeApiCall {
+            api.createItem(request).dispatch
+        }
 
         suspend fun publish(
             id: String,
@@ -112,7 +114,9 @@ class GoodsRepository
             accessInstructions: String?,
         ): NetworkResult<ItemDispatchDto?> =
             safeApiCall {
-                api.approveOffer(id, offerId, ApproveOfferRequest(termsDigest, accessKind, accessInstructions, UUID.randomUUID().toString())).dispatch
+                api
+                    .approveOffer(id, offerId, ApproveOfferRequest(termsDigest, accessKind, accessInstructions, UUID.randomUUID().toString()))
+                    .dispatch
             }
 
         suspend fun declineOffer(
@@ -134,12 +138,16 @@ class GoodsRepository
             mediaFileIds: List<String> = emptyList(),
             notes: String? = null,
         ): NetworkResult<ItemDispatchDto?> =
-            safeApiCall { api.handoff(id, HandoffRequest(step, mediaFileIds.ifEmpty { null }, notes, UUID.randomUUID().toString())).dispatch }
+            safeApiCall {
+                api.handoff(id, HandoffRequest(step, mediaFileIds.ifEmpty { null }, notes, UUID.randomUUID().toString())).dispatch
+            }
 
         suspend fun cancel(
             id: String,
             relist: Boolean?,
-        ): NetworkResult<ItemDispatchDto?> = safeApiCall { api.cancel(id, ItemCancelRequest(relist, UUID.randomUUID().toString())).dispatch }
+        ): NetworkResult<ItemDispatchDto?> = safeApiCall {
+            api.cancel(id, ItemCancelRequest(relist, UUID.randomUUID().toString())).dispatch
+        }
 
         suspend fun attention(
             id: String,
@@ -166,7 +174,9 @@ class GoodsRepository
         fun refusedItem(error: NetworkError): ItemDispatchDto? {
             val body = (error as? NetworkError.ClientError)?.body ?: return null
             val json = runCatching { JSONObject(body).optJSONObject("dispatch") }.getOrNull() ?: return null
-            return runCatching { moshi.adapter(ItemDispatchDto::class.java).fromJson(json.toString()) }.getOrNull()?.takeIf { it.id.isNotBlank() }
+            return runCatching { moshi.adapter(ItemDispatchDto::class.java).fromJson(json.toString()) }.getOrNull()?.takeIf {
+                it.id.isNotBlank()
+            }
         }
 
         companion object {
