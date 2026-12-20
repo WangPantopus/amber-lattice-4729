@@ -27,11 +27,13 @@ function setupHref(path: string | undefined): string {
  * between two people, always for a named thing and paid by card. The server says what this pair may do
  * (GET /api/money/people/:id); a pair it doesn't allow shows neither. The card for each lands in the conversation.
  */
-export default function PersonMoney({ otherUserId, otherName, onDone }: {
+export default function PersonMoney({ otherUserId, otherName, onDone, openWith = null }: {
   otherUserId: string;
   otherName: string;
   /** After a request is sent or a payment made: the conversation reads its messages again. */
   onDone?: () => void;
+  /** "Pay" or "Request" picked on Pay & Wallet: that sheet opens once, as soon as the pair may use it. */
+  openWith?: Mode | null;
 }) {
   const people = useQuery({
     queryKey: peopleKey(otherUserId),
@@ -49,6 +51,17 @@ export default function PersonMoney({ otherUserId, otherName, onDone }: {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [menuOpen]);
+
+  const opened = useRef(false);
+  useEffect(() => {
+    const allowed = people.data;
+    if (opened.current || !openWith || !allowed) return;
+    opened.current = true;
+    const may = openWith === 'pay'
+      ? allowed.can_pay || allowed.pay_blocked?.code === 'THEY_CANNOT_RECEIVE'
+      : allowed.can_request || allowed.request_blocked?.code === 'PAYOUTS_NOT_READY';
+    if (may) setMode(openWith);
+  }, [openWith, people.data]);
 
   const p = people.data;
   if (!p) return null;

@@ -36,6 +36,7 @@ import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import { useRewardsRow } from '@/components/loyalty/useRewards';
+import { ACTIVITY_PATH, activityHref } from '@/lib/activityHub';
 import { loyaltyThere, useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
@@ -426,12 +427,14 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isConnectionsRoute = pathname.startsWith('/app/connections');
   // "Orders & payments" (Phase A; "To pay" until then, money loop, founder 2026-12-03): everything the person has with
   // businesses, at the top of the menu, with the number owed.
-  const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/');
+  // The three are segments of "Orders, bookings & rewards" now (/app/activity, lib/activityHub.ts).
+  const activityTab = pathname === ACTIVITY_PATH ? searchParams.get('tab') : null;
+  const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/') || (pathname === ACTIVITY_PATH && activityTab !== 'orders' && activityTab !== 'rewards');
   const toPayCount = useToPayCount(Boolean(user?.id));
   // "My orders" (Wave D): what they ordered from businesses' pages, with how many are on their way.
-  const isMyOrdersRoute = pathname === '/app/orders' || pathname.startsWith('/app/orders/');
+  const isMyOrdersRoute = pathname === '/app/orders' || pathname.startsWith('/app/orders/') || activityTab === 'orders';
   const myOrders = useMyOrdersRow(Boolean(user?.id));
-  const isRewardsRoute = pathname === '/app/rewards';
+  const isRewardsRoute = pathname === '/app/rewards' || activityTab === 'rewards';
   const rewards = useRewardsRow(Boolean(user?.id));
 
   // ── Memoized inline style objects (avoid new identity per render) ──
@@ -680,9 +683,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
-            <SidebarItem icon={NavIcons.toPay} label="Orders & payments" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
-            {myOrders.known && <SidebarItem icon={NavIcons.myOrders} label="My orders" active={isMyOrdersRoute} onClick={() => router.push('/app/orders')} showLabel={showLabels} count={myOrders.active} countLabel="on the way" testId="sidebar-my-orders" />}
-            {rewards.known && <SidebarItem icon={NavIcons.rewards} label="Rewards" active={isRewardsRoute} onClick={() => router.push('/app/rewards')} showLabel={showLabels} count={rewards.ready} countLabel="ready" testId="sidebar-rewards" />}
+            <SidebarItem icon={NavIcons.toPay} label="Orders & payments" active={isToPayRoute} onClick={() => router.push(activityHref('active'))} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
+            {myOrders.known && <SidebarItem icon={NavIcons.myOrders} label="My orders" active={isMyOrdersRoute} onClick={() => router.push(activityHref('orders'))} showLabel={showLabels} count={myOrders.active} countLabel="on the way" testId="sidebar-my-orders" />}
+            {rewards.known && <SidebarItem icon={NavIcons.rewards} label="Rewards" active={isRewardsRoute} onClick={() => router.push(activityHref('rewards'))} showLabel={showLabels} count={rewards.ready} countLabel="ready" testId="sidebar-rewards" />}
             {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
 
             {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
@@ -744,7 +747,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                 label="Orders & payments"
                 active={isToPayRoute}
                 onClick={() => {
-                  router.push('/app/invoices');
+                  router.push(activityHref('active'));
                   sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
                 }}
                 showLabel
@@ -758,7 +761,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                   label="My orders"
                   active={isMyOrdersRoute}
                   onClick={() => {
-                    router.push('/app/orders');
+                    router.push(activityHref('orders'));
                     sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
                   }}
                   showLabel
@@ -773,7 +776,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                   label="Rewards"
                   active={isRewardsRoute}
                   onClick={() => {
-                    router.push('/app/rewards');
+                    router.push(activityHref('rewards'));
                     sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
                   }}
                   showLabel

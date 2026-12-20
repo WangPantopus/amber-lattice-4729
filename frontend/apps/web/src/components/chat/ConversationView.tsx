@@ -46,6 +46,7 @@ export default function ConversationView({
   returnTo = '/app/chat',
   initialMessageId,
   initialText,
+  initialMoney = null,
 }: {
   otherUserId: string;
   initialTopicId?: string;
@@ -53,6 +54,8 @@ export default function ConversationView({
   initialMessageId?: string;
   /** Words for an empty composer, unsent (`?start=`). */
   initialText?: string;
+  /** The money sheet to open once (`?money=`, from Pay & Wallet). */
+  initialMoney?: 'pay' | 'request' | null;
 }) {
   const router = useRouter();
 
@@ -400,7 +403,7 @@ export default function ConversationView({
             </div>
             {/* Pay a person (money loop): the server says whether this pair may; never for yourself. */}
             {currentUserId && otherUserId !== currentUserId && !loadFailureMessage && (
-              <PersonMoney otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+              <PersonMoney otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} openWith={initialMoney} />
             )}
             <ChatSearch target={{ otherUserId, currentUserId }} />
             <ChatNotificationPreference target={{ otherUserId, currentUserId }} />
