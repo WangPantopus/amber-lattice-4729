@@ -252,9 +252,12 @@ async function withdraw({ user, dispatchId }) {
   if (!invite || invite.status === 'declined') throw notFound();
   if (!['sent', 'quoted'].includes(invite.status)) throw offerNotOpen(row.id);
   const wasApproved = same(row.scope_packet?.deal?.invite_id, invite.id);
-  if (wasApproved) row = await clearDeal(row, 'withdrawn');
+  // The offer ends FIRST, under its own status: a card hold that is authorized at this very moment then finds no
+  // offer to book (the database refuses a declined one) and is let go, instead of booking the item for someone who
+  // took their offer back. If the booking won the race, there is no offer left to take back: they call the pickup off.
   const ended = await endInvite(invite, 'declined');
   if (!ended) throw offerNotOpen(row.id);
+  if (wasApproved) row = await clearDeal((await store.readDispatch(row.id)) || row, 'withdrawn');
   row = await settle((await store.readDispatch(row.id)) || row);
   // Only an owner who had approved it hears: their item is simply up again. Any other offer taken back says nothing.
   if (wasApproved) {
@@ -272,11 +275,14 @@ async function decline({ user, dispatchId, offerId }) {
   let row = await require('./items').own(dispatchId, user.id);
   const invite = isUuid(offerId) ? await store.readInvite(offerId) : null;
   if (!invite || !same(invite.dispatch_id, row.id) || invite.status !== 'quoted') throw offerNotOpen(row.id);
-  if (same(row.scope_packet?.deal?.invite_id, invite.id)) row = await clearDeal(row, 'owner_declined');
-  // Whose "no" it was is the item's own note: the invite row only says it ended.
+  const wasApproved = same(row.scope_packet?.deal?.invite_id, invite.id);
+  // Whose "no" it was is the item's own note (the invite row only says it ended), written before the offer ends so
+  // the person never reads their own "took it back" for a moment.
   row = await rewrite(row, (packet) => ({ ...packet, owner_declined: [...new Set([...(packet.owner_declined || []), invite.id])].slice(-50) }));
+  // The offer ends first, as in withdraw: a hold authorized at this moment finds nothing to book.
   const ended = await endInvite(invite, 'declined');
   if (!ended) throw offerNotOpen(row.id);
+  if (wasApproved) row = await clearDeal((await store.readDispatch(row.id)) || row, 'owner_declined');
   row = await settle((await store.readDispatch(row.id)) || row);
   await notices.offerEnded(row, invite, 'declined');
   return row;
@@ -287,13 +293,15 @@ async function decline({ user, dispatchId, offerId }) {
  * → the invites that were ended, for their notices
  */
 async function endOpenOffers(row, why) {
-  if (row.scope_packet?.deal) await clearDeal(row, why);
   const open = (await store.invitesOf([row.id])).filter((invite) => ['sent', 'quoted'].includes(invite.status));
   const ended = [];
+  // The offers first, then the approval's note and its holds (see withdraw).
   for (const invite of open) {
     const done = await endInvite(invite, 'expired');
     if (done && invite.status === 'quoted') ended.push(done);
   }
+  const now = (await store.readDispatch(row.id)) || row;
+  if (now.scope_packet?.deal && !now.accepted_fulfiller_id) await clearDeal(now, why);
   return ended;
 }
 

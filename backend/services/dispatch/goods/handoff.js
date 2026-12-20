@@ -149,6 +149,10 @@ async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null
     }
     if (['in_motion', 'reported_done', 'confirmed', 'recorded'].includes(row.status)) return row;
     if (row.status !== 'scheduled') throw invalidState(row.id);
+    // Nothing goes out on a hold that is not there: the rent and the deposit must both stand.
+    if (isPaid(row.route_mode) && !(await money().holdsAuthorized(row))) {
+      throw fail(409, 'PAYMENT_NOT_READY', "The card holds for this aren't in place, so it can't go out yet.", { dispatchId: row.id });
+    }
     const media = await photoIds(user, mediaFileIds);
     const proof = media.length || note ? proofWith(row, 'before', { by: 'other', at, media_file_ids: media, ...(note ? { notes: note } : {}) }) : { ...(row.completion_proof || {}) };
     // A rental goes out with at least one photo of how it looked, from either of them.
@@ -197,6 +201,16 @@ async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null
   throw fail(400, 'VALIDATION', 'Choose what happened.', { field: 'step' });
 }
 
+/**
+ * A sale the buyer said they picked up: the card was charged and the move to `confirmed` did not finish. It is
+ * confirmed now (by the system, on the buyer's own earlier word) and recorded. → the row
+ */
+async function finishPickup(row) {
+  const proof = { ...(row.completion_proof || {}), received: row.completion_proof?.received || { by: 'other', at: new Date().toISOString() } };
+  const moved = await store.transition(row.id, ['scheduled'], 'confirmed', { actor: 'system', completion_proof: proof });
+  return record(moved.dispatch);
+}
+
 /** The item goes back on offer after a booked pickup was called off (the database's item reopen). → the row */
 async function reopen(row, actor) {
   const terms = row.scope_packet.terms || {};
@@ -241,6 +255,12 @@ async function cancel({ user, dispatchId, relist = false }) {
   }
   if (row.completion_proof?.handoff && !comesBack(row.route_mode)) {
     throw invalidState(row.id, 'The owner says it was handed off. Confirm it, or tell us about a problem.');
+  }
+  // A sale whose card was already charged with no handoff noted is one that was picked up and whose confirmation
+  // stopped half way: it is finished, not called off.
+  if (isPaid(row.route_mode) && !comesBack(row.route_mode) && await money().mainTaken(row)) {
+    await finishPickup(row);
+    throw invalidState(row.id, 'This was picked up and paid for. Tell us about a problem if something is wrong.');
   }
   // The money first: the database cannot see a card hold, and a deal is never reopened or closed with one still held.
   if (isPaid(row.route_mode)) await money().releaseAll(row, party.side === 'owner' ? 'owner_cancelled' : 'buyer_cancelled');
@@ -321,21 +341,27 @@ async function answerWindow({ user, dispatchId, approve, termsDigest = null }) {
   if (row.status !== 'changed' || !ask) throw invalidState(row.id);
   const { window_ask: _asked, ...packet } = row.scope_packet;
   let moved;
-  if (approve === true) {
+  if (ask.kept_old) {
+    // An earlier "keep the old time" stopped between its two moves: the old terms are back on the row already, and
+    // whatever is answered now, the only thing left is to approve them again.
+    moved = await store.transition(row.id, ['changed'], 'scheduled', { actor: 'origin', actor_id: user.id, expected_terms_digest: ask.previous.terms_digest, scope_packet: packet });
+  } else if (approve === true) {
     if (!sameDigest(termsDigest, row.terms_digest)) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: row.id });
     moved = await store.transition(row.id, ['changed'], 'scheduled', {
       actor: 'origin', actor_id: user.id, expected_terms_digest: row.terms_digest, scope_packet: packet,
       ...accessWindow(row.route_mode, { start_at: row.scheduled_start_at, end_at: row.scheduled_end_at }),
     });
   } else {
-    // The old terms are put back as they were (the same digest that was approved), then approved as before.
+    // The old terms are put back as they were (the same digest that was approved), then approved as before. The ask
+    // stays on the row, marked, until the second move: a stop between the two is finished by the next answer.
     await store.transition(row.id, ['changed'], 'changed', {
-      actor: 'system', terms_digest: ask.previous.terms_digest, scheduled_start_at: ask.previous.start_at, scheduled_end_at: ask.previous.end_at, scope_packet: packet,
+      actor: 'system', terms_digest: ask.previous.terms_digest, scheduled_start_at: ask.previous.start_at, scheduled_end_at: ask.previous.end_at,
+      scope_packet: { ...row.scope_packet, window_ask: { ...ask, kept_old: true } },
     });
-    moved = await store.transition(row.id, ['changed'], 'scheduled', { actor: 'origin', actor_id: user.id, expected_terms_digest: ask.previous.terms_digest });
+    moved = await store.transition(row.id, ['changed'], 'scheduled', { actor: 'origin', actor_id: user.id, expected_terms_digest: ask.previous.terms_digest, scope_packet: packet });
   }
   if (!moved.replayed) {
-    await notices.update(moved.dispatch, 'other', approve === true
+    await notices.update(moved.dispatch, 'other', approve === true && !ask.kept_old
       ? { key: `window-agreed:${String(row.terms_digest).slice(0, 12)}`, title: 'New pickup time agreed', body: `The owner agreed: ${ask.proposed.label}.` }
       : { key: `window-kept:${String(row.terms_digest).slice(0, 12)}`, title: 'The pickup time stays', body: "The owner can't do the other time, so the pickup stays as it was. You can still call it off." });
   }
@@ -345,6 +371,15 @@ async function answerWindow({ user, dispatchId, approve, termsDigest = null }) {
 // ── A problem ────────────────────────────────────────────────
 
 /**
+ * A move to `needs_attention` failed after the money was frozen. The move may have gone through with only its answer
+ * lost, so the freeze is let go only when the dispatch is read again and is certainly not paused; unread, it stays.
+ */
+async function unfreezeUnlessPaused(row) {
+  const now = await store.readDispatch(row.id).catch(() => null);
+  if (now && now.status !== 'needs_attention') await money().unfreeze(now).catch(() => {});
+}
+
+/**
  * POST /goods/:id/attention. Either of the two reports a problem. Capture and payout are frozen BEFORE the status
  * moves, so a failure never leaves "needs attention" with money going out; then the Pantopus team is told (ids only).
  * @returns {Promise<object>} the Dispatch row
@@ -352,8 +387,12 @@ async function answerWindow({ user, dispatchId, approve, termsDigest = null }) {
 async function attention({ user, dispatchId, kind = 'other', notes = null, mediaFileIds = [] }) {
   const party = await partyOf(user, dispatchId);
   const { row } = party;
-  if (row.status === 'needs_attention') return row;
   const paid = isPaid(row.route_mode);
+  if (row.status === 'needs_attention') {
+    // Asked again: what a first try may have left undone is done now (the freeze). Nothing else is repeated.
+    if (paid) await money().freeze(row);
+    return row;
+  }
   const from = ['scheduled', 'changed', 'in_motion', 'reported_done', ...(paid ? ['confirmed', 'recorded'] : [])];
   if (!from.includes(row.status)) throw invalidState(row.id);
   if (!ATTENTION_KINDS.includes(kind)) throw fail(400, 'VALIDATION', 'Choose what went wrong.', { field: 'kind' });
@@ -363,14 +402,14 @@ async function attention({ user, dispatchId, kind = 'other', notes = null, media
   if (paid && ['confirmed', 'recorded'].includes(row.status) && !(await money().canFreezeAfterCapture(row))) {
     throw fail(409, 'ALREADY_PAID_OUT', 'This was paid out already. Write to the Pantopus team and we will help.', { dispatchId: row.id });
   }
-  let frozen = null;
-  if (paid) frozen = await money().freeze(row);
-  const proof = { ...(row.completion_proof || {}), problem: { by: party.side, kind, at: new Date().toISOString(), ...(note ? { notes: note } : {}), media_file_ids: media } };
+  if (paid) await money().freeze(row);
+  // Where it stood is kept with the problem: "sorted" puts it back there.
+  const proof = { ...(row.completion_proof || {}), problem: { by: party.side, kind, from: row.status, at: new Date().toISOString(), ...(note ? { notes: note } : {}), media_file_ids: media } };
   let moved;
   try {
     moved = await store.transition(row.id, from, 'needs_attention', { ...actorOf(party, user), completion_proof: proof });
   } catch (err) {
-    if (frozen) await money().unfreeze(row, frozen).catch(() => {});
+    if (paid) await unfreezeUnlessPaused(row);
     throw err;
   }
   if (moved.replayed) return moved.dispatch;
@@ -388,13 +427,23 @@ async function attention({ user, dispatchId, kind = 'other', notes = null, media
   return moved.dispatch;
 }
 
+/** Where a paused item stood before its problem was reported (kept with the problem), for putting it back. */
+function stoodAt(row) {
+  const from = row.completion_proof?.problem?.from;
+  if (['scheduled', 'changed', 'in_motion', 'reported_done'].includes(from)) return from;
+  // An older note without it: out, for something that comes back and was collected; else booked.
+  return comesBack(row.route_mode) && row.completion_proof?.received ? 'in_motion' : 'scheduled';
+}
+
 /**
  * POST /goods/:id/resolve. The two people end a problem themselves, without the team, in the two ways that cannot
  * take anything from the one who did not ask:
  *
- *   `sorted`     "it's fine after all": the item is confirmed (or, reported after it was confirmed, recorded) and what
- *                was frozen goes on as it would have. Only the person whose money it is may say so: the one who pays
- *                for a paid item, the owner for a free or lent one.
+ *   `sorted`     "it's fine after all": the item goes back to where it stood (booked, out, reported back) and carries
+ *                on from there by the usual taps. It moves no money itself: a capture is still only the payer's own
+ *                "Picked up", the owner's "Returned fine", or the clock after them. A problem reported after the
+ *                capture is closed, and the payout it held goes on. Only the person whose money it is may say so: the
+ *                one who pays for a paid item, the owner for a free or lent one.
  *   `give_back`  "call it off": every card hold is released and anything captured is refunded in full, then the item
  *                is closed. Only the person who would have been paid may say so (the owner); for a free or lent item,
  *                either of the two.
@@ -408,7 +457,11 @@ async function resolve({ user, dispatchId, outcome }) {
   const paid = isPaid(row.route_mode);
   if (!['sorted', 'give_back'].includes(outcome)) throw fail(400, 'VALIDATION', 'Choose how it ended.', { field: 'outcome' });
   if (row.status !== 'needs_attention') {
-    if (['confirmed', 'recorded', 'cancelled', 'refunded'].includes(row.status)) return row;
+    // Done already. A payout a first try left held is let go now (the status first, then the release).
+    if (outcome === 'sorted' && paid && ['recorded', 'confirmed'].includes(row.status) && row.completion_proof?.resolved?.outcome === 'sorted') {
+      await money().unfreeze(row);
+    }
+    if (['scheduled', 'changed', 'in_motion', 'reported_done', 'confirmed', 'recorded', 'cancelled', 'refunded'].includes(row.status) && row.completion_proof?.resolved) return row;
     throw invalidState(row.id);
   }
   const confirmedBefore = Boolean(row.confirmed_at);
@@ -417,17 +470,20 @@ async function resolve({ user, dispatchId, outcome }) {
 
   if (outcome === 'sorted') {
     if (paid ? party.side !== 'other' : party.side !== 'owner') throw notFound();
-    if (paid) await money().unfreeze(row, null);
-    if (confirmedBefore) return (await store.transition(row.id, ['needs_attention'], 'recorded', { actor: 'system', completion_proof: proof })).dispatch;
-    const moved = await store.transition(row.id, ['needs_attention'], 'confirmed',
-      party.side === 'owner' ? { actor: 'origin', actor_id: user.id, completion_proof: proof } : { actor: 'system', completion_proof: proof });
-    const done = await record(moved.dispatch);
-    if (!moved.replayed) await notices.update(done, party.side === 'owner' ? 'other' : 'owner', { key: 'sorted', title: 'Sorted', body: `The problem with the ${notices.titleOf(row)} was settled between you. It is marked done.` });
-    return done;
+    // The status first, then the release: a move that fails never leaves a payout going out on a paused item.
+    const to = confirmedBefore ? 'recorded' : stoodAt(row);
+    const moved = await store.transition(row.id, ['needs_attention'], to, { actor: 'system', completion_proof: proof });
+    if (paid) await money().unfreeze(moved.dispatch).catch((err) => logger.warn('dispatch.goods.unfreeze_later', { dispatchId: row.id, error: err.message }));
+    if (!moved.replayed) {
+      await notices.update(moved.dispatch, party.side === 'owner' ? 'other' : 'owner', { key: `sorted:${note.at}`, title: 'Sorted',
+        body: `The problem with the ${notices.titleOf(row)} was settled between you. It carries on where it was.` });
+    }
+    return moved.dispatch;
   }
 
   if (paid && party.side !== 'owner') throw notFound();
-  // The money first: nothing is closed with a card still held or a payment still kept.
+  // The money first: nothing is closed with a card still held or a payment still kept. Whether anything had been
+  // taken (and so is refunded) is read from the payments themselves, so a second try ends the same way as the first.
   const gaveBack = paid ? await money().giveBackAll(row, 'payee_gave_back') : { refunded: false };
   const moved = await store.transition(row.id, ['needs_attention'], gaveBack.refunded ? 'refunded' : 'cancelled', { actor: 'system', completion_proof: proof });
   await floor.endFloor(row.id);
@@ -482,6 +538,12 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
   const { row } = party;
   if (party.side !== 'other' || row.route_mode !== 'item_rent') throw notFound();
   const proposal = row.completion_proof?.deposit_proposal;
+  // An agreement that stopped half way (back where it stood, the deposit decided, not yet confirmed) is finished here.
+  if (accept === true && ['scheduled', 'in_motion', 'reported_done'].includes(row.status) && row.completion_proof?.deposit?.decided_by === 'agreed') {
+    await money().captureMain(row);
+    const finished = await store.transition(row.id, [row.status], 'confirmed', { actor: 'system' });
+    return record(finished.dispatch);
+  }
   if (row.status !== 'needs_attention' || !proposal || proposal.declined_at) {
     if (['confirmed', 'recorded'].includes(row.status)) return row;
     throw invalidState(row.id);
@@ -497,7 +559,19 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
   }
   const { deposit_proposal: _proposal, ...rest } = row.completion_proof;
   const proof = { ...rest, deposit: { outcome: proposal.kept_cents >= row.deposit_cents ? 'kept_all' : 'kept_part', kept_cents: proposal.kept_cents, decided_by: 'agreed', at: new Date().toISOString() } };
-  const moved = await store.transition(row.id, ['needs_attention'], 'confirmed', { actor: 'system', completion_proof: proof });
+  // Nothing is confirmed over a card that couldn't be charged, and the rail takes nothing while a problem is open.
+  // So: back to where it stood (the agreement kept on the row), the rent taken, and only then confirmed. If the rent
+  // cannot be taken, it is paused again for the Pantopus team and nothing is confirmed.
+  const resumed = (await store.transition(row.id, ['needs_attention'], stoodAt(row), { actor: 'system', completion_proof: proof })).dispatch;
+  try {
+    await money().captureMain(resumed);
+  } catch (err) {
+    await money().freeze(resumed).catch(() => {});
+    await store.transition(resumed.id, [resumed.status], 'needs_attention', { actor: 'system', completion_proof: { ...row.completion_proof, deposit_agreed: proof.deposit } })
+      .catch((moveErr) => logger.error('dispatch.goods.not_paused_again', { dispatchId: row.id, error: moveErr.message }));
+    throw err;
+  }
+  const moved = await store.transition(resumed.id, [resumed.status], 'confirmed', { actor: 'system', completion_proof: proof });
   const done = await record(moved.dispatch);
   if (!moved.replayed) {
     await notices.update(done, 'owner', { key: 'deposit-agreed', title: 'Agreed', body: `They agreed. That part of the deposit for the ${notices.titleOf(row)} is yours and the rest goes back to them.` });
@@ -506,6 +580,6 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
 }
 
 module.exports = {
-  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
+  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, finishPickup, unfreezeUnlessPaused, stoodAt, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
   record, saveProof, proofWith,
 };

@@ -245,15 +245,74 @@ async function captureMain(row) {
   }
 }
 
-/** Lets every hold of a row go in full. Throws (and nothing after it runs) when the rail can't say one is gone. */
+/**
+ * Lets one payment go, whatever became of its hold: a hold is released; money that was taken early because its hold
+ * was about to lapse (takeEarly: kept unpaid) is given back in full through the one refund path. Safe to repeat.
+ * Throws when the rail can't say it is gone, and for money already paid out.
+ */
+async function letGo(row, paymentId) {
+  const payments = need();
+  const state = await payments.stateOf(paymentId, row);
+  if (['none', 'released', 'refunded'].includes(state.state)) return;
+  if (!state.captured_cents) {
+    const after = await payments.release(paymentId);
+    if (!['released', 'none'].includes(after)) throw unavailable("We couldn't release this payment yet. Please try again.");
+    return;
+  }
+  if (state.paid_out) throw fail(409, 'ALREADY_PAID_OUT', 'This was paid out already. Write to the Pantopus team and we will help.', { dispatchId: row.id });
+  await payments.refund(paymentId, { actor: 'team', reason: 'requested_by_customer', requestId: requestId(row.id, paymentId, 'let-go') });
+}
+
+/** Lets every payment of a row go in full. Throws (and nothing after it runs) when the rail can't say one is gone. */
 async function releaseHolds(row) {
   if (!hasPayments(row)) return;
-  const payments = need();
+  for (const paymentId of [row.payment_id, row.deposit_payment_id].filter(Boolean)) await letGo(row, paymentId);
+}
+
+// A hold this close to lapsing at Stripe is taken before it can.
+const TAKE_EARLY_MS = 12 * HOUR;
+
+/**
+ * A card hold of an item that is under way (handed off, out, reported back, or paused over a problem) is about to
+ * lapse at Stripe: it is taken now and kept unpaid, so the cover does not vanish while the item is still out. The
+ * payout job pays nothing out before the item is confirmed (and nothing while a problem is open); if the deal is then
+ * called off, or the deposit is due back, the money goes back in full (letGo). Each payer is told once.
+ * → how many holds were taken. A hold it could not take (the rail refuses one while a problem is open) is answered
+ * to the Pantopus team, once, and counted as 0.
+ */
+async function takeEarly(row, now = Date.now()) {
+  if (!isPaid(row.route_mode) || !hasPayments(row) || !rail()) return 0;
+  const payments = rail();
+  const frozen = row.status === 'needs_attention';
+  let taken = 0;
   for (const paymentId of [row.payment_id, row.deposit_payment_id].filter(Boolean)) {
-    const state = await payments.release(paymentId);
-    // Taken already (captured): not a hold any more, and not this function's to give back.
-    if (!['released', 'none'].includes(state)) throw invalidState(row.id, 'This was already paid. Give it back with a refund instead.');
+    const state = await payments.stateOf(paymentId, row);
+    const standing = !state.captured_cents && ['authorized', 'frozen'].includes(state.state);
+    if (!standing || !state.hold_expires_at || Date.parse(state.hold_expires_at) > now + TAKE_EARLY_MS) continue;
+    try {
+      // While a problem is open the rail takes a hold only when told it is to be kept frozen.
+      const after = frozen ? await payments.capture(paymentId, { frozen: true }) : await payments.capture(paymentId);
+      if (!['captured', 'frozen', 'capture_pending'].includes(after)) throw new Error(`state ${after}`);
+      if (frozen) await payments.freeze(row.id);
+      taken += 1;
+      // eslint-disable-next-line global-require
+      await require('./notices').send(state.payer_id, row, {
+        type: 'dispatch_item_update', title: 'Your card hold was about to run out',
+        body: 'So it does not lapse while this is still open, the held amount was charged and is being kept safe. Whatever would have been released comes back to your card in full.',
+        idempotencyKey: `dispatch-item-taken-early:${paymentId}`,
+      });
+    } catch (err) {
+      logger.error('dispatch.goods.hold_not_taken_early', { dispatchId: row.id, paymentId, status: row.status, error: err.message });
+      // eslint-disable-next-line global-require
+      void require('../../alertingService').sendAlert({
+        severity: 'critical', title: 'A card hold of an item dispatch is about to lapse',
+        message: `It could not be taken early (${frozen ? 'a problem is open on it' : 'the capture failed'}). Decide it before the hold runs out.`,
+        metadata: { dispatch_id: row.id, payment_id: paymentId, hold_expires_at: state.hold_expires_at, status: row.status },
+        dedup_key: `dispatch-hold-lapsing:${paymentId}`,
+      }).catch(() => {});
+    }
   }
+  return taken;
 }
 
 /** An approval that fell through: its holds are let go and the row forgets them. */
@@ -286,8 +345,8 @@ async function settleConfirmed(row) {
   if (row.deposit_payment_id) {
     const kept = Math.min(Number(row.completion_proof?.deposit?.kept_cents) || 0, row.deposit_cents || 0);
     if (kept <= 0) {
-      const state = await payments.release(row.deposit_payment_id);
-      if (!['released', 'none'].includes(state)) settled = false;
+      // Released; or, where it was taken early, given back in full.
+      await letGo(row, row.deposit_payment_id);
     } else {
       // The whole hold is taken, then everything but the agreed part goes back through the one refund path.
       const state = await payments.capture(row.deposit_payment_id);
@@ -310,15 +369,39 @@ async function giveBackAll(row) {
   let refunded = false;
   for (const paymentId of [row.payment_id, row.deposit_payment_id].filter(Boolean)) {
     const state = await payments.stateOf(paymentId, row);
+    // Whether money had been taken is read from the payment, not from what this call did: a second try after a
+    // stop ends the item the same way as the first would have.
+    if (state.captured_cents > 0) refunded = true;
     if (['pending', 'authorized', 'none', 'released'].includes(state.state) || (state.state === 'frozen' && !state.captured_cents)) {
       await payments.release(paymentId);
     } else if (state.state !== 'refunded') {
       if (state.paid_out) throw fail(409, 'ALREADY_PAID_OUT', 'This was paid out already. Write to the Pantopus team and we will help.', { dispatchId: row.id });
       await payments.refund(paymentId, { actor: 'payee', reason: 'requested_by_customer', requestId: requestId(row.id, paymentId, 'all') });
-      refunded = true;
     }
   }
   return { refunded };
+}
+
+/** Whether the price (or the rent) of a booked item has already been taken and not given back. Unread is no. */
+async function mainTaken(row) {
+  try {
+    if (!row.payment_id || !rail()) return false;
+    const state = await rail().stateOf(row.payment_id, row);
+    return state.captured_cents > 0 && !['refunded'].includes(state.state);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether any hold or payment of a booked item still stands (held, or taken and not given back). Unread is yes. */
+async function anyStanding(row) {
+  try {
+    if (!hasPayments(row) || !rail()) return false;
+    const states = await Promise.all([row.payment_id, row.deposit_payment_id].filter(Boolean).map((id) => rail().stateOf(id, row)));
+    return states.some((state) => !['none', 'released', 'refunded'].includes(state.state));
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -354,7 +437,7 @@ async function freeze(row) {
   return true;
 }
 
-/** The problem is over (or the move that reported it failed): held money goes on as it would have. */
+/** The problem is over: held money goes on as it would have. Only ever asked once the dispatch is no longer paused. */
 async function unfreeze(row) {
   if (rail()) await rail().unfreeze(row.id);
 }
@@ -398,5 +481,5 @@ async function payeeGets(routeMode, amountCents, payeeId) {
 
 module.exports = {
   KEEPS_PART, rail, holdsFor, holdsOfRow, assertPayeeReady, holdsAuthorized, pay, payConfirm, finishDeal, onPaymentEvent, releaseDeal, releaseAll,
-  captureMain, settleConfirmed, giveBackAll, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets,
+  captureMain, settleConfirmed, giveBackAll, letGo, takeEarly, mainTaken, anyStanding, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets,
 };
