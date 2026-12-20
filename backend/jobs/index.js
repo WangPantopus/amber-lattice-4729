@@ -38,6 +38,7 @@
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
+//   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
 // ============================================================
 
 const cron = require('node-cron');
@@ -161,6 +162,8 @@ const publicRecordsLoad = require('./publicRecordsLoad');
 const businessFileAlerts = require('./businessFileAlerts');
 const sweepOverdueInvoices = require('./sweepOverdueInvoices');
 const businessOrderSweeper = require('./businessOrderSweeper');
+// Real-World Dispatch (Stage 2): what the clock does for a dispatch
+const { runDispatchSweep } = require('./dispatchSweep');
 // Assistant nudges and briefs: pushes held for quiet hours
 const { releaseHeldNudges } = require('../services/ai/nudges/engine');
 const { runBookingReminders } = require('./bookingReminders');
@@ -1040,6 +1043,15 @@ function startJobs(options = {}) {
   // or are dropped if the nudge expired or Suggestions was turned off meanwhile.
   // Each send is claimed first, like the Plans tick's.
   scheduleCron('*/5 * * * *', wrapJob('assistantHeldPushes', releaseHeldNudges), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Real-World Dispatch (Stage 2) ───
+  // Every 5 minutes: invite pushes held through quiet hours, requests nobody answered in time (unfilled, the card
+  // hold let go), and work reported done that was neither confirmed nor questioned (a Crew Day a day after its proof,
+  // paid help three days after). A no-op while the switch is off for everyone (jobs/dispatchSweep.js).
+  scheduleCron('*/5 * * * *', wrapJob('dispatchSweep', () => runDispatchSweep()), {
     scheduled: true,
     timezone: 'UTC',
   });

@@ -69,7 +69,8 @@ async function load(dispatches, viewer, invites) {
   const homeIds = new Set();
   const customerIds = new Set();
   for (const invite of invites) {
-    if (requester) userIds.add(key(invite.candidate_id));
+    // Of people who were asked, nothing is read for the requester at all: not even their rows.
+    if (requester && invite.candidate_type === 'business') userIds.add(key(invite.candidate_id));
     if (invite.quote_id && ['quoted', 'accepted'].includes(invite.status)) quoteIds.add(key(invite.quote_id));
   }
   for (const dispatch of dispatches) {
@@ -195,7 +196,22 @@ function inviteDTO(invite, zone = undefined) {
 function quotesOf(dispatch, invites, context) {
   const out = [];
   for (const invite of invites) {
-    if (!['quoted', 'accepted'].includes(invite.status) || !invite.quote_id) continue;
+    if (!['quoted', 'accepted'].includes(invite.status)) continue;
+    if (!invite.quote_id) {
+      // A price given on the invite itself (a Crew Day): there is no Wave C quote and no card of one.
+      if (invite.quote_cents == null || !invite.terms_digest || invite.candidate_type !== 'business') continue;
+      const crew = context.users.get(key(invite.candidate_id));
+      const stars = Number(crew?.average_rating);
+      out.push({
+        invite_id: invite.id, business: businessRef(crew), rating: Number(crew?.review_count) > 0 && Number.isFinite(stars) ? Math.round(stars * 10) / 10 : null,
+        review_count: Number(crew?.review_count) || 0, license_verified: Boolean(context.licences.get(key(invite.candidate_id))),
+        quote_id: null, quote_card: null, total_cents: invite.quote_cents, total_text: money(invite.quote_cents),
+        deposit_cents: 0, deposit_text: null, scope_notes: invite.quote_scope_notes || null,
+        proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label, zoneFor(dispatch)) : null,
+        terms_digest: invite.terms_digest, room_id: null, state: invite.status, _deposit_state: 'none', _deposit_invoice_id: null,
+      });
+      continue;
+    }
     const row = context.cards.get(key(invite.quote_id));
     if (!row) continue;
     const card = quoteCards.cardFromRow(row, 'customer');
@@ -228,13 +244,21 @@ function quotesOf(dispatch, invites, context) {
   return out.sort((a, b) => a.total_cents - b.total_cents || String(a.invite_id).localeCompare(String(b.invite_id)));
 }
 
-const NO_ACTIONS = { route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, decline: false };
+/** How a requester reads the person helping them: a first name and the last name's initial. */
+function personName(user) {
+  const parts = String(user?.name || user?.username || 'Someone').trim().split(/\s+/);
+  return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
+}
+
+const crewDayOf = (dispatch) => require('./crewDays').viewFor(dispatch);
+
+const NO_ACTIONS = { route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, accept: false, decline: false, pay: false, refund: false };
 
 function requesterText(dispatch, quotes, approved) {
   const when = dispatch.scheduled_start_at ? ` for ${scope.dayLabel(dispatch.scheduled_start_at, zoneFor(dispatch))}` : '';
   switch (dispatch.status) {
     case 'drafting': return 'Not sent yet';
-    case 'routing': return 'Waiting for quotes';
+    case 'routing': return ['favor', 'individual_paid'].includes(dispatch.route_mode) ? 'Asking people nearby' : 'Waiting for quotes';
     case 'offers_ready':
       if (approved) return approved === 'deposit' ? 'Finish paying the deposit to book it' : 'Finish booking';
       return quotes.length === 1 ? '1 quote to look at' : `${quotes.length} quotes to look at`;
@@ -245,7 +269,7 @@ function requesterText(dispatch, quotes, approved) {
     case 'confirmed':
     case 'recorded': return 'Done';
     case 'needs_attention': return 'Paused: the Pantopus team has been told';
-    case 'unfilled': return 'No quotes came in';
+    case 'unfilled': return ['favor', 'individual_paid'].includes(dispatch.route_mode) ? 'Nobody could take this one' : 'No quotes came in';
     case 'cancelled': return 'Cancelled';
     case 'refunded': return 'Refunded';
     default: return '';
@@ -293,7 +317,7 @@ function base(dispatch, role, scopeView) {
  * The requester's own dispatch. `invites`: every invite of it (their statuses are read here and never written out,
  * but for the quotes that stand). `withNote`: open the sealed access note (one dispatch read by itself; never a list).
  */
-function forRequester(dispatch, invites, context, { supportUrl = null, withNote = false } = {}) {
+function forRequester(dispatch, invites, context, { supportUrl = null, withNote = false, payment = null, roomId = null } = {}) {
   const quotes = quotesOf(dispatch, invites, context);
   const approved = invites.find((invite) => invite.status === 'accepted') || null;
   const approvedQuote = approved ? quotes.find((quote) => same(quote.invite_id, approved.id)) : null;
@@ -306,7 +330,9 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
       pay: approvedQuote && approvedQuote.deposit_cents > 0 && !depositPaid && approvedQuote._deposit_invoice_id
         ? { invoice_id: approvedQuote._deposit_invoice_id, amount_cents: approvedQuote.deposit_cents, amount_text: money(approvedQuote.deposit_cents) } : null }
     : null;
-  const fulfiller = dispatch.accepted_fulfiller_id ? businessRef(context.users.get(key(dispatch.accepted_fulfiller_id))) : null;
+  const accepted = dispatch.accepted_fulfiller_id ? context.users.get(key(dispatch.accepted_fulfiller_id)) : null;
+  const person = dispatch.accepted_fulfiller_type === 'person';
+  const fulfiller = accepted && !person ? businessRef(accepted) : null;
   const closed = ['confirmed', 'recorded', 'cancelled', 'refunded', 'unfilled'].includes(status);
   return {
     ...base(dispatch, 'requester', scope.forViewer(dispatch.scope_packet, 'requester', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
@@ -318,9 +344,14 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     deposit_cents: dispatch.deposit_cents || 0,
     deposit_text: dispatch.deposit_cents ? money(dispatch.deposit_cents) : null,
     linked_quote_id: dispatch.linked_quote_id || null,
-    room_id: approvedQuote?.room_id || null,
+    room_id: approvedQuote?.room_id || roomId || null,
     completion_proof: proofOf(dispatch, context),
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    // On the dispatch rail (paid help, a Crew Day): where the card hold or the payment stands.
+    ...(payment ? { payment } : {}),
+    ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
+    // The person who said yes to a favor or paid help: a first name and an initial, once they have accepted.
+    ...(person && accepted ? { fulfiller_person: { id: accepted.id, name: personName(accepted), avatar_url: accepted.profile_picture_url || null } } : {}),
     home_id: dispatch.home_id || null,
     routing_expires_at: iso(dispatch.routing_expires_at),
     // Who they chose to ask, exactly as they chose: every invite, whatever became of it, in the order sent, no status.
@@ -339,9 +370,13 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
       ...NO_ACTIONS,
       route: status === 'drafting',
       // Also once a quote is chosen and the booking isn't finished: the same call again finishes it.
-      approve: status === 'offers_ready' && quotes.length > 0,
+      approve: (status === 'offers_ready' && quotes.length > 0) || (status === 'changed' && dispatch.route_mode === 'crew_day'),
       // With a deposit paid, calling the job off is the business's (it refunds it): the requester messages them.
       cancel: ['drafting', 'routing', 'offers_ready'].includes(status) || (['scheduled', 'changed', 'in_motion'].includes(status) && !depositPaid && !billed),
+      // A hold of the requester's own that still wants its card (paid help not sent yet; a Crew Day quote chosen).
+      pay: Array.isArray(payment) && payment.some((one) => one.state === 'pending' || one.state === 'none'
+        // A hold that lapsed on work that is booked and not yet paid for is asked for again.
+        || (one.state === 'released' && ['scheduled', 'in_motion', 'reported_done'].includes(status))),
       confirm: ['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(status),
       attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status),
     },
@@ -349,7 +384,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
 }
 
 /** An invited business's view, before or after it quotes: never who, never where, never the dispatch's status. */
-function forInvited(dispatch, invite, context, { distance = null } = {}) {
+function forInvited(dispatch, invite, context, { distance = null, offer = null } = {}) {
   const state = inviteState(invite);
   const open = ['routing', 'offers_ready'].includes(dispatch.status) && !dispatch.accepted_fulfiller_id;
   return {
@@ -358,7 +393,15 @@ function forInvited(dispatch, invite, context, { distance = null } = {}) {
     updated_at: iso(invite.responded_at || invite.sent_at),
     invite: inviteDTO(invite, zoneFor(dispatch)),
     ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
-    actions: { ...NO_ACTIONS, quote: open && ['sent', 'quoted'].includes(state), decline: open && state === 'sent' },
+    // A person asked for a favor or paid help: what is offered, and that saying yes takes it.
+    ...(offer || {}),
+    ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
+    actions: {
+      ...NO_ACTIONS,
+      quote: open && invite.candidate_type === 'business' && ['sent', 'quoted'].includes(state),
+      accept: open && invite.candidate_type === 'person' && state === 'sent',
+      decline: open && state === 'sent',
+    },
   };
 }
 
@@ -380,10 +423,11 @@ function forReleased(dispatch, invite) {
 }
 
 /** The accepted business's view. */
-function forFulfiller(dispatch, invite, context, { distance = null, supportUrl = null, roomId = null } = {}) {
+function forFulfiller(dispatch, invite, context, { distance = null, supportUrl = null, roomId = null, payment = null, moneyGone = false } = {}) {
   const status = dispatch.status;
   const customer = BOOKED.includes(status) ? context.customers?.get(key(dispatch.origin_user_id)) : null;
-  const addressOpen = addressOpenFor(dispatch);
+  // A paid dispatch's address and note open only while its card hold stands or its money is taken (D2-INV-2).
+  const addressOpen = addressOpenFor(dispatch) && !moneyGone;
   return {
     ...base(dispatch, 'fulfiller', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     status,
@@ -397,24 +441,28 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
     room_id: roomId,
     completion_proof: proofOf(dispatch, context),
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    ...(payment ? { payment } : {}),
+    ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
     invite: inviteDTO(invite, zoneFor(dispatch)),
     // What any business sees of a customer, once the job is theirs for certain.
     ...(customer ? { customer: { id: dispatch.origin_user_id, name: customer.short || customer.first, avatar_url: null } } : {}),
     ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
     ...(addressOpen && context.homes.get(key(dispatch.home_id)) ? { address: addressOf(context.homes.get(key(dispatch.home_id))) } : {}),
-    ...(UNLOCKED.includes(status) ? { access: accessOf(dispatch, noteOpenFor(dispatch)) } : {}),
+    ...(UNLOCKED.includes(status) ? { access: accessOf(dispatch, noteOpenFor(dispatch) && !moneyGone) } : {}),
     actions: {
       ...NO_ACTIONS,
       cancel: ['scheduled', 'changed', 'in_motion'].includes(status),
       attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status),
       mark_in_motion: status === 'scheduled',
       report_done: ['scheduled', 'in_motion'].includes(status),
+      // Their own money, given back in full while it hasn't been paid out (the dispatch rail only).
+      refund: Array.isArray(payment) && ['confirmed', 'recorded'].includes(status) && payment.some((one) => one.state === 'captured' && one.paid_out === false),
     },
   };
 }
 
 /** One row of a business's open invites (its Quotes tab). */
-function inviteCard(dispatch, invite, { distance = null } = {}) {
+function inviteCard(dispatch, invite, { distance = null, offer = null, homeCount = null } = {}) {
   const packet = scope.forViewer(dispatch.scope_packet, 'business');
   return {
     ...inviteDTO(invite, zoneFor(dispatch)),
@@ -427,7 +475,9 @@ function inviteCard(dispatch, invite, { distance = null } = {}) {
     preferred_window: packet.preferred_window,
     photo_count: (dispatch.scope_packet?.photo_file_ids || []).length,
     license_required: Boolean(dispatch.license_required),
-    deep_link: `/app/businesses/${invite.candidate_id}/dispatch/${dispatch.id}`,
+    ...(offer || {}),
+    ...(crewDayOf(dispatch) ? { crew_day: { ...crewDayOf(dispatch), ...(homeCount ? { home_count: homeCount } : {}) } } : {}),
+    deep_link: invite.candidate_type === 'person' ? `/app/dispatch/${dispatch.id}` : `/app/businesses/${invite.candidate_id}/dispatch/${dispatch.id}`,
   };
 }
 
@@ -476,6 +526,13 @@ async function distancesFor(pairs) {
     }));
     const placePoints = new Map();
     for (const row of places.data) if (row.is_primary || !placePoints.has(key(row.business_user_id))) placePoints.set(key(row.business_user_id), pointOf(row));
+    // A person who was asked (a favor, paid help) is measured from their own home, as a business is from its place.
+    const people = businessIds.filter((id) => !placePoints.has(key(id)));
+    if (people.length) {
+      const lived = await supabaseAdmin.from('HomeOccupancy').select('user_id, home:home_id(location, map_center_lat, map_center_lng)').in('user_id', people).eq('is_active', true);
+      if (lived.error) throw lived.error;
+      for (const row of lived.data) if (row.home && !placePoints.has(key(row.user_id))) placePoints.set(key(row.user_id), pointOf(row.home));
+    }
     for (const { dispatch, businessId } of pairs) {
       const a = homePoints.get(key(dispatch.home_id));
       const b = placePoints.get(key(businessId));
@@ -506,7 +563,19 @@ async function loadLicences(context, invites, dispatches = []) {
 }
 const licenceKey = (businessId, category) => `${key(businessId)}|${category || ''}`;
 
+/** What a person asked for a favor or paid help reads of the offer: the pool, and for paid help the amount and their part. */
+function offerOf(dispatch, priced = null) {
+  const pool = dispatch.route_mode === 'favor' ? 'favor' : dispatch.route_mode === 'individual_paid' ? 'paid' : null;
+  if (!pool) return null;
+  if (pool === 'favor') return { pool };
+  return {
+    pool, offer_cents: dispatch.price_cents, offer_text: money(dispatch.price_cents),
+    ...(priced ? { what_you_get_text: `You get ${money(priced.payee_gets_cents)}` } : {}),
+  };
+}
+
 module.exports = {
+  offerOf, personName,
   load, loadLicences, distancesFor, forRequester, forInvited, forReleased, forFulfiller, inviteCard, inviteDTO, inviteState,
-  addressOpenFor, noteOpenFor, businessRef,
+  addressOpenFor, noteOpenFor, businessRef, coarsePoint,
 };

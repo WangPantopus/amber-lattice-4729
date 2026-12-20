@@ -27,9 +27,10 @@ const v1 = {
     const { made, row, answer } = await requests.createScope(input);
     return { made, dispatch: await views.requesterView(row, input.user), ...(answer || {}) };
   },
-  /** POST /:id/route: { dispatch }. */
+  /** POST /:id/route: { dispatch }, and for paid help whose card hold is still wanted, `pay` (the payment sheet). */
   async route(input) {
-    return { dispatch: await views.requesterView(await requests.route(input), input.user) };
+    const row = await requests.route(input);
+    return { dispatch: await views.requesterView(row, input.user), ...(row.pay ? { pay: row.pay } : {}) };
   },
   /** GET /:id: { dispatch }, and for the requester's own draft the whole draft answer again. */
   async readForRole(input) {
@@ -48,7 +49,12 @@ const v1 = {
   async respond({ user, inviteId, businessId = null, body }) {
     const action = body?.action;
     if (action === 'decline') return lifecycle().decline({ user, inviteId, businessId });
-    if (action === 'accept') throw Object.assign(new Error("That isn't available yet."), { statusCode: 422, code: 'NOT_AVAILABLE' });
+    if (action === 'accept') {
+      // A person takes a favor or paid help (Sub-Wave 2B): the first accept wins.
+      const { dispatchId } = await require('./people').accept({ user, inviteId });
+      const view = await views.readForRole({ user, dispatchId });
+      return { dispatch: view.dispatch, invite: view.dispatch.invite };
+    }
     if (action !== 'quote') throw Object.assign(new Error('Choose quote or decline.'), { statusCode: 400, code: 'VALIDATION', field: 'action' });
     const { made, quoteId, dispatchId, inviteId: id } = await lifecycle().quote({ user, inviteId, businessId, body });
     const [view, card] = await Promise.all([
@@ -72,6 +78,30 @@ const v1 = {
   attention: (input) => after(lifecycle().attention(input), input),
   /** POST /:id/cancel: { dispatch } (the caller's view). */
   cancel: (input) => after(lifecycle().cancel(input), input),
+
+  /** Whether the caller is part of an item between two people: the generic writes refuse those (409 USE_GOODS_ROUTE). */
+  isGoodsParty: (input) => views.isGoodsParty(input),
+
+  /** POST /:id/refund: { dispatch } (the payee gives a dispatch payment back in full, before it is paid out). */
+  refund: (input) => after(lifecycle().refund(input), input),
+
+  /** GET / PUT /helper-preferences: { preferences } (the person's own "Ways I Can Help"). */
+  async helperPreferences({ user }) {
+    return { preferences: await require('./helpers').read(user) };
+  },
+  async setHelperPreferences({ user, body }) {
+    return { preferences: await require('./helpers').write(user, body) };
+  },
+  /** POST /:id/pay: { dispatch, pay } (the sheet of the hold this dispatch waits on from the caller, or null). */
+  async pay(input) {
+    const { dispatchId, pay } = await lifecycle().pay(input);
+    return { dispatch: (await views.readForRole({ user: input.user, dispatchId })).dispatch, pay };
+  },
+  /** POST /:id/pay/confirm: { dispatch } once Stripe was asked and the dispatch moved on if the hold is there. */
+  payConfirm: (input) => after(lifecycle().payConfirm(input), input),
+  /** GET /crew-days/:groupId and POST /crew-days/:groupId/reschedule: the crew's own view of a Crew Day. */
+  crewDay: (input) => require('./crewDays').read(input),
+  rescheduleCrewDay: (input) => require('./crewDays').reschedule(input),
 };
 
 const lifecycle = () => require('./lifecycle');

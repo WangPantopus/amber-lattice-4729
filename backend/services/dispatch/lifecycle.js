@@ -33,6 +33,13 @@ const requests = require('./requests');
 const { fail, notFound, unavailable, invalidState, notAvailable, validation, isUuid, same } = require('./errors');
 
 const quotes = () => require('../quotes/quotes');
+const payments = () => require('./payments');
+// A dispatch whose money is on the dispatch rail (paid help, a Crew Day; Sub-Wave 2B), not a Wave C quote's.
+// Only the modes that carry money there: a free favor or a request put to businesses is never on it, whatever a
+// draft held before it was sent that way.
+const RAIL_MODES = ['individual_paid', 'crew_day'];
+const onRail = (dispatch) => !dispatch.linked_quote_id && Boolean(dispatch.payment_id || dispatch.deposit_payment_id)
+  && (RAIL_MODES.includes(dispatch.route_mode) || dispatch.dispatch_kind === 'item');
 const invoicePayments = () => require('../businessMoney/invoicePayments');
 
 const ACCESS_KINDS = ['exterior_only', 'porch_pickup', 'gate_code', 'smart_lock_token', 'person_present'];
@@ -128,6 +135,9 @@ async function quote({ user, inviteId, businessId = null, body }) {
   if (dispatch.license_required && !(await candidates.licenceOf(invite.candidate_id, dispatch.scope_packet?.category || null)).active) {
     throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active licence.');
   }
+
+  // A Crew Day is priced on the invite itself and paid through the dispatch rail: no Wave C quote.
+  if (dispatch.route_mode === 'crew_day') return { ...(await require('./crewDays').quote({ dispatch, invite, body })), quoteId: null };
 
   let sent;
   let made = true;
@@ -230,8 +240,16 @@ async function saveAccess(dispatch, columns, { open = false } = {}) {
 async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = null, accessInstructions = null }) {
   let dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (dispatch.dispatch_kind !== 'service') throw notAvailable();
-  if (!isUuid(inviteId)) throw notFound();
   if (typeof termsDigest !== 'string' || !/^[0-9a-f]{64}$/.test(termsDigest)) throw validation('terms_digest', 'Send the terms you were shown.');
+  // A Crew Day home approves its own price (or a moved day) and holds its own card: crewDays.js.
+  if (dispatch.route_mode === 'crew_day') {
+    const crewInvite = isUuid(inviteId) ? await store.readInvite(inviteId) : null;
+    const booked = ['scheduled', 'in_motion', 'reported_done'].includes(dispatch.status) && dispatch.terms_digest === termsDigest;
+    if (dispatch.status !== 'changed' && !booked && (!crewInvite || !same(crewInvite.dispatch_id, dispatch.id) || !['quoted', 'accepted'].includes(crewInvite.status))) throw notFound();
+    const access = dispatch.status === 'changed' ? null : accessColumns(dispatch, { accessKind, accessInstructions });
+    return require('./crewDays').approve({ user, dispatch, invite: crewInvite, termsDigest, access: accessKind ? access : null });
+  }
+  if (!isUuid(inviteId)) throw notFound();
   const invite = await store.readInvite(inviteId);
   // One answer for an invite that isn't this dispatch's, was declined, or was never quoted.
   if (!invite || !same(invite.dispatch_id, dispatch.id) || !['quoted', 'accepted'].includes(invite.status) || !invite.quote_id) {
@@ -406,6 +424,27 @@ async function releaseAfterConfirm(dispatch) {
 }
 
 /**
+ * Takes the money of a dispatch on the dispatch rail (its price; a deposit is never taken here). Throws when the card
+ * can't be charged yet, with the dispatch where it was; safe to ask again.
+ */
+async function captureFor(dispatch, options = {}) {
+  if (!dispatch.payment_id) return;
+  let state;
+  try {
+    state = await payments().capture(dispatch.payment_id, options);
+  } catch (err) {
+    // Refused by Stripe: when the hold is simply gone there (it lapsed, the bank took it back) and nothing has told
+    // this server yet, it is marked so now, and the payer is asked for the card again (`actions.pay`).
+    if (['INVALID_STATE', 'TERMS_CHANGED', 'NOT_FOUND'].includes(err.code) || !(await payments().goneAtStripe(dispatch.payment_id))) throw err;
+    state = 'released';
+  }
+  // Taken (also when part or all of it has since gone back, or a dispute is open on it): nothing more to take.
+  if (['captured', 'refunded_part', 'refunded', 'disputed'].includes(state) || (options.frozen && state === 'frozen')) return;
+  if (state === 'capture_pending') throw fail(503, 'UNAVAILABLE', 'The payment is still going through. Try again in a moment.');
+  throw fail(409, 'PAYMENT_NOT_AUTHORIZED', "The card hold for this isn't there any more. Pay again to finish.", { dispatchId: dispatch.id });
+}
+
+/**
  * POST /api/dispatch/:id/confirm. The requester confirms the work. No money moves here in 2A: the final bill is Wave
  * C's and arrives as any bill does. Confirming a dispatch that needed attention ends the hold on its payouts.
  */
@@ -413,16 +452,41 @@ async function complete({ user, dispatchId }) {
   let dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (dispatch.dispatch_kind !== 'service') throw notAvailable();
   if (['confirmed', 'recorded'].includes(dispatch.status)) {
-    // Confirmed already: what a first try left undone is done now (a payout still held; the home's record).
+    // Confirmed already: what a first try left undone is done now (a payout still held, a capture that didn't
+    // finish, the home's record). Nothing is ever taken or released twice.
     await releaseAfterConfirm(dispatch);
+    if (onRail(dispatch)) {
+      await payments().unfreeze(dispatch.id);
+      await captureFor(dispatch);
+    }
     return { dispatchId: (await record(dispatch)).id };
   }
   const held = dispatch.status === 'needs_attention';
-  // The status first, then the release: the other order would let money move while the dispatch still says paused.
-  const moved = await store.transition(dispatch.id, held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'], 'confirmed', { actor: 'origin', actor_id: user.id });
+  const from = held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'];
+  // Checked before any money: a dispatch that can't be confirmed as it stands (terms waiting to be approved again,
+  // an offer not yet booked, one that is over) is never charged for.
+  if (!from.includes(dispatch.status)) throw invalidState(dispatch.id);
+  // On the dispatch rail the money is taken when the work is confirmed (D2-INV-5): before the status moves, so a
+  // dispatch is never confirmed over a card that couldn't be charged. One paused for a problem is taken and kept
+  // back (`frozen`); the confirm then ends the pause.
+  if (onRail(dispatch)) await captureFor(dispatch, held ? { frozen: true } : {});
+  let moved;
+  try {
+    moved = await store.transition(dispatch.id, from, 'confirmed', { actor: 'origin', actor_id: user.id });
+  } catch (err) {
+    // Taken, and the dispatch was called off in the same moment: nothing of a closed dispatch stays taken.
+    if (onRail(dispatch)) await voidIfClosed(dispatch.id);
+    throw err;
+  }
   dispatch = moved.dispatch;
+  // The status first, then the release: the other order would let money move while the dispatch still says paused.
   await releaseAfterConfirm(dispatch);
-  if (!moved.replayed && dispatch.accepted_fulfiller_id) {
+  if (onRail(dispatch)) await payments().unfreeze(dispatch.id);
+  if (!moved.replayed && dispatch.accepted_fulfiller_type === 'person') {
+    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_status', title: 'Confirmed. Thank you!',
+      body: onRail(dispatch) ? `${notices.what(dispatch)} is confirmed. Your payment is on its way to your wallet.` : `${notices.what(dispatch)} is confirmed.`,
+      idempotencyKey: `dispatch-confirmed:${dispatch.id}` });
+  } else if (!moved.replayed && dispatch.accepted_fulfiller_id) {
     await notices.toTeam(dispatch.accepted_fulfiller_id, {
       type: 'dispatch_status', title: 'The customer confirmed the work', body: `${notices.what(dispatch)}${notices.where(dispatch)} is confirmed.`,
       link: notices.businessLink(dispatch.accepted_fulfiller_id, dispatch.id), metadata: { dispatch_id: dispatch.id, business_id: dispatch.accepted_fulfiller_id, status: 'confirmed' },
@@ -460,6 +524,8 @@ async function attention({ user, dispatchId, businessId = null }) {
   // went through with its answer lost is put right by the second.
   const hold = dispatch.linked_quote_id ? await quotes().holdPayouts(dispatch.linked_quote_id) : { ok: true, previous: [] };
   if (!hold.ok) throw unavailable("We couldn't pause this job. Please try again.");
+  // On the dispatch rail: captured money not yet paid out is held; a card hold is frozen by the status itself.
+  if (onRail(dispatch)) await payments().freeze(dispatch.id);
   if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   let moved;
   try {
@@ -468,7 +534,10 @@ async function attention({ user, dispatchId, businessId = null }) {
   } catch (err) {
     // Given back only when the dispatch really isn't paused: a move that went through with its answer lost keeps the hold.
     const now = await store.readDispatch(dispatch.id).catch(() => null);
-    if (now && now.status !== 'needs_attention') await quotes().restorePayouts(hold.previous);
+    if (now && now.status !== 'needs_attention') {
+      await quotes().restorePayouts(hold.previous);
+      if (onRail(dispatch)) await payments().unfreeze(dispatch.id).catch(() => {});
+    }
     throw err;
   }
   if (moved.replayed) return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
@@ -481,7 +550,9 @@ async function attention({ user, dispatchId, businessId = null }) {
     dedup_key: `dispatch-attention:${dispatch.id}`,
   }).catch((err) => logger.warn('dispatch.attention_alert_failed', { dispatchId: dispatch.id, error: err.message }));
   const text = { type: 'dispatch_attention', title: 'A problem was reported', body: "We've paused this job and told the Pantopus team." };
-  if (party.side === 'requester' && dispatch.accepted_fulfiller_id) {
+  if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {
+    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { ...text, idempotencyKey: `dispatch-attention:${dispatch.id}` });
+  } else if (party.side === 'requester' && dispatch.accepted_fulfiller_id) {
     await notices.toTeam(dispatch.accepted_fulfiller_id, { ...text, link: notices.businessLink(dispatch.accepted_fulfiller_id, dispatch.id),
       metadata: { dispatch_id: dispatch.id, business_id: dispatch.accepted_fulfiller_id }, idempotencyKeyPrefix: `dispatch-attention:${dispatch.id}` });
   } else if (party.side === 'business') {
@@ -509,6 +580,9 @@ async function cancel({ user, dispatchId, businessId = null }) {
   });
   let dispatch = await quoteLink.reconcile(party.dispatch);
   if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
+  // With no Wave C quote behind it (a favor, paid help, a Crew Day): called off freely by either side until the work
+  // is reported done, and any card hold is let go in full.
+  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user);
   const quote = dispatch.linked_quote_id ? (await quoteLink.readQuotes([dispatch.linked_quote_id])).get(String(dispatch.linked_quote_id).toLowerCase()) : null;
 
   if (party.side === 'business') {
@@ -574,4 +648,190 @@ async function cancel({ user, dispatchId, businessId = null }) {
   return { dispatchId: dispatch.id };
 }
 
-module.exports = { decline, quote, approve, setAccess, status, complete, record, releaseAfterConfirm, attention, cancel, ACCESS_KINDS, trades };
+/**
+ * The work was reported done and neither confirmed nor questioned in its time (jobs/dispatchSweep.js): the money is
+ * taken and the dispatch confirmed by the server, as the requester's own confirm does. Only for a dispatch on the
+ * dispatch rail; never one that needs attention.
+ */
+async function completeBySystem(dispatch) {
+  if (dispatch.status !== 'reported_done') return;
+  // A free favor nobody confirmed: closed by the clock too, so it doesn't stay in the helper's list for good.
+  if (dispatch.route_mode === 'favor' && !dispatch.linked_quote_id && !dispatch.payment_id) {
+    const done = await store.transition(dispatch.id, ['reported_done'], 'confirmed', { actor: 'system' });
+    await record(done.dispatch);
+    return;
+  }
+  if (!onRail(dispatch)) return;
+  await captureFor(dispatch);
+  let moved;
+  try {
+    moved = await store.transition(dispatch.id, ['reported_done'], 'confirmed', { actor: 'system' });
+  } catch (err) {
+    await voidIfClosed(dispatch.id);
+    throw err;
+  }
+  await payments().unfreeze(dispatch.id);
+  if (!moved.replayed) {
+    await notices.toRequester(moved.dispatch, { type: 'dispatch_payment', title: `Paid: ${money(dispatch.price_cents)}`,
+      body: `${notices.what(dispatch)} was marked done and nothing was reported, so your card was charged.`, idempotencyKey: `dispatch-auto-paid:${dispatch.id}` });
+  }
+  await record(moved.dispatch);
+}
+
+/**
+ * Cancel for a dispatch on the dispatch rail or with no money at all. The status moves first; the hold is let go
+ * right after, and again by the sweep if that fails (a hold on a cancelled dispatch is never taken).
+ */
+async function cancelOnRail(dispatch, party, user) {
+  const before = ['drafting', 'routing', 'offers_ready'];
+  const during = ['scheduled', 'changed', 'in_motion'];
+  if (party.side === 'business' && !during.includes(dispatch.status)) throw invalidState(dispatch.id);
+  if (![...before, ...during].includes(dispatch.status)) throw invalidState(dispatch.id);
+  const actor = party.side === 'requester' ? { actor: 'origin', actor_id: user.id } : { actor: 'fulfiller', actor_id: dispatch.accepted_fulfiller_id };
+  // A confirm may be in flight, or may have taken the money and stopped before the dispatch was marked: that is a
+  // confirmed job, not one to call off. (Money taken only to keep a hold from lapsing is given back by the cancel.)
+  for (const payment of await payments().paymentsOf(dispatch)) {
+    if (payment.payment_status === 'capture_pending') throw fail(409, 'PAYMENT_IN_PROGRESS', 'A payment for this is going through. Try again in a moment.', { dispatchId: dispatch.id });
+    if (payments().CAPTURED_STATES.includes(payment.payment_status) && !payment.metadata?.captured_to_hold) {
+      await landConfirm(dispatch);
+      throw invalidState(dispatch.id);
+    }
+  }
+  const moved = await store.transition(dispatch.id, before.includes(dispatch.status) ? before : during, 'cancelled', actor);
+  await releaseHolds(moved.dispatch);
+  if (!moved.replayed && dispatch.accepted_fulfiller_id) {
+    if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {
+      await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_cancelled', title: 'Request cancelled', body: `${notices.what(dispatch)} was called off. Thank you for saying yes.`, idempotencyKey: `dispatch-cancelled:${dispatch.id}` });
+    } else {
+      await quoteLink.cancelledNotices(moved.dispatch, { by: party.side });
+    }
+  }
+  return { dispatchId: dispatch.id };
+}
+
+/**
+ * POST /api/dispatch/:id/refund. The one who was paid gives all of it back by their own tap, while it has not been
+ * paid out yet: a person themself, or for a business whoever handles its money. The same request never refunds twice.
+ * The dispatch then reads `refunded`. Part refunds, and anything after a payout, are the Pantopus team's.
+ */
+async function refund({ user, dispatchId, businessId = null }) {
+  const dispatch = await asFulfiller(user, dispatchId, businessId, 'finance.manage');
+  if (dispatch.status === 'refunded') return { dispatchId: dispatch.id };
+  if (!onRail(dispatch) || !dispatch.payment_id || !['confirmed', 'recorded'].includes(dispatch.status)) throw invalidState(dispatch.id);
+  try {
+    await payments().refund(dispatch.payment_id, {
+      actor: 'payee', reason: 'requested_by_customer', requestId: invoicePayments().uuidFrom(`dispatch-refund:${dispatch.id}`),
+    });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) throw fail(409, 'INVALID_STATE', "This can't be given back here any more. Write to Pantopus support.", { dispatchId: dispatch.id });
+    throw err;
+  }
+  const moved = await store.transition(dispatch.id, ['confirmed', 'recorded'], 'refunded', { actor: 'system' });
+  if (!moved.replayed) {
+    await notices.toRequester(moved.dispatch, { type: 'dispatch_payment', title: `Refunded: ${money(dispatch.price_cents)}`,
+      body: `${notices.what(dispatch)}: your payment was given back in full.`, idempotencyKey: `dispatch-refunded:${dispatch.id}` });
+  }
+  return { dispatchId: dispatch.id };
+}
+
+/** Lets every uncaptured hold of a dispatch go. Never throws: the sweep tries again. */
+async function releaseHolds(dispatch) {
+  return payments().voidAll(dispatch);
+}
+
+/** After a move that failed: if the dispatch is over by now, nothing of it stays taken. Never throws. */
+async function voidIfClosed(dispatchId) {
+  try {
+    const now = await store.readDispatch(dispatchId);
+    if (now && ['cancelled', 'unfilled'].includes(now.status)) await payments().voidAll(now);
+  } catch (err) {
+    logger.warn('dispatch.void_check_failed', { dispatchId, error: err.message });
+  }
+}
+
+/**
+ * The money of a booked dispatch was taken by a confirm and the dispatch was never marked (the process stopped, or
+ * the move timed out): it is marked now, by the system, and recorded. Money taken only to keep a hold from lapsing
+ * is not a confirm. Safe to repeat; answers whether it confirmed.
+ */
+async function landConfirm(dispatch) {
+  if (!onRail(dispatch) || !['scheduled', 'in_motion', 'reported_done'].includes(dispatch.status)) return false;
+  const taken = (await payments().paymentsOf(dispatch)).filter((payment) => payments().CAPTURED_STATES.includes(payment.payment_status));
+  if (!taken.length || taken.some((payment) => payment.metadata?.captured_to_hold)) return false;
+  const moved = await store.transition(dispatch.id, ['scheduled', 'in_motion', 'reported_done'], 'confirmed', { actor: 'system' });
+  await payments().unfreeze(dispatch.id);
+  await record(moved.dispatch);
+  return true;
+}
+
+/**
+ * A confirmed dispatch whose card hold was never taken (a stop between the two): taken now. Safe to repeat; answers
+ * whether it took anything.
+ */
+async function captureConfirmed(dispatch) {
+  if (!onRail(dispatch) || !['confirmed', 'recorded'].includes(dispatch.status)) return false;
+  const waiting = (await payments().paymentsOf(dispatch)).filter((payment) => payment.payment_status === 'authorized' && (payment.metadata?.role || 'price') !== 'deposit');
+  if (!waiting.length) return false;
+  await captureFor(dispatch);
+  await payments().unfreeze(dispatch.id);
+  await record(dispatch);
+  return true;
+}
+
+/** The dispatch payment a caller still owes a card for, or null. */
+async function owedBy(dispatch, userId) {
+  // A hold that lapsed or failed on a dispatch that still needs it (not sent yet, or booked and not yet paid for) is
+  // owed again: the same amount and terms, on a new hold.
+  const open = ['drafting', 'offers_ready', 'changed', 'scheduled', 'in_motion', 'reported_done'].includes(dispatch.status);
+  for (const payment of await payments().paymentsOf(dispatch)) {
+    if (!same(payment.payer_id, userId)) continue;
+    if (['authorize_pending', 'setup_pending', 'ready_to_authorize', 'authorization_failed'].includes(payment.payment_status)) return payment;
+    if (open && payment.payment_status === 'canceled' && payments().matchesTerms(payment, dispatch)) return payment;
+  }
+  return null;
+}
+
+/** The dispatch, for someone who pays on it: its requester, or (an item, Sub-Wave 2C) whoever holds a payment on it. */
+async function forPayer(user, dispatchId) {
+  const dispatch = await store.readDispatch(dispatchId);
+  if (!dispatch) throw notFound();
+  if (same(dispatch.origin_user_id, user.id)) return dispatch;
+  const mine = (await payments().paymentsOf(dispatch)).some((payment) => same(payment.payer_id, user.id));
+  if (!mine) throw notFound();
+  return dispatch;
+}
+
+/** POST /api/dispatch/:id/pay: the payment sheet of the hold this dispatch waits on from the caller, or null. */
+async function pay({ user, dispatchId }) {
+  const dispatch = await forPayer(user, dispatchId);
+  const owed = await owedBy(dispatch, user.id);
+  if (!owed) return { dispatchId: dispatch.id, pay: null };
+  const now = await payments().sync(owed.id).catch(() => owed);
+  if (now.payment_status === 'authorized') {
+    await payments().onPaymentEvent(now, 'authorized');
+    return { dispatchId: dispatch.id, pay: null };
+  }
+  // A hold whose card failed for good is made again; one still waiting is the same intent.
+  const again = await payments().hold({
+    dispatchId: dispatch.id, role: owed.metadata?.role || 'price', payerId: user.id,
+    payeeId: owed.metadata?.payee_pending ? null : owed.payee_id, amountCents: owed.amount_total, termsDigest: owed.metadata?.terms_digest || null,
+  });
+  return { dispatchId: dispatch.id, pay: again.sheet };
+}
+
+/** POST /api/dispatch/:id/pay/confirm: asks Stripe now (the webhook may be late) and moves the dispatch on. */
+async function payConfirm({ user, dispatchId }) {
+  const dispatch = await forPayer(user, dispatchId);
+  for (const payment of await payments().paymentsOf(dispatch)) {
+    if (!same(payment.payer_id, user.id)) continue;
+    const now = await payments().sync(payment.id).catch(() => payment);
+    if (now.payment_status === 'authorized') await payments().onPaymentEvent(now, 'authorized');
+  }
+  return { dispatchId: dispatch.id };
+}
+
+module.exports = {
+  decline, quote, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, refund, pay, payConfirm, releaseHolds,
+  captureFor, onRail, landConfirm, captureConfirmed, RAIL_MODES,
+  ACCESS_KINDS, trades,
+};

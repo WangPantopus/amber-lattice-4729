@@ -33,6 +33,9 @@ function paymentSubject(payment, { gigTitle = null, listingTitle = null } = {}) 
   if (meta.type === 'listing_offer_checkout' && meta.listing_id) {
     return { words: listingTitle ? `"${listingTitle}"` : 'a marketplace listing', link: `/listing/${meta.listing_id}`, ids: { listing_id: meta.listing_id } };
   }
+  if (meta.type === 'dispatch' && meta.dispatch_id) {
+    return { words: 'a request', link: `/app/dispatch/${meta.dispatch_id}`, ids: { dispatch_id: meta.dispatch_id } };
+  }
   if (meta.type === 'support_train_gift_fund' && meta.support_train_id) {
     return { words: 'a Support Train gift', link: `/support-trains/${meta.support_train_id}`, ids: { support_train_id: meta.support_train_id } };
   }

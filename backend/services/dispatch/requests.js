@@ -97,14 +97,19 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
 
   let handoff = null;
   let found = { candidates: [], rebook: null };
+  let people = null;
   if (classification.buying) {
     packet.side = 'want';
     handoff = await storefront.handoffFor({ prompt: words, userId: user.id, lat: home.lat, lon: home.lon });
   } else {
     found = await candidates.poolC({ userId: user.id, home, category: classification.category, licenseRequired, rebookBusinessId });
+    // People who chose to be asked (Sub-Wave 2B): a free favor, or paid help. Only a count, and only from the floor up.
+    people = await peopleFor({ user, home, packet });
   }
-  const suggestedRoute = classification.buying ? 'wave_d_storefront' : found.rebook ? 'direct_rebook' : 'business_quote';
-  const nobody = !handoff && found.candidates.length === 0;
+  // A Crew Day forming near this home for the same kind of work (Sub-Wave 2B): the crew and the day, never the homes.
+  const crewDay = classification.buying ? null : await require('./crewDays').openNear({ user, home, category: classification.category });
+  const suggestedRoute = classification.buying ? 'wave_d_storefront' : people ? people.mode : found.rebook ? 'direct_rebook' : 'business_quote';
+  const nobody = !handoff && !people && found.candidates.length === 0;
   return {
     home,
     photos,
@@ -115,7 +120,10 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
     answer: {
       suggested_route: suggestedRoute,
       license_required: licenseRequired,
-      candidates_preview: found.candidates,
+      // One element for people, a count and nothing else; businesses follow ("or ask a business").
+      candidates_preview: [...(people ? [{ kind: 'people', eligible_count: people.count }] : []), ...found.candidates],
+      ...(people?.hint ? { price_hint: people.hint } : {}),
+      ...(crewDay ? { crew_day: crewDay } : {}),
       ...(handoff ? { storefront_handoff: handoff } : {}),
       classification: {
         category: classification.category, category_label: classification.categoryLabel, dispatch_kind: classification.dispatchKind,
@@ -127,6 +135,24 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
 }
 
 /**
+ * The person pool a request could be put to, with its one number: `{ mode, count, hint }`, or null when the category
+ * isn't a person's, too few people opted in, or (paid help) its switch is off for the requester. Never throws.
+ */
+async function peopleFor({ user, home, packet }) {
+  try {
+    const people = require('./people');
+    const pool = people.POOLS.favor.list.includes(packet.category) ? 'favor' : people.POOLS.paid.list.includes(packet.category) ? 'paid' : null;
+    if (!pool) return null;
+    const count = await people.eligibleCount({ user, home, pool, packet });
+    if (count == null) return null;
+    return { mode: people.POOLS[pool].mode, count, hint: pool === 'paid' ? await people.priceHint({ user, home, packet }) : null };
+  } catch (err) {
+    logger.warn('dispatch.people_unread', { error: err.message });
+    return null;
+  }
+}
+
+/**
  * What the server makes of a request, with nothing saved (the assistant's card shows it; a tap then drafts and routes).
  * @returns the draft answer without `dispatch`, plus `area_label` and the whitelisted `scope`
  */
@@ -135,7 +161,8 @@ async function previewDraft(input) {
   return { ...made.answer, area_label: made.home.areaLabel, scope: scope.forViewer(made.packet, 'requester', made.photos) };
 }
 
-const routeModeOf = (made) => (made.classification.buying ? 'item_sale' : made.rebook ? 'direct_rebook' : 'business_quote');
+const routeModeOf = (made) => (made.classification.buying ? 'item_sale' : made.answer.suggested_route === 'favor' ? 'favor'
+  : made.answer.suggested_route === 'individual_paid' ? 'individual_paid' : made.rebook ? 'direct_rebook' : 'business_quote');
 
 /**
  * POST /api/dispatch/draft. Saves the request as a `drafting` dispatch; the same `clientRequestId` again answers the
@@ -159,9 +186,10 @@ async function createScope({ user, clientRequestId, ...input }) {
     origin_user_id: user.id,
     home_id: made.home.id,
     area_label: made.home.areaLabel,
+    // A draft suggested for people names no regulated work (people.poolAllows), so the flag is the firewall's own.
     license_required: made.licenseRequired,
     scope_packet: made.packet,
-    rebook_source_business_id: made.rebook ? made.rebook.business.id : null,
+    rebook_source_business_id: made.rebook && !['favor', 'individual_paid'].includes(routeModeOf(made)) ? made.rebook.business.id : null,
     client_request_id: clientRequestId,
   }).select('*').maybeSingle();
   if (error) {
@@ -213,11 +241,20 @@ async function own(dispatchId, userId) {
  * businesses: the same answer, nobody told twice.
  * @returns {Promise<object>} the Dispatch row, in `routing`
  */
-async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null, preferredWindow }) {
+async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null, preferredWindow, routeMode = null, offerCents = null, crewDay = false, crewDayGroupId = null }) {
   let row = await own(dispatchId, user.id);
   if (['fleet'].includes(row.route_mode) || row.origin_type === 'external_agent') throw notAvailable();
   if (row.dispatch_kind !== 'service') throw notAvailable("That can't be sent to businesses. Ask for the work you need instead.");
   const ids = [...new Set((selectedBusinessIds || []).map((id) => String(id).toLowerCase()))];
+  // Asking people (Sub-Wave 2B): the server chooses whom, never the requester.
+  if (routeMode === 'favor' || routeMode === 'individual_paid') {
+    if (ids.length) throw validation('selected_business_ids', 'Choose people or businesses, not both.');
+    return routePeople({ user, row, routeMode, scopeEdits, preferredWindow, offerCents });
+  }
+  if (routeMode != null && !['business_quote', 'direct_rebook', 'crew_day'].includes(routeMode)) throw notAvailable();
+  if (crewDay || crewDayGroupId || routeMode === 'crew_day') {
+    return require('./crewDays').route({ user, row, businessIds: ids, scopeEdits, preferredWindow, groupId: crewDayGroupId });
+  }
   if (!ids.length || ids.length > MAX_BUSINESSES || ids.some((id) => !isUuid(id))) {
     throw validation('selected_business_ids', `Choose one to ${MAX_BUSINESSES} businesses to ask.`);
   }
@@ -228,41 +265,9 @@ async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null,
     throw invalidState(row.id, 'This request was already sent.');
   }
 
-  let packet = scopeEdits ? scope.edited(row.scope_packet, scopeEdits) : { ...row.scope_packet };
-  let categoryChanged = false;
-  if (scopeEdits?.category != null) {
-    const trade = trades.tradeOf(scopeEdits.category);
-    if (!trade || trade.key === 'buy_item') throw validation('scope_edits.category', 'Choose a kind of work from the list.');
-    categoryChanged = trade.key !== row.scope_packet?.category;
-    // The firewall is one-way (D2-INV-1): a request whose words name regulated work is never re-filed under a kind of
-    // work that would send it to a business licensed for something else. Where the words name one or more regulated
-    // trades, only one of those trades is allowed; general construction / home project is only for words that name
-    // regulated work of no single trade (such as "needs a permit").
-    if (trades.namesRegulatedWork(packet.prompt, packet.summary)) {
-      const named = trades.regulatedTradesNamed(packet.prompt, packet.summary);
-      if (named.length) {
-        if (!named.includes(trade.key)) {
-          throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
-        }
-      } else if (categoryChanged) {
-        const current = row.scope_packet?.category;
-        const allowed = ['structural', 'home_other', ...(current && trades.tradeOf(current)?.licenseRequired ? [current] : [])];
-        if (!allowed.includes(trade.key)) {
-          throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
-        }
-      }
-    }
-    packet = { ...packet, category: trade.key, category_label: trade.label, category_source: 'requester' };
-  }
-  // If the edited summary itself names a regulated trade, the category must be one of those trades too (otherwise
-  // Pool C would check a non-trade licence like handyman for regulated words added in the summary).
-  const regulatedNamed = trades.regulatedTradesNamed(packet.prompt, packet.summary);
-  if (regulatedNamed.length && !regulatedNamed.includes(packet.category)) {
-    throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', {
-      field: scopeEdits?.category != null ? 'scope_edits.category' : 'scope_edits.summary',
-    });
-  }
-  if (preferredWindow !== undefined) packet.preferred_window = scope.windowFrom(preferredWindow);
+  row = await plainDraft(row);
+  const packet = editedPacket(row, scopeEdits, preferredWindow);
+  const categoryChanged = packet.category !== row.scope_packet?.category;
   // The firewall again, over the category and the words as they will be sent.
   const licenseRequired = trades.licenseRequiredFor(packet.category, packet.prompt, packet.summary);
 
@@ -301,4 +306,69 @@ async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null,
   return row;
 }
 
-module.exports = { previewDraft, createScope, draftAnswer, route, own, ROUTING_HOURS, MAX_BUSINESSES };
+/** A draft's packet with the requester's edits before it is sent (summary, urgency, category, the wanted window). */
+function editedPacket(row, scopeEdits, preferredWindow) {
+  let packet = scopeEdits ? scope.edited(row.scope_packet, scopeEdits) : { ...row.scope_packet };
+  if (scopeEdits?.category != null) {
+    const trade = trades.tradeOf(scopeEdits.category);
+    if (!trade || trade.key === 'buy_item') throw validation('scope_edits.category', 'Choose a kind of work from the list.');
+    const categoryChanged = trade.key !== row.scope_packet?.category;
+    // The firewall is one-way (D2-INV-1): a request whose words name regulated work is never re-filed under a kind of
+    // work that would send it to a business licensed for something else (or to a person). Where the words name one or
+    // more regulated trades, only one of those trades is allowed; general construction / home project is only for words
+    // that name regulated work of no single trade (such as "needs a permit").
+    if (trades.namesRegulatedWork(packet.prompt, packet.summary)) {
+      const named = trades.regulatedTradesNamed(packet.prompt, packet.summary);
+      if (named.length) {
+        if (!named.includes(trade.key)) {
+          throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
+        }
+      } else if (categoryChanged) {
+        const current = row.scope_packet?.category;
+        const allowed = ['structural', 'home_other', ...(current && trades.tradeOf(current)?.licenseRequired ? [current] : [])];
+        if (!allowed.includes(trade.key)) {
+          throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
+        }
+      }
+    }
+    packet = { ...packet, category: trade.key, category_label: trade.label, category_source: 'requester' };
+  }
+  const regulatedNamed = trades.regulatedTradesNamed(packet.prompt, packet.summary);
+  if (regulatedNamed.length && !regulatedNamed.includes(packet.category)) {
+    throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', {
+      field: scopeEdits?.category != null ? 'scope_edits.category' : 'scope_edits.summary',
+    });
+  }
+  if (preferredWindow !== undefined) packet.preferred_window = scope.windowFrom(preferredWindow);
+  return packet;
+}
+
+/**
+ * Route for the two person pools: a favor is sent at once; paid help first answers the card sheet for its hold.
+ * @returns {Promise<object>} the Dispatch row, with `pay` set on it (not a column) while a hold still wants its card
+ */
+/**
+ * A draft that was going to be paid help keeps none of it when it is sent another way (to businesses, to a crew): its
+ * card hold is let go and forgotten, and its offer, terms and day are emptied. Only while drafting.
+ */
+async function plainDraft(row) {
+  const now = await require('./payments').dropDraftHolds(row);
+  if (!now.price_cents && !now.terms_digest && !now.scheduled_start_at && !now.scheduled_end_at) return now;
+  const { data, error } = await supabaseAdmin.from('Dispatch')
+    .update({ price_cents: 0, terms_digest: null, scheduled_start_at: null, scheduled_end_at: null })
+    .eq('id', now.id).eq('status', 'drafting').select('*');
+  if (error) throw unavailable();
+  return data?.[0] || now;
+}
+
+async function routePeople({ user, row, routeMode, scopeEdits, preferredWindow, offerCents }) {
+  if (row.status !== 'drafting') {
+    if (row.status === 'routing' && row.route_mode === routeMode) return row;
+    throw invalidState(row.id, 'This request was already sent.');
+  }
+  const packet = editedPacket(row, scopeEdits, preferredWindow);
+  const sent = await require('./people').route({ user, row, routeMode, packet, window: packet.preferred_window, offerCents });
+  return Object.assign(sent.row, sent.pay ? { pay: sent.pay } : {});
+}
+
+module.exports = { previewDraft, createScope, draftAnswer, route, own, editedPacket, plainDraft, ROUTING_HOURS, MAX_BUSINESSES };
