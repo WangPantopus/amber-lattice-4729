@@ -112,6 +112,7 @@ function refusalOf(answer, dispatchId) {
     case 'NOT_CONFIRMED':
     case 'QUOTED_INVITES_REMAIN':
     case 'NOT_ROUTING':
+    case 'QUOTE_ACCEPTED':
       return Object.assign(invalidState(dispatchId), extra);
     case 'ACTOR_NOT_ALLOWED':
       return Object.assign(notFound(), { refusal: answer });
