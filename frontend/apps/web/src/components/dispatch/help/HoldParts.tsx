@@ -124,6 +124,10 @@ export function PersonInvite({ value }: { value: dispatch.DispatchDTO }) {
   const [busy, setBusy] = useState(false);
   const invite = value.invite ?? null;
   const open = value.actions?.accept ?? invite?.status === 'sent';
+  // Before a yes the amount comes on the invite (the dispatch's payment is the requester's and the taker's to read).
+  const payeeGets = api.dispatch.pricePayment(value.payment)?.payee_gets_text;
+  const amount = value.price_text || value.offer_text || invite?.offer_text || null;
+  const gets = payeeGets ? `You’d get ${payeeGets}` : value.what_you_get_text || invite?.what_you_get_text || null;
   const accept = async () => {
     if (!invite) return;
     setBusy(true);
@@ -157,8 +161,8 @@ export function PersonInvite({ value }: { value: dispatch.DispatchDTO }) {
     <div className="space-y-4" data-testid="dispatch.personInvite">
       <section className={CARD}>
         <h2 className="flex items-center gap-2 text-[15px] font-bold text-app-text"><HandHeart aria-hidden className="h-4 w-4 text-primary-600" />{open ? 'Can you help?' : invite?.status_text || 'This one is taken care of.'}</h2>
-        {value.price_text ? <p className="mt-1 text-lg font-bold tabular-nums text-app-text">{value.price_text}</p> : null}
-        {api.dispatch.pricePayment(value.payment)?.payee_gets_text ? <p className="text-[13px] text-app-text-secondary">{`You’d get ${api.dispatch.pricePayment(value.payment)?.payee_gets_text}`}</p> : null}
+        {amount ? <p className="mt-1 text-lg font-bold tabular-nums text-app-text" data-testid="dispatch.personInvite.amount">{amount}</p> : null}
+        {gets ? <p className="text-[13px] text-app-text-secondary">{gets}</p> : null}
       </section>
       <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} distanceText={value.distance_text} testId="dispatch.personInvite.scope" /></div>
       {open ? (

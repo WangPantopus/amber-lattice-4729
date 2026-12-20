@@ -178,6 +178,11 @@ export interface DispatchInvite {
   quote_text?: string | null;
   deposit_cents?: number | null;
   proposed_window?: DispatchWindow | null;
+  /** 2B, a person's invite: the pool, and for paid help the amount offered and what they get after the fee ("You get $38.25"). */
+  pool?: 'favor' | 'paid' | (string & {});
+  offer_cents?: number | null;
+  offer_text?: string | null;
+  what_you_get_text?: string | null;
 }
 
 /** One dispatch, serialized for the caller's role (spec §5.1 GET /:id, D2-INV-2). */
@@ -222,6 +227,11 @@ export interface DispatchDTO {
 
   // An invited or released business only:
   invite?: DispatchInvite | null;
+  /** 2B, a person asked to help (invited view): the pool, the amount offered and what they would get after the fee. */
+  pool?: 'favor' | 'paid' | (string & {});
+  offer_cents?: number | null;
+  offer_text?: string | null;
+  what_you_get_text?: string | null;
 
   // 2B. The person who took a person-pool request (first name and last initial), once someone accepted:
   fulfiller_person?: { id: string; name: string; avatar_url?: string | null } | null;
