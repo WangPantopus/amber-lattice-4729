@@ -94,6 +94,9 @@ data class DispatchAskUi(
         const val MIN_PROMPT = 3
         const val MAX_PROMPT = 1000
         const val MAX_SUMMARY = 500
+
+        /** A Crew Day is one day within five days (addendum 2B.11): a card hold lasts seven. */
+        const val CREW_DAY_MAX_DAYS = 5L
     }
 }
 
@@ -226,7 +229,11 @@ class DispatchAskViewModel
             val ordered = ui.businesses.mapNotNull { it.businessId }.filter { it in ui.picked }
             if (ordered.isEmpty()) return _ui.update { it.copy(error = "Choose at least one business.") }
             if (ui.crewDay && ordered.size == 1) {
-                val window = ui.window ?: return _ui.update { it.copy(error = "Choose the day for the Crew Day.") }
+                val start = ui.start ?: return _ui.update { it.copy(error = "Choose the day for the Crew Day.") }
+                if (start.isAfter(LocalDateTime.now().plusDays(DispatchAskUi.CREW_DAY_MAX_DAYS))) {
+                    return _ui.update { it.copy(error = "A Crew Day is one day within the next 5 days.") }
+                }
+                val window = ui.window ?: return
                 val dispatchId = ui.draft?.dispatch?.id?.takeIf { it.isNotBlank() } ?: return
                 return crewRoute(dispatchId, businessId = ordered.first(), groupId = null, window = window)
             }

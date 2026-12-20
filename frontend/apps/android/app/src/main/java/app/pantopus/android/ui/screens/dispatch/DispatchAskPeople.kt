@@ -196,7 +196,7 @@ internal fun CrewDayOption(
     ui: DispatchAskUi,
     viewModel: DispatchAskViewModel,
 ) {
-    if (ui.picked.size != 1 || ui.draft?.licenseRequired == true) return
+    if (ui.picked.size != 1) return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("dispatchAsk.crewDayOption")) {
         Row(
             modifier =
@@ -210,7 +210,7 @@ internal fun CrewDayOption(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Make it a Crew Day", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
                 Text(
-                    "Others near you can join the same day. Each home gets its own quote.",
+                    "One day within the next 5 days. Others near you can join it; each home gets its own quote.",
                     fontSize = 12.5.sp,
                     color = PantopusColors.appTextSecondary,
                 )

@@ -181,6 +181,8 @@ data class CrewDayDto(
     @Json(name = "home_count") val homeCount: Int? = null,
     /** On a draft: the crew already coming near the person. */
     val business: DispatchBusinessRefDto? = null,
+    /** While a moved day waits (`changed`): the home's spot is let go if it is not approved by then. */
+    @Json(name = "approve_by") val approveBy: String? = null,
 )
 
 /** A range of what people nearby take, from at least 5 of them (never one person's rate). */

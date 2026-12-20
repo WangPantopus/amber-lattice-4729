@@ -148,6 +148,9 @@ internal fun MovedDayApproval(
     ) {
         Text("New day to approve", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         windowText(dispatch.scheduledWindow)?.let { IconLine(PantopusIcon.CalendarDays, it) }
+        momentText(dispatch.crewDay?.approveBy)?.let {
+            Text("Approve by $it, or your spot is let go.", fontSize = 13.sp, color = PantopusColors.appText)
+        }
         dispatch.priceText?.takeIf { it.isNotBlank() }?.let {
             Text("Same price: $it", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
         }
