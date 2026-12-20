@@ -12,7 +12,7 @@
 import SwiftUI
 
 /// Where the command center's buttons go (Business Mode's tabs), each nil where the person may not.
-struct BusinessHomeActions {
+public struct BusinessHomeActions {
     var openOrders: (@MainActor () -> Void)?
     var takePayment: (@MainActor () -> Void)?
     var openInbox: (@MainActor () -> Void)?
