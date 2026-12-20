@@ -46,6 +46,7 @@ const v1 = {
    * POST /invites/:inviteId/respond. `decline` → { ok: true }; `quote` → { made, dispatch (the business's view),
    * invite, quote_card (Wave C's card, for the business) }; `accept` is for the person pools of Sub-Wave 2B.
    */
+  previewQuote: (input) => lifecycle().preview(input),
   async respond({ user, inviteId, businessId = null, body }) {
     const action = body?.action;
     if (action === 'decline') return lifecycle().decline({ user, inviteId, businessId });
