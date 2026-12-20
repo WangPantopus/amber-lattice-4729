@@ -68,12 +68,13 @@ async function requesterItems(read) {
     // A deposit or a card hold the person still has to authorize: 2A's deposit while pending_approval, and 2B's holds
     // (`actions.pay`, with the payment list ta-core 2B.9 gives).
     const payments = Array.isArray(dto.payment) ? dto.payment : [];
-    const owed = payments.find((p) => ['none', 'pending'].includes(p?.state) && p.amount_cents > 0) || null;
+    const lapsedBook = ['scheduled', 'in_motion', 'reported_done'].includes(dto.status);
+    const owed = payments.find((p) => (['none', 'pending'].includes(p?.state) || (lapsedBook && p?.state === 'released')) && p.amount_cents > 0) || null;
     const who = clip(dto.fulfiller?.name || dto.fulfiller_person?.name, 40);
     if (dto.pending_approval?.pay || dto.actions?.pay) {
-      const amount = dto.pending_approval?.pay?.amount_text || owed?.amount_text || null;
+      const amount = dto.pending_approval?.pay?.amount_text || owed?.amount_text || dto.price_text || null;
       items.push({ id: `dispatch_pay:${dto.id}`, type: 'dispatch_pay', title: `${dto.pending_approval?.pay ? 'Pay the deposit' : 'Put the hold on your card'}: ${label}`,
-        subtitle: joined(amount, who), due_at: owed?.hold_expires_at || null, link, subject });
+        subtitle: joined(amount, who), due_at: owed?.state === 'pending' ? owed?.hold_expires_at || null : null, link, subject });
       continue;
     }
     if (dto.status === 'changed') {

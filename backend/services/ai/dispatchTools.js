@@ -32,8 +32,11 @@ const { card, action, line } = require('./actionCards');
 const DISPATCH_FLAG = 'real_world_dispatch';
 const MAX_REQUEST = 500;
 const MIN_REQUEST = 3;
-// How far ahead a wanted window may reach.
+// How far ahead a wanted window may reach (business quotes; person pools have shorter windows in dispatch/people.js).
 const MAX_DAYS_AHEAD = 60;
+const FAVOR_WINDOW_DAYS = 14;
+const PAID_WINDOW_DAYS = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_BUSINESSES = 3;
 
 // The dispatch service's versioned surface (addendum "ta-core" L), read lazily.
@@ -277,19 +280,32 @@ async function draftOrRebook(args, ctx, { rebook }) {
   });
   const routeWindow = window ? { preferred_window: window } : {};
 
+  const candidates = businessCandidates(found);
+  const crew = !rebook && found?.crew_day && isUuid(found.crew_day.group_id) ? found.crew_day : null;
+
   // 2B: a person pool answers with a count only, never a name or a profile (spec §5.1; addendum "ta-core" 2B.3, 2B.4).
   if (!rebook && ['favor', 'individual_paid'].includes(found?.suggested_route) && eligibleCount(found)) {
-    return personPoolCard({ args, ctx, found, window, draftBody });
+    const paid = found.suggested_route === 'individual_paid';
+    const maxDays = paid ? PAID_WINDOW_DAYS : FAVOR_WINDOW_DAYS;
+    if (!window || poolWindowWithin(window, maxDays)) {
+      return personPoolCard({ args, ctx, found, window, draftBody });
+    }
+    if (!candidates.length && !crew) {
+      return {
+        error: paid
+          ? `Paid help from people nearby can be scheduled up to ${PAID_WINDOW_DAYS} days ahead (a card hold lasts 7 days). Ask for nearer days.`
+          : `Favors from people nearby can be asked up to ${FAVOR_WINDOW_DAYS} days ahead. Ask for nearer days.`,
+      };
+    }
   }
 
-  const candidates = businessCandidates(found);
   const again = (rebook || found?.suggested_route === 'direct_rebook') && candidates[0]?.paid_before ? candidates[0] : null;
   if (rebook && (!again || (args.business_id && !sameId(again.business.id, args.business_id)))) {
     return { error: "Pantopus has no business they paid for this kind of job that can be asked now. Offer to ask 2–3 local businesses instead (draft_dispatch)." };
   }
   const others = (again ? candidates.slice(1) : candidates.filter((c) => c.preselected)).slice(0, MAX_BUSINESSES);
   const suggested = others.length ? others : candidates.slice(again ? 1 : 0, (again ? 1 : 0) + MAX_BUSINESSES);
-  if (!again && !suggested.length) return noOneYet(found);
+  if (!again && !crew && !suggested.length) return noOneYet(found);
 
   if (again) {
     const name = clip(again.business.name, 40) || 'them';
@@ -321,8 +337,7 @@ async function draftOrRebook(args, ctx, { rebook }) {
   }
 
   // 2B: a crew already coming near them for this kind of work (2B.7): joining is the first choice; never which homes.
-  const crew = found?.crew_day && isUuid(found.crew_day.group_id) ? found.crew_day : null;
-  if (crew) return crewDayCard({ args, ctx, found, crew, suggested, draftBody });
+  if (crew) return crewDayCard({ args, ctx, found, crew, suggested, window, draftBody });
 
   const draft = card('dispatch_draft', {
     title: categoryOf(found) || 'Get quotes',
@@ -338,6 +353,8 @@ async function draftOrRebook(args, ctx, { rebook }) {
   }));
   return finished(draft, args.note, suggested.length === 1 ? 'Tap to ask this business for a quote.' : 'Tap to ask these businesses for quotes.');
 }
+
+const poolWindowWithin = (window, days) => !window?.start_at || Date.parse(window.start_at) <= Date.now() + days * DAY_MS;
 
 /** The next `days` days in their time zone, for a person pool that needs a window and was given none. */
 function nextDays(zone, days) {
@@ -373,7 +390,7 @@ function personPoolCard({ args, ctx, found, window, draftBody }) {
     actions: [],
   });
   if (paid) {
-    draft.actions.push(action('confirm', 'Set the price and send', { method: 'POST', path: '/api/dispatch/draft', body: draftBody(draft.id) },
+    draft.actions.push(action('confirm', 'Set the price and send', { method: 'POST', path: '/api/dispatch/draft', body: draftBody(draft.id, { preferred_window: poolWindow }) },
       { label: 'Ready', link: 'pantopus://dispatch/{{response.dispatch.id}}' }));
   } else {
     draft.actions.push(sendAction({ id: 'confirm', label: 'Ask for a hand', draftBody: draftBody(draft.id), routeBody: { route_mode: 'favor', preferred_window: poolWindow } }));
@@ -390,10 +407,10 @@ function personPoolCard({ args, ctx, found, window, draftBody }) {
 }
 
 /** Join the crew already coming near them (2B.7): the crew's name and its day, never the other homes or how many. */
-function crewDayCard({ args, ctx, found, crew, suggested: all, draftBody }) {
+function crewDayCard({ args, ctx, found, crew, suggested: all, window, draftBody }) {
   const name = clip(crew.business?.name, 50) || 'a local crew';
   // The second choice asks other businesses: never the crew itself again.
-  const suggested = all.filter((c) => String(c.business.id) !== String(crew.business?.id));
+  const suggested = all.filter((c) => !sameId(c.business.id, crew.business?.id));
   const draft = card('dispatch_crew_day', {
     title: `Join ${name}'s visit`,
     lines: [
@@ -412,7 +429,7 @@ function crewDayCard({ args, ctx, found, crew, suggested: all, draftBody }) {
     draft.actions.push(sendAction({
       id: 'quotes', label: `Ask ${suggested.length === 1 ? 'another business' : `${suggested.length} others`} instead`, style: 'secondary',
       draftBody: draftBody(otherRequestId(draft.id)),
-      routeBody: { selected_business_ids: suggested.map((c) => c.business.id) },
+      routeBody: { selected_business_ids: suggested.map((c) => c.business.id), ...(window ? { preferred_window: window } : {}) },
     }));
   }
   return finished(draft, args.note, `Tap to join ${name}'s visit.`);
@@ -447,6 +464,36 @@ async function routeDispatch(args, ctx) {
   if (dispatch.dispatch_kind !== 'service') return refusal({ code: 'NOT_AVAILABLE' });
   const view = { ...found, area_label: dispatch.area_label, scope: dispatch.scope, license_required: dispatch.license_required };
   const candidates = businessCandidates(found);
+  const askedBusinesses = Array.isArray(args.business_ids) && args.business_ids.length > 0;
+  if (!askedBusinesses && found?.suggested_route === 'individual_paid' && eligibleCount(found)) {
+    if (!window || poolWindowWithin(window, PAID_WINDOW_DAYS) || !candidates.length) {
+      return { error: 'Paid help needs an offer and a card hold on this screen before anyone is asked. Tell them to set the price and put it on hold on this screen.' };
+    }
+  }
+  if (!askedBusinesses && found?.suggested_route === 'favor' && eligibleCount(found)) {
+    if (window && !poolWindowWithin(window, FAVOR_WINDOW_DAYS)) {
+      if (!candidates.length) return { error: `Favors from people nearby can be asked up to ${FAVOR_WINDOW_DAYS} days ahead. Ask for nearer days.` };
+    } else {
+      const saved = dispatch.scope?.preferred_window;
+      const savedOk = saved?.start_at && saved?.end_at && Date.parse(saved.end_at) > Date.now() && poolWindowWithin(saved, FAVOR_WINDOW_DAYS);
+      const poolWindow = window || (savedOk ? saved : nextDays(ctx.timeZone, 7));
+      const draft = card('dispatch_route', {
+        title: categoryOf(view) || 'Ask for help',
+        lines: [
+          ...scopeLines(view, poolWindow),
+          line('Asks', `${peopleWords(eligibleCount(found))} who help for free`),
+        ],
+        warnings: ["Nothing is sent until you tap. They see the area and the job, never your address, and you'll never see who said no."],
+        actions: [],
+      });
+      draft.actions.push(action('confirm', 'Ask for a hand', {
+        method: 'POST',
+        path: `/api/dispatch/${dispatch.id}/route`,
+        body: { route_mode: 'favor', preferred_window: poolWindow },
+      }, { label: 'Sent', link: `pantopus://dispatch/${dispatch.id}` }));
+      return finished(draft, args.note, 'Tap to ask verified people near you.');
+    }
+  }
   if (!candidates.length) return noOneYet(view);
   let chosen = candidates.filter((c) => c.preselected).slice(0, MAX_BUSINESSES);
   if (!chosen.length) chosen = candidates.slice(0, MAX_BUSINESSES);
@@ -500,7 +547,10 @@ function modelView(dto) {
       notes_text: clip(q.scope_notes, 300),
       chosen: q.state === 'accepted',
     })),
-    booked_with: clip(dto.fulfiller?.name, 80),
+    booked_with: clip(dto.fulfiller?.name || dto.fulfiller_person?.name, 80),
+    kind: dto.route_mode || null,
+    crew_day: dto.crew_day ? { window: dto.crew_day.window?.label || null, moved_reason: clip(dto.crew_day.moved_reason, 200) } : null,
+    payment_needed: Boolean(dto.pending_approval?.pay || dto.actions?.pay),
     price: dto.price_text || null,
     done_note_text: clip(dto.completion_proof?.notes, 300),
     on_the_screen: 'Approving a quote, the access note, confirming it is done and cancelling are buttons on this screen; you cannot do them.',
