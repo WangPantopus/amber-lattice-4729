@@ -7,8 +7,10 @@
 --    stays off until counsel has looked at peer rentals and at sales tax on person-to-person sales, and the founder
 --    turns it on. Free and lent items follow real_world_dispatch alone. It also needs real_world_dispatch on.
 -- 2. "AgentRule".kind gains 'item_floor': the one standing price floor a seller sets for an item (the row's config is
---    { dispatch_id, floor_cents }). Policy code reads it when an offer arrives; no job runs it. The assistant's own
---    rule list reads only its two kinds, so this row is never shown, counted or switched there.
+--    { dispatch_id, floor_cents }). Policy code reads it when an offer arrives; no job runs it (the rule jobs ask by
+--    kind). The assistant's own rule list must read only its two kinds before any such row is written, so that a
+--    floor is never shown, counted or switched there: that guard is its own change (services/ai/rules.js, PR #6224)
+--    and is on dev before the code that writes a floor.
 -- 3. One floor an item: a unique index on the item's id inside config, for that kind only.
 -- 4. Matching reads the items that are open, by mode.
 BEGIN;
