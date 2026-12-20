@@ -205,6 +205,12 @@ import app.pantopus.android.ui.screens.dispatch.DispatchAskScreen
 import app.pantopus.android.ui.screens.dispatch.DispatchAskViewModel
 import app.pantopus.android.ui.screens.dispatch.DispatchScreen
 import app.pantopus.android.ui.screens.dispatch.DispatchViewModel
+import app.pantopus.android.ui.screens.dispatch.goods.ItemScreen
+import app.pantopus.android.ui.screens.dispatch.goods.ItemViewModel
+import app.pantopus.android.ui.screens.dispatch.goods.SellItemScreen
+import app.pantopus.android.ui.screens.dispatch.goods.SellItemViewModel
+import app.pantopus.android.ui.screens.dispatch.goods.WantScreen
+import app.pantopus.android.ui.screens.dispatch.goods.WantViewModel
 import app.pantopus.android.ui.screens.dispatch.help.WaysICanHelpScreen
 import app.pantopus.android.ui.screens.explore.ExploreEntity
 import app.pantopus.android.ui.screens.explore.ExploreKind
@@ -2462,6 +2468,19 @@ private object ChildRoutes {
         dispatchId: String,
         businessId: String? = null,
     ): String = "dispatch/$dispatchId" + (businessId?.let { "?${DispatchViewModel.BUSINESS_ID_KEY}=$it" } ?: "")
+
+    /** Track A 2C: "Sell, rent out or give away", "Looking for something?", and one item's page. */
+    const val SELL_ITEM = "dispatch-sell?${SellItemViewModel.HOME_ID_KEY}={${SellItemViewModel.HOME_ID_KEY}}"
+
+    fun sellItem(homeId: String?): String = "dispatch-sell" + (homeId?.let { "?${SellItemViewModel.HOME_ID_KEY}=$it" } ?: "")
+
+    const val WANT = "dispatch-want?${WantViewModel.HOME_ID_KEY}={${WantViewModel.HOME_ID_KEY}}"
+
+    fun want(homeId: String?): String = "dispatch-want" + (homeId?.let { "?${WantViewModel.HOME_ID_KEY}=$it" } ?: "")
+
+    const val ITEM = "dispatch-item/{${ItemViewModel.ITEM_ID_KEY}}"
+
+    fun item(itemId: String): String = "dispatch-item/$itemId"
 
     /** A Crew Day's homes, for the crew (Track A 2B). */
     const val CREW_DAY =
@@ -7969,6 +7988,35 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     RulesSettingsScreen(onBack = { navController.popBackStack() })
                 }
                 composable(
+                    route = ChildRoutes.SELL_ITEM,
+                    arguments = listOf(optionalStringNavArg(SellItemViewModel.HOME_ID_KEY)),
+                ) {
+                    SellItemScreen(
+                        onBack = { navController.popBackStack() },
+                        onDone = { id ->
+                            navController.navigate(ChildRoutes.item(id)) { popUpTo(ChildRoutes.SELL_ITEM) { inclusive = true } }
+                        },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.WANT,
+                    arguments = listOf(optionalStringNavArg(WantViewModel.HOME_ID_KEY)),
+                ) {
+                    WantScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpened = { id -> navController.navigate(ChildRoutes.item(id)) { popUpTo(ChildRoutes.WANT) { inclusive = true } } },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.ITEM,
+                    arguments = listOf(navArgument(ItemViewModel.ITEM_ID_KEY) { type = NavType.StringType }),
+                ) {
+                    ItemScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenItem = { id -> navController.navigate(ChildRoutes.item(id)) },
+                    )
+                }
+                composable(
                     route = ChildRoutes.CREW_DAY,
                     arguments =
                         listOf(
@@ -8976,6 +9024,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenLink = { link -> DeepLinkRouter.handle(link) },
                         onOpenBooking = { token -> navController.navigate(SchedulingRoutes.manageBooking(token)) },
                         onOpenDispatch = { id -> navController.navigate(ChildRoutes.dispatch(id)) },
+                        onOpenItem = { id -> navController.navigate(ChildRoutes.item(id)) },
                     )
                 }
                 // "What do you need?" (Track A 2A): the ask, then the request's own page in its place.
@@ -8991,6 +9040,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             }
                         },
                         onOpenLink = { link -> DeepLinkRouter.handle(link) },
+                        onSell = { home -> navController.navigate(ChildRoutes.sellItem(home)) },
+                        onLookFor = { home -> navController.navigate(ChildRoutes.want(home)) },
                         onPostAsk = { text -> navController.navigate(ChildRoutes.composePost(PulseIntent.All.key, prefillBody = text)) },
                         onVerifyHome = { navController.openTabRoot(PantopusRoute.Place) },
                     )
@@ -9005,6 +9056,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     DispatchScreen(
                         onBack = { navController.popBackStack() },
+                        // 2C: a link to an item opens the item's own page in this one's place.
+                        onOpenItem = { id ->
+                            navController.navigate(ChildRoutes.item(id)) { popUpTo(ChildRoutes.DISPATCH) { inclusive = true } }
+                        },
                         onOpenCrewDay = { group, business -> navController.navigate(ChildRoutes.crewDay(group, business)) },
                         onOpenRoom = { roomId, name, asBusiness ->
                             navController.navigate(

@@ -117,7 +117,7 @@ class DispatchAskViewModel
         files: FilesRepository,
         savedState: SavedStateHandle,
     ) : ViewModel() {
-        private val homeId: String? = savedState.get<String>(HOME_ID_KEY)?.takeIf { it.isNotBlank() }
+        val homeId: String? = savedState.get<String>(HOME_ID_KEY)?.takeIf { it.isNotBlank() }
         private val _ui = MutableStateFlow(DispatchAskUi())
         val ui: StateFlow<DispatchAskUi> = _ui.asStateFlow()
 

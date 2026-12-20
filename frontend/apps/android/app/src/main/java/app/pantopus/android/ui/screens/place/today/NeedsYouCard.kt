@@ -262,5 +262,9 @@ private fun needsYouIcon(type: String): PantopusIcon =
         "dispatch_pay_deposit" -> PantopusIcon.CreditCard
         "dispatch_invite" -> PantopusIcon.Briefcase
         "dispatch_job" -> PantopusIcon.Wrench
+        // 2B and 2C: a hold to put on the card, an offer on your item, a pickup to confirm or a time to answer.
+        "dispatch_pay", "dispatch_item_pay" -> PantopusIcon.CreditCard
+        "dispatch_item_offer" -> PantopusIcon.Tag
+        "dispatch_item_confirm", "dispatch_item_window" -> PantopusIcon.Package
         else -> PantopusIcon.Bell
     }
