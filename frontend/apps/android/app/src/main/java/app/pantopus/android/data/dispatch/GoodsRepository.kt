@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.dispatch.ItemResolveRequest
 import app.pantopus.android.data.api.models.dispatch.MakeOfferRequest
 import app.pantopus.android.data.api.models.dispatch.PickupRunRequest
 import app.pantopus.android.data.api.models.dispatch.PickupRunResponse
+import app.pantopus.android.data.api.models.dispatch.PickupRunViewDto
 import app.pantopus.android.data.api.models.dispatch.PublishItemRequest
 import app.pantopus.android.data.api.models.dispatch.SellingDefaultsDto
 import app.pantopus.android.data.api.models.dispatch.WantResponse
@@ -172,6 +173,11 @@ class GoodsRepository
             id: String,
             request: DepositRequest,
         ): NetworkResult<ItemDispatchDto?> = safeApiCall { api.deposit(id, request).dispatch }
+
+        /** The runner's pickup view for a run (404 when this dispatch isn't one, or isn't theirs). */
+        suspend fun pickupRunView(runId: String): NetworkResult<PickupRunViewDto?> = safeApiCall { api.pickupRunView(runId).pickup }
+
+        suspend fun collected(runId: String): NetworkResult<PickupRunViewDto?> = safeApiCall { api.collected(runId).pickup }
 
         suspend fun pickupRun(id: String): NetworkResult<PickupRunResponse> =
             safeApiCall { api.pickupRun(id, PickupRunRequest(UUID.randomUUID().toString())) }

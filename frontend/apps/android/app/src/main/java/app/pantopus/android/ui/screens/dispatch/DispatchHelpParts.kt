@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchPaymentDto
+import app.pantopus.android.data.api.models.dispatch.PickupRunViewDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.screens.place.components.placeSurface
@@ -20,6 +21,9 @@ import app.pantopus.android.ui.screens.place.detail.TodayHairline
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
+
+/** The payment role of a rental's refundable deposit. */
+private const val ROLE_DEPOSIT = "deposit"
 
 // Sub-Wave 2B on a request's page (Track A, addendum `ta-core` 2B.3–2B.9): a person asked to help (a favor or paid
 // help), the money on the `dispatch` rail, and Crew Days. Drawn from the server's keys and `actions` only.
@@ -87,7 +91,8 @@ internal fun PaymentLines(payments: List<DispatchPaymentDto>) {
         shown.forEachIndexed { index, payment ->
             if (index > 0) TodayHairline()
             DetailRow(roleWords(payment.role), listOfNotNull(payment.amountText, stateWords(payment)).joinToString(" · "))
-            payment.payeeGetsText?.takeIf { it.isNotBlank() }?.let {
+            // A deposit is the payer's money unless part of it is kept: no "You get" for it.
+            payment.payeeGetsText?.takeIf { it.isNotBlank() && payment.role != ROLE_DEPOSIT }?.let {
                 TodayHairline()
                 DetailRow("You get", it)
             }
@@ -187,5 +192,42 @@ internal fun RailActions(
             isLoading = busy == DispatchViewModel.BUSY_REFUND,
             modifier = Modifier.fillMaxWidth().testTag("dispatch.refund"),
         )
+    }
+}
+
+/**
+ * The runner's pickup on a chained pickup (2C.8): the item and when, and the porch's address and note only inside the
+ * window (the server decides); "Collected" when the server allows it. Never the price or anyone's name.
+ */
+@Composable
+internal fun RunPickupCard(
+    run: PickupRunViewDto,
+    busy: Boolean,
+    onCollected: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().placeSurface().padding(14.dp).testTag("dispatch.runPickup"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text("Collect it first", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+        run.scope?.itemSpecs?.title?.takeIf { it.isNotBlank() }?.let { IconLine(PantopusIcon.Package, it) }
+        windowText(run.pickup?.window)?.let { IconLine(PantopusIcon.CalendarDays, it) }
+        val address = addressText(run.address)
+        when {
+            address != null -> IconLine(PantopusIcon.MapPin, address)
+            run.pickup?.unlocksAt != null ->
+                momentText(run.pickup.unlocksAt)?.let {
+                    Text("The pickup address shows here from $it.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                }
+        }
+        run.access?.instructions?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 14.sp, color = PantopusColors.appText) }
+        if (run.actions?.collected == true) {
+            PrimaryButton(
+                title = "Collected",
+                onClick = onCollected,
+                isLoading = busy,
+                modifier = Modifier.fillMaxWidth().testTag("dispatch.runPickup.collected"),
+            )
+        }
     }
 }

@@ -481,6 +481,33 @@ data class PickupRunRequest(
     @Json(name = "client_request_id") val clientRequestId: String,
 )
 
+/**
+ * The runner's view of a chained pickup (`GET /goods/pickup-run/:runId`): the item, when, and the porch's address and
+ * note only inside the window. Never a price, an offer or anyone's name.
+ */
+@JsonClass(generateAdapter = true)
+data class PickupRunViewDto(
+    val id: String? = null,
+    @Json(name = "run_id") val runId: String? = null,
+    @Json(name = "area_label") val areaLabel: String? = null,
+    val scope: ItemScopeDto? = null,
+    val status: String? = null,
+    val pickup: ItemPickupDto? = null,
+    val address: DispatchAddressDto? = null,
+    val access: DispatchAccessDto? = null,
+    val actions: PickupRunActionsDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PickupRunActionsDto(
+    val collected: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PickupRunViewEnvelope(
+    val pickup: PickupRunViewDto? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class PickupRunResponse(
     val run: DispatchDto? = null,

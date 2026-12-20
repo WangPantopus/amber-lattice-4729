@@ -293,6 +293,7 @@ private fun FulfillerBody(
     viewModel: DispatchViewModel,
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
 ) {
+    ui.run?.let { run -> RunPickupCard(run, busy = ui.busy == DispatchViewModel.BUSY_COLLECTED, onCollected = viewModel::collected) }
     BusinessJob(
         dispatch,
         onMessage =

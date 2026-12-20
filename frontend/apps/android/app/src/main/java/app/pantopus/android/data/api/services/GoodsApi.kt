@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.dispatch.ItemResolveRequest
 import app.pantopus.android.data.api.models.dispatch.MakeOfferRequest
 import app.pantopus.android.data.api.models.dispatch.PickupRunRequest
 import app.pantopus.android.data.api.models.dispatch.PickupRunResponse
+import app.pantopus.android.data.api.models.dispatch.PickupRunViewEnvelope
 import app.pantopus.android.data.api.models.dispatch.PublishItemRequest
 import app.pantopus.android.data.api.models.dispatch.SellingDefaultsDto
 import app.pantopus.android.data.api.models.dispatch.SellingDefaultsEnvelope
@@ -196,6 +197,18 @@ interface GoodsApi {
         @Path("id") id: String,
         @Body body: DepositRequest,
     ): ItemEnvelope
+
+    /** The runner's pickup: where and when to collect (inside the window), and "Collected". */
+    @Headers("Cache-Control: no-store")
+    @GET("api/dispatch/goods/pickup-run/{runId}")
+    suspend fun pickupRunView(
+        @Path("runId") runId: String,
+    ): PickupRunViewEnvelope
+
+    @POST("api/dispatch/goods/pickup-run/{runId}/collected")
+    suspend fun collected(
+        @Path("runId") runId: String,
+    ): PickupRunViewEnvelope
 
     @POST("api/dispatch/goods/{id}/pickup-run")
     suspend fun pickupRun(

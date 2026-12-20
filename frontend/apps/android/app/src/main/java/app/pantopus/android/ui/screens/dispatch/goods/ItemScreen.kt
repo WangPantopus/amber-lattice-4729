@@ -85,6 +85,7 @@ private const val ROLE_OWNER = "requester"
 private const val ROLE_PROSPECT = "invited"
 private const val ROLE_RELEASED = "released"
 private const val ROLE_TAKER = "fulfiller"
+private const val STATUS_SCHEDULED = "scheduled"
 
 /** Problem kinds a person may report, in the order offered. */
 private val PROBLEMS =
@@ -550,7 +551,8 @@ private fun Booked(item: ItemDispatchDto) {
         }
     }
     val unlocks = item.pickup?.unlocksAt
-    if (item.viewerRole == ROLE_TAKER && item.address == null && unlocks != null) {
+    // Only before the pickup: once it's handed over the address stays closed, so "shows from" would be wrong.
+    if (item.viewerRole == ROLE_TAKER && item.address == null && unlocks != null && item.status == STATUS_SCHEDULED) {
         Note("The address shows here from ${windowText(DispatchWindowDto(startAt = unlocks))}.")
     }
 }
@@ -611,7 +613,8 @@ private fun WantBody(
     if (ui.matches.isEmpty()) ui.watchOffer?.sentence?.takeIf { it.isNotBlank() }?.let { Note(it) }
     AskPeopleDoor(ui, onAskPeople)
     when (item.watch?.state) {
-        "watching" -> Note("Watching quietly. We'll tell you when one comes up.")
+        // The server's own sentence already says it while nothing is up; this line is for when there are matches.
+        "watching" -> if (ui.matches.isNotEmpty()) Note("Watching quietly. We'll tell you when another comes up.")
         "found" -> Note("Found one.")
     }
     if (item.actions?.watch == true) {
