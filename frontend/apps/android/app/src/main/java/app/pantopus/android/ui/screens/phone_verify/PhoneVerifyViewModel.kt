@@ -43,6 +43,8 @@ data class PhoneVerifyUi(
     val resendAt: Long = 0L,
     /** The number [resendAt] is for; null when a server rate limit holds every number. */
     val heldDigits: String? = null,
+    /** When the first code for this number was asked for (elapsed realtime, ms); 0 until one goes out. */
+    val firstSentAtMs: Long = 0L,
 ) {
     /** When this number can be sent a code; 0 when it waits for nothing. Every way of sending keeps to it. */
     val sendAt: Long get() = if (resendAt > 0L && (heldDigits == null || digits == heldDigits)) resendAt else 0L
@@ -109,6 +111,7 @@ class PhoneVerifyViewModel
         fun send(channel: String) {
             val ui = _ui.value
             if (!ui.canSend || SystemClock.elapsedRealtime() < ui.sendAt) return
+            val askedAt = SystemClock.elapsedRealtime()
             _ui.update { it.copy(sending = channel, error = null) }
             job =
                 viewModelScope.launch {
@@ -122,6 +125,7 @@ class PhoneVerifyViewModel
                                     sending = null,
                                     resendAt = SystemClock.elapsedRealtime() + RESEND_MS,
                                     heldDigits = it.digits,
+                                    firstSentAtMs = if (it.codeSent && it.firstSentAtMs > 0L) it.firstSentAtMs else askedAt,
                                 )
                             }
                         is NetworkResult.Failure -> notSent(result.error)
@@ -159,7 +163,9 @@ class PhoneVerifyViewModel
                                 _ui.update { it.copy(checking = false, code = "", error = WRONG_CODE) }
                             }
                         is NetworkResult.Failure ->
-                            if (mayHavePassed(result.error) && phones.provenEndingIn(ui.digits.takeLast(LAST_FOUR))) {
+                            if (mayHavePassed(result.error) &&
+                                phones.provenEndingIn(ui.digits.takeLast(LAST_FOUR), ui.firstSentAtMs)
+                            ) {
                                 _verified.emit(Unit)
                             } else {
                                 notVerified(result.error)

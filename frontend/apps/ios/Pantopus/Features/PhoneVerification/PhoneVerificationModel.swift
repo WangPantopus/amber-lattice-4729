@@ -35,8 +35,12 @@ final class PhoneVerificationModel: Identifiable {
 
     private let api: APIClient
     private let onVerified: @MainActor () -> Void
+    /// When the first code for this number was asked for; nil until one goes out.
+    private var firstSentAt: ContinuousClock.Instant?
     /// Between two codes the server didn't ask to wait longer for.
     private static let usualWait: TimeInterval = 30
+    /// Slack between the server's HTTP `Date` header and Postgres's `phone_verified_at` clock.
+    private static let clockSkew: TimeInterval = 5
 
     /// `number` is the one already on the account, when there is one to prove.
     init(number: String? = nil, api: APIClient = .shared, onVerified: @escaping @MainActor () -> Void) {
@@ -58,6 +62,7 @@ final class PhoneVerificationModel: Identifiable {
 
     func send(by channel: PhoneCodeChannel) async {
         guard canSend, wait(now: Date()) == 0 else { return }
+        let askedAt = ContinuousClock.now
         isWorking = true
         problem = nil
         codeIsWrong = false
@@ -66,6 +71,9 @@ final class PhoneVerificationModel: Identifiable {
             let answer: PhoneStartResponse = try await StorefrontAPI.send(
                 PhoneVerificationEndpoints.start(phone: phone, channel: channel), api: api
             )
+            if step == .number || firstSentAt == nil {
+                firstSentAt = askedAt
+            }
             self.channel = channel
             maskedPhone = answer.maskedPhone
             code = ""
@@ -83,6 +91,7 @@ final class PhoneVerificationModel: Identifiable {
         code = ""
         problem = nil
         codeIsWrong = false
+        firstSentAt = nil
         // Another number waits for nothing.
         againFrom = .distantPast
     }
@@ -117,7 +126,7 @@ final class PhoneVerificationModel: Identifiable {
     }
 
     /// No answer came (it ran too long), or the code is used up (by that very check): the server may have verified
-    /// the number all the same. The profile says so, by the number's last four digits.
+    /// the number all the same. The profile says so, by the number's last four digits and when it was proven.
     private func provenAfter(_ failure: StorefrontFailure) async -> Bool {
         switch failure {
         case .unanswered: break
@@ -126,10 +135,31 @@ final class PhoneVerificationModel: Identifiable {
         }
         let lastFour = String(phone.filter(\.isNumber).suffix(4))
         guard lastFour.count == 4,
-              let profile: ProfileResponse = try? await api.request(PhoneVerificationEndpoints.account()),
-              let account = profile.phone, account.isVerified
+              let sentAt = firstSentAt,
+              let reply = try? await api.requestDataResponse(PhoneVerificationEndpoints.account()),
+              let envelope = try? JSONDecoder().decode(AccountPhoneEnvelope.self, from: reply.data),
+              let account = envelope.phone,
+              let verifiedAt = StorefrontTime.date(account.verifiedAt),
+              account.maskedPhone?.filter(\.isNumber).hasSuffix(lastFour) == true
         else { return false }
-        return account.maskedPhone?.filter(\.isNumber).hasSuffix(lastFour) == true
+        let serverNow = Self.httpDate(reply.response.value(forHTTPHeaderField: "Date")) ?? Date()
+        let elapsed = max(0, Self.seconds(sentAt.duration(to: .now)))
+        return verifiedAt >= serverNow.addingTimeInterval(-(elapsed + Self.clockSkew))
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let parts = duration.components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
+    }
+
+    /// Parses the HTTP `Date` header (RFC 9110 IMF-fixdate, e.g. `"Sun, 20 Dec 2026 08:28:15 GMT"`).
+    private static func httpDate(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: raw)
     }
 
     private func refused(_ failure: StorefrontFailure) {
@@ -164,5 +194,14 @@ final class PhoneVerificationModel: Identifiable {
     private func hold(_ failure: StorefrontFailure) {
         guard let seconds = failure.refusal?.details?.retryAfterSeconds, seconds > 0 else { return }
         againFrom = Date().addingTimeInterval(TimeInterval(seconds))
+    }
+}
+
+/// Reads only the phone fields of `GET /api/users/profile` so an unrelated profile change can't fail this check.
+private struct AccountPhoneEnvelope: Decodable {
+    let phone: AccountPhoneDTO?
+
+    init(from decoder: any Decoder) throws {
+        phone = try AccountPhoneDTO(in: decoder.container(keyedBy: AccountPhoneDTO.ProfileKey.self))
     }
 }

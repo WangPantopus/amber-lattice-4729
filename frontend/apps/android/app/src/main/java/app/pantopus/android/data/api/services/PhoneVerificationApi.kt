@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.phone.PhoneStartRequest
 import app.pantopus.android.data.api.models.phone.PhoneStartResponse
 import app.pantopus.android.data.api.models.phone.PhoneVerifyRequest
 import app.pantopus.android.data.api.models.phone.PhoneVerifyResponse
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
@@ -15,7 +16,7 @@ interface PhoneVerificationApi {
     /** The signed-in person's profile: `phone_verified_at`, `masked_phone` and `phone_verify_available`; an older server has none. */
     @Headers("Cache-Control: no-cache, no-store")
     @GET("api/users/profile")
-    suspend fun account(): PhoneAccountResponse
+    suspend fun account(): Response<PhoneAccountResponse>
 
     /** Texts a code to the number, or calls and reads it out. */
     @POST("api/users/me/phone/start")
