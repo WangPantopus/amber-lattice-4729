@@ -42,12 +42,14 @@ const ACCESS_KINDS = ['exterior_only', 'porch_pickup', 'gate_code', 'smart_lock_
 
 const businessRef = (user) => (user ? { id: user.id, name: user.name || user.username, username: user.username, avatar_url: user.profile_picture_url || null } : null);
 
-function windowOf(startAt, endAt, label = null) {
+/** A window as it is answered: its times, and a label (the sender's own words, else the day of its start at the home). */
+function windowOf(startAt, endAt, label = null, zone = undefined) {
   if (!startAt && !endAt && !label) return null;
-  return { start_at: iso(startAt), end_at: iso(endAt), label: label || null };
+  return scope.labelled({ start_at: startAt || null, end_at: endAt || null, label }, zone);
 }
 
-const dayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+/** The time zone of a dispatch's home (kept in its packet), for the days written about it. */
+const zoneFor = (dispatch) => scope.zoneOf(dispatch?.scope_packet);
 
 // ── What is loaded once for a page of dispatches ─────────────
 
@@ -161,7 +163,7 @@ const INVITE_TEXT = {
 };
 
 /** What a business reads about its own invite. Never called for a declined one. */
-function inviteDTO(invite) {
+function inviteDTO(invite, zone = undefined) {
   const state = inviteState(invite);
   return {
     id: invite.id,
@@ -176,7 +178,7 @@ function inviteDTO(invite) {
     quote_cents: invite.quote_cents ?? null,
     quote_text: invite.quote_cents != null ? money(invite.quote_cents) : null,
     deposit_cents: invite.deposit_cents ?? null,
-    proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label) : null,
+    proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label, zone) : null,
   };
 }
 
@@ -206,7 +208,7 @@ function quotesOf(dispatch, invites, context) {
       deposit_cents: card.deposit_cents,
       deposit_text: card.deposit_text,
       scope_notes: invite.quote_scope_notes || null,
-      proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label) : null,
+      proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label, zoneFor(dispatch)) : null,
       terms_digest: invite.terms_digest,
       room_id: row.quote.room_id || null,
       state: invite.status,
@@ -220,7 +222,7 @@ function quotesOf(dispatch, invites, context) {
 const NO_ACTIONS = { route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, decline: false };
 
 function requesterText(dispatch, quotes, approved) {
-  const when = dispatch.scheduled_start_at ? ` for ${dayFormat.format(new Date(dispatch.scheduled_start_at))}` : '';
+  const when = dispatch.scheduled_start_at ? ` for ${scope.dayLabel(dispatch.scheduled_start_at, zoneFor(dispatch))}` : '';
   switch (dispatch.status) {
     case 'drafting': return 'Not sent yet';
     case 'routing': return 'Waiting for quotes';
@@ -242,7 +244,7 @@ function requesterText(dispatch, quotes, approved) {
 }
 
 function fulfillerText(dispatch) {
-  const when = dispatch.scheduled_start_at ? ` for ${dayFormat.format(new Date(dispatch.scheduled_start_at))}` : '';
+  const when = dispatch.scheduled_start_at ? ` for ${scope.dayLabel(dispatch.scheduled_start_at, zoneFor(dispatch))}` : '';
   switch (dispatch.status) {
     case 'offers_ready': return 'Chosen: waiting for the deposit';
     case 'scheduled': return `Scheduled${when}`;
@@ -299,7 +301,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     ...base(dispatch, 'requester', scope.forViewer(dispatch.scope_packet, 'requester', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     status,
     status_text: requesterText(dispatch, quotes, !approved ? null : pending?.pay ? 'deposit' : 'booking'),
-    scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at),
+    scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at, null, zoneFor(dispatch)),
     price_cents: dispatch.price_cents || 0,
     price_text: dispatch.price_cents ? money(dispatch.price_cents) : null,
     deposit_cents: dispatch.deposit_cents || 0,
@@ -343,7 +345,7 @@ function forInvited(dispatch, invite, context, { distance = null } = {}) {
     ...base(dispatch, 'invited', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     // Its own invite's time, never the dispatch's: that one moves when another business quotes.
     updated_at: iso(invite.responded_at || invite.sent_at),
-    invite: inviteDTO(invite),
+    invite: inviteDTO(invite, zoneFor(dispatch)),
     ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
     actions: { ...NO_ACTIONS, quote: open && ['sent', 'quoted'].includes(state), decline: open && state === 'sent' },
   };
@@ -361,7 +363,7 @@ function forReleased(dispatch, invite) {
     scope: scope.forViewer(dispatch.scope_packet, 'closed'),
     created_at: iso(dispatch.created_at),
     updated_at: iso(invite.responded_at || invite.sent_at),
-    invite: inviteDTO(invite.status === 'sent' || invite.status === 'quoted' ? { ...invite, status: 'expired' } : invite),
+    invite: inviteDTO(invite.status === 'sent' || invite.status === 'quoted' ? { ...invite, status: 'expired' } : invite, zoneFor(dispatch)),
     actions: { ...NO_ACTIONS },
   };
 }
@@ -375,7 +377,7 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
     ...base(dispatch, 'fulfiller', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     status,
     status_text: fulfillerText(dispatch),
-    scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at),
+    scheduled_window: windowOf(dispatch.scheduled_start_at, dispatch.scheduled_end_at, null, zoneFor(dispatch)),
     price_cents: dispatch.price_cents || 0,
     price_text: dispatch.price_cents ? money(dispatch.price_cents) : null,
     deposit_cents: dispatch.deposit_cents || 0,
@@ -384,7 +386,7 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
     room_id: roomId,
     completion_proof: proofOf(dispatch, context),
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
-    invite: inviteDTO(invite),
+    invite: inviteDTO(invite, zoneFor(dispatch)),
     // What any business sees of a customer, once the job is theirs for certain.
     ...(status !== 'offers_ready' && customer ? { customer: { id: customer.id, name: customer.name || customer.username, avatar_url: customer.profile_picture_url || null } } : {}),
     ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
@@ -404,7 +406,7 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
 function inviteCard(dispatch, invite, { distance = null } = {}) {
   const packet = scope.forViewer(dispatch.scope_packet, 'business');
   return {
-    ...inviteDTO(invite),
+    ...inviteDTO(invite, zoneFor(dispatch)),
     category: packet.category,
     category_label: packet.category_label,
     summary: packet.summary,

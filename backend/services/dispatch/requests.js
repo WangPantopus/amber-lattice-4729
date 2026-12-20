@@ -81,7 +81,9 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
     enrichment(words, dispatchKind),
   ]);
   const classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
-  const packet = scope.build({ prompt: words, classification, home: home.row, photoIds: photos.map((photo) => photo.id), preferredWindow: window });
+  const packet = scope.build({
+    prompt: words, classification, home: home.row, photoIds: photos.map((photo) => photo.id), preferredWindow: window, zone: scope.zoneOfHome(home),
+  });
   if (added?.summary) packet.summary = scope.scrub(added.summary) || packet.summary;
   if (!packet.urgency && scope.URGENCIES.includes(added?.urgency)) packet.urgency = added.urgency;
   // The firewall reads every wording: what was typed and what will be sent.
