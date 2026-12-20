@@ -44,11 +44,13 @@ async function itemsIn(statuses, narrow = (query) => query) {
   // Every page, read before any row is changed: a step keeps only some of what it reads, and the rows it leaves stay
   // in the status, so one page of the oldest would hide every newer row behind them for good.
   const out = [];
+  const seen = new Set();
   for (let page = 0; page < PAGES; page += 1) {
     const { data, error } = await narrow(supabaseAdmin.from('Dispatch').select('*').eq('dispatch_kind', 'item').in('status', statuses))
       .order('updated_at', { ascending: true }).order('id', { ascending: true }).range(page * BATCH, (page + 1) * BATCH - 1);
     if (error) throw new Error(`Item dispatches unread: ${error.message}`);
-    out.push(...(data || []));
+    // A row moved by someone else while the pages are read can come round again on a later page: once is enough.
+    for (const row of data || []) if (!seen.has(row.id)) { seen.add(row.id); out.push(row); }
     if (!data || data.length < BATCH) return out;
   }
   logger.warn('dispatchGoodsSweeper: more items than one run reads', { statuses, read: out.length });
