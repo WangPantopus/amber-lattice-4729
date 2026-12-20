@@ -222,18 +222,40 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
             return
         }
         guard !items.isEmpty || mine == nil else {
-            state = .loaded(sections: [mine].compactMap { $0 }, hasMore: false)
+            state = .loaded(sections: [mine, claimReceiptSection].compactMap { $0 }, hasMore: false)
             return
         }
         guard !items.isEmpty else {
+            let guest = inHub ? " " + Self.claimReceiptWords : ""
             state = .empty(.init(
                 icon: .receiptText,
                 headline: filter.emptyWords,
-                subcopy: "What you book, buy or get quoted from a business shows up here."
+                subcopy: "What you book, buy or get quoted from a business shows up here." + guest
             ))
             return
         }
-        state = .loaded(sections: [mine, RowSection(id: "transactions", rows: items.map(row))].compactMap { $0 }, hasMore: cursor != nil)
+        state = .loaded(
+            sections: [mine, RowSection(id: "transactions", rows: items.map(row)), claimReceiptSection].compactMap { $0 },
+            hasMore: cursor != nil
+        )
+    }
+
+    /// How a guest's receipt is kept (web's words at `/claim-receipt` without a link; lead, 2026-12-20): its email's link
+    /// opens the claim screen in the app, as it always did.
+    static let claimReceiptWords = "Open the \u{201C}Save to Pantopus\u{201D} link in your receipt email to save it to your account."
+
+    /// The Receipts segment's last row (spec 2.4's "Claim a guest receipt"): a quiet line, at the end of the list.
+    private var claimReceiptSection: RowSection? {
+        guard inHub, scope != .active, cursor == nil else { return nil }
+        return RowSection(id: "claimReceipt", rows: [
+            RowModel(
+                id: "customerHub.claimReceipt",
+                title: "Claim a guest receipt",
+                subtitle: Self.claimReceiptWords,
+                template: .statusChip,
+                leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
+            )
+        ])
     }
 }
 
