@@ -70,6 +70,21 @@ async function near({ homeId, pool, category, requesterId }) {
   return data || [];
 }
 
+/**
+ * The people a chained pickup is never put to (Sub-Wave 2C: a dispatch with `parent_dispatch_id` is a favor to carry
+ * the parent's item): the item's owner, and anyone with a block either way with that owner. The asker's own blocks
+ * are the database's (dispatch_helpers_near). A read that fails is an error, never "nobody is left out".
+ * @returns {Promise<Set<string>>} lower-case user ids; empty for a dispatch with no parent
+ */
+async function neverAskedFor(parentDispatchId) {
+  if (!parentDispatchId) return new Set();
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('origin_user_id').eq('id', parentDispatchId).maybeSingle();
+  if (error || !data?.origin_user_id) throw unavailable();
+  const out = new Set([String(data.origin_user_id).toLowerCase()]);
+  for (const id of await require('../blockService').blockedUserIds(data.origin_user_id)) out.add(String(id).toLowerCase());
+  return out;
+}
+
 /** Checked again, one person at a time: an adult and a verified resident; for paid help a phone and payouts. */
 async function stillEligible(row, pool) {
   try {
@@ -88,11 +103,13 @@ const rateAllows = (row, offerCents) => !row.rate || !Number.isInteger(row.rate.
  * How many people could be asked, for the draft's one number: null under the floor (nothing is said about people at
  * all), else at most the cap. The offer plays no part, so the number can't be used to probe what anyone charges.
  */
-async function eligibleCount({ user, home, pool, packet }) {
+async function eligibleCount({ user, home, pool, packet, parentDispatchId = null }) {
   if (!poolAllows(pool, packet)) return null;
   if (pool === 'paid' && !(await flag.paidHelpFor(user))) return null;
+  const never = await neverAskedFor(parentDispatchId);
   let count = 0;
   for (const row of await near({ homeId: home.id, pool, category: packet.category, requesterId: user.id })) {
+    if (never.has(String(row.user_id).toLowerCase())) continue;
     if (await stillEligible(row, pool)) count += 1;
     if (count >= COUNT_CAP) break;
   }
@@ -156,7 +173,10 @@ async function pick({ dispatch, pool, offerCents = null }) {
   // Only people whose own hours take in when the work starts (the home's clock; a person who set none: any time).
   const hours = await availabilityOf(found.map((row) => row.user_id));
   const startAt = dispatch.scheduled_start_at || packet.preferred_window?.start_at || null;
+  // A pickup of someone's item is never put to that owner, or to anyone the owner has a block with.
+  const never = await neverAskedFor(dispatch.parent_dispatch_id);
   const rows = found
+    .filter((row) => !never.has(String(row.user_id).toLowerCase()))
     .filter((row) => availableAt(hours.get(String(row.user_id).toLowerCase()), startAt, scope.zoneOf(packet)))
     .filter((row) => pool !== 'paid' || rateAllows(row, offerCents))
     .sort((a, b) => (candidates.distanceOf(a.distance_meters).miles - candidates.distanceOf(b.distance_meters).miles) || (a.month_count - b.month_count));
@@ -288,7 +308,7 @@ async function route({ user, row, routeMode, packet, window, offerCents = null }
   // Counted over all of the requester's drafts for this kind of help today, so a fresh draft buys no more tries.
   const refused = pool === 'paid' ? await refusalsToday(user.id, packet.category) : 0;
   if (refused >= MAX_REFUSED_OFFERS) throw nobody(pool, row.id);
-  const enough = await eligibleCount({ user, home: { id: row.home_id }, pool, packet });
+  const enough = await eligibleCount({ user, home: { id: row.home_id }, pool, packet, parentDispatchId: row.parent_dispatch_id });
   const takers = enough == null ? [] : await pick({
     dispatch: { ...row, scope_packet: packet, scheduled_start_at: window.start_at }, pool, offerCents: offer,
   });
