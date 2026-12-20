@@ -38,7 +38,7 @@ export function OwnerChip({ collapsed = false, onNavigate }: { collapsed?: boole
       aria-label={count ? `${label}, ${count} new orders` : label}
       className="mt-2 flex w-full items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-left text-sm font-semibold text-violet-800 transition hover:bg-violet-100 dark:border-violet-500/30 dark:bg-violet-900/30 dark:text-violet-200">
       <Store className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1 break-words leading-snug line-clamp-2">{label}</span>
       {count > 0 && <span className="shrink-0 rounded-full bg-violet-600 px-1.5 text-[11px] font-bold leading-5 text-white">{count > 99 ? '99+' : count} new</span>}
       <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
     </button>

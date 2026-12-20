@@ -74,6 +74,8 @@ export function useMyOrdersList(enabled = true) {
 export default function OrdersList({ empty }: { empty: ReactNode }) {
   const { list, orders, active, past } = useMyOrdersList();
   if (list.isPending) return <Spinner tone="violet" />;
+  // A server without pickup orders (one older than Wave D) answers 404: it has none to show, so the segment's empty card.
+  if (list.isError && !list.data && apiError(list.error).status === 404) return <div data-testid="my-orders-empty">{empty}</div>;
   if (list.isError && !list.data) {
     return (
       <div className="py-16 text-center" role="alert">
