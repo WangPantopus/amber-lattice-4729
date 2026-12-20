@@ -37,11 +37,10 @@ const HOUR = 60 * 60 * 1000;
 // What a hold must outlive: the day a handoff or a return may wait to be confirmed.
 const AFTER_END_MS = 24 * HOUR;
 const HELD = ['authorized'];
-// Whether part of a deposit may be kept by agreement. Not yet: the rail pays out what is left of a part-refunded
-// payment only since A-PR7's last change (its migration's section 4), and that path has not been walked with a real
-// deposit. The whole deposit (a plain capture) and none (a release) both settle correctly. settleConfirmed's part
-// branch is the path it will take (the whole hold captured, the rest refunded).
-const KEEPS_PART = false;
+// Whether part of a deposit may be kept by agreement. Yes: the whole hold is captured and the rest goes back through
+// the one refund path (settleConfirmed), and the rail's payout job then pays the owner exactly what is left, whole
+// (a deposit carries no fee). Kept as a switch because that payout lives in the rail, not here.
+const KEEPS_PART = true;
 const TAKEN = ['captured', 'capture_pending', 'frozen', 'refunded_part', 'refunded', 'disputed'];
 
 /** The engine's payment rail, or null while this server has none. */

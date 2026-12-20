@@ -538,7 +538,7 @@ const depositDigest = (row, keptCents) => require('crypto').createHash('sha256')
 
 /**
  * POST /goods/:id/deposit { kept_cents, media_file_ids?, notes? }. The owner of a rental that needs attention proposes
- * to keep the deposit (the whole of it; a part once the payment rail can pay a part out), with photos. Nothing moves: the renter accepts it, or the Pantopus team decides.
+ * to keep the deposit, or a part of it, with photos. Nothing moves: the renter accepts it, or the Pantopus team decides.
  * @returns {Promise<object>} the Dispatch row
  */
 async function proposeDeposit({ user, dispatchId, keptCents, mediaFileIds = [], notes = null }) {
@@ -550,8 +550,7 @@ async function proposeDeposit({ user, dispatchId, keptCents, mediaFileIds = [], 
   if (!Number.isSafeInteger(kept) || kept < 100 || kept > row.deposit_cents) {
     throw fail(400, 'VALIDATION', 'Choose an amount up to the deposit.', { field: 'kept_cents' });
   }
-  // The whole deposit, or none of it, between the two. A part is the Pantopus team's to decide for now: the payment
-  // rail pays out a captured hold whole, and a part-refunded one not at all (money.KEEPS_PART).
+  // A part only while the payment rail pays a part out (money.KEEPS_PART); else the whole, or the Pantopus team.
   if (kept !== row.deposit_cents && !money().KEEPS_PART) {
     throw fail(400, 'VALIDATION', 'The deposit can be kept whole here. For a part of it, leave it to the Pantopus team.', { field: 'kept_cents' });
   }
