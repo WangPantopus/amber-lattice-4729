@@ -51,10 +51,14 @@ public struct WalletView: View {
     /// A To pay row: the invoice or request; nil opens it through its link (a Wallet shown outside the Place stack).
     private let onOpenInvoice: ((String) -> Void)?
 
+    /// Pay's "A business": "Order, book & shop"; nil leaves the row out.
+    private let onOpenOrderBookShop: (() -> Void)?
+
     /// What opens after the connection picker closes.
     private enum AfterPicker {
         case money(PersonMoneyViewModel)
         case scan
+        case business
     }
 
     public init(
@@ -64,9 +68,11 @@ public struct WalletView: View {
         onOpenTaxDocs: @escaping () -> Void = {},
         onSeeAllActivity: @escaping () -> Void = {},
         onOpenInvoices: @escaping () -> Void = {},
-        onOpenInvoice: ((String) -> Void)? = nil
+        onOpenInvoice: ((String) -> Void)? = nil,
+        onOpenOrderBookShop: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.onOpenOrderBookShop = onOpenOrderBookShop
         self.onOpenInvoice = onOpenInvoice
         self.onBack = onBack
         self.onOpenHistory = onOpenHistory
@@ -118,7 +124,11 @@ public struct WalletView: View {
                         afterPicker = .scan
                         self.picking = nil
                     },
-                    onClose: { self.picking = nil }
+                    onClose: { self.picking = nil },
+                    onBusiness: onOpenOrderBookShop == nil ? nil : {
+                        afterPicker = .business
+                        self.picking = nil
+                    }
                 )
             }
         }
@@ -189,6 +199,7 @@ public struct WalletView: View {
         switch next {
         case let .money(model): personMoney = model
         case .scan: scanning = true
+        case .business: onOpenOrderBookShop?()
         }
     }
 

@@ -4133,7 +4133,9 @@ public struct HubTabRoot: View {
                 onSeeAllActivity: { Task { @MainActor in push(.walletActivityList) } },
                 onOpenInvoices: { Task { @MainActor in push(.receivedInvoices) } },
                 // Pay & Wallet's To pay rows: the invoice or request, to pay it.
-                onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } }
+                onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } },
+                // Pay → "A business": Order, book & shop.
+                onOpenOrderBookShop: { Task { @MainActor in push(.orderBookShop) } }
             )
         case .walletActivityList:
             WalletActivityListView(
