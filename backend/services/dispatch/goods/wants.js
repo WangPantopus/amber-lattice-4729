@@ -59,12 +59,14 @@ const OFFERING = /\b(?:sell(?:ing)?|for sale|giv(?:e|ing) (?:it |this |them )?aw
 
 // A price in a person's words: "under 70", "under $70", "up to 70 dollars", "$65 at most", "70 bucks max". A number with
 // a unit after it is not a price ("up to 3 days", "max 5 miles away").
-const UNIT = '(?:days?|nights?|hours?|hrs?|weeks?|wks?|months?|years?|yrs?|miles?|mi|blocks?|minutes?|mins?|feet|foot|ft|inch(?:es)?|lbs?|pounds?|kg|gallons?|gal|people|persons?|kids?|seats?|percent)';
+const UNIT = '(?:days?|nights?|hours?|hrs?|weeks?|wks?|months?|years?|yrs?|miles?|mi|blocks?|minutes?|mins?|feet|foot|ft|inch(?:es)?|lbs?|pounds?|kg|gallons?|gal|people|persons?|kids?|seats?|percent|volts?|v|watts?|amps?|gb|tb|mm|cm|oz|ounces?|quarts?|liters?)';
 const CURRENCY = '(?:dollars?|bucks?|usd)';
 const PRICE_AFTER_WORD = new RegExp(`\\b(?:under|below|less than|up to|max(?:imum)?|at most|no more than)\\s*(?:\\$\\s*(\\d{1,5})(?:\\.\\d{2})?|(\\d{1,5})(?:\\.\\d{2})?(?![\\d.%]|\\s*${UNIT}\\b))(?:\\s*${CURRENCY}\\b)?`, 'i');
 const PRICE_AFTER_NUMBER = new RegExp(`(?:\\$\\s*(\\d{1,5})(?:\\.\\d{2})?|\\b(\\d{1,5})(?:\\.\\d{2})?\\s*${CURRENCY})\\s*(?:or less|max|tops|at most)\\b`, 'i');
 // A limit that is not a price, cut out of the words with the price: "for up to 3 days", "max 5 miles away", "within 2 miles".
 const LIMIT = new RegExp(`\\b(?:up to|max(?:imum)?|at most|no more than|under|below|less than|within)\\s*\\d{1,5}(?:\\.\\d+)?\\s*${UNIT}\\b(?:\\s+away)?`, 'i');
+// Money with no "under" or "max" around it ("a bike for 70 bucks"): not a cap, and not words of the thing either.
+const AMOUNT = new RegExp(`\\b\\d{1,5}(?:\\.\\d{2})?\\s*${CURRENCY}\\b`, 'i');
 const everywhere = (pattern) => new RegExp(pattern.source, 'gi');
 
 /**
@@ -90,7 +92,7 @@ function readAsk(prompt) {
 
 /** The words that name the thing, for a want's `query`: what was typed, without the price, a limit or the asking around it. */
 function queryOf(prompt) {
-  const named = matching.tokens([PRICE_AFTER_WORD, PRICE_AFTER_NUMBER, LIMIT].reduce((text, pattern) => text.replace(everywhere(pattern), ' '), String(prompt || '')));
+  const named = matching.tokens([PRICE_AFTER_WORD, PRICE_AFTER_NUMBER, LIMIT, AMOUNT].reduce((text, pattern) => text.replace(everywhere(pattern), ' '), String(prompt || '')));
   return (named.length ? named.join(' ') : String(prompt || '').replace(/\s+/g, ' ').trim()).slice(0, 80);
 }
 
