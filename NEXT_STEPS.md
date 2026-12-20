@@ -2138,3 +2138,29 @@ These are yours:
 - [ ] **Proof photos a business leaves count against the home's storage** (up to six 10 MB photos a job), and a log entry the household later deletes simply reads as no entry on the job.
 - [ ] **A job a bank dispute paused can still be confirmed by the person;** nothing is paid out while the dispute is open.
 - [ ] **A buyer's question about an item goes to the model with the item's own public facts only,** and is kept nowhere.
+
+## Easier navigation: side menu, Orders, bookings & rewards, Pay & Wallet and Business Mode (added December 20)
+
+You asked on December 20 for Pantopus to be the easiest app to find your way around, from your spec and prototype, without removing or breaking anything. All of it is in `dev`, on the web, iPhone and Android, and goes to staging with it. It is on for everyone once there: no new switch, no server or database change. What each screen holds now, and where every older row went, is in [docs/product/nav-simplification](docs/product/nav-simplification/README.md).
+
+In short:
+
+- **Side menu (☰), action first:** `Switch ⌄` on the top card, a one-tap `Open <Business> · N new` chip, `Active now` only when something needs the person, then DO (Order, book & shop · Post or ask · Pay & Wallet), ACTIVITY (Orders, bookings & rewards), MY PLACES (homes, businesses, Connections), More (every older row, under its old gate) and `Settings | Help`.
+- **Orders, bookings & rewards** in place of To pay, My orders, Orders & receipts, My bookings and Rewards; **Pay & Wallet** (Pay · Request · Scan QR) in place of Wallet & Payments. Old links open the matching segment.
+- **🔍 and + on Today and Pulse**, a quick strip under the house on Today, and Needs you listing ready orders, bills, quotes and new business orders. Every Today card stays; the Personal bottom bar is unchanged.
+- **Business Mode:** on the apps, a business's own bottom bar Home · Orders · Catalog · Money · Customers (by permission: counter staff never see Money) and a six-row setup menu with `← Back to Personal`; on the web, the same five pillars in the business sidebar and sub-tabs in the page.
+
+**Checked together** on one local server and database on `dev` with made-up people and businesses (a beginner with and without a home, a customer with a ready order, a bill, a booking, a punch card and a quote, a bakery owner with two new orders, an owner of two businesses, counter-only staff, and a person with Pulse, reinvented off), in Chrome at 1920 px and 375 px, the iPhone app in a simulator and the Android app in an emulator, Light and Dark, Large Text on iPhone, with relaunches (Business Mode remembered, Personal bar order unchanged), every old link and notification address, and against the production server's code (`master`), where new parts hide instead of breaking. Details: `~/pantopus-nav-simplification/status/walk-final.md`. Found on the way and fixed: the Orders tab showing an error against the older server and long business names squeezed in the web menu ([6282](https://github.com/WangPantopus/amber-lattice-4729/pull/6282)); "Active now" leaving out waiting quotes on iPhone ([6283](https://github.com/WangPantopus/amber-lattice-4729/pull/6283)).
+
+**Not checked:** real phones and real pushes; staging and production themselves; Pay & Wallet past the iPhone's own passcode prompt (it asks for the phone's passcode first, as Wallet & Payments did).
+
+These are yours:
+
+- [ ] **Walk it on staging** after the next promotion: the side menu, Orders, bookings & rewards, Pay & Wallet, 🔍 and + on Today and Pulse, and Business Mode with your own business (and a staff account without Money access, if you have one).
+- [ ] **New store builds** carry the iPhone and Android screens. Today's store apps keep their current menus and keep working against the new server.
+- [ ] **Promote `dev` to `master`** when staging looks right (one merge-commit PR, as always). The web changes go live with it.
+
+**Decide.** Each works as written today; say which you want changed.
+
+- [ ] **Universal links on iPhone.** Emailed `pantopus.com/app/...` links (an invoice, My bookings) open Safari, not the app, because the iPhone link file never claimed `/app/*`. Unchanged by this build; claiming them is a small web change if you want the app to open.
+- [ ] **Large Text on iPhone.** The side menu's text keeps its size at Large Text, as before this build; the screens behind it grow. Say if the menu should grow too.
