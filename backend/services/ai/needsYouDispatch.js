@@ -72,7 +72,7 @@ async function requesterItems(read) {
     const who = clip(dto.fulfiller?.name || dto.fulfiller_person?.name, 40);
     if (dto.pending_approval?.pay || dto.actions?.pay) {
       const amount = dto.pending_approval?.pay?.amount_text || owed?.amount_text || null;
-      items.push({ id: `dispatch_pay:${dto.id}`, type: 'dispatch_pay', title: `${dto.pending_approval ? 'Pay the deposit' : 'Put the hold on your card'}: ${label}`,
+      items.push({ id: `dispatch_pay:${dto.id}`, type: 'dispatch_pay', title: `${dto.pending_approval?.pay ? 'Pay the deposit' : 'Put the hold on your card'}: ${label}`,
         subtitle: joined(amount, who), due_at: owed?.hold_expires_at || null, link, subject });
       continue;
     }

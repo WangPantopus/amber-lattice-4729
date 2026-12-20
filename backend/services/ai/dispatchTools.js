@@ -389,8 +389,10 @@ function personPoolCard({ args, ctx, found, window, draftBody }) {
 }
 
 /** Join the crew already coming near them (2B.7): the crew's name and its day, never the other homes or how many. */
-function crewDayCard({ args, ctx, found, crew, suggested, draftBody }) {
+function crewDayCard({ args, ctx, found, crew, suggested: all, draftBody }) {
   const name = clip(crew.business?.name, 50) || 'a local crew';
+  // The second choice asks other businesses: never the crew itself again.
+  const suggested = all.filter((c) => String(c.business.id) !== String(crew.business?.id));
   const draft = card('dispatch_crew_day', {
     title: `Join ${name}'s visit`,
     lines: [
