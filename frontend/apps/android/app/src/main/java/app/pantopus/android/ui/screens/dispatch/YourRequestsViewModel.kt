@@ -84,11 +84,20 @@ class YourRequestsViewModel
             val asked =
                 (dispatch.invites(businessId = null) as? NetworkResult.Success)?.data?.invites.orEmpty()
                     .filter { it.pool != null && !it.dispatchId.isNullOrBlank() }
-                    .map { HelpingRow(it.dispatchId.orEmpty(), it.categoryLabel ?: "Request", it.offerText ?: "A free favor", asked = true) }
+                    .map {
+                        HelpingRow(it.dispatchId.orEmpty(), it.categoryLabel ?: "Request", it.offerText ?: "A free favor", asked = true)
+                    }
             val doing =
                 (dispatch.jobs(businessId = null, status = STATUS_ACTIVE) as? NetworkResult.Success)?.data?.dispatches.orEmpty()
                     .filter { it.id.isNotBlank() && it.customer != null }
-                    .map { HelpingRow(it.id, it.scope?.categoryLabel ?: "Job", listOfNotNull(it.customer?.name, windowText(it.scheduledWindow)).joinToString(" · "), asked = false) }
+                    .map {
+                        HelpingRow(
+                            it.id,
+                            it.scope?.categoryLabel ?: "Job",
+                            listOfNotNull(it.customer?.name, windowText(it.scheduledWindow)).joinToString(" · "),
+                            asked = false,
+                        )
+                    }
             _helping.value = doing + asked
         }
 
@@ -140,7 +149,11 @@ fun HelpingBlock(
                     PlaceIconTile(icon = if (row.asked) PantopusIcon.Hand else PantopusIcon.CheckCircle, tone = PlaceTileTone.SKY)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                        Text(if (row.asked) "Can you help? · ${row.line}" else row.line, fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
+                        Text(
+                            if (row.asked) "Can you help? · ${row.line}" else row.line,
+                            fontSize = 12.5.sp,
+                            color = PantopusColors.appTextSecondary,
+                        )
                     }
                     PantopusIconImage(PantopusIcon.ChevronRight, null, size = 16.dp, tint = PantopusColors.appTextMuted)
                 }

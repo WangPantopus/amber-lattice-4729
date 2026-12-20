@@ -205,7 +205,12 @@ private fun PageBody(
                 DispatchViewModel.ROLE_REQUESTER -> RequesterBody(dispatch, ui, viewModel, onOpenRoom)
                 DispatchViewModel.ROLE_INVITED ->
                     if (dispatch.invite?.pool != null) {
-                        HelperInviteAnswer(dispatch, busy = ui.busy != null, onAccept = viewModel::accept, onDecline = { viewModel.decline(onBack) })
+                        HelperInviteAnswer(
+                            dispatch,
+                            busy = ui.busy != null,
+                            onAccept = viewModel::accept,
+                            onDecline = { viewModel.decline(onBack) },
+                        )
                     } else {
                         InviteAnswer(
                             dispatch,

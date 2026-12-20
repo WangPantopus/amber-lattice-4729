@@ -181,7 +181,12 @@ internal fun CrewDayJoinCard(
             lineHeight = 17.sp,
             color = PantopusColors.appTextSecondary,
         )
-        PrimaryButton(title = "Ask to join", onClick = onJoin, isLoading = busy, modifier = Modifier.fillMaxWidth().testTag("dispatchAsk.crewDay.join"))
+        PrimaryButton(
+            title = "Ask to join",
+            onClick = onJoin,
+            isLoading = busy,
+            modifier = Modifier.fillMaxWidth().testTag("dispatchAsk.crewDay.join"),
+        )
     }
 }
 

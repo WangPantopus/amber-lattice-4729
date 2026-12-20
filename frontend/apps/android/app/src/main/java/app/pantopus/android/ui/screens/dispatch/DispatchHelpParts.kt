@@ -45,7 +45,9 @@ internal fun HelperInviteAnswer(
             color = PantopusColors.appText,
         )
         if (paid) {
-            invite.offerText?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText) }
+            invite.offerText?.takeIf { it.isNotBlank() }?.let {
+                Text(it, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+            }
             invite.whatYouGetText?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
         } else {
             Text("A free favor from someone near you.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
@@ -57,10 +59,20 @@ internal fun HelperInviteAnswer(
             color = PantopusColors.appTextSecondary,
         )
         if (dispatch.actions?.accept == true) {
-            PrimaryButton(title = "I can help", onClick = onAccept, isLoading = busy, modifier = Modifier.fillMaxWidth().testTag("dispatch.helpInvite.accept"))
+            PrimaryButton(
+                title = "I can help",
+                onClick = onAccept,
+                isLoading = busy,
+                modifier = Modifier.fillMaxWidth().testTag("dispatch.helpInvite.accept"),
+            )
         }
         if (dispatch.actions?.decline == true) {
-            GhostButton(title = "Not this time", onClick = onDecline, isEnabled = !busy, modifier = Modifier.fillMaxWidth().testTag("dispatch.helpInvite.decline"))
+            GhostButton(
+                title = "Not this time",
+                onClick = onDecline,
+                isEnabled = !busy,
+                modifier = Modifier.fillMaxWidth().testTag("dispatch.helpInvite.decline"),
+            )
             Text("Saying no is private. They're never told.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
         }
     }
@@ -116,7 +128,9 @@ internal fun CrewDayLine(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         IconLine(PantopusIcon.Truck, words)
-        onOpenDay?.let { GhostButton(title = "See the day's homes", onClick = it, modifier = Modifier.fillMaxWidth().testTag("dispatch.crewDay.open")) }
+        onOpenDay?.let {
+            GhostButton(title = "See the day's homes", onClick = it, modifier = Modifier.fillMaxWidth().testTag("dispatch.crewDay.open"))
+        }
     }
 }
 
@@ -134,8 +148,15 @@ internal fun MovedDayApproval(
     ) {
         Text("New day to approve", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         windowText(dispatch.scheduledWindow)?.let { IconLine(PantopusIcon.CalendarDays, it) }
-        dispatch.priceText?.takeIf { it.isNotBlank() }?.let { Text("Same price: $it", fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
-        PrimaryButton(title = "Approve the new day", onClick = onApprove, isLoading = busy, modifier = Modifier.fillMaxWidth().testTag("dispatch.changed.approve"))
+        dispatch.priceText?.takeIf { it.isNotBlank() }?.let {
+            Text("Same price: $it", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+        }
+        PrimaryButton(
+            title = "Approve the new day",
+            onClick = onApprove,
+            isLoading = busy,
+            modifier = Modifier.fillMaxWidth().testTag("dispatch.changed.approve"),
+        )
         Text("Or cancel below: your hold is released in full.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
     }
 }

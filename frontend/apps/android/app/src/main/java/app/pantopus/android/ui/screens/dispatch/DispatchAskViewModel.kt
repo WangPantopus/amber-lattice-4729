@@ -57,7 +57,9 @@ data class DispatchAskUi(
 ) {
     /** The count of people who could help (never who), when the server offers people. */
     val people: DispatchCandidateDto?
-        get() = draft?.candidatesPreview.orEmpty().firstOrNull { it.kind == DispatchCandidateDto.KIND_PEOPLE && (it.eligibleCount ?: 0) > 0 }
+        get() = draft?.candidatesPreview.orEmpty().firstOrNull {
+            it.kind == DispatchCandidateDto.KIND_PEOPLE && (it.eligibleCount ?: 0) > 0
+        }
 
     /** `favor` or `individual_paid` when the server suggests asking people. */
     val peopleRoute: String?
@@ -263,7 +265,8 @@ class DispatchAskViewModel
 
         fun setHours(value: Int) = _ui.update { it.copy(hours = value) }
 
-        fun setOffer(value: String) = _ui.update { it.copy(offer = value.filter { c -> c.isDigit() || c == '.' }.take(MAX_OFFER_CHARS), error = null) }
+        fun setOffer(value: String) =
+            _ui.update { it.copy(offer = value.filter { c -> c.isDigit() || c == '.' }.take(MAX_OFFER_CHARS), error = null) }
 
         fun setCrewDay(on: Boolean) = _ui.update { it.copy(crewDay = on, error = null) }
 
@@ -319,7 +322,8 @@ class DispatchAskViewModel
         }
 
         /** A `409 PAYMENT_NOT_AUTHORIZED` (or `HOLD_EXPIRED`) carries the sheet again. */
-        private fun dispatchRepoSheet(error: app.pantopus.android.data.api.net.NetworkError): PaymentSheetDto? = dispatch.refusedSheet(error)
+        private fun dispatchRepoSheet(error: app.pantopus.android.data.api.net.NetworkError): PaymentSheetDto? =
+            dispatch.refusedSheet(error)
 
         /** How the card sheet ended: paid, so the same ask goes again and starts the asking. */
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
@@ -353,7 +357,12 @@ class DispatchAskViewModel
                 when (result) {
                     is NetworkResult.Success -> _sent.emit(result.data.dispatch?.id?.takeIf { it.isNotBlank() } ?: dispatchId)
                     is NetworkResult.Failure ->
-                        _ui.update { it.copy(off = result.error.isOff, error = result.error.dispatchMessage("Couldn't send your request. Try again.")) }
+                        _ui.update {
+                            it.copy(
+                                off = result.error.isOff,
+                                error = result.error.dispatchMessage("Couldn't send your request. Try again."),
+                            )
+                        }
                 }
             }
         }
@@ -364,7 +373,9 @@ class DispatchAskViewModel
             return ui.summary.trim().takeIf { it.isNotEmpty() && it != original.trim() }
         }
 
-        private fun centsOf(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { (it * CENTS).toInt() }?.takeIf { it in MIN_OFFER..MAX_OFFER }
+        private fun centsOf(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { (it * CENTS).toInt() }?.takeIf {
+            it in MIN_OFFER..MAX_OFFER
+        }
 
         private fun offerProblem() = _ui.update { it.copy(error = "Offer from $5.00 to $500.00.") }
 

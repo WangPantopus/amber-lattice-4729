@@ -184,7 +184,14 @@ class DispatchViewModel
                         val invoiceId = pay?.invoiceId?.takeIf { it.isNotBlank() }
                         val hold = pay?.clientSecret?.takeIf { it.isNotBlank() }
                         when {
-                            hold != null -> presentHold(PaymentSheetDto(clientSecret = hold, customerId = pay.customerId, ephemeralKey = pay.ephemeralKey, publishableKey = pay.publishableKey))
+                            hold != null -> presentHold(
+                                PaymentSheetDto(
+                                    clientSecret = hold,
+                                    customerId = pay.customerId,
+                                    ephemeralKey = pay.ephemeralKey,
+                                    publishableKey = pay.publishableKey,
+                                ),
+                            )
                             invoiceId != null -> payDeposit(invoiceId, pay.amountCents)
                             else -> notice(BOOKED)
                         }
@@ -461,7 +468,14 @@ class DispatchViewModel
                         val hold = result.data.pay?.clientSecret?.takeIf { it.isNotBlank() }
                         val pay = result.data.pay
                         if (hold != null && pay != null) {
-                            presentHold(PaymentSheetDto(clientSecret = hold, customerId = pay.customerId, ephemeralKey = pay.ephemeralKey, publishableKey = pay.publishableKey))
+                            presentHold(
+                                PaymentSheetDto(
+                                    clientSecret = hold,
+                                    customerId = pay.customerId,
+                                    ephemeralKey = pay.ephemeralKey,
+                                    publishableKey = pay.publishableKey,
+                                ),
+                            )
                         } else {
                             notice("The new day is set.")
                         }

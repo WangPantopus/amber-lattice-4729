@@ -106,7 +106,10 @@ class CrewDayViewModel
                             if (result.error.isOff) {
                                 it.copy(loading = false, gone = true)
                             } else {
-                                it.copy(loading = false, error = result.error.dispatchMessage("Couldn't load the day.").takeIf { _ -> it.day == null })
+                                it.copy(
+                                    loading = false,
+                                    error = result.error.dispatchMessage("Couldn't load the day.").takeIf { _ -> it.day == null },
+                                )
                             }
                         }
                 }
@@ -165,9 +168,17 @@ fun CrewDayScreen(
             ContentDetailTopBar(title = "Crew Day", onBack = onBack)
             val day = ui.day
             when {
-                ui.gone -> EmptyState(icon = PantopusIcon.Info, headline = "This day isn't here", subcopy = "It may have ended.", ctaTitle = "Back", onCta = onBack)
+                ui.gone -> EmptyState(
+                    icon = PantopusIcon.Info,
+                    headline = "This day isn't here",
+                    subcopy = "It may have ended.",
+                    ctaTitle = "Back",
+                    onCta = onBack,
+                )
                 day == null && ui.error != null -> ErrorState(message = ui.error.orEmpty(), onRetry = viewModel::load)
-                day == null -> Column(Modifier.padding(Spacing.s4)) { Shimmer(width = 328.dp, height = 160.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
+                day == null -> Column(Modifier.padding(Spacing.s4)) {
+                    Shimmer(width = 328.dp, height = 160.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
+                }
                 else -> DayBody(day, ui.moving, onMove = { picking = true }, onOpenHome = { onOpenHome(it, viewModel.businessId) })
             }
         }
@@ -197,7 +208,12 @@ private fun DayBody(
             modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(Spacing.s4),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
-            Text(day.categoryLabel?.takeIf { it.isNotBlank() } ?: "Crew Day", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+            Text(
+                day.categoryLabel?.takeIf { it.isNotBlank() } ?: "Crew Day",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+            )
             windowText(day.window)?.let { IconLine(PantopusIcon.CalendarDays, it) }
             val homes = day.homes.orEmpty().filter { !it.dispatchId.isNullOrBlank() }
             if (homes.isNotEmpty()) {
@@ -216,12 +232,17 @@ private fun DayBody(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    listOfNotNull(home.areaLabel, home.distanceText).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "A home" },
+                                    listOfNotNull(home.areaLabel, home.distanceText)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · ")
+                                        .ifEmpty { "A home" },
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = PantopusColors.appText,
                                 )
-                                home.priceText?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
+                                home.priceText?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                                }
                             }
                             home.status?.let { StatusChip(it.replace('_', ' ').replaceFirstChar { c -> c.uppercase() }, statusVariant(it)) }
                             PantopusIconImage(PantopusIcon.ChevronRight, null, size = 16.dp, tint = PantopusColors.appTextMuted)
@@ -229,7 +250,12 @@ private fun DayBody(
                     }
                 }
             }
-            GhostButton(title = "Move the day (weather)", onClick = onMove, isLoading = moving, modifier = Modifier.fillMaxWidth().testTag("crewDay.move"))
+            GhostButton(
+                title = "Move the day (weather)",
+                onClick = onMove,
+                isLoading = moving,
+                modifier = Modifier.fillMaxWidth().testTag("crewDay.move"),
+            )
             Text(
                 "Every home is asked to approve the new day. A home that doesn't is cancelled and its hold released.",
                 fontSize = 12.5.sp,

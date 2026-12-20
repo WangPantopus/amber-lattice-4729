@@ -163,7 +163,11 @@ class WaysICanHelpViewModel
             val enabled = if (paid) p.paid?.enabled == true || paidOpening else p.favors?.enabled == true || favorsOpening
             if (enabled && next.isEmpty()) {
                 // A section that is on needs a category: switching the last one off switches the section off.
-                save(if (paid) HelperPreferencePatch(paid = HelpPaidPatch(enabled = false)) else HelperPreferencePatch(favors = HelpFavorsPatch(enabled = false)))
+                save(
+                    if (paid) HelperPreferencePatch(paid = HelpPaidPatch(enabled = false)) else HelperPreferencePatch(
+                        favors = HelpFavorsPatch(enabled = false),
+                    ),
+                )
                 return
             }
             val patch =
@@ -246,7 +250,10 @@ class WaysICanHelpViewModel
         fun saveRate() {
             val edit = _rate.value ?: return
             val p = prefs ?: return
-            val rates = p.paid?.rateGuidance.orEmpty().mapNotNull { (k, v) -> v.cents?.let { k to HelpRatePatch(v.kind ?: KIND_HOURLY, it) } }.toMap()
+            val rates =
+                p.paid?.rateGuidance.orEmpty()
+                    .mapNotNull { (k, v) -> v.cents?.let { k to HelpRatePatch(v.kind ?: KIND_HOURLY, it) } }
+                    .toMap()
             val cents = edit.dollars.toDoubleOrNull()?.let { (it * CENTS).toInt() }
             if (edit.dollars.isNotBlank() && (cents == null || cents !in MIN_RATE..MAX_RATE)) {
                 viewModelScope.launch { _notices.emit("Enter an amount from $5.00 to $500.00.") }
@@ -327,13 +334,30 @@ class WaysICanHelpViewModel
         ): GroupedListGroup {
             val favors = p.favors
             val on = favors?.enabled == true || favorsOpening
-            val rows = mutableListOf(GroupedListRow(ROW_FAVORS, "Help with free favors", null, RowControl.Toggle(on), toggleEnabled = canHelp))
+            val rows = mutableListOf(
+                GroupedListRow(ROW_FAVORS, "Help with free favors", null, RowControl.Toggle(on), toggleEnabled = canHelp),
+            )
             if (on) {
                 p.categoryOptions?.favors.orEmpty().filter { !it.key.isNullOrBlank() }.forEach { option ->
-                    rows += GroupedListRow(FAVOR_CAT + option.key, option.label ?: option.key.orEmpty(), null, RowControl.Toggle(option.key in favors?.categories.orEmpty()))
+                    rows += GroupedListRow(
+                        FAVOR_CAT + option.key,
+                        option.label ?: option.key.orEmpty(),
+                        null,
+                        RowControl.Toggle(option.key in favors?.categories.orEmpty()),
+                    )
                 }
-                rows += GroupedListRow(ROW_FAVOR_RADIUS, "How far", null, RowControl.Slider(FAVOR_RADII.map(::milesWords), nearest(FAVOR_RADII, favors?.radiusMiles ?: DEFAULT_FAVOR_RADIUS)))
-                rows += GroupedListRow(ROW_FAVOR_CAP, "At most a month", null, RowControl.Slider(FAVOR_CAPS.map { "$it" }, nearestInt(FAVOR_CAPS, favors?.monthlyCap ?: DEFAULT_FAVOR_CAP)))
+                rows += GroupedListRow(
+                    ROW_FAVOR_RADIUS,
+                    "How far",
+                    null,
+                    RowControl.Slider(FAVOR_RADII.map(::milesWords), nearest(FAVOR_RADII, favors?.radiusMiles ?: DEFAULT_FAVOR_RADIUS)),
+                )
+                rows += GroupedListRow(
+                    ROW_FAVOR_CAP,
+                    "At most a month",
+                    null,
+                    RowControl.Slider(FAVOR_CAPS.map { "$it" }, nearestInt(FAVOR_CAPS, favors?.monthlyCap ?: DEFAULT_FAVOR_CAP)),
+                )
             }
             return GroupedListGroup(
                 id = "favors",
@@ -357,14 +381,34 @@ class WaysICanHelpViewModel
             if (on) {
                 val options = p.categoryOptions?.paid.orEmpty().filter { !it.key.isNullOrBlank() }
                 options.forEach { option ->
-                    rows += GroupedListRow(PAID_CAT + option.key, option.label ?: option.key.orEmpty(), null, RowControl.Toggle(option.key in paid.categories.orEmpty()))
+                    rows += GroupedListRow(
+                        PAID_CAT + option.key,
+                        option.label ?: option.key.orEmpty(),
+                        null,
+                        RowControl.Toggle(option.key in paid.categories.orEmpty()),
+                    )
                 }
                 options.filter { it.key in paid.categories.orEmpty() }.forEach { option ->
                     val rate = paid.rateGuidance?.get(option.key)?.text?.takeIf { it.isNotBlank() }
-                    rows += GroupedListRow(RATE + option.key, "Least for ${option.label ?: option.key}", rate ?: "Not set", RowControl.Chevron)
+                    rows += GroupedListRow(
+                        RATE + option.key,
+                        "Least for ${option.label ?: option.key}",
+                        rate ?: "Not set",
+                        RowControl.Chevron,
+                    )
                 }
-                rows += GroupedListRow(ROW_PAID_RADIUS, "How far", null, RowControl.Slider(PAID_RADII.map(::milesWords), nearest(PAID_RADII, paid.radiusMiles ?: DEFAULT_PAID_RADIUS)))
-                rows += GroupedListRow(ROW_PAID_CAP, "At most a month", null, RowControl.Slider(PAID_CAPS.map { "$it" }, nearestInt(PAID_CAPS, paid.monthlyCap ?: DEFAULT_PAID_CAP)))
+                rows += GroupedListRow(
+                    ROW_PAID_RADIUS,
+                    "How far",
+                    null,
+                    RowControl.Slider(PAID_RADII.map(::milesWords), nearest(PAID_RADII, paid.radiusMiles ?: DEFAULT_PAID_RADIUS)),
+                )
+                rows += GroupedListRow(
+                    ROW_PAID_CAP,
+                    "At most a month",
+                    null,
+                    RowControl.Slider(PAID_CAPS.map { "$it" }, nearestInt(PAID_CAPS, paid.monthlyCap ?: DEFAULT_PAID_CAP)),
+                )
             }
             return GroupedListGroup(
                 id = "paid",
@@ -376,10 +420,22 @@ class WaysICanHelpViewModel
 
         private fun quietGroup(p: HelperPreferenceDto): GroupedListGroup {
             val quiet = p.quietHours
-            val rows = mutableListOf(GroupedListRow(ROW_QUIET, "Quiet hours", "Requests wait until they end.", RowControl.Toggle(quiet != null)))
+            val rows = mutableListOf(
+                GroupedListRow(ROW_QUIET, "Quiet hours", "Requests wait until they end.", RowControl.Toggle(quiet != null)),
+            )
             if (quiet != null) {
-                rows += GroupedListRow(ROW_QUIET_START, "From", null, RowControl.Chips(QUIET_STARTS, quiet.startLocal ?: DEFAULT_QUIET.startLocal.orEmpty(), clockTimes = true))
-                rows += GroupedListRow(ROW_QUIET_END, "Until", null, RowControl.Chips(QUIET_ENDS, quiet.endLocal ?: DEFAULT_QUIET.endLocal.orEmpty(), clockTimes = true))
+                rows += GroupedListRow(
+                    ROW_QUIET_START,
+                    "From",
+                    null,
+                    RowControl.Chips(QUIET_STARTS, quiet.startLocal ?: DEFAULT_QUIET.startLocal.orEmpty(), clockTimes = true),
+                )
+                rows += GroupedListRow(
+                    ROW_QUIET_END,
+                    "Until",
+                    null,
+                    RowControl.Chips(QUIET_ENDS, quiet.endLocal ?: DEFAULT_QUIET.endLocal.orEmpty(), clockTimes = true),
+                )
             }
             return GroupedListGroup(id = "quiet", overline = "Quiet hours", rows = rows)
         }
@@ -388,8 +444,17 @@ class WaysICanHelpViewModel
             GroupedListGroup(
                 id = "pause",
                 overline = null,
-                helper = "Nobody can see these settings, and you're never listed anywhere. Saying no to a request is one tap and always private.",
-                rows = listOf(GroupedListRow(ROW_PAUSED, "Pause all help", "Nothing is sent to you while paused.", RowControl.Toggle(p.paused == true))),
+                helper =
+                    "Nobody can see these settings, and you're never listed anywhere. " +
+                        "Saying no to a request is one tap and always private.",
+                rows = listOf(
+                    GroupedListRow(
+                        ROW_PAUSED,
+                        "Pause all help",
+                        "Nothing is sent to you while paused.",
+                        RowControl.Toggle(p.paused == true),
+                    ),
+                ),
             )
 
         private fun capHelper(
@@ -446,8 +511,10 @@ class WaysICanHelpViewModel
             private val QUIET_ENDS = listOf("06:00", "07:00", "08:00", "09:00")
             private val DEFAULT_QUIET = HelpQuietHoursDto(startLocal = "21:00", endLocal = "08:00")
             private const val FAVORS_HELPER =
-                "Lend a tool, pick up a package, water plants, check on a pet, jump a car. Always free, and only when you're asked privately."
-            private const val PAID_HELPER = "Pet care, tutoring, moving help, yard and snow, house-watching, errands, tech setup. Never licensed trades."
+                "Lend a tool, pick up a package, water plants, check on a pet, jump a car. " +
+                    "Always free, and only when you're asked privately."
+            private const val PAID_HELPER =
+                "Pet care, tutoring, moving help, yard and snow, house-watching, errands, tech setup. Never licensed trades."
 
             private fun milesWords(miles: Double): String = if (miles % 1.0 == 0.0) "${miles.toInt()} mi" else "$miles mi"
 
