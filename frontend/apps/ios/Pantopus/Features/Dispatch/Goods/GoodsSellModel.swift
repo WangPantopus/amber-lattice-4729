@@ -149,7 +149,7 @@ final class GoodsSellModel {
             description: words.isEmpty ? nil : String(words.prefix(1000)),
             photoFileIds: photos.fileIds
         )
-        var terms = GoodsItemBody.Terms(allowRunner: allowRunner, accessKind: "porch_pickup")
+        var terms = GoodsItemBody.Terms(allowRunner: allowRunner && (mode == .sale || mode == .free), accessKind: "porch_pickup")
         terms.pickupWindows = pickupDays.sorted().map { GoodsPickupWindowDTO(weekday: $0, startLocal: "09:00", endLocal: "17:00") }
         switch mode {
         case .sale: terms.askCents = cents(askText)

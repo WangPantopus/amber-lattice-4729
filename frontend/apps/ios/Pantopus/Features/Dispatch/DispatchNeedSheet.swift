@@ -126,6 +126,11 @@ struct DispatchNeedSheet: View {
             if DispatchFlags.shared.isOn {
                 GhostButton(title: "Sell, lend or give away something") { selling = true }
                     .accessibilityIdentifier("dispatch.need.sell")
+                GhostButton(title: "Find one near me to buy, rent or borrow", isEnabled: model.canDraft) {
+                    typing = false
+                    await model.findNearby()
+                }
+                .accessibilityIdentifier("dispatch.need.find")
             }
             DispatchNote(text: "Businesses see your area and the job, never your street or your name, until you pick one.", icon: .lock)
         }
@@ -136,6 +141,18 @@ extension DispatchNeedSheet {
     // MARK: - The draft
 
     @ViewBuilder private var drafted: some View {
+        if model.draft == nil, let goods = model.goods {
+            // Looking for something near them, without a job draft.
+            DispatchNeedGoodsPanel(
+                goods: goods,
+                isSending: model.isSending,
+                onPutUp: { selling = true },
+                onOpen: { path.append(.request($0)) },
+                onWatch: { await model.watchForOne() }
+            )
+            GhostButton(title: "Change what I'm looking for") { model.editWords() }
+                .accessibilityIdentifier("dispatch.need.findEdit")
+        }
         if let draft = model.draft {
             jobPanel(draft)
             if let shop = draft.storefrontHandoff {

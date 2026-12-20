@@ -171,10 +171,13 @@ struct GoodsSellSheet: View {
                     .accessibilityIdentifier("goods.sell.day.\(day)")
                 }
             }
-            Toggle("A verified helper may collect it for them", isOn: $model.allowRunner)
-                .scaledFont(14)
-                .tint(Theme.Color.primary600)
-                .accessibilityIdentifier("goods.sell.runner")
+            // A rental or a loan is collected by the person who will use it (2C.14 rule 6).
+            if model.mode == .sale || model.mode == .free {
+                Toggle("A verified helper may collect it for them", isOn: $model.allowRunner)
+                    .scaledFont(14)
+                    .tint(Theme.Color.primary600)
+                    .accessibilityIdentifier("goods.sell.runner")
+            }
         }
     }
 

@@ -345,6 +345,22 @@ extension DispatchNeedModel {
         want = try? await api.request(DispatchGoodsEndpoints.want(body))
     }
 
+    /// "Find one near me": the words go straight to the goods want (buy, rent or borrow), no job draft.
+    func findNearby() async {
+        let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard words.count >= 3, step != .drafting else { return }
+        problem = nil
+        draft = nil
+        step = .drafting
+        await lookNearby(words)
+        if want == nil {
+            step = .asking
+            problem = "Couldn't look right now. Try again."
+        } else {
+            step = .drafted
+        }
+    }
+
     /// The goods part of the answer: the draft's own, else the want's.
     var goods: DispatchDraftGoodsExtras? {
         draft?.goods?.hasContent == true ? draft?.goods : want?.goods
