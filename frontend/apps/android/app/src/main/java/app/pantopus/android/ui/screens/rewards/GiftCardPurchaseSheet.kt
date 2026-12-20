@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -23,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +54,7 @@ import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
+import kotlinx.coroutines.launch
 
 /** On a business's page: that it sells gift cards, and the way to buy one. */
 @Composable
@@ -130,12 +131,13 @@ private fun GiftCardPurchaseSheet(
     // While the card is being asked the sheet stays: swiped out of sight, it would still be over the page.
     val working by rememberUpdatedState(ui.working)
     val stays = remember { { value: SheetValue -> value != SheetValue.Hidden || !working } }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
-        onDismissRequest = { if (!ui.working) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays),
-        // Back, too: it hides the sheet without asking, and what was left would lie unseen over the page.
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !ui.working),
+        // Back hides the sheet without asking: while it works it comes back up, or it would lie unseen over the page.
+        onDismissRequest = { if (working) scope.launch { sheetState.show() } else onDismiss() },
+        sheetState = sheetState,
         containerColor = palette.background,
     ) {
         Column(

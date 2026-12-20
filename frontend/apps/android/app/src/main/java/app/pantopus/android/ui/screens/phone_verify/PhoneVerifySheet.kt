@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -26,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -52,6 +52,7 @@ import app.pantopus.android.ui.screens.place.verify.ResendLine
 import app.pantopus.android.ui.screens.place.verify.UsPhoneTransformation
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The account's own mobile number, proven in two steps over whatever asked for it (the bag, Settings): the number, then
@@ -76,17 +77,21 @@ fun PhoneVerifySheet(
     // While a code is sent or checked the sheet stays: swiped away, a number the server just verified would go unheard.
     val busy by rememberUpdatedState(ui.busy)
     val stays = remember { { value: SheetValue -> value != SheetValue.Hidden || !busy } }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = {
-            if (!ui.busy) {
+            // Back hides the sheet without asking: while it works it comes back up, or what was left of it would lie
+            // unseen over the bag.
+            if (busy) {
+                scope.launch { sheetState.show() }
+            } else {
                 viewModel.reset()
                 onDismiss()
             }
         },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays),
-        // Back, too: it hides the sheet without asking, and what was left would lie unseen over the bag.
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !ui.busy),
+        sheetState = sheetState,
         containerColor = commercePalette.background,
     ) {
         Column(
