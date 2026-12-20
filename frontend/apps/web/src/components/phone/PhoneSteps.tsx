@@ -34,7 +34,9 @@ export default function PhoneSteps({ phone: known = '', why, onVerified, onBusy 
   const [problem, setProblem] = useState<PhoneProblem | null>(null);
   // Another code, once the last one had time to arrive; later still after five wrong ones, when a new one couldn't pass.
   const [hold, setHold] = useState({ seconds: 0, since: 0, refused: false });
-  const wait = useCountdown(hold.seconds, hold.since);
+  const countdown = useCountdown(hold.seconds, hold.since);
+  // Drop a cleared pause on the same render instead of flashing the old countdown for one frame.
+  const wait = hold.seconds > 0 ? countdown : 0;
 
   const run = async (what: NonNullable<typeof busy>, work: () => Promise<void>) => {
     if (busy) return;
