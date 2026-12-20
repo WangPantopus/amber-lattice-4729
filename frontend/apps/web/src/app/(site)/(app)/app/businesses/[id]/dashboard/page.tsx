@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import { Building2, ScanLine } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Building2, CalendarClock, ChevronRight, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { useBusinessData } from '@/components/business/useBusinessData';
 import {
   OverviewTab,
@@ -33,7 +34,8 @@ import MailOffersTab from '@/components/business/mail/MailOffersTab';
 import ScanCouponPanel from '@/components/business/mail/ScanCouponPanel';
 import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
-import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { BUSINESS_TABS, businessSectionOf, businessSectionsFor, businessTabHref, businessTabsFor, catalogTitle, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { safeRedirectPath } from '@/lib/auth-utils';
 import { loyaltyThere, useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import { useBusinessOrdersLive } from '@/components/business/orders/useOrderQueue';
@@ -45,6 +47,10 @@ import type { PosReturn } from '@/components/business/catalog/PosPanel';
 const OrdersTab = dynamic(() => import('@/components/business/tabs/OrdersTab'), { ssr: false });
 // Phase C1: the business's punch card.
 const LoyaltyTab = dynamic(() => import('@/components/business/tabs/LoyaltyTab'), { ssr: false });
+// Catalog & Hours → Registers, and Hours & booking's ordering settings (navigation simplification): the import's register
+// panel and the Orders tab's settings drawer, opened from their sub-tab.
+const PosPanel = dynamic(() => import('@/components/business/catalog/PosPanel'), { ssr: false });
+const OrderingSettings = dynamic(() => import('@/components/business/orders/OrderingSettings'), { ssr: false });
 
 /** What a link to the catalog asks for. */
 interface CatalogLink { importLane: Lane | null; readNow: boolean; pos: PosReturn | null }
@@ -100,7 +106,20 @@ export default function BusinessDashboardPage() {
   const tabs = businessTabsFor(access, {
     business_file: businessFile, business_money: money, business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
     loyalty: loyaltyThere(businessId, loyaltySetup),
+    // Registers: an answer with the register summary and ordering (an older server has neither).
+    registers: posConnections !== null && commerceSettings !== null,
   });
+  // The five pillars (navigation simplification, spec 3.4): the sidebar pins them; here, the open one's sub-tabs only.
+  const sections = businessSectionsFor(tabs);
+  const section = businessSectionOf(tab);
+  const sectionRow = sections.find((row) => row.section.key === section.key) ?? null;
+  const sectionTitle = section.key === 'catalog' ? catalogTitle(profile) : section.label;
+  const [orderingOpen, setOrderingOpen] = useState(false);
+  // The sidebar's Business setup opens by itself while the setup checklist is unfinished.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (onboarding) queryClient.setQueryData(['business-setup-done', businessId], onboarding.completed_count >= onboarding.total_count);
+  }, [onboarding, businessId, queryClient]);
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
   // Wave D: orders as they come in, whichever tab is open. Somewhere else on the dashboard, a new one says so.
@@ -263,32 +282,96 @@ export default function BusinessDashboardPage() {
             </div>
           </div>
 
-          {/* Tab bar */}
-          <div ref={tabBarRef} className="relative mt-4 -mb-px flex gap-1 overflow-x-auto">
-            {tabs.map((t) => (
-              <button
-                key={t.key}
-                onClick={() => router.push(businessTabHref(businessId, t.key))}
-                aria-current={tab === t.key ? 'page' : undefined}
-                className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-t-lg border-b-2 transition whitespace-nowrap ${
-                  tab === t.key
-                    ? 'border-violet-600 text-violet-700 bg-violet-50'
-                    : 'border-transparent text-app-secondary hover:text-app-strong hover:bg-surface-raised'
-                }`}
-              >
-                <t.icon className="w-4 h-4" />
-                <span>{t.shortLabel || t.label}</span>
-                {t.key === 'orders' && orders.pending > 0 && (
-                  <span className="rounded-full bg-violet-600 px-1.5 text-xs font-bold leading-5 text-white" data-testid="orders-tab-count">{orders.pending}<span className="sr-only"> new</span></span>
-                )}
-              </button>
-            ))}
+          {/* The open pillar's name and its sub-tabs (navigation simplification, spec 3.4): the sidebar, and the Business bar
+              on a phone, hold the five pillars and Business setup, so the long tab bar that listed every section is gone.
+              Every tab keeps its address, so an older link opens its pillar on its sub-tab. */}
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-app" data-testid="business-section-title">{sectionTitle}</h2>
           </div>
+          {sectionRow && sectionRow.subTabs.length > 1 && (
+            <div ref={tabBarRef} className="relative mt-2 -mb-px flex gap-1 overflow-x-auto" role="tablist" aria-label={sectionTitle} data-testid="business-subtabs">
+              {sectionRow.subTabs.map((sub) => {
+                const Icon = BUSINESS_TABS.find((t) => t.key === sub.key)?.icon;
+                const on = sub.keys.includes(tab);
+                return (
+                  <button
+                    key={sub.label}
+                    role="tab"
+                    onClick={() => router.push(businessTabHref(businessId, sub.key))}
+                    aria-selected={on}
+                    aria-current={on ? 'page' : undefined}
+                    data-testid={`business-subtab-${sub.key}`}
+                    className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-t-lg border-b-2 transition whitespace-nowrap ${
+                      on
+                        ? 'border-violet-600 text-violet-700 bg-violet-50 dark:bg-violet-900/30 dark:text-violet-200'
+                        : 'border-transparent text-app-secondary hover:text-app-strong hover:bg-surface-raised'
+                    }`}
+                  >
+                    {Icon && <Icon className="w-4 h-4" />}
+                    <span>{sub.label}</span>
+                    {sub.key === 'orders' && orders.pending > 0 && (
+                      <span className="rounded-full bg-violet-600 px-1.5 text-xs font-bold leading-5 text-white" data-testid="orders-tab-count">{orders.pending}<span className="sr-only"> new</span></span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Tab content */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        {/* Loyalty & Offers: the punch card and Mail & Offers, one sub-tab, each still its own page. */}
+        {tabAllowed && (tab === 'loyalty' || tab === 'mail') && tabs.some((t) => t.key === 'loyalty') && tabs.some((t) => t.key === 'mail') && (
+          <div className="mb-4 inline-flex rounded-full border border-app bg-surface p-0.5 text-sm font-semibold" role="group" aria-label="Loyalty & Offers" data-testid="loyalty-offers-switch">
+            {(['loyalty', 'mail'] as const).map((key) => (
+              <button key={key} type="button" aria-pressed={tab === key} onClick={() => router.push(businessTabHref(businessId, key))}
+                className={`rounded-full px-3.5 py-1.5 transition ${tab === key ? 'bg-violet-600 text-white' : 'text-app-secondary hover:text-app-strong'}`}>
+                {BUSINESS_TABS.find((t) => t.key === key)?.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {/* Hours & booking: the hours (Locations & Hours), and one tap to the ordering settings and the booking setup. */}
+        {tabAllowed && tab === 'locations' && ((commerceSettings && access.permissions.includes('orders.manage')) || (tabs.some((t) => t.key === 'bookings') && !isLaunchCutPath('/app/scheduling/event-types'))) && (
+          <div className="mb-4 grid gap-3 sm:grid-cols-2" data-testid="hours-booking-links">
+            {commerceSettings && access.permissions.includes('orders.manage') && (
+              <button type="button" onClick={() => setOrderingOpen(true)} data-testid="hours-ordering-settings"
+                className="flex items-center gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-left transition hover:bg-surface-raised">
+                <SlidersHorizontal className="h-5 w-5 shrink-0 text-violet-600" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-app">Ordering settings</span>
+                  <span className="block text-xs text-app-secondary">Prep time, pickup for later, tax and pausing orders</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-app-muted" aria-hidden />
+              </button>
+            )}
+            {tabs.some((t) => t.key === 'bookings') && !isLaunchCutPath('/app/scheduling/event-types') && (
+              <Link href={`/app/scheduling/event-types?ot=business&oid=${encodeURIComponent(businessId)}`} data-testid="hours-booking-setup"
+                className="flex items-center gap-3 rounded-xl border border-app bg-surface px-4 py-3 transition hover:bg-surface-raised">
+                <CalendarClock className="h-5 w-5 shrink-0 text-violet-600" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-app">Booking setup</span>
+                  <span className="block text-xs text-app-secondary">What people can book, and when you and your team are free</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-app-muted" aria-hidden />
+              </Link>
+            )}
+          </div>
+        )}
+        {orderingOpen && commerceSettings && (
+          <OrderingSettings businessId={businessId} settings={commerceSettings} payoutsHref={payoutsHref} onClose={() => setOrderingOpen(false)} onChanged={() => { void refresh(); }} />
+        )}
+        {tabAllowed && tab === 'registers' && (
+          <section aria-labelledby="registers-title" className="space-y-3" data-testid="registers-section">
+            <div>
+              <h3 id="registers-title" className="text-lg font-semibold text-app">Registers</h3>
+              <p className="text-sm text-app-secondary">Square, Shopify or Stripe Products: keep your items, prices and stock in step with your register.</p>
+            </div>
+            <PosPanel businessId={businessId} canManage={can('catalog.manage')} payoutsHref={payoutsHref} returned={null} onSynced={() => { void refresh(); }} />
+          </section>
+        )}
         {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (tab !== 'loyalty' || (!loyaltySetup.isLoading && !loyaltyOff)) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}

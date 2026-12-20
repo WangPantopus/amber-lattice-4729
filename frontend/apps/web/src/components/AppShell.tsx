@@ -28,10 +28,9 @@ import { primaryHomeQuery } from '@/lib/primaryHome';
 import { myHomesQuery } from '@/lib/myHomes';
 import { showsMyHomesCopy, useAfterRecheck } from '@/lib/householdCopy';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
-import { businessAccessQuery } from '@/components/business/useBusinessData';
-import { businessTabHref, businessTabsFor, isBusinessDashboard, type BusinessTab, type BusinessTabKey } from '@/components/business/workspaceTabs';
-import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
-import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
+import { businessSectionForPath, businessSectionHref } from '@/components/business/workspaceTabs';
+import { useWorkspaceTabs } from '@/components/business/useWorkspaceTabs';
+import BusinessTabBar from '@/components/business/BusinessTabBar';
 import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
@@ -39,8 +38,7 @@ import { useRewardsRow } from '@/components/loyalty/useRewards';
 import { ACTIVITY_PATH, activityHref } from '@/lib/activityHub';
 import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
 import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
-import { rememberBusiness, useMyBusinessList } from '@/components/nav/ownerBusinesses';
-import { loyaltyThere, useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
+import { rememberBusiness, useBusinessPendingOrders, useMyBusinessList } from '@/components/nav/ownerBusinesses';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
@@ -78,7 +76,7 @@ import {
 } from '@/lib/feedComposerEvents';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 import { isSwitchedOff } from '@/components/reinvented/switchOff';
-import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
+import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
@@ -309,6 +307,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const businessId = bizMatch?.[1] || null;
   const isBusinessContext = !!businessId;
   const showMobileTabs = isMobile && !isBusinessContext && !hidesMobileTabs(pathname);
+  // Inside a business on a phone, its own bar: the five pillars (navigation simplification, spec 3.4).
+  const showBusinessTabs = isMobile && isBusinessContext && !hidesMobileTabs(pathname);
   // A conversation on a phone is exactly the window the browser shows: only its
   // thread scrolls, so the page can't slide its header under the top bar.
   const isMomentsPage = pathname === '/app/moments' || pathname.startsWith('/app/moments/');
@@ -328,7 +328,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const createInBar = (pathname === '/app/today' || pathname === '/app/hub/today' || pathname === '/app/feed') && !mapScreen;
   // The map workspaces use the space left by the actual tab bar, including its safe area.
   const mobileTabPadding =
-    !showMobileTabs || isMapWorkspace ? '' : routeHasFab(pathname) ? ' pb-40' : ' pb-20';
+    !(showMobileTabs || showBusinessTabs) || isMapWorkspace ? '' : routeHasFab(pathname) ? ' pb-40' : ' pb-20';
 
   const currentTab = searchParams.get('tab') || 'overview';
 
@@ -586,7 +586,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     <div
       data-map-shell={isMapWorkspace ? '' : undefined}
       className={`${fillsWindow ? 'min-h-dvh' : 'min-h-screen'} bg-app text-app`}
-      style={{ '--fab-lift': showMobileTabs ? '64px' : '0px' } as CSSProperties}
+      style={{ '--fab-lift': showMobileTabs || showBusinessTabs ? '64px' : '0px' } as CSSProperties}
     >
       {/* ═══════════════════════════════════════════════════════
        *  HEADER
@@ -761,7 +761,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </div>
 
             {/* Nav. Personal: the bottom bar's tabs are not repeated here (NAV-3); they show only on a page that hides the bar. */}
-            <nav className="flex-1 overflow-y-auto px-2 py-2">{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
+            <nav className="flex-1 overflow-y-auto px-2 py-2">{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
               <>
                 {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
                 <PersonalMenuSections rows={menuRows} showLabels phone onNavigate={closeMobileMenu} />
@@ -807,6 +807,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           carries them at md+ in its own order, with Messages). Business context
           keeps its own navigation, and a conversation has the whole window. */}
       {showMobileTabs && <MobileTabBar unreadMail={mailUnread} accountId={user?.id} />}
+      {showBusinessTabs && businessId && <BusinessTabBar businessId={businessId} />}
       {/* "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before. */}
       <HomePrompt accountId={user?.id} />
       {/* "Create or ask" (navigation simplification): the menu's "Post or ask", and Today's and Pulse's +. */}
@@ -1321,55 +1322,74 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
 /* ─────────────────────────────────────────────────────────────
  * Business Sidebar Content
  * ───────────────────────────────────────────────────────────── */
-function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate }: { businessId: string; currentTab: string; showLabels: boolean; onNavigate: () => void }) {
+function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate, showPillars = true, setupAlwaysOpen = false }: {
+  businessId: string; currentTab: string; showLabels: boolean; onNavigate: () => void;
+  /** The phone menu leaves the pillars to the Business bar (NAV-3), except on a page that hides the bar. */
+  showPillars?: boolean;
+  /** The phone menu lists Business setup open, as spec 3.3 draws it. */
+  setupAlwaysOpen?: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
-  const { data: access } = useQuery(businessAccessQuery(businessId));
-  const can = (permission: string) => access?.hasAccess === true && (access.isOwner || access.permissions.includes(permission));
-
-  const onDash = isBusinessDashboard(pathname, businessId);
-  const businessFile = useFeatureFlag('business_file', { enabled: access?.hasAccess === true });
-  const insightsV2 = useInsightsV2(businessId, access);
-  const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
-  // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
-  const mailCampaigns = useFeatureFlag('business_mail_campaigns', { enabled: access?.hasAccess === true });
-  const loyaltySetup = useLoyaltySetup(businessId, access?.hasAccess === true && (can('catalog.view') || can('orders.manage')));
-  const tabs = businessTabsFor(access, {
-    business_file: businessFile, business_money: moneyHubOn(moneyHub.data), business_insights_v2: insightsV2.on, business_mail_campaigns: mailCampaigns,
-    loyalty: loyaltyThere(businessId, loyaltySetup),
-  });
-
-  const goTab = (tab: BusinessTabKey) => {
-    router.push(businessTabHref(businessId, tab));
-    onNavigate();
+  // The five pillars and Business setup (navigation simplification, spec 3.4): the same tab rules as the dashboard
+  // (components/business/workspaceTabs), grouped; each pillar opens its first sub-tab the person may open.
+  const { access, can, sections } = useWorkspaceTabs(businessId);
+  const pillars = sections.filter((row) => row.section.kind === 'pillar');
+  const setup = sections.filter((row) => row.section.kind === 'setup');
+  const pending = useBusinessPendingOrders(businessId, access?.hasAccess === true && access.permissions.includes('orders.manage'));
+  const active = businessSectionForPath(pathname, businessId, currentTab);
+  const activeIsSetup = setup.some((row) => row.section.key === active && !row.section.shortcut);
+  // Business setup: open while one of its pages is, else as last left on this browser, else open while the business's
+  // setup checklist is unfinished (the dashboard says so: business-setup-done) and closed once it is done.
+  const setupDone = useQuery<boolean | null>({ queryKey: ['business-setup-done', businessId], queryFn: () => null, enabled: false, staleTime: Infinity }).data;
+  const storageKey = `pantopus-business-setup-open:${businessId}`;
+  const [setupChoice, setSetupChoice] = useState<boolean | null>(null);
+  useEffect(() => {
+    try {
+      const kept = localStorage.getItem(storageKey);
+      setSetupChoice(kept === null ? null : kept === '1');
+    } catch {
+      setSetupChoice(null);
+    }
+  }, [storageKey]);
+  const setupOpen = setupAlwaysOpen || !showLabels || activeIsSetup || (setupChoice ?? setupDone === false);
+  const toggleSetup = () => {
+    const next = !setupOpen;
+    setSetupChoice(next);
+    try { localStorage.setItem(storageKey, next ? '1' : '0'); } catch { /* the choice lasts for this page */ }
   };
 
   const goPath = (path: string) => {
     router.push(path);
     onNavigate();
   };
-  // The inbox's conversations open on the business's chat pages, so the Inbox row stays lit there.
-  const isTabActive = (tab: BusinessTabKey) => (onDash && currentTab === tab)
-    || (tab === 'inbox' && pathname.startsWith(`/app/businesses/${businessId}/chat`));
-  const item = (tab: BusinessTab) => (
-    <SidebarItem key={tab.key} icon={tab.icon} label={tab.label} active={isTabActive(tab.key)} onClick={() => goTab(tab.key)} accent={tab.plain ? undefined : 'violet'} showLabel={showLabels} />
+  const row = (visible: (typeof sections)[number], accent: 'violet' | undefined) => (
+    <SidebarItem key={visible.section.key} icon={visible.section.icon} label={visible.section.label}
+      active={!visible.section.shortcut && active === visible.section.key}
+      onClick={() => goPath(businessSectionHref(businessId, visible))} accent={accent} showLabel={showLabels}
+      count={visible.section.key === 'work' && pending ? pending : undefined} countLabel="new orders" testId={`business-section-${visible.section.key}`} />
   );
-  const people = tabs.filter((t) => t.group === 'people');
-  const admin = tabs.filter((t) => t.group === 'admin');
 
   return (
     <div className="space-y-0.5">
-      {tabs.filter((t) => t.group === 'work').map(item)}
-      {/* Launch cut #4 (Open Gigs): business "Post Task" is hidden. */}
-      {launchFeatures.openGigs && can('gigs.post') ? <SidebarItem icon={BusinessIcons.postTask} label="Post Task" active={pathname.startsWith('/app/gigs/new') || pathname.startsWith('/app/gigs-v2/new')} onClick={() => goPath(`/app/gigs/new?beneficiary=${businessId}`)} accent="violet" showLabel={showLabels} /> : null}
-
-      {people.length > 0 && <SidebarDivider showLabel={showLabels} />}
-      {people.map(item)}
+      {/* ← Back to Personal, first (R6/R7; it was "Back to Pantopus" at the end). */}
+      <SidebarItem icon={BusinessIcons.back} label="Back to Personal" onClick={() => goPath('/app/place')} showLabel={showLabels} testId="business-back-to-personal" />
+      {showPillars && <SidebarDivider showLabel={showLabels} />}
+      {showPillars && pillars.map((visible) => row(visible, 'violet'))}
 
       <SidebarDivider showLabel={showLabels} />
-
-      {admin.map(item)}
-      <SidebarItem icon={BusinessIcons.back} label="Back to Pantopus" onClick={() => goPath('/app/place')} showLabel={showLabels} />
+      {showLabels && !setupAlwaysOpen ? (
+        <button type="button" onClick={toggleSetup} aria-expanded={setupOpen} data-testid="business-setup-toggle"
+          className="flex w-full items-center justify-between rounded-lg px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-app-muted hover-bg-app">
+          Business setup
+          <ChevronDown className={`h-4 w-4 transition ${setupOpen ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
+      ) : showLabels ? (
+        <div className="px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-app-muted">Business setup</div>
+      ) : null}
+      {setupOpen && setup.map((visible) => row(visible, visible.section.key === 'settings' ? undefined : 'violet'))}
+      {/* Launch cut #4 (Open Gigs): business "Post Task" is hidden. A 7th row under Business setup (lead's ruling). */}
+      {setupOpen && launchFeatures.openGigs && can('gigs.post') ? <SidebarItem icon={BusinessIcons.postTask} label="Post Task" active={pathname.startsWith('/app/gigs/new') || pathname.startsWith('/app/gigs-v2/new')} onClick={() => goPath(`/app/gigs/new?beneficiary=${businessId}`)} accent="violet" showLabel={showLabels} /> : null}
     </div>
   );
 }
