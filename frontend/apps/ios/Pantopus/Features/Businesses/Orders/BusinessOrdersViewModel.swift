@@ -348,7 +348,8 @@ extension BusinessOrdersViewModel {
                 StorefrontEndpoints.refund(businessId: businessId, orderId: order.id, body: body), api: api
             )
             put(answer.order)
-            let toBank = !answer.order.needsNoCard
+            // A refund that all went back onto the gift card reaches no bank, also on an order a card paid part of.
+            let toBank = !answer.order.needsNoCard && answer.refund?.isAllOnGiftCard != true
             toast = ToastMessage(text: toBank ? "Refund sent. The customer's bank can take a few days." : "Refund sent.", kind: .success)
             return nil
         } catch let failure as StorefrontFailure {

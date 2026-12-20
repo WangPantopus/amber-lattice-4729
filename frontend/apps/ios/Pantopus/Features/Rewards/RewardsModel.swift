@@ -2,13 +2,15 @@
 //  RewardsModel.swift
 //  Pantopus
 //
-//  The person's punch cards (Phase C1), and whether this server keeps any: the side menu shows "Rewards" only then.
+//  The person's punch cards (Phase C1) and gift cards, and whether this server keeps either: the side menu shows
+//  "Rewards" only then.
 //
 
 import Observation
 import SwiftUI
 
-/// Whether "Rewards" is in the side menu: the server has punch cards. Read each time the menu opens, kept between.
+/// Whether "Rewards" is in the side menu: the server has punch cards or gift cards. Read each time the menu opens,
+/// kept between.
 @Observable
 @MainActor
 final class RewardsOffer {
@@ -26,13 +28,28 @@ final class RewardsOffer {
         if account != self.account { isOn = false }
         self.account = account
         guard account != nil else { return }
+        async let punchRead = has(LoyaltyEndpoints.mine(), as: MyLoyaltyCardsResponse.self)
+        async let giftRead = has(GiftCardEndpoints.mine(), as: MyGiftCardsResponse.self)
+        let (punch, gift) = await (punchRead, giftRead)
+        guard account == self.account else { return }
+        if punch == true || gift == true {
+            isOn = true
+        } else if punch == false, gift == false {
+            // Only an answer that there are none of either here hides it; no answer changes nothing.
+            isOn = false
+        }
+    }
+
+    /// True when the server keeps them, false when it answers that there are none here, nil with no answer.
+    private func has<Answer: Decodable>(_ endpoint: Endpoint, as _: Answer.Type) async -> Bool? {
         do {
-            _ = try await StorefrontAPI.send(LoyaltyEndpoints.mine(), as: MyLoyaltyCardsResponse.self, api: api)
-            if account == self.account { isOn = true }
+            _ = try await StorefrontAPI.send(endpoint, as: Answer.self, api: api)
+            return true
         } catch let failure as StorefrontFailure {
-            // Only an answer that there are none here hides it; no answer changes nothing.
-            if failure.refusal?.status == 404, account == self.account { isOn = false }
-        } catch {}
+            return failure.refusal?.status == 404 ? false : nil
+        } catch {
+            return nil
+        }
     }
 }
 
@@ -69,6 +86,10 @@ final class RewardsModel {
     private(set) var cards: [LoyaltyCardDTO] = []
     /// Nil while gift cards are off for this person: nothing about them is drawn.
     private(set) var giftCards: [GiftCardDTO]?
+    /// Punch cards are off for this person: nothing about them is drawn either.
+    private(set) var cardsOff = false
+    /// The gift cards couldn't be read, and none were before: the screen says so.
+    private(set) var giftCardsFailed = false
     private(set) var isAdding = false
     private(set) var codeProblem: String?
     var toast: ToastMessage?
@@ -79,11 +100,82 @@ final class RewardsModel {
     }
 
     func load() async {
-        async let gifts: MyGiftCardsResponse? = try? StorefrontAPI.send(GiftCardEndpoints.mine(), api: api)
-        await loadCards()
-        let found = await gifts
+        async let cardsRead = readCards()
+        async let giftsRead = readGiftCards()
+        let (foundCards, foundGifts) = await (cardsRead, giftsRead)
         guard !Task.isCancelled else { return }
-        giftCards = found?.giftCards ?? giftCards
+        apply(foundGifts)
+        apply(foundCards)
+    }
+
+    private enum CardsRead {
+        case found([LoyaltyCardDTO])
+        /// Not found: punch cards are off for this person.
+        case off
+        case failed(String)
+    }
+
+    private enum GiftCardsRead {
+        case found([GiftCardDTO])
+        /// Not found: gift cards are off for this person.
+        case off
+        case failed
+    }
+
+    private func apply(_ found: GiftCardsRead) {
+        switch found {
+        case let .found(cards):
+            giftCards = cards
+            giftCardsFailed = false
+        case .off:
+            giftCards = nil
+            giftCardsFailed = false
+        case .failed:
+            // What was read before stays.
+            giftCardsFailed = giftCards == nil
+        }
+    }
+
+    private func apply(_ found: CardsRead) {
+        switch found {
+        case let .found(list):
+            cards = list
+            cardsOff = false
+            state = .loaded
+        case .off:
+            cards = []
+            cardsOff = true
+            if giftCardsFailed, state != .loaded {
+                state = .failed(message: "Couldn't load your rewards.")
+            } else {
+                state = .loaded
+            }
+        case let .failed(message):
+            if state != .loaded { state = .failed(message: message) }
+        }
+    }
+
+    private func readCards() async -> CardsRead {
+        do {
+            let answer: MyLoyaltyCardsResponse = try await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: api)
+            return .found(answer.cards)
+        } catch let failure as StorefrontFailure {
+            if failure.refusal?.status == 404 { return .off }
+            return .failed(failure.message(or: "Couldn't load your rewards."))
+        } catch {
+            return .failed("Couldn't load your rewards.")
+        }
+    }
+
+    private func readGiftCards() async -> GiftCardsRead {
+        do {
+            let answer: MyGiftCardsResponse = try await StorefrontAPI.send(GiftCardEndpoints.mine(), api: api)
+            return .found(answer.giftCards)
+        } catch let failure as StorefrontFailure {
+            return failure.refusal?.status == 404 ? .off : .failed
+        } catch {
+            return .failed
+        }
     }
 
     /// A code from an email goes on this account. False when it was refused.
@@ -96,27 +188,11 @@ final class RewardsModel {
         case let .added(card):
             toast = ToastMessage(text: "\(card.balanceText) to use at \(card.business.name).", kind: .success)
             giftCards = [card] + (giftCards ?? []).filter { $0.id != card.id }
+            giftCardsFailed = false
             return true
         case let .refused(words):
             codeProblem = words
             return false
         }
-    }
-
-    private func loadCards() async {
-        do {
-            let answer: MyLoyaltyCardsResponse = try await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: api)
-            guard !Task.isCancelled else { return }
-            cards = answer.cards
-            state = .loaded
-        } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
-            if failure.refusal?.status == 404 {
-                cards = []
-                state = .loaded
-            } else if state != .loaded {
-                state = .failed(message: failure.message(or: "Couldn't load your rewards."))
-            }
-        } catch {}
     }
 }

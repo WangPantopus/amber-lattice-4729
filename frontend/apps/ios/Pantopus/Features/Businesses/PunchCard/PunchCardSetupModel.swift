@@ -56,7 +56,13 @@ final class PunchCardSetupModel {
             let answer: LoyaltyOverviewDTO = try await StorefrontAPI.send(LoyaltyEndpoints.program(businessId: businessId), api: api)
             let may = await access
             guard !Task.isCancelled else { return }
-            canEdit = may.map { $0.isOwner == true || $0.permissions.contains("catalog.manage") } ?? false
+            if let may {
+                canEdit = may.isOwner == true || may.permissions.contains("catalog.manage")
+            } else if state != .loaded {
+                // Not knowing isn't "may not": the owner would be shut out of their own card with nothing to tap.
+                state = .failed(message: "Couldn't load your punch card. Please try again.")
+                return
+            }
             take(answer)
             state = .loaded
         } catch let failure as StorefrontFailure {

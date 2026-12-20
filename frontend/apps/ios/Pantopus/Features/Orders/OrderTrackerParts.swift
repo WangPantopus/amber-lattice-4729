@@ -140,7 +140,8 @@ struct OrderReceiptCard: View {
             if order.tipCents > 0, let text = order.tipText { amount("Tip", text) }
             amount("Total", order.totalText, strong: true)
             if let gift = order.giftCard, let paid = gift.appliedText {
-                amount("Gift card \(StorefrontCheckoutSheet.ending(gift.last4))", paid)
+                // The server's words are the amount alone; it comes off what is due, as in the bag.
+                amount("Gift card \(StorefrontCheckoutSheet.ending(gift.last4))", paid.hasPrefix("-") ? paid : "-\(paid)")
                 if !order.needsNoCard, let due = order.amountDueText { amount("Your card", due) }
                 if gift.refundedCents > 0, let back = gift.refundedText { amount("Back on the gift card", back) }
             }

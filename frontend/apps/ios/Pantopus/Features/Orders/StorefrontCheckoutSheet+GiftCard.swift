@@ -60,6 +60,8 @@ extension StorefrontCheckoutModel {
         if bag?.giftCardId != nil, mode == .prepaid, let card = answer.giftCard, !card.applied {
             bags.setGiftCard(nil, businessId: businessId)
             notice = card.error ?? "That gift card can't be used on this order."
+            // What is on it changed since the list was read: one with nothing left isn't offered again.
+            Task { await readGiftCards() }
         }
     }
 }

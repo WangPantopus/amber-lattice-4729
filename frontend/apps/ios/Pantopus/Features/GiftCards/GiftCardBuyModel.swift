@@ -94,6 +94,9 @@ final class GiftCardBuyModel {
                 if await isPaid(answer.giftCard.id) { outcome = .sent(amount: words, to: body.recipientEmail) } else { problem = text }
             }
         } catch let failure as StorefrontFailure {
+            // The server refused this request (4xx): the next tap is a new one. No answer at all, or a 5xx fault,
+            // keeps the id so asking again can't make a second card.
+            if let status = failure.refusal?.status, status < 500 { attempt = nil }
             problem = failure.message(or: "Couldn't start the payment. Please try again.")
         } catch {}
     }
@@ -106,6 +109,7 @@ final class GiftCardBuyModel {
     private func isPaid(_ cardId: String) async -> Bool {
         for wait in [0, 1, 2, 3] {
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled else { return false }
             let answer: GiftCardResponse? = try? await StorefrontAPI.send(GiftCardEndpoints.confirm(giftCardId: cardId), api: api)
             if let answer, answer.giftCard.status == .active { return true }
         }

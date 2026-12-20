@@ -163,9 +163,38 @@ public struct BusinessOrdersRoomAck: Decodable, Sendable {
 public struct BusinessOrderResponse: Decodable, Sendable, Hashable {
     public let order: BusinessOrderDTO
     public let showsStripeUnlock: Bool
+    /// After a refund: what went back, and how much of it onto the gift card.
+    public let refund: Refund?
+
+    public struct Refund: Decodable, Sendable, Hashable {
+        public let amountCents: Int
+        /// Nil on an order no gift card paid for.
+        public let giftCardCents: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case amountCents = "amount_cents"
+            case giftCard = "gift_card"
+        }
+
+        private enum GiftKeys: String, CodingKey {
+            case creditedCents = "credited_cents"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            amountCents = try c.decode(Int.self, forKey: .amountCents)
+            giftCardCents = (try? c.nestedContainer(keyedBy: GiftKeys.self, forKey: .giftCard))
+                .flatMap { try? $0.decode(Int.self, forKey: .creditedCents) }
+        }
+
+        /// All of it went back onto the gift card: no bank is involved.
+        public var isAllOnGiftCard: Bool {
+            giftCardCents.map { $0 >= amountCents } ?? false
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case order
+        case order, refund
         case showsStripeUnlock = "show_stripe_unlock_prompt"
     }
 
@@ -173,6 +202,7 @@ public struct BusinessOrderResponse: Decodable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         order = try c.decode(BusinessOrderDTO.self, forKey: .order)
         showsStripeUnlock = c.lenient(Bool.self, forKey: .showsStripeUnlock) ?? false
+        refund = c.lenient(Refund.self, forKey: .refund)
     }
 }
 
