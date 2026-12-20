@@ -315,9 +315,55 @@ function QuietHours({ prefs, disabled, onSave }: { prefs: Prefs; disabled: boole
             className="rounded-lg border border-app px-4 py-2 text-sm font-semibold text-app hover:bg-app-hover disabled:opacity-50">Save</button>
         </div>
       ) : null}
-      {windows.length > 0 ? (
-        <p className="mt-3 text-xs text-app-secondary">{`Available: ${windows.map((w) => `${w.days.map((d) => DAYS[d]).join(', ')} ${w.start_local}–${w.end_local}`).join('; ')}`}</p>
-      ) : null}
+      <Hours windows={windows} disabled={disabled} onSave={(next) => onSave({ availability_windows: next })} />
+    </div>
+  );
+}
+
+/** "Hours I can help" (2B.12: honoured): days and times on the home's clock; none set is any time. */
+function Hours({ windows, disabled, onSave }: {
+  windows: { days: number[]; start_local: string; end_local: string }[];
+  disabled: boolean;
+  onSave: (next: { days: number[]; start_local: string; end_local: string }[]) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(windows);
+  useEffect(() => { setDraft(windows); }, [windows]);
+  const change = (i: number, patch: Partial<{ days: number[]; start_local: string; end_local: string }>) =>
+    setDraft((now) => now.map((w, j) => (j === i ? { ...w, ...patch } : w)));
+  return (
+    <div className="mt-6 border-t border-app pt-4" data-testid="help.hours">
+      <h3 className="text-sm font-semibold text-app">Hours I can help</h3>
+      <p className="text-xs text-app-secondary">You’re asked only about work that starts inside these hours. None set: any time.</p>
+      <div className="mt-3 space-y-3">
+        {draft.map((w, i) => (
+          <div key={i} className="space-y-2 rounded-lg border border-app p-3">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
+              {DAYS.map((d, n) => {
+                const on = w.days.includes(n);
+                return (
+                  <button key={d} type="button" aria-pressed={on} disabled={disabled}
+                    onClick={() => change(i, { days: on ? w.days.filter((x) => x !== n) : [...w.days, n].sort() })}
+                    className={`h-8 rounded-full border px-3 text-xs font-semibold ${on ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{d}</button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="time" aria-label="From" value={w.start_local} disabled={disabled} onChange={(e) => change(i, { start_local: e.target.value })} className="rounded-lg border border-app-strong px-3 py-1.5" />
+              <span className="text-sm text-app-secondary">to</span>
+              <input type="time" aria-label="Until" value={w.end_local} disabled={disabled} onChange={(e) => change(i, { end_local: e.target.value })} className="rounded-lg border border-app-strong px-3 py-1.5" />
+              <button type="button" disabled={disabled} onClick={() => setDraft((now) => now.filter((_, j) => j !== i))} className="text-sm text-app-secondary hover:text-app">Remove</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {draft.length < 7 ? (
+          <button type="button" disabled={disabled} onClick={() => setDraft((now) => [...now, { days: [1, 2, 3, 4, 5], start_local: '17:00', end_local: '20:00' }])}
+            className="rounded-lg border border-app px-3 py-1.5 text-sm font-semibold text-app hover:bg-app-hover disabled:opacity-50">Add hours</button>
+        ) : null}
+        <button type="button" data-testid="help.hours.save" disabled={disabled || draft.some((w) => w.days.length === 0)} onClick={() => void onSave(draft)}
+          className="rounded-lg border border-app px-3 py-1.5 text-sm font-semibold text-app hover:bg-app-hover disabled:opacity-50">Save hours</button>
+      </div>
     </div>
   );
 }
