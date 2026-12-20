@@ -353,6 +353,8 @@ async function undoApproval(dispatch, quote, expired) {
   try {
     moved = await store.transition(dispatch.id, ['offers_ready'], 'offers_ready', {
       actor: 'system', unapprove: quote.status === 'withdrawn' ? 'declined' : 'expired',
+      // Which approval is meant: one made again in the meantime (other terms) is never undone by this.
+      ...(dispatch.terms_digest ? { expected_terms_digest: dispatch.terms_digest } : {}),
     });
   } catch (err) {
     const code = err.refusal?.error;
@@ -361,8 +363,10 @@ async function undoApproval(dispatch, quote, expired) {
       await finishApproval(dispatch.id);
       return true;
     }
-    // Somebody undid it first, or the dispatch has moved on: it is read again as it stands.
-    if (code === 'NOT_APPROVED' || err.code === 'INVALID_STATE') return true;
+    // Wave C still holds the quote as open (its close has not landed): nothing is undone; the next read asks again.
+    if (code === 'QUOTE_STILL_OPEN') return false;
+    // Somebody undid it first, another approval stands by now, or the dispatch has moved on: it is read again as it stands.
+    if (code === 'NOT_APPROVED' || code === 'TERMS_CHANGED' || err.code === 'INVALID_STATE') return true;
     throw err;
   }
   const left = moved.dispatch.status === 'offers_ready';
