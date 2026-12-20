@@ -98,7 +98,19 @@ export const CLOSED_STATUSES = new Set(['confirmed', 'recorded', 'cancelled', 'r
 export function useDispatch(id: string | null, businessId?: string | null, enabled = true, pollUntil = 0) {
   return useQuery({
     queryKey: dispatchKeys.one(id ?? '', businessId),
-    queryFn: () => dispatchApi.getDispatch(id as string, businessId),
+    queryFn: async () => {
+      try {
+        return await dispatchApi.getDispatch(id as string, businessId);
+      } catch (error) {
+        // A thing someone could take (2C) is read through its own route by the people it was matched to.
+        // (and an item still a draft, which the general read can't answer: it says 400 there).
+        const status = (error as { statusCode?: number; status?: number })?.statusCode;
+        if (businessId || (status !== 404 && status !== 400)) throw error;
+        const item = await api.dispatchGoods.getItem(id as string).catch(() => null);
+        if (!item?.dispatch) throw error;
+        return item as unknown as { dispatch: dispatch.DispatchDTO };
+      }
+    },
     enabled: enabled && !!id,
     staleTime: 0,
     refetchOnWindowFocus: true,

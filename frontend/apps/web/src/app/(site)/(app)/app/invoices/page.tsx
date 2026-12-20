@@ -17,6 +17,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { toast } from '@/components/ui/toast-store';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import MyDispatches from '@/components/dispatch/MyDispatches';
+import MyThings from '@/components/dispatch/goods/MyThings';
 
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
 
@@ -147,6 +148,7 @@ function OrdersContent() {
   const [view, setView] = useState<View>(() => VIEWS.find((v) => v.key === asked)?.key ?? 'all');
   // "Your requests" ("What do you need?", Track A) above the list: with any there, the list's "nothing yet" line goes.
   const [requestRows, setRequestRows] = useState(0);
+  const [thingRows, setThingRows] = useState(0);
   const signedIn = Boolean(getAuthToken());
   useEffect(() => { if (!signedIn) router.push('/login?redirectTo=%2Fapp%2Finvoices'); }, [router, signedIn]);
 
@@ -198,7 +200,8 @@ function OrdersContent() {
       </div>
     );
   } else if (needs.length === 0 && items.length === 0 && !failed) {
-    body = (view === 'all' || view === 'quotes') && requestRows > 0 ? null : (
+    // Requests list on All and Quotes, Your things on All: only there do they stand in for the empty line.
+    body = ((view === 'all' || view === 'quotes') && requestRows > 0) || (view === 'all' && thingRows > 0) ? null : (
       <div className="py-16 text-center">
         <FileText className="mx-auto mb-3 h-12 w-12 text-app-text-muted" />
         <p className="text-sm font-semibold text-app-text">{shown.empty[0]}</p>
@@ -249,6 +252,7 @@ function OrdersContent() {
       </div>
       {/* "What do you need?" requests (Track A): their quotes side by side open from here; nothing while off or none. */}
       {(view === 'all' || view === 'quotes') && <MyDispatches enabled={signedIn} onRows={setRequestRows} />}
+      {view === 'all' && <MyThings enabled={signedIn} onRows={setThingRows} />}
       {body}
       {reviewing?.item.review && (
         <ReviewSheet businessId={reviewing.item.business.id} stars={reviewing.stars} onClose={() => setReviewing(null)}
