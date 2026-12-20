@@ -792,7 +792,7 @@ extension RootTabView {
                 get: { model.showsNavigationMenu },
                 set: { model.showsNavigationMenu = $0 }
             ),
-            onSelect: { destination in openFromMenu(.open(destination, context: drawerModel.context)) },
+            onSelect: selectFromMenu,
             onSwitch: switchFromMenu,
             onBackToHub: {
                 drawerModel.pick(.personal)
@@ -801,6 +801,33 @@ extension RootTabView {
             onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
             onSendChristmasCard: sendCard
         )
+    }
+
+    /// A row of the menu. "Post or ask" opens the same sheet as + (spec 2.2) and "Add your home" starts adding one;
+    /// every other row opens its screen in the Place stack.
+    private func selectFromMenu(_ destination: NavigationDrawerDestination) {
+        switch destination {
+        case .postOrAsk:
+            model.showsNavigationMenu = false
+            model.showsCreateSheet = true
+        case .addHome:
+            model.showsNavigationMenu = false
+            startAddingHome()
+        default:
+            openFromMenu(.open(destination, context: drawerModel.context))
+        }
+    }
+
+    /// The menu opened: More starts folded, and what it shows is read again (a Support Train going on, what is
+    /// active now, the businesses for the chip).
+    private func menuOpened() {
+        drawerModel.isMoreOpen = false
+        ActiveNowStore.shared.refresh()
+        Task {
+            async let trains: Void = drawerModel.loadSupportTrains()
+            async let targets: Void = drawerModel.loadSwitchTargets()
+            _ = await (trains, targets)
+        }
     }
 
     /// A pick in the menu's switcher.
@@ -913,7 +940,7 @@ extension RootTabView {
         drawnTabs
             // "Create or ask" and what its tiles open, above every tab (spec 2.1).
             .modifier(createOrAskHost)
-            // What is going on now (Today's Needs you rows), for this account.
+            // What is going on now (Today's Needs you rows, the menu's Active now), for this account.
             .task(id: signedInUserID) { ActiveNowStore.shared.signedIn(account: signedInUserID) }
             // The new Pulse's + chooser asks for a Create or ask tile; it needs the person's business for its owner line.
             .onChange(of: model.createRequest) { _, tile in
@@ -922,6 +949,7 @@ extension RootTabView {
                 openCreated(tile)
             }
             .onChange(of: drawerModel.businesses, initial: true) { _, businesses in model.ownerBusiness = businesses.first }
+            .onChange(of: model.showsNavigationMenu) { _, open in if open { menuOpened() } }
     }
 
     /// Each tab's root is made once, when the tab first opens, and kept by the

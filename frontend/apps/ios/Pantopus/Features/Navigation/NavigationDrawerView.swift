@@ -79,11 +79,17 @@ struct NavigationDrawerView: View {
                     if viewModel.isSwitcherOpen {
                         switcherList
                     } else {
-                        if case .personal = viewModel.context, let onSendChristmasCard {
-                            christmasCardRow(onSendChristmasCard)
+                        if case .personal = viewModel.context {
+                            businessChip
+                            if let onSendChristmasCard { christmasCardRow(onSendChristmasCard) }
+                            activeNowPill
                         }
                         ForEach(viewModel.sections) { section in
                             sectionView(section)
+                        }
+                        if case .personal = viewModel.context {
+                            moreGroup
+                            settingsHelpFoot
                         }
                         if viewModel.showsBackToHub {
                             backToHub
@@ -124,8 +130,20 @@ struct NavigationDrawerView: View {
             HStack(spacing: Spacing.s3) {
                 pillIdentity(pillar: pillar)
                 Spacer(minLength: Spacing.s2)
-                Icon(open ? .chevronUp : .chevronDown, size: 18, strokeWidth: 2.6, color: pillar.tint)
-                    .frame(width: 24, height: 24)
+                // The explicit "Switch ⌄" cue (spec NAV-4, 2026-12-20).
+                HStack(spacing: 3) {
+                    Text("Switch")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(pillar.tint)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Icon(open ? .chevronUp : .chevronDown, size: 14, strokeWidth: 2.6, color: pillar.tint)
+                }
+                .padding(.horizontal, Spacing.s2)
+                .frame(minHeight: 28)
+                .background(Theme.Color.appSurface.opacity(0.7), in: Capsule())
+                .overlay(Capsule().stroke(pillar.tint.opacity(0.35), lineWidth: 1))
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
@@ -191,7 +209,7 @@ struct NavigationDrawerView: View {
         }
     }
 
-    private func rowView(_ item: NavigationDrawerItem) -> some View {
+    func rowView(_ item: NavigationDrawerItem) -> some View {
         Button {
             dismiss()
             onSelect(item.destination)

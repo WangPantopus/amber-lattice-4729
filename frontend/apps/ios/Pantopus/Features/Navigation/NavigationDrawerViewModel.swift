@@ -97,6 +97,10 @@ final class NavigationDrawerViewModel {
     private(set) var personalName = ""
     /// The pill's switcher is dropped down (it replaces the rows).
     var isSwitcherOpen = false
+    /// The Personal menu's More group is open (collapsed each time the menu opens; BRIEF R3).
+    var isMoreOpen = false
+    /// The person helps with, organizes or receives a Support Train now: its row shows in Activity (spec 2.2).
+    private(set) var hasActiveSupportTrain = false
     /// The person's Homes and Businesses, for the switcher.
     private(set) var homes: [NavigationDrawerSwitchTarget] = []
     private(set) var businesses: [NavigationDrawerSwitchTarget] = []
@@ -140,6 +144,7 @@ final class NavigationDrawerViewModel {
             context = .home(id: target.id, title: target.title, subtitle: target.subtitle)
         case let .business(target):
             context = .business(id: target.id, title: target.title, subtitle: target.subtitle)
+            if let account { defaults.set(target.id, forKey: "navDrawer.lastBusiness.\(account)") }
         case .addHome, .addBusiness:
             return
         }
@@ -167,6 +172,8 @@ final class NavigationDrawerViewModel {
         businessesLoaded = false
         accessByContext = [:]
         isSwitcherOpen = false
+        isMoreOpen = false
+        hasActiveSupportTrain = false
         context = .personal(name: personalName)
     }
 
@@ -287,7 +294,7 @@ final class NavigationDrawerViewModel {
 
     var sections: [NavigationDrawerSection] {
         let sections = switch context {
-        case .personal: Self.personalSections
+        case .personal: personalSections
         case .home: Self.homeSections
         case .business: Self.businessSections
         }
@@ -300,7 +307,8 @@ final class NavigationDrawerViewModel {
             }
             let items = shown.map { item in
                 var counted = item
-                if item.destination == .toPay { counted.count = toPayCount }
+                if item.destination == .toPay || item.destination == .walletAndPayments { counted.count = toPayCount }
+                if item.destination == .activityHub { counted.count = activityCount }
                 return counted
             }
             guard !items.isEmpty else { return nil }
@@ -336,7 +344,79 @@ final class NavigationDrawerViewModel {
 
     // MARK: Personal
 
-    private static var personalSections: [NavigationDrawerSection] {
+    /// The Personal menu (Navigation & UX Simplification, founder 2026-12-20, spec 2.2): DO, ACTIVITY and MY PLACES,
+    /// with "Active now" above them (the view, only while something is going on) and Settings | Help at the foot.
+    /// Every other row it had stays in the collapsed More group (`moreItems`, BRIEF R3), under its own gate.
+    private var personalSections: [NavigationDrawerSection] {
+        var activity = [Self.item(.shoppingBag, "Orders, bookings & rewards", .activityHub)]
+        if hasActiveSupportTrain { activity.append(Self.item(.utensils, "Support Trains", .supportTrains)) }
+        let noHomes = homesLoaded && homes.isEmpty
+        let noBusinesses = businessesLoaded && businesses.isEmpty
+        return [
+            NavigationDrawerSection(id: "do", overline: "Do", items: [
+                Self.item(.store, "Order, book & shop", .orderBookShop),
+                Self.item(.plusCircle, "Post or ask", .postOrAsk),
+                Self.item(.wallet, "Pay & Wallet", .walletAndPayments)
+            ]),
+            NavigationDrawerSection(id: "activity", overline: "Activity", items: activity),
+            NavigationDrawerSection(id: "my-places", overline: "My Places", items: [
+                noHomes ? Self.item(.home, "Add your home", .addHome) : Self.item(.home, "My Homes", .myHomes),
+                noBusinesses
+                    ? Self.item(.building2, "List your business", .createBusiness)
+                    : Self.item(.building2, "My Businesses", .myBusinesses),
+                Self.item(.users, "Connections", .connections)
+            ])
+        ]
+    }
+
+    /// "Orders, bookings & rewards"'s badge: pickup orders on their way and punch-card rewards ready (spec 2.2).
+    private var activityCount: Int {
+        ActiveNowStore.shared.pickups.count + ActiveNowStore.shared.rewardsReady
+    }
+
+    /// The rows the new menu places elsewhere (spec 2.2's "Rows removed … and where they live now", the lead's
+    /// rulings): the five ledgers and the Wallet (Pay & Wallet, Orders, bookings & rewards), My Homes, My
+    /// Businesses and Connections (My Places), Discover businesses (Order, book & shop), the Mailbox and Profile &
+    /// Privacy (their tabs; Privacy also in Settings), Settings and Help (the foot).
+    private static let placedElsewhere: Set<NavigationDrawerDestination> = [
+        .toPay, .myOrders, .rewards, .ordersAndReceipts, .myBookings, .walletAndPayments,
+        .myHomes, .myBusinesses, .connections, .discoverBusinesses, .mailbox, .profileAndPrivacy,
+        .settings, .helpSupport
+    ]
+
+    /// The collapsed More group (BRIEF R3): every Personal row the menu had that it doesn't place elsewhere, in its
+    /// old order and under its own gates (Support Trains moves up to Activity while one is going on).
+    var moreItems: [NavigationDrawerItem] {
+        guard case .personal = context else { return [] }
+        return Self.personalRowsBefore.flatMap(\.items).filter { item in
+            !Self.placedElsewhere.contains(item.destination)
+                && !(item.destination == .supportTrains && hasActiveSupportTrain)
+                && item.destination.isAvailableAtLaunch && item.destination.isSwitchedOn
+        }
+    }
+
+    /// The business the "Open <Business>" chip opens (spec 2.2): the one picked last, else the only one; nil with
+    /// none, or with several and none picked yet (the chip then reads "N businesses").
+    var chipBusiness: NavigationDrawerSwitchTarget? {
+        if let account, let last = defaults.string(forKey: "navDrawer.lastBusiness.\(account)"),
+           let business = businesses.first(where: { $0.id == last }) {
+            return business
+        }
+        return businesses.count == 1 ? businesses.first : nil
+    }
+
+    /// Reads whether a Support Train is going on for the person (its row moves up to Activity); a failed read keeps
+    /// what the menu showed.
+    func loadSupportTrains(api: APIClient = .shared) async {
+        guard account != nil else { return }
+        let ended: Set<String> = ["completed", "cancelled", "canceled", "archived", "ended", "draft", "closed"]
+        guard let mine: SupportTrainsListResponse = try? await api.request(SupportTrainsEndpoints.mine()) else { return }
+        hasActiveSupportTrain = mine.supportTrains.contains { !ended.contains($0.status ?? "") }
+    }
+
+    /// Every Personal row the menu had before December 20, 2026, as it was: More takes from here what the new menu
+    /// doesn't place elsewhere (`moreItems`).
+    private static var personalRowsBefore: [NavigationDrawerSection] {
         [
             // First, above Manage (founder, 2026-12-03): what the person was asked to pay.
             NavigationDrawerSection(id: "to-pay", overline: nil, items: [

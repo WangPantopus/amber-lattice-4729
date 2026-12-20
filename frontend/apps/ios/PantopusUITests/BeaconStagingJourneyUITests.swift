@@ -52,6 +52,8 @@ final class BeaconStagingJourneyUITests: XCTestCase {
         app.launch()
         try signIn()
         tap("place.menu")
+        // My Beacon is in the menu's More group since 2026-12-20.
+        tap("navDrawer.more")
         tap("navDrawer.item.my-beacon")
         XCTAssertTrue(element("beaconProfile").waitForExistence(timeout: 20))
         tap("beaconProfileComposeCTA")
