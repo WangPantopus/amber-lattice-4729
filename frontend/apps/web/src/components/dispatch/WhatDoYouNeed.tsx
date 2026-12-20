@@ -133,9 +133,10 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
         </div>
       </form>
       {variant === 'today' ? (
-        <Link href="/app/dispatch/sell" data-testid="dispatch.ask.sell" className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">
-          Have something to sell, lend or give away?
-        </Link>
+        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+          <Link href="/app/dispatch/find" data-testid="dispatch.ask.find" className="text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">Looking for something?</Link>
+          <Link href="/app/dispatch/sell" data-testid="dispatch.ask.sell" className="text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">Sell, lend or give away</Link>
+        </p>
       ) : null}
     </section>
   );

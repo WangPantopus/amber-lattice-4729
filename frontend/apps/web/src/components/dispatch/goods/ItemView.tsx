@@ -10,8 +10,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
-import { CLOSED_STATUSES, dispatchKeys, putRefusalDispatch } from '@/lib/dispatch';
-import { primaryHomeQuery } from '@/lib/primaryHome';
+import { CLOSED_STATUSES, dispatchKeys, putRefusalDispatch, windowText } from '@/lib/dispatch';
 import { CARD, FIELD, ItemSummary, PRIMARY, QUIET, usePhotoPicker } from './itemParts';
 
 const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), { ssr: false });
@@ -92,7 +91,7 @@ function addressText(a: dispatch.DispatchAddress | null | undefined): string | n
 
 /** Where and when, for the two people of a scheduled deal (the address only inside its window, as the server sends it). */
 function PickupCard({ value }: { value: Item }) {
-  const pickupLabel = value.pickup?.window?.label || value.scheduled_window?.label || null;
+  const pickupLabel = windowText(value.pickup?.window) || windowText(value.scheduled_window);
   const address = addressText(value.address);
   const closed = CLOSED_STATUSES.has(value.status ?? '');
   const unlocks = when(value.pickup?.unlocks_at);
@@ -169,17 +168,18 @@ function OwnerPart({ value }: { value: Item }) {
                 <li key={offer.id} data-testid={`item.offer.${offer.id}`} className="rounded-xl border border-app-border p-3">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="text-lg font-bold tabular-nums text-app-text">{offer.amount_text || (offer.amount_cents ? formatCents(offer.amount_cents) : value.route_mode === 'item_free' ? 'Wants it' : 'Wants to borrow it')}</span>
-                    {offer.state === 'approved_pay_now' ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Approved · paying</span> : null}
+                    {offer.state === 'approved_pay_now' || offer.state === 'approved_waiting_payment' ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">{offer.state_text || 'Approved · paying'}</span> : null}
                   </div>
                   <p className="mt-1 text-[13px] text-app-text-secondary">
-                    {[offer.window?.label, offer.from?.verified_resident ? 'Verified home' : null, offer.from?.distance_label].filter(Boolean).join(' · ')}
+                    {[windowText(offer.window), offer.from?.verified_resident ? 'Verified home' : null, offer.from?.distance_text || offer.from?.distance_label].filter(Boolean).join(' · ')}
                   </p>
+                  {offer.you_get_text ? <p className="text-xs text-app-text-secondary">{`You get ${offer.you_get_text}`}</p> : null}
                   {offer.can?.approve || offer.can?.decline ? (
                     <div className="mt-3 flex gap-2">
                       {offer.can?.approve ? <button type="button" data-testid={`item.offer.approve.${offer.id}`} disabled={!!busy} onClick={() => setApproving(offer)} className={`${PRIMARY} flex-1`}>Approve</button> : null}
                       {offer.can?.decline ? (
                         <button type="button" data-testid={`item.offer.decline.${offer.id}`} disabled={!!busy}
-                          onClick={() => void run(`decline-${offer.id}`, () => api.dispatchGoods.declineOffer(value.id, offer.id))}
+                          onClick={() => void run(`decline-${offer.id}`, () => api.dispatchGoods.declineOffer(value.id, offer.id as string))}
                           className={`${QUIET} flex-1`}>No thanks</button>
                       ) : null}
                     </div>
@@ -218,9 +218,12 @@ function OwnerPart({ value }: { value: Item }) {
             onClick={() => void run('return', () => api.dispatchGoods.handoff(value.id, { step: 'return_confirmed', client_request_id: requestId() }), 'Back with you. The deposit goes back to them.')}
             className={`${PRIMARY} w-full`}>Returned fine</button>
         ) : null}
-        {value.status === 'needs_attention' && value.route_mode === 'item_rent' ? (
-          <button type="button" data-testid="item.proposeDeposit" disabled={!!busy} onClick={() => setProposing(true)} className={`${QUIET} w-full`}>Keep part of the deposit</button>
+        {actions.propose_deposit || (actions.propose_deposit === undefined && value.status === 'needs_attention' && value.route_mode === 'item_rent') ? (
+          <button type="button" data-testid="item.proposeDeposit" disabled={!!busy} onClick={() => setProposing(true)} className={`${QUIET} w-full`}>
+            {value.rental?.deposit?.keep_part === false ? 'Keep the deposit' : 'Keep part of the deposit'}
+          </button>
         ) : null}
+        <ResolveButtons value={value} busy={busy} run={run} />
         {actions.refund ? (
           <button type="button" data-testid="item.refund" disabled={!!busy}
             onClick={async () => {
@@ -247,13 +250,13 @@ function ApproveOfferSheet({ value, offer, onClose }: { value: Item; offer: disp
   const approve = async () => {
     if (!offer.terms_digest) return;
     attempt.current = attempt.current || requestId();
-    const ok = await run('approve', () => api.dispatchGoods.approveOffer(value.id, offer.id, {
+    const ok = await run('approve', () => api.dispatchGoods.approveOffer(value.id, offer.id as string, {
       terms_digest: offer.terms_digest as string, ...(note.trim() ? { access_instructions: note.trim() } : {}), client_request_id: attempt.current as string,
     }), paid ? 'Approved. They have a day to pay.' : 'Approved.');
     if (ok) onClose();
   };
   return (
-    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Approve this offer?" subhead={[offer.amount_text, offer.window?.label].filter(Boolean).join(' · ') || undefined}>
+    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Approve this offer?" subhead={[offer.amount_text, windowText(offer.window)].filter(Boolean).join(' · ') || undefined}>
       <div className="space-y-4" data-testid="item.approve">
         {paid ? <p className="text-sm text-app-text">Their card is held when they pay, and charged only once they’ve picked it up.</p> : null}
         <div>
@@ -303,8 +306,10 @@ function DepositSheet({ value, onClose }: { value: Item; onClose: () => void }) 
   const picker = usePhotoPicker(6);
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
-  const cents = parseDollars(amount);
   const max = value.rental?.deposit?.cents ?? value.deposit_cents ?? 0;
+  // Kept whole or not at all between the two while `keep_part` is false (2C.14): no amount to type.
+  const whole = value.rental?.deposit?.keep_part === false;
+  const cents = whole ? max : parseDollars(amount);
   const send = async () => {
     if (!cents) return;
     let ids: string[] = [];
@@ -313,13 +318,13 @@ function DepositSheet({ value, onClose }: { value: Item; onClose: () => void }) 
     if (ok) onClose();
   };
   return (
-    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Keep part of the deposit" subhead={max ? `Up to ${formatCents(max)}` : undefined}>
+    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title={whole ? 'Keep the deposit' : 'Keep part of the deposit'} subhead={max ? (whole ? formatCents(max) : `Up to ${formatCents(max)}`) : undefined}>
       <div className="space-y-3" data-testid="item.deposit.propose">
-        <input inputMode="decimal" aria-label="Amount to keep" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$20" className={`${FIELD} sm:max-w-40`} />
+        {!whole ? <input inputMode="decimal" aria-label="Amount to keep" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$20" className={`${FIELD} sm:max-w-40`} /> : null}
         {picker.view(!!busy, 'Add photos of the damage')}
         <textarea value={notes} maxLength={500} rows={2} onChange={(e) => setNotes(e.target.value)} placeholder="What happened" aria-label="What happened" className={`${FIELD} resize-none`} />
         <p className="text-xs text-app-text-secondary">They can accept it, or the Pantopus team decides.</p>
-        <button type="button" disabled={!!busy || !cents || picker.count === 0 || (max > 0 && cents > max)} onClick={() => void send()} className={`${PRIMARY} w-full`}>
+        <button type="button" data-testid="item.deposit.send" disabled={!!busy || !cents || (!whole && picker.count === 0) || (max > 0 && cents > max)} onClick={() => void send()} className={`${PRIMARY} w-full`}>
           {busy ? 'Sending…' : 'Send'}
         </button>
       </div>
@@ -389,25 +394,57 @@ function ProblemSheet({ value, onClose }: { value: Item; onClose: () => void }) 
   );
 }
 
+const PROOF_STEPS: { key: 'before' | 'handoff' | 'after'; label: string }[] = [
+  { key: 'before', label: 'When it went out' }, { key: 'handoff', label: 'Handed off' }, { key: 'after', label: 'When it came back' },
+];
+
+/** The handoff record: photos and notes at pickup, handoff and return, as each person left them. */
 function ProofCard({ value }: { value: Item }) {
-  const proof = value.completion_proof as unknown as { notes?: string | null; media?: dispatch.DispatchPhoto[] } | null;
-  const media = (proof?.media ?? []).filter((m) => m?.url);
-  if (!proof || (!proof.notes && media.length === 0)) return null;
+  const proof = value.completion_proof ?? null;
+  const steps = PROOF_STEPS.map((step) => ({ ...step, data: proof?.[step.key] ?? null }))
+    .filter((step) => step.data && (step.data.notes || (step.data.media ?? []).some((m) => m?.url)));
+  if (steps.length === 0) return null;
   return (
     <section data-testid="item.proof" className={CARD}>
       <h3 className="text-[15px] font-bold text-app-text">Photos and notes</h3>
-      {proof.notes ? <p className="mt-2 whitespace-pre-wrap text-[15px] text-app-text">{proof.notes}</p> : null}
-      {media.length > 0 ? (
-        <ul className="mt-3 flex gap-2 overflow-x-auto">
-          {media.map((m, i) => (
-            <li key={m.id || m.url} className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-app-surface-sunken">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={m.url} alt={`Photo ${i + 1}`} className="h-full w-full object-cover" />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {steps.map((step) => (
+        <div key={step.key} className="mt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-app-text-muted">{step.label}</p>
+          {step.data?.notes ? <p className="mt-1 whitespace-pre-wrap text-[15px] text-app-text">{step.data.notes}</p> : null}
+          {(step.data?.media ?? []).filter((m) => m?.url).length > 0 ? (
+            <ul className="mt-2 flex gap-2 overflow-x-auto">
+              {(step.data?.media ?? []).filter((m) => m?.url).map((m, i) => (
+                <li key={m.id || m.url} className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-app-surface-sunken">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={m.url} alt={`${step.label}, photo ${i + 1}`} className="h-full w-full object-cover" />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
     </section>
+  );
+}
+
+/** Ending a problem between the two, without the team (2C.14 resolve): who may is the server's `actions`. */
+function ResolveButtons({ value, busy, run }: { value: Item; busy: string | null; run: ReturnType<typeof useItemRun>['run'] }) {
+  const actions = value.actions ?? {};
+  if (!actions.resolve_sorted && !actions.resolve_give_back) return null;
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row" data-testid="item.resolve">
+      {actions.resolve_sorted ? (
+        <button type="button" data-testid="item.resolve.sorted" disabled={!!busy}
+          onClick={() => void run('sorted', () => api.dispatchGoods.resolve(value.id, 'sorted'), 'Sorted.')} className={`${PRIMARY} flex-1`}>It’s fine after all</button>
+      ) : null}
+      {actions.resolve_give_back ? (
+        <button type="button" data-testid="item.resolve.giveBack" disabled={!!busy}
+          onClick={async () => {
+            if (!(await confirmStore.open({ title: 'Call it off and give it all back?', description: 'Every hold is released and anything charged is refunded in full.', confirmLabel: 'Give it back', cancelLabel: 'Back', variant: 'destructive' }))) return;
+            await run('give_back', () => api.dispatchGoods.resolve(value.id, 'give_back'), 'Called off. Everything goes back.');
+          }} className={`${QUIET} flex-1`}>Call it off and give it back</button>
+      ) : null}
+    </div>
   );
 }
 
@@ -438,7 +475,7 @@ function ProspectPart({ value }: { value: Item }) {
       {mine ? (
         <section data-testid="item.myOffer" data-state={mine.state} className={CARD}>
           <h3 className="text-[15px] font-bold text-app-text">Your offer</h3>
-          <p className="mt-1 text-[15px] text-app-text">{[mine.amount_text, mine.window?.label].filter(Boolean).join(' · ') || 'Sent'}</p>
+          <p className="mt-1 text-[15px] text-app-text">{[mine.amount_text, windowText(mine.window)].filter(Boolean).join(' · ') || mine.state_text || 'Sent'}</p>
           {mine.message ? <p className="mt-1 text-[13px] text-app-text-secondary">{mine.message}</p> : null}
           {mine.state === 'approved_pay_now' ? (
             <p className="mt-1 text-[13px] text-app-text">{`Approved. Pay by ${when(mine.pay_by) || 'tomorrow'} to keep it; your card is charged only once you’ve picked it up.`}</p>
@@ -484,14 +521,27 @@ function OfferSheet({ value, onClose }: { value: Item; onClose: () => void }) {
   const ask = value.scope?.terms?.ask_cents ?? value.price_cents ?? null;
   const [amount, setAmount] = useState(ask ? String(ask / 100) : '');
   const [slot, setSlot] = useState<number | null>(null);
+  const maxDays = value.scope?.terms?.max_days ?? value.max_days ?? 1;
+  const lending = value.route_mode === 'item_rent' || value.route_mode === 'item_borrow';
+  const [days, setDays] = useState(1);
   const attempt = useRef<string>(requestId());
   const sale = value.route_mode === 'item_sale';
   const cents = sale ? parseDollars(amount) : null;
   const choices = slots.data?.slots ?? [];
   const send = async () => {
     const picked = slot !== null ? choices[slot] : null;
-    if (!picked || (sale && !cents)) return;
-    const ok = await run('offer', () => api.dispatchGoods.makeOffer(value.id, { ...(sale ? { amount_cents: cents } : {}), window: picked, client_request_id: attempt.current }));
+    if (!picked?.start_at || !picked?.end_at || (sale && !cents)) return;
+    let under: string | null = null;
+    const ok = await run('offer', async () => {
+      const answer = await api.dispatchGoods.makeOffer(value.id, {
+        ...(sale ? { amount_cents: cents } : {}), window: { start_at: picked.start_at as string, end_at: picked.end_at as string },
+        ...(lending ? { days } : {}), client_request_id: attempt.current,
+      });
+      // Under the floor: answered kindly at once; nothing was written and the owner never hears of it.
+      if (!answer.offer?.id) under = answer.offer?.message || 'The seller isn’t taking offers at that price.';
+      return answer;
+    });
+    if (under) toast.info(under);
     if (ok) onClose();
   };
   return (
@@ -513,12 +563,20 @@ function OfferSheet({ value, onClose }: { value: Item; onClose: () => void }) {
               {choices.map((c, i) => (
                 <label key={`${c.start_at}-${i}`} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${slot === i ? 'border-primary-500 bg-primary-50/60 dark:bg-primary-900/20' : 'border-app-border'}`}>
                   <input type="radio" name="item-slot" checked={slot === i} onChange={() => setSlot(i)} />
-                  <span className="text-app-text">{c.label || when(c.start_at)}</span>
+                  <span className="text-app-text">{windowText(c)}</span>
                 </label>
               ))}
             </div>
           )}
         </fieldset>
+        {lending && maxDays > 1 ? (
+          <label className="block">
+            <span className="mb-1 block text-sm font-semibold text-app-text">For how long</span>
+            <select value={days} onChange={(e) => setDays(Number(e.target.value))} className={`${FIELD} sm:max-w-40`}>
+              {Array.from({ length: maxDays }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d === 1 ? '1 day' : `${d} days`}</option>)}
+            </select>
+          </label>
+        ) : null}
         <p className="text-xs text-app-text-secondary">The owner sees your offer and that you’re verified, not your name, until it’s agreed.</p>
         <button type="button" data-testid="item.offer.send" disabled={!!busy || slot === null || (sale && !cents)} onClick={() => void send()} className={`${PRIMARY} w-full`}>
           {busy ? 'Sending…' : sale && cents ? `Offer ${formatCents(cents)}` : 'Send'}
@@ -528,41 +586,56 @@ function OfferSheet({ value, onClose }: { value: Item; onClose: () => void }) {
   );
 }
 
-/** Holds on the card (price, or rental fee then deposit), each with Stripe's own form, then the server checks them. */
+/**
+ * Holds on the card (2C.14): the next hold that still wants a card, with Stripe's own form, then the next, until the
+ * server answers none (a sale: the price; a rental: the rent, then the deposit). Charged only once it's picked up.
+ */
 function PaySheet({ value, digest, onClose }: { value: Item; digest: string; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const attempt = useRef<string>(requestId());
-  const [step, setStep] = useState(0);
-  const holds = useQuery({
-    queryKey: ['dispatch', 'goods', 'pay', value.id, digest],
-    queryFn: () => api.dispatchGoods.pay(value.id, { terms_digest: digest, client_request_id: attempt.current }),
-    retry: false, staleTime: Infinity, gcTime: 0,
-  });
-  const payments = holds.data?.payments ?? [];
-  const current = payments[step] ?? null;
+  const [sheet, setSheet] = useState<(api.dispatch.PaymentSheet & { role?: string }) | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const roleWords: Record<string, string> = { price: 'the price', rent_fee: 'the rental', deposit: 'the refundable deposit' };
-  const back = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}`;
+  const finish = (next: Item | undefined) => {
+    if (next?.id) queryClient.setQueryData(dispatchKeys.one(value.id), { dispatch: next });
+    else void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
+    toast.success('Held. The address shows around pickup time.');
+    onClose();
+  };
+  const next = async () => {
+    setLoading(true);
+    setProblem(null);
+    try {
+      const answer = await api.dispatchGoods.pay(value.id, { terms_digest: digest });
+      if (answer.pay?.client_secret) setSheet(answer.pay);
+      else finish(answer.dispatch);
+    } catch (error) {
+      setProblem(goodsErrorText(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+  const started = useRef(false);
+  if (!started.current) { started.current = true; void next(); }
+  const amount = sheet ? sheet.amount_text || formatCents(sheet.amount_cents) : '';
   return (
     <BottomSheet open onClose={onClose} title="Hold on your card" subhead="Charged only once you’ve picked it up. Called off before that, it’s released in full.">
       <div className="space-y-3" data-testid="item.paySheet">
-        {holds.isError ? <p role="alert" className="text-sm text-red-600">{goodsErrorText(holds.error)}</p> : null}
-        {!current && holds.isPending ? <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading the payment form" /> : null}
-        {current ? (
+        {problem ? <p role="alert" className="text-sm text-red-600">{problem}</p> : null}
+        {loading && !sheet ? <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading the payment form" /> : null}
+        {sheet ? (
           <>
-            {payments.length > 1 ? <p className="text-sm text-app-text">{`Step ${step + 1} of ${payments.length}: ${roleWords[current.role] || 'the hold'}, ${current.amount_text || formatCents(current.amount_cents)}`}</p> : null}
+            {sheet.role ? <p className="text-sm text-app-text">{`Hold ${roleWords[sheet.role] || 'the amount'}: ${amount}`}</p> : null}
             <PayWithStripe
-              key={current.payment_id}
-              sheet={{ client_secret: current.client_secret, publishable_key: null as unknown as string, quote: { total_text: current.amount_text || formatCents(current.amount_cents) } }}
-              returnUrl={`${window.location.origin}${back}`}
-              payLabel={`Hold ${current.amount_text || formatCents(current.amount_cents)}`}
-              confirm={async () => (step + 1 < payments.length ? null : api.dispatchGoods.paySync(value.id))}
-              onPaid={(result) => {
-                if (step + 1 < payments.length) { setStep(step + 1); return; }
-                const next = (result as { dispatch?: Item } | null)?.dispatch;
-                if (next?.id) queryClient.setQueryData(dispatchKeys.one(value.id), { dispatch: next });
-                else void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
-                toast.success('Held. The address shows around pickup time.');
-                onClose();
+              key={sheet.payment_id}
+              sheet={{ client_secret: sheet.client_secret, publishable_key: sheet.publishable_key as string, quote: { total_text: amount } }}
+              returnUrl={typeof window === 'undefined' ? '' : window.location.href}
+              payLabel={`Hold ${amount}`}
+              confirm={() => api.dispatchGoods.pay(value.id, { terms_digest: digest })}
+              onPaid={(answer) => {
+                const reply = answer as { dispatch?: Item; pay?: (api.dispatch.PaymentSheet & { role?: string }) | null } | null;
+                if (reply?.pay?.client_secret) setSheet(reply.pay);
+                else finish(reply?.dispatch);
               }}
               onCancel={onClose}
               overCodes={['PAY_WINDOW_PASSED', 'OFFER_NOT_OPEN']}
@@ -592,14 +665,22 @@ function AcceptedPart({ value }: { value: Item }) {
         <section data-testid="item.depositProposal" className={CARD}>
           <h3 className="text-[15px] font-bold text-app-text">{`The owner asks to keep ${proposal.kept_text || formatCents(proposal.kept_cents)} of the deposit`}</h3>
           {proposal.notes ? <p className="mt-1 text-[15px] text-app-text">{proposal.notes}</p> : null}
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-            {value.terms_digest ? (
-              <button type="button" disabled={!!busy} onClick={() => void run('accept-deposit', () => api.dispatchGoods.acceptDeposit(value.id, value.terms_digest as string), 'Done. The rest goes back to you.')} className={`${PRIMARY} flex-1`}>Accept</button>
-            ) : null}
-            <p className="flex-1 self-center text-xs text-app-text-secondary">Or leave it to the Pantopus team: they decide.</p>
-          </div>
+          {proposal.back_text ? <p className="mt-1 text-[13px] text-app-text-secondary">{proposal.back_text}</p> : null}
+          {actions.answer_deposit !== false ? (
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              {proposal.terms_digest || value.terms_digest ? (
+                <button type="button" data-testid="item.deposit.accept" disabled={!!busy}
+                  onClick={() => void run('accept-deposit', () => api.dispatchGoods.answerDeposit(value.id, { accept: true, terms_digest: (proposal.terms_digest || value.terms_digest) as string }), 'Done.')}
+                  className={`${PRIMARY} flex-1`}>Accept</button>
+              ) : null}
+              <button type="button" data-testid="item.deposit.leave" disabled={!!busy}
+                onClick={() => void run('leave-deposit', () => api.dispatchGoods.answerDeposit(value.id, { accept: false }), 'The Pantopus team decides.')}
+                className={`${QUIET} flex-1`}>Leave it to Pantopus</button>
+            </div>
+          ) : null}
         </section>
       ) : null}
+      <ResolveButtons value={value} busy={busy} run={run} />
       <div className="space-y-2">
         {actions.picked_up ? <button type="button" data-testid="item.pickedUp" disabled={!!busy} onClick={() => setStep('picked_up')} className={`${PRIMARY} w-full`}>Picked up</button> : null}
         {actions.returned ? <button type="button" data-testid="item.returned" disabled={!!busy} onClick={() => setStep('returned')} className={`${PRIMARY} w-full`}>Returned</button> : null}
@@ -632,7 +713,7 @@ function WindowSheet({ value, onClose }: { value: Item; onClose: () => void }) {
         <div className="grid gap-2 sm:grid-cols-2">
           {choices.map((c, i) => (
             <label key={`${c.start_at}-${i}`} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${slot === i ? 'border-primary-500' : 'border-app-border'}`}>
-              <input type="radio" name="item-window" checked={slot === i} onChange={() => setSlot(i)} /><span className="text-app-text">{c.label || when(c.start_at)}</span>
+              <input type="radio" name="item-window" checked={slot === i} onChange={() => setSlot(i)} /><span className="text-app-text">{windowText(c)}</span>
             </label>
           ))}
         </div>
@@ -646,20 +727,15 @@ function WindowSheet({ value, onClose }: { value: Item; onClose: () => void }) {
 
 function RunnerSheet({ value, onClose }: { value: Item; onClose: () => void }) {
   const { busy, run } = useItemRun(value);
-  const home = useQuery({ ...primaryHomeQuery(), retry: false }).data?.home ?? null;
-  const pickupWindow = value.pickup?.window ?? value.scheduled_window ?? null;
   const attempt = useRef<string>(requestId());
   return (
-    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Have someone pick it up" subhead="A verified helper near you collects it and brings it to your door.">
+    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Have someone pick it up" subhead="A verified helper near you collects it for you, as a free favor.">
       <div className="space-y-3">
-        <p className="text-sm text-app-text">{pickupWindow?.label ? `Pickup ${pickupWindow.label}, delivered to your home.` : 'Delivered to your home.'}</p>
-        <button type="button" disabled={!!busy || !home?.id || !pickupWindow}
-          onClick={async () => {
-            if (!home?.id || !pickupWindow) return;
-            if (await run('runner', () => api.dispatchGoods.pickupRun(value.id, { window: pickupWindow, drop_home_id: home.id, client_request_id: attempt.current }), 'Asked. You’ll hear when someone takes it.')) onClose();
-          }}
+        <p className="text-sm text-app-text">{windowText(value.pickup?.window ?? value.scheduled_window) ? `At the pickup time, ${windowText(value.pickup?.window ?? value.scheduled_window)}.` : 'At the pickup time.'}</p>
+        <button type="button" data-testid="item.pickupRun.send" disabled={!!busy}
+          onClick={async () => { if (await run('runner', () => api.dispatchGoods.pickupRun(value.id, attempt.current), 'Asked. You’ll hear when someone takes it.')) onClose(); }}
           className={`${PRIMARY} w-full`}>{busy ? 'Asking…' : 'Ask for a helper'}</button>
-        {!home?.id ? <p className="text-xs text-app-text-secondary">This needs your verified home.</p> : null}
+        <p className="text-xs text-app-text-secondary">If nobody can, you can still collect it yourself.</p>
       </div>
     </BottomSheet>
   );

@@ -25,9 +25,12 @@ export default function SellItem() {
   const home = useQuery({ ...primaryHomeQuery(), enabled: !!gate, retry: false }).data?.home ?? null;
   const picker = usePhotoPicker(6);
 
-  const modes = (options.data?.modes ?? ['item_free', 'item_borrow']).filter((m) => MODE_LABELS[m]);
+  // As built the server names each mode `{ key, label }`; the first pin sent plain keys.
+  const modes = (options.data?.modes ?? ['item_free', 'item_borrow'])
+    .map((m) => (typeof m === 'string' ? { key: m, label: MODE_LABELS[m] ?? m } : { key: m.key, label: MODE_LABELS[m.key] ?? m.label }))
+    .filter((m) => MODE_LABELS[m.key]);
   const [mode, setMode] = useState<string>('');
-  useEffect(() => { if (!mode && modes.length) setMode(modes[0]); }, [mode, modes]);
+  useEffect(() => { if (!mode && modes.length) setMode(modes[0].key); }, [mode, modes]);
   const [specs, setSpecs] = useState<dispatchGoods.ItemSpecs>({});
   const [comps, setComps] = useState<dispatchGoods.ItemSpecs['comps']>(null);
   const [ask, setAsk] = useState('');
@@ -94,6 +97,7 @@ export default function SellItem() {
     if (mode === 'item_sale' && (!askCents || askCents < 500)) return setProblem('Set a price of $5 or more.');
     if (mode === 'item_sale' && floor.trim() && (!floorCents || floorCents > (askCents ?? 0))) return setProblem('The lowest offer can’t be more than the price.');
     if (mode === 'item_rent' && (!dayCents || dayCents < 500)) return setProblem('Set a daily price of $5 or more.');
+    if (mode === 'item_rent' && depositCents !== null && depositCents !== 0 && (depositCents < 500 || depositCents > 50000)) return setProblem('A deposit is none, or $5 to $500.');
     setBusy('list');
     setProblem(null);
     try {
@@ -160,8 +164,8 @@ export default function SellItem() {
         <section className={CARD}>
           <div className="flex flex-wrap gap-2" role="group" aria-label="What to do with it">
             {modes.map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} data-testid={`sell.mode.${m}`}
-                className={`h-9 rounded-full border px-4 text-sm font-semibold ${mode === m ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{MODE_LABELS[m]}</button>
+              <button key={m.key} type="button" aria-pressed={mode === m.key} onClick={() => setMode(m.key)} data-testid={`sell.mode.${m.key}`}
+                className={`h-9 rounded-full border px-4 text-sm font-semibold ${mode === m.key ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{m.label}</button>
             ))}
           </div>
           <div className="mt-4 space-y-3">
@@ -244,11 +248,10 @@ export default function SellItem() {
           <div className="mt-4 space-y-2 text-sm text-app-text">
             <label className="flex items-center gap-2"><input type="radio" name="sell-access" checked={accessKind === 'porch_pickup'} onChange={() => setAccessKind('porch_pickup')} />Left on the porch</label>
             <label className="flex items-center gap-2"><input type="radio" name="sell-access" checked={accessKind === 'person_present'} onChange={() => setAccessKind('person_present')} />I’ll hand it over</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />Only people with a verified home</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={allowRunner} onChange={(e) => setAllowRunner(e.target.checked)} />A verified helper may collect it for them</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={keepDefaults} onChange={(e) => setKeepDefaults(e.target.checked)} />Use these next time</label>
           </div>
-          <p className="mt-3 text-xs text-app-text-secondary">Your address shows only to the person you agree with, once it’s arranged and paid, around pickup time.</p>
+          <p className="mt-3 text-xs text-app-text-secondary">Only people with a verified home can take it. Your address shows only to the person you agree with, once it’s arranged and paid, around pickup time.</p>
         </section>
 
         {problem ? <p role="alert" data-testid="sell.error" className="text-sm text-red-600 dark:text-red-400">{problem}</p> : null}

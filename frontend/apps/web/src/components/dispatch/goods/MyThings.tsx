@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Package } from 'lucide-react';
 import * as api from '@pantopus/api';
-import type { dispatchGoods } from '@pantopus/api';
 import { dispatchPath, useDispatchOn } from '@/lib/dispatch';
 import { modeWords, priceLine } from './itemParts';
 
@@ -17,11 +16,10 @@ export default function MyThings({ enabled }: { enabled: boolean }) {
   const list = useQuery({
     queryKey: ['dispatch', 'goods', 'mine', 'active'],
     queryFn: async () => {
-      const [offer, want] = await Promise.all([
-        api.dispatchGoods.listMine({ side: 'offer', status: 'active' }).catch(() => ({ items: [] as dispatchGoods.ItemDispatch[] })),
-        api.dispatchGoods.listMine({ side: 'want', status: 'active' }).catch(() => ({ items: [] as dispatchGoods.ItemDispatch[] })),
-      ]);
-      return [...(offer.items ?? []), ...(want.items ?? [])];
+      const sides = ['offer', 'offers', 'want'] as const;
+      const pages = await Promise.all(sides.map((side) => api.dispatchGoods.listMine({ side, status: 'active' }).catch(() => null)));
+      const seen = new Set<string>();
+      return pages.flatMap((page) => page?.dispatches ?? page?.items ?? []).filter((d) => (d?.id && !seen.has(d.id) ? (seen.add(d.id), true) : false));
     },
     enabled: enabled && on,
     staleTime: 30_000,

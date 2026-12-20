@@ -12,7 +12,7 @@
 // ============================================================
 
 import { del, get, patch, post, put } from '../client';
-import type { DispatchDTO, DispatchPhoto, DispatchWindow } from './dispatch';
+import type { DispatchDTO, DispatchPayment, DispatchPhoto, DispatchWindow, PaymentSheet } from './dispatch';
 
 const base = '/api/dispatch/goods';
 const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
@@ -68,7 +68,14 @@ export interface ItemCard {
   title?: string;
   category?: string | null;
   condition?: string | null;
+  /** ≤ 3 (as built); `photo_urls` on the first pin. */
+  photos?: DispatchPhoto[];
   photo_urls?: string[];
+  max_days?: number | null;
+  distance_miles?: number | null;
+  distance_text?: string | null;
+  /** "/app/dispatch/<id>" */
+  deep_link?: string | null;
   price_cents?: number | null;
   price_text?: string | null;
   rent_day_cents?: number | null;
@@ -87,12 +94,20 @@ export interface WatchOffer {
   sentence?: string | null;
 }
 
-export type OfferState = 'waiting' | 'approved_pay_now' | 'yours' | 'not_accepted' | 'withdrawn' | 'expired' | (string & {});
+export type OfferState = 'waiting' | 'approved_pay_now' | 'yours' | 'not_accepted' | 'withdrawn' | 'expired'
+  | 'approved_waiting_payment' | 'accepted' | (string & {});
 
 /** An offer: to its offerer (`can.withdraw / pay`), or to the owner (`from`, `can.approve / decline`). */
 export interface Offer {
-  id: string;
+  /** null for an offer under the floor: answered at once, nothing written. */
+  id: string | null;
   state?: OfferState;
+  state_text?: string | null;
+  made_at?: string | null;
+  /** The owner of a paid item: the rail's fee and what they get. */
+  fee_cents?: number | null;
+  you_get_cents?: number | null;
+  you_get_text?: string | null;
   amount_cents?: number | null;
   amount_text?: string | null;
   deposit_cents?: number | null;
@@ -102,7 +117,7 @@ export interface Offer {
   pay_by?: string | null;
   /** Only when not accepted: "The seller isn't taking offers at that price." */
   message?: string | null;
-  from?: { verified_resident?: boolean; distance_label?: string | null; name?: string | null } | null;
+  from?: { verified_resident?: boolean; distance_label?: string | null; distance_miles?: number | null; distance_text?: string | null; name?: string | null } | null;
   can?: { withdraw?: boolean; pay?: boolean; offer_again_at?: string | null; approve?: boolean; decline?: boolean };
 }
 
@@ -129,11 +144,26 @@ export interface ItemRental {
   return_due_at?: string | null;
   before_photos?: boolean;
   after_photos?: boolean;
-  deposit?: { cents?: number | null; text?: string | null; state?: string | null; kept_cents?: number | null; proposal?: { kept_cents?: number; kept_text?: string | null; notes?: string | null; media?: DispatchPhoto[] } | null } | null;
+  deposit?: {
+    cents?: number | null; text?: string | null; state?: string | null; kept_cents?: number | null;
+    /** false: kept whole or not at all between the two (no amount field). */
+    keep_part?: boolean;
+    declined?: boolean;
+    proposal?: { kept_cents?: number; kept_text?: string | null; back_text?: string | null; notes?: string | null; at?: string | null; terms_digest?: string | null; media?: DispatchPhoto[] } | null;
+  } | null;
 }
 
 export interface ItemActions {
   publish?: boolean;
+  edit?: boolean;
+  unpublish?: boolean;
+  unwatch?: boolean;
+  answer_window?: boolean;
+  resolve_sorted?: boolean;
+  resolve_give_back?: boolean;
+  propose_deposit?: boolean;
+  answer_deposit?: boolean;
+  collected?: boolean;
   offer?: boolean;
   withdraw?: boolean;
   approve_offer?: boolean;
@@ -160,8 +190,19 @@ export interface ItemScope {
 }
 
 /** An item dispatch: the base DTO with its item blocks beside it (2C.10). */
-export interface ItemDispatch extends Omit<DispatchDTO, 'scope' | 'actions'> {
+/** One step of an item's handoff record. */
+export interface ItemProofStep {
+  by?: string | null;
+  at?: string | null;
+  notes?: string | null;
+  media?: DispatchPhoto[];
+}
+
+export interface ItemDispatch extends Omit<DispatchDTO, 'scope' | 'actions' | 'completion_proof' | 'pending_approval'> {
   scope?: ItemScope | null;
+  completion_proof?: { handoff?: ItemProofStep | null; received?: ItemProofStep | null; before?: ItemProofStep | null; after?: ItemProofStep | null } | null;
+  /** The owner: a paid item approved and not yet paid for. */
+  pending_approval?: { invite_id: string; pay_by?: string | null } | null;
   floor_cents?: number | null;
   floor_text?: string | null;
   offers?: Offer[];
@@ -173,11 +214,21 @@ export interface ItemDispatch extends Omit<DispatchDTO, 'scope' | 'actions'> {
   watch?: { state?: 'off' | 'watching' | 'found' | 'ended' | (string & {}); expires_at?: string | null } | null;
   other_party?: { name?: string | null } | null;
   distance_label?: string | null;
+  /** Invited / released: whether the item still takes offers (they never read its status). */
+  open?: boolean;
+  max_days?: number | null;
+  /** The rail's holds, one per role (owner and accepted person). */
+  payments?: DispatchPayment[];
+  /** The approved person, before paying: what they will be asked to hold. */
+  to_pay?: { role: string; amount_cents: number; amount_text?: string | null }[];
   actions?: ItemActions & DispatchDTO['actions'];
 }
 
 export interface GoodsOptions {
-  modes?: ItemMode[];
+  /** As built: `{ key, label }`; plain keys on the first pin. */
+  modes?: ({ key: ItemMode; label: string } | ItemMode)[];
+  access_kinds?: { key: string; label: string }[];
+  attention_kinds?: { key: string; label: string }[];
   categories?: { key: string; label: string }[];
   conditions?: { key: string; label: string }[];
   limits?: Record<string, number>;
@@ -210,8 +261,16 @@ export const publish = (id: string, data: { floor_cents?: number | null } = {}) 
 export const setFloor = (id: string, floorCents: number) => put<{ floor_cents: number }>(`${one(id)}/floor`, { floor_cents: floorCents });
 export const unpublish = (id: string) => post<{ dispatch: ItemDispatch }>(`${one(id)}/unpublish`, {});
 
-export const listMine = (params: { side?: 'offer' | 'want'; status?: 'active' | 'closed'; cursor?: string | null } = {}) =>
-  get<{ items: ItemDispatch[]; next_cursor?: string | null }>(`${base}/mine`, { ...params, cursor: params.cursor || undefined });
+/** `offer`: own items · `want`: watches · `offers`: items they offered on. */
+export const listMine = (params: { side?: 'offer' | 'want' | 'offers'; status?: 'active' | 'closed' | 'drafts'; cursor?: string | null } = {}) =>
+  get<{ dispatches?: ItemDispatch[]; items?: ItemDispatch[]; next_cursor?: string | null }>(`${base}/mine`, { ...params, cursor: params.cursor || undefined });
+
+/**
+ * "Looking for something?": a want from the person's words alone ("a jogging stroller under $120"). Answers its
+ * matches, or the one Demand Watch sentence, and for a borrow `ask_people` (send its prompt through the 2B draft).
+ */
+export const createWant = (data: { prompt?: string; query?: string; category?: string | null; max_price_cents?: number | null; modes?: ItemMode[]; radius_miles?: number; home_id?: string | null; client_request_id: string }) =>
+  post<{ dispatch: ItemDispatch; matches?: ItemCard[]; watch_offer?: WatchOffer | null; ask_people?: { prompt: string; eligible_count?: number; route_mode?: string } | null }>(`${base}/wants`, data);
 
 export const getItem = (id: string) => get<{ dispatch: ItemDispatch }>(one(id));
 
@@ -230,9 +289,9 @@ export const ask = (id: string, question: string) =>
 
 export const getSlots = (id: string) => get<{ slots: DispatchWindow[] }>(`${one(id)}/slots`);
 
-/** 409 OFFER_TOO_SOON (`details.retry_at`), OFFERS_FULL, OFFER_EXISTS, NOT_OPEN; 403 VERIFICATION_REQUIRED (`details.need`). */
-export const makeOffer = (id: string, data: { amount_cents?: number | null; window: DispatchWindow; client_request_id: string }) =>
-  post<{ offer: Offer }>(`${one(id)}/offers`, data);
+/** `window` one of `slots`; `days` for a rental or a loan. Under the floor: `offer.id` null, `state: 'not_accepted'`. */
+export const makeOffer = (id: string, data: { amount_cents?: number | null; window: { start_at: string; end_at: string }; days?: number; client_request_id: string }) =>
+  post<{ dispatch?: ItemDispatch; offer: Offer }>(`${one(id)}/offers`, data);
 export const withdrawOffer = (id: string) => del<{ offer: Offer }>(`${one(id)}/offers/mine`);
 
 export const approveOffer = (id: string, offerId: string, data: { terms_digest: string; access_instructions?: string | null; client_request_id: string }) =>
@@ -240,17 +299,17 @@ export const approveOffer = (id: string, offerId: string, data: { terms_digest: 
 export const declineOffer = (id: string, offerId: string) =>
   post<{ dispatch: ItemDispatch }>(`${one(id)}/offers/${encodeURIComponent(offerId)}/decline`, {});
 
-export interface ItemPayment {
-  role: 'price' | 'rent_fee' | 'deposit' | (string & {});
-  payment_id: string;
-  client_secret: string;
-  amount_cents: number;
-  amount_text?: string | null;
-}
-/** The holds to authorize by card (each a manual-capture PaymentIntent), then `paySync`. */
-export const pay = (id: string, data: { terms_digest: string; client_request_id: string }) =>
-  post<{ payments: ItemPayment[]; pay_by?: string | null }>(`${one(id)}/pay`, data);
-export const paySync = (id: string) => post<{ dispatch: ItemDispatch }>(`${one(id)}/pay/sync`, {});
+/**
+ * The next hold that still wants its card (a sale: the price; a rental: the rent, then the deposit): show it with the
+ * existing payment sheet, then call again until `pay` is null (the item is then scheduled).
+ */
+export const pay = (id: string, data: { terms_digest: string; client_request_id?: string }) =>
+  post<{ dispatch?: ItemDispatch; pay: (PaymentSheet & { role?: string }) | null; pays?: { role: string; amount_cents: number; amount_text?: string | null }[]; pay_by?: string | null }>(`${one(id)}/pay`, data);
+/** Asks Stripe now when the webhook is late. 409 PAYMENT_NOT_AUTHORIZED while a hold is missing. */
+export const payConfirm = (id: string) => post<{ dispatch: ItemDispatch }>(`${one(id)}/pay/confirm`, {});
+
+/** Ends a problem between the two: `sorted` (the payer: it's fine) or `give_back` (the payee: call it off, all back). */
+export const resolve = (id: string, outcome: 'sorted' | 'give_back') => post<{ dispatch: ItemDispatch }>(`${one(id)}/resolve`, { outcome });
 
 export type HandoffStep = 'handed_off' | 'picked_up' | 'returned' | 'return_confirmed';
 export const handoff = (id: string, data: { step: HandoffStep; media_file_ids?: string[]; notes?: string | null; client_request_id: string }) =>
@@ -260,16 +319,34 @@ export const askWindow = (id: string, window: DispatchWindow) => post<{ dispatch
 export const answerWindow = (id: string, data: { approve: true; terms_digest: string } | { approve: false }) =>
   post<{ dispatch: ItemDispatch }>(`${one(id)}/window`, data);
 
-export const proposeDeposit = (id: string, data: { kept_cents: number; media_file_ids: string[]; notes?: string | null }) =>
+/** The owner keeps the deposit (whole, while `keep_part` is false), with photos here or from the return. */
+export const proposeDeposit = (id: string, data: { kept_cents: number; media_file_ids?: string[]; notes?: string | null }) =>
   post<{ dispatch: ItemDispatch }>(`${one(id)}/deposit`, data);
-export const acceptDeposit = (id: string, termsDigest: string) =>
-  post<{ dispatch: ItemDispatch }>(`${one(id)}/deposit`, { accept: true, terms_digest: termsDigest });
+/** The renter: accept (with the proposal's digest), or leave it to the Pantopus team. */
+export const answerDeposit = (id: string, data: { accept: true; terms_digest: string } | { accept: false }) =>
+  post<{ dispatch: ItemDispatch }>(`${one(id)}/deposit`, data);
 
 export const cancel = (id: string, data: { relist?: boolean; client_request_id: string }) => post<{ dispatch: ItemDispatch }>(`${one(id)}/cancel`, data);
 export const refund = (id: string, clientRequestId: string) => post<{ dispatch: ItemDispatch }>(`${one(id)}/refund`, { client_request_id: clientRequestId });
 export const attention = (id: string, data: { kind: 'not_as_described' | 'no_show' | 'damaged' | 'not_returned' | 'other'; notes?: string | null; media_file_ids?: string[] }) =>
   post<{ dispatch: ItemDispatch }>(`${one(id)}/attention`, data);
 
-/** A helper collects it for the accepted person (owner allows runners; 2C.8). */
-export const pickupRun = (id: string, data: { window: DispatchWindow; drop_home_id: string; client_request_id: string }) =>
-  post<{ dispatch: DispatchDTO }>(`${one(id)}/pickup-run`, data);
+/** A helper collects it for the accepted person (a sale or a giveaway; the owner allows runners). 409 NOBODY_AVAILABLE. */
+export const pickupRun = (id: string, clientRequestId: string) =>
+  post<{ run: DispatchDTO; dispatch: ItemDispatch }>(`${one(id)}/pickup-run`, { client_request_id: clientRequestId });
+
+/** The runner's view of what to collect: the address only by the item's unlock rule, while the run is on. */
+export interface RunnerPickup {
+  id: string;
+  run_id: string;
+  viewer_role?: 'runner' | (string & {});
+  area_label?: string | null;
+  scope?: { item_specs?: { title?: string; photos?: DispatchPhoto[] } } | null;
+  status?: string;
+  pickup?: { window?: DispatchWindow | null; unlocks_at?: string | null; handoff_recorded?: boolean } | null;
+  address?: import('./dispatch').DispatchAddress | null;
+  access?: import('./dispatch').DispatchAccess | null;
+  actions?: { collected?: boolean };
+}
+export const getRunnerPickup = (runId: string) => get<{ pickup: RunnerPickup }>(`${base}/pickup-run/${encodeURIComponent(runId)}`);
+export const markCollected = (runId: string) => post<{ pickup: RunnerPickup }>(`${base}/pickup-run/${encodeURIComponent(runId)}/collected`, {});
