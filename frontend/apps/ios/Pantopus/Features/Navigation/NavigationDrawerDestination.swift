@@ -46,6 +46,8 @@ enum NavigationDrawerDestination: Hashable {
     case offersAndBids
     case postTask
     case walletAndPayments
+    /// "Order, book & shop" (spec 2.1b, 2026-12-20): the doorway to local commerce, as 🔍 and Today's Order & Book open it.
+    case orderBookShop
     case settings
     case helpSupport
 

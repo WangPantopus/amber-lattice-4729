@@ -230,6 +230,15 @@ public final class RootTabModel {
     /// The side menu is open (each tab's menu button sets it; the drawer,
     /// hosted by `RootTabView`, clears it when it closes).
     public var showsNavigationMenu = false
+    /// "Create or ask" is up (+ on Today and Pulse, Today's Post pill, the menu's "Post or ask"): `RootTabView` presents
+    /// it above every tab (spec 2.1, 2026-12-20).
+    public var showsCreateSheet = false
+    /// What a "Create or ask" tile opens once the sheet has gone.
+    var pendingCreate: CreateOrAskTile?
+    /// "Post to Pulse": the composer every other "post" opens, above every tab.
+    var composingPost = false
+    /// "Find help or quotes" while "What do you need?" is on for the person.
+    var askingForHelp = false
     /// A side-menu choice waiting for the Place tab's stack (`HubTabRoot`),
     /// where the menu's screens open.
     var pendingMenuAction: NavigationMenuAction?
@@ -263,6 +272,21 @@ public final class RootTabModel {
     /// The chat button: Messages over the tab you're on.
     func openMessages() {
         selected = .messages
+    }
+
+    /// 🔍 on Today and Pulse and Today's Order & Book pill: "Order, book & shop", in the Place stack where the side
+    /// menu's screens open (spec 2.1b).
+    func openOrderBookShop() {
+        showsNavigationMenu = false
+        pendingMenuAction = .open(.orderBookShop)
+        selected = .place
+    }
+
+    /// Today's Pay pill: Pay & Wallet, in the Place stack (spec 2.1).
+    func openPayAndWallet() {
+        showsNavigationMenu = false
+        pendingMenuAction = .open(.walletAndPayments)
+        selected = .place
     }
 
     /// The send flow of a Christmas card, in the Mail tab, as Mail's own row
@@ -789,6 +813,86 @@ extension RootTabView {
     }
 }
 
+// MARK: - Create or ask
+
+extension RootTabView {
+    /// The sheet and the screens its tiles open, hosted above the tabs (a sheet inside a tab's stack is rebuilt on
+    /// iOS 27, #6136).
+    private var createOrAskHost: CreateOrAskHost {
+        CreateOrAskHost(model: model, business: drawerModel.businesses.first, onOpen: openCreated)
+    }
+
+    /// A tile was picked and the sheet has gone: what it opens.
+    private func openCreated(_ tile: CreateOrAskTile) {
+        switch tile {
+        case .post:
+            model.composingPost = true
+        case .moment:
+            if PulseReinventedFlags.shared.isOn {
+                // Moments are in Pulse: its Studio, which the Pulse tab presents.
+                model.selected = RootTab.pulseHome
+                Task { @MainActor in
+                    await Task.yield()
+                    ReinventedCreateSwitch.shared.openMoment()
+                }
+            } else {
+                MomentsNavigator.shared.pendingCompose = true
+                model.selected = .moments
+            }
+        case .plan:
+            Task { @MainActor in
+                await plansFlags.ready(account: signedInUserID)
+                guard plansFlags.plans else { return }
+                PlansNavigator.shared.pendingHost = PlansHostRequest(start: nil)
+                model.selected = .plans
+            }
+        case .help:
+            if DispatchFlags.shared.isOn {
+                model.askingForHelp = true
+            } else {
+                model.openOrderBookShop()
+            }
+        case let .business(id, _):
+            if let target = drawerModel.businesses.first(where: { $0.id == id }) {
+                drawerModel.pick(.business(target))
+                openFromMenu(.open(.businessOverview, context: drawerModel.context))
+            }
+        }
+    }
+}
+
+/// "Create or ask" and the screens its tiles open, above every tab.
+private struct CreateOrAskHost: ViewModifier {
+    @Bindable var model: RootTabModel
+    let business: NavigationDrawerSwitchTarget?
+    let onOpen: (CreateOrAskTile) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $model.showsCreateSheet, onDismiss: openPicked) {
+                CreateOrAskSheet(business: business) { model.pendingCreate = $0 }
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .fullScreenCover(isPresented: $model.composingPost) {
+                PulseComposeFlowView(
+                    onCancel: { model.composingPost = false },
+                    onPosted: { _ in model.composingPost = false }
+                )
+                .readableColumn()
+            }
+            .sheet(isPresented: $model.askingForHelp) {
+                DispatchNeedSheet(homeId: nil) { model.askingForHelp = false }
+            }
+    }
+
+    private func openPicked() {
+        guard let tile = model.pendingCreate else { return }
+        model.pendingCreate = nil
+        onOpen(tile)
+    }
+}
+
 // MARK: - The tabs
 
 extension RootTabView {
@@ -803,6 +907,10 @@ extension RootTabView {
     /// SwiftUI's TabView can't do: it shows every tab it hosts.
     private var tabs: some View {
         drawnTabs
+            // "Create or ask" and what its tiles open, above every tab (spec 2.1).
+            .modifier(createOrAskHost)
+            // What is going on now (Today's Needs you rows), for this account.
+            .task(id: signedInUserID) { ActiveNowStore.shared.signedIn(account: signedInUserID) }
     }
 
     /// Each tab's root is made once, when the tab first opens, and kept by the

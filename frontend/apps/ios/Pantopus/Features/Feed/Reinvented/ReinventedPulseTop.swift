@@ -41,6 +41,8 @@ struct ReinventedPulseTopLine: View {
             }
             viewSwitch
             lensButton
+            // 🔍 (Order, book & shop) and + (Create or ask) beside the chat button (2026-12-20).
+            TopActionButtons(screen: "reinventedPulse", floating: true, searchIcon: .shoppingBag)
             MessagesButton(accessibilityIdentifier: "reinventedPulse.chat", floating: false)
                 .background(Circle().fill(.regularMaterial).frame(width: 36, height: 36))
         }

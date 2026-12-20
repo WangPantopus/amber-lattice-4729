@@ -143,7 +143,8 @@ struct AddressTodayTabView: View {
         return true
     }
 
-    /// The side menu first, then the title, date and address, and the chat
+    /// The side menu first, then the title, date and address, then 🔍 and + (Navigation & UX Simplification,
+    /// 2026-12-20: Order, book & shop and Create or ask, in the room beside the title) and the chat
     /// button at the end (founder decisions 2026-10-20 and 2026-11-08). Over
     /// Around you's two pages it is the list's page wide, so the open post
     /// beside it has the screen's height.
@@ -159,6 +160,8 @@ struct AddressTodayTabView: View {
                 NavigationMenuButton(accessibilityIdentifier: "today.menu")
                     .padding(.top, -Spacing.s2)
                 titleBlock
+                TopActionButtons(screen: "today")
+                    .padding(.top, -Spacing.s2)
                 MessagesButton(accessibilityIdentifier: "today.chat")
                     .padding(.top, -Spacing.s2)
             }

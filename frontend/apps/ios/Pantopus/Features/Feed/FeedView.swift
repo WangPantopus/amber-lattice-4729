@@ -751,7 +751,9 @@ public struct FeedView: View {
             .accessibilityIdentifier("pulseViewModeToggle")
             // On an iPad the switch keeps the column's width while the row spans the window (the menu and Messages
             // buttons are 44 pt).
-            .keepsColumnWidthInSpanningBar(besides: 2 * Spacing.s2 + 2 * Spacing.s1 + 2 * 44)
+            .keepsColumnWidthInSpanningBar(besides: 2 * Spacing.s2 + 2 * Spacing.s1 + 2 * 44 + 2 * 38)
+            // 🔍 and + beside the chat button (Navigation & UX Simplification, 2026-12-20).
+            TopActionButtons(screen: "pulse")
             MessagesButton(accessibilityIdentifier: "nearby.chat")
         }
         .padding(.horizontal, Spacing.s2)

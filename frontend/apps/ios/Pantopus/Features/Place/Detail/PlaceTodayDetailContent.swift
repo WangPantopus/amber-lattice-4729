@@ -343,14 +343,27 @@ extension PlaceTodayDetailContent {
                     house: skyHouse
                 )
                 .padding(.top, 12)
+                // Ask Pantopus, Order & Book, Pay and Post right under the house (spec 2.1, 2026-12-20).
+                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
                 if houseOn { houseUnderPicture(proxy: proxy) }
-                TodayHourlyStrip(weather: data, sun: sunData, alerts: activeAlerts, calendar: skyCalendar)
-                    .padding(.top, 8)
+                // On Today the advisory at the top already names the alert: the strip leaves out its repeated band
+                // (spec 2.1's de-dupe); every hour, the rain line and the spoken summary stay.
+                TodayHourlyStrip(
+                    weather: data,
+                    sun: sunData,
+                    alerts: activeAlerts,
+                    calendar: skyCalendar,
+                    showsAlertBands: tab == nil || activeAlerts.isEmpty
+                )
+                .padding(.top, 8)
                 skyFooter(weather, proxy: proxy)
             } else {
                 PlaceDetailSectionLabel(text: "Weather")
                 vm.fallbackCard(weather)
+                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
             }
+        } else if let tab {
+            TodayQuickStrip(onAsk: tab.onAsk)
         }
     }
 

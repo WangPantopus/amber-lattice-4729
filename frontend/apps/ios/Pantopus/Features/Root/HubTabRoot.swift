@@ -489,6 +489,8 @@ public enum HubRoute: Hashable {
     case customerHub
     /// "Orders, bookings & rewards" (spec 2.4), on a segment; nil: Active, or Orders when only past orders are there.
     case activityHub(segment: ActivityHubSegment?)
+    /// "Order, book & shop" (spec 2.1b): search, the business map, intents, the person's shortcuts, and what matches.
+    case orderBookShop
 
     // MARK: - B1.6 batch-2 routing seam
 
@@ -1437,6 +1439,7 @@ public struct HubTabRoot: View {
         case .offersAndBids: return .offers
         case .postTask: return .quickPostGig(category: GigsCategory.all.rawValue)
         case .walletAndPayments: return .wallet
+        case .orderBookShop: return .orderBookShop
         case .settings: return .menu
         case .helpSupport: return .helpCenter
         // The switcher's "Add a business".
@@ -4141,6 +4144,14 @@ public struct HubTabRoot: View {
             ReceivedInvoicesView(viewModel: ReceivedInvoicesViewModel { invoiceId in
                 Task { @MainActor in push(.invoiceDetail(invoiceId: invoiceId)) }
             })
+        case .orderBookShop:
+            OrderBookShopView(actions: OrderBookShopActions(
+                openBusiness: { push(.businessProfile(businessId: $0)) },
+                // The business map while `business_map` is on for the person.
+                openMap: BusinessMapFlags.shared.isOn ? { push(.businessMap) } : nil,
+                openSearch: { push(.universalSearch) },
+                openRewards: { push(.rewards) }
+            ))
         case .customerHub:
             // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
             activityHub(segment: .receipts, receiptsStart: .all, push: push)
