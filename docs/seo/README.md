@@ -41,6 +41,7 @@ Read from `dev` and from the live site on November 23, 2026; kept up to date by 
 | The company | `/about`, `/about/data-sources`, `/contact`, `/privacy`, `/terms`, `/child-safety`, `/delete-account`, `/llms.txt`, `/llms-full.txt` |
 | People's own content | A shared post (`/posts/<id>`) or listed profile (`/<username>`, `/u/<username>`) can be read when a link leads to it; personal profiles are not listed in the sitemap (a local news story's post is listed at its `/news` address, and published business pages at `/b/<username>`). Plans, cards in the mail, Support Trains and every link-token page are closed. |
 | Gigs, Marketplace, general business directory, booking pages, personas | Nothing while their keys are off: their addresses redirect to `/`. |
+| Real-World Dispatch (asking local businesses, helpers and Crew Days; selling, renting, lending and giving away things) | Nothing, by design: every request is at someone's home. Every `/api/dispatch` answer says `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`, and so does every page under `/app/dispatch`, `/app/businesses/<id>/dispatch` and `/app/businesses/<id>/crew-days` (`next.config.js`); all of it is under `/app/`, in `PRIVATE_PATHS`, with no sitemap entry and no public page. An item someone puts up is matched privately and never listed. |
 
 ## When a feature is switched on
 
@@ -84,6 +85,7 @@ What each switched-off feature will need:
 | `beacon`, `personas` | Public pages at `/persona/<handle>`: profile structured data. |
 | `household_extras`, `mail_extras`, `gift_funds`, the card keys | Inside the app: the Today, Mail, Christmas cards and Support Train pages and the store text name what was added. |
 | `CARD_EVERYDAY` (server) | The year-round thank-you collection's pages appear and leave with the server's `open`; when it is on for good, the store text and `/cards`' own title and description name thank-you cards too. |
+| `real_world_dispatch`, `real_world_dispatch_paid_help`, `real_world_dispatch_paid_goods` (server switches) | Built (December 2026, Track A), on for test accounts on staging only. It will never have a page per request, item or Crew Day: each is at a home. Its search work is words: when the founder turns it on in production, `/businesses` names it ("people near you ask privately; licensed businesses near them quote"), `/help` says how to ask from Today, and the App Store and Play text name asking for help, Crew Days and, once paid goods are on, selling and renting things nearby. |
 
 ## Rules that hold
 

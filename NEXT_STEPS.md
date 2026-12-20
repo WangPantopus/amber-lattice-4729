@@ -2082,3 +2082,59 @@ These are yours:
 - [ ] *Gift cards:* **refunds fill the gift card first,** then the customer's card. The monthly statement lists gift-card sales and their tax apart from its totals. A stamp counts the part a gift card paid; buying a gift card earns none.
 
 Not built, as you set: Track A (Dispatch), and Phase C2 (Tap to Pay, calendar sync, Wallet passes, text alerts).
+
+## Real-World Dispatch, Stage 2: Track A (added December 20)
+
+You asked on December 18 for Track A of Wave 2: Real-World Dispatch, Stage 2, in three parts, in your order. All of it is in `dev`, on the web, iPhone and Android, and goes to staging with it. **None of it reaches anyone until you switch it on:** three server switches, each a `FeatureFlag` row, decide who sees it, and in production all three stay off until you set them (the order is below). On staging they are on for the made-up test accounts only.
+
+What works now, while the switches are on for a person:
+
+- **Asking a local business (2A).** From "What do you need?" on Today, in their own words. Pantopus AI files the job, finds businesses near the home that do that trade (licensed ones only for a trade that needs a licence) and asks the ones the person picks, privately. The businesses quote with the quote form they already use (Wave C: price, deposit, visit window); the person approves one, pays the deposit, and the business sees the street and the access note only around the visit. Done work is written into the home's maintenance log. A past job can be booked again with the same business in one tap.
+- **People near you who help (2B).** In Settings, "Ways I Can Help" starts with everything off. A verified adult can offer free favors (lend a tool, bring in a package, water plants, a quick pet check, jump a car) and, once their payouts are set up, paid help (pet care, tutoring, moving help, yard and snow, errands, tech setup; never a licensed trade). A request goes privately to a few of them; the first who says yes helps, and only that person sees the name and street. Paid help is held on the card first and charged when the person confirms it's done; Pantopus keeps 15%.
+- **Crew Days (2B).** When a home asks for yard work and a crew is already coming within 0.3 mi, it is offered the same day. The crew prices each home on its own; each home approves its own price with a card hold. If the crew moves the day (weather), each home approves the new day or cancels with its hold let go. Nobody is told which homes or how many.
+- **Selling, renting, lending and giving away things (2C).** "Sell, lend or give away something": a photo or three, a price and a private lowest offer (offers under it are turned away kindly and the owner never sees them), or a day rate with a refundable deposit, and pickup days once. Nothing is listed: someone asking "Looking for a jogging stroller under $120" is matched privately, or offered a quiet heads-up when one comes up. The card is held when the owner approves, the address and pickup note open only then, and the money moves when the person has it. A rental's deposit goes back on return, or the owner asks to keep part of it with a photo and the renter agrees or leaves it to the Pantopus team. A verified helper from the free-favor pool can collect a sale or a giveaway for the buyer.
+
+No new tables, as you set: one schema change per part on the tables that were there. The Dispatch pull requests (titled "Dispatch 2A", "2B" and "2C") between [6201](https://github.com/WangPantopus/amber-lattice-4729/pull/6201) and [6267](https://github.com/WangPantopus/amber-lattice-4729/pull/6267).
+
+**Checked together** on one local server and database on `dev`, with made-up people and businesses, Stripe's test mode and a stand-in for the model, in Chrome (1920 px and 375 px), the iPhone app in a simulator and the Android app in an emulator, as each person in a job, with reloads and relaunches (details: `~/pantopus-wave-2/status/walk-2A.md`, `walk-2B.md`, `walk-2C.md`):
+
+- 2A: a gutter job asked from Today, quoted by two businesses, one released, a deposit paid (also with the app closed), the street and note opening only in the visit window, done, confirmed and written to the home's log; a plumbing job reaching only licensed businesses; a rebook; a teen, a blocked person and someone with no verified home refused; the access note never sent to the model; a server without the access key refusing notes and working otherwise.
+- 2B: a favor from ask to confirm, with the helper seeing only the area until they said yes; $40 of paid help held, accepted, done and charged; a Crew Day joined, priced, approved, moved for rain and approved again; Ways I Can Help kept after a relaunch.
+- 2C: a sale with a private floor ($40 turned away kindly, $60 approved, held, picked up, paid); lending a hedge trimmer out and back; a rental with two holds ($30 rent, $60 deposit), returned damaged, $20 of the deposit kept with the renter's agreement and $40 given back; a Demand Watch; a pickup by a helper; Pantopus AI finding items without ever giving out an owner or a street.
+- Found on the way and fixed: a page that drew wrong on first load on the web ([6234](https://github.com/WangPantopus/amber-lattice-4729/pull/6234)); the web still asking for a deposit already paid ([6236](https://github.com/WangPantopus/amber-lattice-4729/pull/6236)); "lawn mowing and leaf cleanup" filed as cleaning ([6261](https://github.com/WangPantopus/amber-lattice-4729/pull/6261)); "70 bucks" read as words of the thing ([6263](https://github.com/WangPantopus/amber-lattice-4729/pull/6263)); "$0.00" on a free offer ([6264](https://github.com/WangPantopus/amber-lattice-4729/pull/6264)); "a tile saw for the bathroom" finding nothing ([6265](https://github.com/WangPantopus/amber-lattice-4729/pull/6265)); deposit words on a free borrow on the web ([6266](https://github.com/WangPantopus/amber-lattice-4729/pull/6266)); and on Android a rental's hand-over sheet saying nothing when a photo was missing ([6267](https://github.com/WangPantopus/amber-lattice-4729/pull/6267)).
+
+Today's apps and production's server draw none of it, and with the switches off the server answers as if it didn't exist. The gigs and marketplace screens are untouched.
+
+**Not checked:** a real model's answers (a stand-in played set turns); a real push on a phone; Apple Pay and Google Pay; payouts and transfers to a business's or helper's own account (the holds and the payout rules were checked on the payments); a bank dispute (the rig can't make one); staging and production themselves.
+
+These are yours:
+
+- [ ] **Set `DISPATCH_ACCESS_ENCRYPTION_KEY`** on staging, then production: a different value for each, made with `openssl rand -hex 32` ([release checklist](docs/release/prod-config-checklist.md), Appendix A). Set it before the switch goes on and never change it while jobs are open: a note sealed under an old value no longer opens.
+- [ ] **Walk it on staging** with your own test accounts first (ask for them to be added to the switches there).
+- [ ] **Counsel reviews two things before the paid parts go on:** the terms for paid help by independent people (2B), and person-to-person rentals and sales, including whether Pantopus must collect sales tax as a facilitator (2C).
+- [ ] **New store builds** carry the iPhone and Android screens. Older apps keep working and show none of it.
+- [ ] **The gigs and marketplace screens stay as they are.** The plan says to retire them once all three parts prove out in production; that is your decision, after watching production, and nothing in this build removes or hides them.
+
+**Switching it on**, in this order, staging first, then production:
+
+1. [ ] `DISPATCH_ACCESS_ENCRYPTION_KEY` is set (above).
+2. [ ] `real_world_dispatch`: asking businesses (2A), free favors and Crew Days (2B), and lending and giving away (2C). Start with chosen accounts, then everyone.
+3. [ ] After counsel: `real_world_dispatch_paid_help` (paid help by people near you).
+4. [ ] After counsel: `real_world_dispatch_paid_goods` (selling and renting things). It needs the first switch on as well.
+5. [ ] The search work for the day it goes on ([search guide](docs/seo/README.md)): words on `/businesses` and `/help`, and the store text. No page per request or item, ever.
+
+**Decide.** Each works as written today; say which you want changed.
+
+- [ ] **The fee on a quote that came through a request.** A business quoting a request pays its own-customer rate today (the quote form reads "Pantopus keeps (your own customer, 2%)" on the web and iPhone; on the test server every quote linked to a request was billed so, for example a $240 deposit invoice with a $4.80 fee), both for a business meeting the person for the first time and for a rebook. A Crew Day customer, though, is recorded as one Pantopus brought and its payment pays the Pantopus rate. Pick one reading for both; changing it is one argument in the code.
+- [ ] **No refund window for the person once a deposit is paid.** They can't call the job off alone after that: they message the business or use "Something's wrong" (the payout is held and the team is told). They can always take the access note back. The other choice: a window in which they get the deposit back.
+- [ ] **Paid help and a Crew Day can be called off free, with the whole hold let go, up to and while the work is under way.** The other choice: no free cancel once the helper or crew has started.
+- [ ] **A Crew Day is at most five days ahead and one day long,** because a card hold lasts seven. Further ahead needs a different way of holding the money.
+- [ ] **A hold about to lapse is charged early and kept back** until the person confirms, so they may see a charge before the work is confirmed.
+- [ ] **Paid help pays Pantopus 15%;** the card fee is Pantopus's. **A deposit kept for damage pays no fee** (it covers a loss, it isn't a sale).
+- [ ] **"Licensed" is read narrowly.** A job in a trade that needs a licence goes only to a business with a contractor licence in its own registry records that is in force and not ended, with bond and insurance not cancelled, and whose own words name that trade. Construction, or a home project that names no trade, takes only a general contractor's licence; a job naming two licensed trades needs a licence for each; a business with no record the server can read is not asked. This is the safest reading of the rule that licensed work goes only to licensed businesses: say if you want it narrower or wider.
+- [ ] **Blocks are read between the person and the business account,** not each member of the business's team.
+- [ ] **Every ask needs a verified home,** buying something included. A teen without one is refused for the home before their age.
+- [ ] **Businesses are read from the nearest 200 of each kind,** so in a dense place a trade farther out can be missed.
+- [ ] **Proof photos a business leaves count against the home's storage** (up to six 10 MB photos a job), and a log entry the household later deletes simply reads as no entry on the job.
+- [ ] **A job a bank dispute paused can still be confirmed by the person;** nothing is paid out while the dispute is open.
+- [ ] **A buyer's question about an item goes to the model with the item's own public facts only,** and is kept nowhere.
