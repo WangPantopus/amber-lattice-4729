@@ -1390,7 +1390,9 @@ public struct HubTabRoot: View {
         let access = business.access
         let tabs = rootTabs
         func open(_ sub: BusinessSubTab) -> (@MainActor () -> Void)? {
-            access?.allows(sub) == true ? { tabs.openBusinessTab(sub.tab, subTab: sub) } : nil
+            guard let access, access.allows(sub) else { return nil }
+            let action: @MainActor () -> Void = { tabs.openBusinessTab(sub.tab, subTab: sub) }
+            return action
         }
         return BusinessHomeActions(
             openOrders: open(.orders),
