@@ -491,6 +491,8 @@ public enum HubRoute: Hashable {
     case activityHub(segment: ActivityHubSegment?)
     /// "Order, book & shop" (spec 2.1b): search, the business map, intents, the person's shortcuts, and what matches.
     case orderBookShop
+    /// Business Mode's "Public page & profile" and "Activity & legal" setup rows (R7): their screens in one list.
+    case businessSetupHub(businessId: String, kind: BusinessSetupKind)
 
     // MARK: - B1.6 batch-2 routing seam
 
@@ -586,8 +588,10 @@ public enum HubRoute: Hashable {
 /// `.mailbox` roots the same stack — same `HubRoute` destination
 /// universe — at the Mailbox, powering the Mail tab without duplicating
 /// the mailbox cluster's wiring.
-public enum HubStackMode: Sendable {
+public enum HubStackMode: Sendable, Equatable {
     case hub, mailbox
+    /// A Business Mode tab (2026-12-20, spec 3.2): the same destinations, its root the tab's screen.
+    case business(RootTab)
 }
 
 /// Keeps the Mail tab's Mailbox view model once it's made. Not observed: it
@@ -651,6 +655,9 @@ public struct HubTabRoot: View {
     @State private var laidOpenBookletId: String?
     /// "Verify your home" from a Home letter that waits for proof of address.
     @State private var mailVerifyHome: MailVerifyHome?
+    /// Business Mode: the sub-tab and order a request asked this tab for.
+    @State private var businessSubTab: BusinessSubTab?
+    @State private var businessOrderId: String?
     #if DEBUG
     @State private var debugSheet: HubRoute?
     #endif
@@ -677,7 +684,11 @@ public struct HubTabRoot: View {
     /// while that tab is selected, so the Place- and Mail-tab instances
     /// never race each other for the same pending destination.
     private var owningTab: RootTab {
-        mode == .hub ? .place : .mail
+        switch mode {
+        case .hub: .place
+        case .mailbox: .mail
+        case let .business(tab): tab
+        }
     }
 
     private var currentUserId: String {
@@ -694,7 +705,8 @@ public struct HubTabRoot: View {
     private func businessOwnerScreen(
         businessId: String,
         opening: BusinessOwnerOpening? = nil,
-        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void,
+        home: BusinessHomeActions? = nil
     ) -> some View {
         var openBookings: (@MainActor () -> Void)?
         var openBookingSetup: (@MainActor () -> Void)?
@@ -734,7 +746,8 @@ public struct HubTabRoot: View {
                     )))
                 }
             },
-            onOpenPost: { postId in Task { @MainActor in push(.pulsePost(postId: postId)) } }
+            onOpenPost: { postId in Task { @MainActor in push(.pulsePost(postId: postId)) } },
+            home: home
         )
     }
 
@@ -966,7 +979,9 @@ public struct HubTabRoot: View {
             consumeDeepLinkIfNeeded(pending: router.pending)
             consumeMenuActionIfNeeded()
             consumeMailRequestIfNeeded()
+            consumeBusinessRequestIfNeeded()
         }
+        .onChange(of: rootTabs.businessRequest) { _, _ in consumeBusinessRequestIfNeeded() }
         .task(id: rootTabs.selected) {
             // Let the NavigationStack install its initial binding before
             // pushing a cold-start destination; otherwise its empty-path
@@ -978,6 +993,7 @@ public struct HubTabRoot: View {
             consumeDeepLinkIfNeeded(pending: router.pending)
             consumeMenuActionIfNeeded()
             consumeMailRequestIfNeeded()
+            consumeBusinessRequestIfNeeded()
             if rootTabs.selected == owningTab { await resolvePlaceRoot() }
         }
         .onChange(of: rootTabs.pendingMailRequest) { _, _ in consumeMailRequestIfNeeded() }
@@ -1337,6 +1353,65 @@ public struct HubTabRoot: View {
             // The Mail tab: same destination universe, mailbox at the root,
             // with the side menu (every tab's top screen has it).
             MailboxRootView(viewModel: mailTabMailboxModel, showsMenuButton: true)
+        case let .business(tab):
+            businessRoot(tab)
+        }
+    }
+
+    /// A Business Mode tab's root (spec 3.2), for the business the bar acts for; a new business starts it afresh.
+    @ViewBuilder
+    private func businessRoot(_ tab: RootTab) -> some View {
+        if let business = rootTabs.businessMode {
+            let context = BusinessTabContext(
+                businessId: business.id,
+                businessName: business.name,
+                access: business.access,
+                push: { path.append($0) },
+                requestedSubTab: businessSubTab,
+                orderId: businessOrderId
+            )
+            Group {
+                switch tab {
+                case .businessOrders: BusinessOrdersTabRoot(context: context)
+                case .businessCatalog:
+                    BusinessCatalogTabRoot(context: context, title: business.sellsFood ? "Menu & Hours" : "Catalog & Services")
+                case .businessMoney: BusinessMoneyTabRoot(context: context)
+                case .businessCustomers: BusinessCustomersTabRoot(context: context)
+                default:
+                    businessOwnerScreen(businessId: business.id, push: { path.append($0) }, home: businessHomeActions(business))
+                }
+            }
+            .id(business.id)
+        }
+    }
+
+    /// Home's command center buttons (spec 3.2 tab 1): each into the tab that does it, where the person may.
+    private func businessHomeActions(_ business: BusinessModeState) -> BusinessHomeActions {
+        let access = business.access
+        let tabs = rootTabs
+        func open(_ sub: BusinessSubTab) -> (@MainActor () -> Void)? {
+            access?.allows(sub) == true ? { tabs.openBusinessTab(sub.tab, subTab: sub) } : nil
+        }
+        return BusinessHomeActions(
+            openOrders: open(.orders),
+            takePayment: open(.money) ?? open(.invoices),
+            openInbox: open(.inbox),
+            markSoldOut: open(.items),
+            sendInvoice: open(.money) ?? open(.invoices),
+            openQuotes: open(.quotes)
+        )
+    }
+
+    /// A sub-tab or screens asked for in this Business Mode tab (a link, a side-menu row, Home's buttons).
+    private func consumeBusinessRequestIfNeeded() {
+        guard case let .business(tab) = mode, navigationReady, rootTabs.selected == tab,
+              let request = rootTabs.businessRequest, request.tab == tab else { return }
+        rootTabs.businessRequest = nil
+        businessSubTab = request.subTab
+        businessOrderId = request.orderId
+        path.removeAll { _ in true }
+        for route in request.routes {
+            path.append(route)
         }
     }
 
@@ -1542,6 +1617,8 @@ public struct HubTabRoot: View {
         // Business settings are the page's profile fields, publishing and
         // closing, which the page editor holds (the owner screen's gear opens it).
         case .businessSettings: .editBusinessPage(businessId: businessId)
+        case .businessPublicPage: .businessSetupHub(businessId: businessId, kind: .publicPage)
+        case .businessActivityLegal: .businessSetupHub(businessId: businessId, kind: .activityLegal)
         default: nil
         }
     }
@@ -4164,6 +4241,8 @@ public struct HubTabRoot: View {
             })
         case .orderBookShop:
             orderBookShop(push: push)
+        case let .businessSetupHub(businessId, kind):
+            BusinessSetupHubView(kind: kind, businessId: businessId, push: push)
         case .customerHub:
             // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
             activityHub(segment: .receipts, receiptsStart: .all, push: push)

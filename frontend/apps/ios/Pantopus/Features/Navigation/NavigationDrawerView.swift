@@ -84,6 +84,10 @@ struct NavigationDrawerView: View {
                             if let onSendChristmasCard { christmasCardRow(onSendChristmasCard) }
                             activeNowPill
                         }
+                        // Business Mode's way out, first under the pill (spec 3.3).
+                        if case .business = viewModel.context {
+                            backToPersonal
+                        }
                         ForEach(viewModel.sections) { section in
                             sectionView(section)
                         }
@@ -91,7 +95,7 @@ struct NavigationDrawerView: View {
                             moreGroup
                             settingsHelpFoot
                         }
-                        if viewModel.showsBackToHub {
+                        if case .home = viewModel.context {
                             backToHub
                         }
                     }

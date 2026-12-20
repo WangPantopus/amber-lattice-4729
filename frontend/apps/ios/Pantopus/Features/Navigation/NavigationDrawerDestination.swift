@@ -119,6 +119,10 @@ enum NavigationDrawerDestination: Hashable {
     case businessLegal
     /// The page editor: the profile's fields, publishing and closing the business.
     case businessSettings
+    /// Business Mode's "Public page & profile" (R7): editing the page, its custom pages, and the page as people see it.
+    case businessPublicPage
+    /// Business Mode's "Activity & legal" (R7): who on the team did what, and the legal record.
+    case businessActivityLegal
 
     /// The switcher's "Add a business": the create-a-business flow (also "List your business" with none yet).
     case createBusiness
@@ -237,6 +241,8 @@ enum NavigationDrawerDestination: Hashable {
         // Anyone who serves customers, as the server's scan route takes it.
         .businessScanCoupon: ["ads.view", "finance.view", "inbox.reply"],
         .businessActivity: ["team.manage"],
+        // "Activity & legal" (Business Mode, 2026-12-20): shown when either of its two screens may be opened.
+        .businessActivityLegal: ["team.manage", "sensitive.view"],
         .businessPostTask: ["gigs.post"],
         .businessTeam: ["team.view"],
         .businessLegal: ["sensitive.view"],

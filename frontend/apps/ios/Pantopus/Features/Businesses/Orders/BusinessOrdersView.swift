@@ -36,15 +36,20 @@ struct BusinessOrdersView: View {
     /// Payouts and cards for this business, for whoever may set them up; nil leaves the offer out.
     private let onOpenPayments: (@MainActor () -> Void)?
 
+    /// Drawn as Business Mode's Orders · Orders (2026-12-20): the tab's header replaces the bar; its action stays.
+    private let embedded: Bool
+
     init(
         businessId: String,
         orderId: String? = nil,
         onBack: @escaping @MainActor () -> Void,
-        onOpenPayments: (@MainActor () -> Void)? = nil
+        onOpenPayments: (@MainActor () -> Void)? = nil,
+        embedded: Bool = false
     ) {
         _viewModel = State(initialValue: BusinessOrdersViewModel(businessId: businessId, orderId: orderId))
         self.onBack = onBack
         self.onOpenPayments = onOpenPayments
+        self.embedded = embedded
     }
 
     var body: some View {
@@ -73,16 +78,17 @@ struct BusinessOrdersView: View {
         .accessibilityIdentifier("businessOrders")
     }
 
-    private var topBar: some View {
-        ContentDetailTopBar(
-            title: "Orders",
-            onBack: onBack,
-            action: viewModel.settings.map { _ in
-                ContentDetailTopBarAction(icon: .settings2, accessibilityLabel: "Storefront settings") {
-                    Task { @MainActor in sheet = .settings }
-                }
+    @ViewBuilder private var topBar: some View {
+        let action = viewModel.settings.map { _ in
+            ContentDetailTopBarAction(icon: .settings2, accessibilityLabel: "Storefront settings") {
+                Task { @MainActor in sheet = .settings }
             }
-        )
+        }
+        if embedded {
+            EmbeddedTopAction(action: action)
+        } else {
+            ContentDetailTopBar(title: "Orders", onBack: onBack, action: action)
+        }
     }
 
     @ViewBuilder private var toast: some View {

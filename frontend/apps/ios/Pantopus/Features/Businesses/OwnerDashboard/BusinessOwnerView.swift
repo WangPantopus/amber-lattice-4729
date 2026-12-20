@@ -19,7 +19,7 @@
 //  (FrameOwnerEdit + FramePreviewPublic) and
 //  `docs/new-design-parity-batch2.md` § A10.7.
 //
-// swiftlint:disable file_length
+// swiftlint:disable file_length type_body_length
 
 import SwiftUI
 
@@ -82,6 +82,9 @@ public struct BusinessOwnerView: View {
     /// name, counterpart handle) or a matched neighborhood post.
     private let onOpenChatRoom: @MainActor (String, String, String) -> Void
     private let onOpenPost: @MainActor (String) -> Void
+    /// Business Mode's Home (2026-12-20, spec 3.2): ☰ in place of Back, and the command center on top; nil is the
+    /// dashboard as it was.
+    private let home: BusinessHomeActions?
 
     public init(
         businessId: String,
@@ -103,7 +106,8 @@ public struct BusinessOwnerView: View {
         onOpenBookingSetup: (@MainActor () -> Void)? = nil,
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
-        content: BusinessOwnerContent? = nil
+        content: BusinessOwnerContent? = nil,
+        home: BusinessHomeActions? = nil
     ) {
         _viewModel = State(initialValue: BusinessOwnerViewModel(businessId: businessId, content: content))
         _opening = State(initialValue: opening)
@@ -125,10 +129,12 @@ public struct BusinessOwnerView: View {
         self.onOpenBookingSetup = onOpenBookingSetup
         self.onOpenChatRoom = onOpenChatRoom
         self.onOpenPost = onOpenPost
+        self.home = home
     }
 
     public var body: some View {
         content
+            .environment(\.ownerIsTabRoot, home != nil)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .overlay(alignment: .bottom) { toastOverlay }
             .accessibilityIdentifier("businessOwner")
@@ -213,7 +219,7 @@ public struct BusinessOwnerView: View {
                         onScanCoupon: scanCoupon(payload),
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
-                        onOpenOrders: openOrders(payload),
+                        onOpenOrders: ordersAction(payload),
                         punchCard: punchCard,
                         onOpenPunchCard: { mode = .punchCard },
                         onOpenInbox: { openInbox(.messages) },
@@ -223,7 +229,8 @@ public struct BusinessOwnerView: View {
                             viewModel.submitReply(reviewId: reviewId, text: text)
                         },
                         onClaimFounding: { Task { await viewModel.claimFoundingOffer() } },
-                        onDismissFounding: { viewModel.dismissFoundingBanner() }
+                        onDismissFounding: { viewModel.dismissFoundingBanner() },
+                        home: home
                     )
                     .transition(.opacity)
                 case .preview:
@@ -386,6 +393,12 @@ public struct BusinessOwnerView: View {
 // MARK: - The catalog, and the storefront's orders (Wave D)
 
 private extension BusinessOwnerView {
+    /// The order queue: Business Mode's Orders tab on Home, else the queue over this dashboard.
+    func ordersAction(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard let home else { return openOrders(payload) }
+        return home.openOrders
+    }
+
     /// Opens the order queue, for a member who runs orders on a server that takes them; nil hides its row and pill.
     func openOrders(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
         guard payload.pendingOrders != nil else { return nil }
@@ -550,6 +563,8 @@ struct OwnerEditFrame: View {
     /// Founding-business offer banner actions.
     var onClaimFounding: @MainActor () -> Void = {}
     var onDismissFounding: @MainActor () -> Void = {}
+    /// Business Mode's Home: the command center over the dashboard's cards (spec 3.2 tab 1).
+    var home: BusinessHomeActions?
 
     private var profile: BusinessProfileContent {
         content.publicProfile
@@ -626,6 +641,13 @@ struct OwnerEditFrame: View {
 
     private func scrollBody(in profile: BusinessProfileContent, onOpenReviews: @escaping @MainActor () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
+            if let home {
+                BusinessCommandCenter(
+                    pendingOrders: home.openOrders == nil ? 0 : content.pendingOrders ?? 0,
+                    actions: home,
+                    onPostMoment: onShareMoment
+                )
+            }
             topCards(onOpenReviews: onOpenReviews)
             ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
                 .disabled(!content.allows("profile.edit"))

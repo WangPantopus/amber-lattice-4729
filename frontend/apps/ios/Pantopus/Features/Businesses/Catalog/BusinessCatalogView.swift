@@ -40,16 +40,21 @@ public struct BusinessCatalogView: View {
     private let onOpenLocations: (@MainActor () -> Void)?
     private let onOpenPayments: (@MainActor () -> Void)?
 
+    /// Drawn as Business Mode's Catalog · Items & stock (2026-12-20): the tab's header replaces the bar; its action stays.
+    private let embedded: Bool
+
     public init(
         businessId: String,
         onBack: @escaping @MainActor () -> Void,
         onOpenLocations: (@MainActor () -> Void)? = nil,
-        onOpenPayments: (@MainActor () -> Void)? = nil
+        onOpenPayments: (@MainActor () -> Void)? = nil,
+        embedded: Bool = false
     ) {
         _viewModel = State(initialValue: BusinessCatalogViewModel(businessId: businessId))
         self.onBack = onBack
         self.onOpenLocations = onOpenLocations
         self.onOpenPayments = onOpenPayments
+        self.embedded = embedded
     }
 
     /// Test / preview seam — inject a view-model that skips the network.
@@ -58,20 +63,19 @@ public struct BusinessCatalogView: View {
         self.onBack = onBack
         onOpenLocations = nil
         onOpenPayments = nil
+        embedded = false
     }
 
     public var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(
-                title: "Catalog",
-                onBack: onBack,
-                action: ContentDetailTopBarAction(
-                    icon: .folderPlus,
-                    accessibilityLabel: "Manage categories"
-                ) {
-                    Task { @MainActor in showsCategories = true }
-                }
-            )
+            let categories = ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
+                Task { @MainActor in showsCategories = true }
+            }
+            if embedded {
+                EmbeddedTopAction(action: categories)
+            } else {
+                ContentDetailTopBar(title: "Catalog", onBack: onBack, action: categories)
+            }
             stateBody(for: viewModel.state)
         }
         .background(Theme.Color.appBg)

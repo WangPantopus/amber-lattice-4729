@@ -20,6 +20,8 @@ public struct BusinessInsightsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private let onBack: @MainActor () -> Void
+    /// Drawn as Business Mode's Customers · Insights (2026-12-20): the tab's header replaces the bar.
+    private var embedded = false
     private let shareText: String?
     private let onShareMoment: (@MainActor () -> Void)?
     private let onOpenAsks: (@MainActor () -> Void)?
@@ -38,7 +40,8 @@ public struct BusinessInsightsView: View {
         onShareMoment: (@MainActor () -> Void)? = nil,
         onOpenAsks: (@MainActor () -> Void)? = nil,
         onOpenCustomers: (@MainActor () -> Void)? = nil,
-        onSendMailer: (@MainActor () -> Void)? = nil
+        onSendMailer: (@MainActor () -> Void)? = nil,
+        embedded: Bool = false
     ) {
         _viewModel = State(initialValue: BusinessInsightsViewModel(businessId: businessId, period: period, seed: seed))
         self.shareText = shareText
@@ -47,6 +50,7 @@ public struct BusinessInsightsView: View {
         self.onOpenAsks = onOpenAsks
         self.onOpenCustomers = onOpenCustomers
         self.onSendMailer = onSendMailer
+        self.embedded = embedded
     }
 
     /// Test / preview seam.
@@ -62,7 +66,9 @@ public struct BusinessInsightsView: View {
 
     public var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Insights", onBack: onBack, action: nil)
+            if !embedded {
+                ContentDetailTopBar(title: "Insights", onBack: onBack, action: nil)
+            }
             periodBar
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {

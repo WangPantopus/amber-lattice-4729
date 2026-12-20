@@ -76,6 +76,8 @@ import SwiftUI
 /// reach for stringly-typed paths.
 public enum RootTab: Hashable, CaseIterable {
     case place, today, nearby, pulse, moments, plans, mail, messages, profile
+    /// Business Mode's five tabs (Navigation & UX Simplification, founder 2026-12-20, spec 3.2): `BusinessMode.swift`.
+    case businessHome, businessOrders, businessCatalog, businessMoney, businessCustomers
 
     /// Human-readable label rendered under each tab icon. `.nearby` is the
     /// bar's Pulse tab while the Pulse redesign is off (named Nearby until the
@@ -91,6 +93,11 @@ public enum RootTab: Hashable, CaseIterable {
         case .mail: "Mail"
         case .messages: "Messages"
         case .profile: "Profile"
+        case .businessHome: "Home"
+        case .businessOrders: "Orders"
+        case .businessCatalog: "Catalog"
+        case .businessMoney: "Money"
+        case .businessCustomers: "Customers"
         }
     }
 
@@ -106,6 +113,11 @@ public enum RootTab: Hashable, CaseIterable {
         case .mail: "mail"
         case .messages: "messages"
         case .profile: "profile"
+        case .businessHome: "businessHome"
+        case .businessOrders: "businessOrders"
+        case .businessCatalog: "businessCatalog"
+        case .businessMoney: "businessMoney"
+        case .businessCustomers: "businessCustomers"
         }
     }
 
@@ -121,6 +133,11 @@ public enum RootTab: Hashable, CaseIterable {
         case .mail: .mail
         case .messages: .messageCircle
         case .profile: .user
+        case .businessHome: .layoutGrid
+        case .businessOrders: .shoppingBag
+        case .businessCatalog: .tag
+        case .businessMoney: .wallet
+        case .businessCustomers: .users
         }
     }
 
@@ -233,6 +250,10 @@ public final class RootTabModel {
     /// "Create or ask" is up (+ on Today and Pulse, Today's Post pill, the menu's "Post or ask"): `RootTabView` presents
     /// it above every tab (spec 2.1, 2026-12-20).
     public var showsCreateSheet = false
+    /// Business Mode (spec 3.1, R6): the business the bar's five tabs act for; nil in Personal.
+    public var businessMode: BusinessModeState?
+    /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
+    var businessRequest: BusinessTabRequest?
     /// What a "Create or ask" tile opens once the sheet has gone.
     var pendingCreate: CreateOrAskTile?
     /// "Post to Pulse": the composer every other "post" opens, above every tab.
@@ -321,14 +342,24 @@ public final class RootTabModel {
         )
     }
 
-    /// The bar's tabs in this model's order.
+    /// The bar's tabs in this model's order; Business Mode's tabs while it is on.
     func barTabs(plans: Bool, moments: Bool) -> [RootTab] {
-        RootTab.barTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
+        if let businessMode { return businessMode.barTabs }
+        return RootTab.barTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
     }
 
-    /// The tabs the container keeps, in this model's order.
+    /// The tabs the container keeps, in this model's order; the Personal ones stay kept in Business Mode, so coming
+    /// back finds them as they were.
     func hostedTabs(plans: Bool, moments: Bool) -> [RootTab] {
-        RootTab.hostedTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
+        let personal = RootTab.hostedTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
+        return businessMode == nil ? personal : personal + RootTab.businessTabs
+    }
+
+    /// A Business Mode tab, on a sub-tab or with screens on its stack.
+    func openBusinessTab(_ tab: RootTab, subTab: BusinessSubTab? = nil, routes: [HubRoute] = [], orderId: String? = nil) {
+        showsNavigationMenu = false
+        businessRequest = BusinessTabRequest(tab: tab, subTab: subTab, routes: routes, orderId: orderId)
+        selected = tab
     }
 }
 
@@ -416,9 +447,6 @@ public struct RootTabView: View {
             // The guidance cards for new accounts (founder, 2026-11-16): this account's, read on each sign-in.
             .task(id: signedInUserID) { await GuidanceCenter.shared.start(account: signedInUserID) }
             .onChange(of: model.showsNavigationMenu) { _, open in GuidanceCenter.shared.sideMenuOpen = open }
-            // The side menu's "To pay" number (money loop).
-            .toPayCount(drawer: drawerModel, menuOpen: model.showsNavigationMenu, account: signedInUserID)
-            .rewardsOffer(menuOpen: model.showsNavigationMenu, account: signedInUserID)
             .onChange(of: signedInUserName, initial: true) { _, name in
                 drawerModel.updatePersonalName(name)
             }
@@ -534,7 +562,7 @@ public struct RootTabView: View {
     // swiftlint:disable:next cyclomatic_complexity
     private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == router.pending else { return }
-        guard isInThisBuild(pending) else { return }
+        guard isInThisBuild(pending), !opensInBusinessMode(pending) else { return }
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -795,8 +823,13 @@ extension RootTabView {
             onSelect: selectFromMenu,
             onSwitch: switchFromMenu,
             onBackToHub: {
-                drawerModel.pick(.personal)
-                openFromMenu(.backToPlace)
+                // "← Back to Personal" in Business Mode (spec 3.3); "Back to Place" in a Home.
+                if model.businessMode != nil {
+                    leaveBusiness()
+                } else {
+                    drawerModel.pick(.personal)
+                    openFromMenu(.backToPlace)
+                }
             },
             onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
             onSendChristmasCard: sendCard
@@ -814,6 +847,13 @@ extension RootTabView {
             model.showsNavigationMenu = false
             startAddingHome()
         default:
+            // Business Mode's setup rows open in the tab on screen (spec 3.3).
+            if model.businessMode != nil, case .business = drawerModel.context,
+               let route = HubTabRoot.route(forDrawer: destination, context: drawerModel.context) {
+                let tab = model.selected.isBusinessTab ? model.selected : .businessHome
+                model.openBusinessTab(tab, routes: [route])
+                return
+            }
             openFromMenu(.open(destination, context: drawerModel.context))
         }
     }
@@ -833,13 +873,137 @@ extension RootTabView {
     /// A pick in the menu's switcher.
     private func switchFromMenu(_ choice: NavigationDrawerSwitchChoice) {
         switch choice {
-        case .personal: openFromMenu(.backToPlace)
-        case .home: openFromMenu(.open(.homeOverview, context: drawerModel.context))
-        case .business: openFromMenu(.open(.businessOverview, context: drawerModel.context))
+        case .personal:
+            if model.businessMode != nil { leaveBusiness() } else { openFromMenu(.backToPlace) }
+        case .home:
+            model.businessMode = nil
+            openFromMenu(.open(.homeOverview, context: drawerModel.context))
+        // A business: Business Mode (spec 3.1).
+        case let .business(target): enterBusiness(target)
         case .addHome:
             model.showsNavigationMenu = false
             startAddingHome()
         case .addBusiness: openFromMenu(.open(.createBusiness))
+        }
+    }
+}
+
+// MARK: - Business Mode
+
+extension RootTabView {
+    /// Into Business Mode for `target` (spec 3.1): the bar becomes its tabs, the side menu its setup menu (the menu's
+    /// kept context is the mode a relaunch comes back to, R6), and the tab asked for shows.
+    func enterBusiness(
+        _ target: NavigationDrawerSwitchTarget,
+        tab: RootTab = .businessHome,
+        subTab: BusinessSubTab? = nil,
+        routes: [HubRoute] = [],
+        orderId: String? = nil
+    ) {
+        drawerModel.pick(.business(target))
+        model.businessMode = BusinessModeState(
+            id: target.id,
+            name: target.title,
+            access: drawerModel.accessByContext["business:\(target.id)"],
+            sellsFood: target.sellsFood
+        )
+        model.openBusinessTab(tab, subTab: subTab, routes: routes, orderId: orderId)
+        Task { await refreshBusinessAccess(target.id) }
+    }
+
+    /// What the person may open in the business decides the bar; a refusal (no seat any more) goes back to Personal.
+    private func refreshBusinessAccess(_ id: String) async {
+        await drawerModel.loadAccess()
+        guard model.businessMode?.id == id, let read = drawerModel.accessByContext["business:\(id)"] else { return }
+        if read.hasAccess {
+            model.businessMode?.access = read
+        } else {
+            leaveBusiness()
+        }
+    }
+
+    /// "← Back to Personal" (spec 3.3): the Personal bar, on the tab the app opens on.
+    func leaveBusiness() {
+        model.businessMode = nil
+        model.businessRequest = nil
+        model.showsNavigationMenu = false
+        drawerModel.pick(.personal)
+        model.selected = model.openingTab
+    }
+
+    /// A cold launch kept on a business: Business Mode again only while the person still has access there (R6); while
+    /// that is read the app is in Personal, and a refusal or failed read stays there.
+    private func restoreBusinessMode() async {
+        guard model.businessMode == nil, case let .business(id, _, _) = drawerModel.context else { return }
+        guard let target = drawerModel.businesses.first(where: { $0.id == id }) else {
+            drawerModel.pick(.personal)
+            return
+        }
+        let read = await NavigationDrawerAccess.read(for: drawerModel.context)
+        guard model.businessMode == nil, case .business = drawerModel.context else { return }
+        guard let read, read.hasAccess else {
+            drawerModel.pick(.personal)
+            return
+        }
+        drawerModel.accessByContext["business:\(id)"] = read
+        enterBusiness(target)
+    }
+
+    /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
+    /// Mode on the tab and sub-tab it is about, with the screen it names on top (NAV-6); any other opens as before.
+    func opensInBusinessMode(_ pending: DeepLinkRouter.Destination) -> Bool {
+        guard let request = Self.businessLink(pending),
+              let target = drawerModel.businesses.first(where: { $0.id == request.businessId }) else { return false }
+        _ = router.consume()
+        enterBusiness(target, tab: request.tab, subTab: request.subTab, routes: request.routes, orderId: request.orderId)
+        return true
+    }
+
+    /// Where a business link lands in Business Mode.
+    private struct BusinessLink {
+        let businessId: String
+        let tab: RootTab
+        var subTab: BusinessSubTab?
+        var routes: [HubRoute] = []
+        var orderId: String?
+    }
+
+    private static func businessLink(_ pending: DeepLinkRouter.Destination) -> BusinessLink? {
+        switch pending {
+        case let .businessOwner(id):
+            BusinessLink(businessId: id, tab: .businessHome)
+        case let .businessOrders(id, orderId):
+            BusinessLink(businessId: id, tab: .businessOrders, subTab: .orders, orderId: orderId)
+        case let .businessDispatch(id, dispatchId):
+            BusinessLink(businessId: id, tab: .businessOrders, subTab: .quotes, routes: [.dispatchDetail(id: dispatchId, businessId: id)])
+        case let .businessConversation(id, roomId):
+            BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox, routes: [
+                .chatConversation(BusinessOrdersTabRoot.room(roomId, "", id))
+            ])
+        case let .businessOwnerSection(id, section):
+            businessSection(id, section)
+        default:
+            nil
+        }
+    }
+
+    /// `?tab=` on a business's dashboard link: its tab, sub-tab and screen.
+    private static func businessSection(_ id: String, _ section: DeepLinkRouter.BusinessOwnerSection) -> BusinessLink {
+        switch section {
+        case .payments: BusinessLink(businessId: id, tab: .businessMoney, routes: [.businessPaymentsOwner(businessId: id)])
+        case .invoices: BusinessLink(businessId: id, tab: .businessMoney, routes: [.businessInvoicesOwner(businessId: id)])
+        case .money: BusinessLink(businessId: id, tab: .businessMoney)
+        case .quotes: BusinessLink(businessId: id, tab: .businessOrders, subTab: .quotes)
+        case .legal: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessLegal(businessId: id)])
+        case .file: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessFile(businessId: id)])
+        case .mail:
+            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [
+                .businessOwnerAt(businessId: id, opening: .mailOffers)
+            ])
+        case .reviews:
+            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews, routes: [
+                .businessOwnerAt(businessId: id, opening: .reviews)
+            ])
         }
     }
 }
@@ -884,10 +1048,7 @@ extension RootTabView {
                 model.openOrderBookShop()
             }
         case let .business(id, _):
-            if let target = drawerModel.businesses.first(where: { $0.id == id }) {
-                drawerModel.pick(.business(target))
-                openFromMenu(.open(.businessOverview, context: drawerModel.context))
-            }
+            if let target = drawerModel.businesses.first(where: { $0.id == id }) { enterBusiness(target) }
         }
     }
 }
@@ -950,6 +1111,20 @@ extension RootTabView {
             }
             .onChange(of: drawerModel.businesses, initial: true) { _, businesses in model.ownerBusiness = businesses.first }
             .onChange(of: model.showsNavigationMenu) { _, open in if open { menuOpened() } }
+            // The side menu's "To pay" number (money loop) and whether Rewards shows.
+            .toPayCount(drawer: drawerModel, menuOpen: model.showsNavigationMenu, account: signedInUserID)
+            .rewardsOffer(menuOpen: model.showsNavigationMenu, account: signedInUserID)
+            // Back in Business Mode after a relaunch, only while the person still has access (R6).
+            .onChange(of: drawerModel.businessesLoaded) { _, loaded in if loaded { Task { await restoreBusinessMode() } } }
+            // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab.
+            .onChange(of: model.selected) { _, tab in
+                guard model.businessMode != nil, !tab.isBusinessTab, tab != .messages else { return }
+                model.businessMode = nil
+                model.businessRequest = nil
+                drawerModel.pick(.personal)
+            }
+            // Another account: Personal.
+            .onChange(of: signedInUserID) { _, _ in model.businessMode = nil }
     }
 
     /// Each tab's root is made once, when the tab first opens, and kept by the
@@ -977,6 +1152,7 @@ extension RootTabView {
                         badges: [.mail: mailBadgeStore.unopened, .moments: momentsDot.hasNew ? 1 : 0],
                         verticalEdge: verticalEdge,
                         christmasMail: cardDoors.isOpen && isChristmasMailSeason(ChristmasClock.now),
+                        business: model.businessMode != nil,
                         onSelect: select
                     )
                 }
@@ -1034,6 +1210,13 @@ extension RootTabView {
         case .profile:
             // Your own profile, the page the side menu's name opens, at the root of its own stack (founder, 2026-12-03).
             AnyView(YouTabRoot(isTab: true))
+        // Business Mode's tabs: each a stack with every screen the Place stack has, its root the tab's (spec 3.2).
+        case .businessHome, .businessOrders, .businessCatalog, .businessMoney, .businessCustomers:
+            AnyView(HubTabRoot(
+                mode: .business(tab),
+                onOpenProfile: { showProfile = true },
+                onOpenProfileScreen: { route in presentProfile(at: route) }
+            ))
         }
     }
 
