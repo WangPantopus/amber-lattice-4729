@@ -22,6 +22,7 @@ import { HoldOwed, PersonInvite, ReapproveChanged } from './help/HoldParts';
 import { CrewQuoteSheet } from './help/CrewDay';
 import ItemView from './goods/ItemView';
 import WantView from './goods/WantView';
+import RunnerPickup from './goods/RunnerPickup';
 
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
@@ -177,6 +178,7 @@ function Body({ value, answer, businessId }: {
 
           {!fulfiller && (status === 'routing' || status === 'offers_ready') ? <QuoteCompare value={value} /> : null}
 
+          {fulfiller ? <RunnerPickup value={value} /> : null}
           <JobCard value={value} />
           <Proof value={value} />
           <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} distanceText={value.distance_text} licenseRequired={value.license_required} /></div>
