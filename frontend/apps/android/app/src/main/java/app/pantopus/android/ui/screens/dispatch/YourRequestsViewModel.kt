@@ -54,6 +54,11 @@ class YourRequestsViewModel
         private val _requests = MutableStateFlow<List<DispatchDto>>(emptyList())
         val requests: StateFlow<List<DispatchDto>> = _requests.asStateFlow()
 
+        private val _helping = MutableStateFlow<List<HelpingRow>>(emptyList())
+
+        /** 2B: favors and paid help the person was asked for, and the ones they are doing. */
+        val helping: StateFlow<List<HelpingRow>> = _helping.asStateFlow()
+
         private var job: Job? = null
 
         /** Every arrival: what is shown stays until the answer is in; a failure keeps it, a 404 empties it. */
@@ -70,7 +75,30 @@ class YourRequestsViewModel
                             _requests.value = result.data.dispatches.orEmpty().filter { it.id.isNotBlank() }
                         is NetworkResult.Failure -> if (result.error.code == HTTP_NOT_FOUND) _requests.value = emptyList()
                     }
+                    readHelping()
                 }
+        }
+
+        /** The person's own invites (no business) and jobs: only favors and paid help carry a pool. */
+        private suspend fun readHelping() {
+            val asked =
+                (dispatch.invites(businessId = null) as? NetworkResult.Success)?.data?.invites.orEmpty()
+                    .filter { it.pool != null && !it.dispatchId.isNullOrBlank() }
+                    .map {
+                        HelpingRow(it.dispatchId.orEmpty(), it.categoryLabel ?: "Request", it.offerText ?: "A free favor", asked = true)
+                    }
+            val doing =
+                (dispatch.jobs(businessId = null, status = STATUS_ACTIVE) as? NetworkResult.Success)?.data?.dispatches.orEmpty()
+                    .filter { it.id.isNotBlank() && it.customer != null }
+                    .map {
+                        HelpingRow(
+                            it.id,
+                            it.scope?.categoryLabel ?: "Job",
+                            listOfNotNull(it.customer?.name, windowText(it.scheduledWindow)).joinToString(" · "),
+                            asked = false,
+                        )
+                    }
+            _helping.value = doing + asked
         }
 
         private companion object {
@@ -78,6 +106,61 @@ class YourRequestsViewModel
             const val HTTP_NOT_FOUND = 404
         }
     }
+
+/** 2B: one thing the person was asked to help with, or is doing. */
+data class HelpingRow(
+    val dispatchId: String,
+    val title: String,
+    val line: String,
+    val asked: Boolean,
+)
+
+/** "Helping": favors and paid help the person was asked for (privately) and the ones they took. Nothing when none. */
+@Composable
+fun HelpingBlock(
+    rows: List<HelpingRow>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (rows.isEmpty()) return
+    Column(modifier = modifier.fillMaxWidth().testTag("helping"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Helping",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+            modifier = Modifier.padding(start = 2.dp).semantics { heading() },
+        )
+        Column(modifier = Modifier.fillMaxWidth().placeSurface().padding(horizontal = 14.dp)) {
+            rows.forEachIndexed { index, row ->
+                if (index > 0) TodayHairline()
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable(role = Role.Button, onClickLabel = "Open") { onOpen(row.dispatchId) }
+                            .semantics(mergeDescendants = true) {}
+                            .padding(vertical = 12.dp)
+                            .testTag("helping.row"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlaceIconTile(icon = if (row.asked) PantopusIcon.Hand else PantopusIcon.CheckCircle, tone = PlaceTileTone.SKY)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+                        Text(
+                            if (row.asked) "Can you help? · ${row.line}" else row.line,
+                            fontSize = 12.5.sp,
+                            color = PantopusColors.appTextSecondary,
+                        )
+                    }
+                    PantopusIconImage(PantopusIcon.ChevronRight, null, size = 16.dp, tint = PantopusColors.appTextMuted)
+                }
+            }
+        }
+    }
+}
 
 /** "Your requests": each open request with the server's line for it, opening its page. Nothing when there are none. */
 @Composable

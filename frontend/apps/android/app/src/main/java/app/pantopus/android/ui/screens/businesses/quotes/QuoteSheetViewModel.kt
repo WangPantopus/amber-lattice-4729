@@ -4,12 +4,15 @@ package app.pantopus.android.ui.screens.businesses.quotes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.MoneyLineDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDepositChoiceDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
 import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteRequest
+import app.pantopus.android.data.api.models.money.SenderQuoteDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
@@ -237,21 +240,36 @@ class QuoteSheetViewModel
             previewJob =
                 viewModelScope.launch {
                     if (wait) delay(PREVIEW_WAIT_MILLIS)
+                    val invite = inviteId
                     val result =
-                        quotes.preview(
-                            businessId,
-                            BusinessQuotePreviewRequest(
-                                customerUserId = customerId.ifEmpty { null },
-                                lineItems = items,
-                                taxCents = cents(draft.tax),
-                                depositCents = cents(draft.deposit),
-                            ),
-                        )
+                        if (invite != null) {
+                            // A private quote request: priced for the requester it would go to (2A.Q), nobody named.
+                            dispatch.previewInvite(
+                                invite,
+                                DispatchInvitePreviewRequest(
+                                    businessId = businessId,
+                                    quoteCents = items.sumOf { it.amountCents * it.quantity } + (cents(draft.tax) ?: 0),
+                                    depositCents = cents(draft.deposit),
+                                    taxCents = cents(draft.tax),
+                                    lineItems = items,
+                                ),
+                            )
+                        } else {
+                            quotes.preview(
+                                businessId,
+                                BusinessQuotePreviewRequest(
+                                    customerUserId = customerId.ifEmpty { null },
+                                    lineItems = items,
+                                    taxCents = cents(draft.tax),
+                                    depositCents = cents(draft.deposit),
+                                ),
+                            )
+                        }
                     _ui.update { ui ->
                         when (result) {
                             is NetworkResult.Success ->
                                 ui.copy(
-                                    money = SendQuoteUi(quote = result.data.quote),
+                                    money = SendQuoteUi(quote = result.data.quote.withLines()),
                                     payoutsReady = result.data.payoutsReady,
                                     depositError = result.data.depositError?.takeIf { it.isNotBlank() },
                                     depositChoices = result.data.depositChoices.filter { (it.cents ?: 0) > 0 },
@@ -412,3 +430,25 @@ class QuoteSheetViewModel
             const val FIRST_NEW_KEY = 1_000L
         }
     }
+
+/**
+ * A Crew Day invite's preview answers the short form (2A.Q: who pays, the fee, the card fee and what the crew gets,
+ * no `lines`): the same lines are written from the server's own texts, so the form shows them as for any quote.
+ */
+private fun SenderQuoteDto.withLines(): SenderQuoteDto {
+    if (lines.isNotEmpty()) return this
+    val pct = feePct?.let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "$it%" }
+    val written =
+        listOf(
+            MoneyLineDto("customer_pays", "Customer pays", customerPaysCents, customerPaysText),
+            MoneyLineDto(
+                "pantopus_fee",
+                pct?.let { "Pantopus keeps ($it)" } ?: "Pantopus keeps",
+                -pantopusFeeCents,
+                "\u2212$pantopusFeeText",
+            ),
+            MoneyLineDto("card_fee", cardFeeNote?.takeIf { it.isNotBlank() } ?: "Card fee", -cardFeeCents, "\u2212$cardFeeText"),
+            MoneyLineDto("you_get", "You get", youGetCents, youGetText),
+        ).filter { it.text.trim('\u2212').isNotBlank() }
+    return copy(lines = written)
+}

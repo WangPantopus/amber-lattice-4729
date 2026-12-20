@@ -79,6 +79,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlin.math.roundToInt
 
 /**
  * Callbacks the host view-model passes in. Mirror of the iOS
@@ -860,7 +861,8 @@ private fun SliderControl(
                         detectTapGestures { offset ->
                             if (widthPx <= 0) return@detectTapGestures
                             val fraction = (offset.x / widthPx).coerceIn(0f, 1f)
-                            val target = (fraction * (count - 1)).toInt()
+                            // The nearest stop: a tap on a stop's dot picks that stop, not the one before it.
+                            val target = (fraction * (count - 1)).roundToInt()
                             if (target != active) onSet(target)
                         }
                     },

@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.businesses.PayInvoiceResponse
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchQuoteDto
+import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
@@ -77,6 +78,9 @@ sealed interface DispatchEvent {
     data class PresentCheckout(val payment: PayInvoiceResponse) : DispatchEvent
 
     data class OpenUrl(val url: String) : DispatchEvent
+
+    /** 2B: the card sheet for a hold on the `dispatch` rail (paid help, a Crew Day home). */
+    data class PresentHold(val sheet: PaymentSheetDto) : DispatchEvent
 }
 
 /**
@@ -178,7 +182,20 @@ class DispatchViewModel
                         _ui.update { it.copy(approving = null) }
                         val pay = result.data.pay
                         val invoiceId = pay?.invoiceId?.takeIf { it.isNotBlank() }
-                        if (invoiceId == null) notice(BOOKED) else payDeposit(invoiceId, pay.amountCents)
+                        val hold = pay?.clientSecret?.takeIf { it.isNotBlank() }
+                        when {
+                            hold != null ->
+                                presentHold(
+                                    PaymentSheetDto(
+                                        clientSecret = hold,
+                                        customerId = pay.customerId,
+                                        ephemeralKey = pay.ephemeralKey,
+                                        publishableKey = pay.publishableKey,
+                                    ),
+                                )
+                            invoiceId != null -> payDeposit(invoiceId, pay.amountCents)
+                            else -> notice(BOOKED)
+                        }
                     }
                     is NetworkResult.Failure -> approveRefused(result.error)
                 }
@@ -241,8 +258,9 @@ class DispatchViewModel
             }
         }
 
-        /** How the card sheet ended, for the deposit it was opened for. */
+        /** How the card sheet ended, for the deposit (or, 2B, the hold) it was opened for. */
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
+            if (savedState.remove<Boolean>(PAYING_HOLD) == true) return holdOutcome(outcome)
             val invoiceId = savedState.remove<String>(PAYING_INVOICE) ?: return
             when (outcome) {
                 CheckoutOutcome.Paid -> act(BUSY_APPROVE) { confirmDeposit(invoiceId) }
@@ -378,13 +396,104 @@ class DispatchViewModel
             viewModelScope.launch { _events.send(DispatchEvent.OpenUrl(url)) }
         }
 
+        // ─── 2B: people, the rail, Crew Days ───────────────────────────
+
+        /** A person asked for a favor or paid help takes it: the first accept wins. */
+        fun accept() {
+            val inviteId = _ui.value.dispatch?.invite?.id ?: return
+            act(BUSY_ACCEPT) {
+                when (val result = repo.accept(inviteId)) {
+                    is NetworkResult.Success -> {
+                        result.data.dispatch?.let { shown -> _ui.update { it.copy(dispatch = shown) } }
+                        notice("Thank you. They'll see you're helping.")
+                        read()
+                    }
+                    is NetworkResult.Failure -> {
+                        notice(result.error.dispatchMessage("Couldn't take it. Try again."))
+                        read()
+                    }
+                }
+            }
+        }
+
+        /** A hold of the caller's still wants its card: the sheet, then the server is asked again. */
+        fun pay() {
+            act(BUSY_PAY) {
+                when (val result = repo.pay(dispatchId)) {
+                    is NetworkResult.Success -> {
+                        result.data.dispatch?.let { shown -> _ui.update { it.copy(dispatch = shown) } }
+                        val sheet = result.data.pay?.takeIf { !it.clientSecret.isNullOrBlank() }
+                        if (sheet != null) presentHold(sheet) else read()
+                    }
+                    is NetworkResult.Failure -> notice(result.error.dispatchMessage(NO_PAYMENT))
+                }
+            }
+        }
+
+        private suspend fun presentHold(sheet: PaymentSheetDto) {
+            savedState[PAYING_HOLD] = true
+            _events.send(DispatchEvent.PresentHold(sheet))
+        }
+
+        private fun holdOutcome(outcome: CheckoutOutcome) {
+            when (outcome) {
+                CheckoutOutcome.Paid ->
+                    act(BUSY_PAY) {
+                        repo.payConfirm(dispatchId)
+                        read()
+                        notice("Held on your card. It's paid only when it's done.")
+                    }
+                CheckoutOutcome.Canceled -> load()
+                is CheckoutOutcome.Declined ->
+                    viewModelScope.launch {
+                        notice(outcome.message ?: "Your card was declined.")
+                        read()
+                    }
+            }
+        }
+
+        /** The one who was paid gives it all back before payout. */
+        fun refund() =
+            simple(BUSY_REFUND, "Couldn't refund it. Try again.", "Refunded in full.") {
+                repo.refund(dispatchId, actingBusinessId.takeIf { isBusiness && _ui.value.dispatch?.fulfillerPerson == null })
+            }
+
+        /** A Crew Day moved by the crew (weather): the home approves the new day, with the hold kept or a new one. */
+        fun approveChange() {
+            val digest = _ui.value.dispatch?.termsDigest ?: return
+            act(BUSY_APPROVE) {
+                val request = ApproveDispatchRequest(inviteId = null, termsDigest = digest, clientRequestId = UUID.randomUUID().toString())
+                when (val result = repo.approve(dispatchId, request)) {
+                    is NetworkResult.Success -> {
+                        result.data.dispatch?.let { shown -> _ui.update { it.copy(dispatch = shown) } }
+                        val hold = result.data.pay?.clientSecret?.takeIf { it.isNotBlank() }
+                        val pay = result.data.pay
+                        if (hold != null && pay != null) {
+                            presentHold(
+                                PaymentSheetDto(
+                                    clientSecret = hold,
+                                    customerId = pay.customerId,
+                                    ephemeralKey = pay.ephemeralKey,
+                                    publishableKey = pay.publishableKey,
+                                ),
+                            )
+                        } else {
+                            notice("The new day is set.")
+                        }
+                    }
+                    is NetworkResult.Failure -> approveRefused(result.error)
+                }
+            }
+        }
+
         // ─── A business ──────────────────────────────────────────────
 
         /** "Pass": one tap, nothing asked; the requester never learns of it. The request then leaves this business's lists. */
         fun decline(onDone: () -> Unit) {
             val inviteId = _ui.value.dispatch?.invite?.id ?: return
             act(BUSY_DECLINE) {
-                when (val result = repo.decline(inviteId, actingBusinessId)) {
+                val forBusiness = actingBusinessId.takeIf { _ui.value.dispatch?.invite?.pool == null }
+                when (val result = repo.decline(inviteId, forBusiness)) {
                     is NetworkResult.Success -> onDone()
                     is NetworkResult.Failure -> notice(result.error.dispatchMessage("Couldn't pass on it. Try again."))
                 }
@@ -488,9 +597,13 @@ class DispatchViewModel
             const val BUSY_CANCEL = "cancel"
             const val BUSY_DECLINE = "decline"
             const val BUSY_STATUS = "status"
+            const val BUSY_ACCEPT = "accept"
+            const val BUSY_PAY = "pay"
+            const val BUSY_REFUND = "refund"
             const val MAX_ACCESS_NOTE = 500
             const val MAX_PROOF_NOTES = 1000
             private const val PAYING_INVOICE = "dispatch.payingInvoice"
+            private const val PAYING_HOLD = "dispatch.payingHold"
             private const val CONFIRM_READS = 5
             private const val CONFIRM_PAUSE_MILLIS = 1_500L
             private const val BOOKED = "Booked. The business will see your address when the job is near."

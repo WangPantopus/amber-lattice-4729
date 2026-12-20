@@ -59,6 +59,7 @@ import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.dispatch.HelpingBlock
 import app.pantopus.android.ui.screens.dispatch.YourRequestsBlock
 import app.pantopus.android.ui.screens.dispatch.YourRequestsViewModel
 import app.pantopus.android.ui.screens.pay.ReceiptShareHost
@@ -209,6 +210,7 @@ fun MyOrdersScreen(
     val requests: YourRequestsViewModel = hiltViewModel()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val openRequests by requests.requests.collectAsStateWithLifecycle()
+    val helping by requests.helping.collectAsStateWithLifecycle()
     val sharing by receipts.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     LifecycleResumeEffect(Unit) {
@@ -246,7 +248,10 @@ fun MyOrdersScreen(
                     ui = ui,
                     top =
                         onOpenDispatch?.takeIf { ui.tab == OrdersTab.All || ui.tab == OrdersTab.ToDo }?.let { open ->
-                            { YourRequestsBlock(openRequests, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2)) }
+                            {
+                                YourRequestsBlock(openRequests, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
+                                HelpingBlock(helping, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
+                            }
                         },
                     sharing = sharing.fetching,
                     onOpen = open,

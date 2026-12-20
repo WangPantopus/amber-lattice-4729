@@ -166,12 +166,20 @@ data class DispatchAttentionDto(
     @Json(name = "support_url") val supportUrl: String? = null,
 )
 
-/** A Wave C deposit invoice to pay with the existing deposit card sheet. */
+/**
+ * What to pay now: a Wave C deposit invoice ([invoiceId], 2A) paid with the existing deposit sheet, or a card hold on the
+ * `dispatch` rail ([clientSecret] and the sheet's keys, 2B Crew Days and paid help) shown with the same payment sheet.
+ */
 @JsonClass(generateAdapter = true)
 data class DispatchPayDto(
     @Json(name = "invoice_id") val invoiceId: String? = null,
     @Json(name = "amount_cents") val amountCents: Int? = null,
     @Json(name = "amount_text") val amountText: String? = null,
+    @Json(name = "payment_id") val paymentId: String? = null,
+    @Json(name = "client_secret") val clientSecret: String? = null,
+    @Json(name = "customer_id") val customerId: String? = null,
+    @Json(name = "ephemeral_key") val ephemeralKey: String? = null,
+    @Json(name = "publishable_key") val publishableKey: String? = null,
 )
 
 /** An approval waiting for its deposit: the dispatch becomes scheduled once the payment lands. */
@@ -201,6 +209,12 @@ data class DispatchActionsDto(
     @Json(name = "report_done") val reportDone: Boolean? = null,
     val quote: Boolean? = null,
     val decline: Boolean? = null,
+    /** 2B: a person asked for a favor or paid help may take it (first accept wins). */
+    val accept: Boolean? = null,
+    /** 2B: a card hold of the caller's still wants its card (`POST /:id/pay`). */
+    val pay: Boolean? = null,
+    /** 2B: the one who was paid may give it all back before payout. */
+    val refund: Boolean? = null,
 )
 
 /** A business's own invite, as it reads it. Its own declined invite is simply gone. */
@@ -219,6 +233,12 @@ data class DispatchInviteDto(
     @Json(name = "quote_text") val quoteText: String? = null,
     @Json(name = "deposit_cents") val depositCents: Int? = null,
     @Json(name = "proposed_window") val proposedWindow: DispatchWindowDto? = null,
+    /** 2B: `favor` or `paid` for a person asked. */
+    val pool: String? = null,
+    @Json(name = "offer_cents") val offerCents: Int? = null,
+    @Json(name = "offer_text") val offerText: String? = null,
+    /** "You get $34.00": the offer less the fee, for paid help. */
+    @Json(name = "what_you_get_text") val whatYouGetText: String? = null,
 )
 
 /** One dispatch, serialized for the caller's role (`GET /api/dispatch/:id`). */
@@ -259,6 +279,8 @@ data class DispatchDto(
     val fulfiller: DispatchBusinessRefDto? = null,
     @Json(name = "pending_approval") val pendingApproval: DispatchPendingApprovalDto? = null,
     @Json(name = "home_log_id") val homeLogId: String? = null,
+    /** The terms the requester approved; for a Crew Day moved by the crew, the new ones to approve. */
+    @Json(name = "terms_digest") val termsDigest: String? = null,
     // An invited or released business only.
     val invite: DispatchInviteDto? = null,
     // The requester; the business doing the job only inside its window.
@@ -268,6 +290,12 @@ data class DispatchDto(
     val customer: DispatchCustomerDto? = null,
     @Json(name = "distance_text") val distanceText: String? = null,
     val actions: DispatchActionsDto? = null,
+    // 2B.
+    /** The person helping, once they accepted ("Jonah R."). */
+    @Json(name = "fulfiller_person") val fulfillerPerson: DispatchPersonDto? = null,
+    /** The dispatch's payments on the rail (a service has one, role `price`). */
+    val payment: List<DispatchPaymentDto>? = null,
+    @Json(name = "crew_day") val crewDay: CrewDayDto? = null,
 )
 
 /** A shop purchase: Wave D's own storefront and bag, never a second checkout here. */
@@ -320,6 +348,10 @@ data class DraftDispatchResponse(
     @Json(name = "candidates_preview") val candidatesPreview: List<DispatchCandidateDto>? = null,
     @Json(name = "storefront_handoff") val storefrontHandoff: StorefrontHandoffDto? = null,
     val fallback: DispatchFallbackDto? = null,
+    /** 2B: what people nearby take for paid help (a range from at least 5). */
+    @Json(name = "price_hint") val priceHint: PriceHintDto? = null,
+    /** 2B: a crew already coming near the person, to join. */
+    @Json(name = "crew_day") val crewDay: CrewDayDto? = null,
 )
 
 /** The only words a requester may change before sending (`scope_edits`). */
@@ -332,9 +364,17 @@ data class DispatchScopeEditsDto(
 /** `POST /api/dispatch/:id/route`: sends the draft to the 1–3 businesses the person approved. Nothing is sent before. */
 @JsonClass(generateAdapter = true)
 data class RouteDispatchRequest(
-    @Json(name = "selected_business_ids") val selectedBusinessIds: List<String>,
+    @Json(name = "selected_business_ids") val selectedBusinessIds: List<String>? = null,
     @Json(name = "scope_edits") val scopeEdits: DispatchScopeEditsDto? = null,
     @Json(name = "preferred_window") val preferredWindow: DispatchWindowDto? = null,
+    /** 2B: `favor` or `individual_paid` asks people (no businesses). */
+    @Json(name = "route_mode") val routeMode: String? = null,
+    /** 2B paid help: the fixed amount offered. */
+    @Json(name = "offer_cents") val offerCents: Int? = null,
+    /** 2B: start a Crew Day with the one business chosen. */
+    @Json(name = "crew_day") val crewDay: Boolean? = null,
+    /** 2B: join the Crew Day already coming. */
+    @Json(name = "crew_day_group_id") val crewDayGroupId: String? = null,
 )
 
 /** `{ dispatch }`: what most dispatch routes answer. */
@@ -353,7 +393,8 @@ data class DispatchPageDto(
 /** `POST /api/dispatch/:id/approve` (spec §5.1). */
 @JsonClass(generateAdapter = true)
 data class ApproveDispatchRequest(
-    @Json(name = "invite_id") val inviteId: String,
+    /** Left out to approve a Crew Day's moved date (the dispatch is `changed`). */
+    @Json(name = "invite_id") val inviteId: String?,
     @Json(name = "terms_digest") val termsDigest: String,
     @Json(name = "access_kind") val accessKind: String? = null,
     @Json(name = "access_instructions") val accessInstructions: String? = null,
@@ -405,6 +446,11 @@ data class DispatchInviteCardDto(
     @Json(name = "license_required") val licenseRequired: Boolean? = null,
     /** `/app/dispatch/<dispatch_id>?business_id=<business_id>`. */
     @Json(name = "deep_link") val deepLink: String? = null,
+    /** 2B: `favor` or `paid` for a person asked. */
+    val pool: String? = null,
+    @Json(name = "offer_text") val offerText: String? = null,
+    @Json(name = "what_you_get_text") val whatYouGetText: String? = null,
+    @Json(name = "crew_day") val crewDay: CrewDayDto? = null,
 )
 
 /** `GET /api/dispatch/invites/mine` (spec §5.2): open invites, `sent` and `quoted`. */
@@ -454,4 +500,17 @@ data class DispatchStatusRequest(
 data class DispatchProofRequest(
     @Json(name = "media_file_ids") val mediaFileIds: List<String>? = null,
     val notes: String? = null,
+)
+
+/**
+ * `POST /invites/{inviteId}/preview` (addendum 2A.Q): the quote's own keys; the server prices it for the requester it
+ * would go to (Wave C's rule for that person) and names nobody. Answers Wave C's preview as it is.
+ */
+@JsonClass(generateAdapter = true)
+data class DispatchInvitePreviewRequest(
+    @Json(name = "business_id") val businessId: String? = null,
+    @Json(name = "quote_cents") val quoteCents: Int,
+    @Json(name = "deposit_cents") val depositCents: Int? = null,
+    @Json(name = "tax_cents") val taxCents: Int? = null,
+    @Json(name = "line_items") val lineItems: List<BusinessQuoteLineItem>? = null,
 )

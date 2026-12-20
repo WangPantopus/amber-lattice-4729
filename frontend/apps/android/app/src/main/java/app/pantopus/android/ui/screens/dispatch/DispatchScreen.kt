@@ -88,6 +88,8 @@ private val ACCESS_KINDS = listOf("exterior_only", "person_present", "porch_pick
 fun DispatchScreen(
     onBack: () -> Unit,
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
+    /** 2B: a Crew Day's homes, for the crew. */
+    onOpenCrewDay: (groupId: String, businessId: String?) -> Unit = { _, _ -> },
     viewModel: DispatchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -104,6 +106,17 @@ fun DispatchScreen(
             when (event) {
                 is DispatchEvent.Notice -> toast.show(event.message)
                 is DispatchEvent.OpenUrl -> runCatching { uri.openUri(event.url) }
+                is DispatchEvent.PresentHold ->
+                    paymentSheet.presentWithPaymentIntent(
+                        paymentIntentClientSecret = event.sheet.clientSecret.orEmpty(),
+                        configuration =
+                            StripePaymentSheets.paymentConfiguration(
+                                context = context,
+                                customerId = event.sheet.customerId,
+                                ephemeralKey = event.sheet.ephemeralKey,
+                                publishableKey = event.sheet.publishableKey,
+                            ),
+                    )
                 is DispatchEvent.PresentCheckout ->
                     paymentSheet.presentWithPaymentIntent(
                         paymentIntentClientSecret = event.payment.clientSecret.orEmpty(),
@@ -121,7 +134,7 @@ fun DispatchScreen(
     val dispatch = ui.dispatch
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("dispatch")) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = pageTitle(dispatch?.viewerRole), onBack = onBack)
+            ContentDetailTopBar(title = pageTitle(dispatch?.viewerRole, asked = dispatch?.invite?.pool != null), onBack = onBack)
             when {
                 ui.gone ->
                     EmptyState(
@@ -136,7 +149,7 @@ fun DispatchScreen(
                 dispatch == null -> PagePlaceholder()
                 else ->
                     PullToRefreshBox(isRefreshing = false, onRefresh = viewModel::load, modifier = Modifier.fillMaxSize()) {
-                        PageBody(dispatch, ui, viewModel, onOpenRoom, onBack)
+                        PageBody(dispatch, ui, viewModel, onOpenRoom, onBack, onOpenCrewDay)
                     }
             }
         }
@@ -146,9 +159,13 @@ fun DispatchScreen(
 }
 
 /** The top bar says whose page it is; the job's own name is the header under it. */
-private fun pageTitle(role: String?): String =
+private fun pageTitle(
+    role: String?,
+    asked: Boolean,
+): String =
     when (role) {
-        DispatchViewModel.ROLE_INVITED, DispatchViewModel.ROLE_RELEASED -> "Quote request"
+        // A person asked for a favor or paid help is asked for a yes, never a quote.
+        DispatchViewModel.ROLE_INVITED, DispatchViewModel.ROLE_RELEASED -> if (asked) "Help request" else "Quote request"
         DispatchViewModel.ROLE_FULFILLER -> "Job"
         DispatchViewModel.ROLE_REQUESTER -> "Your request"
         else -> "Request"
@@ -171,6 +188,7 @@ private fun PageBody(
     viewModel: DispatchViewModel,
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
     onBack: () -> Unit,
+    onOpenCrewDay: (groupId: String, businessId: String?) -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -178,19 +196,39 @@ private fun PageBody(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             DispatchJobHeader(dispatch)
+            // 2B: the shared day of a Crew Day; the crew can open its homes.
+            val crewGroup = dispatch.crewDay?.groupId
+            CrewDayLine(
+                dispatch,
+                onOpenDay =
+                    crewGroup?.takeIf { dispatch.viewerRole != DispatchViewModel.ROLE_REQUESTER }?.let { group ->
+                        { onOpenCrewDay(group, viewModel.actingBusinessId) }
+                    },
+            )
             when (dispatch.viewerRole) {
                 DispatchViewModel.ROLE_REQUESTER -> RequesterBody(dispatch, ui, viewModel, onOpenRoom)
                 DispatchViewModel.ROLE_INVITED ->
-                    InviteAnswer(
-                        dispatch,
-                        busy = ui.busy != null,
-                        onQuote = viewModel::openQuote,
-                        onDecline = { viewModel.decline(onBack) },
-                    )
+                    if (dispatch.invite?.pool != null) {
+                        HelperInviteAnswer(
+                            dispatch,
+                            busy = ui.busy != null,
+                            onAccept = viewModel::accept,
+                            onDecline = { viewModel.decline(onBack) },
+                        )
+                    } else {
+                        InviteAnswer(
+                            dispatch,
+                            busy = ui.busy != null,
+                            onQuote = viewModel::openQuote,
+                            onDecline = { viewModel.decline(onBack) },
+                        )
+                    }
                 DispatchViewModel.ROLE_RELEASED -> ReleasedLine(dispatch)
                 DispatchViewModel.ROLE_FULFILLER -> FulfillerBody(dispatch, ui, viewModel, onOpenRoom)
             }
-            AttentionAndCancel(dispatch, ui, viewModel) { room -> onOpenRoom(room, dispatch.fulfiller?.name.orEmpty(), null) }
+            AttentionAndCancel(dispatch, ui, viewModel) { room ->
+                onOpenRoom(room, (dispatch.fulfiller?.name ?: dispatch.fulfillerPerson?.name).orEmpty(), null)
+            }
             Spacer(Modifier.height(Spacing.s10))
         }
     }
@@ -205,14 +243,16 @@ private fun RequesterBody(
 ) {
     val quotes = dispatch.quotes.orEmpty()
     val pending = dispatch.pendingApproval?.pay != null
+    MovedDayApproval(dispatch, busy = ui.busy == DispatchViewModel.BUSY_APPROVE, onApprove = viewModel::approveChange)
+    val helper = dispatch.fulfiller?.name ?: dispatch.fulfillerPerson?.name
     when {
         pending -> PendingDeposit(dispatch, busy = ui.busy == DispatchViewModel.BUSY_APPROVE, onPay = viewModel::payPendingDeposit)
-        dispatch.fulfiller != null ->
+        helper != null ->
             BookedJob(
                 dispatch,
                 onMessage =
                     dispatch.roomId?.takeIf { it.isNotBlank() }?.let { room ->
-                        { onOpenRoom(room, dispatch.fulfiller?.name.orEmpty(), null) }
+                        { onOpenRoom(room, helper, null) }
                     },
                 onEditAccess = viewModel::openAccess.takeIf { dispatch.status in setOf("scheduled", "in_motion") },
                 onRemoveAccess = viewModel::removeAccessNote.takeIf { dispatch.status in setOf("scheduled", "in_motion") },
@@ -224,8 +264,11 @@ private fun RequesterBody(
                 onApprove = viewModel::openApprove,
                 onMessage = { quote -> quote.roomId?.let { onOpenRoom(it, quote.business?.name.orEmpty(), null) } },
             )
-        dispatch.status in setOf("routing", "offers_ready") -> WaitingForQuotes(dispatch)
+        dispatch.status in setOf("routing", "offers_ready") ->
+            if (dispatch.routeMode in setOf("favor", "individual_paid")) AskingPeople() else WaitingForQuotes(dispatch)
     }
+    PaymentLines(dispatch.payment.orEmpty())
+    RailActions(dispatch, ui.busy, onPay = viewModel::pay, onRefund = viewModel::refund)
     ProofCard(dispatch)
     if (dispatch.actions?.confirm == true) {
         PrimaryButton(
@@ -254,8 +297,10 @@ private fun FulfillerBody(
                 { onOpenRoom(room, dispatch.customer?.name.orEmpty(), viewModel.actingBusinessId) }
             },
     )
+    PaymentLines(dispatch.payment.orEmpty())
     ProofCard(dispatch)
     JobActions(dispatch, busy = ui.busy != null, onTheWay = viewModel::onTheWay, onDone = viewModel::openReport)
+    RailActions(dispatch, ui.busy, onPay = viewModel::pay, onRefund = viewModel::refund)
 }
 
 /** "Something's wrong" (one tap, then the team's mail link) and cancel (asked once), for whoever the server allows. */
@@ -546,7 +591,7 @@ private fun AccessFields(
 }
 
 @Composable
-private fun AccessChip(
+internal fun AccessChip(
     label: String,
     chosen: Boolean,
     tag: String,

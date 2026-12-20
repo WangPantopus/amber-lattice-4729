@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -48,12 +49,14 @@ import app.pantopus.android.ui.screens.place.components.PlaceIconTile
 import app.pantopus.android.ui.screens.place.components.PlaceTileTone
 import app.pantopus.android.ui.screens.place.components.placeSurface
 import app.pantopus.android.ui.screens.place.detail.TodayHairline
+import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import com.stripe.android.paymentsheet.rememberPaymentSheet
 
 /** The widest the ask reads on a tablet or an unfolded phone. */
 private val READABLE_WIDTH = 640.dp
@@ -76,6 +79,23 @@ fun DispatchAskScreen(
     val photos by viewModel.photos.photos.collectAsStateWithLifecycle()
     val pickPhotos = rememberDispatchPhotoPicker(viewModel.photos::add)
     LaunchedEffect(Unit) { viewModel.sent.collect(onSent) }
+    // 2B paid help: the hold goes on the card with the existing payment sheet before anyone is asked.
+    val context = LocalContext.current
+    val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
+    LaunchedEffect(Unit) {
+        viewModel.checkout.collect { sheet ->
+            paymentSheet.presentWithPaymentIntent(
+                paymentIntentClientSecret = sheet.clientSecret.orEmpty(),
+                configuration =
+                    StripePaymentSheets.paymentConfiguration(
+                        context = context,
+                        customerId = sheet.customerId,
+                        ephemeralKey = sheet.ephemeralKey,
+                        publishableKey = sheet.publishableKey,
+                    ),
+            )
+        }
+    }
     // Off for this person (an older server, or switched off since): nothing of it shows; back to where they were.
     LaunchedEffect(ui.off) { if (ui.off) onBack() }
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("dispatchAsk")) {
@@ -177,14 +197,19 @@ private fun AskAnswer(
     val draft = ui.draft ?: return
     val storefront = draft.storefrontHandoff?.takeIf { draft.suggestedRoute == DispatchAskUi.ROUTE_STOREFRONT }
     storefront?.let { StorefrontCard(it, onOpenLink) }
+    // 2B: a crew already coming near the person, and people who could help (a count only).
+    draft.crewDay?.let { crew -> CrewDayJoinCard(crew, busy = ui.sending, onJoin = viewModel::joinCrewDay) }
+    val asksPeople = ui.peopleRoute != null && !ui.showsOthers
+    if (asksPeople) PeopleCard(ui, viewModel)
     val rebook = ui.rebook.takeIf { !ui.showsOthers }
     when {
         rebook != null -> RebookCard(rebook, ui, viewModel)
-        ui.businesses.isNotEmpty() -> PickerCard(ui, viewModel, asOthers = storefront != null)
+        ui.businesses.isNotEmpty() -> PickerCard(ui, viewModel, asOthers = storefront != null || asksPeople || draft.crewDay != null)
     }
     val fallback = draft.fallback?.text?.takeIf { it.isNotBlank() }
     if (fallback != null && ui.businesses.isEmpty()) FallbackCard(fallback, onPostAsk)
-    if (storefront == null && ui.businesses.isEmpty() && fallback == null) {
+    val offersNothing = listOf(storefront, fallback, draft.crewDay).all { it == null } && ui.businesses.isEmpty()
+    if (offersNothing && !asksPeople) {
         // An answer with nothing to offer (a server older than this app's reading): a calm line, never "0 results".
         PrivacyLine("We couldn't find a business for this yet. Try saying it another way.")
     }
@@ -290,6 +315,7 @@ private fun PickerCard(
             fontSize = 12.5.sp,
             color = PantopusColors.appTextSecondary,
         )
+        CrewDayOption(ui, viewModel)
         val count = ui.picked.size
         PrimaryButton(
             title = if (count == 1) "Send to 1 business" else "Send to $count businesses",
@@ -331,7 +357,7 @@ private fun CandidateRow(
 
 /** The row's tick: drawn only; the whole row is the toggle. */
 @Composable
-private fun CheckMark(checked: Boolean) {
+internal fun CheckMark(checked: Boolean) {
     Box(
         modifier =
             Modifier

@@ -2,23 +2,33 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewDto
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchResponse
+import app.pantopus.android.data.api.models.dispatch.CrewDayEnvelope
+import app.pantopus.android.data.api.models.dispatch.CrewDayRescheduleRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchAccessRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchEnvelope
 import app.pantopus.android.data.api.models.dispatch.DispatchInvitePageDto
+import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchNoteRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchPageDto
+import app.pantopus.android.data.api.models.dispatch.DispatchPayEnvelope
+import app.pantopus.android.data.api.models.dispatch.DispatchRefundRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchStatusRequest
 import app.pantopus.android.data.api.models.dispatch.DraftDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.DraftDispatchResponse
+import app.pantopus.android.data.api.models.dispatch.HelperPreferenceEnvelope
+import app.pantopus.android.data.api.models.dispatch.HelperPreferencePatch
 import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteRequest
 import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteResponse
 import app.pantopus.android.data.api.models.dispatch.RouteDispatchRequest
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -43,6 +53,13 @@ interface DispatchApi {
         @Path("id") dispatchId: String,
         @Body request: RouteDispatchRequest,
     ): DispatchEnvelope
+
+    /** 2B: `POST api/dispatch/{id}/route` to people (`favor`, `individual_paid`) or a Crew Day; may answer a card hold first. */
+    @POST("api/dispatch/{id}/route")
+    suspend fun routeWithPay(
+        @Path("id") dispatchId: String,
+        @Body request: RouteDispatchRequest,
+    ): DispatchPayEnvelope
 
     /** `GET api/dispatch/mine?status=active|closed&cursor=&limit=`: the person's own, newest first; drafts never listed. */
     @Headers("Cache-Control: no-store")
@@ -95,6 +112,59 @@ interface DispatchApi {
         @Body request: DispatchNoteRequest,
     ): DispatchEnvelope
 
+    // ─── 2B: the rail, Crew Days, "Ways I Can Help" ───────────────────
+
+    /** `POST api/dispatch/{id}/pay`: the sheet for the hold this dispatch waits on from the caller, or `pay: null`. */
+    @POST("api/dispatch/{id}/pay")
+    suspend fun pay(
+        @Path("id") dispatchId: String,
+    ): DispatchPayEnvelope
+
+    /** `POST api/dispatch/{id}/pay/confirm`: asks Stripe now and moves the dispatch on if the hold is authorized. */
+    @POST("api/dispatch/{id}/pay/confirm")
+    suspend fun payConfirm(
+        @Path("id") dispatchId: String,
+    ): DispatchEnvelope
+
+    /** `POST api/dispatch/{id}/refund`: the one who was paid gives it all back before payout. */
+    @POST("api/dispatch/{id}/refund")
+    suspend fun refund(
+        @Path("id") dispatchId: String,
+        @Body request: DispatchRefundRequest,
+    ): DispatchEnvelope
+
+    /** `GET api/dispatch/crew-days/{groupId}?business_id=`: the crew's homes on one day. */
+    @Headers("Cache-Control: no-store")
+    @GET("api/dispatch/crew-days/{groupId}")
+    suspend fun crewDay(
+        @Path("groupId") groupId: String,
+        @Query("business_id") businessId: String?,
+    ): CrewDayEnvelope
+
+    /** `POST api/dispatch/crew-days/{groupId}/reschedule`: weather moves the day for every home. */
+    @POST("api/dispatch/crew-days/{groupId}/reschedule")
+    suspend fun rescheduleCrewDay(
+        @Path("groupId") groupId: String,
+        @Body request: CrewDayRescheduleRequest,
+    ): CrewDayEnvelope
+
+    /** `GET api/dispatch/helper-preferences` (Spec §5.3): the person's own, never anyone else's. */
+    @Headers("Cache-Control: no-store")
+    @GET("api/dispatch/helper-preferences")
+    suspend fun helperPreferences(): HelperPreferenceEnvelope
+
+    /** `PUT api/dispatch/helper-preferences`: any subset; refusals name the field. */
+    @PUT("api/dispatch/helper-preferences")
+    suspend fun saveHelperPreferences(
+        @Body patch: HelperPreferencePatch,
+    ): HelperPreferenceEnvelope
+
+    /** The same `PUT` with a raw body: `{ "quiet_hours": null }` turns quiet hours off (an explicit null). */
+    @PUT("api/dispatch/helper-preferences")
+    suspend fun saveHelperPreferencesRaw(
+        @Body body: RequestBody,
+    ): HelperPreferenceEnvelope
+
     // ─── A business's private invites (spec §5.2) ────────────────────
 
     /** `GET api/dispatch/invites/mine?business_id=`: open invites (`sent`, `quoted`); `quotes.manage` with a business. */
@@ -113,6 +183,13 @@ interface DispatchApi {
         @Query("status") status: String?,
         @Query("cursor") cursor: String? = null,
     ): DispatchPageDto
+
+    /** `POST api/dispatch/invites/{inviteId}/preview`: what a quote would come to, priced for the requester (2A.Q). */
+    @POST("api/dispatch/invites/{inviteId}/preview")
+    suspend fun previewInvite(
+        @Path("inviteId") inviteId: String,
+        @Body request: DispatchInvitePreviewRequest,
+    ): BusinessQuotePreviewDto
 
     /** `POST api/dispatch/invites/{inviteId}/respond`: decline (one tap, `{ ok: true }`) or quote (`201`). */
     @POST("api/dispatch/invites/{inviteId}/respond")
