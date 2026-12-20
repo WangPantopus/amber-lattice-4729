@@ -13,6 +13,10 @@
 //  (bank verification expired — amber banner, locked withdraw,
 //  re-verify CTA in the payout method card).
 //
+//  "Pay & Wallet" since December 20, 2026 (Navigation & UX Simplification, spec 2.3): Pay · Request · Scan QR at the
+//  top whatever the balance, then what the person was asked to pay while anything is owed (`PayWalletActions.swift`).
+//  Everything the Wallet had stays below, as it was.
+//
 
 // swiftlint:disable file_length type_body_length
 
@@ -28,11 +32,30 @@ public struct WalletView: View {
     /// The screen's width, for the iPad's two columns (`WideColumns`).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// What the person was asked to pay, above the balance while anything is owed.
+    @State private var toPay = PayWalletToPayModel()
+    /// Pay or Request: the connection picker is up for this one.
+    @State private var picking: PersonMoneyMode?
+    /// The "Pay" / "Request money" sheet, once a connection is picked.
+    @State private var personMoney: PersonMoneyViewModel?
+    /// What the picker asked for as it closed: the money sheet, or the scanner.
+    @State private var afterPicker: AfterPicker?
+    @State private var scanning = false
+    /// A Pantopus link the scanner read, opened once the scanner is gone.
+    @State private var scannedLink: URL?
     private let onBack: () -> Void
     private let onOpenHistory: () -> Void
     private let onOpenTaxDocs: () -> Void
     private let onSeeAllActivity: () -> Void
     private let onOpenInvoices: () -> Void
+    /// A To pay row: the invoice or request; nil opens it through its link (a Wallet shown outside the Place stack).
+    private let onOpenInvoice: ((String) -> Void)?
+
+    /// What opens after the connection picker closes.
+    private enum AfterPicker {
+        case money(PersonMoneyViewModel)
+        case scan
+    }
 
     public init(
         viewModel: WalletViewModel = WalletViewModel(),
@@ -40,9 +63,11 @@ public struct WalletView: View {
         onOpenHistory: @escaping () -> Void = {},
         onOpenTaxDocs: @escaping () -> Void = {},
         onSeeAllActivity: @escaping () -> Void = {},
-        onOpenInvoices: @escaping () -> Void = {}
+        onOpenInvoices: @escaping () -> Void = {},
+        onOpenInvoice: ((String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.onOpenInvoice = onOpenInvoice
         self.onBack = onBack
         self.onOpenHistory = onOpenHistory
         self.onOpenTaxDocs = onOpenTaxDocs
@@ -63,6 +88,12 @@ public struct WalletView: View {
     private var guardedBody: some View {
         VStack(spacing: Spacing.s0) {
             WalletTopBar(onBack: onBack, onOpenHistory: onOpenHistory)
+            // While the balance reads or can't be read, paying and asking still work.
+            if !isLoaded {
+                payActions
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s3)
+            }
             content
         }
         .background(Theme.Color.appBg)
@@ -70,9 +101,101 @@ public struct WalletView: View {
         .sensitiveScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
+        .task { await toPay.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
+            Task { await toPay.load() }
+        }
         .sheet(isPresented: $showWithdrawSheet) { withdrawSheet }
+        .sheet(isPresented: pickerShown, onDismiss: openAfterPicker) {
+            if let picking {
+                PayWalletPersonPicker(
+                    mode: picking,
+                    onPicked: { model in
+                        afterPicker = .money(model)
+                        self.picking = nil
+                    },
+                    onScan: {
+                        afterPicker = .scan
+                        self.picking = nil
+                    },
+                    onClose: { self.picking = nil }
+                )
+            }
+        }
+        .sheet(item: $personMoney) { model in
+            PersonMoneySheet(
+                viewModel: model,
+                onDone: { _, message in
+                    personMoney = nil
+                    toast = ToastMessage(text: message, kind: .success)
+                    ToPayCountStore.shared.moneyChanged()
+                },
+                onClose: { personMoney = nil },
+                // Payouts are set up from this screen.
+                onSetUpPayouts: {
+                    personMoney = nil
+                    Task { await viewModel.setupPayouts() }
+                }
+            )
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        }
+        .fullScreenCover(isPresented: $scanning, onDismiss: openScannedLink) {
+            PayQRScannerSheet(
+                onOpen: { url in
+                    scannedLink = url
+                    scanning = false
+                },
+                onClose: { scanning = false }
+            )
+        }
         .overlay(alignment: .bottom) { toastOverlay }
         .onChange(of: viewModel.action) { _, newAction in handle(newAction) }
+    }
+
+    private var isLoaded: Bool {
+        switch viewModel.state {
+        case .populated, .hold: true
+        case .loading, .error: false
+        }
+    }
+
+    /// Pay · Request · Scan QR, then what is owed (spec 2.3).
+    private var payActions: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            PayWalletTrio(
+                onPay: { picking = .pay },
+                onRequest: { picking = .request },
+                onScan: { scanning = true }
+            )
+            PayWalletToPayCard(model: toPay, onOpenInvoice: openInvoice, onSeeAll: onOpenInvoices)
+        }
+    }
+
+    private func openInvoice(_ id: String) {
+        if let onOpenInvoice {
+            onOpenInvoice(id)
+        } else {
+            DeepLinkRouter.shared.handle(path: "/invoice/\(id)")
+        }
+    }
+
+    private var pickerShown: Binding<Bool> {
+        Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })
+    }
+
+    private func openAfterPicker() {
+        guard let next = afterPicker else { return }
+        afterPicker = nil
+        switch next {
+        case let .money(model): personMoney = model
+        case .scan: scanning = true
+        }
+    }
+
+    private func openScannedLink() {
+        guard let url = scannedLink else { return }
+        scannedLink = nil
+        DeepLinkRouter.shared.handle(url: url)
     }
 
     @ViewBuilder private var content: some View {
@@ -111,6 +234,9 @@ public struct WalletView: View {
     private func scroll(_ content: WalletContent, split: Bool) -> some View {
         ScrollView {
             sectionsStack {
+                payActions
+                    .padding(.bottom, Spacing.s3)
+                    .walletColumn(.leading, order: -1)
                 if let hold = content.holdState {
                     HoldBanner(headline: hold.bannerHeadline, bodyText: hold.bannerBody)
                         .padding(.bottom, Spacing.s3)
@@ -606,7 +732,7 @@ private struct WalletTopBar: View {
 
             Spacer(minLength: Spacing.s0)
 
-            Text("Wallet")
+            Text("Pay & Wallet")
                 .font(.system(size: 14, weight: .semibold))
                 .tracking(-0.15)
                 .foregroundStyle(Theme.Color.appText)

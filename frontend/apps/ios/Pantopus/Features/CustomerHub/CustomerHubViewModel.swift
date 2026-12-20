@@ -37,11 +37,19 @@ enum CustomerHubFilter: String, CaseIterable {
     }
 }
 
+/// What one list shows. `.everything` is the whole "Orders & receipts" list with its filters (the Receipts segment of
+/// "Orders, bookings & rewards" since December 20, 2026, starting on `start`); `.active` is what is going on now (its
+/// Active segment): pickup orders on their way, what waits for the person, and what is coming up.
+enum CustomerHubScope: Equatable {
+    case everything(start: CustomerHubFilter)
+    case active
+}
+
 @Observable
 @MainActor
 public final class CustomerHubViewModel: ListOfRowsDataSource {
     public var title: String {
-        "Orders & receipts"
+        inHub ? ActivityHubView.title : "Orders & receipts"
     }
 
     public var topBarAction: TopBarAction? {
@@ -59,7 +67,9 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     }
 
     public var chipStrip: ChipStripConfig? {
-        ChipStripConfig(
+        // The Active segment is one list: what waits and what is coming up.
+        guard scope != .active else { return nil }
+        return ChipStripConfig(
             chips: CustomerHubFilter.allCases.map { filter in
                 let count = filter == .actionNeeded && waiting > 0 ? " (\(waiting))" : ""
                 return .init(id: filter.rawValue, label: filter.label + count)
@@ -77,8 +87,11 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     var paper: URL?
     var writing: BusinessReviewModel?
 
-    private var filter: CustomerHubFilter = .all
+    private var filter: CustomerHubFilter
     private var items: [CustomerTransactionDTO] = []
+    /// The Active segment: pickup orders not yet picked up (Wave D), and what is coming up after what waits.
+    private var pickups: [StorefrontOrderDTO] = []
+    private var comingUp: [CustomerTransactionDTO] = []
     /// "What do you need?" requests (Track A dispatch), over the orders while the switch is on.
     private var requests: [DispatchDTO] = []
     private var cursor: String?
@@ -91,20 +104,51 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     private let onOpenLink: @MainActor (String) -> Void
     private let onOpenBooking: @MainActor (String) -> Void
     private let onOpenPackages: @MainActor () -> Void
+    private let onOpenOrder: @MainActor (String) -> Void
+    private let scope: CustomerHubScope
+    /// Drawn inside "Orders, bookings & rewards", whose title it keeps.
+    private let inHub: Bool
 
     /// - Parameters:
+    ///   - scope: the whole list (with its filters) or the Active segment's.
+    ///   - inHub: drawn as a segment of `ActivityHubView`.
     ///   - onOpenLink: one of the app's own links: an invoice, a quote's conversation, a plan.
     ///   - onOpenBooking: a booking, by its manage token.
+    ///   - onOpenOrder: a pickup order's pass (the Active segment's pickup rows).
     init(
         api: APIClient = .shared,
+        scope: CustomerHubScope = .everything(start: .all),
+        inHub: Bool = false,
         onOpenLink: @escaping @MainActor (String) -> Void,
         onOpenBooking: @escaping @MainActor (String) -> Void,
-        onOpenPackages: @escaping @MainActor () -> Void
+        onOpenPackages: @escaping @MainActor () -> Void,
+        onOpenOrder: @escaping @MainActor (String) -> Void = { _ in }
     ) {
         self.api = api
+        self.scope = scope
+        self.inHub = inHub
+        if case let .everything(start) = scope {
+            filter = start
+        } else {
+            filter = .actionNeeded
+        }
         self.onOpenLink = onOpenLink
         self.onOpenBooking = onOpenBooking
         self.onOpenPackages = onOpenPackages
+        self.onOpenOrder = onOpenOrder
+    }
+
+    /// The Active segment has nothing going on (it shows the hub's welcome instead).
+    var isQuiet: Bool {
+        if case .empty = state { return true }
+        if case let .loaded(sections, _) = state { return sections.allSatisfy(\.rows.isEmpty) }
+        return false
+    }
+
+    /// How many things the Active segment lists (its tab's number); 0 while it reads.
+    var activeCount: Int {
+        guard scope == .active, case let .loaded(sections, _) = state else { return 0 }
+        return sections.reduce(0) { $0 + $1.rows.count }
     }
 
     public func load() async {
@@ -131,7 +175,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     }
 
     /// Bookings are left out while booking isn't in this build: their screens aren't here.
-    private static var kinds: [String] {
+    fileprivate static var kinds: [String] {
         LaunchFeatures.publicScheduling ? [] : ["invoice", "quote", "package", "plan"]
     }
 
@@ -140,13 +184,20 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         let number = readNumber
         let (kept, client, chosen) = (requests, api, filter.rawValue)
         async let mine = start == nil ? DispatchRequestRows.load(filter: chosen, api: client) : kept
+        // The Active segment's other two reads; either failing leaves its rows out.
+        let activeRead = scope == .active && start == nil
+        async let pickupsRead = activeRead ? Self.openPickups(api: client) : nil
+        async let comingUpRead = activeRead ? Self.upcoming(api: client) : nil
         do {
             let answer: CustomerTransactionsResponse = try await api.request(
                 CustomerTransactionsEndpoints.list(filter: filter.rawValue, kinds: Self.kinds, cursor: start)
             )
             let requests = await mine
+            let (pickups, comingUp) = await (pickupsRead, comingUpRead)
             guard number == readNumber else { return }
             self.requests = requests
+            if let pickups { self.pickups = pickups }
+            if let comingUp { self.comingUp = comingUp }
             // A row can move between two pages; it is drawn once.
             var seen = Set<String>()
             items = ((start == nil ? [] : items) + answer.items).filter { seen.insert($0.key).inserted }
@@ -166,19 +217,102 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
 
     private func show() {
         let mine = DispatchRequestRows.section(requests)
+        guard scope != .active else {
+            showActive(mine)
+            return
+        }
         guard !items.isEmpty || mine == nil else {
-            state = .loaded(sections: [mine].compactMap { $0 }, hasMore: false)
+            state = .loaded(sections: [mine, claimReceiptSection].compactMap { $0 }, hasMore: false)
             return
         }
         guard !items.isEmpty else {
+            let guest = inHub ? " " + Self.claimReceiptWords : ""
             state = .empty(.init(
                 icon: .receiptText,
                 headline: filter.emptyWords,
-                subcopy: "What you book, buy or get quoted from a business shows up here."
+                subcopy: "What you book, buy or get quoted from a business shows up here." + guest
             ))
             return
         }
-        state = .loaded(sections: [mine, RowSection(id: "transactions", rows: items.map(row))].compactMap { $0 }, hasMore: cursor != nil)
+        state = .loaded(
+            sections: [mine, RowSection(id: "transactions", rows: items.map(row)), claimReceiptSection].compactMap { $0 },
+            hasMore: cursor != nil
+        )
+    }
+
+    /// How a guest's receipt is kept (web's words at `/claim-receipt` without a link; lead, 2026-12-20): its email's link
+    /// opens the claim screen in the app, as it always did.
+    static let claimReceiptWords = "Open the \u{201C}Save to Pantopus\u{201D} link in your receipt email to save it to your account."
+
+    /// The Receipts segment's last row (spec 2.4's "Claim a guest receipt"): a quiet line, at the end of the list.
+    private var claimReceiptSection: RowSection? {
+        guard inHub, scope != .active, cursor == nil else { return nil }
+        return RowSection(id: "claimReceipt", rows: [
+            RowModel(
+                id: "customerHub.claimReceipt",
+                title: "Claim a guest receipt",
+                subtitle: Self.claimReceiptWords,
+                template: .statusChip,
+                leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
+            )
+        ])
+    }
+}
+
+// MARK: - The Active segment
+
+extension CustomerHubViewModel {
+    /// Pickup orders first (what to go and get), then requests with quotes, what waits for the person, and what is
+    /// coming up that doesn't wait for them.
+    private func showActive(_ mine: RowSection?) {
+        let waiting = Set(items.map(\.key))
+        let later = comingUp.filter { !waiting.contains($0.key) }
+        let sections = [
+            pickups.isEmpty ? nil : RowSection(id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow)),
+            mine,
+            items.isEmpty ? nil : RowSection(id: "transactions", header: "Waiting for you", rows: items.map(row)),
+            later.isEmpty ? nil : RowSection(id: "comingUp", header: "Coming up", rows: later.map(row))
+        ].compactMap { $0 }
+        guard !sections.isEmpty else {
+            state = .empty(.init(
+                icon: .shoppingBag,
+                headline: "Nothing going on right now",
+                subcopy: "Pickup orders, bills to pay, bookings and quotes show up here while they need you."
+            ))
+            return
+        }
+        state = .loaded(sections: sections, hasMore: cursor != nil)
+    }
+
+    /// A pickup order on its way, as My orders words it; it opens the order's pass (its pickup code).
+    private func pickupRow(_ order: StorefrontOrderDTO) -> RowModel {
+        RowModel(
+            id: "customerHub.pickup.\(order.id)",
+            title: order.business.name,
+            subtitle: "Pickup order \(order.orderNumber)",
+            template: .fileChevron,
+            leading: .typeIcon(.shoppingBag, background: Theme.Color.businessBg, foreground: Theme.Color.business),
+            trailing: .amountWithChip(
+                amount: order.totalText,
+                chipText: MyOrdersView.words(order),
+                chipVariant: MyOrdersView.variant(order.status)
+            )
+        ) { [weak self] in Task { @MainActor in self?.onOpenOrder(order.id) } }
+    }
+
+    /// `GET /api/orders/mine?status=active`, the ones not yet picked up; nil when it can't be read (or the server has no
+    /// storefronts).
+    private static func openPickups(api: APIClient) async -> [StorefrontOrderDTO]? {
+        let answer: MyStorefrontOrdersResponse? = try? await StorefrontAPI.send(StorefrontEndpoints.myOrders(status: "active"), api: api)
+        return answer?.orders.filter(\.status.isOpen)
+    }
+
+    /// The first page of what is coming up (bookings, plans), nil when it can't be read.
+    private static func upcoming(api: APIClient) async -> [CustomerTransactionDTO]? {
+        let answer: CustomerTransactionsResponse? = try? await api.request(
+            CustomerTransactionsEndpoints.list(filter: CustomerHubFilter.upcoming.rawValue, kinds: kinds, cursor: nil)
+        )
+        return answer?.items
     }
 }
 

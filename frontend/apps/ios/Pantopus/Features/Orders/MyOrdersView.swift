@@ -89,10 +89,14 @@ struct MyOrdersView: View {
     @State private var viewModel = MyOrdersViewModel()
     let onBack: @MainActor () -> Void
     let onOpen: @MainActor (String) -> Void
+    /// Drawn as the Orders segment of "Orders, bookings & rewards" (`ActivityHubView`): its bar and title are the hub's.
+    var embedded = false
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "My orders", onBack: onBack, action: nil)
+            if !embedded {
+                ContentDetailTopBar(title: "My orders", onBack: onBack, action: nil)
+            }
             content
         }
         .background(Theme.Color.appBg)
@@ -102,7 +106,7 @@ struct MyOrdersView: View {
         .onReceive(NotificationCenter.default.publisher(for: .storefrontOrdersChanged)) { _ in
             Task { await viewModel.load() }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(embedded ? .automatic : .hidden, for: .navigationBar)
         .accessibilityIdentifier("myOrders")
     }
 
@@ -233,7 +237,8 @@ struct MyOrdersView: View {
         return [items, pickup ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
-    private static func words(_ order: StorefrontOrderDTO) -> String {
+    /// Where an order stands, in the words its row shows (the Active segment's pickup rows say the same).
+    static func words(_ order: StorefrontOrderDTO) -> String {
         switch order.status {
         case .pendingPayment: "Checking your card"
         case .placed: "Sent"
@@ -250,7 +255,7 @@ struct MyOrdersView: View {
         }
     }
 
-    private static func variant(_ status: StorefrontOrderStatus) -> StatusChipVariant {
+    static func variant(_ status: StorefrontOrderStatus) -> StatusChipVariant {
         switch status {
         case .ready, .completed: .success
         case .accepted, .preparing: .business

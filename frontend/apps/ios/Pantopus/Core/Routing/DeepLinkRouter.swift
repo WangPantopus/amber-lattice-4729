@@ -238,6 +238,9 @@ final class DeepLinkRouter {
         case order(id: String)
         /// `/orders` — "My orders" (Wave D).
         case myOrders
+        /// `/activity?tab=active|orders|bookings|receipts|rewards` (the web's address of "Orders, bookings & rewards"),
+        /// `/invoices` and `/rewards`: that screen on the segment named (nil: its own first choice). NAV-6, 2026-12-20.
+        case activityHub(segment: String?)
         /// `pantopus://business/:id/orders/:orderId`, and `/app/businesses/:id/orders[/:orderId]` (an order notice to
         /// the business's team) — its order queue, at that order (Wave D).
         case businessOrders(businessId: String, orderId: String?)
@@ -887,7 +890,15 @@ final class DeepLinkRouter {
             if segments.count == 2, UUID(uuidString: segments[1]) != nil {
                 return .invoiceDetail(invoiceId: segments[1].lowercased())
             }
+            // The list (`/app/invoices`, the to-pay list among its tabs): "Orders, bookings & rewards", on Active.
+            if segments == ["invoices"] { return .activityHub(segment: "active") }
             return .unknown(url)
+        case "activity":
+            guard segments.count == 1 else { return .unknown(url) }
+            return .activityHub(segment: tabQuery)
+        case "rewards":
+            guard segments.count == 1 else { return .unknown(url) }
+            return .activityHub(segment: "rewards")
         case "invite":
             // Business share links carry the token in the query; "seat" is
             // the invitation kind, not the token itself.

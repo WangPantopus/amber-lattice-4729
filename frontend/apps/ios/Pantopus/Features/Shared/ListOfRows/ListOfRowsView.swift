@@ -248,7 +248,8 @@ private struct TopBarActionBadge: View {
 
 // MARK: - Tab strip
 
-private struct TabStrip: View {
+/// The underlined tab row; also the segments of "Orders, bookings & rewards" (`ActivityHubView`).
+struct TabStrip: View {
     let tabs: [ListOfRowsTab]
     @Binding var selected: String
 

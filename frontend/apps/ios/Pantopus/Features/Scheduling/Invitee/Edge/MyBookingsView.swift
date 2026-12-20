@@ -15,9 +15,12 @@ struct MyBookingsView: View {
     @State private var viewModel: MyBookingsViewModel
     /// A bill opened from its row: over the list, in whichever tab the list is.
     @State private var bill: InvoiceSheetItem?
+    /// Drawn as the Bookings segment of "Orders, bookings & rewards" (`ActivityHubView`): the title is the hub's.
+    private let embedded: Bool
 
-    init(viewModel: MyBookingsViewModel) {
+    init(viewModel: MyBookingsViewModel, embedded: Bool = false) {
         _viewModel = State(wrappedValue: viewModel)
+        self.embedded = embedded
     }
 
     var body: some View {
@@ -34,7 +37,7 @@ struct MyBookingsView: View {
             }
         }
         .background(Theme.Color.appBg)
-        .navigationTitle("My bookings")
+        .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .onBookingsChanged { await viewModel.reread() }

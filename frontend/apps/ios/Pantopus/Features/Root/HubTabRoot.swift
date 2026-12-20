@@ -484,8 +484,11 @@ public enum HubRoute: Hashable {
     case walletActivityList
     /// Invoices businesses sent you (`GET /api/businesses/invoices/received`), from the Wallet's Invoices row.
     case receivedInvoices
-    /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses.
+    /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses. Since 2026-12-20 it
+    /// opens "Orders, bookings & rewards" on its Receipts segment, on the "All" filter it started on.
     case customerHub
+    /// "Orders, bookings & rewards" (spec 2.4), on a segment; nil: Active, or Orders when only past orders are there.
+    case activityHub(segment: ActivityHubSegment?)
 
     // MARK: - B1.6 batch-2 routing seam
 
@@ -553,9 +556,9 @@ public enum HubRoute: Hashable {
     /// A "What do you need?" request (Track A dispatch): the requester's, or a business's quote request or job when
     /// `businessId` is set. `pantopus://dispatch/:id`, `/app/businesses/:businessId/dispatch/:id`.
     case dispatchDetail(id: String, businessId: String?)
-    /// "My orders" (Wave D), from the side menu.
+    /// "My orders" (Wave D): "Orders, bookings & rewards" on its Orders segment since 2026-12-20.
     case myOrders
-    /// "Rewards": the person's punch cards (Phase C1).
+    /// "Rewards", the person's punch cards (Phase C1): "Orders, bookings & rewards" on its Rewards segment.
     case rewards
     /// A business's punch card, set up by its team (Phase C1).
     case businessPunchCard(businessId: String)
@@ -731,6 +734,26 @@ public struct HubTabRoot: View {
             },
             onOpenPost: { postId in Task { @MainActor in push(.pulsePost(postId: postId)) } }
         )
+    }
+
+    /// "Orders, bookings & rewards" (spec 2.4) on `segment`: each segment's rows open their screens on this stack.
+    private func activityHub(
+        segment: ActivityHubSegment?,
+        receiptsStart: CustomerHubFilter = .receipts,
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> some View {
+        ActivityHubView(segment: segment, receiptsStart: receiptsStart, actions: ActivityHubActions(
+            openLink: { DeepLinkRouter.shared.handle(path: $0) },
+            openBooking: { push(.scheduling(.inviteeManageBooking(token: $0))) },
+            openPackages: { push(.scheduling(.myPackages)) },
+            openOrder: { push(.order(id: $0)) },
+            openBusiness: { push(.businessProfile(businessId: $0)) },
+            openScheduling: { push(.scheduling($0)) },
+            // "Explore local shops & services": the business map while it is on, else Search.
+            explore: { push(BusinessMapFlags.shared.isOn ? .businessMap : .universalSearch) },
+            payOrRequest: { push(.wallet) },
+            back: { pop() }
+        ))
     }
 
     /// A closed business has no screens left: back to My businesses (which
@@ -1252,7 +1275,7 @@ public struct HubTabRoot: View {
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .viewAs,
-             .businessOrders, .order, .myOrders, .rewards, .businessPunchCard, .dispatchDetail,
+             .businessOrders, .order, .businessPunchCard, .dispatchDetail,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
@@ -1395,7 +1418,7 @@ public struct HubTabRoot: View {
         case .ordersAndReceipts: return .customerHub
         case .myOrders: return .myOrders
         case .rewards: return .rewards
-        case .myBookings: return .scheduling(.customerMyBookings)
+        case .myBookings: return .activityHub(segment: .bookings)
         case .myHomes: return .myHomes
         case .myBusinesses: return .myBusinesses
         case .connections: return .connections(initialTab: nil)
@@ -1819,7 +1842,8 @@ public struct HubTabRoot: View {
             path.append(.scheduling(.bookingDetail(owner: owner, bookingId: bookingId)))
             _ = router.consume()
         case .myBookings:
-            path.append(.scheduling(.customerMyBookings))
+            // `/app/scheduling/my-bookings`: "Orders, bookings & rewards" on Bookings (NAV-6).
+            path.append(.activityHub(segment: .bookings))
             _ = router.consume()
         case let .invoiceDetail(invoiceId):
             path.append(.invoiceDetail(invoiceId: invoiceId))
@@ -1837,6 +1861,9 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case .myOrders:
             path.append(.myOrders)
+            _ = router.consume()
+        case let .activityHub(segment):
+            path.append(.activityHub(segment: segment.flatMap(ActivityHubSegment.init(rawValue:))))
             _ = router.consume()
         case let .businessOrders(businessId, orderId):
             // An order notice: the owner view underneath, so Back lands on the business.
@@ -4101,7 +4128,9 @@ public struct HubTabRoot: View {
                 onOpenHistory: { Task { @MainActor in push(.walletActivityList) } },
                 onOpenTaxDocs: { Task { @MainActor in push(.placeholder(label: "Tax documents")) } },
                 onSeeAllActivity: { Task { @MainActor in push(.walletActivityList) } },
-                onOpenInvoices: { Task { @MainActor in push(.receivedInvoices) } }
+                onOpenInvoices: { Task { @MainActor in push(.receivedInvoices) } },
+                // Pay & Wallet's To pay rows: the invoice or request, to pay it.
+                onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } }
             )
         case .walletActivityList:
             WalletActivityListView(
@@ -4113,11 +4142,10 @@ public struct HubTabRoot: View {
                 Task { @MainActor in push(.invoiceDetail(invoiceId: invoiceId)) }
             })
         case .customerHub:
-            CustomerHubView(
-                onOpenLink: { DeepLinkRouter.shared.handle(path: $0) },
-                onOpenBooking: { push(.scheduling(.inviteeManageBooking(token: $0))) },
-                onOpenPackages: { push(.scheduling(.myPackages)) }
-            )
+            // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
+            activityHub(segment: .receipts, receiptsStart: .all, push: push)
+        case let .activityHub(segment):
+            activityHub(segment: segment, push: push)
 
         // MARK: - B1.6 batch-2 routing seam
         // Placeholder destinations. Each screen prompt (B2–B5) swaps the one
@@ -4306,9 +4334,9 @@ public struct HubTabRoot: View {
         case let .dispatchDetail(id, businessId):
             DispatchDetailView(dispatchId: id, businessId: businessId) { pop() }
         case .myOrders:
-            MyOrdersView(onBack: { pop() }, onOpen: { id in push(.order(id: id)) })
+            activityHub(segment: .orders, push: push)
         case .rewards:
-            RewardsView(onBack: { pop() }, onOpenBusiness: { id in push(.businessProfile(businessId: id)) })
+            activityHub(segment: .rewards, push: push)
         case let .businessPunchCard(businessId):
             PunchCardSetupView(businessId: businessId) { pop() }
         case let .businessInbox(businessId):

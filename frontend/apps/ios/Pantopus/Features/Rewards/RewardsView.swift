@@ -13,10 +13,14 @@ struct RewardsView: View {
     @State private var model = RewardsModel()
     let onBack: @MainActor () -> Void
     let onOpenBusiness: @MainActor (String) -> Void
+    /// Drawn as the Rewards segment of "Orders, bookings & rewards" (`ActivityHubView`): its bar and title are the hub's.
+    var embedded = false
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Rewards", onBack: onBack, action: nil)
+            if !embedded {
+                ContentDetailTopBar(title: "Rewards", onBack: onBack, action: nil)
+            }
             content
         }
         .background(Theme.Color.appBg)
@@ -29,7 +33,7 @@ struct RewardsView: View {
             }
         }
         .task { await model.load() }
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(embedded ? .automatic : .hidden, for: .navigationBar)
         .accessibilityIdentifier("rewards")
     }
 
