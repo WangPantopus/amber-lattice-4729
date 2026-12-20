@@ -155,7 +155,7 @@ struct GoodsItemSection: View {
         DispatchPanel(identifier: "goods.prospect") {
             if let mine = goods?.myOffer {
                 DispatchHeading(text: "Your offer")
-                if let amount = mine.amountText { QuoteAmountRow(label: "Amount", text: amount) }
+                if let amount = mine.amountText, (mine.amountCents ?? 0) > 0 { QuoteAmountRow(label: "Amount", text: amount) }
                 if let when = mine.window?.shown { QuoteAmountRow(label: "Pickup", text: when) }
                 if let message = mine.message { DispatchNote(text: message, icon: .info) }
                 if mine.state == "approved_pay_now" || can?.pay == true, let digest = mine.termsDigest {
@@ -227,7 +227,9 @@ struct GoodsItemSection: View {
             }
             .accessibilityIdentifier("goods.offer.send")
             DispatchNote(
-                text: "The owner never sees your name until they pick you. Your card is held only after they say yes.",
+                text: dispatch.routeMode == "item_sale" || dispatch.routeMode == "item_rent"
+                    ? "The owner never sees your name until they pick you. Your card is held only after they say yes."
+                    : "The owner never sees your name until they pick you.",
                 icon: .lock
             )
         }
