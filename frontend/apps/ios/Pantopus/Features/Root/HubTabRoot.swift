@@ -741,13 +741,15 @@ public struct HubTabRoot: View {
     /// "Order, book & shop" (spec 2.1b): its rows open their screens on this stack.
     private func orderBookShop(push: @escaping @MainActor @Sendable (HubRoute) -> Void) -> some View {
         // The business map while `business_map` is on for the person.
-        let openMap: (@MainActor () -> Void)? = BusinessMapFlags.shared.isOn ? { push(.businessMap) } : nil
-        return OrderBookShopView(actions: OrderBookShopActions(
-            openBusiness: { push(.businessProfile(businessId: $0)) },
+        var openMap: (@MainActor () -> Void)?
+        if BusinessMapFlags.shared.isOn { openMap = { push(HubRoute.businessMap) } }
+        let actions = OrderBookShopActions(
+            openBusiness: { businessId in push(HubRoute.businessProfile(businessId: businessId)) },
             openMap: openMap,
-            openSearch: { push(.universalSearch) },
-            openRewards: { push(.rewards) }
-        ))
+            openSearch: { push(HubRoute.universalSearch) },
+            openRewards: { push(HubRoute.rewards) }
+        )
+        return OrderBookShopView(actions: actions)
     }
 
     /// "Orders, bookings & rewards" (spec 2.4) on `segment`: each segment's rows open their screens on this stack.

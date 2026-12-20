@@ -109,11 +109,7 @@ final class OrderBookShopModel {
         async let businessRead: BusinessDiscoverySearchResponse? = try? await client.request(
             BusinessDiscoveryEndpoints.search(q: text.isEmpty ? nil : text, sort: text.isEmpty ? "distance" : nil, openNow: openNow)
         )
-        async let itemsRead: BusinessItemSearchResponse? = text.count >= 2
-            ? try? await StorefrontAPI.send(
-                StorefrontEndpoints.searchItems(q: text, latitude: nil, longitude: nil, radiusMiles: nil), api: client
-            )
-            : nil
+        async let itemsRead = Self.items(matching: text, api: client)
         let (found, matched) = await (businessRead, itemsRead)
         guard read == reads else { return }
         loading = false
@@ -121,6 +117,14 @@ final class OrderBookShopModel {
         businesses = found?.results ?? []
         items = matched?.items ?? []
         failed = found == nil && matched == nil
+    }
+
+    /// Items need two letters; nil when there are fewer or the search fails.
+    private static func items(matching text: String, api: APIClient) async -> BusinessItemSearchResponse? {
+        guard text.count >= 2 else { return nil }
+        return try? await StorefrontAPI.send(
+            StorefrontEndpoints.searchItems(q: text, latitude: nil, longitude: nil, radiusMiles: nil), api: api
+        )
     }
 }
 
