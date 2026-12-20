@@ -366,12 +366,15 @@ async function undoApproval(dispatch, quote, expired) {
     throw err;
   }
   const left = moved.dispatch.status === 'offers_ready';
+  // No quote left and the time to answer already over: the request closes in the same breath (the "No quotes came
+  // in" notice follows), so it is never called open again.
+  const over = !left && Boolean(moved.dispatch.routing_expires_at) && Date.parse(moved.dispatch.routing_expires_at) <= Date.now();
   const why = quote.status === 'declined' ? 'You passed on the quote you chose.'
     : expired ? 'The quote you chose ran out before it was booked.'
       : 'The business took its quote back before it was booked.';
   await notices.toRequester(moved.dispatch, {
     type: 'dispatch_status', title: 'The quote you chose is no longer open',
-    body: `${why} You weren't charged. ${left ? 'Your other quotes are open again.' : 'Your request is open for quotes again.'}`,
+    body: `${why} You weren't charged.${left ? ' Your other quotes are open again.' : over ? '' : ' Your request is open for quotes again.'}`,
     metadata: { dispatch_id: dispatch.id, status: moved.dispatch.status },
     idempotencyKey: `dispatch-quote-gone:${dispatch.id}:${quote.id}`,
   });
