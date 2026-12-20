@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +70,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 /**
  * S2 — Universal search. Search field + six tab chips (All / Tasks /
@@ -505,8 +507,31 @@ private fun ItemsList(
         }
         if (items.hasMore) {
             item("more") {
-                LaunchedEffect(items.page) { onMore() }
-                Shimmer(width = 320.dp, height = 56.dp, modifier = Modifier.fillMaxWidth().padding(Spacing.s4))
+                if (items.missed > MAX_MORE_RETRIES && !items.loadingMore) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s2),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Couldn't load more items.",
+                            color = PantopusColors.appTextSecondary,
+                            fontSize = 13.sp,
+                        )
+                        TextButton(onClick = onMore, modifier = Modifier.testTag("universalSearchItemsMoreRetry")) {
+                            Text("Try again", color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                } else {
+                    if (items.missed <= MAX_MORE_RETRIES) {
+                        // A page that couldn't be read is retried briefly, then hands off to a tap so offline scrolling doesn't spin.
+                        LaunchedEffect(items.page, items.missed) {
+                            if (items.missed > 0) delay(MORE_RETRY_MS)
+                            onMore()
+                        }
+                    }
+                    Shimmer(width = 320.dp, height = 56.dp, modifier = Modifier.fillMaxWidth().padding(Spacing.s4))
+                }
             }
         }
     }
@@ -762,3 +787,6 @@ private fun joinedSearchNouns(nouns: List<String>): String =
         2 -> "${nouns[0]} and ${nouns[1]}"
         else -> nouns.dropLast(1).joinToString(", ") + ", and " + nouns.last()
     }
+
+private const val MORE_RETRY_MS = 3_000L
+private const val MAX_MORE_RETRIES = 2

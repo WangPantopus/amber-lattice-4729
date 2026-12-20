@@ -31,6 +31,8 @@ data class RewardsUi(
     val cards: List<LoyaltyCardDto> = emptyList(),
     /** Null while gift cards are off for the person: nothing about them is drawn. */
     val giftCards: List<GiftCardDto>? = null,
+    /** The gift cards couldn't be read and none are on screen: said, with a way to ask again, not drawn as "off". */
+    val giftCardsUnread: Boolean = false,
     /** Adding a gift card by its code. */
     val adding: Boolean = false,
     val claiming: Boolean = false,
@@ -75,6 +77,7 @@ class RewardsViewModel
                                     Offered.No -> null
                                     is Offered.Unread -> ui.giftCards
                                 },
+                            giftCardsUnread = gifts is Offered.Unread && ui.giftCards == null,
                         )
                     }
                 }
@@ -96,6 +99,7 @@ class RewardsViewModel
                                 claiming = false,
                                 adding = false,
                                 giftCards = listOf(card) + ui.giftCards.orEmpty().filterNot { it.id == card.id },
+                                giftCardsUnread = false,
                             )
                         }
                         val name = card.business?.name ?: "the business"

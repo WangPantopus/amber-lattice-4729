@@ -28,6 +28,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import javax.inject.Inject
 
@@ -74,8 +75,11 @@ class SlotPickerViewModel
             selectedSlotStart = null
             hosts = emptyList()
             selectedHostId = null
-            val wanted = pickerArgs.wantedStart?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            if (wanted != null && wanted.isAfter(Instant.now())) fetchWanted(wanted) else fetchMonth()
+            val wanted = pickerArgs.wantedStart?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+            // A time already gone, or further off than anybody books, is no time to look up: this month as usual.
+            val now = Instant.now()
+            val near = wanted != null && wanted.isAfter(now) && wanted.isBefore(now.plus(WANTED_WITHIN_DAYS, ChronoUnit.DAYS))
+            if (wanted != null && near) fetchWanted(wanted) else fetchMonth()
         }
 
         /** The month a link's time is in, with that time picked; this month as usual when it can't be had any more. */
@@ -342,6 +346,9 @@ class SlotPickerViewModel
 
         private companion object {
             const val STATUS_PAUSED = "paused"
+
+            /** A link's time further off than this is not looked up: nobody books past a year ahead. */
+            const val WANTED_WITHIN_DAYS = 366L
             const val DAYS_IN_WEEK = 7
             const val MAX_FORWARD_MONTHS = 12
             val MONTH_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)

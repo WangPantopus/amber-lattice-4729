@@ -46,11 +46,13 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.orders.OrdersSheetFrame
+import app.pantopus.android.ui.screens.orders.CommerceBanner
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceCard
 import app.pantopus.android.ui.screens.orders.CommerceLabel
 import app.pantopus.android.ui.screens.orders.CommerceThumb
+import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
@@ -131,6 +133,17 @@ private fun RewardsList(
             }
         }
         items(ui.cards, key = { it.id }) { card -> PunchCardRow(card) { card.business?.id?.let(onOpenBusiness) } }
+        if (ui.giftCardsUnread) {
+            // Gift cards may be off for this person, so a failed read doesn't name them.
+            item(key = "gifts.unread") {
+                CommerceBanner(
+                    text = "Some of your rewards didn't load. Check your connection and try again.",
+                    tone = CommerceTone.Wait,
+                    modifier = Modifier.testTag("rewards.gifts.unread"),
+                    action = { CommerceButton("Try again", { viewModel.refresh() }, minHeight = 44.dp) },
+                )
+            }
+        }
         ui.giftCards?.let { gifts ->
             item(key = "gifts") { CommerceLabel("Gift cards", modifier = Modifier.padding(top = Spacing.s2)) }
             if (gifts.isEmpty()) {

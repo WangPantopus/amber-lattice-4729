@@ -31,6 +31,7 @@ import app.pantopus.android.data.api.models.orders.OrderItemDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.data.orders.commerceInstant
+import app.pantopus.android.ui.screens.business_profile.storefront.storeClockNote
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
@@ -123,7 +124,7 @@ private fun ticketPills(
 ): List<Pair<String, CommerceTone>> =
     buildList {
         when (order.status) {
-            OrderStatus.PLACED -> acceptWithin(order.acceptDeadlineAt, now)?.let { add(it to CommerceTone.Bad) }
+            OrderStatus.PLACED -> acceptWithin(order.acceptDeadlineAt, now, order.pickupTimezone)?.let { add(it to CommerceTone.Bad) }
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> {
                 add((if (order.status == OrderStatus.PREPARING) "Preparing" else "Accepted") to CommerceTone.Business)
                 // An order for later is ready for its own window, which has a line of its own.
@@ -166,13 +167,14 @@ private fun paymentWords(order: BusinessOrderDto): Pair<String, CommerceTone> {
 private fun acceptWithin(
     deadline: String?,
     now: Long,
+    timezone: String?,
 ): String? {
     val at = commerceInstant(deadline)?.toEpochMilli() ?: return null
     val left = at - now
     return when {
         left <= 0 -> "Time to accept has run out"
         // An order for a later day can be answered for hours: the time it runs out says more than the minutes left.
-        left > LONG_WAIT_MS -> "Accept by ${clockWords(deadline)}"
+        left > LONG_WAIT_MS -> "Accept by ${clockWords(deadline, timezone)}"
         else -> "Accept within ${((left + MINUTE_MS / 2) / MINUTE_MS).coerceAtLeast(1)}m"
     }
 }
@@ -194,9 +196,13 @@ private fun PickupWindow(
     val palette = commercePalette
     Column(modifier = Modifier.testTag("businessOrders.ticket.pickupTime")) {
         Text("Pickup $text", color = palette.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        val start = clockWords(order.startPrepAt)
+        // On the store's clock, as the window above it is: a phone somewhere else would say two different days.
+        val start = clockWords(order.startPrepAt, order.pickupTimezone)
         if (order.status == OrderStatus.ACCEPTED && start != null) {
             Text("Start making it at $start", color = palette.textSecondary, fontSize = 13.sp)
+        }
+        storeClockNote(order.pickupTimezone)?.let {
+            Text(it, color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("businessOrders.ticket.storeClock"))
         }
     }
 }
@@ -355,7 +361,7 @@ private fun NobodyCame(
         )
     } else if (from != null) {
         Text(
-            "If nobody comes, you can say so after ${clockWords(order.noShowAvailableAt)}.",
+            "If nobody comes, you can say so after ${clockWords(order.noShowAvailableAt, order.pickupTimezone)}.",
             color = commercePalette.textSecondary,
             fontSize = 12.5.sp,
         )

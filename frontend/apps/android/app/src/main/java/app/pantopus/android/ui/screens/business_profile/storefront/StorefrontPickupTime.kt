@@ -44,6 +44,12 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** A refused window kept locally while the server's 30 s cache could still offer it. */
+data class LostWindow(
+    val full: Boolean,
+    val until: Long,
+)
+
 /** When the bag is picked up: now, or in a window the store offers. */
 data class PickupTimeUi(
     /** The store takes orders for later; false draws nothing at all. */
@@ -59,6 +65,11 @@ data class PickupTimeUi(
     val slot: PickupSlotDto? = null,
     /** Why the window chosen before can't be had: said here, above the others. */
     val gone: String? = null,
+    /**
+     * Windows the server just refused, by their start, and until when (wall clock, ms). The list of windows is kept
+     * for half a minute on its way here, so it can go on offering one that is full or gone meanwhile.
+     */
+    val lost: Map<Instant, LostWindow> = emptyMap(),
 ) {
     /** For later, with no window chosen yet. */
     val owesTime: Boolean get() = later && slot == null
@@ -72,25 +83,69 @@ data class PickupTimeUi(
     fun reading(
         fresh: List<PickupDayDto>,
         zone: String?,
+        now: Long = System.currentTimeMillis(),
     ): PickupTimeUi {
-        val open = fresh.filter { !it.slots.isNullOrEmpty() }
+        val stillLost = lost.filterValues { it.until > now }
+        val open = fresh.filter { !it.slots.isNullOrEmpty() }.without(stillLost)
         val kept = open.firstNotNullOfOrNull { day -> day.slots?.firstOrNull { it.sameStart(slot) && it.available != false } }
         val shown =
             open.firstOrNull { it.date == day }
                 ?: open.firstOrNull { day -> day.slots.orEmpty().any { it.available != false } }
-        return copy(days = open, timezone = zone, loading = false, failed = false, slot = kept, day = shown?.date)
+        return copy(days = open, timezone = zone, loading = false, failed = false, slot = kept, day = shown?.date, lost = stillLost)
+    }
+
+    /** The window that starts at [startAt] was refused: drawn full ([full]) or left out until [until]. */
+    fun losing(
+        startAt: String?,
+        full: Boolean,
+        until: Long,
+    ): PickupTimeUi {
+        val at = commerceInstant(startAt) ?: return this
+        val all = lost + (at to LostWindow(full = full, until = until))
+        return copy(lost = all, days = days.without(all))
     }
 }
 
-/** With the window that starts at [startAt] chosen, when it can be had; as it was otherwise. */
-internal fun PickupTimeUi.asking(startAt: String?): PickupTimeUi {
-    val wanted = PickupSlotDto(startAt = startAt ?: return this)
-    val day = days.firstOrNull { day -> day.slots.orEmpty().any { it.sameStart(wanted) && it.available != false } } ?: return this
-    return copy(later = true, day = day.date, slot = day.slots.orEmpty().first { it.sameStart(wanted) })
+private fun List<PickupDayDto>.without(lost: Map<Instant, LostWindow>): List<PickupDayDto> =
+    if (lost.isEmpty()) {
+        this
+    } else {
+        mapNotNull { day ->
+            val kept =
+                day.slots?.mapNotNull { slot ->
+                    val refused = commerceInstant(slot.startAt)?.let(lost::get)
+                    when {
+                        refused == null -> slot
+                        refused.full -> slot.copy(available = false)
+                        else -> null
+                    }
+                }
+            if (kept.isNullOrEmpty()) null else day.copy(slots = kept)
+        }
+    }
+
+/**
+ * With the window that starts at [startAt] chosen, when it can be had. When it can't (it filled up, or its time has
+ * passed), the order is still for later and [gone] says to choose another: it never turns into "as soon as possible"
+ * unasked. As it was when nothing valid was asked for.
+ */
+internal fun PickupTimeUi.asking(
+    startAt: String?,
+    gone: String,
+): PickupTimeUi {
+    val start = startAt?.takeIf { commerceInstant(it) != null } ?: return this
+    val wanted = PickupSlotDto(startAt = start)
+    val day =
+        days.firstOrNull { day -> day.slots.orEmpty().any { it.sameStart(wanted) && it.available != false } }
+            ?: return copy(later = true, slot = null, gone = gone)
+    return copy(later = true, day = day.date, slot = day.slots.orEmpty().first { it.sameStart(wanted) }, gone = null)
 }
 
-private fun PickupSlotDto.sameStart(other: PickupSlotDto?): Boolean =
-    other != null && commerceInstant(startAt) == commerceInstant(other.startAt)
+/** Two starts that can't be read are not the same window. */
+private fun PickupSlotDto.sameStart(other: PickupSlotDto?): Boolean {
+    val mine = commerceInstant(startAt) ?: return false
+    return mine == commerceInstant(other?.startAt)
+}
 
 /** The store's own clock, named when it isn't this phone's: "Times are on the store's clock (Pacific Time)". */
 internal fun storeClockNote(

@@ -176,10 +176,17 @@ private val dayAndClock = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US)
 /** A time off the wire, written with `Z` or with its offset; null when it isn't one. */
 fun commerceInstant(iso: String?): Instant? = iso?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
 
-/** An instant as this phone's clock reads it ("2:30 PM"), with its day when it isn't today. */
-fun clockWords(iso: String?): String? {
-    val at = commerceInstant(iso)?.atZone(ZoneId.systemDefault()) ?: return null
-    return at.format(if (at.toLocalDate() == LocalDate.now()) clock else dayAndClock)
+/**
+ * An instant as this phone's clock reads it ("2:30 PM"), with its day when it isn't today. [timezone]: the store's own
+ * (`America/Los_Angeles`), for a time drawn beside one the server wrote on the store's clock.
+ */
+fun clockWords(
+    iso: String?,
+    timezone: String? = null,
+): String? {
+    val zone = timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+    val at = commerceInstant(iso)?.atZone(zone) ?: return null
+    return at.format(if (at.toLocalDate() == LocalDate.now(zone)) clock else dayAndClock)
 }
 
 private fun dayWords(iso: String?): String? = commerceInstant(iso)?.atZone(ZoneId.systemDefault())?.format(day)

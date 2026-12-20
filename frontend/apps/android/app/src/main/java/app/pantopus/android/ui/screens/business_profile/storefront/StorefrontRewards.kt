@@ -110,13 +110,13 @@ internal fun RewardRow(
                             else -> card.error ?: ui.unanswered
                         },
                 ) { OfferButton("Remove", "checkout.reward.remove", !ui.placing, filled = false) { viewModel.useReward(false) } }
-            card.rewardsAvailable > 0 -> {
-                val coupon = ui.bag.offerDeliveryId != null || ui.bag.couponCode != null
-                OfferLine(
-                    title = if (card.rewardsAvailable == 1) "Reward ready" else "${card.rewardsAvailable} rewards ready",
-                    text = if (coupon) "$reward. It takes the place of your coupon." else reward,
-                ) { OfferButton("Use it", "checkout.reward.use", !ui.placing, filled = true) { viewModel.useReward(true) } }
-            }
+            card.rewardsAvailable > 0 ->
+                ReadyRewardLine(
+                    count = card.rewardsAvailable,
+                    reward = reward,
+                    ui = ui,
+                    onUse = { viewModel.useReward(true) },
+                )
             else ->
                 OfferLine(
                     title = card.title ?: "Punch card",
@@ -131,6 +131,31 @@ internal fun RewardRow(
     }
 }
 
+@Composable
+private fun ReadyRewardLine(
+    count: Int,
+    reward: String,
+    ui: StorefrontCheckoutUi,
+    onUse: () -> Unit,
+) {
+    val title = if (count == 1) "Reward ready" else "$count rewards ready"
+    // A reward comes off a card order: a store that takes no cards has nothing to tap.
+    if (ui.modes != null && !ui.takesCards) {
+        OfferLine(title = title, text = "$reward. Rewards come off card orders, which this store isn't taking.")
+        return
+    }
+    val hasCoupon = ui.bag.offerDeliveryId != null || ui.bag.couponCode != null
+    val text =
+        when {
+            !ui.isPrepaid -> "$reward. Rewards come off card orders: using it pays by card."
+            hasCoupon -> "$reward. It takes the place of your coupon."
+            else -> reward
+        }
+    OfferLine(title = title, text = text) {
+        OfferButton("Use it", "checkout.reward.use", !ui.placing, filled = true, onClick = onUse)
+    }
+}
+
 /** Paying with a gift card: one the person holds for this store, or a code. Nothing while gift cards are off. */
 @Composable
 internal fun GiftCardRow(
@@ -140,21 +165,31 @@ internal fun GiftCardRow(
     val held = ui.giftCards ?: return
     if (!ui.isPrepaid || !ui.takesCards) return
     val sent = ui.bag.giftCardId != null || ui.giftCode != null
-    val offered = held.firstOrNull()
-    BagOffer(strong = sent || offered != null, tag = "checkout.giftCard") {
+    // Every card the person holds here can be chosen, the fullest first; past a few, the rest go in by their code.
+    val offered = held.sortedByDescending { it.balanceCents }.take(GIFT_CARDS_SHOWN)
+    BagOffer(strong = sent || offered.isNotEmpty(), tag = "checkout.giftCard") {
         when {
             sent ->
                 OfferLine(
                     title = "Gift card" + (ui.preview?.giftCard?.last4?.let { " ending $it" } ?: ""),
                     text = giftCardWords(ui.preview?.giftCard) ?: ui.unanswered,
                 ) { OfferButton("Remove", "checkout.giftCard.remove", !ui.placing, filled = false) { viewModel.useGiftCard(null) } }
-            offered != null ->
-                OfferLine(
-                    title = "Pay with your gift card",
-                    text =
-                        "${offered.balanceText ?: MoneyText.money(offered.balanceCents)} left on the card " +
-                            "ending ${offered.last4.orEmpty()}",
-                ) { OfferButton("Use it", "checkout.giftCard.use", !ui.placing, filled = true) { viewModel.useGiftCard(offered.id) } }
+            else ->
+                offered.forEachIndexed { index, card ->
+                    OfferLine(
+                        title = if (index == 0) "Pay with your gift card" else "Or this gift card",
+                        text =
+                            "${card.balanceText ?: MoneyText.money(card.balanceCents)} left on the card " +
+                                "ending ${card.last4.orEmpty()}",
+                    ) {
+                        OfferButton(
+                            title = "Use it",
+                            tag = if (index == 0) "checkout.giftCard.use" else "checkout.giftCard.use.$index",
+                            enabled = !ui.placing,
+                            filled = index == 0,
+                        ) { viewModel.useGiftCard(card.id) }
+                    }
+                }
         }
         if (!sent) GiftCode(enabled = !ui.placing, onUse = viewModel::useGiftCode)
     }
@@ -209,3 +244,4 @@ private fun GiftCode(
 }
 
 private const val MAX_GIFT_CODE = 40
+private const val GIFT_CARDS_SHOWN = 3

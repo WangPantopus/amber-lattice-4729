@@ -104,6 +104,9 @@ class UniversalSearchViewModel
         /** The last search of everything found things to buy or book: the Items tab is there for the rest of them. */
         val offersItems: StateFlow<Boolean> = _offersItems.asStateFlow()
 
+        /** The words [offersItems] was read for: other words on a tab that reads no items take the Items tab away. */
+        private var offersItemsFor: String? = null
+
         private var searchJob: Job? = null
 
         /**
@@ -116,6 +119,7 @@ class UniversalSearchViewModel
             searchJob?.cancel()
             val trimmed = text.trim()
             if (trimmed.length < MIN_QUERY_LENGTH) {
+                itemsOffered(false, null)
                 _state.value = UniversalSearchUiState.Idle
                 return
             }
@@ -150,7 +154,7 @@ class UniversalSearchViewModel
         fun clearQuery() {
             searchJob?.cancel()
             _query.value = ""
-            _offersItems.value = false
+            itemsOffered(false, null)
             _state.value = UniversalSearchUiState.Idle
         }
 
@@ -177,6 +181,8 @@ class UniversalSearchViewModel
             tab: UniversalSearchTab,
         ) {
             val kind = tab.kind
+            // A tab that reads no items can't say whether these words have any: what was found for other words is dropped.
+            if (kind != null && offersItemsFor != trimmed) itemsOffered(false, null)
             when {
                 kind != null -> searchSingleKind(trimmed, kind)
                 tab == UniversalSearchTab.Items -> searchItems(trimmed)
@@ -184,11 +190,20 @@ class UniversalSearchViewModel
             }
         }
 
+        private fun itemsOffered(
+            offered: Boolean,
+            words: String?,
+        ) {
+            _offersItems.value = offered
+            offersItemsFor = words
+        }
+
         private suspend fun searchItems(trimmed: String) {
             _state.value =
                 when (val result = things.page(trimmed, page = 1)) {
                     is NetworkResult.Success -> {
                         val rows = result.data.items.orEmpty()
+                        itemsOffered(rows.isNotEmpty(), trimmed)
                         val items = UniversalSearchItems(rows, result.data.total ?: rows.size, hasMore = result.data.hasMore == true)
                         if (rows.isEmpty()) {
                             UniversalSearchUiState.Empty()
@@ -203,25 +218,35 @@ class UniversalSearchViewModel
                 }
         }
 
-        /** The Items tab's end is near: its next page. A page that can't be read leaves the list as it is. */
+        /** The Items tab's end is near: its next page. A page that can't be read leaves the list as it is, to be asked for again. */
         fun moreItems() {
             val loaded = _state.value as? UniversalSearchUiState.Loaded ?: return
             val items = loaded.items
             if (_activeTab.value != UniversalSearchTab.Items || !items.hasMore || items.loadingMore) return
             val trimmed = _query.value.trim()
-            _state.value = loaded.copy(items = items.copy(loadingMore = true))
+            val reading = loaded.copy(items = items.copy(loadingMore = true))
+            _state.value = reading
+            searchJob?.cancel()
             searchJob =
                 viewModelScope.launch {
-                    val next = (things.page(trimmed, items.page + 1) as? NetworkResult.Success)?.data
+                    val result = things.page(trimmed, items.page + 1)
+                    // The words or the tab changed while it was read: this page belongs to a list that is gone.
+                    val current = _query.value.trim() == trimmed && _activeTab.value == UniversalSearchTab.Items
+                    if (!current || _state.value != reading) return@launch
                     _state.value =
-                        loaded.copy(
-                            items =
-                                items.copy(
-                                    rows = (items.rows + next?.items.orEmpty()).distinctBy { it.id },
-                                    page = items.page + 1,
-                                    hasMore = next?.hasMore == true,
-                                ),
-                        )
+                        when (result) {
+                            is NetworkResult.Success ->
+                                loaded.copy(
+                                    items =
+                                        items.copy(
+                                            rows = (items.rows + result.data.items.orEmpty()).distinctBy { it.id },
+                                            page = items.page + 1,
+                                            hasMore = result.data.hasMore == true,
+                                            missed = 0,
+                                        ),
+                                )
+                            is NetworkResult.Failure -> loaded.copy(items = items.copy(missed = items.missed + 1))
+                        }
                 }
         }
 
@@ -256,7 +281,7 @@ class UniversalSearchViewModel
                 }
             val rows = found?.items.orEmpty()
             val items = UniversalSearchItems(rows, found?.itemsTotal ?: rows.size)
-            _offersItems.value = rows.isNotEmpty()
+            itemsOffered(rows.isNotEmpty(), trimmed)
 
             val sections = mutableListOf<UniversalSearchSection>()
             val failed = mutableListOf<UniversalSearchKind>()

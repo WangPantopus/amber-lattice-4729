@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.business_profile.storefront.storeClockNote
 import app.pantopus.android.ui.screens.businesses.BusinessActionLink
 import app.pantopus.android.ui.screens.businesses.BusinessActionViewModel
 import app.pantopus.android.ui.screens.businesses.BusinessChat
@@ -291,6 +292,10 @@ private fun Pass(order: BuyerOrderDto) {
             Text(order.businessName, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             order.scheduledPickupText?.let {
                 Text("Pickup $it", color = palette.text, fontSize = 14.sp, modifier = Modifier.testTag("orderTracker.pickupTime"))
+                // Somebody away from the store's own clock is told whose time that is.
+                storeClockNote(order.pickupTimezone)?.let { note ->
+                    Text(note, color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("orderTracker.storeClock"))
+                }
             }
         }
         Column(horizontalAlignment = Alignment.End) {

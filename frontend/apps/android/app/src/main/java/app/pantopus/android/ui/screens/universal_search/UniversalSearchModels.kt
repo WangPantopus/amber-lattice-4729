@@ -138,6 +138,8 @@ data class UniversalSearchItems(
     val page: Int = 1,
     val hasMore: Boolean = false,
     val loadingMore: Boolean = false,
+    /** Times the next page couldn't be read: it is asked for again after a moment. */
+    val missed: Int = 0,
 )
 
 /**

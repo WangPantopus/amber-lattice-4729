@@ -22,6 +22,15 @@ class RewardsGateViewModel
 
         private var job: Job? = null
 
+        init {
+            // Signing out, or in as somebody else, takes the last account's answer with it.
+            viewModelScope.launch {
+                auth.state.collect { state ->
+                    if (state != AuthRepository.State.Unknown) rewards.readBy((state as? AuthRepository.State.SignedIn)?.user?.id)
+                }
+            }
+        }
+
         fun refresh() {
             if (job?.isActive == true || auth.state.value !is AuthRepository.State.SignedIn) return
             job = viewModelScope.launch { rewards.myCards() }

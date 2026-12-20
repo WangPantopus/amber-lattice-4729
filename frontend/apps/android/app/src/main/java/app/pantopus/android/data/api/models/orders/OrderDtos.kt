@@ -109,6 +109,8 @@ data class BuyerOrderDto(
     @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
     /** "Sun, Dec 20 · 9:00 AM – 9:15 AM", on the store's own clock. */
     @Json(name = "scheduled_pickup_text") val scheduledPickupText: String? = null,
+    /** The store's clock [scheduledPickupText] is on (`America/Los_Angeles`); null on an order for now. */
+    @Json(name = "pickup_timezone") val pickupTimezone: String? = null,
     /** The discount is a punch-card reward, not a coupon. */
     @Json(name = "loyalty_reward_applied") val loyaltyRewardApplied: Boolean? = null,
     /** The part a gift card paid; null without one. */
@@ -202,6 +204,8 @@ data class BusinessOrderDto(
     @Json(name = "pickup_window_end_at") val pickupWindowEndAt: String? = null,
     /** "Sun, Dec 20 · 9:00 AM – 9:15 AM", on the store's own clock. */
     @Json(name = "scheduled_pickup_text") val scheduledPickupText: String? = null,
+    /** The store's clock [scheduledPickupText] is on (`America/Los_Angeles`); null on an order for now. */
+    @Json(name = "pickup_timezone") val pickupTimezone: String? = null,
     /** The discount is a punch-card reward, not a coupon. */
     @Json(name = "loyalty_reward_applied") val loyaltyRewardApplied: Boolean? = null,
     /** The part a gift card paid; null without one. */

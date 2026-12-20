@@ -239,11 +239,12 @@ fun BusinessProfileScreen(
             return@LaunchedEffect
         }
         opened = true
-        opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
         val item = loaded.storefront.item(opening.itemId)
         val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
+        // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
+        if (handed.isNotEmpty()) bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
+        opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
         if (handed.isNotEmpty()) {
-            bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
             askedPickupAt = opening.pickupAt
             showsBag = true
         } else if (item?.canAdd == true) {
@@ -495,6 +496,7 @@ fun BusinessProfileScreen(
                 businessName = loaded.header.displayName,
                 offer = offer,
                 onClose = { buysGiftCard = false },
+                wayIn = viewModel.wayIn,
             )
         }
 

@@ -55,6 +55,19 @@ open class RewardsRepository
         /** The server has punch cards, as the person's own were last read: the side menu's Rewards row. */
         open val on: StateFlow<Boolean> = _on.asStateFlow()
 
+        private var reader: String? = null
+
+        /**
+         * Who is signed in now (null: nobody). What was read for somebody else says nothing about them, so the row
+         * waits for their own read.
+         */
+        @Synchronized
+        open fun readBy(accountId: String?) {
+            if (accountId == reader) return
+            reader = accountId
+            _on.value = false
+        }
+
         /** The person's punch cards; [Offered.No] from a server without them. */
         open suspend fun myCards(): Offered<List<LoyaltyCardDto>> =
             safeApiCall { api.myCards() }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +54,7 @@ import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
+import kotlinx.coroutines.launch
 
 /** On a business's page: that it sells gift cards, and the way to buy one. */
 @Composable
@@ -86,12 +88,14 @@ fun GiftCardPurchaseHost(
     businessName: String,
     offer: GiftCardOfferDto,
     onClose: () -> Unit,
+    /** Where the buyer found the business, sent with the purchase. */
+    wayIn: String? = null,
     viewModel: GiftCardPurchaseViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val paymentSheet = rememberPaymentSheet { viewModel.onOutcome(StripePaymentSheets.checkoutOutcome(it)) }
-    LaunchedEffect(open, businessId) { if (open) viewModel.open(businessId, offer) }
+    LaunchedEffect(open, businessId) { if (open) viewModel.open(businessId, offer, wayIn) }
     val sheet = ui.sheet
     LaunchedEffect(sheet) {
         val params = sheet ?: return@LaunchedEffect
@@ -127,10 +131,13 @@ private fun GiftCardPurchaseSheet(
     // While the card is being asked the sheet stays: swiped out of sight, it would still be over the page.
     val working by rememberUpdatedState(ui.working)
     val stays = remember { { value: SheetValue -> value != SheetValue.Hidden || !working } }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
-        onDismissRequest = { if (!ui.working) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays),
+        // Back hides the sheet without asking: while it works it comes back up, or it would lie unseen over the page.
+        onDismissRequest = { if (working) scope.launch { sheetState.show() } else onDismiss() },
+        sheetState = sheetState,
         containerColor = palette.background,
     ) {
         Column(
@@ -160,7 +167,15 @@ private fun GiftCardPurchaseSheet(
                         text = "We haven't heard back yet. Please don't buy it again: if it went through, the code comes by email.",
                         tone = CommerceTone.Wait,
                         modifier = Modifier.testTag("giftCard.unheard"),
-                        action = { CommerceButton("Check again", viewModel::checkAgain, minHeight = 44.dp) },
+                        action = {
+                            CommerceButton(
+                                "Check again",
+                                viewModel::checkAgain,
+                                loading = ui.working,
+                                minHeight = 44.dp,
+                                modifier = Modifier.testTag("giftCard.checkAgain"),
+                            )
+                        },
                     )
                 else -> PurchaseForm(ui, businessName, viewModel)
             }
