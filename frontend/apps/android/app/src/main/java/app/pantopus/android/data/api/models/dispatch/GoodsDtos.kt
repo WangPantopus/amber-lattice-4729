@@ -21,7 +21,8 @@ data class GoodsOptionsDto(
     val modes: List<GoodsChoiceDto>? = null,
     val categories: List<GoodsChoiceDto>? = null,
     val conditions: List<GoodsChoiceDto>? = null,
-    @Json(name = "attention_kinds") val attentionKinds: List<GoodsChoiceDto>? = null,
+    /** The kinds of problem one can report, as keys (`not_as_described`, …). */
+    @Json(name = "attention_kinds") val attentionKinds: List<String>? = null,
     @Json(name = "paid_goods") val paidGoods: Boolean? = null,
 )
 
