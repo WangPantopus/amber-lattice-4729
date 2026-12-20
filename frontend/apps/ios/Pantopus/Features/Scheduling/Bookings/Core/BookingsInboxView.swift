@@ -18,9 +18,13 @@ struct BookingsInboxView: View {
     /// The search box has the keyboard: a tap on the bookings only closes it
     /// (founder request 2026-10-29).
     @FocusState private var searchFocused: Bool
+    /// Business Mode's Orders · Bookings (2026-12-20): the tab's header replaces Back and the title; Search and
+    /// Filter stay.
+    private let embedded: Bool
 
-    init(viewModel: BookingsInboxViewModel) {
+    init(viewModel: BookingsInboxViewModel, embedded: Bool = false) {
         _viewModel = State(wrappedValue: viewModel)
+        self.embedded = embedded
     }
 
     var body: some View {
@@ -60,11 +64,15 @@ struct BookingsInboxView: View {
     private var topBar: some View {
         @Bindable var viewModel = viewModel
         return HStack(spacing: Spacing.s1) {
-            iconButton(.chevronLeft, label: "Back", strong: true) { dismiss() }
-            Text("Bookings")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                .frame(maxWidth: .infinity)
+            if embedded {
+                Spacer(minLength: 0)
+            } else {
+                iconButton(.chevronLeft, label: "Back", strong: true) { dismiss() }
+                Text("Bookings")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                    .frame(maxWidth: .infinity)
+            }
             iconButton(.search, label: "Search bookings") { viewModel.toggleSearch() }
             iconButton(.slidersHorizontal, label: "Filter bookings") { viewModel.presentFilterSheet() }
         }

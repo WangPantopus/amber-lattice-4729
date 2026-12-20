@@ -27,9 +27,14 @@ struct BusinessOrdersTabRoot: View {
                     embedded: true
                 )
             case .bookings:
-                BookingsInboxStubView(viewModel: BookingsInboxStubViewModel(owner: .business(id: context.businessId)) {
-                    context.push(.scheduling($0))
-                })
+                BookingsInboxView(
+                    viewModel: BookingsInboxViewModel(
+                        owner: .business(id: context.businessId),
+                        push: { context.push(.scheduling($0)) },
+                        actions: BookingActions(owner: .business(id: context.businessId))
+                    ),
+                    embedded: true
+                )
             case .quotes:
                 BusinessQuotesListView(
                     businessId: context.businessId,
