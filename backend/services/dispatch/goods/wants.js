@@ -57,6 +57,16 @@ const WATCH_OFFER = Object.freeze({ can_watch: true, sentence: 'Nothing like tha
 
 const OFFERING = /\b(?:sell(?:ing)?|for sale|giv(?:e|ing) (?:it |this |them )?away|get(?:ting)? rid of|rent(?:ing)? (?:it |this |my \w+ )?out|lend(?:ing)? (?:it |this |my \w+ )?out|free to (?:a )?good home)\b/i;
 
+// A price in a person's words: "under 70", "under $70", "up to 70 dollars", "$65 at most", "70 bucks max". A number with
+// a unit after it is not a price ("up to 3 days", "max 5 miles away").
+const UNIT = '(?:days?|nights?|hours?|hrs?|weeks?|wks?|months?|years?|yrs?|miles?|mi|blocks?|minutes?|mins?|feet|foot|ft|inch(?:es)?|lbs?|pounds?|kg|gallons?|gal|people|persons?|kids?|seats?|percent)';
+const CURRENCY = '(?:dollars?|bucks?|usd)';
+const PRICE_AFTER_WORD = new RegExp(`\\b(?:under|below|less than|up to|max(?:imum)?|at most|no more than)\\s*(?:\\$\\s*(\\d{1,5})(?:\\.\\d{2})?|(\\d{1,5})(?:\\.\\d{2})?(?![\\d.%]|\\s*${UNIT}\\b))(?:\\s*${CURRENCY}\\b)?`, 'i');
+const PRICE_AFTER_NUMBER = new RegExp(`(?:\\$\\s*(\\d{1,5})(?:\\.\\d{2})?|\\b(\\d{1,5})(?:\\.\\d{2})?\\s*${CURRENCY})\\s*(?:or less|max|tops|at most)\\b`, 'i');
+// A limit that is not a price, cut out of the words with the price: "for up to 3 days", "max 5 miles away", "within 2 miles".
+const LIMIT = new RegExp(`\\b(?:up to|max(?:imum)?|at most|no more than|under|below|less than|within)\\s*\\d{1,5}(?:\\.\\d+)?\\s*${UNIT}\\b(?:\\s+away)?`, 'i');
+const everywhere = (pattern) => new RegExp(pattern.source, 'gi');
+
 /**
  * What a person's words ask of goods, with no model: `offer` (they have a thing to pass on) or `want` (they are
  * looking for one), and how: to buy, rent, borrow or take for free.
@@ -72,16 +82,15 @@ function readAsk(prompt) {
       : /\blend/i.test(text) ? 'item_borrow' : /\brent/i.test(text) ? 'item_rent' : 'item_sale';
     return { side: 'offer', mode, modes: [mode], max_price_cents: null };
   }
-  const priced = text.match(/(?:under|below|less than|up to|max(?:imum)?|at most|no more than)\s*\$?\s*(\d{1,5})(?:\.\d{2})?\b/i)
-    || text.match(/(?:\$\s*(\d{1,5})(?:\.\d{2})?|\b(\d{1,5})(?:\.\d{2})?\s*(?:dollars?|bucks?|usd))\s*(?:or less|max|tops|at most)\b/i);
+  const priced = text.match(PRICE_AFTER_WORD) || text.match(PRICE_AFTER_NUMBER);
   const max = priced ? Number(priced[1] ?? priced[2]) * 100 : null;
   const modes = borrow ? ['item_borrow', 'item_rent', 'item_free'] : rent ? ['item_rent', 'item_borrow'] : free ? ['item_free'] : ['item_sale', 'item_free'];
   return { side: 'want', mode: modes[0], modes, max_price_cents: Number.isSafeInteger(max) && max > 0 ? max : null };
 }
 
-/** The words that name the thing, for a want's `query`: what was typed, without the price or the asking around it. */
+/** The words that name the thing, for a want's `query`: what was typed, without the price, a limit or the asking around it. */
 function queryOf(prompt) {
-  const named = matching.tokens(prompt);
+  const named = matching.tokens([PRICE_AFTER_WORD, PRICE_AFTER_NUMBER, LIMIT].reduce((text, pattern) => text.replace(everywhere(pattern), ' '), String(prompt || '')));
   return (named.length ? named.join(' ') : String(prompt || '').replace(/\s+/g, ' ').trim()).slice(0, 80);
 }
 

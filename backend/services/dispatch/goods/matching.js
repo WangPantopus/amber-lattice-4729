@@ -20,8 +20,8 @@ const STOP = new Set(['a', 'an', 'the', 'for', 'of', 'to', 'in', 'on', 'my', 'me
   'looking', 'look', 'need', 'needs', 'want', 'wanted', 'buy', 'buying', 'borrow', 'rent', 'renting', 'get', 'find', 'any', 'some',
   'used', 'new', 'good', 'nice', 'cheap', 'free', 'under', 'below', 'around', 'about', 'less', 'than', 'please', 'anyone', 'have', 'has',
   'this', 'that', 'something', 'anything', 'thing', 'things', 'stuff', 'item', 'items', 'weekend', 'week', 'today', 'tomorrow', 'day', 'days', 'few', 'couple', 'one', 'two',
-  // The price around it ("under 70 dollars", "$60 at most"): readAsk keeps the number, the thing is not these words.
-  'dollar', 'dollars', 'buck', 'bucks', 'usd', 'cent', 'cents', 'at', 'up', 'max', 'maximum', 'most', 'more', 'no', 'tops']);
+  // Money ("a bike for 70 dollars"); a whole price phrase ("70 bucks max") is cut out before by wants.queryOf.
+  'dollar', 'dollars', 'usd', 'cent', 'cents']);
 
 const stem = (word) => (word.length > 3 && word.endsWith('ies') ? `${word.slice(0, -3)}y`
   : word.length > 4 && word.endsWith('es') && /(?:s|x|z|ch|sh)es$/.test(word) ? word.slice(0, -2)
