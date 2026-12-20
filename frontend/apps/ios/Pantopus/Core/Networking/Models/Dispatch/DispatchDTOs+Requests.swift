@@ -252,12 +252,15 @@ public struct DispatchApproveBody: Encodable, Sendable, Hashable {
 
 /// `POST /:id/access`: how to get in, set or replaced while scheduled.
 public struct DispatchAccessBody: Encodable, Sendable, Hashable {
-    public let accessKind: String
+    public var accessKind: String?
     public var accessInstructions: String?
+    /// Takes the note back and locks the address at once (`{ revoke: true }`), without calling the job off.
+    public var revoke: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case accessKind = "access_kind"
         case accessInstructions = "access_instructions"
+        case revoke
     }
 }
 

@@ -45,10 +45,21 @@ public struct DispatchWindowDTO: Codable, Sendable, Hashable {
         label = c.lenient(String.self, forKey: .label)
     }
 
-    /// The words to show for it, or nil.
+    /// The words to show for it: the server's label, else its times ("Tue, Dec 22, 9:00 AM – 11:00 AM"), or nil.
     var shown: String? {
-        guard let label, !label.isEmpty else { return nil }
-        return label
+        if let label, !label.isEmpty { return label }
+        guard let start = startAt.flatMap(Self.date) else { return nil }
+        let day = start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+        guard let end = endAt.flatMap(Self.date), end > start else { return day }
+        let sameDay = Calendar.current.isDate(start, inSameDayAs: end)
+        let until = sameDay ? end.formatted(.dateTime.hour().minute()) : end.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        return "\(day) \u{2013} \(until)"
+    }
+
+    private static func date(_ iso: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
     }
 }
 
@@ -72,33 +83,49 @@ public struct DispatchPhotoDTO: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// The home's allowed facts (never an address).
+/// The home's allowed facts (never an address). A business reads them banded (`built_decade`, `sqft_about`); the
+/// requester reads their own exact values.
 public struct DispatchHomeFactsDTO: Decodable, Sendable, Hashable {
     public let homeType: String?
     public let yearBuilt: Int?
+    public let builtDecade: String?
     public let stories: Int?
     public let sqft: Int?
+    public let sqftAbout: Int?
 
     private enum CodingKeys: String, CodingKey {
         case stories, sqft
         case homeType = "home_type"
         case yearBuilt = "year_built"
+        case builtDecade = "built_decade"
+        case sqftAbout = "sqft_about"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         homeType = c.lenient(String.self, forKey: .homeType)
         yearBuilt = c.lenient(Int.self, forKey: .yearBuilt)
+        builtDecade = c.lenient(String.self, forKey: .builtDecade)
         stories = c.lenient(Int.self, forKey: .stories)
         sqft = c.lenient(Int.self, forKey: .sqft)
+        sqftAbout = c.lenient(Int.self, forKey: .sqftAbout)
     }
 
     /// Label and value pairs, in a fixed order.
     var rows: [(String, String)] {
         var rows: [(String, String)] = []
         if let homeType, !homeType.isEmpty { rows.append(("Home", homeType.replacingOccurrences(of: "_", with: " ").capitalized)) }
-        if let yearBuilt { rows.append(("Built", String(yearBuilt))) }
+        if let yearBuilt {
+            rows.append(("Built", String(yearBuilt)))
+        } else if let builtDecade, !builtDecade.isEmpty {
+            rows.append(("Built", builtDecade))
+        }
         if let stories { rows.append(("Stories", String(stories))) }
-        if let sqft { rows.append(("Size", "\(sqft.formatted()) sq ft")) }
+        if let sqft {
+            rows.append(("Size", "\(sqft.formatted()) sq ft"))
+        } else if let sqftAbout {
+            rows.append(("Size", "about \(sqftAbout.formatted()) sq ft"))
+        }
         return rows
     }
 }

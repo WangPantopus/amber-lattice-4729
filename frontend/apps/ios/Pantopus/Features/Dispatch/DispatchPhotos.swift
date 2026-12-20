@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  Photos on a "What do you need?" ask and on a business's "Done" (Track A Sub-Wave 2A; addendum `ta-core` H): each
-//  picked picture goes up at once through the existing `POST /api/files/upload` (`file_type=general`), which strips
+//  picked picture goes up at once through the existing `POST /api/files/upload` (`file_type=dispatch_photo`), which strips
 //  location and camera data from every image; the ask and the proof then name the files by id, at most six. A picture
 //  that can't be sent says so and is left out.
 //
@@ -52,7 +52,7 @@ final class DispatchPhotoTray {
             photos.append(photo)
             do {
                 let file = MultipartFile(fieldName: "file", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)
-                let answer = try await MultipartUploader.shared.uploadFile(file, formFields: ["file_type": "general"])
+                let answer = try await MultipartUploader.shared.uploadFile(file, formFields: ["file_type": "dispatch_photo"])
                 photo.fileId = answer.file.id
                 if let index = photos.firstIndex(where: { $0.id == photo.id }) { photos[index] = photo }
             } catch {

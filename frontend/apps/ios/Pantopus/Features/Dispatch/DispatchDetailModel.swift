@@ -249,14 +249,21 @@ final class DispatchDetailModel {
         }
     }
 
-    /// Takes the access note back and ends the access window at once, without calling the job off (lead, 12-19).
+    /// Takes the access note back and locks the address at once, without calling the job off (lead, 12-19;
+    /// `POST /:id/access { revoke: true }`).
     func lockNow() async {
-        guard let dispatch else { return }
-        let kind = dispatch.access?.kind ?? DispatchAccessKind.exteriorOnly.rawValue
-        if let problem = await setAccess(kind: kind, note: "") {
-            toast = ToastMessage(text: problem, kind: .error)
-        } else {
-            toast = ToastMessage(text: "Your note is wiped. They can't read it any more.", kind: .success)
+        guard working == nil else { return }
+        working = "access"
+        defer { working = nil }
+        do {
+            let answer: DispatchEnvelope = try await api.request(DispatchEndpoints.access(
+                id: dispatchId,
+                body: DispatchAccessBody(revoke: true)
+            ))
+            await show(answer.dispatch)
+            toast = ToastMessage(text: "Your note is wiped and the address is locked again.", kind: .success)
+        } catch {
+            toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Couldn't do that. Try again."), kind: .error)
         }
     }
 
