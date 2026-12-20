@@ -125,6 +125,7 @@ final class GoodsSellModel {
     var canPublish: Bool {
         let named = title.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3
             && (category != nil || options?.categories.isEmpty != false)
+            && (condition != nil || options?.conditions.isEmpty != false)
         switch mode {
         case .sale: return named && cents(askText) != nil
         case .rent: return named && cents(dayText) != nil

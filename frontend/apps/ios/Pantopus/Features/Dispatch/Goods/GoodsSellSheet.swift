@@ -103,7 +103,7 @@ struct GoodsSellSheet: View {
                 }
                 if let conditions = model.options?.conditions, !conditions.isEmpty {
                     Picker("Condition", selection: $model.condition) {
-                        Text("Not said").tag(String?.none)
+                        Text("Pick one").tag(String?.none)
                         ForEach(conditions) { Text($0.label).tag(Optional($0.key)) }
                     }
                     .accessibilityIdentifier("goods.sell.condition")
