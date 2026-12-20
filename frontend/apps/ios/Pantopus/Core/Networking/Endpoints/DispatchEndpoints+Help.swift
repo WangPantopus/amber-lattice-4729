@@ -67,3 +67,22 @@ public extension DispatchEndpoints {
         Endpoint(method: .post, path: "/api/dispatch/crew-days/\(groupId)/reschedule", body: body, timeout: 40)
     }
 }
+
+extension DispatchFailure {
+    /// 409 `PAYMENT_IN_PROGRESS` (addendum `ta-core` 2B.13): two payments for one request started at the same moment and
+    /// the later one was let go; the same call again answers the one that stands.
+    static func paymentInProgress(_ error: any Error) -> Bool {
+        code(error) == "PAYMENT_IN_PROGRESS"
+    }
+}
+
+extension APIClient {
+    /// A dispatch call that can start a card payment (route, approve, pay): asked once more on `PAYMENT_IN_PROGRESS`.
+    func dispatchPayCall<Response: Decodable>(_ endpoint: Endpoint) async throws -> Response {
+        do {
+            return try await request(endpoint)
+        } catch let error where DispatchFailure.paymentInProgress(error) {
+            return try await request(endpoint)
+        }
+    }
+}

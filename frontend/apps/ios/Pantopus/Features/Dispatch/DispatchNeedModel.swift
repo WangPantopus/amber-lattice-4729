@@ -298,11 +298,11 @@ extension DispatchNeedModel {
         isSending = true
         defer { isSending = false }
         do {
-            var answer: DispatchPayAnswer = try await api.request(DispatchEndpoints.routePeople(id: dispatch.id, body: body))
+            var answer: DispatchPayAnswer = try await api.dispatchPayCall(DispatchEndpoints.routePeople(id: dispatch.id, body: body))
             if let sheet = answer.sheet {
                 switch await CheckoutCoordinator().present(sheet.sheetParams) {
                 case .paid:
-                    answer = try await api.request(DispatchEndpoints.routePeople(id: dispatch.id, body: body))
+                    answer = try await api.dispatchPayCall(DispatchEndpoints.routePeople(id: dispatch.id, body: body))
                 case .canceled:
                     problem = "Nothing was held and nobody was asked."
                     return

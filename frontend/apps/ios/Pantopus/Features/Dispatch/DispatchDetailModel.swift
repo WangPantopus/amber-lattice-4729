@@ -132,7 +132,7 @@ final class DispatchDetailModel {
             clientRequestId: requestId
         )
         do {
-            let answer: DispatchApproveResponse = try await api.request(DispatchEndpoints.approve(id: dispatchId, body: body))
+            let answer: DispatchApproveResponse = try await api.dispatchPayCall(DispatchEndpoints.approve(id: dispatchId, body: body))
             pendingApproval = nil
             await show(answer.dispatch)
             guard let pay = answer.pay else { return .done("Booked. They'll see your address when the job is near.") }
@@ -397,7 +397,7 @@ extension DispatchDetailModel {
         working = "deposit"
         defer { working = nil }
         do {
-            let answer: DispatchPayAnswer = try await api.request(DispatchEndpoints.pay(id: dispatchId))
+            let answer: DispatchPayAnswer = try await api.dispatchPayCall(DispatchEndpoints.pay(id: dispatchId))
             await show(answer.dispatch)
             if let sheet = answer.sheet { await present(sheet) }
         } catch {
@@ -412,7 +412,7 @@ extension DispatchDetailModel {
         defer { working = nil }
         do {
             let body = DispatchReapproveBody(termsDigest: digest, clientRequestId: UUID().uuidString.lowercased())
-            let answer: DispatchApproveResponse = try await api.request(DispatchEndpoints.reapprove(id: dispatchId, body: body))
+            let answer: DispatchApproveResponse = try await api.dispatchPayCall(DispatchEndpoints.reapprove(id: dispatchId, body: body))
             await show(answer.dispatch)
             if let sheet = answer.sheet { await present(sheet) } else {
                 toast = ToastMessage(text: "New date approved.", kind: .success)
@@ -446,7 +446,16 @@ extension DispatchDetailModel {
     private func present(_ sheet: DispatchPaymentSheetDTO) async {
         switch await CheckoutCoordinator().present(sheet.sheetParams) {
         case .paid:
-            _ = try? await api.request(DispatchEndpoints.payConfirm(id: dispatchId), as: DispatchEnvelope.self)
+            do {
+                _ = try await api.request(DispatchEndpoints.payConfirm(id: dispatchId), as: DispatchEnvelope.self)
+            } catch let error where DispatchFailure.code(error) == "NOBODY_AVAILABLE" {
+                // The card went through but nobody could be asked any more: the hold is let go, the request is a draft again.
+                await load()
+                toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Nobody could take this right now."), kind: .error)
+                return
+            } catch {
+                // A late webhook: the hold shows on the next read.
+            }
             await load()
             toast = ToastMessage(text: "Held on your card. You pay when it's done.", kind: .success)
         case .canceled:
