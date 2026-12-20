@@ -73,8 +73,8 @@ function readAsk(prompt) {
     return { side: 'offer', mode, modes: [mode], max_price_cents: null };
   }
   const priced = text.match(/(?:under|below|less than|up to|max(?:imum)?|at most|no more than)\s*\$?\s*(\d{1,5})(?:\.\d{2})?\b/i)
-    || text.match(/\$\s*(\d{1,5})(?:\.\d{2})?\s*(?:or less|max|tops)\b/i);
-  const max = priced ? Number(priced[1]) * 100 : null;
+    || text.match(/(?:\$\s*(\d{1,5})(?:\.\d{2})?|\b(\d{1,5})(?:\.\d{2})?\s*(?:dollars?|bucks?|usd))\s*(?:or less|max|tops|at most)\b/i);
+  const max = priced ? Number(priced[1] ?? priced[2]) * 100 : null;
   const modes = borrow ? ['item_borrow', 'item_rent', 'item_free'] : rent ? ['item_rent', 'item_borrow'] : free ? ['item_free'] : ['item_sale', 'item_free'];
   return { side: 'want', mode: modes[0], modes, max_price_cents: Number.isSafeInteger(max) && max > 0 ? max : null };
 }
