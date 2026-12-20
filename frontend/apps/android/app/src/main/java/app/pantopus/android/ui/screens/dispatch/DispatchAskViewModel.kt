@@ -4,14 +4,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.dispatch.DispatchCandidateDto
+import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
 import app.pantopus.android.data.api.models.dispatch.DraftDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.DraftDispatchResponse
+import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.dispatch.DispatchRepository
 import app.pantopus.android.data.dispatch.dispatchCode
 import app.pantopus.android.data.dispatch.dispatchMessage
 import app.pantopus.android.data.dispatch.isOff
 import app.pantopus.android.data.files.FilesRepository
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,9 +24,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
-import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
-import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
@@ -380,7 +380,7 @@ class DispatchAskViewModel
             return ui.summary.trim().takeIf { it.isNotEmpty() && it != original.trim() }
         }
 
-        private fun centsOf(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { (it * CENTS).toInt() }?.takeIf {
+        private fun centsOf(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { Math.round(it * CENTS).toInt() }?.takeIf {
             it in MIN_OFFER..MAX_OFFER
         }
 

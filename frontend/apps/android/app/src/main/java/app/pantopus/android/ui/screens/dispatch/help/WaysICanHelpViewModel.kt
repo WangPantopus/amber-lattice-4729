@@ -254,7 +254,7 @@ class WaysICanHelpViewModel
                 p.paid?.rateGuidance.orEmpty()
                     .mapNotNull { (k, v) -> v.cents?.let { k to HelpRatePatch(v.kind ?: KIND_HOURLY, it) } }
                     .toMap()
-            val cents = edit.dollars.toDoubleOrNull()?.let { (it * CENTS).toInt() }
+            val cents = edit.dollars.toDoubleOrNull()?.let { Math.round(it * CENTS).toInt() }
             if (edit.dollars.isNotBlank() && (cents == null || cents !in MIN_RATE..MAX_RATE)) {
                 viewModelScope.launch { _notices.emit("Enter an amount from $5.00 to $500.00.") }
                 return

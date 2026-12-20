@@ -10,12 +10,12 @@ import app.pantopus.android.data.api.models.dispatch.DispatchInvitePageDto
 import app.pantopus.android.data.api.models.dispatch.DispatchNoteRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchPageDto
 import app.pantopus.android.data.api.models.dispatch.DispatchPayEnvelope
-import app.pantopus.android.data.api.models.dispatch.DispatchRefundRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchProofRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchRefundRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchScopeEditsDto
 import app.pantopus.android.data.api.models.dispatch.DispatchStatusRequest
-import app.pantopus.android.data.api.models.dispatch.DraftDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
+import app.pantopus.android.data.api.models.dispatch.DraftDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.DraftDispatchResponse
 import app.pantopus.android.data.api.models.dispatch.HelperPreferenceDto
 import app.pantopus.android.data.api.models.dispatch.HelperPreferencePatch
