@@ -94,6 +94,8 @@ export default function OrderTracker({ id }: { id: string }) {
       emptyBag(businessId);
       forgetCheckout(businessId);
       dropPurchase(`bag:${businessId}`);
+      void queryClient.invalidateQueries({ queryKey: MY_CARDS_KEY });
+      void queryClient.invalidateQueries({ queryKey: MY_GIFT_CARDS_KEY });
     }, () => undefined).finally(() => {
       setChecking(false);
       // Stripe's own words in the address are for this moment only.
