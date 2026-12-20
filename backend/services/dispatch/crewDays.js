@@ -41,6 +41,30 @@ const MAX_WINDOW_MS = 12 * HOUR;
 // After the crew moves the day each home has until a day before the new start to approve it, and never less than
 // this long after the move (a weather move is often to the next morning), and never past the start.
 const ANSWER_MS = 12 * HOUR;
+/** A Crew Day's window, wherever one is set (a new day, a price, a moved day): not started, within five days, one day long. */
+function checkDay(window, field) {
+  if (!window?.start_at) throw validation(field, 'Choose the day and time.');
+  if (Date.parse(window.start_at) <= Date.now()) throw validation(field, "Choose a time that hasn't started.");
+  if (Date.parse(window.start_at) > Date.now() + START_WITHIN_DAYS * 24 * HOUR) throw validation(field, `Choose a day within the next ${START_WITHIN_DAYS} days.`);
+  if (Date.parse(window.end_at) - Date.parse(window.start_at) > MAX_WINDOW_MS) throw validation(field, 'A crew day is one day: choose a window of 12 hours or less.');
+  return window;
+}
+
+/**
+ * The day of a group as it stands now: read from a home that is still part of it (never one that left), the one that
+ * changed last, so a day that was moved is the moved day for everyone who reads it.
+ */
+function groupWindow(rows) {
+  const open = rows.filter((row) => FORMING.includes(row.status));
+  const pool = open.length ? open : rows;
+  if (!pool.length) return null;
+  return windowOfRow([...pool].sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0))[0]);
+}
+
+/** Whether the requester took their access back (the note wiped and the window ended on purpose): a move never reopens it. */
+const accessRevoked = (dispatch) => !dispatch.access_kind && Boolean(dispatch.access_expires_at) && Date.parse(dispatch.access_expires_at) <= Date.now();
+const windowUnlessRevoked = (dispatch) => (accessRevoked(dispatch) ? {} : require('./quoteLink').accessWindow(dispatch));
+
 const approveBy = (startAt, movedAt = Date.now()) => new Date(Math.min(Date.parse(startAt), Math.max(Date.parse(startAt) - 24 * HOUR, movedAt + ANSWER_MS))).toISOString();
 const FORMING = ['routing', 'offers_ready', 'scheduled', 'changed'];
 // A day written about a Crew Day is the day at the homes it is for (their zone is kept in each packet), never the server's.
@@ -100,7 +124,7 @@ async function openNear({ user, home, category }) {
     const groups = new Map();
     for (const row of data) groups.set(row.crew_day_group_id, [...(groups.get(row.crew_day_group_id) || []), row]);
     for (const [groupId, rows] of groups) {
-      const window = windowOfRow(rows[0]);
+      const window = groupWindow(rows);
       if (!window?.start_at || Date.parse(window.start_at) <= Date.now() || rows.length >= MAX_HOMES) continue;
       if (!rows.some((row) => { const point = points.get(String(row.home_id).toLowerCase()); return point && metersBetween(here, point) <= JOIN_METERS; })) continue;
       const crewId = await crewOf(rows);
@@ -140,7 +164,7 @@ async function route({ user, row, businessIds, scopeEdits, preferredWindow, grou
   if (groupId) {
     const rows = await groupRows(groupId);
     const open = rows.filter((one) => FORMING.includes(one.status));
-    const window = open.length ? windowOfRow(open[0]) : null;
+    const window = open.length ? groupWindow(open) : null;
     if (!open.length || !window?.start_at || Date.parse(window.start_at) <= Date.now()) throw fail(409, 'CREW_DAY_CLOSED', 'That crew day has already started or is over.');
     if (rows.length >= MAX_HOMES) throw fail(409, 'CREW_DAY_FULL', 'That crew day is full. You can ask the crew for another day.');
     if (open[0].scope_packet?.category !== packet.category) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', 'That crew day is for another kind of work.');
@@ -152,11 +176,7 @@ async function route({ user, row, businessIds, scopeEdits, preferredWindow, grou
   } else {
     if (businessIds.length !== 1) throw validation('selected_business_ids', 'Choose the one crew to ask.');
     [businessId] = businessIds;
-    const window = packet.preferred_window;
-    if (!window?.start_at || Date.parse(window.start_at) > Date.now() + START_WITHIN_DAYS * 24 * HOUR) {
-      throw validation('preferred_window', `Choose a day within the next ${START_WITHIN_DAYS} days.`);
-    }
-    if (Date.parse(window.end_at) - Date.parse(window.start_at) > MAX_WINDOW_MS) throw validation('preferred_window', 'A crew day is one day: choose a window of 12 hours or less.');
+    checkDay(packet.preferred_window, 'preferred_window');
     group = crypto.randomUUID();
   }
   const passed = businessId ? await candidates.eligible({ userId: user.id, home, category: packet.category, licenseRequired, businessIds: [businessId] }) : [];
@@ -169,6 +189,19 @@ async function route({ user, row, businessIds, scopeEdits, preferredWindow, grou
     invites: [{ candidate_type: 'business', candidate_id: businessId, expires_at: new Date(start).toISOString() }],
     routing_expires_at: expires, scope_packet: packet, route_mode: 'crew_day', license_required: licenseRequired, crew_day_group_id: group,
   });
+  if (groupId && !moved.replayed) {
+    // Two homes joining at the same moment both saw room: the ones that joined first keep their place (by when the
+    // crew was asked for each), and a home past the eighth is taken back out before the crew hears of it.
+    const homes = (await groupRows(group)).filter((one) => FORMING.includes(one.status));
+    if (homes.length > MAX_HOMES) {
+      const asked = (await store.invitesOf(homes.map((one) => one.id))).filter((one) => same(one.candidate_id, businessId))
+        .sort((a, b) => (Date.parse(a.sent_at) - Date.parse(b.sent_at)) || String(a.dispatch_id).localeCompare(String(b.dispatch_id)));
+      if (asked.findIndex((one) => same(one.dispatch_id, row.id)) >= MAX_HOMES) {
+        await store.transition(row.id, ['routing'], 'cancelled', { actor: 'origin', actor_id: user.id });
+        throw fail(409, 'CREW_DAY_FULL', 'That crew day is full. You can ask the crew for another day.');
+      }
+    }
+  }
   const invite = (await store.invitesOf([row.id])).find((one) => one.status === 'sent');
   if (invite) await notices.inviteSent(moved.dispatch, invite);
   return moved.dispatch;
@@ -187,8 +220,8 @@ async function quote({ dispatch, invite, body }) {
   // The crew is paid through the dispatch rail: it must be able to be paid out before any home is asked to hold a card.
   if (!(await payments.payeeReady(invite.candidate_id))) throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before quoting a crew day.');
   const group = windowOfRow(dispatch);
-  const window = body.proposed_window == null ? group : scope.windowFrom(body.proposed_window, 'proposed_window');
-  if (!window?.start_at) throw validation('proposed_window', 'Choose the day and time.');
+  // The same limits as the day itself: a price never names a day the card hold could not reach.
+  const window = checkDay(body.proposed_window == null ? group : scope.windowFrom(body.proposed_window, 'proposed_window'), 'proposed_window');
   const notes = String(body.quote_scope_notes || '').trim().slice(0, 1000) || null;
   const terms = {
     id: invite.id, quote_cents: total, deposit_cents: 0, quote_scope_notes: notes, proposed_window: { ...window, label: window.label || null },
@@ -198,17 +231,8 @@ async function quote({ dispatch, invite, body }) {
   const moved = await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', { actor: 'candidate', actor_id: invite.candidate_id, invite: terms });
   // A new price undid the home's approval: the card hold made for the old one is let go at once, not left on the card
   // until the home comes back.
-  if (moved.unapproved) {
-    // The database may have emptied the dispatch's payment ids itself at the undo (it then answers them as
-    // `payments_detached`): those holds are let go by their ids; otherwise by the row.
-    const detached = Object.values(moved.payments_detached || {}).filter(Boolean);
-    try {
-      for (const paymentId of detached) await payments.release(paymentId);
-      if (!detached.length) await payments.dropHolds(moved.dispatch, ['offers_ready', 'routing']);
-    } catch (err) {
-      logger.error('dispatch.crew_hold_not_released', { dispatchId: dispatch.id, payments: detached, error: err.message });
-    }
-  }
+  // (The database may have emptied the dispatch's payment ids itself at the undo, and then answers them.)
+  if (moved.unapproved) await letGoDetached(moved, dispatch.id);
   if (!moved.replayed) {
     await notices.toRequester(moved.dispatch, {
       type: 'dispatch_status', title: 'A price came in', body: `${notices.what(dispatch)}: ${money(total)}. Look and approve it if it works for you.`,
@@ -228,7 +252,7 @@ async function finish(dispatchId) {
     if (dispatch.status === 'changed') {
       // A moved day approved again with a new card: the approval is finished now that the hold stands.
       const moved = await store.transition(dispatch.id, ['changed'], 'scheduled', {
-        actor: 'origin', actor_id: dispatch.origin_user_id, expected_terms_digest: dispatch.terms_digest, ...require('./quoteLink').accessWindow(dispatch),
+        actor: 'origin', actor_id: dispatch.origin_user_id, expected_terms_digest: dispatch.terms_digest, ...windowUnlessRevoked(dispatch),
       });
       return moved.dispatch;
     }
@@ -272,7 +296,7 @@ async function approve({ user, dispatch, invite, termsDigest, access = null }) {
       const held = await payments.hold({ dispatchId: dispatch.id, role: 'price', payerId: user.id, payeeId: dispatch.accepted_fulfiller_id, amountCents: dispatch.price_cents, termsDigest });
       if (held.state !== 'authorized') return { dispatchId: dispatch.id, pay: held.sheet };
     }
-    await store.transition(dispatch.id, ['changed'], 'scheduled', { actor: 'origin', actor_id: user.id, expected_terms_digest: termsDigest, ...require('./quoteLink').accessWindow(dispatch) });
+    await store.transition(dispatch.id, ['changed'], 'scheduled', { actor: 'origin', actor_id: user.id, expected_terms_digest: termsDigest, ...windowUnlessRevoked(dispatch) });
     return { dispatchId: dispatch.id, pay: null };
   }
   if (!invite || invite.terms_digest !== termsDigest) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: dispatch.id });
@@ -308,7 +332,7 @@ async function forCrew(user, groupId, businessId) {
 async function read({ user, groupId, businessId = null }) {
   const { rows, crewId } = await forCrew(user, groupId, businessId);
   const distances = await require('./serializer').distancesFor(rows.map((dispatch) => ({ dispatch, businessId: crewId })));
-  const window = rows.length ? windowOfRow(rows[0]) : null;
+  const window = groupWindow(rows);
   return {
     crew_day: {
       group_id: groupId,
@@ -329,30 +353,31 @@ async function read({ user, groupId, businessId = null }) {
  */
 async function reschedule({ user, groupId, businessId = null, window, reason = null }) {
   const { rows, crewId } = await forCrew(user, groupId, businessId);
-  const moved = scope.windowFrom(window, 'window');
-  if (!moved?.start_at) throw validation('window', 'Choose the new day and time.');
-  if (Date.parse(moved.start_at) <= Date.now()) throw validation('window', "Choose a time that hasn't started.");
-  if (Date.parse(moved.start_at) > Date.now() + START_WITHIN_DAYS * 24 * HOUR) throw validation('window', `Choose a day within the next ${START_WITHIN_DAYS} days.`);
-  if (Date.parse(moved.end_at) - Date.parse(moved.start_at) > MAX_WINDOW_MS) throw validation('window', 'A crew day is one day: choose a window of 12 hours or less.');
+  const moved = checkDay(scope.windowFrom(window, 'window'), 'window');
   let changed = 0;
   for (const row of rows) {
-    if (!same(row.accepted_fulfiller_id, crewId) || !['scheduled', 'changed'].includes(row.status)) continue;
     const invite = await store.inviteFor(row.id, crewId);
+    if (!invite) continue;
+    // A home that has not approved a price yet moves with the day too, so nobody joins or approves the old one.
+    if (['routing', 'offers_ready'].includes(row.status)) {
+      await moveOpenHome(row, invite, crewId, moved);
+      continue;
+    }
+    if (!same(row.accepted_fulfiller_id, crewId) || !['scheduled', 'changed'].includes(row.status)) continue;
     const digest = digestOf({ dispatchId: row.id, inviteId: invite.id, totalCents: row.price_cents, window: moved, notes: invite.quote_scope_notes });
     // Asked again with the same day (a retry, or a second tap): this home is already waiting on exactly that.
     if (row.status === 'changed' && row.terms_digest === digest) {
-      if (!row.routing_expires_at) await supabaseAdmin.from('Dispatch').update({ routing_expires_at: approveBy(moved.start_at) }).eq('id', row.id).eq('status', 'changed').eq('terms_digest', digest);
       changed += 1;
       continue;
     }
+    // How long this home has to approve the new day, written in the same move as the day itself (the sweep reads it,
+    // and it is answered as `crew_day.approve_by`): the time the row held before, from when it was first sent out, is
+    // never left standing beside a moved day.
     const done = await store.transition(row.id, ['scheduled', 'changed'], 'changed', {
       actor: 'fulfiller', actor_id: crewId, terms_digest: digest, scheduled_start_at: moved.start_at, scheduled_end_at: moved.end_at,
       price_cents: row.price_cents, deposit_cents: 0, scope_packet: { ...row.scope_packet, preferred_window: moved },
+      routing_expires_at: approveBy(moved.start_at),
     });
-    // How long this home has to approve the new day (read by the sweep and answered as `crew_day.approve_by`).
-    const cutoff = approveBy(moved.start_at);
-    const { error: noted } = await supabaseAdmin.from('Dispatch').update({ routing_expires_at: cutoff }).eq('id', row.id).eq('status', 'changed').eq('terms_digest', digest);
-    if (noted) throw unavailable();
     changed += 1;
     await notices.toRequester(done.dispatch, {
       type: 'dispatch_changed', title: 'New date to approve',
@@ -361,6 +386,50 @@ async function reschedule({ user, groupId, businessId = null, window, reason = n
     });
   }
   return { ...(await read({ user, groupId, businessId })), changed };
+}
+
+/**
+ * A home of a moved day that has no booking yet. Still waiting for a price: its window and the time by which the crew
+ * may still price it move. Priced and not yet booked: the crew's price is put again for the new day (the same move a
+ * price makes; an approval of the old day is undone by it and its card hold let go), and the home is told.
+ * Never throws: a home that could not be moved is left for the crew to price again.
+ */
+async function moveOpenHome(row, invite, crewId, moved) {
+  try {
+    const packet = { ...row.scope_packet, preferred_window: moved };
+    if (invite.status === 'quoted' || invite.status === 'accepted') {
+      const terms = {
+        id: invite.id, quote_cents: invite.quote_cents, deposit_cents: 0, quote_scope_notes: invite.quote_scope_notes || null,
+        proposed_window: { ...moved, label: moved.label || null },
+        terms_digest: digestOf({ dispatchId: row.id, inviteId: invite.id, totalCents: invite.quote_cents, window: moved, notes: invite.quote_scope_notes }),
+        expires_at: moved.start_at,
+      };
+      if (invite.terms_digest === terms.terms_digest) return;
+      const done = await store.transition(row.id, ['routing', 'offers_ready'], 'offers_ready', { actor: 'candidate', actor_id: crewId, invite: terms, scope_packet: packet });
+      if (done.unapproved) await letGoDetached(done, row.id);
+      await notices.toRequester(done.dispatch, {
+        type: 'dispatch_status', title: 'The crew day moved', body: `${notices.what(row)} is now ${dayOf(moved.start_at, row)}. Look at it and approve it if the new day works for you.`,
+        metadata: { dispatch_id: row.id, status: 'offers_ready' }, idempotencyKey: `dispatch-crew-moved:${invite.id}:${terms.terms_digest.slice(0, 12)}`,
+      });
+      return;
+    }
+    const until = new Date(Math.min(Date.now() + 72 * HOUR, Date.parse(moved.start_at))).toISOString();
+    const { error } = await supabaseAdmin.from('Dispatch').update({ scope_packet: packet, routing_expires_at: until }).eq('id', row.id).eq('status', 'routing');
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    logger.warn('dispatch.crew_home_not_moved', { dispatchId: row.id, error: err.message, code: err.code });
+  }
+}
+
+/** The card holds an undone approval left behind (the database answers their ids, or the row still names them): let go. */
+async function letGoDetached(moved, dispatchId) {
+  const detached = Object.values(moved.payments_detached || {}).filter(Boolean);
+  try {
+    for (const paymentId of detached) await payments.release(paymentId);
+    if (!detached.length) await payments.dropHolds(moved.dispatch, ['offers_ready', 'routing']);
+  } catch (err) {
+    logger.error('dispatch.crew_hold_not_released', { dispatchId, payments: detached, error: err.message });
+  }
 }
 
 /** What a home's own dispatch says of its Crew Day: the day, and that it is one. Nothing of the other homes. */
@@ -381,8 +450,12 @@ function viewFor(dispatch) {
  */
 function lapseAt(dispatch) {
   const start = dispatch.scheduled_start_at;
-  if (dispatch.routing_expires_at) return new Date(Math.min(Date.parse(dispatch.routing_expires_at), Date.parse(start))).toISOString();
-  return approveBy(start, Date.parse(dispatch.updated_at || start));
+  // The time written with the move itself. One that lies before the row last moved is from when the request was first
+  // sent out (a row moved before the two were written together): the rule is worked out from the move then.
+  const kept = dispatch.routing_expires_at ? Date.parse(dispatch.routing_expires_at) : null;
+  const movedAt = Date.parse(dispatch.updated_at || start);
+  if (kept && kept > movedAt) return new Date(Math.min(kept, Date.parse(start))).toISOString();
+  return approveBy(start, movedAt);
 }
 
 module.exports = { MAX_HOMES, openNear, route, quote, approve, finish, onPaymentEvent, read, reschedule, viewFor, digestOf, groupRows, lapseAt };

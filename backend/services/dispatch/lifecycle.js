@@ -706,7 +706,7 @@ async function cancelOnRail(dispatch, party, user) {
       await quoteLink.cancelledNotices(moved.dispatch, { by: party.side });
     }
   }
-  return { dispatchId: dispatch.id };
+  return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
 }
 
 /**
@@ -716,7 +716,7 @@ async function cancelOnRail(dispatch, party, user) {
  */
 async function refund({ user, dispatchId, businessId = null }) {
   const dispatch = await asFulfiller(user, dispatchId, businessId, 'finance.manage');
-  if (dispatch.status === 'refunded') return { dispatchId: dispatch.id };
+  if (dispatch.status === 'refunded') return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
   if (!onRail(dispatch) || !dispatch.payment_id || !['confirmed', 'recorded'].includes(dispatch.status)) throw invalidState(dispatch.id);
   try {
     await payments().refund(dispatch.payment_id, {
@@ -731,7 +731,7 @@ async function refund({ user, dispatchId, businessId = null }) {
     await notices.toRequester(moved.dispatch, { type: 'dispatch_payment', title: `Refunded: ${money(dispatch.price_cents)}`,
       body: `${notices.what(dispatch)}: your payment was given back in full.`, idempotencyKey: `dispatch-refunded:${dispatch.id}` });
   }
-  return { dispatchId: dispatch.id };
+  return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
 }
 
 /** Lets every uncaptured hold of a dispatch go. Never throws: the sweep tries again. */
@@ -826,6 +826,12 @@ async function payConfirm({ user, dispatchId }) {
     if (!same(payment.payer_id, user.id)) continue;
     const now = await payments().sync(payment.id).catch(() => payment);
     if (now.payment_status === 'authorized') await payments().onPaymentEvent(now, 'authorized');
+  }
+  // The card went through and nobody could be asked after all: the hold was let go, and the answer says so (never a
+  // plain "done" on a request that was not sent).
+  const after = await store.readDispatch(dispatch.id);
+  if (after && after.status === 'drafting' && after.route_mode === 'individual_paid' && dispatch.payment_id && !after.payment_id) {
+    throw fail(409, 'NOBODY_AVAILABLE', "Nobody nearby can take this at that amount right now. You weren't charged. Try another amount, or ask a business.", { dispatchId: dispatch.id });
   }
   return { dispatchId: dispatch.id };
 }

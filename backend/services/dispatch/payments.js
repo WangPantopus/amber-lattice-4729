@@ -42,6 +42,8 @@ const CAPTURED_STATES = ['captured_hold', 'transfer_scheduled', 'transfer_pendin
 // before (a draft, an offer not yet booked, terms waiting to be approved again) and never once it is closed.
 const TAKEABLE = ['scheduled', 'in_motion', 'reported_done', 'confirmed', 'recorded'];
 const CLOSED = ['cancelled', 'unfilled', 'refunded'];
+// The service modes whose money is on this rail (an item's, Sub-Wave 2C, is told by its kind).
+const RAIL_MODES = ['individual_paid', 'crew_day'];
 // A hold about to lapse at Stripe is taken and kept back this long before it would.
 const LAPSE_MARGIN_MS = 12 * HOUR;
 
@@ -130,7 +132,10 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
 
   const column = columnOf(role);
   const earlier = dispatch[column] ? await readPayment(dispatch[column]) : null;
-  if (earlier && HOLD_STATES.includes(earlier.payment_status)) {
+  if (earlier && earlier.payment_status === 'authorization_failed') {
+    // The card was declined on the earlier try: that intent is closed at Stripe before another is made, never left open.
+    await release(earlier.id);
+  } else if (earlier && HOLD_STATES.includes(earlier.payment_status)) {
     const sameTerms = earlier.amount_total === amountCents && (earlier.metadata?.terms_digest || null) === (termsDigest || null)
       && (!payeeId || same(earlier.payee_id, payeeId) || earlier.metadata?.payee_pending);
     if (sameTerms) {
@@ -164,14 +169,31 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
     throw unavailable("We couldn't start this payment. Please try again.");
   }
   // A deposit is the payer's own money held: no fee unless part of it is kept (priced then).
+  const letGo = () => release(made.paymentId).catch((err) => logger.error('dispatch.unlinked_hold_not_released', { dispatchId, paymentId: made.paymentId, error: err.message }));
   if (role === 'deposit') {
-    await supabaseAdmin.from('Payment').update({ amount_platform_fee: 0, amount_to_payee: amountCents, fee_pct: 0 }).eq('id', made.paymentId).in('payment_status', HOLD_STATES);
+    const { error: unpriced } = await supabaseAdmin.from('Payment').update({ amount_platform_fee: 0, amount_to_payee: amountCents, fee_pct: 0 })
+      .eq('id', made.paymentId).in('payment_status', HOLD_STATES);
+    // A deposit that could not be marked fee-free is not kept: it would be charged a fee it never carries.
+    if (unpriced) {
+      await letGo();
+      throw unavailable("We couldn't start this payment. Please try again.");
+    }
   }
-  const { error } = await supabaseAdmin.from('Dispatch').update({ [column]: made.paymentId }).eq('id', dispatch.id);
-  if (error) {
-    // Not linked: the hold is let go, so no card is held for a dispatch that doesn't know of it.
-    await release(made.paymentId).catch(() => {});
-    throw unavailable("We couldn't start this payment. Please try again.");
+  // The dispatch points at its one live payment of this role. Written only if the dispatch is still open and still
+  // names the payment this call started from: a cancel that landed meanwhile, or another hold made at the same
+  // moment, wins, and the hold this call made is let go (never left on a card for a dispatch that doesn't name it).
+  let claim = supabaseAdmin.from('Dispatch').update({ [column]: made.paymentId }).eq('id', dispatch.id).not('status', 'in', `(${[...CLOSED, 'confirmed', 'recorded'].join(',')})`);
+  claim = dispatch[column] ? claim.eq(column, dispatch[column]) : claim.is(column, null);
+  const { data: claimed, error } = await claim.select('id');
+  if (error || !claimed?.length) {
+    // The same request twice at once is one intent (one idempotency key): if the row names it, this call has it too.
+    const now = error ? null : await readDispatch(dispatch.id);
+    if (!(now && same(now[column], made.paymentId))) {
+      await letGo();
+      if (error) throw unavailable("We couldn't start this payment. Please try again.");
+      throw fail(409, now && [...CLOSED, 'confirmed', 'recorded'].includes(now.status) ? 'INVALID_STATE' : 'PAYMENT_IN_PROGRESS',
+        now && [...CLOSED, 'confirmed', 'recorded'].includes(now.status) ? 'This is no longer open.' : 'This payment changed while it was starting. Try again.', { dispatchId });
+    }
   }
   const payment = await readPayment(made.paymentId);
   return { payment_id: payment.id, state: stateName(payment, dispatch), sheet: await sheetOf(payment, made.clientSecret) };
@@ -311,10 +333,19 @@ async function releaseOrphans(now = Date.now(), limit = 200) {
  */
 async function moneyStands(dispatch) {
   try {
-    if (!dispatch?.payment_id || dispatch.linked_quote_id) return true;
+    if (!dispatch || dispatch.linked_quote_id) return true;
+    // Paid help and a Crew Day always carry a card hold of their own: without one, or with one that can't be read,
+    // the money is not there. Anything else (a favor, an item given or lent free) stands without a payment.
+    const mustBePaid = dispatch.dispatch_kind === 'service' && RAIL_MODES.includes(dispatch.route_mode);
+    if (!dispatch.payment_id) return !mustBePaid;
     const payment = await readPayment(dispatch.payment_id);
-    if (!payment || !isDispatchPayment(payment)) return true;
-    return ['authorized', 'capture_pending', 'refunded_partial', 'disputed', ...CAPTURED_STATES].includes(payment.payment_status);
+    if (!payment || !isDispatchPayment(payment)) return !mustBePaid;
+    if (payment.payment_status === 'authorized') {
+      // A hold counts only while it has not lapsed, and (for work) only for the terms as they stand now.
+      const live = !payment.authorization_expires_at || Date.parse(payment.authorization_expires_at) > Date.now();
+      return live && (!mustBePaid || matchesTerms(payment, dispatch));
+    }
+    return ['capture_pending', 'refunded_partial', 'disputed', ...CAPTURED_STATES].includes(payment.payment_status);
   } catch (_) {
     return false;
   }

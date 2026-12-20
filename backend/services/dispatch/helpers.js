@@ -239,8 +239,10 @@ async function write(user, body) {
   const merged = { ...(row || {}), ...next };
   if (merged.favors_enabled && !(merged.favor_categories || []).length) throw validation('favors.categories', 'Choose at least one kind of favor.');
   if (merged.paid_help_enabled && !(merged.paid_categories || []).length) throw validation('paid.categories', 'Choose at least one kind of help.');
-  // Turning paid help on (or keeping it on while changing it) needs the phone and the payouts, checked now.
-  if (next.paid_help_enabled === true) {
+  // Turning paid help on, or keeping it on while changing anything of it (or coming back from a pause), needs the
+  // phone and the payouts, checked now against what the row will say after this write (`merged`), not only what this
+  // call sent. Pausing, favors and quiet hours are never held up by it.
+  if (merged.paid_help_enabled === true && (body.paid !== undefined || next.paused === false)) {
     const needs = await paidNeeds(user.id);
     if (needs.includes('phone')) throw fail(409, 'PHONE_VERIFICATION_REQUIRED', 'Verify your phone number first.', { needs });
     if (needs.includes('payouts')) throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts first, so you can be paid.', { needs });

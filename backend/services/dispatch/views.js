@@ -119,7 +119,9 @@ async function isGoodsParty({ user, dispatchId }) {
   const row = await store.readDispatch(dispatchId);
   if (!row || !isGoodsRow(row)) return false;
   if (same(row.origin_user_id, user.id) || same(row.accepted_fulfiller_id, user.id)) return true;
-  return Boolean(await store.inviteFor(row.id, user.id));
+  // Someone who passed on it is not part of it (they get the 404 a stranger gets).
+  const invite = await store.inviteFor(row.id, user.id);
+  return Boolean(invite) && invite.status !== 'declined';
 }
 
 /** The goods module of Sub-Wave 2C, once it is merged. */
@@ -211,12 +213,15 @@ async function listJobs({ user, businessId = null, status = 'active', cursor = n
     serializer.load(pairs.map((pair) => pair.row), { role: 'business', userId: user.id, businessId: candidateId }, pairs.map((pair) => pair.invite)),
     serializer.distancesFor(pairs.map((pair) => ({ dispatch: pair.row, businessId: candidateId }))),
   ]);
-  const rooms = await Promise.all(pairs.map((pair) => roomOf(pair.row)));
+  // On the dispatch rail: the payee's own part of each payment (so the refund action can be drawn), and for a person
+  // who is helping the conversation with the requester; as the single read gives them.
+  const rails = await Promise.all(pairs.map((pair) => railOf(pair.row, candidateId)));
+  const rooms = await Promise.all(pairs.map((pair, index) => rails[index].roomId || roomOf(pair.row)));
   const stands = await Promise.all(pairs.map((pair) => require('./payments').moneyStands(pair.row)));
   return {
     dispatches: pairs.map(({ row, invite }, index) => serializer.forFulfiller(row, invite, context, {
       distance: distances.get(`${String(row.id).toLowerCase()}|${String(candidateId).toLowerCase()}`) || null,
-      supportUrl: supportUrlFor(row), roomId: rooms[index], moneyGone: !stands[index],
+      supportUrl: supportUrlFor(row), roomId: rooms[index], payment: rails[index].payment || null, moneyGone: !stands[index],
     })),
     next_cursor: next,
   };

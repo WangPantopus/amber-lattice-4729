@@ -374,7 +374,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
       // With a deposit paid, calling the job off is the business's (it refunds it): the requester messages them.
       cancel: ['drafting', 'routing', 'offers_ready'].includes(status) || (['scheduled', 'changed', 'in_motion'].includes(status) && !depositPaid && !billed),
       // A hold of the requester's own that still wants its card (paid help not sent yet; a Crew Day quote chosen).
-      pay: Array.isArray(payment) && payment.some((one) => one.state === 'pending' || one.state === 'none'
+      pay: !closed && Array.isArray(payment) && payment.some((one) => one.state === 'pending' || one.state === 'none'
         // A hold that lapsed on work that is booked and not yet paid for is asked for again.
         || (one.state === 'released' && ['scheduled', 'in_motion', 'reported_done'].includes(status))),
       confirm: ['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(status),

@@ -108,7 +108,9 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
   }
   // A Crew Day forming near this home for the same kind of work (Sub-Wave 2B): the crew and the day, never the homes.
   const crewDay = classification.buying ? null : await require('./crewDays').openNear({ user, home, category: classification.category });
-  const suggestedRoute = classification.buying ? 'wave_d_storefront' : people ? people.mode : found.rebook ? 'direct_rebook' : 'business_quote';
+  // A business they asked to rebook comes first: people are still offered beside it, never in its place.
+  const askedRebook = Boolean(rebookBusinessId && found.rebook);
+  const suggestedRoute = classification.buying ? 'wave_d_storefront' : askedRebook ? 'direct_rebook' : people ? people.mode : found.rebook ? 'direct_rebook' : 'business_quote';
   const nobody = !handoff && !people && found.candidates.length === 0;
   return {
     home,

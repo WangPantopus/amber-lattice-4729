@@ -101,8 +101,12 @@ async function eligibleCount({ user, home, pool, packet }) {
 
 /** A range of what people nearby ask for this kind of help: only from five or more rates, never one person's. */
 async function priceHint({ user, home, packet }) {
-  const rates = (await near({ homeId: home.id, pool: 'paid', category: packet.category, requesterId: user.id }))
-    .map((row) => row.rate?.cents).filter(Number.isInteger).sort((a, b) => a - b);
+  // Only people who could really be asked count toward the five: the same check the router makes of each.
+  const rows = [];
+  for (const row of await near({ homeId: home.id, pool: 'paid', category: packet.category, requesterId: user.id })) {
+    if (Number.isInteger(row.rate?.cents) && await stillEligible(row, 'paid')) rows.push(row);
+  }
+  const rates = rows.map((row) => row.rate.cents).sort((a, b) => a - b);
   if (rates.length < 5) return null;
   const low = Math.round(rates[Math.floor(rates.length * 0.25)] / 500) * 500;
   const high = Math.round(rates[Math.floor(rates.length * 0.75)] / 500) * 500;
@@ -325,7 +329,17 @@ async function send(dispatch, pool) {
   const until = new Date(Math.min(Date.now() + (pool === 'paid' ? PAID_ROUTING_MS : FAVOR_ROUTING_MS), Math.max(start, Date.now() + HOUR))).toISOString();
   if (!chosen.length) {
     // Nobody can be asked after all (they paused, hit a cap, or the offer is under every rate): never an empty wait.
+    const held = dispatch.payment_id || null;
     await payments.dropDraftHolds(dispatch);
+    // The card had already gone through (this runs from the payment's own event too, with nobody waiting on an
+    // answer): the requester is told, once, that nobody was asked and the hold was let go.
+    if (pool === 'paid' && held) {
+      await notices.toRequester(dispatch, {
+        type: 'dispatch_status', title: 'Nobody could take this right now',
+        body: "Nobody nearby can take this at that amount right now, so nobody was asked. The hold on your card was released. You can try another amount, or ask a business.",
+        metadata: { dispatch_id: dispatch.id, status: 'drafting' }, idempotencyKey: `dispatch-nobody:${dispatch.id}:${held}`,
+      }).catch((err) => logger.warn('dispatch.nobody_notice_skipped', { dispatchId: dispatch.id, error: err.message }));
+    }
     throw nobody(pool, dispatch.id);
   }
   const moved = await store.transition(dispatch.id, ['drafting'], 'routing', {
@@ -415,7 +429,7 @@ async function afterAccepted(dispatch, helper, pool, { replayed = false } = {}) 
     const others = (await store.invitesOf([dispatch.id])).filter((invite) => invite.status === 'released');
     await Promise.all(others.map((invite) => require('../notificationService').createNotification({
       userId: invite.candidate_id, type: 'dispatch_released', icon: '🤝', context: 'personal', title: 'Someone else is helping with this one',
-      body: 'Thank you for being there. Nothing else is needed.', link: '/app/dispatch', metadata: { dispatch_id: dispatch.id },
+      body: 'Thank you for being there. Nothing else is needed.', link: `/app/dispatch/${dispatch.id}`, metadata: { dispatch_id: dispatch.id },
       idempotencyKey: `dispatch-released:${invite.id}`, sendPush: false,
     }).catch(() => null)));
   } catch (err) {
