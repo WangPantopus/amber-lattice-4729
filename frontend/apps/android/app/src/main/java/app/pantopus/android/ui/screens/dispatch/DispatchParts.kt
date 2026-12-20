@@ -281,6 +281,23 @@ private fun namesList(names: List<String>): String =
         else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
     }
 
+/** 2B: asking people privately; the requester never sees who, or how many were asked. */
+@Composable
+internal fun AskingPeople() {
+    Column(
+        modifier = Modifier.fillMaxWidth().placeSurface().padding(14.dp).testTag("dispatch.askingPeople"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Asking people near you", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+        Text(
+            "We ask them privately. You'll hear as soon as someone can help.",
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = PantopusColors.appTextSecondary,
+        )
+    }
+}
+
 /** An approval waiting on its deposit: the same quote, with the card to try again. */
 @Composable
 internal fun PendingDeposit(
@@ -318,11 +335,12 @@ internal fun BookedJob(
     onEditAccess: (() -> Unit)?,
     onRemoveAccess: (() -> Unit)?,
 ) {
-    val business = dispatch.fulfiller?.name?.takeIf { it.isNotBlank() } ?: return
+    val person = dispatch.fulfiller == null
+    val business = (dispatch.fulfiller?.name ?: dispatch.fulfillerPerson?.name)?.takeIf { it.isNotBlank() } ?: return
     Column(
         modifier = Modifier.fillMaxWidth().placeSurface().padding(horizontal = 14.dp).testTag("dispatch.booked"),
     ) {
-        DetailRow("Business", business)
+        DetailRow(if (person) "Helping" else "Business", business)
         windowText(dispatch.scheduledWindow)?.let {
             TodayHairline()
             DetailRow("When", it)

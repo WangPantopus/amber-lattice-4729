@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.SessionEndReason
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
+import app.pantopus.android.data.guidance.GuidanceRepository
 import app.pantopus.android.data.privacy.PrivacyRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.storage.StorageUsage
@@ -58,6 +59,9 @@ enum class SettingsRoute {
 
     /** Privacy → What Pantopus does for you: standing rules (AI assistant phase 3 contract §18.5). */
     Rules,
+
+    /** "Ways I can help" (Track A 2B): free favors, lending and paid help, all off until the person turns them on. */
+    WaysICanHelp,
     PaymentsPayouts,
     Help,
     Legal,
@@ -86,6 +90,8 @@ class SettingsIndexViewModel
         private val storage: StorageUsage,
         // "Pulse, reinvented" (CONTRACT 7d): the person's own Pantopus AI row, only while the switch is on for them.
         private val pantopusAi: SettingsPantopusAi? = null,
+        // "What do you need?" (Track A 2B): the "Ways I can help" row, only while the server has dispatch on for them.
+        private val guidance: GuidanceRepository? = null,
     ) : ViewModel() {
         val title: String = "Settings"
 
@@ -214,6 +220,7 @@ class SettingsIndexViewModel
                 "export" -> _navigation.value = SettingsRoute.DataExport
                 "memory" -> _navigation.value = SettingsRoute.Memory
                 "rules" -> _navigation.value = SettingsRoute.Rules
+                "waysICanHelp" -> _navigation.value = SettingsRoute.WaysICanHelp
                 "paymentsPayouts" -> _navigation.value = SettingsRoute.PaymentsPayouts
                 "help" -> _navigation.value = SettingsRoute.Help
                 "legal" -> _navigation.value = SettingsRoute.Legal
@@ -326,6 +333,25 @@ class SettingsIndexViewModel
                                 ) + pantopusAi?.rows(pantopusAiOn).orEmpty(),
                         ),
                     )
+                    // Track A 2B: helping others privately, while the server has dispatch on for this person.
+                    if (guidance?.state?.value?.dispatch == true) {
+                        add(
+                            GroupedListGroup(
+                                id = "helping",
+                                overline = "Helping",
+                                rows =
+                                    listOf(
+                                        GroupedListRow(
+                                            id = "waysICanHelp",
+                                            label = "Ways I can help",
+                                            subtext = "Favors, lending and paid help. Off unless you turn them on.",
+                                            control = RowControl.Chevron,
+                                            testTag = "settings.waysICanHelp",
+                                        ),
+                                    ),
+                            ),
+                        )
+                    }
                     add(
                         GroupedListGroup(
                             id = "notifications",

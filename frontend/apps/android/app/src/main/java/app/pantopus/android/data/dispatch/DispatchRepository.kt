@@ -2,16 +2,24 @@ package app.pantopus.android.data.dispatch
 
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchResponse
+import app.pantopus.android.data.api.models.dispatch.CrewDayDetailDto
+import app.pantopus.android.data.api.models.dispatch.CrewDayRescheduleRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchAccessRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchInvitePageDto
 import app.pantopus.android.data.api.models.dispatch.DispatchNoteRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchPageDto
+import app.pantopus.android.data.api.models.dispatch.DispatchPayEnvelope
+import app.pantopus.android.data.api.models.dispatch.DispatchRefundRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchProofRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchScopeEditsDto
 import app.pantopus.android.data.api.models.dispatch.DispatchStatusRequest
 import app.pantopus.android.data.api.models.dispatch.DraftDispatchRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
 import app.pantopus.android.data.api.models.dispatch.DraftDispatchResponse
+import app.pantopus.android.data.api.models.dispatch.HelperPreferenceDto
+import app.pantopus.android.data.api.models.dispatch.HelperPreferencePatch
+import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
 import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteRequest
 import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteResponse
 import app.pantopus.android.data.api.models.dispatch.RouteDispatchRequest
@@ -20,6 +28,8 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.DispatchApi
 import com.squareup.moshi.Moshi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,6 +59,85 @@ class DispatchRepository
             safeApiCall {
                 api.route(dispatchId, RouteDispatchRequest(businessIds, summary?.let { DispatchScopeEditsDto(summary = it) })).dispatch
             }
+
+        /**
+         * 2B: asks people ([routeMode] `favor` or `individual_paid`, with [offerCents] for paid help) in [window]. Paid help
+         * answers a card hold first (`pay`); after the sheet the same call again answers the dispatch in `routing`.
+         */
+        suspend fun routeToPeople(
+            dispatchId: String,
+            routeMode: String,
+            window: DispatchWindowDto,
+            offerCents: Int?,
+            summary: String?,
+        ): NetworkResult<DispatchPayEnvelope> =
+            safeApiCall {
+                api.routeWithPay(
+                    dispatchId,
+                    RouteDispatchRequest(
+                        scopeEdits = summary?.let { DispatchScopeEditsDto(summary = it) },
+                        preferredWindow = window,
+                        routeMode = routeMode,
+                        offerCents = offerCents,
+                    ),
+                )
+            }
+
+        /** 2B: starts a Crew Day with the one business chosen, or joins the one already coming ([groupId]). */
+        suspend fun routeCrewDay(
+            dispatchId: String,
+            businessId: String?,
+            groupId: String?,
+            window: DispatchWindowDto?,
+        ): NetworkResult<DispatchPayEnvelope> =
+            safeApiCall {
+                api.routeWithPay(
+                    dispatchId,
+                    RouteDispatchRequest(
+                        selectedBusinessIds = businessId?.let { listOf(it) },
+                        preferredWindow = window,
+                        crewDay = true.takeIf { groupId == null },
+                        crewDayGroupId = groupId,
+                    ),
+                )
+            }
+
+        suspend fun pay(dispatchId: String): NetworkResult<DispatchPayEnvelope> = safeApiCall { api.pay(dispatchId) }
+
+        suspend fun payConfirm(dispatchId: String): NetworkResult<DispatchDto?> = safeApiCall { api.payConfirm(dispatchId).dispatch }
+
+        suspend fun refund(
+            dispatchId: String,
+            businessId: String?,
+        ): NetworkResult<DispatchDto?> = safeApiCall { api.refund(dispatchId, DispatchRefundRequest(businessId)).dispatch }
+
+        suspend fun crewDay(
+            groupId: String,
+            businessId: String?,
+        ): NetworkResult<CrewDayDetailDto?> = safeApiCall { api.crewDay(groupId, businessId).crewDay }
+
+        suspend fun rescheduleCrewDay(
+            groupId: String,
+            businessId: String?,
+            window: DispatchWindowDto,
+            reason: String?,
+        ): NetworkResult<CrewDayDetailDto?> =
+            safeApiCall { api.rescheduleCrewDay(groupId, CrewDayRescheduleRequest(businessId, window, reason)).crewDay }
+
+        suspend fun helperPreferences(): NetworkResult<HelperPreferenceDto?> = safeApiCall { api.helperPreferences().preferences }
+
+        suspend fun saveHelperPreferences(patch: HelperPreferencePatch): NetworkResult<HelperPreferenceDto?> =
+            safeApiCall { api.saveHelperPreferences(patch).preferences }
+
+        /** Turns quiet hours off (the server needs an explicit `null`). */
+        suspend fun clearQuietHours(): NetworkResult<HelperPreferenceDto?> =
+            safeApiCall {
+                api.saveHelperPreferencesRaw("""{"quiet_hours":null}""".toRequestBody("application/json".toMediaType())).preferences
+            }
+
+        /** 2B: a person takes a favor or paid help; the first accept wins. */
+        suspend fun accept(inviteId: String): NetworkResult<RespondDispatchInviteResponse> =
+            safeApiCall { api.respond(inviteId, RespondDispatchInviteRequest(action = ACTION_ACCEPT)) }
 
         suspend fun mine(
             status: String?,
@@ -140,9 +229,20 @@ class DispatchRepository
             }
         }
 
+        /** The card sheet a `409 PAYMENT_NOT_AUTHORIZED` / `HOLD_EXPIRED` carries again (`pay`). */
+        fun refusedSheet(error: NetworkError): PaymentSheetDto? {
+            val body = (error as? NetworkError.ClientError)?.body ?: return null
+            val json = runCatching { JSONObject(body).optJSONObject("pay") }.getOrNull() ?: return null
+            return runCatching { moshi.adapter(PaymentSheetDto::class.java).fromJson(json.toString()) }.getOrNull()
+                ?.takeIf { !it.clientSecret.isNullOrBlank() }
+        }
+
         companion object {
             const val ACTION_DECLINE = "decline"
             const val ACTION_QUOTE = "quote"
+            const val ACTION_ACCEPT = "accept"
+            const val ROUTE_FAVOR = "favor"
+            const val ROUTE_PAID = "individual_paid"
             const val STATUS_IN_MOTION = "in_motion"
             const val STATUS_REPORTED_DONE = "reported_done"
 

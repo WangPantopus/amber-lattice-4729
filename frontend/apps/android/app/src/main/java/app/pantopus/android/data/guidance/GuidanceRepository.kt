@@ -68,6 +68,10 @@ data class GuidanceState(
      * draws Today, Orders & receipts and Quotes the same way at once). Absent from older servers: off.
      */
     val dispatch: Boolean = false,
+    /** Paid individual help (2B) is on for this account too (the profile's `dispatch.paid_help`). */
+    val dispatchPaidHelp: Boolean = false,
+    /** Paid goods (2C: sales and rentals) are on for this account too (the profile's `dispatch.paid_goods`). */
+    val dispatchPaidGoods: Boolean = false,
 ) {
     fun hasSeen(id: String): Boolean = (seen[id]?.times ?: 0) > 0
 
@@ -154,6 +158,7 @@ class GuidanceRepository
                     createdAt = result.data.user.createdAt,
                     todayHouse = result.data.todayHouse == true,
                     dispatch = result.data.dispatch?.enabled == true,
+                    dispatchPaid = (result.data.dispatch?.paidHelp == true) to (result.data.dispatch?.paidGoods == true),
                 )
                 flush()
             }
@@ -209,6 +214,7 @@ class GuidanceRepository
             createdAt: String? = null,
             todayHouse: Boolean? = null,
             dispatch: Boolean? = null,
+            dispatchPaid: Pair<Boolean, Boolean>? = null,
         ) {
             change(id) { state ->
                 val server = guidance.seen.mapValues { (_, seen) -> GuidanceSeen(seen.times, seen.lastAt) }
@@ -222,6 +228,8 @@ class GuidanceRepository
                     createdAt = createdAt ?: state.createdAt,
                     todayHouse = todayHouse ?: state.todayHouse,
                     dispatch = dispatch ?: state.dispatch,
+                    dispatchPaidHelp = dispatchPaid?.first ?: state.dispatchPaidHelp,
+                    dispatchPaidGoods = dispatchPaid?.second ?: state.dispatchPaidGoods,
                 )
             }
         }
@@ -300,6 +308,8 @@ class GuidanceRepository
                 createdAt = json.optString(K_CREATED).takeIf { it.isNotEmpty() },
                 todayHouse = json.optBoolean(K_TODAY_HOUSE, false),
                 dispatch = json.optBoolean(K_DISPATCH, false),
+                dispatchPaidHelp = json.optBoolean(K_DISPATCH_PAID_HELP, false),
+                dispatchPaidGoods = json.optBoolean(K_DISPATCH_PAID_GOODS, false),
             )
         }
 
@@ -325,6 +335,8 @@ class GuidanceRepository
                     .put(K_CREATED, state.createdAt.orEmpty())
                     .put(K_TODAY_HOUSE, state.todayHouse)
                     .put(K_DISPATCH, state.dispatch)
+                    .put(K_DISPATCH_PAID_HELP, state.dispatchPaidHelp)
+                    .put(K_DISPATCH_PAID_GOODS, state.dispatchPaidGoods)
             prefs.edit().putString(state.userId, json.toString()).apply()
         }
 
@@ -348,6 +360,8 @@ class GuidanceRepository
             const val K_CREATED = "created_at"
             const val K_TODAY_HOUSE = "today_house"
             const val K_DISPATCH = "dispatch"
+            const val K_DISPATCH_PAID_HELP = "dispatch_paid_help"
+            const val K_DISPATCH_PAID_GOODS = "dispatch_paid_goods"
         }
     }
 

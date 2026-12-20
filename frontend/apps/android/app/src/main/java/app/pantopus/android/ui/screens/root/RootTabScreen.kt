@@ -199,10 +199,13 @@ import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesScre
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesTarget
 import app.pantopus.android.ui.screens.discoverhub.DiscoverHubScreen
 import app.pantopus.android.ui.screens.discoverhub.DiscoverHubTarget
+import app.pantopus.android.ui.screens.dispatch.CrewDayScreen
+import app.pantopus.android.ui.screens.dispatch.CrewDayViewModel
 import app.pantopus.android.ui.screens.dispatch.DispatchAskScreen
 import app.pantopus.android.ui.screens.dispatch.DispatchAskViewModel
 import app.pantopus.android.ui.screens.dispatch.DispatchScreen
 import app.pantopus.android.ui.screens.dispatch.DispatchViewModel
+import app.pantopus.android.ui.screens.dispatch.help.WaysICanHelpScreen
 import app.pantopus.android.ui.screens.explore.ExploreEntity
 import app.pantopus.android.ui.screens.explore.ExploreKind
 import app.pantopus.android.ui.screens.explore.ExploreMapFocus
@@ -2232,6 +2235,9 @@ private object ChildRoutes {
     /** Settings → Privacy → What Pantopus does for you (AI assistant phase 3 contract §18.5). */
     const val SETTINGS_RULES = "settings/rules"
 
+    /** "Ways I can help" (Track A 2B): the person's own private helping settings. */
+    const val SETTINGS_WAYS_I_CAN_HELP = "settings/ways-i-can-help"
+
     /** Settings → This phone → Storage & data (Instant Screens contract §7). */
     const val SETTINGS_STORAGE = "settings/storage"
     const val PROPERTY_DETAILS_HOME_ID_KEY = "homeId"
@@ -2456,6 +2462,15 @@ private object ChildRoutes {
         dispatchId: String,
         businessId: String? = null,
     ): String = "dispatch/$dispatchId" + (businessId?.let { "?${DispatchViewModel.BUSINESS_ID_KEY}=$it" } ?: "")
+
+    /** A Crew Day's homes, for the crew (Track A 2B). */
+    const val CREW_DAY =
+        "dispatch-crew-day/{${CrewDayViewModel.GROUP_ID_KEY}}?${CrewDayViewModel.BUSINESS_ID_KEY}={${CrewDayViewModel.BUSINESS_ID_KEY}}"
+
+    fun crewDay(
+        groupId: String,
+        businessId: String?,
+    ): String = "dispatch-crew-day/$groupId" + (businessId?.let { "?${CrewDayViewModel.BUSINESS_ID_KEY}=$it" } ?: "")
 
     /** Wave D: the person's pickup orders ("My Orders"), and one of them as its pickup pass. */
     const val PICKUP_ORDERS = "pickup-orders"
@@ -7890,6 +7905,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 SettingsRoute.DataExport -> navController.navigate(ChildRoutes.SETTINGS_DATA_EXPORT)
                                 SettingsRoute.Memory -> navController.navigate(ChildRoutes.SETTINGS_MEMORY)
                                 SettingsRoute.Rules -> navController.navigate(ChildRoutes.SETTINGS_RULES)
+                                SettingsRoute.WaysICanHelp -> navController.navigate(ChildRoutes.SETTINGS_WAYS_I_CAN_HELP)
                                 // P5.2 / A14.6 — Settings → Payments (payments-out · Stripe
                                 // setup · payout routing). Distinct from A10.10 Wallet
                                 // (earnings-in) which lives at `ChildRoutes.WALLET` and
@@ -7951,6 +7967,26 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(ChildRoutes.SETTINGS_RULES) {
                     RulesSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(
+                    route = ChildRoutes.CREW_DAY,
+                    arguments =
+                        listOf(
+                            navArgument(CrewDayViewModel.GROUP_ID_KEY) { type = NavType.StringType },
+                            optionalStringNavArg(CrewDayViewModel.BUSINESS_ID_KEY),
+                        ),
+                ) {
+                    CrewDayScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenHome = { id, business -> navController.navigate(ChildRoutes.dispatch(id, business)) },
+                    )
+                }
+                composable(ChildRoutes.SETTINGS_WAYS_I_CAN_HELP) {
+                    WaysICanHelpScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
+                        onVerifyHome = { navController.navigate(ChildRoutes.SETTINGS_VERIFICATION) },
+                    )
                 }
                 composable(ChildRoutes.SETTINGS_PASSWORD) {
                     PasswordChangeScreen(onBack = { navController.popBackStack() })
@@ -8969,6 +9005,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     DispatchScreen(
                         onBack = { navController.popBackStack() },
+                        onOpenCrewDay = { group, business -> navController.navigate(ChildRoutes.crewDay(group, business)) },
                         onOpenRoom = { roomId, name, asBusiness ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(

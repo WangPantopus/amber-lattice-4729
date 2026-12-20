@@ -21,6 +21,11 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
+import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
@@ -41,7 +46,34 @@ data class DispatchAskUi(
     val needsHome: Boolean = false,
     /** The server has dispatch off for this person (404): the screen says so and goes. */
     val off: Boolean = false,
+    // 2B: asking people (a free favor or paid help) and Crew Days.
+    /** When the help is wanted: the start on this phone's clock, and how long. */
+    val start: LocalDateTime? = null,
+    val hours: Int = DEFAULT_HOURS,
+    /** Paid help: the fixed amount offered, in dollars as typed. */
+    val offer: String = "",
+    /** One business picked: also let others near you join its day (a Crew Day). */
+    val crewDay: Boolean = false,
 ) {
+    /** The count of people who could help (never who), when the server offers people. */
+    val people: DispatchCandidateDto?
+        get() = draft?.candidatesPreview.orEmpty().firstOrNull { it.kind == DispatchCandidateDto.KIND_PEOPLE && (it.eligibleCount ?: 0) > 0 }
+
+    /** `favor` or `individual_paid` when the server suggests asking people. */
+    val peopleRoute: String?
+        get() = draft?.suggestedRoute?.takeIf { (it == ROUTE_FAVOR || it == ROUTE_PAID) && people != null }
+
+    /** The window as the server takes it, from [start] and [hours]. */
+    val window: DispatchWindowDto?
+        get() =
+            start?.let { from ->
+                val zone = ZoneId.systemDefault()
+                DispatchWindowDto(
+                    startAt = from.atZone(zone).toInstant().toString(),
+                    endAt = from.plusHours(hours.toLong()).atZone(zone).toInstant().toString(),
+                )
+            }
+
     /** The businesses offered, best first; a count of people (2B) never lists here. */
     val businesses: List<DispatchCandidateDto>
         get() = draft?.candidatesPreview.orEmpty().filter { it.businessId != null }
@@ -54,6 +86,9 @@ data class DispatchAskUi(
         const val MAX_PICKED = 3
         const val ROUTE_REBOOK = "direct_rebook"
         const val ROUTE_STOREFRONT = "wave_d_storefront"
+        const val ROUTE_FAVOR = "favor"
+        const val ROUTE_PAID = "individual_paid"
+        const val DEFAULT_HOURS = 2
         const val MIN_PROMPT = 3
         const val MAX_PROMPT = 1000
         const val MAX_SUMMARY = 500
@@ -85,6 +120,11 @@ class DispatchAskViewModel
 
         /** The request was sent: its page, by id, opens in this screen's place. */
         val sent: SharedFlow<String> = _sent.asSharedFlow()
+
+        private val _checkout = MutableSharedFlow<PaymentSheetDto>(extraBufferCapacity = 1)
+
+        /** 2B paid help: the card sheet for the hold, before anyone is asked. */
+        val checkout: SharedFlow<PaymentSheetDto> = _checkout.asSharedFlow()
 
         /** The wording and photos the current request id was made for. */
         private var requestFor: Pair<String, List<String>>? = null
@@ -183,6 +223,11 @@ class DispatchAskViewModel
             val ui = _ui.value
             val ordered = ui.businesses.mapNotNull { it.businessId }.filter { it in ui.picked }
             if (ordered.isEmpty()) return _ui.update { it.copy(error = "Choose at least one business.") }
+            if (ui.crewDay && ordered.size == 1) {
+                val window = ui.window ?: return _ui.update { it.copy(error = "Choose the day for the Crew Day.") }
+                val dispatchId = ui.draft?.dispatch?.id?.takeIf { it.isNotBlank() } ?: return
+                return crewRoute(dispatchId, businessId = ordered.first(), groupId = null, window = window)
+            }
             send(ordered)
         }
 
@@ -212,7 +257,123 @@ class DispatchAskViewModel
             }
         }
 
+        // ─── 2B: people and Crew Days ───────────────────────────────
+
+        fun setStart(value: LocalDateTime) = _ui.update { it.copy(start = value, error = null) }
+
+        fun setHours(value: Int) = _ui.update { it.copy(hours = value) }
+
+        fun setOffer(value: String) = _ui.update { it.copy(offer = value.filter { c -> c.isDigit() || c == '.' }.take(MAX_OFFER_CHARS), error = null) }
+
+        fun setCrewDay(on: Boolean) = _ui.update { it.copy(crewDay = on, error = null) }
+
+        /**
+         * Asks people privately (the server picks who; the person never sees them). Paid help holds the amount on the card
+         * first ([checkout]); after the sheet the same call again starts the asking.
+         */
+        fun askPeople() {
+            val ui = _ui.value
+            val route = ui.peopleRoute ?: return
+            val dispatchId = ui.draft?.dispatch?.id?.takeIf { it.isNotBlank() } ?: return
+            val window = ui.window ?: return _ui.update { it.copy(error = "Choose when you need it.") }
+            val offerCents = if (route == DispatchAskUi.ROUTE_PAID) centsOf(ui.offer) ?: return offerProblem() else null
+            if (ui.sending) return
+            _ui.update { it.copy(sending = true, error = null) }
+            viewModelScope.launch {
+                val result = dispatch.routeToPeople(dispatchId, route, window, offerCents, editedSummary())
+                _ui.update { it.copy(sending = false) }
+                when (result) {
+                    is NetworkResult.Success -> {
+                        val sheet = result.data.pay?.takeIf { !it.clientSecret.isNullOrBlank() }
+                        val routed = result.data.dispatch
+                        when {
+                            sheet != null -> _checkout.emit(sheet)
+                            routed != null && routed.status != STATUS_DRAFTING -> _sent.emit(routed.id.ifBlank { dispatchId })
+                            else -> _sent.emit(dispatchId)
+                        }
+                    }
+                    is NetworkResult.Failure -> peopleRefused(result.error)
+                }
+            }
+        }
+
+        private fun peopleRefused(error: app.pantopus.android.data.api.net.NetworkError) {
+            val sheet = dispatchRepoSheet(error)
+            if (sheet != null) {
+                viewModelScope.launch { _checkout.emit(sheet) }
+                return
+            }
+            val nobody = error.dispatchCode() == "NOBODY_AVAILABLE"
+            _ui.update {
+                it.copy(
+                    off = error.isOff,
+                    showsOthers = it.showsOthers || nobody,
+                    error =
+                        if (nobody) {
+                            "Nobody near you can take this right now. You can ask a business instead."
+                        } else {
+                            error.dispatchMessage("Couldn't ask. Try again.")
+                        },
+                )
+            }
+        }
+
+        /** A `409 PAYMENT_NOT_AUTHORIZED` (or `HOLD_EXPIRED`) carries the sheet again. */
+        private fun dispatchRepoSheet(error: app.pantopus.android.data.api.net.NetworkError): PaymentSheetDto? = dispatch.refusedSheet(error)
+
+        /** How the card sheet ended: paid, so the same ask goes again and starts the asking. */
+        fun onCheckoutOutcome(outcome: CheckoutOutcome) {
+            when (outcome) {
+                CheckoutOutcome.Paid -> askPeople()
+                CheckoutOutcome.Canceled -> Unit
+                is CheckoutOutcome.Declined -> _ui.update { it.copy(error = outcome.message ?: "Your card was declined.") }
+            }
+        }
+
+        /** Joins the Crew Day already coming near the person: same business, same day. */
+        fun joinCrewDay() {
+            val ui = _ui.value
+            val draft = ui.draft ?: return
+            val groupId = draft.crewDay?.groupId ?: return
+            val dispatchId = draft.dispatch?.id?.takeIf { it.isNotBlank() } ?: return
+            crewRoute(dispatchId, businessId = null, groupId = groupId, window = null)
+        }
+
+        private fun crewRoute(
+            dispatchId: String,
+            businessId: String?,
+            groupId: String?,
+            window: DispatchWindowDto?,
+        ) {
+            if (_ui.value.sending) return
+            _ui.update { it.copy(sending = true, error = null) }
+            viewModelScope.launch {
+                val result = dispatch.routeCrewDay(dispatchId, businessId, groupId, window)
+                _ui.update { it.copy(sending = false) }
+                when (result) {
+                    is NetworkResult.Success -> _sent.emit(result.data.dispatch?.id?.takeIf { it.isNotBlank() } ?: dispatchId)
+                    is NetworkResult.Failure ->
+                        _ui.update { it.copy(off = result.error.isOff, error = result.error.dispatchMessage("Couldn't send your request. Try again.")) }
+                }
+            }
+        }
+
+        private fun editedSummary(): String? {
+            val ui = _ui.value
+            val original = ui.draft?.dispatch?.scope?.summary.orEmpty()
+            return ui.summary.trim().takeIf { it.isNotEmpty() && it != original.trim() }
+        }
+
+        private fun centsOf(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { (it * CENTS).toInt() }?.takeIf { it in MIN_OFFER..MAX_OFFER }
+
+        private fun offerProblem() = _ui.update { it.copy(error = "Offer from $5.00 to $500.00.") }
+
         companion object {
             const val HOME_ID_KEY = "homeId"
+            private const val STATUS_DRAFTING = "drafting"
+            private const val CENTS = 100
+            private const val MIN_OFFER = 500
+            private const val MAX_OFFER = 50_000
+            private const val MAX_OFFER_CHARS = 7
         }
     }
