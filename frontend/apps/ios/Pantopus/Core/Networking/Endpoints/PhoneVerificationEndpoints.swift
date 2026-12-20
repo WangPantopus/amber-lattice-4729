@@ -21,9 +21,15 @@ public enum PhoneVerificationEndpoints {
     }
 
     /// `GET /api/users/profile`, read for where the account's number stands after a check whose answer was lost:
-    /// `phone_verified_at` and `masked_phone`. Route `backend/routes/users.js:1962`.
+    /// `phone_verified_at` and `masked_phone`. Route `backend/routes/users.js`.
     public static func account() -> Endpoint {
-        Endpoint(method: .get, path: "/api/users/profile", timeout: 10)
+        Endpoint(
+            method: .get,
+            path: "/api/users/profile",
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeout: 10,
+            retries: false
+        )
     }
 
     /// `POST /api/users/me/phone/verify { phone, code }` — the code proves the number, which becomes the account's.
