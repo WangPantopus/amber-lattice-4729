@@ -36,13 +36,23 @@ const items = require('./items');
 
 const HOUR = 60 * 60 * 1000;
 const BATCH = 200;
+const PAGES = 10;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
 const money = () => require('./money');
 
 async function itemsIn(statuses, narrow = (query) => query) {
-  const { data, error } = await narrow(supabaseAdmin.from('Dispatch').select('*').eq('dispatch_kind', 'item').in('status', statuses)).order('updated_at', { ascending: true }).limit(BATCH);
-  if (error) throw new Error(`Item dispatches unread: ${error.message}`);
-  return data || [];
+  // Every page, read before any row is changed: a step keeps only some of what it reads, and the rows it leaves stay
+  // in the status, so one page of the oldest would hide every newer row behind them for good.
+  const out = [];
+  for (let page = 0; page < PAGES; page += 1) {
+    const { data, error } = await narrow(supabaseAdmin.from('Dispatch').select('*').eq('dispatch_kind', 'item').in('status', statuses))
+      .order('updated_at', { ascending: true }).order('id', { ascending: true }).range(page * BATCH, (page + 1) * BATCH - 1);
+    if (error) throw new Error(`Item dispatches unread: ${error.message}`);
+    out.push(...(data || []));
+    if (!data || data.length < BATCH) return out;
+  }
+  logger.warn('dispatchGoodsSweeper: more items than one run reads', { statuses, read: out.length });
+  return out;
 }
 
 /** One row at a time: a row that fails is logged and the rest go on. → how many succeeded */
@@ -348,7 +358,8 @@ async function sweepRecording() {
   const done = await each(rows, 'recording', async (row) => (await handoff.record(row)).status === 'recorded');
   // A problem reported after the capture and then settled ("sorted"): the payout it held goes on, also where the
   // release did not finish with the tap (the status moved first).
-  const settled = (await itemsIn(['recorded'], (query) => query.in('route_mode', ['item_sale', 'item_rent']).gt('updated_at', ago(3 * 24 * HOUR))))
+  const settled = (await itemsIn(['recorded'], (query) => query.in('route_mode', ['item_sale', 'item_rent']).eq('completion_proof->resolved->>outcome', 'sorted')
+    .gt('updated_at', ago(3 * 24 * HOUR))))
     .filter((row) => scope.isOffer(row) && row.completion_proof?.resolved?.outcome === 'sorted');
   await each(settled, 'unfreeze', async (row) => { await money().unfreeze(row); return false; });
   return done;
