@@ -45,6 +45,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   const deadline = order.accept_deadline_at ? Date.parse(order.accept_deadline_at) : null;
   const minutesLeft = order.status === 'placed' && deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 60_000)) : null;
   const noShowAt = order.no_show_available_at && Date.parse(order.no_show_available_at) > now ? clockTime(order.no_show_available_at, new Date(now)) : null;
+  const dueAt = (order.status === 'accepted' || order.status === 'preparing') && !order.scheduled_pickup_text ? clockTime(order.ready_by_at, new Date(now)) : null;
 
   const run = async (work: () => Promise<TicketChange>, done: string) => {
     if (busy) return;
@@ -116,7 +117,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         ))}
       </ul>
       {order.customer_note && <p className="mt-2 text-sm text-app-text">“{order.customer_note}”</p>}
-      {(order.status === 'accepted' || order.status === 'preparing') && !order.scheduled_pickup_text && clockTime(order.ready_by_at) && <p className="mt-2 text-sm text-app-text-secondary">Due at {clockTime(order.ready_by_at)}</p>}
+      {dueAt && <p className="mt-2 text-sm text-app-text-secondary">Due at {dueAt}</p>}
       {order.loyalty_reward_applied && <p className="mt-2 text-sm text-app-text-secondary" data-testid="ticket-reward">Loyalty reward used: {order.discount_text.replace(/^-/, '−')}</p>}
       {order.gift_card && (
         <p className="mt-2 text-sm text-app-text-secondary" data-testid="ticket-gift-card">
