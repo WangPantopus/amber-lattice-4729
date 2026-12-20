@@ -156,6 +156,35 @@ public struct DispatchDraftGoodsExtras: Decodable, Sendable, Hashable {
     }
 }
 
+/// `POST /goods/wants`: what someone is looking for, in their own words.
+public struct GoodsWantBody: Encodable, Sendable, Hashable {
+    public let prompt: String
+    public let homeId: String?
+    public let clientRequestId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case prompt
+        case homeId = "home_id"
+        case clientRequestId = "client_request_id"
+    }
+}
+
+/// `POST /goods/wants` → the want, matches near them (never the owner), or the watch offer.
+public struct GoodsWantAnswer: Decodable, Sendable {
+    public let dispatch: DispatchDTO?
+    public let goods: DispatchDraftGoodsExtras
+
+    private enum CodingKeys: String, CodingKey {
+        case dispatch
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dispatch = c.lenient(DispatchDTO.self, forKey: .dispatch)
+        goods = try DispatchDraftGoodsExtras(from: decoder)
+    }
+}
+
 /// `GET /goods/matches?want_id=`.
 public struct GoodsMatchesAnswer: Decodable, Sendable {
     public let matches: [GoodsItemCardDTO]

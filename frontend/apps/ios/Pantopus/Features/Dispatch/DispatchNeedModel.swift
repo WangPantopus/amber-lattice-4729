@@ -79,6 +79,8 @@ final class DispatchNeedModel {
     private(set) var isOff = false
     /// Photos for the ask (optional), already sent and stripped of their location.
     let photos = DispatchPhotoTray()
+    /// The want made for something to buy or borrow, with what is near (2C).
+    private(set) var want: GoodsWantAnswer?
     /// 2B paid help: what the person offers, in dollars as typed.
     var offerText = ""
     /// 2B: one crew asked for a set day that others near them may join.
@@ -126,6 +128,8 @@ final class DispatchNeedModel {
             draft = answer
             showsOthers = answer.rebook == nil
             picked = Self.firstPicks(answer.rebook == nil ? answer.businesses : [])
+            want = nil
+            if answer.goods == nil, answer.suggestedRoute == "wave_d_storefront" { await lookNearby(words) }
             step = .drafted
         } catch {
             step = .asking
@@ -334,9 +338,21 @@ extension DispatchNeedModel {
 
     // MARK: - 2C: items
 
+    /// Something to buy or borrow: things people near them put up, matched privately (2C.13). A server whose draft
+    /// already answers with them, or has no goods, leaves the draft as it is.
+    private func lookNearby(_ words: String) async {
+        let body = GoodsWantBody(prompt: String(words.prefix(2000)), homeId: homeId, clientRequestId: UUID().uuidString.lowercased())
+        want = try? await api.request(DispatchGoodsEndpoints.want(body))
+    }
+
+    /// The goods part of the answer: the draft's own, else the want's.
+    var goods: DispatchDraftGoodsExtras? {
+        draft?.goods ?? want?.goods
+    }
+
     /// A want with nothing near: Demand Watch, a quiet heads-up when one comes up (D2-INV-4).
     func watchForOne() async {
-        guard let dispatch = draft?.dispatch, !isSending else { return }
+        guard let dispatch = want?.dispatch ?? draft?.dispatch, !isSending else { return }
         problem = nil
         isSending = true
         defer { isSending = false }

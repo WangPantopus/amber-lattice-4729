@@ -68,6 +68,12 @@ public enum DispatchGoodsEndpoints {
 
     /// `POST /goods/wants/:id/watch` — Demand Watch: a quiet heads-up when one comes up. Route
     /// `backend/routes/dispatchGoods.js`.
+    /// `POST /goods/wants { prompt, home_id?, client_request_id }` → `201 { dispatch (the want), matches, watch_offer? }`.
+    /// The words alone are enough. Route `backend/routes/dispatchGoods.js` (addendum `ta-goods` 2C.13).
+    public static func want(_ body: GoodsWantBody) -> Endpoint {
+        Endpoint(method: .post, path: path("/wants"), body: body)
+    }
+
     public static func watch(wantId: String) -> Endpoint {
         Endpoint(method: .post, path: path("/wants/\(wantId)/watch"), body: DispatchActBody())
     }

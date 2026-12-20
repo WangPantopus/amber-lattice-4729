@@ -144,7 +144,7 @@ extension DispatchNeedSheet {
             if let crew = draft.help?.crewDay {
                 DispatchNeedCrewDayCard(crew: crew, model: model)
             }
-            if let goods = draft.goods, goods.goodsNext != nil || !goods.matches.isEmpty || goods.watchOffer != nil {
+            if let goods = model.goods, goods.goodsNext != nil || !goods.matches.isEmpty || goods.watchOffer != nil {
                 DispatchNeedGoodsPanel(
                     goods: goods,
                     isSending: model.isSending,
