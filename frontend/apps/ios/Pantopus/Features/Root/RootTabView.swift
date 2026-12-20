@@ -955,6 +955,8 @@ extension RootTabView {
         guard let request = Self.businessLink(pending),
               let target = drawerModel.businesses.first(where: { $0.id == request.businessId }) else { return false }
         _ = router.consume()
+        // The profile cover sits above every tab: it closes, or Business Mode would open hidden under it.
+        showProfile = false
         enterBusiness(target, tab: request.tab, subTab: request.subTab, routes: request.routes, orderId: request.orderId)
         return true
     }
