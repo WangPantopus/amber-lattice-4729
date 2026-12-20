@@ -12,6 +12,8 @@ import SwiftUI
 import UIKit
 
 struct ClaimProveStep: View {
+    static let resendRowID = "businessClaim.resendRow"
+    static let refusalID = "businessClaim.refusalAnchor"
     @Bindable var model: BusinessClaimModel
 
     var body: some View {
@@ -47,6 +49,7 @@ struct ClaimProveStep: View {
             .autocorrectionDisabled()
             if let refusal = model.refusal {
                 ClaimRefusalNotice(refusal: refusal, model: model)
+                    .id(Self.refusalID)
             }
             otherWaysCard(includeResend: false)
         }
@@ -67,11 +70,7 @@ struct ClaimProveStep: View {
             }
             .accessibilityIdentifier("businessClaim.codeBoxes")
             underTheBoxes
-            if model.proof != .mailCode {
-                otherWaysCard(includeResend: true)
-            } else {
-                otherWaysCard(includeResend: false)
-            }
+            otherWaysCard(includeResend: model.proof != .mailCode)
             // Only a record's number is masked; a listing's is public.
             if model.proof == .registryPhone {
                 HStack(alignment: .top, spacing: Spacing.s2) {
@@ -148,6 +147,7 @@ struct ClaimProveStep: View {
     @ViewBuilder private var underTheBoxes: some View {
         if let refusal = model.refusal {
             ClaimRefusalNotice(refusal: refusal, model: model)
+                .id(Self.refusalID)
         } else if model.start != nil {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if model.proof != .mailCode {
@@ -155,7 +155,7 @@ struct ClaimProveStep: View {
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                Text("5 tries. Nothing is claimed until the code matches.")
+                Text(ClaimWait.triesLine(left: model.triesLeft))
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -168,9 +168,10 @@ struct ClaimProveStep: View {
     private func otherWaysCard(includeResend: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             if includeResend, model.start != nil {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                TimelineView(ClaimCountdownSchedule(until: model.resendAvailableAt())) { context in
                     resendRow(now: context.date)
                 }
+                .id(Self.resendRowID)
                 Divider()
             }
             if model.canCallInstead {
@@ -304,7 +305,7 @@ struct ClaimRefusalNotice: View {
     }
 
     private var wrongCodeSentence: String {
-        guard let left = refusal.triesLeft else { return refusal.message }
+        guard let left = refusal.triesLeft ?? model.triesLeft else { return refusal.message }
         return "That code doesn't match. \(left == 1 ? "1 try" : "\(left) tries") left."
     }
 }
@@ -359,8 +360,10 @@ struct ClaimWebsiteCheck: View {
                         tone: .warning,
                         text: "We didn't find it yet. DNS changes can take a few minutes; try again shortly."
                     )
+                    .id(ClaimProveStep.refusalID)
                 } else {
                     ClaimRefusalNotice(refusal: refusal, model: model)
+                        .id(ClaimProveStep.refusalID)
                 }
             }
             ClaimLinkRow(icon: .arrowRightLeft, title: "Try another way", identifier: "businessClaim.tryAnother") {

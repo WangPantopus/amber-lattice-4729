@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import SwiftUI
 
 /// The hours Confirm or fix saves. A week holds at most seven rows on the server: one row per opening while they
 /// fit; over seven, closed days are left unset; still over, a day with two openings becomes one span from its first
@@ -99,6 +100,45 @@ enum ClaimWait {
         if seconds < 60 { return "In \(seconds) seconds" }
         if seconds < 3600 { return "In \(Int((Double(seconds) / 60).rounded(.up))) minutes" }
         return text(seconds).prefix(1).uppercased() + text(seconds).dropFirst()
+    }
+
+    /// Tries line under the code boxes: counts down after a wrong try.
+    static func triesLine(left: Int?) -> String {
+        guard let left else {
+            return "\(BusinessClaimModel.maxCodeTries) tries. Nothing is claimed until the code matches."
+        }
+        guard left > 0 else { return "No tries left. Ask for a new code." }
+        let count = left == 1 ? "1 try left." : "\(left) tries left."
+        return "\(count) Nothing is claimed until the code matches."
+    }
+}
+
+/// Ticks once a second while a resend countdown is running, emits one final tick right after `until` so the row
+/// unlocks cleanly, and then stops so an active button isn't redrawn every second.
+struct ClaimCountdownSchedule: TimelineSchedule {
+    let until: Date?
+
+    func entries(from startDate: Date, mode _: TimelineScheduleMode) -> Entries {
+        // Small margin past `until` so `resendWait(now:)` is guaranteed to reach 0 on the final tick.
+        Entries(current: startDate, end: until.map { $0.addingTimeInterval(0.05) })
+    }
+
+    struct Entries: Sequence, IteratorProtocol {
+        var current: Date
+        let end: Date?
+        private var finished = false
+
+        mutating func next() -> Date? {
+            guard !finished else { return nil }
+            guard let end, current < end else {
+                finished = true
+                return current
+            }
+            let tick = current
+            let nextSecond = current.addingTimeInterval(1)
+            current = nextSecond < end ? nextSecond : end
+            return tick
+        }
     }
 }
 
