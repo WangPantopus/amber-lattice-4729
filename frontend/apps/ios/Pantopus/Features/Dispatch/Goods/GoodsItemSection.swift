@@ -17,6 +17,7 @@ struct GoodsItemSection: View {
     @State private var actions: GoodsItemActions
     @State private var offerText = ""
     @State private var window: DispatchWindowDTO?
+    @State private var days = 1
     @State private var question = ""
     @State private var noteFor: GoodsOfferDTO?
     @State private var note = ""
@@ -202,6 +203,12 @@ struct GoodsItemSection: View {
                         .accessibilityIdentifier("goods.offer.amount")
                 }
             }
+            if dispatch.routeMode == "item_rent" || dispatch.routeMode == "item_borrow" {
+                Stepper(value: $days, in: 1...max(1, goods?.item?.terms?.maxDays ?? 1)) {
+                    Text(days == 1 ? "For 1 day" : "For \(days) days").scaledFont(14.5)
+                }
+                .accessibilityIdentifier("goods.offer.days")
+            }
             if let slots = goods?.slots, !slots.isEmpty {
                 Picker("Pickup", selection: $window) {
                     Text("Pick a time").tag(DispatchWindowDTO?.none)
@@ -211,7 +218,12 @@ struct GoodsItemSection: View {
             }
             PrimaryButton(title: "Send offer", isLoading: actions.working == "offer", isEnabled: window != nil) {
                 guard let window else { return }
-                await actions.offer(amountCents: BusinessMoneyFormat.cents(fromDollars: offerText), window: window)
+                let renting = dispatch.routeMode == "item_rent" || dispatch.routeMode == "item_borrow"
+                await actions.offer(
+                    amountCents: BusinessMoneyFormat.cents(fromDollars: offerText),
+                    window: window,
+                    days: renting ? days : nil
+                )
             }
             .accessibilityIdentifier("goods.offer.send")
             DispatchNote(
@@ -273,32 +285,6 @@ struct GoodsItemSection: View {
         }
     }
 
-    /// The record once it is over: with whom, and the money as it ended (the owner reads what they get and when).
-    @ViewBuilder private var recordPanel: some View {
-        let payment = dispatch.help?.payment
-        if goods?.otherPartyName != nil || payment != nil {
-            DispatchPanel(identifier: "goods.record") {
-                if let name = goods?.otherPartyName { QuoteAmountRow(label: dispatch.role == "requester" ? "With" : "From", text: name) }
-                if dispatch.role == "requester", let gets = payment?.payeeGetsText {
-                    QuoteAmountRow(label: "You get", text: gets, isTotal: true)
-                }
-                if let words = payment?.sentence { DispatchNote(text: words, icon: .creditCard) }
-            }
-        }
-    }
-
-    /// The goods routes end an item: the owner takes it down while it is up, either side calls off a booking.
-    private var endButton: some View {
-        let up = dispatch.role == "requester" && ["drafting", "routing", "offers_ready"].contains(dispatch.status ?? "")
-        return GhostButton(
-            title: up ? (goods?.item?.side == "want" ? "Stop looking" : "Take it down") : "Call it off",
-            isLoading: actions.working == "unpublish" || actions.working == "cancel"
-        ) {
-            if up { await actions.unpublish() } else { await actions.cancel(relist: nil) }
-        }
-        .accessibilityIdentifier("goods.end")
-    }
-
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
     private var wantPanel: some View {
         DispatchPanel(identifier: "goods.want") {
@@ -323,5 +309,33 @@ struct GoodsItemSection: View {
 
     private func returned() async {
         await actions.handoff("returned", photos: photos.fileIds)
+    }
+}
+
+extension GoodsItemSection {
+    /// The record once it is over: with whom, and the money as it ended (the owner reads what they get and when).
+    @ViewBuilder private var recordPanel: some View {
+        let payment = dispatch.help?.payment
+        if goods?.otherPartyName != nil || payment != nil {
+            DispatchPanel(identifier: "goods.record") {
+                if let name = goods?.otherPartyName { QuoteAmountRow(label: dispatch.role == "requester" ? "With" : "From", text: name) }
+                if dispatch.role == "requester", let gets = payment?.payeeGetsText {
+                    QuoteAmountRow(label: "You get", text: gets, isTotal: true)
+                }
+                if let words = payment?.sentence { DispatchNote(text: words, icon: .creditCard) }
+            }
+        }
+    }
+
+    /// The goods routes end an item: the owner takes it down while it is up, either side calls off a booking.
+    private var endButton: some View {
+        let up = dispatch.role == "requester" && ["drafting", "routing", "offers_ready"].contains(dispatch.status ?? "")
+        return GhostButton(
+            title: up ? (goods?.item?.side == "want" ? "Stop looking" : "Take it down") : "Call it off",
+            isLoading: actions.working == "unpublish" || actions.working == "cancel"
+        ) {
+            if up { await actions.unpublish() } else { await actions.cancel(relist: nil) }
+        }
+        .accessibilityIdentifier("goods.end")
     }
 }

@@ -237,10 +237,12 @@ public struct GoodsQuestionBody: Encodable, Sendable, Hashable {
 public struct GoodsOfferBody: Encodable, Sendable, Hashable {
     public var amountCents: Int?
     public var window: DispatchWindowDTO
+    /// A rental or a loan: how many days, 1 up to the item's `max_days` (2C.13).
+    public var days: Int?
     public let clientRequestId: String
 
     private enum CodingKeys: String, CodingKey {
-        case window
+        case window, days
         case amountCents = "amount_cents"
         case clientRequestId = "client_request_id"
     }

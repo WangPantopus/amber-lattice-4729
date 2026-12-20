@@ -110,8 +110,8 @@ final class GoodsItemActions {
 
     // MARK: - The other person
 
-    func offer(amountCents: Int?, window: DispatchWindowDTO) async {
-        let body = GoodsOfferBody(amountCents: amountCents, window: window, clientRequestId: UUID().uuidString.lowercased())
+    func offer(amountCents: Int?, window: DispatchWindowDTO, days: Int? = nil) async {
+        let body = GoodsOfferBody(amountCents: amountCents, window: window, days: days, clientRequestId: UUID().uuidString.lowercased())
         guard working == nil else { return }
         working = "offer"
         problem = nil
