@@ -84,7 +84,8 @@ async function tellTeamItIsTaken(quote, { unpaid = false } = {}) {
       userId,
       type: 'quote_visit_taken',
       title: `Pick another time with ${who}`,
-      body: unpaid ? `They wanted to accept your quote, but ${when} is already booked, so their deposit wasn't taken. Change the quote to another time.`
+      // (A quote with no deposit: nothing was to be taken, so nothing is said of one.)
+      body: unpaid ? `They wanted to accept your quote, but ${when} is already booked${Number(quote.deposit_cents) > 0 ? ", so their deposit wasn't taken" : ''}. Change the quote to another time.`
         : `They accepted your quote, but ${when} is already booked.`,
       icon: '📅',
       link: quote.room_id ? `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}` : `/app/businesses/${quote.business_user_id}/dashboard`,
