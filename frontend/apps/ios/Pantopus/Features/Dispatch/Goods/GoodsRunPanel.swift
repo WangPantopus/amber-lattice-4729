@@ -100,8 +100,10 @@ struct GoodsRunPanel: View {
                             Text(address).scaledFont(14.5).foregroundStyle(Theme.Color.appText).textSelection(.enabled)
                         }
                         .accessibilityElement(children: .combine)
-                    } else {
+                    } else if pickup.canCollect {
                         DispatchNote(text: "Where it is shows here around the pickup time.", icon: .clock)
+                    } else {
+                        DispatchNote(text: "Collected. Bring it to their door.", icon: .checkCircle)
                     }
                     if let note = pickup.access?.instructions, !note.isEmpty {
                         QuoteAmountRow(label: "Note", text: note)
