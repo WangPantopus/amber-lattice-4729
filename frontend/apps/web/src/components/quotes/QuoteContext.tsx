@@ -35,7 +35,7 @@ export function QuoteDialogsProvider({ children, onSent, onPaid, showMessage }: 
   children: ReactNode;
   /** A quote or a bill was sent: the conversation reads its newest messages. */
   onSent?: () => void;
-  /** A deposit was paid here: what the page shows about it is read again (a "What do you need?" request, Track A). */
+  /** A deposit was paid here, or can't be any more: what the page shows about it is read again ("What do you need?", Track A). */
   onPaid?: () => void;
   showMessage?: (messageId: string) => void;
 }) {

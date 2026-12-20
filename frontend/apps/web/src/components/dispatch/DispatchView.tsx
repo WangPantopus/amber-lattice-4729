@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -36,7 +36,27 @@ const TONES: Record<string, string> = {
  */
 export default function DispatchView({ id, businessId = null }: { id: string; businessId?: string | null }) {
   const router = useRouter();
-  const read = useDispatch(id, businessId);
+  const queryClient = useQueryClient();
+  // Set when a deposit was just paid here: a short, bounded re-read until the server has booked it.
+  const [pollUntil, setPollUntil] = useState(0);
+  const read = useDispatch(id, businessId, true, pollUntil);
+  const pending = Boolean(read.data?.dispatch?.pending_approval);
+  const wasPending = useRef(pending);
+  useEffect(() => {
+    // Booked (or let go) since it waited for its deposit: Today's Needs you and Orders & payments read again too.
+    if (wasPending.current && !pending) {
+      void queryClient.invalidateQueries({ queryKey: ['dispatch', 'mine'] });
+      void queryClient.invalidateQueries({ queryKey: ['today', 'needs-you'] });
+      setPollUntil(0);
+    }
+    wasPending.current = pending;
+  }, [pending, queryClient]);
+  const afterDeposit = () => {
+    setPollUntil(Date.now() + 60_000);
+    void read.refetch();
+    void queryClient.invalidateQueries({ queryKey: ['dispatch', 'mine'] });
+    void queryClient.invalidateQueries({ queryKey: ['today', 'needs-you'] });
+  };
   const value = read.data?.dispatch ?? null;
   const notFound = read.isError && apiError(read.error).status === 404;
   const business = businessId !== null || (value?.viewer_role && value.viewer_role !== 'requester');
@@ -85,7 +105,7 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
   }
 
   return (
-    <QuoteDialogsProvider onSent={() => void read.refetch()} onPaid={() => void read.refetch()}>
+    <QuoteDialogsProvider onSent={() => void read.refetch()} onPaid={afterDeposit}>
       <div className="mx-auto max-w-3xl px-4 py-6" data-testid="dispatch.page" data-role={value?.viewer_role}>
         {header}
         {body}
@@ -200,13 +220,15 @@ function InvitedBody({ value, businessId }: { value: dispatch.DispatchDTO; busin
               id: invite.id,
               subhead: [value.scope?.category_label, value.area_label].filter(Boolean).join(' · '),
               quoteId: invite.status === 'quoted' ? invite.quote_id : null,
-              wantedStart: value.scope?.preferred_window?.start_at ?? null,
+              wantedText: windowText(value.scope?.preferred_window),
             },
           }}
           onClose={() => setQuoting(false)}
           onSent={() => {
             void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id, businessId) });
             void queryClient.invalidateQueries({ queryKey: ['dispatch', 'invites'] });
+            // The Quotes tab lists the Wave C quote this sent: it reads again on the way back.
+            void queryClient.invalidateQueries({ queryKey: ['business-quotes', forBusiness] });
           }}
         />
       ) : null}
@@ -226,6 +248,16 @@ function dayTime(iso: string | null | undefined): string | null {
   return Number.isFinite(at.getTime()) ? at.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
 }
 
+// While the job is on: the address can open for the business, and the requester can lock it or give access again.
+const BOOKED = new Set(['scheduled', 'changed', 'in_motion']);
+
+/** An access window that has not ended (it may not have started yet): the business can, or will, read the address. */
+function accessWindowOpen(access: dispatch.DispatchAccess | null | undefined): boolean {
+  if (!access?.expires_at) return false;
+  const ends = Date.parse(access.expires_at);
+  return Number.isFinite(ends) && ends > Date.now();
+}
+
 /** Who does it, when, where and how they get in: what the server unlocked for this viewer, nothing more. */
 function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
@@ -237,7 +269,12 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const closed = CLOSED_STATUSES.has(value.status ?? '');
   const access = value.access ?? null;
   const name = value.fulfiller?.name || 'the business';
-  const canEditNote = !fulfiller && value.status === 'scheduled';
+  const booked = BOOKED.has(value.status ?? '');
+  // The address and note can be shown or given again while the job is on (POST /:id/access), not only before it starts.
+  const canEditNote = !fulfiller && booked;
+  // An open window is what lets the business read the address, whatever the access kind (a quote accepted in the chat
+  // opens one with no kind and no note).
+  const windowOpen = booked && accessWindowOpen(access);
   if (!who && !when && !address && !value.price_text && !value.customer && !access?.kind) return null;
   const from = dayTime(access?.valid_from);
   const until = dayTime(access?.expires_at);
@@ -254,9 +291,9 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
           <li className="flex items-start gap-2 text-sm text-app-text-secondary"><KeyRound aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />{from ? `Their note for you shows from ${from}.` : 'Their note for you shows closer to the job.'}</li>
         ) : null}
       </ul>
-      {!fulfiller && !closed && access?.kind && from && until ? (
+      {!fulfiller && !closed && windowOpen && from && until ? (
         <p data-testid="dispatch.accessWindow" className="mt-2 text-xs leading-[18px] text-app-text-secondary">
-          {`${name} sees your address${access.has_instructions ? ' and note' : ''} from ${from} until ${until}, or until the job is done.`}
+          {`${name} sees your address${access?.has_instructions ? ' and note' : ''} from ${from} until ${until}, or until the job is done.`}
         </p>
       ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
@@ -269,7 +306,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
         {canEditNote ? (
           <button type="button" data-testid="dispatch.access.edit" onClick={() => setEditing(true)}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-primary-700 hover:bg-app-hover dark:text-primary-300">
-            <KeyRound aria-hidden className="h-4 w-4" /> {access?.has_instructions ? 'Change the note' : 'Add a note for them'}
+            <KeyRound aria-hidden className="h-4 w-4" /> {access?.has_instructions ? 'Change the note' : windowOpen ? 'Add a note for them' : 'Give access again'}
           </button>
         ) : null}
       </div>
@@ -390,9 +427,7 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     }))) return;
     await run('revoke', () => api.dispatch.setAccess(value.id, { revoke: true }), 'Locked.');
   };
-  const access = value.access ?? null;
-  const accessOpen = ['scheduled', 'changed', 'in_motion'].includes(value.status ?? '') && !!access
-    && (access.has_instructions || !!access.kind) && (!access.expires_at || Date.parse(access.expires_at) > Date.now());
+  const accessOpen = BOOKED.has(value.status ?? '') && accessWindowOpen(value.access);
 
   const done = value.status === 'recorded' || value.status === 'confirmed';
   const supportUrl = value.status === 'needs_attention' ? value.attention?.support_url ?? null : null;

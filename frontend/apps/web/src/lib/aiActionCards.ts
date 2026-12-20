@@ -47,6 +47,8 @@ const ALLOWED: [string, RegExp][] = ([
 ]);
 
 const FEWER_LIKE_THIS = new RegExp(`^/api/ai/nudges/${UUID}/fewer$`);
+// A "What do you need?" card's follow-up (Track A): sending the draft is the card's whole point, not an extra.
+const DISPATCH_ROUTE = new RegExp(`^/api/dispatch/(?:${UUID}|\\{\\{[^}]+\\}\\})/route$`);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value);
@@ -135,6 +137,7 @@ export type ActionOutcome =
 export const NOT_ALLOWED_TEXT = "This card can't be used in this version of Pantopus.";
 export const SESSION_CHANGED_TEXT = 'This card is from an earlier sign-in. Ask again.';
 const REPEAT_NOT_SET = "The repeat wasn't set.";
+const DISPATCH_NOT_SENT = 'Nothing was sent yet. Try again.';
 
 type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome };
 
@@ -167,7 +170,18 @@ export async function runAction(action: AIActionCardAction): Promise<ActionOutco
   if (!first.ok) return first.outcome;
   let second: unknown = null;
   let note: string | null = null;
-  if (then) {
+  if (then && DISPATCH_ROUTE.test(then.path)) {
+    // The draft is saved but nobody has been asked until the route goes through: a failure here is the card's failure,
+    // and the card stays usable (the draft answers the same dispatch again for the card's own request id).
+    const filled = fillRequest(then, first.json);
+    if (!filled || !allowsRequest(filled)) return { kind: 'failed', message: DISPATCH_NOT_SENT };
+    const sent = await send(filled);
+    if (!sent.ok) {
+      if (sent.outcome.kind === 'failed') return { kind: 'failed', message: `${sent.outcome.message} ${DISPATCH_NOT_SENT}` };
+      return sent.outcome;
+    }
+    second = sent.json;
+  } else if (then) {
     const filled = fillRequest(then, first.json);
     if (!filled || !allowsRequest(filled)) {
       note = REPEAT_NOT_SET;

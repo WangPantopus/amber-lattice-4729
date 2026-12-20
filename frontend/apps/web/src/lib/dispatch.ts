@@ -29,7 +29,7 @@ function listen(): void {
   listening = true;
   // Absent where the API is a test double: dispatch stays off.
   api.users?.onProfileDispatch?.((value) => {
-    if (value?.enabled === gate?.enabled && value?.paid_help === gate?.paid_help && value?.paid_goods === gate?.paid_goods) return;
+    if (value?.enabled === gate?.enabled && value?.paid_help === gate?.paid_help && value?.paid_goods === gate?.paid_goods && value?.user_id === gate?.user_id) return;
     gate = value;
     listeners.forEach((fn) => fn());
   });
@@ -52,9 +52,12 @@ function currentGate(): users.DispatchGate | null {
  */
 export function useDispatchGate(enabled = true): users.DispatchGate | null {
   // The profile is read wherever it isn't yet; its answer carries the key.
-  useMe({ enabled: enabled && typeof window !== 'undefined' && !!getAuthToken() });
+  const me = useMe({ enabled: enabled && typeof window !== 'undefined' && !!getAuthToken() }).data;
   const value = useSyncExternalStore(subscribe, currentGate, () => null);
-  return enabled ? value : null;
+  // Only the account it was read for: another account signed in since gets nothing until its own profile says.
+  if (!enabled || !value) return null;
+  if (value.user_id && me?.id && value.user_id !== me.id) return null;
+  return value;
 }
 
 export function useDispatchOn(enabled = true): boolean {
@@ -87,16 +90,19 @@ export function putRefusalDispatch(queryClient: QueryClient, error: unknown, bus
 /** Statuses after which nothing more happens. */
 export const CLOSED_STATUSES = new Set(['confirmed', 'recorded', 'cancelled', 'refunded', 'unfilled']);
 
-export function useDispatch(id: string | null, businessId?: string | null, enabled = true) {
+/**
+ * One dispatch for this viewer. `pollUntil` (a time in ms): read again every 3 s until then while a chosen quote waits
+ * for its deposit, which the server books once the payment lands (a webhook can be late). Never open-ended: the page
+ * sets it when a deposit was just paid.
+ */
+export function useDispatch(id: string | null, businessId?: string | null, enabled = true, pollUntil = 0) {
   return useQuery({
     queryKey: dispatchKeys.one(id ?? '', businessId),
     queryFn: () => dispatchApi.getDispatch(id as string, businessId),
     enabled: enabled && !!id,
     staleTime: 0,
     refetchOnWindowFocus: true,
-    // A chosen quote waiting for its deposit is booked by the server once the payment lands (a webhook can be late):
-    // read it again every few seconds until it is.
-    refetchInterval: (query) => (query.state.data?.dispatch?.pending_approval ? 3000 : false),
+    refetchInterval: (query) => (query.state.data?.dispatch?.pending_approval && Date.now() < pollUntil ? 3000 : false),
     retry: false,
   });
 }

@@ -187,10 +187,12 @@ function PayDeposit({ dialog, onClose, onPaid }: { dialog: Extract<QuoteDialog, 
       const fresh = await readCard().catch(() => null);
       if (fresh && !fresh.actions.accept) {
         if (fresh.state === 'accepted') toast.success('Quote accepted.'); else toast.error(message);
+        // Paid elsewhere, or over: what the page shows about it is read again too.
+        onPaid?.();
         onClose();
       }
     }
-  }, [invoiceId, amountCents, queryClient, readCard, onClose]);
+  }, [invoiceId, amountCents, queryClient, readCard, onClose, onPaid]);
 
   useEffect(() => {
     if (started.current) return;
@@ -229,7 +231,7 @@ function PayDeposit({ dialog, onClose, onPaid }: { dialog: Extract<QuoteDialog, 
             }}
             onCancel={onClose}
             onBusy={setCharging}
-            onOver={() => { setOver(true); void readCard().catch(() => {}); }}
+            onOver={() => { setOver(true); void readCard().catch(() => {}); onPaid?.(); }}
           />
         ) : !problem && <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading the payment form" />}
       </div>
