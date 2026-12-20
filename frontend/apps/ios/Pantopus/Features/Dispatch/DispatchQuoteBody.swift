@@ -43,6 +43,20 @@ final class DispatchQuoteTarget: Identifiable {
     func sent() {
         pending = nil
     }
+
+    /// The fee preview for this invite: priced for the real requester on the server, so a customer Pantopus brought is
+    /// priced as one (Wave C's own preview prices everyone as the business's own customer).
+    func previewEndpoint(items: [CreateBusinessInvoiceLineItem], taxCents: Int?, depositCents: Int?) -> Endpoint {
+        let total = items.reduce(0) { $0 + $1.amountCents * $1.quantity } + (taxCents ?? 0)
+        let body = DispatchInvitePreviewBody(
+            businessId: businessId,
+            quoteCents: total,
+            depositCents: depositCents,
+            taxCents: taxCents,
+            lineItems: items
+        )
+        return DispatchEndpoints.invitePreview(inviteId: inviteId, body: body)
+    }
 }
 
 enum DispatchQuoteBody {

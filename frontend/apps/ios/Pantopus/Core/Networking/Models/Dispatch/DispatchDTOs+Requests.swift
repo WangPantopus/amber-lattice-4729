@@ -276,6 +276,23 @@ public struct DispatchActBody: Encodable, Sendable, Hashable {
 }
 
 /// A business's answer to an invite: decline (one tap, no reason), or its quote from the Wave C quote form.
+/// `POST /invites/:inviteId/preview`: the keys of `respond`'s quote (addendum `ta-core` 2A.Q).
+public struct DispatchInvitePreviewBody: Encodable, Sendable, Hashable {
+    public let businessId: String
+    public let quoteCents: Int
+    public let depositCents: Int?
+    public let taxCents: Int?
+    public let lineItems: [CreateBusinessInvoiceLineItem]
+
+    private enum CodingKeys: String, CodingKey {
+        case businessId = "business_id"
+        case quoteCents = "quote_cents"
+        case depositCents = "deposit_cents"
+        case taxCents = "tax_cents"
+        case lineItems = "line_items"
+    }
+}
+
 public struct DispatchRespondBody: Encodable, Sendable, Hashable {
     public struct Window: Encodable, Sendable, Hashable {
         public let startAt: String
