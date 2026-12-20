@@ -107,8 +107,29 @@ final class PhoneVerificationModel: Identifiable {
             ScreenStore.store(for: api).markStale(topics: [ScreenTopic.profileMe])
             onVerified()
         } catch let failure as StorefrontFailure {
+            if await provenAfter(failure) {
+                ScreenStore.store(for: api).markStale(topics: [ScreenTopic.profileMe])
+                onVerified()
+                return
+            }
             refused(failure)
         } catch {}
+    }
+
+    /// No answer came (it ran too long), or the code is used up (by that very check): the server may have verified
+    /// the number all the same. The profile says so, by the number's last four digits.
+    private func provenAfter(_ failure: StorefrontFailure) async -> Bool {
+        switch failure {
+        case .unanswered: break
+        case let .refused(refusal) where refusal.status >= 500 || failure.code == .codeExpired: break
+        default: return false
+        }
+        let lastFour = String(phone.filter(\.isNumber).suffix(4))
+        guard lastFour.count == 4,
+              let profile: ProfileResponse = try? await api.request(PhoneVerificationEndpoints.account()),
+              let account = profile.phone, account.isVerified
+        else { return false }
+        return account.maskedPhone?.filter(\.isNumber).hasSuffix(lastFour) == true
     }
 
     private func refused(_ failure: StorefrontFailure) {

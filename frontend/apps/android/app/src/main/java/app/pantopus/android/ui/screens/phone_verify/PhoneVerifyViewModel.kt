@@ -158,9 +158,20 @@ class PhoneVerifyViewModel
                             } else {
                                 _ui.update { it.copy(checking = false, code = "", error = WRONG_CODE) }
                             }
-                        is NetworkResult.Failure -> notVerified(result.error)
+                        is NetworkResult.Failure ->
+                            if (mayHavePassed(result.error) && phones.provenEndingIn(ui.digits.takeLast(LAST_FOUR))) {
+                                _verified.emit(Unit)
+                            } else {
+                                notVerified(result.error)
+                            }
                     }
                 }
+        }
+
+        /** No answer came, or the code is used up: the server may have taken it all the same. */
+        private fun mayHavePassed(error: NetworkError): Boolean {
+            val problem = error.commerceProblem(WRONG_CODE)
+            return problem.mayPassLater || problem.code == CODE_EXPIRED
         }
 
         private fun notVerified(error: NetworkError) {
@@ -185,6 +196,7 @@ class PhoneVerifyViewModel
 
         private companion object {
             const val RESEND_MS = 30_000L
+            const val LAST_FOUR = 4
             const val SMS_UNSUPPORTED = "SMS_UNSUPPORTED"
             const val CODE_EXPIRED = "CODE_EXPIRED"
             const val RATE_LIMITED = "RATE_LIMITED"
