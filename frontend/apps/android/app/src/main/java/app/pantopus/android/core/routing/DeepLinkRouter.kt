@@ -413,7 +413,12 @@ object DeepLinkRouter {
          * `/app/rewards` and bare `/app/invoices`, opened on [segment] (`active`, `orders`, `bookings`, `receipts`,
          * `rewards`); null lets the screen pick.
          */
-        data class ActivityHub(val segment: String? = null) : Destination
+        data class ActivityHub(val segment: String? = null) : Destination {
+            companion object {
+                /** "Every row": Orders & receipts with all its filters (the hub's "All activity"). */
+                const val ALL = "all"
+            }
+        }
 
         /** `pantopus://business/:id/orders/:orderId` — an order in the business's queue, for its team (Wave D). */
         data class BusinessOrder(val businessId: String, val orderId: String) : Destination
@@ -1303,8 +1308,9 @@ object DeepLinkRouter {
             "wallet" -> Destination.Wallet
             "invoice", "invoices" ->
                 if (first == "invoices" && segments.size == 1) {
-                    // The web's bare `/app/invoices` is "Orders, bookings & rewards" now (its `?tab=`, else Active).
-                    Destination.ActivityHub(tabQuery ?: "active")
+                    // The web's bare `/app/invoices` is "Orders, bookings & rewards" now: its `?tab=`, else its old
+                    // `?view=` chip as the web maps it (receipts, upcoming → Active, all and quotes → every row), else Active.
+                    Destination.ActivityHub(tabQuery ?: invoicesView(Paths.queryParam(queryPart, "view")) ?: "active")
                 } else {
                     HomeTaskNotificationRoute.canonicalId(segments.getOrNull(1))
                         ?.takeIf { segments.size == 2 }
@@ -1839,3 +1845,12 @@ object DeepLinkRouter {
         }
     }
 }
+
+/** The web's old `/app/invoices?view=` chips, as the web maps them onto the hub (ux-web, legacy-links W1a). */
+private fun invoicesView(view: String?): String? =
+    when (view?.lowercase()) {
+        "receipts" -> "receipts"
+        "upcoming" -> "active"
+        "all", "quotes" -> DeepLinkRouter.Destination.ActivityHub.ALL
+        else -> null
+    }
