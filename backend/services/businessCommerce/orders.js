@@ -1056,17 +1056,22 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const giftLeft = voided ? 0 : order.gift_card_applied_cents - giftBack;
   const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : Math.min(amountCents, giftLeft);
   const cardPart = all ? cardLeft : amountCents - giftPart;
+  // What this request asks for, as its gift card line is keyed: sent again it must ask for the same. A request that
+  // went back to the gift card alone and now asks the buyer's card too, or one that asked for another amount, is
+  // another refund, and starts no card refund under the first one's id. Asked before the amount itself is judged, so
+  // a reused id is told it is one whatever amount it carries.
+  const splitKey = `${giftKey}:split:${all ? 'all' : amountCents}`;
+  const reusedRefund = () => fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund another amount, start a new refund.`);
+  if (sameRequest.length > 1) throw reusedRefund();
+  if (earlier.data && !prior.data && (earlier.data.idempotency_key === giftKey
+    // All of it went to the gift card: again it asks for that same amount (nothing more or less of the card), and
+    // "all" only when the gift card had all it could take back.
+    ? cardPart !== 0 || (all && giftLeft > 0)
+    : earlier.data.idempotency_key !== splitKey)) throw reusedRefund();
   if (!all && cardPart > cardLeft && !prior.data) {
     throw fail(422, 'VALIDATION', giftLeft + cardLeft > 0 ? `You can refund up to ${shared.money(giftLeft + cardLeft)} on this order.`
       : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
   }
-  // What this request asks for, as its gift card line is keyed: sent again it must ask for the same. A request that
-  // went back to the gift card alone and now asks the buyer's card too, or one that asked for another amount, is
-  // another refund, and starts no card refund under the first one's id.
-  const splitKey = `${giftKey}:split:${all ? 'all' : amountCents}`;
-  const reusedRefund = () => fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund more, start a new refund.`);
-  if (sameRequest.length > 1) throw reusedRefund();
-  if (earlier.data && !prior.data && (earlier.data.idempotency_key === giftKey ? cardPart > 0 : earlier.data.idempotency_key !== splitKey)) throw reusedRefund();
   const refundCard = Boolean(prior.data) || cardPart > 0;
   if (!refundCard && giftPart <= 0) {
     throw fail(409, 'NOT_REFUNDABLE', voided ? "The gift card this order was paid with is no longer active, so nothing can go back to it."
