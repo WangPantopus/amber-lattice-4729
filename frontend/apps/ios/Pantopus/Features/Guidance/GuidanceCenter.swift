@@ -121,7 +121,7 @@ final class GuidanceCenter {
                 let response: ProfileResponse = try await APIClient.shared.request(UsersEndpoints.profile())
                 guard account == self.account else { return }
                 isBusinessAccount = response.user.accountType == AccountType.business.backendValue
-                TodayHouseSwitch.shared.set(response.todayHouse, account: account)
+                response.applySwitches(account: account)
                 record.createdAt = response.user.createdAt
                 if let guidance = response.guidance {
                     record.merge(guidance)

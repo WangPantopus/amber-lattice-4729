@@ -79,6 +79,8 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
 
     private var filter: CustomerHubFilter = .all
     private var items: [CustomerTransactionDTO] = []
+    /// "What do you need?" requests (Track A dispatch), over the orders while the switch is on.
+    private var requests: [DispatchDTO] = []
     private var cursor: String?
     /// How many wait for this person, as the server last counted.
     private var waiting = 0
@@ -136,11 +138,15 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     private func read(after start: String?) async {
         readNumber += 1
         let number = readNumber
+        let (kept, client, chosen) = (requests, api, filter.rawValue)
+        async let mine = start == nil ? DispatchRequestRows.load(filter: chosen, api: client) : kept
         do {
             let answer: CustomerTransactionsResponse = try await api.request(
                 CustomerTransactionsEndpoints.list(filter: filter.rawValue, kinds: Self.kinds, cursor: start)
             )
+            let requests = await mine
             guard number == readNumber else { return }
+            self.requests = requests
             // A row can move between two pages; it is drawn once.
             var seen = Set<String>()
             items = ((start == nil ? [] : items) + answer.items).filter { seen.insert($0.key).inserted }
@@ -159,6 +165,11 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     }
 
     private func show() {
+        let mine = DispatchRequestRows.section(requests)
+        guard !items.isEmpty || mine == nil else {
+            state = .loaded(sections: [mine].compactMap { $0 }, hasMore: false)
+            return
+        }
         guard !items.isEmpty else {
             state = .empty(.init(
                 icon: .receiptText,
@@ -167,7 +178,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
             ))
             return
         }
-        state = .loaded(sections: [RowSection(id: "transactions", rows: items.map(row))], hasMore: cursor != nil)
+        state = .loaded(sections: [mine, RowSection(id: "transactions", rows: items.map(row))].compactMap { $0 }, hasMore: cursor != nil)
     }
 }
 

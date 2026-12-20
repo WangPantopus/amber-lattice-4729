@@ -44,7 +44,7 @@ final class ChatQuotePresenter {
     }
 
     func startQuote(businessId: String, customer: InvoiceRecipientDTO) {
-        if let unsent, unsent.customer.id == customer.id {
+        if let unsent, unsent.customer?.id == customer.id {
             send = unsent
             return
         }

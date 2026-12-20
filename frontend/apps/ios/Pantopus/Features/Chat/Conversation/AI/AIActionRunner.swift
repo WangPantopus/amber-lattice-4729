@@ -50,7 +50,11 @@ enum AIActionAllowlist {
         (.delete, "/api/ai/follow-ups/:id"),
         // Phase 3: turning a standing rule on from its card, and switching one off or on.
         (.post, "/api/ai/rules"),
-        (.patch, "/api/ai/rules/:id")
+        (.patch, "/api/ai/rules/:id"),
+        // "What do you need?" (Track A dispatch, addendum `ta-ai` B): drafting, then asking the businesses the person
+        // approved on the card. Picking a quote, the access note, confirming and cancelling stay on the screens.
+        (.post, "/api/dispatch/draft"),
+        (.post, "/api/dispatch/:id/route")
     ]
 
     /// The request as an endpoint, or nil when the app never sends it: a

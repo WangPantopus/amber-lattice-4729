@@ -12,7 +12,8 @@ import Foundation
 
 /// `POST /api/businesses/:businessId/quotes/preview` body: the draft as typed.
 public struct BusinessQuotePreviewRequest: Encodable, Sendable, Hashable {
-    public let customerUserId: String
+    /// Nil for a quote request from "What do you need?": the business doesn't know the customer before it quotes.
+    public let customerUserId: String?
     public let lineItems: [CreateBusinessInvoiceLineItem]
     public let taxCents: Int?
     public let depositCents: Int?
