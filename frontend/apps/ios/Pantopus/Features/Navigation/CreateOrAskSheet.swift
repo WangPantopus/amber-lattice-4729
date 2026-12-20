@@ -20,6 +20,11 @@ enum CreateOrAskTile: Hashable {
     case help
     /// "Posting for <Business>? Switch to Business →".
     case business(id: String, name: String)
+
+    var isBusiness: Bool {
+        if case .business = self { return true }
+        return false
+    }
 }
 
 struct CreateOrAskSheet: View {
@@ -166,6 +171,8 @@ struct TopActionButtons: View {
     /// The doorway's face: 🔍, or a shopping bag where the screen's own search lens already is a magnifier (the new
     /// Pulse's "Ask the map or search"), so two identical buttons never sit side by side.
     var searchIcon: PantopusIcon = .search
+    /// The + beside it; off on the new Pulse, whose own + is its + (lead, BRIEF 9 "Pulse, reinvented top line").
+    var showsCreate = true
 
     var body: some View {
         if let rootTabs {
@@ -173,8 +180,10 @@ struct TopActionButtons: View {
                 button(icon: searchIcon, label: "Order, book & shop", identifier: "\(screen).search") {
                     rootTabs.openOrderBookShop()
                 }
-                button(icon: .plus, label: "Create or ask", identifier: "\(screen).create", strong: true) {
-                    rootTabs.showsCreateSheet = true
+                if showsCreate {
+                    button(icon: .plus, label: "Create or ask", identifier: "\(screen).create", strong: true) {
+                        rootTabs.showsCreateSheet = true
+                    }
                 }
             }
         }

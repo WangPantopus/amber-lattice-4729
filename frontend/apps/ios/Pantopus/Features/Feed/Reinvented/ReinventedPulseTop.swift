@@ -21,6 +21,8 @@ struct ReinventedPulseTopLine: View {
     /// ✕ on the place searched in the lens (2026-11-29).
     var onClearPlace: () -> Void = {}
     @State private var showsDial = false
+    /// The line is narrow (a 402 pt iPhone): Map | Atlas draw as icons so the town keeps its name (lead, BRIEF 9).
+    @State private var compactSwitch = false
 
     /// The place searched in the lens, while Around me shows it.
     private var searched: ReinventedSearchedPlace.Place? {
@@ -42,12 +44,14 @@ struct ReinventedPulseTopLine: View {
             viewSwitch
             lensButton
             // 🔍 (Order, book & shop) and + (Create or ask) beside the chat button (2026-12-20).
-            TopActionButtons(screen: "reinventedPulse", floating: true, searchIcon: .shoppingBag)
+            // One "Order, book & shop" button, as a shopping bag; no second + (lead, BRIEF 9).
+            TopActionButtons(screen: "reinventedPulse", floating: true, searchIcon: .shoppingBag, showsCreate: false)
             MessagesButton(accessibilityIdentifier: "reinventedPulse.chat", floating: false)
                 .background(Circle().fill(.regularMaterial).frame(width: 36, height: 36))
         }
         .frame(height: 44)
         .padding(.horizontal, Spacing.s3)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { compactSwitch = $0 < 420 }
         .contentShape(Rectangle())
         .gesture(pullDown)
     }
@@ -125,26 +129,33 @@ struct ReinventedPulseTopLine: View {
     /// Map | Atlas, small, in the top line (PHASE-6 A1: the List button is gone, the sheet is the list).
     private var viewSwitch: some View {
         HStack(spacing: 2) {
-            switchButton("Map", on: !inAtlas, action: onMap)
-            switchButton("Atlas", on: inAtlas, action: onAtlas)
+            switchButton("Map", icon: .map, on: !inAtlas, action: onMap)
+            switchButton("Atlas", icon: .layers, on: inAtlas, action: onAtlas)
         }
         .padding(2)
         .background(Capsule().fill(.regularMaterial))
         .fixedSize()
     }
 
-    private func switchButton(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func switchButton(_ title: String, icon: PantopusIcon, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .pulseFont(sized: 13, weight: .semibold)
-                .foregroundStyle(on ? Color.white : Theme.Color.appText)
-                .padding(.horizontal, 8)
-                .frame(height: 32)
-                .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
-                .frame(minHeight: 44)
-                .contentShape(Capsule())
+            Group {
+                if compactSwitch {
+                    Icon(icon, size: 16, strokeWidth: 2.2, color: on ? Color.white : Theme.Color.appText)
+                } else {
+                    Text(title)
+                        .pulseFont(sized: 13, weight: .semibold)
+                        .foregroundStyle(on ? Color.white : Theme.Color.appText)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("reinventedPulse.view.\(title.lowercased())")
     }

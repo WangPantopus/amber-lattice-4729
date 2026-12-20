@@ -10,6 +10,11 @@
 //  What was picked opens only once the sheet has gone (`onDismiss`): the Studio is a full-screen cover on the Pulse
 //  tab's root and the composer a push on its stack, and neither may start while the sheet is still on its way down.
 //
+//  Navigation & UX Simplification (lead's ruling, 2026-12-20, BRIEF 9): below Moment and Post, kept exactly, the
+//  chooser also offers "Start a Plan" (while `plans` is on), "Find help or quotes" and, for a person with a business,
+//  "Posting for <Business>? Switch to Business →": what "Create or ask" offers on Today, so the new Pulse needs no
+//  second +. Those open as Create or ask's tiles do (`RootTabModel.createRequest`).
+//
 
 import SwiftUI
 
@@ -50,19 +55,45 @@ enum ReinventedCreateKind: String, CaseIterable, Identifiable {
 /// The chooser's sheet, on the new Pulse (`ReinventedPulseView`), where its + is.
 struct ReinventedCreateChoiceSheet: ViewModifier {
     @State private var create = ReinventedCreateSwitch.shared
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    /// A row below Moment and Post was picked: it opens once the sheet has gone.
+    @State private var other: CreateOrAskTile?
 
     func body(content: Content) -> some View {
         content
-            .sheet(
-                isPresented: Binding(get: { create.choosing }, set: { create.choosing = $0 }),
-                onDismiss: { create.openChosen() },
-                content: { ReinventedCreateChooser { create.choose($0) } }
-            )
+            .sheet(isPresented: Binding(get: { create.choosing }, set: { create.choosing = $0 }), onDismiss: openPicked) {
+                ReinventedCreateChooser(more: moreRows, onMore: pickMore) { create.choose($0) }
+            }
+    }
+
+    private func pickMore(_ tile: CreateOrAskTile) {
+        other = tile
+        create.choosing = false
+    }
+
+    /// Start a Plan (plans on), Find help or quotes, and the owner line.
+    private var moreRows: [CreateOrAskTile] {
+        var rows: [CreateOrAskTile] = PlansFlags.shared.plans ? [.plan] : []
+        rows.append(.help)
+        if let business = rootTabs?.ownerBusiness { rows.append(.business(id: business.id, name: business.title)) }
+        return rows
+    }
+
+    private func openPicked() {
+        guard let tile = other else {
+            create.openChosen()
+            return
+        }
+        other = nil
+        rootTabs?.createRequest = tile
     }
 }
 
 /// "What would you like to share?": Moment or Post, each with how long it lasts and what it holds.
 struct ReinventedCreateChooser: View {
+    /// The rows below Moment and Post (lead, BRIEF 9); none leaves the chooser as it was.
+    var more: [CreateOrAskTile] = []
+    var onMore: (CreateOrAskTile) -> Void = { _ in }
     let onChoose: (ReinventedCreateKind) -> Void
 
     /// The sheet is as tall as what it says.
@@ -77,6 +108,9 @@ struct ReinventedCreateChooser: View {
             ForEach(ReinventedCreateKind.allCases) { kind in
                 choice(kind)
             }
+            ForEach(more, id: \.self) { tile in
+                moreRow(tile)
+            }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s6)
@@ -87,6 +121,65 @@ struct ReinventedCreateChooser: View {
         .background(Theme.Color.appBg)
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
         .accessibilityIdentifier("reinventedCreate.chooser")
+    }
+
+    /// A row below Moment and Post, in the same style: Start a Plan, Find help or quotes, or the owner line.
+    /// What a row below Moment and Post says.
+    private struct MoreWords {
+        let icon: PantopusIcon
+        let title: String
+        let line: String
+        let identifier: String
+    }
+
+    private static func words(_ tile: CreateOrAskTile) -> MoreWords {
+        switch tile {
+        case .plan:
+            MoreWords(icon: .calendarPlus, title: "Start a Plan", line: "Invite people to a dinner, game or event", identifier: "plan")
+        case .help:
+            MoreWords(
+                icon: .sparkles,
+                title: "Find help or quotes",
+                line: DispatchFlags.shared.isOn ? "Ask Pantopus to match local pros or helpers" : "Find a local pro or business",
+                identifier: "help"
+            )
+        case let .business(_, name):
+            MoreWords(icon: .store, title: "Posting for \(name)?", line: "Switch to Business \u{2192}", identifier: "business")
+        case .post, .moment:
+            MoreWords(icon: .plus, title: "", line: "", identifier: "")
+        }
+    }
+
+    private func moreRow(_ tile: CreateOrAskTile) -> some View {
+        let words = Self.words(tile)
+        let (icon, title, line, identifier) = (words.icon, words.title, words.line, words.identifier)
+        return Button { onMore(tile) } label: {
+            HStack(alignment: .center, spacing: Spacing.s3) {
+                Icon(icon, size: 20, color: tile.isBusiness ? Theme.Color.business : Theme.Color.primaryInk)
+                    .frame(width: 44, height: 44)
+                    .background(tile.isBusiness ? Theme.Color.businessBg : Theme.Color.primary50)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(line)
+                        .font(.system(size: 13))
+                        .foregroundStyle(tile.isBusiness ? Theme.Color.business : Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+            }
+            .padding(Spacing.s3)
+            .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.appSurface))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("reinventedCreate.more.\(identifier)")
     }
 
     private func choice(_ kind: ReinventedCreateKind) -> some View {

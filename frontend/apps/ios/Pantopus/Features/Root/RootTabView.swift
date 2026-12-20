@@ -239,6 +239,10 @@ public final class RootTabModel {
     var composingPost = false
     /// "Find help or quotes" while "What do you need?" is on for the person.
     var askingForHelp = false
+    /// A "Create or ask" tile picked elsewhere (the new Pulse's own + chooser): `RootTabView` opens it.
+    var createRequest: CreateOrAskTile?
+    /// The person's first business, for "Posting for <Business>?" lines outside the side menu.
+    var ownerBusiness: NavigationDrawerSwitchTarget?
     /// A side-menu choice waiting for the Place tab's stack (`HubTabRoot`),
     /// where the menu's screens open.
     var pendingMenuAction: NavigationMenuAction?
@@ -911,6 +915,13 @@ extension RootTabView {
             .modifier(createOrAskHost)
             // What is going on now (Today's Needs you rows), for this account.
             .task(id: signedInUserID) { ActiveNowStore.shared.signedIn(account: signedInUserID) }
+            // The new Pulse's + chooser asks for a Create or ask tile; it needs the person's business for its owner line.
+            .onChange(of: model.createRequest) { _, tile in
+                guard let tile else { return }
+                model.createRequest = nil
+                openCreated(tile)
+            }
+            .onChange(of: drawerModel.businesses, initial: true) { _, businesses in model.ownerBusiness = businesses.first }
     }
 
     /// Each tab's root is made once, when the tab first opens, and kept by the
