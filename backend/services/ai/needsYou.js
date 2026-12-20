@@ -33,9 +33,9 @@ const NUDGE_DAYS = 7;
 const QUESTIONS = 3;
 const QUESTION_LOOKBACK_DAYS = 7;
 // Most urgent first (§6.2), with real-world dispatch's kinds where the Wave 2 addendum ("ta-ai" C) puts them.
-const ORDER = ['still_coming', 'dispatch_changed', 'dispatch_pay', 'dispatch_done', 'dispatch_quotes', 'plan_requests', 'dispatch_invite', 'task_overdue', 'home_invite', 'household_request', 'connection_request', 'task_assigned', 'dispatch_job', 'nudge_card', 'question_answered'];
+const ORDER = ['still_coming', 'dispatch_changed', 'dispatch_item_window', 'dispatch_pay', 'dispatch_item_pay', 'dispatch_done', 'dispatch_item_confirm', 'dispatch_quotes', 'dispatch_item_offer', 'plan_requests', 'dispatch_invite', 'task_overdue', 'home_invite', 'household_request', 'connection_request', 'task_assigned', 'dispatch_job', 'nudge_card', 'question_answered'];
 // Kinds listed soonest first by due_at.
-const BY_DUE = new Set(['still_coming', 'task_assigned', 'plan_requests', 'task_overdue', 'dispatch_pay', 'dispatch_quotes', 'dispatch_invite', 'dispatch_job']);
+const BY_DUE = new Set(['still_coming', 'task_assigned', 'plan_requests', 'task_overdue', 'dispatch_pay', 'dispatch_item_pay', 'dispatch_quotes', 'dispatch_item_offer', 'dispatch_invite', 'dispatch_job']);
 
 const when = (iso, zone) => {
   const at = iso ? DateTime.fromISO(String(iso), { zone: 'utc' }).setZone(zoneOr(zone)) : null;

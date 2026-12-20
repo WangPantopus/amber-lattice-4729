@@ -60,6 +60,8 @@ const SCREENS = {
   memory_settings: ['pantopus://settings/memory', 'memory', 'See what Pantopus remembers'],
   // Settings → What Pantopus does for you (phase 3 standing rules), only for apps that have it (`cards` lists "rules").
   rules_settings: ['pantopus://settings/rules', 'rules', 'See what Pantopus does for you'],
+  // One of their requests to local businesses, or an item offered near them (Track A), for people who have it.
+  dispatch: ['pantopus://dispatch/{id}', 'dispatch+id', 'Open it'],
 };
 const SCREEN_NAMES = Object.keys(SCREENS);
 
@@ -87,6 +89,7 @@ function linkFor(screen, id = null, extra = {}) {
 const ID_WORDS = {
   post: 'post id', plan: 'plan id', plan_requests: 'plan id', chat: 'room id', mail_item: 'mail id', mail_sent_item: 'mail id',
   moment: 'moment id', support_train: 'Support Train id', christmas_card: 'the card\'s design_id',
+  dispatch: 'request or item id',
 };
 
 /** Why this person or app can't have a screen's button, in words for the model, or null when they can. */
@@ -97,6 +100,7 @@ function screenClosed(entry, ctx) {
   if (entry[1] && entry[1].includes('moments') && !ctx.momentsEnabled) return "Moments aren't available for this person.";
   if (entry[1] === 'memory' && !ctx.memory) return 'This version of the app has no memory list. Say they can see it in Settings once they update the app.';
   if (entry[1] === 'rules' && !ctx.rules) return 'This version of the app has no rules list. Say they can see it in Settings once they update the app.';
+  if (entry[1] && entry[1].startsWith('dispatch') && !ctx.dispatchEnabled) return "That isn't available for this person.";
   return null;
 }
 

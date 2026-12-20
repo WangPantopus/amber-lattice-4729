@@ -28,6 +28,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { isUuid, clip, homesOf, zoneOr, todayIn } = require('./assistantKit');
 const { card, action, line } = require('./actionCards');
+const { itemToolDefinitions, ITEM_TOOL_NAMES, runItemTool } = require('./dispatchItemTools');
 
 const DISPATCH_FLAG = 'real_world_dispatch';
 const MAX_REQUEST = 500;
@@ -101,6 +102,8 @@ const dispatchToolDefinitions = [
   },
 ];
 
+// 2C: items between people (dispatchItemTools.js), under the same gate.
+dispatchToolDefinitions.push(...itemToolDefinitions);
 const DISPATCH_TOOL_NAMES = new Set(dispatchToolDefinitions.map((tool) => tool.name));
 
 // ─── Words the model must not pass on ──────────────────────────────────────
@@ -524,6 +527,7 @@ async function routeDispatch(args, ctx) {
  * Never the address, the access note, the home id, the typed prompt, coordinates or any invite's status.
  */
 function modelView(dto) {
+  if (dto?.dispatch_kind === 'item') return itemView(dto);
   if (!dto || dto.viewer_role !== 'requester') return null;
   const scope = dto.scope || {};
   return {
@@ -557,6 +561,34 @@ function modelView(dto) {
   };
 }
 
+const ITEM_MODE_WORDS = { item_sale: 'for sale', item_rent: 'to rent', item_borrow: 'to lend', item_free: 'to give away' };
+
+/**
+ * An item (2C) as the model may read it, for its owner or someone it was offered to: what it is, its terms and where it
+ * stands. Never the address, the access note, the home id, the floor, the comps, the owner's name or other offers.
+ */
+function itemView(dto) {
+  if (!['requester', 'invited', 'fulfiller'].includes(dto.viewer_role)) return null;
+  const specs = dto.scope?.item_specs || {};
+  const owner = dto.viewer_role === 'requester';
+  return {
+    dispatch_id: dto.id,
+    kind: 'item',
+    theirs: owner,
+    what: ITEM_MODE_WORDS[dto.route_mode] || null,
+    title_text: clip(specs.title, 120),
+    condition: specs.condition || null,
+    status_text: clip(dto.status_text, 120),
+    price: dto.price_text || null,
+    deposit: dto.deposit_text || null,
+    area: clip(dto.area_label, 80),
+    distance: owner ? null : clip(dto.distance_text, 30),
+    on_the_screen: owner
+      ? 'Their own item. show_item_offers lists the offers waiting on it; changing it, the floor, the access note and handing it over are on this screen.'
+      : 'Making an offer, paying, the pickup time and the handoff are buttons on this screen; get_item answers questions about it.',
+  };
+}
+
 // ─── Dispatch ──────────────────────────────────────────────────────────────
 
 const EXECUTORS = {
@@ -567,6 +599,10 @@ const EXECUTORS = {
 
 /** Runs one of the dispatch tools, or null for any other name. */
 async function runDispatchTool(name, args, ctx) {
+  if (ITEM_TOOL_NAMES.has(name)) {
+    if (!(await dispatchOn(ctx))) return { error: "This isn't available for them yet." };
+    return runItemTool(name, args, ctx);
+  }
   const executor = EXECUTORS[name];
   if (!executor) return null;
   try {

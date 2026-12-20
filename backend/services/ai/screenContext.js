@@ -43,7 +43,8 @@ function screenName(context) {
   if (!screen) return null;
   if (screen.surface === 'place' && !screen.home_id && screen.saved_place_id) return 'a saved place on the Place tab';
   if (screen.surface === 'place') return screen.section ? `the Place tab, the "${screen.section}" screen` : 'the Place tab';
-  if (screen.surface === 'dispatch') return 'one of their requests to local businesses';
+  // A request to businesses or people (2A, 2B), or an item someone offers (2C): theirs or not, as the view says.
+  if (screen.surface === 'dispatch') return 'a request or an item';
   return { today: 'the Today tab', nearby: 'the Pulse tab', post: 'a post on Pulse', plans: 'the Plans tab', plan: 'a plan' }[screen.surface];
 }
 
