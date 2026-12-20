@@ -49,7 +49,7 @@ async function upToDate(row) {
 async function requesterView(dispatch, user, invites = null) {
   const all = invites || await store.invitesOf([dispatch.id]);
   const context = await serializer.load([dispatch], { role: 'requester', userId: user.id }, all);
-  await serializer.loadLicences(context, all);
+  await serializer.loadLicences(context, all, [dispatch]);
   return serializer.forRequester(dispatch, all, context, { supportUrl: supportUrlFor(dispatch), withNote: true });
 }
 
@@ -83,6 +83,9 @@ async function roomOf(dispatch) {
  * @returns {Promise<{ dispatch: object, role: 'requester'|'candidate', row: object }>}
  */
 async function readForRole({ user, dispatchId, businessId = null }) {
+  // Acting for a business: whether they may is settled before the dispatch is looked up, so its answer never says
+  // whether an id exists to someone who may not act for that business.
+  const actingAs = businessId ? await candidateIdFor(user, businessId) : null;
   let row = await store.readDispatch(dispatchId);
   if (!row) throw notFound();
   // Who is asking, before anything is brought up to date: an id in a stranger's hands causes nothing at all.
@@ -90,7 +93,7 @@ async function readForRole({ user, dispatchId, businessId = null }) {
     row = await upToDate(row);
     return { dispatch: await requesterView(row, user), role: 'requester', row };
   }
-  const candidateId = await candidateIdFor(user, businessId);
+  const candidateId = actingAs || await candidateIdFor(user, businessId);
   const asked = await store.inviteFor(row.id, candidateId);
   if (!asked || asked.status === 'declined') throw notFound();
   row = await upToDate(row);
@@ -110,7 +113,7 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
   for (let i = 0; i < rows.length; i += 1) rows[i] = await upToDate(rows[i]);
   const invites = await store.invitesOf(rows.map((row) => row.id));
   const context = await serializer.load(rows, { role: 'requester', userId: user.id }, invites);
-  await serializer.loadLicences(context, invites);
+  await serializer.loadLicences(context, invites, rows);
   const of = (row) => invites.filter((invite) => same(invite.dispatch_id, row.id));
   return { dispatches: rows.map((row) => serializer.forRequester(row, of(row), context, { supportUrl: supportUrlFor(row) })), next_cursor: next };
 }

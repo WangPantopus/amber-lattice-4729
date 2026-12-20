@@ -67,6 +67,7 @@ async function load(dispatches, viewer, invites) {
   const quoteIds = new Set();
   const photoIds = new Set();
   const homeIds = new Set();
+  const customerIds = new Set();
   for (const invite of invites) {
     if (requester) userIds.add(key(invite.candidate_id));
     if (invite.quote_id && ['quoted', 'accepted'].includes(invite.status)) quoteIds.add(key(invite.quote_id));
@@ -78,7 +79,8 @@ async function load(dispatches, viewer, invites) {
       if (dispatch.accepted_fulfiller_id) userIds.add(key(dispatch.accepted_fulfiller_id));
       if (dispatch.home_id) homeIds.add(key(dispatch.home_id));
     } else if (same(dispatch.accepted_fulfiller_id, viewer.businessId)) {
-      userIds.add(key(dispatch.origin_user_id));
+      // Who the customer is: only for a job that was really booked (never one chosen and then called off before it).
+      if (BOOKED.includes(dispatch.status)) customerIds.add(String(dispatch.origin_user_id));
       if (addressOpenFor(dispatch)) homeIds.add(key(dispatch.home_id));
     }
   }
@@ -97,7 +99,11 @@ async function load(dispatches, viewer, invites) {
       throw unavailable();
     }) : new Map(),
   ]);
+  // A customer as any business sees one (money invariant 8): a first name and a last initial, their Local Profile's
+  // where they have one, never the private account's full name.
+  const names = customerIds.size ? await require('../businessMoney/shared').personNames([...customerIds]) : new Map();
   return {
+    customers: new Map([...names.entries()].map(([id, name]) => [key(id), name])),
     users: new Map(users.map((row) => [key(row.id), row])),
     files: new Map(files.filter((row) => !row.is_deleted && row.file_url).map((row) => [key(row.id), { id: row.id, url: row.file_url }])),
     homes: new Map(homes.map((row) => [key(row.id), row])),
@@ -106,6 +112,9 @@ async function load(dispatches, viewer, invites) {
     distances: new Map(),
   };
 }
+
+// A job that was booked (and whatever became of it after): the statuses where the business knows its customer.
+const BOOKED = ['scheduled', 'changed', 'in_motion', 'reported_done', 'needs_attention', 'confirmed', 'recorded', 'refunded'];
 
 const photosIn = (context, ids) => (ids || []).map((id) => context.files.get(key(id))).filter(Boolean);
 
@@ -200,7 +209,7 @@ function quotesOf(dispatch, invites, context) {
       business: businessRef(user) || card.business,
       rating: Number(user?.review_count) > 0 && Number.isFinite(rating) ? Math.round(rating * 10) / 10 : null,
       review_count: Number(user?.review_count) || 0,
-      license_verified: Boolean(context.licences.get(key(invite.candidate_id))),
+      license_verified: Boolean(context.licences.get(licenceKey(invite.candidate_id, dispatch.scope_packet?.category || null))),
       quote_id: invite.quote_id,
       quote_card: card,
       total_cents: card.total_cents,
@@ -290,6 +299,8 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
   const approvedQuote = approved ? quotes.find((quote) => same(quote.invite_id, approved.id)) : null;
   const status = dispatch.status;
   const depositPaid = approvedQuote?._deposit_state === 'paid';
+  // The business's final bill is out (or paid): calling the job off is no longer the requester's.
+  const billed = ['billed', 'paid'].includes(approvedQuote?.quote_card?.balance_state);
   const pending = status === 'offers_ready' && approved
     ? { invite_id: approved.id,
       pay: approvedQuote && approvedQuote.deposit_cents > 0 && !depositPaid && approvedQuote._deposit_invoice_id
@@ -330,7 +341,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
       // Also once a quote is chosen and the booking isn't finished: the same call again finishes it.
       approve: status === 'offers_ready' && quotes.length > 0,
       // With a deposit paid, calling the job off is the business's (it refunds it): the requester messages them.
-      cancel: ['drafting', 'routing', 'offers_ready'].includes(status) || (['scheduled', 'changed', 'in_motion'].includes(status) && !depositPaid),
+      cancel: ['drafting', 'routing', 'offers_ready'].includes(status) || (['scheduled', 'changed', 'in_motion'].includes(status) && !depositPaid && !billed),
       confirm: ['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(status),
       attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status),
     },
@@ -371,7 +382,7 @@ function forReleased(dispatch, invite) {
 /** The accepted business's view. */
 function forFulfiller(dispatch, invite, context, { distance = null, supportUrl = null, roomId = null } = {}) {
   const status = dispatch.status;
-  const customer = context.users.get(key(dispatch.origin_user_id));
+  const customer = BOOKED.includes(status) ? context.customers?.get(key(dispatch.origin_user_id)) : null;
   const addressOpen = addressOpenFor(dispatch);
   return {
     ...base(dispatch, 'fulfiller', scope.forViewer(dispatch.scope_packet, 'business', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
@@ -388,7 +399,7 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
     invite: inviteDTO(invite, zoneFor(dispatch)),
     // What any business sees of a customer, once the job is theirs for certain.
-    ...(status !== 'offers_ready' && customer ? { customer: { id: customer.id, name: customer.name || customer.username, avatar_url: customer.profile_picture_url || null } } : {}),
+    ...(customer ? { customer: { id: dispatch.origin_user_id, name: customer.short || customer.first, avatar_url: null } } : {}),
     ...(distance ? { distance_miles: distance.miles, distance_text: distance.text } : {}),
     ...(addressOpen && context.homes.get(key(dispatch.home_id)) ? { address: addressOf(context.homes.get(key(dispatch.home_id))) } : {}),
     ...(UNLOCKED.includes(status) ? { access: accessOf(dispatch, noteOpenFor(dispatch)) } : {}),
@@ -480,11 +491,20 @@ async function distancesFor(pairs) {
 }
 
 /** Fills the licence badge of the businesses whose quotes a requester is comparing. */
-async function loadLicences(context, invites) {
-  const ids = [...new Set(invites.filter((invite) => ['quoted', 'accepted'].includes(invite.status) && invite.candidate_type === 'business').map((invite) => key(invite.candidate_id)))];
-  const read = await Promise.all(ids.map((id) => candidates.licenceOf(id)));
-  ids.forEach((id, index) => context.licences.set(id, read[index].active));
+async function loadLicences(context, invites, dispatches = []) {
+  // The badge is about the job in hand: a licence in force for that dispatch's kind of work.
+  const categoryOf = new Map(dispatches.map((row) => [key(row.id), row.scope_packet?.category || null]));
+  const wanted = new Map();
+  for (const invite of invites) {
+    if (!['quoted', 'accepted'].includes(invite.status) || invite.candidate_type !== 'business') continue;
+    const category = categoryOf.get(key(invite.dispatch_id)) || null;
+    wanted.set(licenceKey(invite.candidate_id, category), [invite.candidate_id, category]);
+  }
+  const entries = [...wanted.entries()];
+  const read = await Promise.all(entries.map(([, [id, category]]) => candidates.licenceOf(id, category)));
+  entries.forEach(([cacheKey], index) => context.licences.set(cacheKey, read[index].active));
 }
+const licenceKey = (businessId, category) => `${key(businessId)}|${category || ''}`;
 
 module.exports = {
   load, loadLicences, distancesFor, forRequester, forInvited, forReleased, forFulfiller, inviteCard, inviteDTO, inviteState,
