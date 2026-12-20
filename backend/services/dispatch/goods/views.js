@@ -85,6 +85,13 @@ function offerAgainAt(row, invite, rule, personId, now = Date.now()) {
   return latest > now ? new Date(latest).toISOString() : null;
 }
 
+/** What an offer costs: the price or the rent; nothing at all (null, never "$0.00") for something free or lent free. */
+function amountOf(row, invite) {
+  if (!isPaid(row.route_mode)) return { amount_cents: null, amount_text: null };
+  const cents = feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents);
+  return { amount_cents: cents, amount_text: money(cents) };
+}
+
 /** An offer as the person who made it reads it. */
 function offerForOfferer(row, invite, { rule = null } = {}) {
   const state = offerState(row, invite);
@@ -94,8 +101,7 @@ function offerForOfferer(row, invite, { rule = null } = {}) {
     id: invite.id,
     state,
     state_text: OFFER_WORDS[state],
-    amount_cents: feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents),
-    amount_text: money(feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents)),
+    ...amountOf(row, invite),
     deposit_cents: invite.deposit_cents ?? 0,
     deposit_text: invite.deposit_cents ? money(invite.deposit_cents) : null,
     window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label) : null,
@@ -118,8 +124,7 @@ function offerForOwner(row, invite, { distance = null, name = null, gets = null 
   return {
     id: invite.id,
     state,
-    amount_cents: feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents),
-    amount_text: money(feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents)),
+    ...amountOf(row, invite),
     deposit_cents: invite.deposit_cents ?? 0,
     deposit_text: invite.deposit_cents ? money(invite.deposit_cents) : null,
     window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label) : null,
