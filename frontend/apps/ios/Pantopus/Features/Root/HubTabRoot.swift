@@ -738,6 +738,18 @@ public struct HubTabRoot: View {
         )
     }
 
+    /// "Order, book & shop" (spec 2.1b): its rows open their screens on this stack.
+    private func orderBookShop(push: @escaping @MainActor @Sendable (HubRoute) -> Void) -> some View {
+        // The business map while `business_map` is on for the person.
+        let openMap: (@MainActor () -> Void)? = BusinessMapFlags.shared.isOn ? { push(.businessMap) } : nil
+        return OrderBookShopView(actions: OrderBookShopActions(
+            openBusiness: { push(.businessProfile(businessId: $0)) },
+            openMap: openMap,
+            openSearch: { push(.universalSearch) },
+            openRewards: { push(.rewards) }
+        ))
+    }
+
     /// "Orders, bookings & rewards" (spec 2.4) on `segment`: each segment's rows open their screens on this stack.
     private func activityHub(
         segment: ActivityHubSegment?,
@@ -4147,13 +4159,7 @@ public struct HubTabRoot: View {
                 Task { @MainActor in push(.invoiceDetail(invoiceId: invoiceId)) }
             })
         case .orderBookShop:
-            OrderBookShopView(actions: OrderBookShopActions(
-                openBusiness: { push(.businessProfile(businessId: $0)) },
-                // The business map while `business_map` is on for the person.
-                openMap: BusinessMapFlags.shared.isOn ? { push(.businessMap) } : nil,
-                openSearch: { push(.universalSearch) },
-                openRewards: { push(.rewards) }
-            ))
+            orderBookShop(push: push)
         case .customerHub:
             // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
             activityHub(segment: .receipts, receiptsStart: .all, push: push)
