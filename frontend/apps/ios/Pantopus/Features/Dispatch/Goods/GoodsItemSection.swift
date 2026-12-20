@@ -228,6 +228,20 @@ struct GoodsItemSection: View {
             if let due = goods?.rental?.returnDueAt.flatMap({ DispatchWindowDTO(startAt: $0).shown }) {
                 QuoteAmountRow(label: "Back by", text: due)
             }
+            // The street and how to get it, only while the server opens them (around pickup, to the two people).
+            if let address = dispatch.address?.shown, dispatch.role != "requester" {
+                VStack(alignment: .leading, spacing: 4) {
+                    DispatchHeading(text: "Where")
+                    Text(address).scaledFont(14.5).foregroundStyle(Theme.Color.appText).textSelection(.enabled)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("goods.address")
+            }
+            if let note = dispatch.access?.instructions, !note.isEmpty {
+                QuoteAmountRow(label: "Note", text: note)
+            } else if let kind = dispatch.access?.kind, dispatch.address != nil {
+                QuoteAmountRow(label: "Handoff", text: DispatchAccessKind(rawValue: kind)?.label ?? kind)
+            }
             if dispatch.routeMode == "item_rent", can?.pickedUp == true || can?.returned == true {
                 DispatchPhotoTrayView(tray: photos, label: can?.pickedUp == true ? "Photos before (required)" : "Photos after (required)")
             }
