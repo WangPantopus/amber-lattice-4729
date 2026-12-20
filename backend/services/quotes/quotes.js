@@ -709,7 +709,7 @@ async function accept({ quoteId, customerId, expectedTotalCents, fromDispatch = 
           throw fail(409, 'QUOTE_CHANGED', "This quote's price isn't the one you saw. Check it and accept again.", { quoteId });
         }
         if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quoteId, 'customer');
-        if (!alreadyApproved && quote.deposit_cents > 0 && quote.start_at) await checkVisitFree(quote);
+        if (!alreadyApproved && quote.start_at) await checkVisitFree(quote);
       },
     });
   }

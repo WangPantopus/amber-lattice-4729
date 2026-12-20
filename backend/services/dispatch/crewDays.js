@@ -180,7 +180,7 @@ async function route({ user, row, businessIds, scopeEdits, preferredWindow, grou
     checkDay(packet.preferred_window, 'preferred_window');
     group = crypto.randomUUID();
   }
-  const passed = businessId ? await candidates.eligible({ userId: user.id, home, category: packet.category, licenseRequired, businessIds: [businessId] }) : [];
+  const passed = businessId ? await candidates.eligible({ userId: user.id, home, category: packet.category, licenseRequired, businessIds: [businessId], words: [packet.prompt, packet.summary] }) : [];
   if (passed.length !== 1) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', "That crew can't be asked. Choose again.");
 
   const start = Date.parse(packet.preferred_window.start_at);

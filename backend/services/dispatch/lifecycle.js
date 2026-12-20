@@ -166,8 +166,10 @@ async function quote({ user, inviteId, businessId = null, body }) {
   const open = store.OPEN_FOR_QUOTES.includes(dispatch.status) && !dispatch.accepted_fulfiller_id;
   const expired = invite.expires_at && Date.parse(invite.expires_at) <= Date.now();
   if (!open || !['sent', 'quoted'].includes(invite.status) || expired) throw inviteClosed(dispatch.id);
-  // The firewall once more, at the moment of the quote: a licence that lapsed since the invite doesn't quote.
-  if (dispatch.license_required && !(await candidates.licenceOf(invite.candidate_id, dispatch.scope_packet?.category || null)).active) {
+  // The firewall once more, at the moment of the quote: a licence that lapsed since the invite doesn't quote. For
+  // every trade the request names, as the router asked.
+  const needed = trades.tradesToLicense(dispatch.scope_packet?.category || null, dispatch.scope_packet?.prompt, dispatch.scope_packet?.summary);
+  if (dispatch.license_required && !(await candidates.licenceForAll(invite.candidate_id, needed)).active) {
     throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active licence.');
   }
 
@@ -311,7 +313,7 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
 
   // Asked before anything is bound, too: for a deposit quote, a time somebody else just took (Wave C tells the business
   // to send another; a no-deposit quote accepts and books its visit on Wave C's own rule without a deposit notice).
-  if (!alreadyOurs && quote.status === 'sent' && quote.deposit_cents > 0 && quote.start_at) {
+  if (!alreadyOurs && quote.status === 'sent' && quote.start_at) {
     await quotes().checkVisitFree(quote).catch((err) => { throw Object.assign(err, { dispatchId: dispatch.id }); });
   }
 

@@ -113,7 +113,7 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
     packet.side = 'want';
     handoff = await storefront.handoffFor({ prompt: words, userId: user.id, lat: home.lat, lon: home.lon });
   } else {
-    found = await candidates.poolC({ userId: user.id, home, category: classification.category, licenseRequired, rebookBusinessId });
+    found = await candidates.poolC({ userId: user.id, home, category: classification.category, licenseRequired, rebookBusinessId, words: [words, packet.summary] });
     // People who chose to be asked (Sub-Wave 2B): a free favor, or paid help. Only a count, and only from the floor up.
     people = await peopleFor({ user, home, packet });
   }
@@ -291,6 +291,7 @@ async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null,
   const rebookSource = categoryChanged ? null : row.rebook_source_business_id;
   const passed = await candidates.eligible({
     userId: user.id, home, category: packet.category, licenseRequired, businessIds: ids, rebookBusinessId: rebookSource,
+    words: [packet.prompt, packet.summary],
   });
   if (passed.length !== ids.length) throw fail(422, 'CANDIDATE_NOT_ELIGIBLE', "One of those businesses can't be asked. Choose again.");
 

@@ -184,6 +184,12 @@ const regulatedTradesNamed = (...texts) => {
 };
 
 /**
+ * Every trade a business must hold a licence for to take this request: the kind of work it is filed under, and each
+ * regulated trade its words or summary name. "Rewire the panel and replace the water heater" needs both.
+ */
+const tradesToLicense = (categoryKey, ...texts) => [...new Set([categoryKey, ...regulatedTradesNamed(...texts)].filter(Boolean))];
+
+/**
  * `license_required` for a category and every wording of the request (what was typed, what will be sent): rule A,
  * then the table. The one place it is decided. An unknown key is work on a home that fits nothing (regulated).
  */
@@ -239,5 +245,6 @@ function businessDoes(categoryKey, texts) {
 }
 
 module.exports = {
-  TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, businessDoes,
+  TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, tradesToLicense,
+  businessDoes,
 };

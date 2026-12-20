@@ -89,15 +89,14 @@ const ended = (date, day) => Boolean(date) && String(date).slice(0, 10) < day;
 
 // Registries whose `contractor_licence` rows are non-construction professions (CPAs, auto dealers/repairers).
 const NON_CONTRACTOR_SOURCES = new Set(['wa_cpa', 'ct_auto']);
-// Dedicated construction/building contractor registries where a specialty of "General" means a general contractor.
-const CONTRACTOR_REGISTRIES = new Set(['wa_lni_contractor', 'or_ccb', 'or_bcd']);
 // Construction & home-project licences: waLni.js stores type "Construction Contractor" for EVERY WA contractor
 // (including specialty painters and flooring), so matching "construction" via businessDoes would let any WA specialty
 // contractor pass `structural`. Require an explicit general/building contractor licence instead.
 const GENERAL_CONTRACTOR = /\b(general contractor|building contractor|residential general|commercial general|builder)\b/i;
-const isGeneralLicence = (row, words) => words.some((text) => GENERAL_CONTRACTOR.test(text))
-  || ((CONTRACTOR_REGISTRIES.has(row.source) || words.some((text) => /\bcontractor\b/i.test(text)))
-    && words.some((text) => /\bgeneral\b/i.test(text)));
+// "General" somewhere in a word is not enough ("General Electrical", "General Plumbing" are specialties): a general
+// licence is one that says so in a general contractor's own words, or whose specialty is exactly "General" (how a
+// contractor registry writes it). Anything else is no.
+const isGeneralLicence = (words) => words.some((text) => GENERAL_CONTRACTOR.test(text) || /^\s*general\s*$/i.test(text));
 
 /**
  * Whether a business holds a contractor's licence that is in force FOR THIS TRADE (D2-INV-1), and what that licence
@@ -126,7 +125,7 @@ async function licenceOf(businessId, tradeKey = null) {
     const regulated = trades.TRADES.filter((trade) => trade.licenseRequired && trade.business).map((trade) => trade.key);
     const covers = (row, key) => {
       const words = wordsOf(row);
-      if (['structural', 'home_other'].includes(key)) return isGeneralLicence(row, words);
+      if (['structural', 'home_other'].includes(key)) return isGeneralLicence(words);
       return trades.businessDoes(key, words);
     };
     const good = own.filter((row) => {
@@ -144,6 +143,17 @@ async function licenceOf(businessId, tradeKey = null) {
     logger.warn('dispatch.licence_unread', { businessId, error: err.message });
     return { active: false, words: [] };
   }
+}
+
+/**
+ * A licence in force for EVERY one of these trades (D2-INV-1): a request whose words name two regulated trades goes
+ * only to a business licensed for both. One trade (or none) is `licenceOf` itself.
+ */
+async function licenceForAll(businessId, tradeKeys) {
+  const keys = [...new Set((tradeKeys || []).filter(Boolean))];
+  if (keys.length <= 1) return licenceOf(businessId, keys[0] || null);
+  const each = await Promise.all(keys.map((key) => licenceOf(businessId, key)));
+  return { active: each.every((one) => one.active), words: each.flatMap((one) => one.words) };
 }
 
 /** The businesses a person is on the team of, or is (their own business account), among these ids. */
@@ -189,7 +199,7 @@ async function lastPaid(userId, businessId, record) {
  * @returns {Promise<{ candidates: object[], rebook: object|null }>} candidates as CandidatePreviewDTO (kind 'business');
  *   `rebook` is the one among them they have paid before for this kind of work (or asked for), or null
  */
-async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null }) {
+async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [] }) {
   const trade = trades.tradeOf(category);
   if (!trade || trade.key === 'buy_item' || !Number.isFinite(home?.lat) || !Number.isFinite(home?.lon)) return { candidates: [], rebook: null };
   const wanted = only ? new Set(only.map((id) => String(id).toLowerCase())) : null;
@@ -228,7 +238,9 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
     || a.id.localeCompare(b.id);
   matches.sort(rank);
   const toCheck = licenseRequired ? matches.slice(0, LICENCE_CHECKS) : matches.slice(0, wanted ? matches.length : SHOWN + 3);
-  const licences = await Promise.all(toCheck.map((entry) => licenceOf(entry.row.business_user_id, trade.key)));
+  // A job that needs a licence needs one for every regulated trade its words name, not only the one it is filed under.
+  const needed = licenseRequired ? trades.tradesToLicense(trade.key, ...words) : [trade.key];
+  const licences = await Promise.all(toCheck.map((entry) => licenceForAll(entry.row.business_user_id, needed)));
   toCheck.forEach((entry, index) => {
     entry.licensed = licences[index].active;
     // A licence that covers the trade counts as the business saying so.
@@ -274,10 +286,10 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
  * Which of these businesses the requester may ask for this job right now (route time): the same rules as the list,
  * for exactly these ids. Answers the ids that passed, in the order asked.
  */
-async function eligible({ userId, home, category, licenseRequired, businessIds, rebookBusinessId = null }) {
-  const { candidates } = await poolC({ userId, home, category, licenseRequired, rebookBusinessId, only: businessIds });
+async function eligible({ userId, home, category, licenseRequired, businessIds, rebookBusinessId = null, words = [] }) {
+  const { candidates } = await poolC({ userId, home, category, licenseRequired, rebookBusinessId, only: businessIds, words });
   const passed = new Set(candidates.map((candidate) => String(candidate.business.id).toLowerCase()));
   return businessIds.filter((id) => passed.has(String(id).toLowerCase()));
 }
 
-module.exports = { poolC, eligible, distanceOf, licenceOf, RADIUS_MILES };
+module.exports = { poolC, eligible, distanceOf, licenceOf, licenceForAll, RADIUS_MILES };
