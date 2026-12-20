@@ -23,6 +23,8 @@ import ItemResults, { ItemResult, ResultKinds } from '@/components/storefront/It
 interface DiscoverListViewProps {
   // Search
   query: string;
+  /** The words once the typing paused: what the lists are read for. */
+  debouncedQuery?: string;
   setQuery: (q: string) => void;
   scope: SearchScope;
   setScope: (s: SearchScope) => void;
@@ -81,6 +83,7 @@ interface DiscoverListViewProps {
 
 export default function DiscoverListView({
   query,
+  debouncedQuery = query,
   setQuery,
   scope,
   setScope,
@@ -123,11 +126,13 @@ export default function DiscoverListView({
   const [asItems, setAsItems] = useState(false);
   const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
   const showItems = asItems && itemsKnown;
-  // The words that found things nearby keep their Items tab while another tab is open.
+  // The words that found things nearby keep their Items tab while another tab is open. They are the words the things
+  // were found for: what is typed since still shows the last words' things until the typing pauses.
   const words = query.trim();
+  const searched = debouncedQuery.trim();
   const [itemsFor, setItemsFor] = useState('');
   const foundItems = scope === 'all' && uniItems.length > 0;
-  useEffect(() => { if (foundItems) setItemsFor(words); }, [foundItems, words]);
+  useEffect(() => { if (foundItems) setItemsFor(searched); }, [foundItems, searched]);
   const universalPlaceholder =
     scope === 'local_profiles'
       ? 'Search Profiles...'
@@ -257,7 +262,7 @@ export default function DiscoverListView({
               {/* Results column */}
               <div className="flex-1 min-w-0">
                 {itemsKnown && <ResultKinds items={showItems} onChange={setAsItems} />}
-                {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={query} point={center} radiusMiles={filters.radiusMiles} /></div>}
+                {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} radiusMiles={filters.radiusMiles} /></div>}
                 <div className={showItems ? 'hidden' : undefined}>
                 {/* Result count */}
                 {!showLoading && !error && results.length > 0 && (
@@ -354,7 +359,7 @@ export default function DiscoverListView({
 
           {/* Things to buy or book, all of them */}
           {scope === 'items' && showUniResults && (
-            <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={query} point={center} source="global_search" /></div>
+            <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} source="global_search" /></div>
           )}
 
           {/* No query prompt */}
