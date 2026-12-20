@@ -43,7 +43,7 @@ extension UniversalSearchViewModel {
             guard !Task.isCancelled else { return }
             itemPageRead = 1
             itemsHaveMore = answer.hasMore
-            showItems(UniversalSearchItems(shown: answer.items, total: answer.total))
+            showItems(UniversalSearchItems(shown: answer.items, total: answer.total), for: text)
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled else { return }
             showItemsFailed(failure.message(or: "Couldn't search right now."))
